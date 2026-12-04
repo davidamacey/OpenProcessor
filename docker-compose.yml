@@ -960,7 +960,18 @@ services:
       # the builtin engine seed reads the shipped config.pbtxt files
       - ./models:/app/models:ro
       - ./data:/app/data
+      # The restore's maintenance file: while a swap journal is open the upgrade is skipped, so no service
+      # start waits on the database the swap holds (src/db/schema_check.py
+      # swap_journal_open). A folder of its own, read-only, as the front mounts it.
+      - type: volume
+        source: openprocessor-state
+        target: /var/lib/openprocessor/maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     networks:
@@ -1823,6 +1834,15 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # The restore's maintenance file: while a swap journal is open beat starts on the cluster alone, so its
+      # stall tick can send the swap on (src/db/schema_check.py
+      # swap_journal_open). A folder of its own, read-only, as the front mounts it.
+      - type: volume
+        source: openprocessor-state
+        target: /var/lib/openprocessor/maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
     healthcheck:
       # A fresh schedule file; an empty glob fails (a beat that never wrote one is not healthy).
       test: ["CMD", "python", "-c", "import glob,os,sys,time; f=glob.glob('/run/beat/celerybeat-schedule*'); sys.exit(0 if f and time.time()-max(map(os.path.getmtime,f))<300 else 1)"]
@@ -1838,6 +1858,8 @@ services:
         reservations:
           memory: 128m
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:

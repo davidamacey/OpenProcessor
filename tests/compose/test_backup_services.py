@@ -262,3 +262,50 @@ def test_every_harness_overlay_that_lists_the_workers_lists_the_backup_worker(ov
     services = _load_yaml(REPO_ROOT / 'docker' / 'test' / overlay)['services']
     assert WORKER in services
     assert 'periodic-worker' in services
+
+
+# --- a crash in the swap resumes with no hand on the database (C11-9) ---------------------------------------
+# The start gate of the swap's processes and db-migrate read the swap journal (src/db/schema_check.py
+# swap_journal_open); db-migrate skips while it is open, so no start waits on a database the swap holds.
+
+
+@pytest.mark.parametrize('name', ['db-migrate', 'jobs-beat'])
+def test_the_swap_journal_readers_without_the_state_volume_read_the_maintenance_folder(
+    services, name: str
+) -> None:
+    mounts = _mounts(services[name])
+    assert mounts['/var/lib/openprocessor/maintenance'] == {
+        'source': 'openprocessor-state',
+        'read_only': True,
+        'subpath': 'maintenance',
+    }
+    assert services[name]['depends_on']['volumes-init']['condition'] == (
+        'service_completed_successfully'
+    ), 'volumes-init makes the folder a subpath mount needs'
+
+
+@pytest.mark.parametrize('name', [WORKER, 'periodic-worker'])
+def test_the_executor_and_the_stall_tick_read_the_journal_from_the_state_volume(
+    services, name: str
+) -> None:
+    assert _mounts(services[name])['/var/lib/openprocessor']['source'] == 'openprocessor-state'
+
+
+def test_the_harness_db_migrate_reads_the_journal_where_the_workers_write_it() -> None:
+    harness = _harness()
+    migrate = harness['db-migrate']
+    env = migrate['environment']
+    env = dict(e.split('=', 1) for e in env) if isinstance(env, list) else env
+    state = env['OP_STATE_DIR']
+    assert state == harness['backup-worker']['environment']['OP_STATE_DIR']
+    assert _mounts(migrate)[f'{state}/maintenance']['read_only']
+    assert f'{state}/maintenance' in ' '.join(harness['verify-data-init']['entrypoint'])
+
+
+def test_the_harness_backup_worker_starts_without_the_api_like_the_deploy_one() -> None:
+    """``compose start backup-worker`` after a crash must not wait on the API, whose own gate needs the live
+    database the swap holds closed."""
+    depends = _harness()[WORKER]['depends_on']
+    assert 'api' not in depends
+    assert depends['db-migrate']['condition'] == 'service_completed_successfully'
+    assert depends['postgres']['condition'] == 'service_healthy'
