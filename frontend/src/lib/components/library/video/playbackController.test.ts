@@ -45,6 +45,7 @@ const env = (over: Partial<ProbeEnv> = {}): ProbeEnv => ({
 const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   image_id: 'v1',
   file_name: 'walk.mp4',
+  folder: 'Trips',
   taken_local: null,
   start_utc: null,
   duration_s: 100,

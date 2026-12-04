@@ -39,6 +39,7 @@ def video_row(**over: Any) -> dict[str, Any]:
         'video_key': 1,
         'photo_key': 501,
         'image_id': IMAGE_ID,
+        'source_identifier': 'Phone/2023/IMG_0001.MOV',
         'path': 'source/phone/IMG_0001.MOV',
         'source_state': 'present',
         'size_bytes': 450_000_000,

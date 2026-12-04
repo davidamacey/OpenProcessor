@@ -34,6 +34,7 @@ async def test_the_plain_facts(world: World) -> None:
     got = await _detail()
     assert got.image_id == str(IMAGE_ID)
     assert got.file_name == 'IMG_0001.MOV'
+    assert got.folder == 'Phone/2023'
     assert (got.width, got.height, got.rotation_deg) == (3840, 2160, 0)
     assert got.frame_rate == 29.97
     assert got.bitrate_bps == 36_000_000
@@ -42,6 +43,13 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.codec_label == 'HEVC (H.265)'
     assert got.file_path.endswith(f'/library/videos/{IMAGE_ID}/file')
     assert got.file_path.startswith('/curation/projects/')
+
+
+async def test_a_file_with_no_source_name_has_the_folder_of_its_stored_path(world: World) -> None:
+    world.video = video_row(source_identifier=None)
+    assert (await _detail()).folder == 'source/phone'
+    world.video = video_row(source_identifier='IMG_0001.MOV')
+    assert (await _detail()).folder == ''
 
 
 async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words(
