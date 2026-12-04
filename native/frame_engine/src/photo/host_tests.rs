@@ -298,3 +298,171 @@ fn every_decode_route_of_the_contract_is_one_the_source_decides() {
         assert_eq!(got.as_deref(), Ok(name.as_str()), "{name}");
     }
 }
+
+/// A flow over `bed()` whose host decode budget is `bytes`.
+fn bed_with_host_budget(bytes: u64) -> Bed {
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(bytes, 0.2, Gauge::default()),
+        ..flow
+    };
+    Bed { fake, flow }
+}
+
+/// Bytes as the budget holds them: whole KiB, rounded up.
+fn held(bytes: u64) -> u64 {
+    bytes.div_ceil(1024) * 1024
+}
+
+/// What a corpus photo needs of the host decode budget.
+fn host_need(name: &str) -> u64 {
+    crate::host::admit(&corpus(name), 100.0)
+        .expect("admitted")
+        .need
+}
+
+/// The text a scope logs, at any level.
+#[derive(Clone, Default)]
+struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("log").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Captured;
+    fn make_writer(&'a self) -> Captured {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_host_need_above_the_whole_budget_is_over_budget_before_any_decode_and_says_why() {
+    let log = Captured::default();
+    let _logging = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_ansi(false)
+            .finish(),
+    );
+    let need = host_need("png_rgb.png");
+    let b = bed_with_host_budget(need - 1024);
+    let answer = b
+        .flow
+        .process(photo_of(corpus("png_rgb.png"), FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (answer.status.as_str(), answer.decode_route.as_str()),
+        ("over_budget", "none")
+    );
+    assert_eq!(b.fake.events(), [], "no decoder was called");
+    let text = String::from_utf8(log.0.lock().expect("log").clone()).expect("text");
+    let (needs, has) = (need.div_ceil(1 << 20), (need - 1024) >> 20);
+    assert!(
+        text.contains(&format!(
+            "host decode needs {needs} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {has} MiB"
+        )),
+        "{text}"
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn two_photos_that_do_not_fit_together_decode_one_after_the_other() {
+    let need = host_need("png_rgb.png");
+    // room for one and a half
+    let b = bed_with_host_budget(need + need / 2);
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await
+    };
+    // read while the second waits, then open the gate before anything is asserted: a failed
+    // assertion must not leave the lane's decode blocked
+    let opener = async {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let in_use = b.flow.host.bytes_in_use();
+        gate.store(true, Ordering::SeqCst);
+        in_use
+    };
+    let (one, two, in_use) = tokio::join!(first, second, opener);
+    assert_eq!(
+        in_use,
+        held(need),
+        "the second was still waiting for the first's bytes"
+    );
+    assert_eq!(one.expect("first").status, "ok");
+    assert_eq!(two.expect("second").status, "ok");
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_host_wait_that_runs_out_is_the_retryable_overload_not_over_budget() {
+    let need = host_need("png_rgb.png");
+    let b = bed_with_host_budget(need + need / 2);
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let r = b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await;
+        gate.store(true, Ordering::SeqCst);
+        r
+    };
+    let (one, two) = tokio::join!(first, second);
+    assert_eq!(one.expect("first").status, "ok");
+    let two = two.expect_err("overload");
+    assert!(
+        matches!(&two, PipelineError::Overload(o) if o.cause == "budget"),
+        "{two:?}"
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn the_host_permit_is_taken_before_the_frame_permit_under_one_deadline() {
+    let need = host_need("png_rgb.png");
+    // one frame worker: the second photo gets its host bytes, then waits for the frame
+    let Bed { fake, flow } = bed_with(64 * MIB, 4 * MIB, 512 * MIB as u64, 1);
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(need * 4, 0.2, Gauge::default()),
+        ..flow
+    };
+    let b = Bed { fake, flow };
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let started = Instant::now();
+        let r = b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await;
+        gate.store(true, Ordering::SeqCst);
+        (r, started.elapsed())
+    };
+    let watcher = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        b.flow.host.bytes_in_use()
+    };
+    let (one, (two, waited), in_use) = tokio::join!(first, second, watcher);
+    assert_eq!(
+        in_use,
+        2 * held(need),
+        "the waiting photo already held its host bytes"
+    );
+    assert_eq!(one.expect("first").status, "ok");
+    assert!(matches!(two, Err(PipelineError::Overload(_))), "{two:?}");
+    assert!(
+        waited < Duration::from_millis(600),
+        "one deadline covers both waits, not one each: {waited:?}"
+    );
+    assert_released(&b).await;
+}

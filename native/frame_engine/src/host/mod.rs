@@ -255,17 +255,6 @@ fn need_of(
     Ok(need::with_peak(peak, shape))
 }
 
-/// `OP_FRAME_ENGINE_MAX_MEGAPIXELS` as the pixel count a frame may have.
-fn cap_pixels(max_megapixels: f64) -> u64 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a non-negative cap in pixels, cut to whole pixels"
-    )]
-    let pixels = (max_megapixels * 1e6).max(0.0) as u64;
-    pixels
-}
-
 /// Step 1: the upright size, scale, need and profile of an admitted photo (the profile after the
 /// size gates, so a photo past them is `huge` whatever its profile).
 ///
@@ -285,7 +274,7 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
     {
         return Err("huge");
     }
-    let scale = scale::reduced(w, h, cap_pixels(max_megapixels)).ok_or("huge")?;
+    let scale = scale::reduced(w, h, scale::cap_pixels(max_megapixels)).ok_or("huge")?;
     let stored = scale.size(w, h);
     Ok(Admitted {
         size: oriented_dims(stored.0, stored.1, tag),

@@ -97,6 +97,8 @@ pub struct Metrics {
     pub budget_in_use: Gauge,
     /// Requests that waited for the frame budget, by outcome (`admitted` or `timeout`).
     pub budget_waits: Family<ByOutcome, Counter>,
+    /// Bytes of the host decode budget held by host-route decodes.
+    pub host_decode_in_use: Gauge,
     /// Shared-memory region registrations with the model server, by cause.
     pub registrations: Family<ByCause, Counter>,
     /// Failed model-server calls, by model, gRPC status and reason.
@@ -175,6 +177,12 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
         "op_frame_engine_budget_in_use_bytes",
         "Bytes of the decoded-frame budget held by requests.",
         m.budget_in_use.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_host_decode_bytes_in_use",
+        "Bytes of the host decode budget held by host-route decodes.",
+        m.host_decode_in_use.clone(),
     );
     register(
         registry,
@@ -267,6 +275,7 @@ impl Metrics {
             slab_waits: Gauge::default(),
             budget_in_use: Gauge::default(),
             budget_waits: Family::default(),
+            host_decode_in_use: Gauge::default(),
             registrations: Family::default(),
             triton_errors: Family::default(),
             deadlines: Family::default(),

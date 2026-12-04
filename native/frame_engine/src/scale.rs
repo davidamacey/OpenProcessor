@@ -105,6 +105,18 @@ fn ladder() -> &'static [Scale] {
     })
 }
 
+/// `OP_FRAME_ENGINE_MAX_MEGAPIXELS` as the pixel count a frame may have, cut to whole pixels.
+#[must_use]
+pub fn cap_pixels(max_megapixels: f64) -> u64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative cap in pixels, cut to whole pixels"
+    )]
+    let pixels = (max_megapixels * 1e6).max(0.0) as u64;
+    pixels
+}
+
 /// The largest scale at most 1 that brings a `width x height` photo to `cap_pixels` or fewer at the
 /// sizes of [`Scale::scaled`]; [`Scale::ONE`] when it already fits. `None` when even the smallest
 /// entry does not fit (only with a lowered cap): the photo is `huge`.

@@ -350,12 +350,15 @@ impl Device for Fake {
             if let Some(status) = refuse {
                 return Ok(Decoded::Refused { status, stages });
             }
-            // the host route's decode is CPU work: run it, as the lane does
+            // the host route's decode is CPU work: run it, as the lane does, and give the host
+            // bytes back once the frame is made
+            let host_hold = job.host_hold;
             if let Origin::Host { scale } = job.origin
                 && let Err(status) = crate::host::decode_checked(&job.image, job.size, scale)
             {
                 return Ok(Decoded::Refused { status, stages });
             }
+            drop(host_hold);
             alive.fetch_add(1, Ordering::SeqCst);
             Ok(Decoded::Frame {
                 frame: Arc::new(Frame {

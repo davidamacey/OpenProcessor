@@ -408,14 +408,15 @@ fn nvjpeg_frame(
 
 /// The host route (`FrameEngine._decode_host`): the upright frame decoded on this lane's CPU,
 /// then copied into a frame-pool buffer on the lane's stream. The copy is from pageable memory,
-/// which the driver stages before the call returns, so the host frame may drop at once; the
+/// which the driver stages before the call returns, so the host frame drops at once, and with it
+/// the photo's `host_hold` on the host decode budget (on every path, a refusal included); the
 /// buffer is read only after the lane's stream wait.
 fn host_frame(
     shared: &Shared,
     stream: &Arc<Stream>,
     image: &[u8],
     size: (u32, u32),
-    scale: Scale,
+    (scale, host_hold): (Scale, Option<Box<dyn Send + Sync>>),
 ) -> Result<LaneFrame, GpuFault> {
     let host = match crate::host::decode_checked(image, size, scale) {
         Ok(f) => f,
@@ -423,7 +424,10 @@ fn host_frame(
     };
     let buf = shared.frames.alloc(host.rgb.len(), stream)?;
     stream.copy_from_host(&buf, 0, &host.rgb)?;
-    Ok(Ok((buf, host.width, host.height)))
+    let (width, height) = (host.width, host.height);
+    drop(host);
+    drop(host_hold);
+    Ok(Ok((buf, width, height)))
 }
 
 fn decode_on_lane(
@@ -438,6 +442,7 @@ fn decode_on_lane(
         writes,
         colour,
         hold,
+        host_hold,
         request,
     } = job;
     let stream = Arc::clone(lane.stream());
@@ -460,12 +465,14 @@ fn decode_on_lane(
                     Err("decoder") => {
                         tracing::warn!("nvJPEG refused a photo: decoding it on the host");
                         // unadmitted by the host budget and under the cap, so never reduced
-                        host_frame(shared, &stream, &image, size, Scale::ONE)?
+                        host_frame(shared, &stream, &image, size, (Scale::ONE, None))?
                     }
                     other => other,
                 }
             }
-            Origin::Host { scale } => host_frame(shared, &stream, &image, size, scale)?,
+            Origin::Host { scale } => {
+                host_frame(shared, &stream, &image, size, (scale, host_hold))?
+            }
         };
         // the upright frame of either route, as `image_decode` converts after the orientation
         if let (Ok((buf, w, h)), Some(table)) = (&decoded, &colour) {

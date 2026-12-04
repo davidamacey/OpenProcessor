@@ -61,6 +61,9 @@ pub struct DecodeJob<I> {
     pub colour: Option<crate::colour::Table>,
     /// Held as long as the frame (the frame budget's permit).
     pub hold: Box<dyn Send + Sync>,
+    /// The host decode budget's permit of a host-route photo, dropped by the lane once the decoded
+    /// frame is on the card and the host copy is gone: the host bytes are free from then on.
+    pub host_hold: Option<Box<dyn Send + Sync>>,
     /// The request the job belongs to, for its stage and cancel state.
     pub request: Arc<RequestState>,
 }

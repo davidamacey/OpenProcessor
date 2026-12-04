@@ -43,6 +43,9 @@ pub struct Source {
     pub need: u64,
     /// Bytes reserved: the need, or the frame and its resample scratch when that is more.
     pub reserve: u64,
+    /// Bytes the host decode needs, reserved from the host decode budget before it starts (0 on
+    /// the GPU route, which decodes on the card).
+    pub host_need: u64,
     /// `gpu` or `cpu_<reason>` (`src/domain/decode_route.py`).
     pub decode_route: String,
     /// The embedded profile the colour step reads (`JpegHeader::icc`; on the host route an `RGB`
@@ -94,6 +97,7 @@ pub fn decide(
                 frame: h.orientation,
                 need: budget::need_bytes(&h, sides),
                 reserve: budget::reserve_bytes(&h, sides, &written(size)),
+                host_need: 0,
                 decode_route: "gpu".into(),
                 icc: h.icc,
                 components: h.components,
@@ -111,6 +115,7 @@ pub fn decide(
                 frame: admitted.frame,
                 need,
                 reserve: budget::host_reserve_bytes(need, admitted.size, &written(admitted.size)),
+                host_need: admitted.need,
                 decode_route: format!("cpu_{reason}"),
                 icc: admitted.icc,
                 components: 3,

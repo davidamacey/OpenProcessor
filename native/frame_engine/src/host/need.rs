@@ -98,6 +98,19 @@ pub fn pixels((width, height): (u32, u32), bytes_per_pixel: u64) -> u64 {
     u64::from(width) * u64::from(height) * bytes_per_pixel
 }
 
+/// Bytes per pixel the heaviest decode path peaks at beyond the frame: JPEG 2000 with four
+/// components, whose `i32` samples and narrower pixel buffer are 4 + 2 bytes each.
+const WORST_PEAK_BYTES_PER_PIXEL: u64 = 24;
+
+/// The need of the most expensive container path for a photo of exactly `cap_pixels` pixels whose
+/// file is `file_len` bytes: the shared terms (file, frame, oriented copy) and the worst path
+/// peak. A host decode budget below it could refuse a photo that imports without it.
+#[must_use]
+pub fn floor_bytes(cap_pixels: u64, file_len: u64) -> u64 {
+    let frame_and_copy = 2 * 3;
+    SLACK + file_len + cap_pixels * (frame_and_copy + WORST_PEAK_BYTES_PER_PIXEL)
+}
+
 /// `MAXMEMORY` of TurboJPEG for a reserve: whole MiB, rounded up, at least 1 (the parameter is an
 /// `int` of megabytes, 0 meaning no limit).
 #[must_use]
@@ -181,5 +194,40 @@ mod tests {
         assert_eq!(limit_mib(MIB), 1);
         assert_eq!(limit_mib(MIB + 1), 2);
         assert_eq!(limit_mib(u64::MAX), i32::MAX);
+    }
+
+    #[test]
+    fn no_path_peaks_above_the_worst_the_floor_assumes() {
+        let source = (1000, 1000);
+        let per_pixel = |bytes: u64| bytes.div_ceil(1_000_000);
+        // PNG: every colour type at both depths
+        for colour in [0u8, 2, 3, 4, 6] {
+            for depth in [8u8, 16] {
+                let mut file = vec![0; 33];
+                file[24] = depth;
+                file[25] = colour;
+                let peak = super::super::png::peak(&file, source).expect("an IHDR");
+                assert!(
+                    per_pixel(peak) <= WORST_PEAK_BYTES_PER_PIXEL,
+                    "png {colour} {depth}"
+                );
+            }
+        }
+        assert!(per_pixel(super::super::heic::peak(source)) <= WORST_PEAK_BYTES_PER_PIXEL);
+        assert!(per_pixel(super::super::svg::peak(source)) <= WORST_PEAK_BYTES_PER_PIXEL);
+        // JPEG: CMYK 4:4:4 progressive, the whole-image coefficients and the CMYK samples
+        let cmyk = header(1000, 1000, &[(1, 1); 4], true, 4);
+        let shape = Shape {
+            file_len: 0,
+            frame: source,
+            reorients: false,
+        };
+        assert!(per_pixel(jpeg(&cmyk, shape) - base(shape)) <= WORST_PEAK_BYTES_PER_PIXEL);
+    }
+
+    #[test]
+    fn the_floor_is_the_shared_terms_and_the_worst_path_for_a_photo_at_the_cap() {
+        let floor = floor_bytes(100_000_000, 256 * MIB);
+        assert_eq!(floor, 3 * MIB + 256 * MIB + 100_000_000 * 30);
     }
 }
