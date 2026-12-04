@@ -10,7 +10,7 @@
   import { formatBytes } from '$lib/format/bytes';
   import { plural } from '$lib/format/plural';
   import type { StampedOutput } from './printExport.svelte';
-  import { OUTPUT_MARKS } from './printWords';
+  import { OUTPUT_MARKS, distinctSentences } from './printWords';
 
   interface Props {
     output: StampedOutput;
@@ -20,6 +20,7 @@
   let { output, revision }: Props = $props();
 
   const mark = $derived(OUTPUT_MARKS[output.status]);
+  const sentences = $derived(distinctSentences(output.warnings));
   const stale = $derived(
     output.status === 'done' &&
       output.layout_revision !== undefined &&
@@ -42,8 +43,8 @@
       data-testid="export-progress"
     ></progress>
   {:else if output.status === 'failed'}
-    {#each output.warnings as warning (warning.code + (warning.page_id ?? '') + (warning.slot_id ?? ''))}
-      <p class="text-meta text-fg-2">{warning.sentence}</p>
+    {#each sentences as sentence (sentence)}
+      <p class="text-meta text-fg-2">{sentence}</p>
     {/each}
   {:else if output.status === 'done'}
     <p class="text-meta tabular-nums text-fg-2">
@@ -51,8 +52,8 @@
         ? ''
         : `, ${plural(output.page_count, 'page')}`}
     </p>
-    {#each output.warnings as warning (warning.code + (warning.page_id ?? '') + (warning.slot_id ?? ''))}
-      <p class="text-meta text-fg-2">{warning.sentence}</p>
+    {#each sentences as sentence (sentence)}
+      <p class="text-meta text-fg-2">{sentence}</p>
     {/each}
     {#if output.warnings_note}
       <p class="text-meta text-fg-2" data-testid="export-warnings-note">
