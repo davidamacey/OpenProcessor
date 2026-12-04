@@ -39781,6 +39781,12 @@
             "title": "N Located",
             "type": "integer"
           },
+          "n_tracks": {
+            "default": 0,
+            "description": "GPS tracks (a video's own or a GPX file's) the library map draws as lines; always 0 on the workspace map.",
+            "title": "N Tracks",
+            "type": "integer"
+          },
           "n_without_location": {
             "description": "Images with no stored position, or one the location policy does not serve.",
             "title": "N Without Location",
@@ -39806,6 +39812,179 @@
           "max_zoom"
         ],
         "title": "MapMeta",
+        "type": "object"
+      },
+      "MapRouteCollection": {
+        "description": "A GeoJSON FeatureCollection (RFC 7946): the line of each track in view, newest first, and\none Point for each video that has a track. `truncated` is true when more tracks matched than the\nresponse carries (zoom in or narrow the dates).",
+        "properties": {
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/MapRouteFeature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "FeatureCollection",
+            "default": "FeatureCollection",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "title": "MapRouteCollection",
+        "type": "object"
+      },
+      "MapRouteFeature": {
+        "properties": {
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRouteLine"
+              },
+              {
+                "$ref": "#/components/schemas/MapRoutePoint"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "properties": {
+            "$ref": "#/components/schemas/MapRouteProperties"
+          },
+          "type": {
+            "const": "Feature",
+            "default": "Feature",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "geometry",
+          "properties"
+        ],
+        "title": "MapRouteFeature",
+        "type": "object"
+      },
+      "MapRouteLine": {
+        "properties": {
+          "coordinates": {
+            "description": "[longitude, latitude] positions (RFC 7946), the stored simplified line.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "const": "LineString",
+            "default": "LineString",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coordinates"
+        ],
+        "title": "MapRouteLine",
+        "type": "object"
+      },
+      "MapRoutePoint": {
+        "properties": {
+          "coordinates": {
+            "description": "[longitude, latitude] (RFC 7946).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "const": "Point",
+            "default": "Point",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coordinates"
+        ],
+        "title": "MapRoutePoint",
+        "type": "object"
+      },
+      "MapRouteProperties": {
+        "properties": {
+          "end_utc": {
+            "title": "End Utc",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video of the track; null for a GPX track. The page of that video plays it beside its route.",
+            "title": "Image Id"
+          },
+          "kind": {
+            "description": "`track`: the line of a track; `video`: the marker of a video that has a track, at the first position of that track.",
+            "enum": [
+              "track",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "title": {
+            "description": "What to call the track, as the track list does.",
+            "title": "Title",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "track_id",
+          "title",
+          "start_utc",
+          "end_utc",
+          "image_id"
+        ],
+        "title": "MapRouteProperties",
         "type": "object"
       },
       "MappingSuggestionWire": {
@@ -116504,6 +116683,105 @@
           }
         },
         "summary": "Get Library Map Cells",
+        "tags": [
+          "Curation",
+          "Library map"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/map/routes": {
+      "get": {
+        "description": "The GPS tracks in view (a video's own or a GPX file's) as GeoJSON LineStrings, and a Point for\neach video that has a track, whose page plays it beside its route. At most 500 tracks, newest\nfirst (`truncated`: zoom in or narrow the dates).",
+        "operationId": "get_library_map_routes_curation_projects__project__library_map_routes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "west,south,east,north in degrees; west > east crosses the antimeridian. Tracks whose box meets it are served.",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "west,south,east,north in degrees; west > east crosses the antimeridian. Tracks whose box meets it are served.",
+              "title": "Bbox"
+            }
+          },
+          {
+            "description": "UTC date or date-time.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC date or date-time.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "UTC date or date-time.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC date or date-time.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/geo+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapRouteCollection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Map Routes",
         "tags": [
           "Curation",
           "Library map"

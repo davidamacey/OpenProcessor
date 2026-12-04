@@ -68,6 +68,7 @@ async def test_a_library_of_only_tracked_videos_has_a_map_bounded_by_its_routes(
     meta = await _meta()
     assert meta.available is True
     assert meta.n_located == 0  # the photo counts stay the photos'
+    assert meta.n_tracks == 10
     assert meta.bounds is not None
     assert (meta.bounds.west, meta.bounds.south, meta.bounds.east, meta.bounds.north) == ROUTES
 

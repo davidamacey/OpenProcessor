@@ -139,13 +139,13 @@ def test_a_track_card_is_titled_by_its_source_never_by_its_file_name() -> None:
         'max_lat': 38.8,
         'image_id': None,
     }
-    gpx = service._card(row)
+    gpx = service.track_card(row)
     assert (gpx.title, gpx.file_name) == (
         'GPS track of October 10, 2023',
         'derived_hero8_track.gpx',
     )
     assert gpx.source_label == 'GPX file'
-    video = service._card({**row, 'source_kind': 'video_embedded', 'image_id': uuid.uuid4()})
+    video = service.track_card({**row, 'source_kind': 'video_embedded', 'image_id': uuid.uuid4()})
     assert video.title == 'Track from a video of October 10, 2023'
     assert video.source_label == 'Video'
 

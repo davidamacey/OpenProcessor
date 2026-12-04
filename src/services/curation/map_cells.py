@@ -119,6 +119,7 @@ def meta_of(
         location_policy=cast('Literal["drop", "store_coarse", "store"]', policy),
         n_located=located,
         n_without_location=unlocated,
+        n_tracks=also_located,
         bounds=bounds,
         tile_url=tile_url,
         tile_attribution=tile_attribution,

@@ -1,7 +1,8 @@
 """The reads behind the library's track and video routes. Every function takes a session inside
 ``project_tx``; a list is paged by a served keyset cursor, never by ``OFFSET``.
 
-- the track list: ``ix_media_tracks_start`` (``project_id``, ``start_utc DESC``, ``track_key DESC``);
+- the track list and the library map's lines: ``ix_media_tracks_start`` (``project_id``, ``start_utc DESC``,
+  ``track_key DESC``);
 - the tracks of the library map (count and box): the project prefix of ``ix_media_tracks_start`` and the trashed videos by their photo state;
 - a track by its wire id: ``uq_media_tracks_track_id``; its video by the primary key of ``library_videos``;
 - a page of points: the primary key ``(track_key, seq)``;
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.geo_box import GeoBox
 
 TRACK_SORT = sort_spec(
     'library_tracks',
@@ -154,6 +157,47 @@ async def tracks_page(
             **params,
             **keyset.params,
         },
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+def _meets_box(box: GeoBox | None) -> tuple[str, dict[str, Any]]:
+    """The test that a track's box meets the viewport (a box with ``west > east`` crosses the antimeridian)."""
+    if box is None:
+        return '', {}
+    longitude = (
+        't.max_lon >= :west AND t.min_lon <= :east'
+        if box.west <= box.east
+        else '(t.max_lon >= :west OR t.min_lon <= :east)'
+    )
+    return (
+        f' AND {longitude} AND t.max_lat >= :south AND t.min_lat <= :north',
+        {'west': box.west, 'south': box.south, 'east': box.east, 'north': box.north},
+    )
+
+
+async def map_routes(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    time_from: dt.datetime | None,
+    time_to: dt.datetime | None,
+    box: GeoBox | None,
+    limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Up to ``limit`` visible tracks, newest first, with their stored simplified line, that run in range
+    and whose box meets ``box``: one statement, no query per track."""
+    where, params = _track_filter(time_from, time_to)
+    meets, box_params = _meets_box(box)
+    rows = await session.execute(
+        text(
+            f'SELECT {_CARD}, t.simplified FROM media_tracks t {_JOIN_VIDEO}'  # nosec B608  fixed column lists and bound parameters
+            f'WHERE t.project_id = :project AND {VISIBLE} {where}{meets}{_and_view(view)} '
+            'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT :limit'
+        ),
+        {**(view_params or {}), 'project': project_id, 'limit': limit, **params, **box_params},
     )
     return [dict(r._mapping) for r in rows]
 
