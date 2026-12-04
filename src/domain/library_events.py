@@ -18,7 +18,9 @@ The rules (spec ``30_p2c_create.md`` section 2):
   :data:`SMALL_JOIN` and the boundary between them is a time boundary, else it stays alone;
 * an event whose centre is more than :data:`TRIP_KM` from home is away; a run of away events (events
   with no position between them do not break it) that touches at least two local calendar days is a
-  trip. Under the location policy ``drop`` there are no positions, so no place boundary, centre or
+  trip, cut where the run is quiet for more than :data:`TRIP_MAX_GAP` between two events or would
+  last more than :data:`TRIP_MAX_DAYS` calendar days (a stay that long is a move, and one "trip" over
+  years is not a trip). Under the location policy ``drop`` there are no positions, so no place boundary, centre or
   trip; under ``store_coarse`` a centre is rounded like the positions.
 
 The gap constants are the paper's and plan values; the calibration against a labelled sample is owed
@@ -50,6 +52,8 @@ SMALL_EVENT = 3
 SMALL_JOIN = timedelta(hours=2)
 TRIP_KM = 100.0
 TRIP_MIN_DAYS = 2
+TRIP_MAX_DAYS = 45
+TRIP_MAX_GAP = timedelta(days=5)
 NIGHT_FROM_HOUR = 22
 NIGHT_TO_HOUR = 6
 EARTH_RADIUS_KM = 6371.0088
@@ -194,6 +198,14 @@ def _centre(shots: list[Shot], policy: str) -> tuple[float, float] | None:
     return round(lat, digits), round(lon, digits)
 
 
+def _ends_run(first: Segment, last: Segment, event: Segment) -> bool:
+    """Whether ``event`` cannot belong to the run that starts at ``first`` and last held ``last``: too long a
+    quiet gap before it, or a run that would pass :data:`TRIP_MAX_DAYS`."""
+    quiet = event.start_local - last.end_local > TRIP_MAX_GAP
+    days = (event.end_local.date() - first.start_local.date()).days + 1
+    return quiet or days > TRIP_MAX_DAYS
+
+
 def _trips(events: list[Segment]) -> list[tuple[int, int]]:
     """Index pairs ``(first, last)`` of the runs of away events that span two local days."""
     found: list[tuple[int, int]] = []
@@ -209,6 +221,8 @@ def _trips(events: list[Segment]) -> list[tuple[int, int]]:
         run.clear()
 
     for i, event in enumerate(events):
+        if run and _ends_run(events[run[0]], events[run[-1]], event):
+            close()
         if event.away_from_home or (event.centre is None and run):
             run.append(i)
         else:
@@ -411,6 +425,8 @@ SEGMENTER_PARAMS = {
     'small_join_s': int(SMALL_JOIN.total_seconds()),
     'trip_km': TRIP_KM,
     'trip_min_days': TRIP_MIN_DAYS,
+    'trip_max_days': TRIP_MAX_DAYS,
+    'trip_max_gap_days': TRIP_MAX_GAP.days,
 }
 """The numbers of the rules: the parameters of the ``events`` analyser, so a changed number is a new
 analyser and every photo is a candidate for a new run."""

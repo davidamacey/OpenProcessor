@@ -202,6 +202,7 @@ def test_lists_join_the_way_the_table_says() -> None:
 def test_plural_forms() -> None:
     assert plural(1, 'year', EN) == '1 year'
     assert plural(5, 'year', EN) == '5 years'
+    assert plural(2346, 'day', EN) == '2,346 days'
     assert fill_title('on_this_day', None, PLAIN, {**ALWAYS, 'n': 1}, EN, 'en') == (
         '1 year ago this week'
     )

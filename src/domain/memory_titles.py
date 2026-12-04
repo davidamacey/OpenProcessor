@@ -120,9 +120,9 @@ def day_line(day: dt.date, table: Mapping[str, Any]) -> str:
 
 
 def plural(count: int, name: str, table: Mapping[str, Any]) -> str:
-    """``count`` with the singular or plural form of ``name`` from the table."""
+    """``count`` (with thousands separators) with the singular or plural form of ``name`` from the table."""
     forms = table['plurals'][name]
-    return str(forms['one' if count == 1 else 'other'].format(n=count))
+    return str(forms['one' if count == 1 else 'other'].format(n=f'{count:,}'))
 
 
 def _value(name: str, spec: str | None, facts: Mapping[str, Any], table: Mapping[str, Any]) -> str:

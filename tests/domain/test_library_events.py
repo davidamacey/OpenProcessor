@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.domain.library_events import (
+    TRIP_MAX_DAYS,
     Shot,
     carve_pinned,
     carve_segmentation,
@@ -366,3 +367,33 @@ def test_a_first_photo_with_no_utc_time_takes_the_offset_of_the_next_one() -> No
         (2, T0 + timedelta(minutes=1) - zone, T0 + timedelta(minutes=1), None, None),
     ]
     assert shots_of(rows)[0].at == T0 - zone
+
+
+def _away_days(first_day: int, count: int, *, first_key: int, step: int = 1) -> list[Shot]:
+    shots: list[Shot] = []
+    for n in range(count):
+        shots += _shots(
+            T0 + timedelta(days=first_day + n * step),
+            10,
+            timedelta(minutes=1),
+            first_key=first_key + n * 10,
+            at=PARIS,
+        )
+    return shots
+
+
+def test_a_quiet_gap_of_more_than_the_limit_ends_a_trip() -> None:
+    # three days in Paris, then 40 days of nothing, then three more: two trips, never one of 43 days
+    shots = _away_days(0, 3, first_key=1) + _away_days(43, 3, first_key=500)
+    result = segment(shots, home=LISBON)
+    assert len(result.trips) == 2
+    for trip in result.trips:
+        assert (trip.end_local.date() - trip.start_local.date()).days + 1 <= 3
+
+
+def test_a_trip_never_spans_more_than_the_longest_trip() -> None:
+    # an event a day for 100 days, every gap short: still cut into trips of at most TRIP_MAX_DAYS
+    result = segment(_away_days(0, 100, first_key=1), home=LISBON)
+    assert len(result.trips) >= 2
+    for trip in result.trips:
+        assert (trip.end_local.date() - trip.start_local.date()).days + 1 <= TRIP_MAX_DAYS
