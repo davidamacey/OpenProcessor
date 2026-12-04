@@ -21222,6 +21222,18 @@
       },
       "EmbeddingSpaceView": {
         "properties": {
+          "build_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it means that the space has no build, and the one next step, in words; null when a run is served or the route does not read runs.",
+            "title": "Build Note"
+          },
           "dim": {
             "title": "Dim",
             "type": "integer"
@@ -21247,6 +21259,11 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "docs_with_vector_label": {
+            "description": "`docs_with_vector` with its unit (\"0 vectors\"), or `docs_with_vector_note` when the count was not read: the words to show in the Vectors cell.",
+            "title": "Docs With Vector Label",
+            "type": "string"
           },
           "docs_with_vector_note": {
             "anyOf": [
@@ -21414,7 +21431,8 @@
           "status",
           "status_label",
           "ready_at",
-          "docs_with_vector"
+          "docs_with_vector",
+          "docs_with_vector_label"
         ],
         "title": "EmbeddingSpaceView",
         "type": "object"

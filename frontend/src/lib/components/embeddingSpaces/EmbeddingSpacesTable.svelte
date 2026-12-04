@@ -53,14 +53,14 @@
     { id: 'actions', label: 'Actions', acts: true },
   ];
   const WIDTH: Record<string, string> = {
-    space: 'min-w-32',
-    encoder: 'min-w-32',
+    space: 'min-w-48',
+    encoder: 'min-w-48',
     size: 'block whitespace-normal',
-    role: 'min-w-20',
-    status: 'min-w-24',
-    ready: 'min-w-28',
-    docs: 'block min-w-20 whitespace-normal',
-    build: 'min-w-28',
+    role: 'min-w-20 whitespace-nowrap',
+    status: 'min-w-24 whitespace-nowrap',
+    ready: 'min-w-36 whitespace-nowrap',
+    docs: 'block min-w-24 whitespace-nowrap',
+    build: 'min-w-48',
   };
 </script>
 
@@ -112,7 +112,7 @@
         </span>
       {:else if col.id === 'docs'}
         <span class="text-meta {WIDTH.docs}">
-          {s.docs_with_vector ?? s.docs_with_vector_note}
+          {s.docs_with_vector_label}
         </span>
       {:else if col.id === 'build'}
         <span class="block {WIDTH.build}">
@@ -131,8 +131,10 @@
               </span>
               <span class="text-fg-2">{s.run_mode_label ?? s.run_mode}</span>
             </span>
-          {:else}
-            <span class="text-meta text-fg-3">No build yet</span>
+          {:else if s.build_note}
+            <span class="block text-meta text-fg-3" data-testid="build-note">
+              {s.build_note}
+            </span>
           {/if}
         </span>
       {:else if col.id === 'actions'}

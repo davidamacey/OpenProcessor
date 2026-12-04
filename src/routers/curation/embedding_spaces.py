@@ -22,6 +22,7 @@ from src.domain.display_names import (
     SPACE_STATUS_LABELS,
     SPACE_TARGET_LABELS,
     availability_words,
+    build_note,
     docs_count_note,
     encoder_display_name,
     label_of,
@@ -29,6 +30,7 @@ from src.domain.display_names import (
     numbers_label,
     ready_at_note,
     smaller_sizes_label,
+    vectors_label,
 )
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.routers.curation._common import router
@@ -89,6 +91,8 @@ def _view(
     found: views.SpaceWithModel,
     docs: int | None = None,
     run: LatestRun | None = None,
+    *,
+    runs_read: bool = False,
 ) -> EmbeddingSpaceView:
     row, model = found.space, found.model
     return EmbeddingSpaceView(
@@ -109,6 +113,10 @@ def _view(
         ready_at_note=None if row.ready_at is not None else ready_at_note(row.status.value),
         docs_with_vector=docs,
         docs_with_vector_note=None if docs is not None else docs_count_note(row.status.value),
+        docs_with_vector_label=vectors_label(docs)
+        if docs is not None
+        else docs_count_note(row.status.value),
+        build_note=build_note(row.status.value, docs) if runs_read and run is None else None,
         run_id=None if run is None else str(run.run_id),
         run_mode=None if run is None else run.mode,
         run_status=None if run is None else run.job_status,
@@ -157,7 +165,12 @@ async def list_embedding_spaces(
     runs = await views.latest_runs(session, project, rows)
     return EmbeddingSpaceListResponse(
         spaces=[
-            _view(f, await views.docs_with_vector(index, f.space), runs.get(f.space.id))
+            _view(
+                f,
+                await views.docs_with_vector(index, f.space),
+                runs.get(f.space.id),
+                runs_read=True,
+            )
             for f in found
         ]
     )
