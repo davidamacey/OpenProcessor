@@ -2374,7 +2374,8 @@
     "media_render",
     "gpu_probe",
     "backup",
-    "media_analyse"
+    "media_analyse",
+    "library_scan"
   ],
   "retry_outcomes": [
     "interrupted",

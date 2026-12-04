@@ -148,7 +148,7 @@ def test_the_revision_chains_on_the_single_head_before_it() -> None:
     }
     assert module.down_revision == '0035_prints_books'
     assert module.down_revision in named
-    assert code_head() == '0048_phone_features'  # chapters 14 and 16 chain after it
+    assert code_head() == '0049_library_scan_queue'  # chapters 14 and 16 chain after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
