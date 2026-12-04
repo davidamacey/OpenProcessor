@@ -312,6 +312,8 @@ export interface PaginatedResponse<T> {
   fuse?: string[];
   /** Items in the search scope a semantic search cannot reach because they have no vector. */
   unembedded_in_scope?: number | null;
+  /** `GET /search/similar` only: the source crop's served thumbnail, with its `c` cache key. */
+  source_thumbnail_url?: string;
 }
 
 /** `GET {API_PREFIX}/crops` query: the shared item filter

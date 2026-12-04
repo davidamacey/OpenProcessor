@@ -206,6 +206,7 @@ type RawSearchPage = {
   page_size: number;
   items: RawSearchItem[];
   unembedded_in_scope?: number | null;
+  source_thumbnail_url?: string;
   space?: string;
   fuse?: string[];
 };
@@ -242,6 +243,7 @@ function mapSearchPage(
     page: raw.page ?? page,
     page_size: raw.page_size ?? pageSize,
     unembedded_in_scope: raw.unembedded_in_scope ?? null,
+    source_thumbnail_url: raw.source_thumbnail_url,
     space: raw.space,
     fuse: raw.fuse ?? [],
   };

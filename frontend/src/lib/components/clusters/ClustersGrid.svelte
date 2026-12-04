@@ -58,11 +58,13 @@
         <strong class="text-fg-1">{modes.searchTotal.toLocaleString()}</strong>
         {#if modes.similarTo}
           result{modes.searchTotal === 1 ? '' : 's'} like
-          <img
-            src={getThumbUrl(modes.similarTo, 64)}
-            alt="The source crop"
-            class="h-8 w-8 rounded-sm border border-line-strong object-cover"
-          />
+          {#if modes.similarThumbnailUrl}
+            <img
+              src={getThumbUrl(modes.similarThumbnailUrl, 64)}
+              alt="The source crop"
+              class="h-8 w-8 rounded-sm border border-line-strong object-cover"
+            />
+          {/if}
           <span class="font-medium text-accent-text">{modes.similarTo}</span>
         {:else if modes.imageQueryName}
           result{modes.searchTotal === 1 ? '' : 's'} like the picture
