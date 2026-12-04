@@ -18827,7 +18827,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/CoverageCount"
             },
-            "description": "Per signal: photos done, pending, failed.",
+            "description": "Per signal: photos done, pending, failed. Videos are not counted; their analysis is the jobs page `video_backlog`.",
             "title": "Coverage",
             "type": "object"
           },

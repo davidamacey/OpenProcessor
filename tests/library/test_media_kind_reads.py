@@ -260,10 +260,10 @@ _put(
 )
 _put(
     _repo('library_photo_reads'),
-    'video_aware',
-    "L-VI2: the people coverage counts the videos whose faces the analysis has not detected yet, by the ledger's "
-    "open face_detector rows and the photo's media_kind = 'video'",
-    'VIDEO_FACES_WAITING_SQL',
+    'photo_only',
+    "the face coverage counts the open ledger rows of photos only: a video's rows wait for the video analysis, "
+    'which the jobs page counts apart (video_backlog)',
+    'LEDGER_OPEN_SQL',
 )
 # --- video_aware, the share statements of chapter 15: the share rule is the photo-only predicate ----------------
 

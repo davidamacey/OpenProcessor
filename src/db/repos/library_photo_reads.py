@@ -56,18 +56,18 @@ PLACES_SQL = text(
     'WHERE project_id = :project AND geonames_id IS NOT NULL'
 )
 LEDGER_OPEN_SQL = text(
-    'SELECT kind, state, count(*)::bigint AS n FROM analysis_ledger '
-    "WHERE project_id = :project AND kind = ANY(:kinds) AND state IN ('pending', 'failed') "
-    'GROUP BY kind, state'
-)
-VIDEO_FACES_WAITING_SQL = text(
-    'SELECT count(*)::bigint FROM analysis_ledger l '
-    "WHERE l.project_id = :project AND l.kind = 'face_detector' AND l.state = 'pending' "
+    'SELECT l.kind, l.state, count(*)::bigint AS n FROM analysis_ledger l '
+    "WHERE l.project_id = :project AND l.kind = ANY(:kinds) AND l.state IN ('pending', 'failed') "
     'AND EXISTS (SELECT 1 FROM photos p WHERE p.photo_key = l.photo_key '
-    "AND p.media_kind = 'video')"
+    "AND p.media_kind = 'photo') "
+    'GROUP BY l.kind, l.state'
 )
-"""The videos whose faces are not detected yet: a video has no ``face_grouping`` row until its analysis
-finishes, so these are the people it still owes (``ix_analysis_ledger_open``, then the photo's primary key)."""
+"""The open ledger rows of the photos only: a video's face rows wait for the video analysis, which the jobs
+page counts (``video_backlog``), so they are no work of a photo analyser (``ix_analysis_ledger_open``, then
+the photo's primary key)."""
+VIDEO_ROWS_SQL = text('SELECT count(*)::bigint FROM library_videos WHERE project_id = :project')
+"""Every registered video of the project, trashed included, as ``sum_photos_now`` counts the photo row of each
+(``uq_library_videos_content_key``, index only)."""
 
 BASE_SQL = text(
     'SELECT p.image_id, p.content_sha256, p.imohash, p.source_identifier, p.storage_key, p.source_state, '
@@ -212,7 +212,8 @@ async def shown_photo_counts(session: AsyncSession, project_id: uuid.UUID) -> Sh
 
 
 async def stored_photo_total(session: AsyncSession, project_id: uuid.UUID) -> int:
-    """Every stored photo of the project, trashed and hidden included (``sum_photos_now``)."""
+    """Every stored photo row of the project, trashed and hidden included, and every video's (``sum_photos_now``);
+    take :func:`video_row_total` off for the photos."""
     return int((await session.execute(STORED_SQL, {'project': project_id})).scalar_one())
 
 
@@ -256,19 +257,16 @@ async def place_count_where(
 async def open_ledger_counts(
     session: AsyncSession, project_id: uuid.UUID, kinds: Sequence[str]
 ) -> Mapping[tuple[str, str], int]:
-    """``(kind, state) -> rows`` of the pending and failed ledger rows of ``kinds``: one grouped read
-    of ``ix_analysis_ledger_open``, which holds only the rows that are not done."""
+    """``(kind, state) -> rows`` of the pending and failed ledger rows of the photos for ``kinds``: one grouped
+    read of ``ix_analysis_ledger_open``, which holds only the rows that are not done."""
     rows = await session.execute(LEDGER_OPEN_SQL, {'project': project_id, 'kinds': list(kinds)})
     return {(r.kind, r.state): int(r.n) for r in rows}
 
 
-async def videos_waiting_for_faces(session: AsyncSession, project_id: uuid.UUID) -> int:
-    """The count of :data:`VIDEO_FACES_WAITING_SQL`, added to the open ``face_grouping`` rows by the
-    people coverage so a video counts once: before its analysis by its detector row, after it by its
-    grouping row. The people stage's own count leaves it out: the people job never takes a video."""
-    return int(
-        (await session.execute(VIDEO_FACES_WAITING_SQL, {'project': project_id})).scalar_one()
-    )
+async def video_row_total(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Every registered video of the project, trashed included: the part of :func:`stored_photo_total`
+    that is no photo."""
+    return int((await session.execute(VIDEO_ROWS_SQL, {'project': project_id})).scalar_one())
 
 
 # --- one photo's detail: each statement loads by the photo's key -------------------------------------

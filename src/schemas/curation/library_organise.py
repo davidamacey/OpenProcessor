@@ -618,7 +618,7 @@ class LibrarySummary(LibraryResponse):
     tracks_total: int
     photos_undated: int
     coverage: dict[str, CoverageCount] = Field(
-        description='Per signal: photos done, pending, failed.'
+        description='Per signal: photos done, pending, failed. Videos are not counted; their analysis is the jobs page `video_backlog`.'
     )
     favourites: int
     albums: int

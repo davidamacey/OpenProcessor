@@ -22,7 +22,7 @@ def fake_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     calls: dict[str, Any] = {
         'asked_kinds': None,
         'data_set': 'geonames-2026-11-24',
-        'videos_waiting': 0,
+        'video_rows': 0,
     }
 
     async def shown(session: Any, project: Any) -> reads.ShownPhotoCounts:
@@ -47,8 +47,8 @@ def fake_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         calls['asked_kinds'] = list(kinds)
         return {('face_detector', 'pending'): 6, ('face_detector', 'failed'): 1}
 
-    async def waiting(session: Any, project: Any) -> int:
-        return calls['videos_waiting']
+    async def video_rows(session: Any, project: Any) -> int:
+        return calls['video_rows']
 
     async def data_set(session: Any) -> str | None:
         return calls['data_set']
@@ -62,7 +62,7 @@ def fake_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'album_count': albums,
         'place_count': places,
         'open_ledger_counts': ledger,
-        'videos_waiting_for_faces': waiting,
+        'video_row_total': video_rows,
     }.items():
         monkeypatch.setattr(reads, name, fn)
     return calls
@@ -99,14 +99,15 @@ async def test_coverage_is_stored_minus_open_rows_and_skipped_counts_as_done(
 
 
 @pytest.mark.asyncio
-async def test_a_video_waiting_for_its_faces_is_people_pending_not_people_done(
+async def test_coverage_counts_photos_only_so_no_video_is_pending_or_done(
     fake_reads: dict[str, Any],
 ) -> None:
-    fake_reads['videos_waiting'] = 1
+    fake_reads['video_rows'] = 7  # the 100 stored rows are 93 photos and 7 videos
     out = await library_summary(None, SCOPE)  # type: ignore[arg-type]
+    assert (out.coverage['faces'].pending, out.coverage['faces'].failed) == (6, 1)
+    assert out.coverage['faces'].done == 86
     people = out.coverage['people']
-    assert (people.pending, people.failed, people.done) == (1, 0, 99)
-    assert out.coverage['faces'].pending == 6
+    assert (people.pending, people.failed, people.done) == (0, 0, 93)
 
 
 @pytest.mark.asyncio
