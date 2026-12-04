@@ -86,7 +86,7 @@
       <Button
         icon="look-up"
         class="touch:min-h-11"
-        title="Reads a share of the backup data in the repository to find damage, and restores nothing."
+        title="Each check reads the next share of the backup data to find damage, so all of it is read over several checks. Restores nothing."
         loading={busy === 'read'}
         disabled={closed || (busy !== null && busy !== 'read')}
         disabledReason={closed ? maintenance.state.message : otherBusy}
