@@ -95,9 +95,9 @@ def test_every_row_has_bars_and_a_ran_bar() -> None:
 def test_the_numbers_of_the_chapter_file_section_5() -> None:
     wanted = {
         'roundtrip_table_count_differences': (0.0, 'upper', 10),
-        'roundtrip_folded_summary_differences': (0.0, 'upper', 7),
-        'rollback_folded_summary_differences': (0.0, 'upper', 7),
-        'undo_folded_summary_differences': (0.0, 'upper', 7),
+        'roundtrip_folded_summary_differences': (0.0, 'upper', 11),
+        'rollback_folded_summary_differences': (0.0, 'upper', 11),
+        'undo_folded_summary_differences': (0.0, 'upper', 11),
         'roundtrip_original_hash_differences': (0.0, 'upper', 1),
         'rollback_read_only_writes_accepted': (0.0, 'upper', 10),
         'rollback_photos_still_trashed': (0.0, 'upper', 20),
@@ -305,9 +305,12 @@ def test_a_gpu_lease_is_runtime_state_the_restore_ends_not_the_persons_data() ->
 
 
 def test_the_compacted_tables_are_the_deltas_and_every_base_table_of_the_compactor() -> None:
+    from src.db.repos.sum_cluster_sql import CARD_TABLE, CLUSTER_SUMMARIES
     from src.db.repos.sum_compact import SPECS
 
-    assert set(snapshot.COMPACTED) == {'sum_deltas'} | {s.table for s in SPECS}
+    assert set(snapshot.COMPACTED) == (
+        {'sum_deltas', CARD_TABLE} | {s.table for s in SPECS} | {c.table for c in CLUSTER_SUMMARIES}
+    )
     assert set(snapshot.COUNT_IGNORE) == set(snapshot.RESTORE_WRITES) | set(snapshot.COMPACTED)
 
 
@@ -333,29 +336,47 @@ def test_the_hash_ignores_row_order_and_the_volatile_columns() -> None:
     assert snapshot.quote_ident('we"ird') == '"we""ird"'
 
 
-def test_the_folded_hash_sums_the_pending_deltas_into_their_keys_and_is_order_free() -> None:
-    from src.db.repos.sum_compact import SPECS
+def folded_view(view: str) -> snapshot.FoldedView:
+    return next(v for v in snapshot.FOLDED_VIEWS if v.view == view)
 
-    photo_counts = next(s for s in SPECS if s.view == 'photo_counts_now')
-    sql = snapshot.folded_sql(photo_counts)
+
+def test_the_folded_hash_sums_the_pending_deltas_into_their_keys_and_is_order_free() -> None:
+    sql = snapshot.folded_sql(folded_view('photo_counts_now'))
     assert 'FROM "photo_counts_now" GROUP BY "project_id", "photo_key" HAVING ' in sql
     for measure in ('n', 'labeled', 'validated', 'unlabeled', 'in_holdout'):
         assert f'sum("{measure}")::bigint AS "{measure}"' in sql
         assert f'sum("{measure}") <> 0' in sql
     assert "string_agg(h, '' ORDER BY h)" in sql
     assert 'md5(to_jsonb(f)::text) AS h' in sql
-    items = next(s for s in SPECS if s.view == 'sum_items_now')
-    assert '"class_validated", "excluded", "holdout"' in snapshot.folded_sql(items)
+    assert '"class_validated", "excluded", "holdout"' in snapshot.folded_sql(
+        folded_view('sum_items_now')
+    )
+
+
+def test_the_cluster_views_fold_by_partition_cluster_and_detector_and_leave_out_a_max_and_a_float() -> (
+    None
+):
+    sql = snapshot.folded_sql(folded_view('sum_cluster_now'))
+    assert (
+        'GROUP BY "partition_id", "project_id", "cluster_uid", "detector_class_name" HAVING ' in sql
+    )
+    assert 'sum("conf_n_live")::bigint AS "conf_n_live"' in sql
+    assert 'max_updated_live' not in sql  # a time column: left out like the kit's volatile columns
+    assert (
+        'conf_sum_live' not in sql
+    )  # a float sum differs in the last bit between folded and raw rows
+    assert '"run_id", "group_id"' in snapshot.folded_sql(folded_view('sum_cluster_dup_now'))
 
 
 def test_the_folded_totals_are_read_one_hash_per_summary_view(tmp_path: Path) -> None:
+    from src.db.repos.sum_cluster_sql import CLUSTER_SUMMARIES
     from src.db.repos.sum_compact import SPECS
 
     world = World()
     got = snapshot.take_folded(world.ctx(tmp_path).stack)
     assert got == world.live['folded']
-    assert set(got) == {s.view for s in SPECS}
-    assert len(SPECS) == bars.MIN_SUMMARIES
+    assert set(got) == {s.view for s in SPECS} | {c.view for c in CLUSTER_SUMMARIES}
+    assert len(got) == bars.MIN_SUMMARIES == 11
 
 
 def test_sha256sum_lines_are_parsed_and_others_refused() -> None:

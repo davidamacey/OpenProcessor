@@ -23,7 +23,6 @@ from scripts.bench.backup_eval_rows import (
     stack as stk,
     wire,
 )
-from src.db.repos.sum_compact import SPECS
 from tests.scripts._completeness_fakes import FakeApi
 
 
@@ -99,7 +98,7 @@ def library() -> dict[str, Any]:
     return {
         'counts': {t: i + 3 for i, t in enumerate(TABLES)},
         'hashes': {g: f'hash-{g}' for g in GROUPS},
-        'folded': {spec.view: f'fold-{spec.view}' for spec in SPECS},
+        'folded': {v.view: f'fold-{v.view}' for v in snapshot.FOLDED_VIEWS},
         'originals': {n: n * 16 for n in ORIGINAL_NAMES},
     }
 
