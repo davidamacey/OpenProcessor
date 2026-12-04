@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.bench._eval_api import judge
+from scripts.bench._eval_api import PatchApi, judge
+from scripts.library._import_common import ImportApi
 
 
 if TYPE_CHECKING:
@@ -13,7 +14,10 @@ if TYPE_CHECKING:
 
     from scripts.bench._eval_api import Bar
     from scripts.bench._eval_sets_ch9 import WorkTree
-    from scripts.library._import_common import ImportApi
+
+
+class KitApi(ImportApi, PatchApi, Protocol):
+    """The routes a kit row calls: JSON reads and writes, patches and the multipart upload."""
 
 
 class UnregisteredBarError(LookupError):
@@ -29,7 +33,7 @@ class Run:
     folders set (empty: the row's default name). ``judge_verdicts`` is the vision judge's answer for the colour row.
     """
 
-    api: ImportApi
+    api: KitApi
     project: str
     work: WorkTree
     root: str

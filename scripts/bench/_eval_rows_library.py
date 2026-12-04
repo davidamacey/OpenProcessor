@@ -61,6 +61,16 @@ def served_tree(api: Api, start: str) -> dict[str, int]:
     return seen
 
 
+def scan_set_photos(run: Run, set_name: str, folder: str, source: str) -> None:
+    """Read the photos of ``<set>/<folder>`` into the library as a folder source: a photo run, which is what starts
+    the jobs that follow a run (face names from files). A run that ended without storing them stops the row."""
+    scan = scan_folder_source(run.api, source, f'{run.root}/{set_name}/{folder}', run.timeout)
+    if scan['status'] not in SCAN_OK:
+        refuse(
+            f'the scan of the {set_name} set ended {scan["status"]}: {scan.get("error") or scan["progress"]}'
+        )
+
+
 def scan_folders_set(run: Run) -> str:
     """Put the folders set into the library as a folder source the way a person does, and answer the key
     prefix the tree serves for it (``source/<root>/<path>/``, ends in ``/``).
