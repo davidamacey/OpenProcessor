@@ -500,6 +500,7 @@ export interface BackupTargetPatch {
 
 export interface BackupVerifyRequest {
   run_id: string | null;
+  mode: string;
 }
 
 export interface BackupVerifyResult {

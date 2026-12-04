@@ -2660,7 +2660,7 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
   (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
   run that copied everything but photos erased while it ran is `partial`.
-- `POST /curation/backup/targets/{target_id}/verify` (body `{"run_id": <backup id or null>}`, `null` is the newest) checks a
+- `POST /curation/backup/targets/{target_id}/verify` (body `{"run_id": <backup id or null>, "mode": "restore" | "check"}`, `null` is the newest, `mode` defaults to `restore`; any other `mode`, the schedule's `auto` included, is a 422) checks a
   backup by restoring it, as a job (`backup_verify`), and answers the job; while another backup job runs it answers `409
   job_busy`. A copy that only exists is not a good copy: the check restores the backup's database dump on a separate scratch
   PostgreSQL server (never the live one), brings it to this version's schema, counts every table against the counts recorded
@@ -2672,7 +2672,9 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   install's schedule starts the same job for it: it reads one rotating share of the repository
   (`restic check --read-data-subset=n/t`, the target's `check_groups` shares in turn, so all of it is read in turn), and
   restores the copy only when no restore test has passed in the target's `verify_every_days`. Reading a share finds damaged
-  data but does not make a backup good, and a damaged share stops the job before the restore.
+  data but does not make a backup good, and a damaged share stops the job before the restore. `"mode": "check"` starts
+  only that read (the target's next share, no restore) when a person asks: a damaged share fails the job with its served
+  reason, a pass leaves the backup's `verified_at` as it was.
 - `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
   exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
   is made while a restore is under way (`restore_running`), while a library is kept from the last restore

@@ -551,6 +551,16 @@ async def test_a_verify_request_without_a_run_checks_the_newest_by_restoring(
 
 
 @pytest.mark.asyncio
+async def test_a_check_request_enqueues_the_job_in_check_mode(route: dict[str, Any]) -> None:
+    await verify.start_verify(
+        object(),  # type: ignore[arg-type]
+        str(route['target'].target_id),
+        BackupVerifyRequest(mode='check'),
+    )
+    assert route['params'] == {'target_id': str(route['target'].target_id), 'mode': 'check'}
+
+
+@pytest.mark.asyncio
 async def test_a_verify_request_names_the_backup_it_checks(route: dict[str, Any]) -> None:
     run = route['run']
     await verify.start_verify(
@@ -770,6 +780,46 @@ async def test_a_persons_request_restores_without_reading_a_share(job: Recorder)
     await verify.run_verify_job(_scheduled(job, mode='restore'))  # type: ignore[arg-type]
     assert 'check' not in job.names()
     assert 'restore' in job.names()
+
+
+@pytest.mark.asyncio
+async def test_a_persons_check_reads_a_share_and_restores_nothing(job: Recorder) -> None:
+    job.verified_at = None  # a restore test is due; a check does not do it
+    answer = await verify.run_verify_job(_scheduled(job, mode='check'))  # type: ignore[arg-type]
+    assert job.names() == [
+        'fail_stale_verifies',
+        'insert_verify_running',
+        'check',
+        'record_check',
+        'advance_check_group',
+        'finish_verify',
+    ]
+    assert answer['passed'] is True
+    assert answer['restored'] is False
+    assert job.written('finish_verify')[1]['status'] == 'succeeded'
+
+
+@pytest.mark.asyncio
+async def test_a_persons_check_that_reads_damage_leaves_the_run_not_verified(
+    job: Recorder,
+) -> None:
+    job.check = BackupVerifyResult(
+        passed=False, error_code='verify_mismatch', message=words.CHECK_DAMAGED, read_subset='1/28'
+    )
+    with pytest.raises(JobFailedError) as caught:
+        await verify.run_verify_job(_scheduled(job, mode='check'))  # type: ignore[arg-type]
+    assert caught.value.code == 'verify_mismatch'
+    assert job.names() == [
+        'fail_stale_verifies',
+        'insert_verify_running',
+        'check',
+        'record_check',
+        'finish_verify',
+    ]
+    finished = job.written('finish_verify')
+    assert finished[1]['status'] == 'failed'
+    assert finished[1]['error_code'] == 'verify_mismatch'
+    assert finished[1]['verify']['passed'] is False
 
 
 @pytest.mark.asyncio

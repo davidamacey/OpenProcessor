@@ -68,7 +68,8 @@ def flip_pack_byte(ctx: Ctx, spec: TargetSpec) -> str:
 
 
 def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
-    """Flip a byte in a pack file: ``check --read-data`` fails and the new run stays unverified; flip it back."""
+    """Flip a byte in a pack file: ``check --read-data`` fails and the product's data check (verify mode ``check``,
+    not the restore test, which never reads the pack) leaves the new run not verified; flip it back."""
     if not ctx.selected:
         refuse('the corruption row needs --target')
     bars = bars_for('corruption')
@@ -79,7 +80,12 @@ def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
     pack = flip_pack_byte(ctx, spec)
     try:
         damaged = ctx.stack.restic(spec, 'check', '--read-data', check=False)
-        cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
+        cx.finish_job(
+            ctx,
+            ctx.api.post(
+                cx.path(wire.TARGET_VERIFY, target_id=tid), {wire.VERIFY_MODE: wire.MODE_CHECK}
+            ),
+        )
         verified = cx.verify_passed(cx.newest_run(ctx, tid))
     finally:
         ctx.stack.exec(

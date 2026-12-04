@@ -886,6 +886,9 @@ def test_a_flipped_byte_fails_the_read_and_leaves_the_run_unverified_and_is_repa
         'corruption_check_failed_after_repair': 'pass',
     }
     assert world.flipped is False  # the repository was left as it was found
+    assert world.verify_bodies == [
+        {'mode': 'check'}
+    ]  # the restore test never reads the flipped pack
 
 
 def test_corruption_bars_fail_when_the_read_misses_it_or_the_run_is_verified(

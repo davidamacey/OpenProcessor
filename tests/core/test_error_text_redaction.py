@@ -12,7 +12,9 @@ from __future__ import annotations
 import io
 import json
 import logging
-from typing import Any
+import uuid
+from types import SimpleNamespace
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -24,6 +26,7 @@ from src.core import logging as app_logging
 from src.core.logging import ACCESS_LOGGER, StripQueryString
 from src.tasks import app as task_app
 from src.tasks.runtime.job_error import failure_message
+from src.tasks.runtime.job_task import log_handler_error
 from src.utils.log_redaction import REDACTED, scrub_leaking_lines
 
 
@@ -80,6 +83,35 @@ def test_a_traceback_with_a_database_detail_is_masked_after_it_is_formatted(
     assert out.strip(), 'nothing was rendered: the test checked nothing'
     assert MARK not in out
     assert 'UniqueViolation' in out
+
+
+def _caught_earlier() -> IntegrityError:
+    """The error as a job worker holds it: caught in one place, logged in another, outside any ``except``."""
+    try:
+        raise _violation()
+    except IntegrityError as exc:
+        return exc
+
+
+def test_an_exception_logged_outside_its_except_block_keeps_its_type_message_and_traceback(
+    rendered: io.StringIO,
+) -> None:
+    error = _caught_earlier()
+    logging.getLogger('canary.worker').error('handler_failed job_id=%s', 7, exc_info=error)
+    [line] = [json.loads(row) for row in rendered.getvalue().strip().splitlines()]
+    assert 'IntegrityError' in line['exception']
+    assert 'Traceback (most recent call last)' in line['exception']
+    assert '_caught_earlier' in line['exception']
+    assert MARK not in rendered.getvalue()
+
+
+def test_the_job_failure_log_line_carries_the_error_it_failed_with(rendered: io.StringIO) -> None:
+    kind = SimpleNamespace(name='cluster_run')
+    job = SimpleNamespace(job_id=uuid.uuid4())
+    log_handler_error(cast('Any', job), cast('Any', kind), ValueError('the reason of the fault'))
+    out = rendered.getvalue()
+    assert 'job_handler_failed' in out
+    assert 'ValueError: the reason of the fault' in json.loads(out.strip())['exception']
 
 
 def test_a_structlog_error_field_and_a_percent_argument_are_masked(rendered: io.StringIO) -> None:

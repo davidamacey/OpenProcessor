@@ -4582,10 +4582,21 @@
         "description": "``POST /curation/backup/targets/{target_id}/verify``: check one restore point, or the newest.",
         "examples": [
           {
+            "mode": "restore",
             "run_id": null
           }
         ],
         "properties": {
+          "mode": {
+            "default": "restore",
+            "description": "`restore` restores the copy on a scratch server and counts it; `check` reads the repository's data (the same share as the scheduled check) and restores nothing.",
+            "enum": [
+              "restore",
+              "check"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "run_id": {
             "anyOf": [
               {

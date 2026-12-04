@@ -6835,9 +6835,21 @@
         "additionalProperties": false,
         "description": "``POST /curation/backup/targets/{target_id}/verify``: check one restore point, or the newest.",
         "examples": [
-          {}
+          {
+            "mode": "restore"
+          }
         ],
         "properties": {
+          "mode": {
+            "default": "restore",
+            "description": "`restore` restores the copy on a scratch server and counts it; `check` reads the repository's data (the same share as the scheduled check) and restores nothing.",
+            "enum": [
+              "restore",
+              "check"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -90644,7 +90656,7 @@
     },
     "/curation/backup/targets/{target_id}/verify": {
       "post": {
-        "description": "Check a backup by restoring it on a scratch server and counting what came back; `run_id` names the\nbackup, `null` is the newest. The answer is the job. 404 for an unknown place or backup; 409 while another\nbackup job is running.",
+        "description": "Check a backup; `run_id` names it, `null` is the newest. `mode` `restore` (the default) restores it on a\nscratch server and counts what came back; `check` reads the repository's data, the same share as the\nscheduled check, and restores nothing. The answer is the job. 404 for an unknown place or backup; 409 while\nanother backup job is running; 422 for any other `mode`.",
         "operationId": "verify_backup_now_curation_backup_targets__target_id__verify_post",
         "parameters": [
           {

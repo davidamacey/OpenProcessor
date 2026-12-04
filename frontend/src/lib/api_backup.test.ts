@@ -69,12 +69,14 @@ describe('the backup routes', () => {
     await startBackupRun('t1');
     await startBackupVerify('t1', null);
     await startBackupVerify('t1', 'r7');
+    await startBackupVerify('t1', null, 'check');
     expect(call(0)).toMatchObject({
       path: `${API_PREFIX}/backup/targets/t1/run`,
       method: 'POST',
     });
-    expect(call(1).body).toEqual({ run_id: null });
-    expect(call(2).body).toEqual({ run_id: 'r7' });
+    expect(call(1).body).toEqual({ run_id: null, mode: 'restore' });
+    expect(call(2).body).toEqual({ run_id: 'r7', mode: 'restore' });
+    expect(call(3).body).toEqual({ run_id: null, mode: 'check' });
   });
 
   it('sends the restore, its undo and the discard to their routes', async () => {

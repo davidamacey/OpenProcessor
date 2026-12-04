@@ -29,7 +29,8 @@ sections "Maintenance mode", "Backup targets" and "Backup from the server's term
   during a run make it `partial`.
 - **Verify by restoring.** Job `backup_verify` restores the dump on a separate scratch PostgreSQL (never
   the live one), counts every table against the manifest and checks a 200-photo sample by hash. Failures
-  are `verify_mismatch`, `schema_too_new`, `not_enough_space`.
+  are `verify_mismatch`, `schema_too_new`, `not_enough_space`. The body's `mode` `check` runs only the
+  repository read of the scheduled job (the next share, no restore); `auto` is never accepted from a person.
 - **Restore.** Job `backup_restore`: refuses with `restore_running`, `kept_database_exists`,
   `backup_queue_paused`, `pooler_in_path`; confirmation is the point's `confirm_phrase` typed exactly
   (422 otherwise). The point's database is restored beside the live one as `<name>_restore_<stamp>`,

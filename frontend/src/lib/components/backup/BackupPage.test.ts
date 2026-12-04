@@ -235,6 +235,15 @@ describe('BackupPage', () => {
     expect(toasts()).toContain('Check finished');
   });
 
+  it('checks the data of the repository now, without a restore', async () => {
+    mountUi(BackupPage);
+    await settle();
+    byId('target-read').click();
+    await settle();
+    expect(api.startBackupVerify).toHaveBeenCalledWith(TARGET_ID, null, 'check');
+    expect(toasts()).toContain('Check finished');
+  });
+
   it('saves the changed settings and shows the target the server answered', async () => {
     vi.mocked(api.patchBackupTarget).mockResolvedValue(
       testTarget({ state_message: 'Saved. The next backup is at 04:00.' }),

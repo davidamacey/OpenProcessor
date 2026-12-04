@@ -113,9 +113,10 @@ async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
 async def verify_backup_now(
     session: DbSessionDep, target_id: str, body: BackupVerifyRequest
 ) -> JobRefWire:
-    """Check a backup by restoring it on a scratch server and counting what came back; `run_id` names the
-    backup, `null` is the newest. The answer is the job. 404 for an unknown place or backup; 409 while another
-    backup job is running."""
+    """Check a backup; `run_id` names it, `null` is the newest. `mode` `restore` (the default) restores it on a
+    scratch server and counts what came back; `check` reads the repository's data, the same share as the
+    scheduled check, and restores nothing. The answer is the job. 404 for an unknown place or backup; 409 while
+    another backup job is running; 422 for any other `mode`."""
     return await verify.start_verify(session, target_id, body)
 
 

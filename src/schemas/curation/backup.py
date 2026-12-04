@@ -60,6 +60,9 @@ BackupErrorCode = Literal[
     'jobs_still_running',
     'backup_interrupted',
 ]
+BackupVerifyMode = Literal['restore', 'check']
+"""The two ways a person starts a verify: restore a copy on a scratch server, or read the repository's data.
+The schedule's own way, ``auto``, is never accepted from a person."""
 BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
 """How a screen colours a state: served, so the frontend never names a state to pick a colour."""
 MaintenanceLevel = Literal['off', 'read_only', 'offline']
@@ -204,10 +207,17 @@ class BackupTargetPatch(LibraryWire):
 class BackupVerifyRequest(LibraryWire):
     """``POST /curation/backup/targets/{target_id}/verify``: check one restore point, or the newest."""
 
-    model_config = example(run_id=None)
+    model_config = example(run_id=None, mode='restore')
 
     run_id: str | None = Field(
         default=None, description='The restore point to check; null is the newest.'
+    )
+    mode: BackupVerifyMode = Field(
+        default='restore',
+        description=(
+            '`restore` restores the copy on a scratch server and counts it; `check` reads the'
+            " repository's data (the same share as the scheduled check) and restores nothing."
+        ),
     )
 
 

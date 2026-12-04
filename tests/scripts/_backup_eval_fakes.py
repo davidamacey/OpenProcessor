@@ -555,6 +555,7 @@ class Repo(Rollback):
         self.flipped = False
         self.check_when_flipped = 1
         self.verify_passed = False  # the newest run is a verify run whose own result this is
+        self.verify_bodies: list[dict[str, Any]] = []
         self.run_error: dict[str, str] = {}
         self.state: dict[str, str] = {}
         self.config_exists = False
@@ -584,8 +585,12 @@ class Repo(Rollback):
 
     def api(self) -> FakeApi:
         api = super().api()
-        api.on('POST', wire.TARGET_VERIFY, lambda _b, target_id: {wire.JOB_ID: 'job1'})
+        api.on('POST', wire.TARGET_VERIFY, self.start_verify)
         return api
+
+    def start_verify(self, body: dict[str, Any], target_id: str) -> dict[str, str]:
+        self.verify_bodies.append(body)
+        return {wire.JOB_ID: 'job1'}
 
     def overview(self) -> dict[str, Any]:
         return {
@@ -629,8 +634,11 @@ class Repo(Rollback):
         return None
 
     def run_row(self, target_id: str) -> dict[str, Any]:
+        asked = self.verify_bodies[-1].get('mode', 'restore') if self.verify_bodies else 'restore'
+        # A restore test restores from the dump and never reads the damaged pack; only a data check sees it.
+        passed = self.verify_passed or (self.flipped and asked == 'restore')
         return {
-            'run_id': REPO_RUN_ID, 'kind': 'verify', 'verified_at': None, 'verify': {'passed': self.verify_passed},
+            'run_id': REPO_RUN_ID, 'kind': 'verify', 'verified_at': None, 'verify': {'passed': passed},
             'error_code': self.run_error.get(target_id),
             **self.run_extra,
         }  # fmt: skip
