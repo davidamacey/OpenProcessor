@@ -197,6 +197,24 @@ class LandedObject:
     content: ContentRef
 
 
+@dataclass(frozen=True)
+class CopyItem:
+    """One photo to copy into another library's landing folder: ``key`` is a source file or a kept original
+    (the Python key of its ``storage_key``), ``sha256`` the hash its record holds."""
+
+    key: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class LandedCopy:
+    """One photo landed by :meth:`PhotoPathClient.land_copy`: ``key`` is the one asked for."""
+
+    key: str
+    landing_key: str
+    content: ContentRef
+
+
 def _batches[T](items: Sequence[T], size: int = MAX_ITEMS) -> list[Sequence[T]]:
     return [items[start : start + size] for start in range(0, len(items), size)]
 
@@ -617,6 +635,26 @@ class PhotoPathClient:
                 content=content_of(e),
             )
             for e, o in zip(entries, objects, strict=True)
+        ]
+
+    async def land_copy(
+        self, project_key: int, items: Sequence[CopyItem]
+    ) -> list[LandedCopy | PhotoPathError]:
+        """Stream source files and kept originals into the landing folder of library ``project_key``.
+
+        The front reads each file without following a symbolic link and refuses one whose SHA-256 is not
+        the item's (``digest_mismatch``); an answer is one entry per item, in input order.
+        """
+        wire = [
+            {'key': rust_key(i.key), 'project_key': project_key, 'sha256': i.sha256} for i in items
+        ]
+        entries = await self._results(
+            'land_copy', {}, 'items', wire, read_timeout=LAND_READ_TIMEOUT_SECONDS
+        )
+        return [
+            error_of(e, i.key)
+            or LandedCopy(key=i.key, landing_key=e['landing_key'], content=content_of(e))
+            for e, i in zip(entries, items, strict=True)
         ]
 
     async def adopt_upload(self, project_key: int, path: str, expect_sha256: str) -> AdoptAnswer:

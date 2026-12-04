@@ -660,7 +660,6 @@ const PENDING_ROUTES: Array<{
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
   { route: 'POST /account/devices/connect', lane: 'L-DC', chapter: 16, scope: 'global' },
   { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
-  { route: 'POST /shared/albums/*/copy', lane: 'L-CP', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
 ];
 const pendingKey = (scope: 'scoped' | 'global', route: string): string =>

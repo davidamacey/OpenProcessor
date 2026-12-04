@@ -506,8 +506,23 @@ async fn name_and_hash(
     call: &LandCall<'_>,
     part: LandedPart,
 ) -> Result<(String, String, String, u64), ItemError> {
+    name_by_content_and_hash(&call.landing, call.project, part).await
+}
+
+/// Give the part its content name under `project` and take the duplicate hash of the landed file; the
+/// one tail of every call that lands a file (`land`, `land_copy`).
+///
+/// # Errors
+///
+/// [`ErrorKind::Failed`] when the part cannot be named or the landed file cannot be hashed; no file
+/// of the part is left behind.
+pub(crate) async fn name_by_content_and_hash(
+    landing: &Landing,
+    project: ProjectId,
+    part: LandedPart,
+) -> Result<(String, String, String, u64), ItemError> {
     let part_path = part.path.clone();
-    let photo = match call.landing.name_by_content(call.project, part).await {
+    let photo = match landing.name_by_content(project, part).await {
         Ok(photo) => photo,
         Err(e) => {
             forget_file(&part_path).await;
@@ -522,7 +537,7 @@ async fn name_and_hash(
             photo.size,
         )),
         Err(e) => {
-            if let Err(remove) = call.landing.remove(&photo).await {
+            if let Err(remove) = landing.remove(&photo).await {
                 tracing::warn!(error = %remove, "a landed photo could not be removed");
             }
             Err(ItemError::new(

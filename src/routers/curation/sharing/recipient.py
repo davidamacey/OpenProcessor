@@ -2,7 +2,7 @@
 
 Albums shared with the person, their photos and pictures, the activity of an album, and the libraries
 shared as a partner. Lane L-AL holds the album routes; the activity routes are L-AC's, the partner routes
-(lane L-PA) are the last section, and L-CP appends its own. Every album route takes the share through
+(lane L-PA) are the last section, and L-CP's copy route ends the file. Every album route takes the share through
 ``AlbumScopeDep`` (the guard finds it live, binds its library and enforces the route's least role from
 ``ROUTE_ROLES``), so no handler can forget either.
 """
@@ -27,6 +27,7 @@ from src.routers.curation.sharing.scopes import (
     album_scope,
     partner_scope,
 )
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.sharing_reads import (
     CommentCreate,
@@ -36,6 +37,7 @@ from src.schemas.curation.sharing_reads import (
     ShareActivityItem,
     SharedAlbum,
     SharedAlbumEdit,
+    SharedCopy,
     SharedOrder,
     SharedPartners,
     SharedPhotoDetail,
@@ -45,7 +47,7 @@ from src.schemas.curation.sharing_reads import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.record.human import RevisionConflictError
-from src.services.sharing import activity, albums, partners, views
+from src.services.sharing import activity, albums, copy, partners, views
 from src.services.sharing.refusals import not_found
 
 
@@ -378,3 +380,19 @@ async def delete_shared_membership(
     """Leave the album: a direct share ends, a share through a group ends for you while you stay in the group."""
     await albums.leave(scope, share_id, _person(principal), request_context(request))
     return Response(status_code=204)
+
+
+@router.post('/albums/{share_id}/copy', status_code=202, response_model=JobRefWire)
+async def post_shared_copy(
+    scope: AlbumScopeDep,
+    share_id: str,
+    body: SharedCopy,
+    principal: PrincipalDep,
+    response: Response,
+) -> JobRefWire:
+    """Copy photos of your own library into the album (a contributor or an editor). The job reads each photo under
+    your library's own rules, never copies one the album's library already holds, and answers how many photos were
+    added and how many were not. 404 for a library that is not yours, 409 `location_forbidden` when your library's
+    location policy keeps no place, 409 `job_busy` while another copy into this album runs."""
+    set_no_store(response)
+    return await copy.start(scope, share_id, _person(principal), body)

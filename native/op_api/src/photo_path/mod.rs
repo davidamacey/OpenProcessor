@@ -11,6 +11,7 @@ pub mod forget_originals;
 pub mod items;
 pub mod keep;
 pub mod land;
+pub mod land_copy;
 pub mod link_originals;
 pub mod motion_photo;
 pub mod originals_present;
@@ -36,6 +37,7 @@ pub fn router(state: &AppState) -> Router {
         .merge(forget_originals::route())
         .merge(keep::route())
         .merge(land::route())
+        .merge(land_copy::route())
         .merge(link_originals::route())
         .merge(motion_photo::routes())
         .merge(originals_present::route())

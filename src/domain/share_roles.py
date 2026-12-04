@@ -58,6 +58,8 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('PUT', f'{_ALBUM}/order'): EDITOR,
         ('DELETE', f'{_ALBUM}/photos'): CONTRIBUTOR,
         ('DELETE', f'{_ALBUM}/membership'): VIEWER,
+        # lane L-CP: a contributor or an editor copies photos of their own library into the album
+        ('POST', f'{_ALBUM}/copy'): CONTRIBUTOR,
         # activity (lane L-AC): a viewer may read, comment, like, and delete their own line
         ('GET', f'{_ALBUM}/activity'): VIEWER,
         ('POST', f'{_ALBUM}/activity'): VIEWER,

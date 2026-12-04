@@ -502,6 +502,60 @@ async def test_land_sends_the_object_refs_and_reads_the_landed_file() -> None:
     assert got[1] == PhotoPathError('s3://b/big.jpg', 'too_large', 'big')
 
 
+@pytest.mark.asyncio
+async def test_land_copy_names_the_target_library_and_the_recorded_hash_per_item() -> None:
+    seen: list[Any] = []
+    entry = {
+        'key': 'projects/3/originals/ab/' + SHA,
+        'landing_key': 'landing/12/h.u.0',
+        'size': 4,
+        'imohash': 'a' * 32,
+        'sha256': SHA,
+    }
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        seen.append(body)
+        return [
+            entry,
+            {'key': 'source/x.jpg', 'error': {'kind': 'digest_mismatch', 'detail': 'no'}},
+        ]
+
+    got = await _client(_echo(results)).land_copy(
+        12,
+        [
+            photo_path.CopyItem(f'store/projects/3/originals/ab/{SHA}', SHA),
+            photo_path.CopyItem('source/x.jpg', SHA_B),
+        ],
+    )
+    assert seen[0] == {
+        'items': [
+            {'key': f'projects/3/originals/ab/{SHA}', 'project_key': 12, 'sha256': SHA},
+            {'key': 'source/x.jpg', 'project_key': 12, 'sha256': SHA_B},
+        ]
+    }
+    assert got[0] == photo_path.LandedCopy(
+        f'store/projects/3/originals/ab/{SHA}', 'landing/12/h.u.0', ContentRef(4, 'a' * 32, SHA)
+    )
+    assert got[1] == PhotoPathError('source/x.jpg', 'digest_mismatch', 'no')
+
+
+@pytest.mark.asyncio
+async def test_land_copy_sends_at_most_512_items_a_call_and_keeps_the_order() -> None:
+    sizes: list[int] = []
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        sizes.append(len(body['items']))
+        return [
+            {'landing_key': f'landing/12/{i["key"]}', 'size': 1, 'imohash': 'a' * 32, 'sha256': SHA}
+            for i in body['items']
+        ]
+
+    items = [photo_path.CopyItem(f'source/{n}.jpg', SHA) for n in range(1100)]
+    got = await _client(_echo(results)).land_copy(12, items)
+    assert sizes == [512, 512, 76]
+    assert [g.key for g in got] == [i.key for i in items]
+
+
 IMAGE_A = 'a' * 32
 IMAGE_B = 'b' * 32
 CROP = '0123456789abcdef_0.jpg'
