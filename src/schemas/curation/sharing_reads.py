@@ -10,6 +10,8 @@ prefix; every permission is a served flag. The shared vocabulary, ids and bounds
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from src.schemas.curation.library_browse import AlbumSort
@@ -359,6 +361,48 @@ class SharedCopy(LibraryWire):
 
     from_project: str = Field(description="The contributor's own library.")
     image_ids: list[str] = Field(min_length=1, max_length=MAX_COPY_PHOTOS)
+
+
+class SharedCopyResult(LibraryResponse):
+    """What a finished copy did: the photos added, the ones not added (whatever the reason) and the ones the
+    contributor's own library rules kept out."""
+
+    added: int
+    not_added: int
+    left_out_by_rules: int
+    cancelled: bool
+
+
+class SharedCopyStatus(LibraryResponse):
+    """``GET {R}/albums/{share_id}/copy/{job_id}``: one copy, to the contributor who started it."""
+
+    model_config = example(
+        id='0b1f3a9e-6f0a-4c1b-9a53-2d6a1d4c7e10',
+        status='completed',
+        done=4,
+        total=4,
+        result={'added': 3, 'not_added': 1, 'left_out_by_rules': 0, 'cancelled': False},
+        message='3 photos added. 1 photo not added.',
+    )
+
+    id: str
+    status: Literal[
+        'queued',
+        'running',
+        'paused',
+        'cancelling',
+        'completed',
+        'completed_with_errors',
+        'failed',
+        'cancelled',
+        'interrupted',
+    ]
+    done: int | None = Field(description='Photos handled so far; null before the job reports.')
+    total: int | None
+    result: SharedCopyResult | None = Field(description='Null until the copy ends.')
+    message: str | None = Field(
+        description='The sentence to show when the copy ended; null before.'
+    )
 
 
 # --- activity ----------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import type {
   GroupMembers,
   GuestName,
   JobRefWire,
+  LibraryOpResponse,
   LikeCreate,
   LinkCreate,
   LinkEdit,
@@ -48,6 +49,7 @@ import type {
   SharedAlbum,
   SharedAlbumEdit,
   SharedCopy,
+  SharedCopyStatus,
   SharedOrder,
   SharedPartners,
   SharedPhotoDetail,
@@ -189,11 +191,14 @@ export function getLinkUploads(
   );
 }
 
-/** `DELETE {L}/shares/links/{link_id}/uploads`: 202, the guests' photos go to the trash. */
-export function removeLinkUploads(linkId: string): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(`${scoped()}/library/shares/links/${id(linkId)}/uploads`, {
-    method: 'DELETE',
-  });
+/** `DELETE {L}/shares/links/{link_id}/uploads`: the guests' photos go to the trash; `op_id` undoes it, `job_id` above 200 photos. */
+export function removeLinkUploads(linkId: string): Promise<LibraryOpResponse> {
+  return apiFetch<LibraryOpResponse>(
+    `${scoped()}/library/shares/links/${id(linkId)}/uploads`,
+    {
+      method: 'DELETE',
+    },
+  );
 }
 
 /** `GET {L}/partners` */
@@ -469,6 +474,20 @@ export function removeSharedPhotos(
     `${globalApi()}/shared/albums/${id(shareId)}/photos`,
     { method: 'DELETE', body: JSON.stringify(body) },
     undefined,
+    GLOBAL,
+  );
+}
+
+/** `GET {R}/albums/{share_id}/copy/{job_id}`: the progress and result, to the contributor who started it. */
+export function getSharedCopy(
+  shareId: string,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<SharedCopyStatus> {
+  return apiFetch<SharedCopyStatus>(
+    `${globalApi()}/shared/albums/${id(shareId)}/copy/${id(jobId)}`,
+    {},
+    signal,
     GLOBAL,
   );
 }

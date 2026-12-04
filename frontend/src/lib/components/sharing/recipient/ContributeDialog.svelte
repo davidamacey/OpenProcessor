@@ -47,9 +47,13 @@
     busy = true;
     error = null;
     try {
-      await uploadToSharedAlbum(shareId, files, ctrl.signal);
-      ondone({ kind: 'upload', count: files.length });
-      onclose();
+      const out = await uploadToSharedAlbum(shareId, files, ctrl.signal);
+      if (out.accepted > 0) ondone({ kind: 'upload', count: out.accepted });
+      if (out.refused.length > 0) {
+        error = out.refused.join(' ');
+      } else {
+        onclose();
+      }
     } catch (e) {
       error = apiErrorText(e);
     } finally {

@@ -19,7 +19,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { SharedAlbum, SharedPhoto } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, SharedAlbum, SharedPhoto } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getSharedAlbum,
@@ -37,6 +37,7 @@
   import { toastStore } from '$stores/toast.svelte';
   import ActivityPanel from './ActivityPanel.svelte';
   import AlbumEditDialog from './AlbumEditDialog.svelte';
+  import CopyProgress from './CopyProgress.svelte';
   import ContributeDialog, { type Contributed } from './ContributeDialog.svelte';
   import SharedGrid from './SharedGrid.svelte';
   import SharedTile from './SharedTile.svelte';
@@ -64,7 +65,7 @@
   let editing = $state(false);
   let confirm = $state<{ act: 'remove'; ids: string[] } | { act: 'leave' } | null>(null);
   let busy = $state(false);
-  let copying = $state<string | null>(null);
+  let copying = $state.raw<JobRefWire | null>(null);
   let addButton = $state<HTMLElement | null>(null);
 
   const wide =
@@ -202,7 +203,7 @@
   }
 
   function contributed(what: Contributed): void {
-    if (what.kind === 'copy') copying = what.job.label;
+    if (what.kind === 'copy') copying = what.job;
     else {
       toastStore.success(`${plural(what.count, 'photo')} sent to this album`);
       attempt++;
@@ -310,23 +311,15 @@
     </PageHeader>
 
     {#if copying}
-      <div
-        class="mb-3 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface-1 px-3 py-2 text-body text-fg-1"
-        role="status"
-        data-testid="copying"
-      >
-        <span class="min-w-0 flex-1">{copying}</span>
-        <Button
-          size="sm"
-          icon="refresh-cw"
-          onclick={() => {
-            copying = null;
-            attempt++;
-          }}
-        >
-          Show new photos
-        </Button>
-      </div>
+      <CopyProgress
+        {shareId}
+        job={copying}
+        onrefresh={() => {
+          copying = null;
+          attempt++;
+        }}
+        ondismiss={() => (copying = null)}
+      />
     {/if}
 
     {#if mode === 'select'}

@@ -20,7 +20,13 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.domain.content_ref import ContentRef
 from src.domain.share_roles import ROUTE_ROLES
-from src.domain.share_words import CONTRIBUTOR, COPY_NEEDS_KEEP_WORDS, COPY_SLICE
+from src.domain.share_words import (
+    CONTRIBUTOR,
+    COPY_FAILED_WORDS,
+    COPY_NEEDS_KEEP_WORDS,
+    COPY_SLICE,
+    copy_result_words,
+)
 from src.routers._access import ROUTE_ACCESS
 from src.schemas.curation.sharing_reads import SharedCopy
 from src.services.accounts import AccountRefusalError
@@ -431,3 +437,114 @@ def test_a_contributor_names_a_library_that_is_not_theirs_and_gets_the_one_404(
     for slug in ('holiday', album_library):
         answer = _ask(shared, client, as_person(shared.alice), slug)
         assert (answer.status_code, answer.json()['detail']['error']) == (404, 'share_not_found')
+
+
+# --- the status route --------------------------------------------------------------------------------------
+
+
+def test_the_status_route_is_a_shared_route_for_a_contributor_or_better() -> None:
+    key = ('GET', '/curation/shared/albums/{share_id}/copy/{job_id}')
+    assert ROUTE_ACCESS[key] == 'shared'
+    assert ROUTE_ROLES[key] == CONTRIBUTOR
+
+
+def _row(**over: Any) -> Any:
+    row = types.SimpleNamespace(
+        id=uuid.uuid4(),
+        status='completed',
+        params={'share_id': SHARE, 'contributor': 5},
+        progress={'done': 3, 'total': 4, 'stage': 'copying', 'counters': {'added': 3}},
+        result={'added': 3, 'not_added': 1, 'left_out_by_rules': 2},
+    )
+    for name, value in over.items():
+        setattr(row, name, value)
+    return row
+
+
+@pytest.fixture
+def status_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {'row': _row()}
+
+    class Session:
+        async def run_sync(self, fn: Any) -> Any:
+            return fn(None)
+
+    @asynccontextmanager
+    async def share_read(_scope: Any):
+        yield Session()
+
+    def get_one(_session: Any, flt: Any, job_id: uuid.UUID) -> Any:
+        state['asked'] = (flt.project_id, tuple(flt.kinds), job_id)
+        row = state['row']
+        return None if row is None else types.SimpleNamespace(row=row)
+
+    monkeypatch.setattr(copy.views, 'share_read', share_read)
+    monkeypatch.setattr(copy.listing, 'get_one', get_one)
+    return state
+
+
+@pytest.mark.asyncio
+async def test_the_contributor_who_started_the_copy_reads_its_result_and_the_words(
+    status_world: dict[str, Any],
+) -> None:
+    job = status_world['row'].id
+    got = await copy.status(_scope(), SHARE, 5, job)
+    assert status_world['asked'] == (PROJECT, ('share_copy',), job)
+    assert got.status == 'completed'
+    assert got.result is not None
+    assert (got.result.added, got.result.not_added, got.result.left_out_by_rules) == (3, 1, 2)
+    assert got.result.cancelled is False
+    assert got.message == copy_result_words(3, 1, 2, cancelled=False)
+    assert (got.done, got.total) == (3, 4)
+
+
+@pytest.mark.asyncio
+async def test_a_running_copy_has_progress_and_no_result(status_world: dict[str, Any]) -> None:
+    status_world['row'] = _row(status='running', result=None)
+    got = await copy.status(_scope(), SHARE, 5, status_world['row'].id)
+    assert got.result is None
+    assert got.message is None
+    assert got.status == 'running'
+
+
+@pytest.mark.asyncio
+async def test_a_failed_copy_has_a_sentence_and_no_result(status_world: dict[str, Any]) -> None:
+    status_world['row'] = _row(status='failed', result=None)
+    got = await copy.status(_scope(), SHARE, 5, status_world['row'].id)
+    assert got.result is None
+    assert got.message == COPY_FAILED_WORDS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'params',
+    [
+        {'share_id': SHARE, 'contributor': 6},
+        {'share_id': 'c' * 8, 'contributor': 5},
+        {},
+    ],
+)
+async def test_anyone_else_and_another_albums_job_get_the_one_404(
+    status_world: dict[str, Any], params: dict[str, Any]
+) -> None:
+    status_world['row'] = _row(params=params)
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy.status(_scope(), SHARE, 5, status_world['row'].id)
+    assert caught.value.status_code == 404
+    assert caught.value.detail['error'] == 'share_not_found'
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_job_is_the_same_404(status_world: dict[str, Any]) -> None:
+    status_world['row'] = None
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy.status(_scope(), SHARE, 5, uuid.uuid4())
+    assert caught.value.status_code == 404
+
+
+def test_the_result_words_say_what_happened_in_the_contributors_terms() -> None:
+    assert copy_result_words(3, 1, 2, cancelled=False) == (
+        '3 photos added. 1 photo not added. 2 photos left out by your rules.'
+    )
+    assert copy_result_words(1, 0, 0, cancelled=False) == '1 photo added.'
+    assert copy_result_words(0, 0, 0, cancelled=True) == 'Stopped. No photos added.'

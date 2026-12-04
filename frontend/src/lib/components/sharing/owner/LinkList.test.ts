@@ -6,7 +6,10 @@ vi.mock('$lib/api_sharing', () => ({
   rotateLink: vi.fn(),
   removeLinkUploads: vi.fn(),
 }));
+vi.mock('$lib/api_library', () => ({ undoLibraryOperation: vi.fn() }));
+import { undoLibraryOperation } from '$lib/api_library';
 import { removeLinkUploads, revokeLink, rotateLink } from '$lib/api_sharing';
+import { toastStore } from '$stores/toast.svelte';
 import LinkList from '$lib/components/sharing/owner/LinkList.svelte';
 import { linkCreated, shareLink } from '$lib/test/fixtures/sharing';
 import { mountUi } from '$lib/test/mountUi';
@@ -15,6 +18,8 @@ afterEach(() => {
   vi.mocked(revokeLink).mockReset();
   vi.mocked(rotateLink).mockReset();
   vi.mocked(removeLinkUploads).mockReset();
+  vi.mocked(undoLibraryOperation).mockReset();
+  toastStore.toasts = [];
   document.body.textContent = '';
 });
 
@@ -81,6 +86,41 @@ describe('LinkList', () => {
     expect(document.body.textContent).toContain('3 photos added through');
     confirmButton('Remove the photos').click();
     await vi.waitFor(() => expect(removeLinkUploads).toHaveBeenCalledWith('l1'));
+  });
+
+  it('offers to undo the removal with the served operation id', async () => {
+    vi.mocked(removeLinkUploads).mockResolvedValue({
+      dry_run: false,
+      n_photos: 3,
+      changes: {},
+      op_id: 'op-9',
+      job_id: null,
+    });
+    vi.mocked(undoLibraryOperation).mockResolvedValue({} as never);
+    const onchanged = open();
+    await choose("Remove this link's uploads");
+    confirmButton('Remove the photos').click();
+    await vi.waitFor(() => expect(toastStore.toasts).toHaveLength(1));
+    const toast = toastStore.toasts[0]!;
+    expect(toast.action?.label).toBe('Undo');
+    toast.action!.run();
+    await vi.waitFor(() => expect(undoLibraryOperation).toHaveBeenCalledWith('op-9'));
+    await vi.waitFor(() => expect(onchanged).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers no undo for a removal that runs as a job', async () => {
+    vi.mocked(removeLinkUploads).mockResolvedValue({
+      dry_run: false,
+      n_photos: 300,
+      changes: {},
+      op_id: null,
+      job_id: 'job-1',
+    });
+    open();
+    await choose("Remove this link's uploads");
+    confirmButton('Remove the photos').click();
+    await vi.waitFor(() => expect(toastStore.toasts).toHaveLength(1));
+    expect(toastStore.toasts[0]!.action).toBeUndefined();
   });
 
   it('turns a revoked link into one that cannot be stopped again', async () => {

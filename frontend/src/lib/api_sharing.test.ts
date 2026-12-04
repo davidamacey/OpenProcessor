@@ -163,6 +163,7 @@ describe('the signed-in person ({U}) and a recipient ({R})', () => {
     });
     await api.removeSharedPhotos('s1', { image_ids: ['i1'] });
     await api.copyToSharedAlbum('s1', { from_project: 'mine', image_ids: ['i2'] });
+    await api.getSharedCopy('s1', 'j/1');
     await api.leaveSharedAlbum('s1');
     const seen = fetchMock.mock.calls.map(
       (_, n) => `${call(n).init.method ?? 'GET'} ${call(n).url.pathname}`,
@@ -177,6 +178,7 @@ describe('the signed-in person ({U}) and a recipient ({R})', () => {
       'PUT /curation/shared/albums/s1/order',
       'DELETE /curation/shared/albums/s1/photos',
       'POST /curation/shared/albums/s1/copy',
+      'GET /curation/shared/albums/s1/copy/j%2F1',
       'DELETE /curation/shared/albums/s1/membership',
     ]);
     expect(call(3).url.searchParams.get('cursor')).toBe('c2');

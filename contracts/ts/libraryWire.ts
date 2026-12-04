@@ -4200,6 +4200,22 @@ export interface SharedCopy {
   image_ids: string[];
 }
 
+export interface SharedCopyResult {
+  added: number;
+  not_added: number;
+  left_out_by_rules: number;
+  cancelled: boolean;
+}
+
+export interface SharedCopyStatus {
+  id: string;
+  status: string;
+  done: number | null;
+  total: number | null;
+  result: SharedCopyResult | null;
+  message: string | null;
+}
+
 export interface SharedOrder {
   image_ids: string[];
   after_image_id: string | null;
