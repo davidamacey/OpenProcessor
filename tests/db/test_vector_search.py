@@ -338,6 +338,9 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
 
 
 # --- what the re-index job reads from the record (``src/db/repos/reindex_reads.py``) ---------------
+# ``limit`` 1 is ``switch.has_missing``, which the ``op.periodic.embedding_backfill`` tick asks of each non-primary
+# space: the same statement, so it holds the same plan (a key-ordered walk that probes the vector key and stops at the
+# first hole; with no hole it walks the project's whole key range once per tick).
 
 
 @pytest.mark.parametrize(
@@ -348,13 +351,14 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
         (Target.FRAME, 'ix_photos_project_photo'),
     ],
 )
+@pytest.mark.parametrize('limit', [64, 1], ids=['a_page', 'the_beat_check_for_a_hole'])
 def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_the_vector_key(
-    pg: PgDatabase, search_world: World, target: Target, index: str
+    pg: PgDatabase, search_world: World, target: Target, index: str, limit: int
 ) -> None:
     space = search_world.box_space if target is Target.BOX else search_world.item_space
     table = space.vector_table
     sql = reindex_reads.page_sql(target, table, missing_only=True)
-    params: dict[str, Any] = {'project': search_world.project, 'after': 0, 'limit': 64}
+    params: dict[str, Any] = {'project': search_world.project, 'after': 0, 'limit': limit}
     if target is Target.BOX:
         params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
 

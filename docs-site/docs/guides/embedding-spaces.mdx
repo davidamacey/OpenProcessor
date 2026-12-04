@@ -48,3 +48,7 @@ embedding_evaluation_missing` until an evaluation of the candidate against the c
 exists; `force` waives only the missing evaluation. The primary space cannot be retired.
 Cancel without `abandon` leaves the space `building`, so it can be restarted as a backfill; with
 `abandon` the space is marked failed and its partial vectors are cleared.
+
+Ingest writes only the primary space. A ready space that is not primary is kept current by the beat: every
+`OP_EMBEDDING_BACKFILL_S` seconds (600; `0` turns it off) it looks for a photo, box or object with no vector in the
+space, including a photo edited in place, and starts the same `backfill` job as the route above.

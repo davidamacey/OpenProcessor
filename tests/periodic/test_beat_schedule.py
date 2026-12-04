@@ -19,6 +19,7 @@ EXPECTED = {
     'backup_maintenance',
     'ingest_dispatch',
     'open_vocab_sweep',
+    'embedding_backfill',
     'job_stats',
     'vlm_batch_staging_sweep',
     'upload_sweep',
@@ -102,6 +103,14 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
 
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
     assert set(worker_app.conf.beat_schedule) == EXPECTED
+
+
+def test_the_embedding_backfill_tick_runs_every_ten_minutes_and_can_be_turned_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert build_schedule()['embedding_backfill']['schedule'] == 600.0
+    monkeypatch.setenv('OP_EMBEDDING_BACKFILL_S', '0')
+    assert 'embedding_backfill' not in build_schedule()
 
 
 def test_the_video_prepare_tick_runs_every_ten_minutes() -> None:

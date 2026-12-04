@@ -121,3 +121,7 @@ SHARE_NOTIFY = 105
 # pg_try_advisory_xact_lock(106, 0) and, for the zip files of each library, (106, <project lock_key>): the hourly sweep of
 # a link's visitor sessions and share zip files (chapter 15, lane L-SL).
 SHARE_SWEEP = 106
+# pg_try_advisory_xact_lock(107, <project lock_key>): the ten-minute tick that starts the backfill of each ready space
+# that is not primary and has a hole in one library or workspace project (the job itself is one at a time per space by
+# its exclusive scope).
+EMBEDDING_BACKFILL = 107

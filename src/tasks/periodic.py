@@ -13,6 +13,7 @@ from src.services.periodic import (
     backup,
     cluster_refresh,
     direct_upload_sweep,
+    embedding_backfill,
     gpu_arbiter,
     ingest_dispatch,
     job_stats,
@@ -70,6 +71,12 @@ def ingest_dispatch_tick() -> None:
 def open_vocab_sweep_tick() -> None:
     """Start the next open-vocabulary drain of each project that left images pending."""
     run_periodic('open_vocab_sweep', open_vocab_sweep.tick())
+
+
+@app.task(name='op.periodic.embedding_backfill', **_TICK)
+def embedding_backfill_tick() -> None:
+    """Start the backfill of each ready space that is not primary and has photos, boxes or objects without a vector."""
+    run_periodic('embedding_backfill', embedding_backfill.tick())
 
 
 @app.task(name='op.periodic.upload_sweep', **_TICK)
