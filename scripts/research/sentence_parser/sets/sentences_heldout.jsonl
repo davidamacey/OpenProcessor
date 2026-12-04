@@ -58,7 +58,7 @@
 {"id": "H058", "text": "Athens with a brown bag", "chips": [{"kind": "place", "value": "locality:3041197"}], "words": ["brown", "bag"]}
 {"id": "H059", "text": "Kyoto laptop with Anna", "chips": [{"kind": "place", "value": "locality:3025552"}, {"kind": "class", "value": "laptop"}, {"kind": "person", "value": "P151"}], "words": []}
 {"id": "H060", "text": "Venice camping photos", "chips": [{"kind": "place", "value": "locality:3013977"}, {"kind": "meaning", "value": "camping"}], "words": ["camping"]}
-{"id": "H061", "text": "bird Victoria, Crown Princess of Sweden spring 2020 my Fuji", "chips": [{"kind": "class", "value": "bird"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["victoria", "crown", "princess", "sweden"]}
+{"id": "H061", "text": "bird Princess Margaret, Countess of Snowdon spring 2020 my Fuji", "chips": [{"kind": "class", "value": "bird"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["princess", "margaret", "countess", "snowdon"]}
 {"id": "H062", "text": "calm Kyoto with Zoran Zaev last year", "chips": [{"kind": "place", "value": "locality:3025552"}, {"kind": "person", "value": "P077"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["calm"]}
 {"id": "H063", "text": "Prague with a Galaxy", "chips": [{"kind": "place", "value": "locality:2989249"}, {"kind": "camera_model", "value": "galaxy"}], "words": []}
 {"id": "H064", "text": "Xiaomi whiteboard last month", "chips": [{"kind": "camera_make", "value": "xiaomi"}, {"kind": "meaning", "value": "whiteboard"}, {"kind": "date", "value": "2026-06-01..2026-06-30"}], "words": ["whiteboard"]}
