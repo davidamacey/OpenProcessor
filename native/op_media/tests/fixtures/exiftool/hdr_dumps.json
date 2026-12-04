@@ -1,0 +1,169 @@
+{
+ "about": "Tags ExifTool 12.76 printed (-j -G1 -n -fast, the HDR_TAGS of the capture read) for public sample files; the files are never committed. \"embedded\" is the -j -G3:4 -a -ee3 read of the second image of an Apple JPEG. Written by hand from tools in .claude/tmp, not by a codegen script.",
+ "cases": [
+  {
+   "name": "apple_gainmap_new.jpg",
+   "source": "https://github.com/google/libultrahdr/blob/main/tests/data/apple_gainmap_new.jpg",
+   "licence": "CC-BY-4.0",
+   "tags": {
+    "File:MIMEType": "image/jpeg",
+    "MPF0:NumberOfImages": 2
+   },
+   "expected": "gain_map",
+   "embedded": {
+    "Doc2:HDRGainMapVersion": 131072
+   }
+  },
+  {
+   "name": "apple_gainmap_v1.jpg",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/apple_gainmap_v1.jpg",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/jpeg",
+    "MPF0:NumberOfImages": 2
+   },
+   "expected": "gain_map",
+   "embedded": {
+    "Doc2:HDRGainMapVersion": 65536
+   }
+  },
+  {
+   "name": "paris_exif_xmp_gainmap_bigendian.jpg",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/paris_exif_xmp_gainmap_bigendian.jpg",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/jpeg",
+    "XMP-hdrgm:Version": 1.0,
+    "MPF0:NumberOfImages": 2
+   },
+   "expected": "gain_map"
+  },
+  {
+   "name": "gainmap_hevc_16x16.heic",
+   "source": "https://github.com/google/libultrahdr/blob/main/tests/data/gainmap_hevc_16x16.heic",
+   "licence": "CC-BY-4.0",
+   "tags": {
+    "File:MIMEType": "image/heic",
+    "QuickTime:CompatibleBrands": [
+     "mif1",
+     "heic",
+     "tmap",
+     "miaf"
+    ],
+    "QuickTime:TransferCharacteristics": 1
+   },
+   "expected": "gain_map"
+  },
+  {
+   "name": "seine_hdr_gainmap_srgb.avif",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/seine_hdr_gainmap_srgb.avif",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "XMP-hdrgm:Version": 1.0,
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1A",
+     "tmap"
+    ],
+    "QuickTime:TransferCharacteristics": 16
+   },
+   "expected": "gain_map"
+  },
+  {
+   "name": "colors_hdr_srgb.avif",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/colors_hdr_srgb.avif",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "XMP-hdrgm:Version": 1.0,
+    "QuickTime:AuxiliaryImageType": "urn:com:photo:aux:hdrgainmap",
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1A"
+    ],
+    "QuickTime:TransferCharacteristics": 16
+   },
+   "expected": "gain_map"
+  },
+  {
+   "name": "colors_hdr_rec2020.avif",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/colors_hdr_rec2020.avif",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "XMP-hdrgm:Version": 1.0,
+    "QuickTime:AuxiliaryImageType": "urn:com:photo:aux:hdrgainmap",
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1A"
+    ],
+    "QuickTime:TransferCharacteristics": 16
+   },
+   "expected": "gain_map"
+  },
+  {
+   "name": "hdr_cosmos01000_cicp9-16-9_yuv420_limited_qp40.avif",
+   "source": "https://github.com/AOMediaCodec/av1-avif/blob/main/testFiles/Netflix/avif/hdr_cosmos01000_cicp9-16-9_yuv420_limited_qp40.avif",
+   "licence": "av1-avif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1B"
+    ],
+    "QuickTime:TransferCharacteristics": 16
+   },
+   "expected": "pq"
+  },
+  {
+   "name": "made_hlg.avif",
+   "source": null,
+   "licence": "generated here with ffmpeg: libaom-av1, -color_trc arib-std-b67, 64x48 testsrc; not a download",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1B"
+    ],
+    "QuickTime:TransferCharacteristics": 18
+   },
+   "expected": "hlg"
+  },
+  {
+   "name": "colors_sdr_srgb.avif",
+   "source": "https://github.com/AOMediaCodec/libavif/blob/main/tests/data/colors_sdr_srgb.avif",
+   "licence": "libavif BSD-2-Clause",
+   "tags": {
+    "File:MIMEType": "image/avif",
+    "QuickTime:CompatibleBrands": [
+     "avif",
+     "mif1",
+     "miaf",
+     "MA1A"
+    ],
+    "QuickTime:TransferCharacteristics": 13
+   },
+   "expected": "none"
+  },
+  {
+   "name": "jpeg_image.jpg",
+   "source": "https://github.com/google/libultrahdr/blob/main/tests/data/jpeg_image.jpg",
+   "licence": "CC-BY-4.0",
+   "tags": {
+    "File:MIMEType": "image/jpeg"
+   },
+   "expected": "none"
+  }
+ ]
+}

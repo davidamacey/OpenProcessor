@@ -716,6 +716,40 @@ def _content_identifier_cases() -> list[tuple[str, dict[str, Any]]]:
     ]  # fmt: skip
 
 
+def _hdr_cases() -> list[tuple[str, dict[str, Any]]]:
+    """The HDR kind: a gain map first, then PQ or HLG of a HEIF or AVIF still, else none; no tag table
+    (no ``File:MIMEType``) is unknown. The signals of recorded public samples are in ``hdr_dumps.json``."""
+    mime, tc = 'File:MIMEType', 'QuickTime:TransferCharacteristics'
+    avif, heic, jpeg = {mime: 'image/avif'}, {mime: 'image/heic'}, {mime: 'image/jpeg'}
+    return [
+        ('hdr_plain_jpeg', dict(jpeg)),
+        ('hdr_plain_jpeg_with_make', {MAKE: 'Acme', **jpeg}),
+        ('hdr_no_tag_table', {MAKE: 'Acme'}),
+        ('hdr_error_no_table', {ERROR_KEY: 'File format error'}),
+        ('hdr_adobe_gain_map', {**jpeg, 'XMP-hdrgm:Version': '1.0'}),
+        ('hdr_adobe_gain_map_number', {**jpeg, 'XMP-hdrgm:Version': 1.0}),
+        ('hdr_apple_gain_map_merged', {**jpeg, 'XMP-HDRGainMap:HDRGainMapVersion': 131072}),
+        ('hdr_aux_image_gain_map', {**heic, 'QuickTime:AuxiliaryImageType': 'urn:com:apple:photo:2020:aux:hdrgainmap'}),
+        ('hdr_aux_image_alpha', {**avif, 'QuickTime:AuxiliaryImageType': 'urn:mpeg:mpegB:cicp:systems:auxiliary:alpha'}),
+        ('hdr_tmap_brand_list', {**heic, 'QuickTime:CompatibleBrands': ['mif1', 'heic', 'tmap']}),
+        ('hdr_tmap_brand_text', {**heic, 'QuickTime:CompatibleBrands': 'tmap'}),
+        ('hdr_brands_without_tmap', {**heic, 'QuickTime:CompatibleBrands': ['mif1', 'heic']}),
+        ('hdr_pq_avif', {**avif, tc: 16}),
+        ('hdr_pq_heic', {**heic, tc: 16}),
+        ('hdr_pq_text', {**avif, tc: '16'}),
+        ('hdr_hlg_avif', {**avif, tc: 18}),
+        ('hdr_hlg_float', {**avif, tc: 18.0}),
+        ('hdr_sdr_transfer', {**avif, tc: 13}),
+        ('hdr_transfer_bool', {**avif, tc: True}),
+        ('hdr_pq_of_a_jpeg_is_none', {**jpeg, tc: 16}),
+        ('hdr_pq_of_a_video_is_none', {mime: 'video/mp4', tc: 16}),
+        ('hdr_gain_map_beats_pq', {**avif, tc: 16, 'XMP-hdrgm:Version': '1.0'}),
+        ('hdr_null_gain_map_tag', {**jpeg, 'XMP-hdrgm:Version': None}),
+        ('hdr_edit_and_maker_note_tags_are_no_signal', {**jpeg, 'XMP-crs:HDREditMode': 1, 'XMP-GCamera:HDRPMakerNote': 'x', 'Apple:HDRHeadroom': 1.5}),
+        ('hdr_mime_not_text', {mime: 5}),
+    ]  # fmt: skip
+
+
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
     cases: list[tuple[str, dict[str, Any]]] = [
         *_status_cases(),
@@ -733,6 +767,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_region_cases(),
         *_projection_cases(),
         *_content_identifier_cases(),
+        *_hdr_cases(),
         *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]
@@ -818,7 +853,13 @@ VIDEOS: dict[str, list[str]] = {
 def _tag_args(path: str = '', *, sidecar: bool = False) -> list[str]:
     """The arguments of the pool's request; a QuickTime container is read without ``-fast``."""
     capture_metadata, _ = _domain()
-    own = capture_metadata.SIDECAR_TAGS if sidecar else capture_metadata.EXIFTOOL_TAGS
+    from src.domain import capture_hdr
+
+    own = (
+        capture_metadata.SIDECAR_TAGS
+        if sidecar
+        else (*capture_metadata.EXIFTOOL_TAGS, *capture_hdr.HDR_TAGS)
+    )
     wanted = (*own, ERROR_KEY)
     fast = [] if Path(path).suffix.lower() in QUICKTIME_SUFFIXES else ['-fast']
     return ['-j', '-G1', *fast, '-n', *(f'-{tag}' for tag in wanted)]
@@ -927,6 +968,8 @@ def _encode(obj: Any) -> Any:
 
 def build() -> dict[str, Any]:
     capture_metadata, location_policy = _domain()
+    from src.domain import capture_hdr
+
     if capture_metadata.FILE_ERROR_KEY != ERROR_KEY:
         raise SystemExit('the file error key changed')
     parse_rows = []
@@ -963,6 +1006,7 @@ def build() -> dict[str, Any]:
         'source': 'src/domain/capture_metadata.py parse_capture, src/domain/location_policy.py apply_location_policy',
         'parser_version': capture_metadata.PARSER_VERSION,
         'exiftool_tags': list(capture_metadata.EXIFTOOL_TAGS),
+        'hdr_tags': list(capture_hdr.HDR_TAGS),
         'sidecar_tags': list(capture_metadata.SIDECAR_TAGS),
         'file_error_key': ERROR_KEY,
         'policies': list(location_policy.LOCATION_POLICIES),

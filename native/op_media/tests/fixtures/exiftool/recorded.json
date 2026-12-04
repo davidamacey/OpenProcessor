@@ -60,79 +60,103 @@
   "-QuickTime:CreateDate",
   "-Keys:Make",
   "-Keys:Model",
+  "-XMP-mwg-rs:RegionType",
+  "-XMP-MP:RegionPersonDisplayName",
+  "-XMP-GPano:ProjectionType",
+  "-Apple:ContentIdentifier",
+  "-Keys:ContentIdentifier",
+  "-File:MIMEType",
+  "-XMP-hdrgm:Version",
+  "-XMP-HDRGainMap:HDRGainMapVersion",
+  "-QuickTime:AuxiliaryImageType",
+  "-QuickTime:CompatibleBrands",
+  "-QuickTime:TransferCharacteristics",
+  "-MPF0:NumberOfImages",
   "-ExifTool:Error"
  ],
  "rows": [
   {
    "name": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_table_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_cmyk_bad_huffman_data.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_cmyk_bad_huffman_data.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_cmyk_bad_huffman_data.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_cmyk_truncated.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_cmyk_truncated.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_cmyk_truncated.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_png_bad_crc.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_bad_crc.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_bad_crc.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_png_bad_idat_crc.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_bad_idat_crc.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_bad_idat_crc.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_png_truncated.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_truncated.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_png_truncated.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_progressive_no_eoi.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_progressive_no_eoi.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_progressive_no_eoi.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_progressive_truncated.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_progressive_truncated.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_progressive_truncated.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_soi_garbage.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_soi_garbage.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_soi_garbage.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -145,398 +169,462 @@
   {
    "name": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_bytes_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_trailing_jpeg_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_after_sos_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_half_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_half_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_half_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_half_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_half_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_half_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/damaged_truncated_no_eoi_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/huge_png_bomb.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/huge_png_bomb.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/huge_png_bomb.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/huge_png_header.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/huge_png_header.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/huge_png_header.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_baseline_420_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_420_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_420_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_baseline_422_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_422_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_422_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_baseline_444_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_444_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_444_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_baseline_gpu.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_gpu.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_gpu.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_baseline_grey_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_grey_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_baseline_grey_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_cmyk.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_cmyk_grid.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk_grid.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk_grid.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_cmyk_progressive.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk_progressive.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_cmyk_progressive.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_1.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_1.jpg",
-    "IFD0:Orientation": 1
+    "IFD0:Orientation": 1,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_2.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_2.jpg",
-    "IFD0:Orientation": 2
+    "IFD0:Orientation": 2,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_3.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_3.jpg",
-    "IFD0:Orientation": 3
+    "IFD0:Orientation": 3,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_4.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_4.jpg",
-    "IFD0:Orientation": 4
+    "IFD0:Orientation": 4,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_5.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_5.jpg",
-    "IFD0:Orientation": 5
+    "IFD0:Orientation": 5,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_6.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_6.jpg",
-    "IFD0:Orientation": 6
+    "IFD0:Orientation": 6,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_7.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_7.jpg",
-    "IFD0:Orientation": 7
+    "IFD0:Orientation": 7,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_8.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_8.jpg",
-    "IFD0:Orientation": 8
+    "IFD0:Orientation": 8,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_9.jpg",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/jpeg_exif_orientation_9.jpg",
-    "IFD0:Orientation": 9
+    "IFD0:Orientation": 9,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_progressive.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_progressive.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_progressive.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_progressive_grey.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_progressive_grey.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_progressive_grey.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_srgb_profile_small.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_srgb_profile_small.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_srgb_profile_small.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_3.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_3.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_3.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_6.jpg",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_6.jpg"
+    "SourceFile": "native/frame_engine/tests/golden/host/jpeg_xmp_orientation_6.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_1bit.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_1bit.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_1bit.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_exif_orientation_3.png",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/png_exif_orientation_3.png",
-    "IFD0:Orientation": 3
+    "IFD0:Orientation": 3,
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_exif_orientation_6.png",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/png_exif_orientation_6.png",
-    "IFD0:Orientation": 6
+    "IFD0:Orientation": 6,
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_grey16.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_grey16.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_grey16.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_grey16_trns.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_grey16_trns.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_grey16_trns.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_interlaced.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_interlaced.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_interlaced.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_l.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_l.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_l.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_la.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_la.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_la.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_p.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_p.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_p.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_p_transparency.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_p_transparency.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_p_transparency.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_rgb.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_rgb.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_rgb.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_rgb16.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_rgb16.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_rgb16.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_rgba.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_rgba.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_rgba.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/png_rgba16.png",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/png_rgba16.png"
+    "SourceFile": "native/frame_engine/tests/golden/host/png_rgba16.png",
+    "File:MIMEType": "image/png"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_cmyk.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_cmyk.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_cmyk.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_cmyk_grid.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_cmyk_grid.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_cmyk_grid.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_deflate.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_deflate.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_deflate.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_exif_orientation_6.tif",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/tiff_exif_orientation_6.tif",
-    "IFD0:Orientation": 6
+    "IFD0:Orientation": 6,
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_jpeg.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_jpeg.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_jpeg.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_l.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_l.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_l.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_lzw.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_lzw.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_lzw.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_p.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_p.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_p.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_packbits.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_packbits.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_packbits.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_rgb.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_rgb.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_rgb.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/tiff_rgba.tif",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/tiff_rgba.tif"
+    "SourceFile": "native/frame_engine/tests/golden/host/tiff_rgba.tif",
+    "File:MIMEType": "image/tiff"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/webp_exif_orientation_6.webp",
    "row": {
     "SourceFile": "native/frame_engine/tests/golden/host/webp_exif_orientation_6.webp",
-    "IFD0:Orientation": 6
+    "IFD0:Orientation": 6,
+    "File:MIMEType": "image/webp"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/webp_lossless.webp",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossless.webp"
+    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossless.webp",
+    "File:MIMEType": "image/webp"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/webp_lossless_rgba.webp",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossless_rgba.webp"
+    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossless_rgba.webp",
+    "File:MIMEType": "image/webp"
    }
   },
   {
    "name": "native/frame_engine/tests/golden/host/webp_lossy.webp",
    "row": {
-    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossy.webp"
+    "SourceFile": "native/frame_engine/tests/golden/host/webp_lossy.webp",
+    "File:MIMEType": "image/webp"
    }
   },
   {
    "name": "tests/fixtures/sample_image.jpg",
    "row": {
-    "SourceFile": "tests/fixtures/sample_image.jpg"
+    "SourceFile": "tests/fixtures/sample_image.jpg",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -554,7 +642,8 @@
     "ExifIFD:LensModel": "Test Lens 35mm",
     "ExifIFD:FocalLength": 35,
     "ExifIFD:FocalLengthIn35mmFormat": 52,
-    "IFD0:Orientation": 6
+    "IFD0:Orientation": 6,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -570,7 +659,8 @@
     "Composite:GPSLatitude": -47.5,
     "Composite:GPSLongitude": -8.25,
     "Composite:GPSAltitude": -410,
-    "Composite:GPSDateTime": "2024:03:05 13:22:11Z"
+    "Composite:GPSDateTime": "2024:03:05 13:22:11Z",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -579,7 +669,8 @@
     "SourceFile": "scenario/tagged_gps_north_east_void.jpg",
     "GPS:GPSStatus": "V",
     "Composite:GPSLatitude": 12.5,
-    "Composite:GPSLongitude": 100.25
+    "Composite:GPSLongitude": 100.25,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -587,14 +678,16 @@
    "row": {
     "SourceFile": "scenario/tagged_gps_zero_zero.jpg",
     "Composite:GPSLatitude": 0,
-    "Composite:GPSLongitude": 0
+    "Composite:GPSLongitude": 0,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "scenario/tagged_create_date_only",
    "row": {
     "SourceFile": "scenario/tagged_create_date_only.jpg",
-    "ExifIFD:CreateDate": "2023:12:31 23:59:59"
+    "ExifIFD:CreateDate": "2023:12:31 23:59:59",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -604,7 +697,8 @@
     "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
     "GPS:GPSDateStamp": "2024:03:05",
     "GPS:GPSTimeStamp": "13:22:11",
-    "Composite:GPSDateTime": "2024:03:05 13:22:11Z"
+    "Composite:GPSDateTime": "2024:03:05 13:22:11Z",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -612,14 +706,16 @@
    "row": {
     "SourceFile": "scenario/tagged_camera_only.jpg",
     "IFD0:Make": "Another Maker",
-    "IFD0:Model": "Z 9"
+    "IFD0:Model": "Z 9",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
    "name": "scenario/tagged_orientation_3",
    "row": {
     "SourceFile": "scenario/tagged_orientation_3.jpg",
-    "IFD0:Orientation": 3
+    "IFD0:Orientation": 3,
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -636,7 +732,8 @@
     "Composite:GPSLatitude": 47.5,
     "Composite:GPSLongitude": 8.25,
     "Composite:GPSAltitude": 12,
-    "Composite:GPSDateTime": "2024:03:05 13:22:11Z"
+    "Composite:GPSDateTime": "2024:03:05 13:22:11Z",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -644,7 +741,8 @@
    "row": {
     "SourceFile": "scenario/tagged_serial_and_software.jpg",
     "ExifIFD:SerialNumber": "SN-0042",
-    "IFD0:Software": "Test Editor 2.1"
+    "IFD0:Software": "Test Editor 2.1",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -661,7 +759,8 @@
      "dog"
     ],
     "IPTC:Keywords": "bird",
-    "XMP-lr:HierarchicalSubject": "Animals|Cat"
+    "XMP-lr:HierarchicalSubject": "Animals|Cat",
+    "File:MIMEType": "image/jpeg"
    }
   },
   {
@@ -674,21 +773,42 @@
     "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
     "QuickTime:CreateDate": "2024:03:05 13:22:11",
     "Keys:Make": "Apple",
-    "Keys:Model": "Test Phone"
+    "Keys:Model": "Test Phone",
+    "File:MIMEType": "video/mp4",
+    "QuickTime:CompatibleBrands": [
+     "isom",
+     "iso2",
+     "avc1",
+     "mp41"
+    ]
    }
   },
   {
    "name": "scenario/video_integer_date_only",
    "row": {
     "SourceFile": "scenario/video_integer_date_only.mp4",
-    "QuickTime:CreateDate": "2024:03:05 13:22:11"
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "File:MIMEType": "video/mp4",
+    "QuickTime:CompatibleBrands": [
+     "isom",
+     "iso2",
+     "avc1",
+     "mp41"
+    ]
    }
   },
   {
    "name": "scenario/video_no_date",
    "row": {
     "SourceFile": "scenario/video_no_date.mp4",
-    "QuickTime:CreateDate": "0000:00:00 00:00:00"
+    "QuickTime:CreateDate": "0000:00:00 00:00:00",
+    "File:MIMEType": "video/mp4",
+    "QuickTime:CompatibleBrands": [
+     "isom",
+     "iso2",
+     "avc1",
+     "mp41"
+    ]
    }
   },
   {

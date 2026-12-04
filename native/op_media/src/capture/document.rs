@@ -101,5 +101,6 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
         "face_regions": meta.face_regions.iter().map(region).collect::<Vec<_>>(),
         "projection": meta.projection,
         "content_identifier": meta.content_identifier,
+        "hdr_kind": meta.hdr_kind,
     })
 }

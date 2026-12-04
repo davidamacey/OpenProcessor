@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from src.domain.capture_hdr import hdr_kind
 from src.domain.capture_regions import parse_regions
 from src.domain.quicktime_time_rules import rule_for
 
@@ -39,7 +40,9 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-PARSER_VERSION: Final = 'capture@5'
+    from src.domain.phone_words import HdrKind
+
+PARSER_VERSION: Final = 'capture@6'
 
 #: The GPano tag of a 360 photo (https://exiftool.org/TagNames/XMP.html#GPano).
 PROJECTION_TAG: Final = 'XMP-GPano:ProjectionType'
@@ -289,6 +292,8 @@ class CaptureMetadata:
     else ``None``."""
     content_identifier: str | None = None
     """Apple's ``ContentIdentifier``: a Live Photo's still and its clip carry the same one; else ``None``."""
+    hdr_kind: HdrKind | None = None
+    """How the file carries HDR (:mod:`src.domain.capture_hdr`); ``None`` when the read printed no tag table."""
 
 
 def _projection(value: Any) -> Literal['equirectangular'] | None:
@@ -762,7 +767,9 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
     wanted = {key: tags[key] for key in EXIFTOOL_TAGS if key in tags}
     unreadable = FILE_ERROR_KEY in tags
     if not wanted:
-        return CaptureMetadata(exif_status='malformed' if unreadable else 'absent')
+        return CaptureMetadata(
+            exif_status='malformed' if unreadable else 'absent', hdr_kind=hdr_kind(tags)
+        )
     make = _first_text(wanted, _MAKE_TAGS, _TEXT_MAX)
     when = _parse_time(wanted, make)
     location = parse_location(wanted)
@@ -790,6 +797,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         face_regions=parse_regions(tags.get(XMP_REGION_INFO_TAG), tags.get(XMP_REGION_INFO_MP_TAG)),
         projection=_projection(tags.get(PROJECTION_TAG)),
         content_identifier=_first_text(wanted, CONTENT_IDENTIFIER_TAGS, _TEXT_MAX),
+        hdr_kind=hdr_kind(tags),
     )
 
 

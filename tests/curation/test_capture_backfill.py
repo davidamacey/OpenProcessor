@@ -273,8 +273,8 @@ def test_the_policy_keeps_no_speed_direction_reference_or_datum(policy: str) -> 
     assert row['has_location'] is True
 
 
-def test_the_stamp_is_version_five_and_a_new_version_is_a_new_analyser() -> None:
-    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '5')
+def test_the_stamp_is_version_six_and_a_new_version_is_a_new_analyser() -> None:
+    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '6')
 
 
 @pytest.mark.asyncio
@@ -288,7 +288,7 @@ async def test_the_reader_is_registered_under_its_version(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(capture, 'get_or_create_analyser', register)
     await capture.capture_analyser(cast('Any', object()))
-    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '5', 'params': {}}]
+    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '6', 'params': {}}]
 
 
 @pytest.mark.asyncio

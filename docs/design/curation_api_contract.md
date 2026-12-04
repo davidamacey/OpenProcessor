@@ -3524,9 +3524,11 @@ other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files
 (Apple pairs and extracted clips alike), else null.
 
 **360 photos.** `photo_capture.projection` is `equirectangular` when the file's `XMP-GPano:ProjectionType` says so and null for every
-other value (capture parser `capture@5`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
+other value (capture parser `capture@6`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
 served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
 from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
+
+**HDR.** `photo_capture.hdr_kind` is `gain_map`, `pq`, `hlg` or `none`, read from the file's tags by the capture reader (`src/domain/capture_hdr.py`, held to the front by `contracts/json/capture_cases.json`; ExifTool `XMP-hdrgm:Version`, `XMP-HDRGainMap:HDRGainMapVersion` of the second image of an Apple JPEG, `QuickTime:AuxiliaryImageType`, the `tmap` brand and `QuickTime:TransferCharacteristics` 16 or 18 of a HEIF or AVIF still), and null until the photo has been read. It is served as `PhotoDetail.hdr_kind` with its words in `PhotoDetail.hdr_label`.
 
 ## Printed books, calendars and prints, chapter 12 (lane L-PD)
 

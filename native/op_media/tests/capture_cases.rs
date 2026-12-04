@@ -9,7 +9,7 @@ use std::path::Path;
 
 use common::capture_json;
 use op_media::capture::{
-    EXIFTOOL_TAGS, FILE_ERROR_KEY, LocationPolicy, PARSER_VERSION, SIDECAR_TAGS,
+    EXIFTOOL_TAGS, FILE_ERROR_KEY, HDR_TAGS, LocationPolicy, PARSER_VERSION, SIDECAR_TAGS,
     apply_location_policy, parse_capture, parse_capture_with_sidecar, unknown_capture,
 };
 use serde_json::{Map, Value};
@@ -35,6 +35,13 @@ fn the_constants_are_the_python_ones() {
         .map(|t| t.as_str().unwrap())
         .collect();
     assert_eq!(tags, EXIFTOOL_TAGS);
+    let hdr: Vec<&str> = c["hdr_tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    assert_eq!(hdr, HDR_TAGS);
     let sidecar: Vec<&str> = c["sidecar_tags"]
         .as_array()
         .unwrap()

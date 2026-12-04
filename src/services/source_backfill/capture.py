@@ -104,6 +104,7 @@ def capture_row(
         'gps_datum': None if place is None else place.datum,
         'projection': kept.projection,
         'content_identifier': kept.content_identifier,
+        'hdr_kind': kept.hdr_kind,
     }
 
 

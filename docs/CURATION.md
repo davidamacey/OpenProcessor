@@ -548,7 +548,9 @@ form and HEIC motion photos are not taken out yet.
 A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer
 opens it as a sphere: drag or use the arrow buttons to look around, scroll or the plus and minus to zoom, the full-screen button
 to fill the screen. If the picture cannot be shown as a sphere it is shown flat. Photos already in a library get their 360 flag
-the next time their metadata is read again (the capture reader is now `capture@5`).
+the next time their metadata is read again (the capture reader is now `capture@6`).
+
+A photo's HDR kind is read from its own tags when it is read: `gain_map` (an Ultra HDR JPEG, an Apple gain map JPEG or HEIC, an AVIF or HEIC with a tone map), `pq` or `hlg` (a HEIC or AVIF still with that transfer characteristic) or `none`. The photo's info says it ("HDR (gain map)", "HDR (PQ)", "HDR (HLG)", "Standard range") and says nothing until the photo has been read. A photo already stored is read once more after the update (`capture@6`). No pixel is read for it.
 
 ## Text on objects
 
