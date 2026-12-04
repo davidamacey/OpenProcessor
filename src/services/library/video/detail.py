@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.media import MediaSettings
 from src.config.project_context import project_api_base
-from src.config.video_engine import analysis_enabled
 from src.db.repos import (
     library_video_reads as reads,
     video_dispatch_reads as dispatch_reads,
@@ -27,6 +26,7 @@ from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo
 from src.schemas.curation.library_video_analysis import VideoAnalysis
 from src.services.library.query import library_scope
 from src.services.library.video import captions, highlights, storyboard_files
+from src.services.library.video.engine_state import analysis_running
 from src.services.library.video.objects import objects_of_video
 from src.services.library.video.track import choose_track
 from src.services.library.video.transcript_link import read_transcript, with_speakers
@@ -120,7 +120,9 @@ async def read_video_detail(
         probe_types=[probe_type(s) for s in probe_specs(facts, transcode_on)],
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,
-        analysis=None if analysis is None else build_analysis(analysis, on=analysis_enabled()),
+        analysis=None
+        if analysis is None
+        else build_analysis(analysis, on=await analysis_running()),
         objects=await objects_of_video(session, project_id, video['photo_key']),
         captions=await captions.tracks_of_video(session, project_id, image_id, video['photo_key']),
         storyboard_url=None

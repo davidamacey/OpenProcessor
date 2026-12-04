@@ -53,6 +53,23 @@ async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words
     assert got.analysis.words == 'Waiting to be analysed.'
 
 
+async def test_with_no_video_engine_ready_the_detail_says_analysis_is_not_running_and_what_to_do(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fixtures.fake_valkey import FakeValkey
+
+    from src.services import resource_links
+    from src.services.library.video import engine_state
+
+    down = FakeValkey({engine_state.ENGINES_READY_KEY: ('0', 180)})
+    monkeypatch.setattr(resource_links, 'valkey_client', lambda: FakeValkey(down.data))
+    got = await _detail()
+    assert got.analysis is not None
+    assert got.analysis.state == 'off'
+    assert 'not running on this server' in got.analysis.words
+    assert 'start the video engine' in got.analysis.words
+
+
 async def test_the_storyboard_is_linked_only_once_a_whole_one_is_recorded(world: World) -> None:
     assert (await _detail()).storyboard_url is None
     world.video = video_row(

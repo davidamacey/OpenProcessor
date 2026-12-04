@@ -737,6 +737,27 @@ Rules, all enforced:
 
 Measured scaling is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md#multi-gpu-pe-encoding-228).
 
+### Video analysis
+
+Videos are registered, played and trimmed by the default install. **Analysing** them (what is in them, the
+people, the words on screen, the moments you can search for) is done by the video engine, an optional
+service that needs an NVIDIA card with a hardware video decoder (NVDEC). Until it runs, each video says
+"Video analysis is not running on this server" and is not searched by what is in it.
+
+The engine's image stands on NVIDIA's DeepStream container, whose licence governs redistribution, so it is
+built on your machine from a checkout and never pulled:
+
+```bash
+make video-engine-image                                  # build it (from a checkout)
+docker compose --profile video up -d video-engine-0      # one card (VIDEO_ENGINE_0_GPU_ID, default 0)
+docker compose --profile video-second-gpu up -d video-engine-1   # a second card (default 2)
+```
+
+The first start builds the engine's TensorRT models (a few minutes); it is ready when `docker compose ps`
+shows it healthy. The one-minute dispatch tick then queues every waiting video, newest first. `OP_VIDEO_ANALYSE=off`
+registers videos and never analyses them (for a machine with no card), and `OP_VIDEO_ENGINE_URLS` lists the engines'
+`host:port` addresses. More: [docker/video-engine/README.md](docker/video-engine/README.md).
+
 ---
 
 See [The control plane](#the-control-plane-postgresql-valkey-and-the-workers) for running more
