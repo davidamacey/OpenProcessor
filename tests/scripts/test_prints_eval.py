@@ -619,6 +619,19 @@ def test_the_book_is_made_from_the_memory_that_holds_the_planted_person_not_a_la
 
 
 @needs_font
+def test_a_memory_with_a_few_photos_of_one_person_is_enough_for_the_eligibility_row(
+    tmp_path: Path,
+) -> None:
+    """A memory curates a few photos and spreads its people: 3 of one person make the stale slots the bar reads."""
+    k, api = _kit(tmp_path)
+    for i in range(3, 24):
+        api.photos[f'img{i}']['faces'] = []
+    rows = _by(rows_eligibility.row_eligibility(k))
+    assert {name: rows[name]['k'] for name in rows}['eligibility_not_stale'] == 0
+    assert rows['eligibility_not_stale']['n'] == 3
+
+
+@needs_font
 def test_a_library_without_the_planted_person_stops_the_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -676,11 +689,32 @@ def test_a_density_per_centimetre_is_read_as_per_inch() -> None:
 def test_print_sizes_are_300_ppi_pixel_counts_within_one() -> None:
     four_by_six = {'width_mm': 101.6, 'height_mm': 152.4}
     assert rows_files.expected_pixels(four_by_six) == (1800, 1200)
-    sizes = [four_by_six, {'width_mm': 127.0, 'height_mm': 177.8}]
-    assert not rows_files.size_fault((1800, 1200), sizes)
-    assert not rows_files.size_fault((1200, 1801), sizes)
-    assert rows_files.size_fault((1810, 1200), sizes)
-    assert rows_files.size_fault((1800, 1000), sizes)
+    slot = {'crop': [0, 0, 1, 1], 'ppi_level': 'ok'}
+    photo = {'width': 6000, 'height': 4000}
+    assert not rows_files.size_fault((1800, 1200), four_by_six, slot, photo)
+    assert not rows_files.size_fault((1200, 1801), four_by_six, slot, photo)
+    assert rows_files.size_fault((1810, 1200), four_by_six, slot, photo)
+    assert rows_files.size_fault((1800, 1000), four_by_six, slot, photo)
+
+
+def test_a_print_is_read_against_its_own_size_not_another_of_the_same_aspect() -> None:
+    """10 x 15 cm, 4 x 6 in and 8 x 12 in are all 3:2: a right 10 x 15 cm file is not a wrong 4 x 6."""
+    ten_by_fifteen = {'width_mm': 100.0, 'height_mm': 150.0}
+    slot = {'crop': [0, 0, 1, 1], 'ppi_level': 'ok'}
+    assert not rows_files.size_fault(
+        (1772, 1181), ten_by_fifteen, slot, {'width': 6000, 'height': 4000}
+    )
+
+
+def test_a_print_at_its_crops_own_pixels_passes_only_with_its_level_served() -> None:
+    eight_by_twelve = {'width_mm': 203.2, 'height_mm': 304.8}
+    photo = {'width': 2834, 'height': 1890}
+    soft = {'crop': [0, 0, 1, 1], 'ppi_level': 'soft'}
+    assert not rows_files.size_fault((2834, 1890), eight_by_twelve, soft, photo)
+    assert rows_files.size_fault((2834, 1890), eight_by_twelve, {**soft, 'ppi_level': 'ok'}, photo)
+    assert rows_files.size_fault(
+        (2700, 1800), eight_by_twelve, soft, photo
+    )  # neither 300 ppi nor its own
 
 
 def _prints_kit(
@@ -702,9 +736,22 @@ def test_prints_at_every_size_pass_the_size_tag_and_zip_bars(
 
 
 @needs_font
+def test_a_print_at_its_crops_own_pixels_with_soft_served_passes_the_size_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    k, _api = _prints_kit(tmp_path, monkeypatch, own_pixels=True)
+    assert next(r for r in rows_files.row_prints(k) if r['bar'] == 'prints_size')['k'] == 0
+
+
+@needs_font
 @pytest.mark.parametrize(
     ('fault', 'bar'),
-    [('wrong_pixels', 'prints_size'), ('bad_tags', 'prints_tags'), ('zip_short', 'prints_zip')],
+    [
+        ('wrong_pixels', 'prints_size'),
+        ('own_pixels_unwarned', 'prints_size'),
+        ('bad_tags', 'prints_tags'),
+        ('zip_short', 'prints_zip'),
+    ],
 )
 def test_a_planted_prints_fault_is_counted_by_its_bar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, bar: str
