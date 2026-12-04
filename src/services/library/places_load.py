@@ -56,7 +56,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.db.engine import run_with_engine
-from src.db.repos import library_places as repo, library_points as points_repo
+from src.db.repos import (
+    library_place_reads as reads,
+    library_places as repo,
+    library_points as points_repo,
+)
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.place_rows import CURATED, GEONAMES, AliasRow, GeoRow, ShapeRow
@@ -189,6 +193,18 @@ def curated_aliases(path: Path, regions: Mapping[int, tuple[str, str]]) -> list[
             )
         out.append(AliasRow(country, code, name, CURATED))
     return out
+
+
+def curated_pairs(path: Path) -> list[tuple[str, str]]:
+    """The ``(country, admin1 code)`` each entry of ``path`` names, so a loaded data set is asked only for those."""
+    entries = json.loads(path.read_text(encoding='utf-8'))['aliases']
+    return sorted(
+        {
+            (str(e['country']), str(e['admin1']))
+            for e in entries
+            if e.get('country') and e.get('admin1')
+        }
+    )
 
 
 def district_parents(units: Mapping[_Unit, Sequence[tuple[int, str]]]) -> dict[int, int]:
@@ -429,6 +445,24 @@ async def load(directory: Path, curated: Path = CURATED_ALIASES) -> dict[str, in
         'aliases': len(aliases),
         'opened': opened,
     }
+
+
+async def refresh_curated_aliases(curated: Path = CURATED_ALIASES) -> int:
+    """Make the curated rows of ``geo_place_aliases`` equal ``curated`` (the shipped file) without fetching
+    or loading anything else; the rows added or removed (0: already equal). The loaded rows are the record of
+    what was loaded last, so no second stamp can drift from them. The file is checked against the regions
+    of the loaded towns (only the regions the file names are read), as a full load checks it against GeoNames' admin1 file."""
+    async with async_session_factory()() as session:
+        async with deployment_tx(session, 'read the curated place aliases') as tx:
+            regions = await reads.admin1_names(tx, await asyncio.to_thread(curated_pairs, curated))
+            loaded = await repo.curated_aliases_loaded(tx)
+        wanted = await asyncio.to_thread(curated_aliases, curated, dict(enumerate(regions)))
+        wanted_keys = {(r.country, r.admin1, r.name) for r in wanted}
+        if wanted_keys == loaded:
+            return 0
+        async with deployment_tx(session, 'replace curated geo_place_aliases'):
+            await repo.replace_curated_aliases(session, wanted)
+    return len(wanted_keys ^ loaded)
 
 
 async def seed(session: AsyncSession, version: str) -> int:

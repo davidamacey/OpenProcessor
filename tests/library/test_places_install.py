@@ -21,6 +21,8 @@ class Calls:
         self.fetched: list[Path] = []
         self.loaded: list[Path] = []
         self.version: str | None = None
+        self.curated_changed = 0
+        self.curated_refreshed = 0
 
 
 @pytest.fixture
@@ -41,6 +43,10 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     async def version() -> str | None:
         return seen.version
 
+    async def refresh() -> int:
+        seen.curated_refreshed += 1
+        return seen.curated_changed
+
     async def engine(work: Any, name: str, *, one_shot: bool = False) -> Any:
         return await work
 
@@ -48,6 +54,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     monkeypatch.setattr(fetch_geonames, 'main', fetch)
     monkeypatch.setattr(places_load, 'load', load)
     monkeypatch.setattr(places_load, 'loaded_version', version)
+    monkeypatch.setattr(places_load, 'refresh_curated_aliases', refresh)
     return seen
 
 
@@ -70,6 +77,26 @@ def test_a_loaded_data_set_is_left_alone(calls: Calls, capsys: pytest.CaptureFix
     assert _run() == 0
     assert (calls.fetched, calls.loaded) == ([], [])
     assert 'geonames-2026-01-01' in capsys.readouterr().out
+
+
+def test_a_loaded_data_set_gets_a_changed_curated_alias_file(
+    calls: Calls, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls.version = 'geonames-2026-01-01'
+    calls.curated_changed = 1
+    assert _run() == 0
+    assert calls.curated_refreshed == 1
+    assert (calls.fetched, calls.loaded) == ([], []), 'nothing is fetched or placed again'
+    assert 'curated place names updated (1)' in capsys.readouterr().out
+
+
+def test_an_unchanged_curated_alias_file_changes_nothing(
+    calls: Calls, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls.version = 'geonames-2026-01-01'
+    assert _run() == 0
+    assert calls.curated_refreshed == 1
+    assert 'updated' not in capsys.readouterr().out
 
 
 def test_force_reloads_a_loaded_data_set(calls: Calls) -> None:

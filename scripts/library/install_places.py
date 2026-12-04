@@ -8,7 +8,7 @@ GeoNames (https://www.geonames.org/), licence Creative Commons Attribution 4.0
 ``cities500`` set, the admin code files, the country list and outlines and the alternate names of
 https://download.geonames.org/export/dump/ (about 250 MB; the alternate names are 0.2 GB of it).
 
-    python -m scripts.library.install_places           # does nothing when a data set is loaded
+    python -m scripts.library.install_places           # loaded data set: only brings the curated names up to date
     python -m scripts.library.install_places --force   # fetch and load again (a newer GeoNames set)
 
 Exit codes: 0 loaded or already loaded, 1 not loaded (the server could not be reached or the files
@@ -58,7 +58,9 @@ def run(argv: list[str] | None = None) -> int:
     try:
         version = _with_engine(places_load.loaded_version())
         if version is not None and not args.force:
-            print(f'places: loaded ({version})')
+            changed = _with_engine(places_load.refresh_curated_aliases())
+            note = f'; curated place names updated ({changed})' if changed else ''
+            print(f'places: loaded ({version}){note}')
             return 0
         with tempfile.TemporaryDirectory(prefix='geonames-') as scratch:
             directory = Path(scratch) / 'geonames'
