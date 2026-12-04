@@ -181,7 +181,7 @@ async def lines(opened: Opened) -> AsyncIterator[Line]:
             )
             async for line in pages:
                 yield line
-        yield complete_line(opened.kinds, opened.horizon)
+        yield complete_line(opened.kinds, opened.horizon, shared.fingerprint(readable))
     except (asyncio.CancelledError, GeneratorExit):
         logger.debug('phone feed stream closed by the client project=%s', opened.project)
         raise
@@ -209,19 +209,27 @@ async def _shared_pages(
     shared kinds, so a page with no line of this kind is still a page (the cursor moves by the marks read)."""
     person = opened.person
     assert person is not None  # open_stream refuses a shared kind without one
-    after = opened.starts[kind]
+    after = shared.start_after(opened.starts[kind], shared.fingerprint(readable))
     while True:
         marks = await credentials.shared_marks(person, after, opened.horizon, opened.page_size)
-        for line in await shared.page_lines(person, kind, marks, readable):
+        for line in await shared.page_lines(person, kind, marks, readable, opened.horizon):
             yield line
         if len(marks) < opened.page_size:
             return
         after = marks[-1].position
 
 
-def complete_line(kinds: Sequence[FeedKind], horizon: int) -> CompleteLine:
-    """The last line: every kind acked at ``(horizon, 0, 0)``."""
-    each = [acks.format_ack(kind, (horizon, 0, 0)) for kind in kinds]
+def complete_line(
+    kinds: Sequence[FeedKind], horizon: int, shares: int | None = None
+) -> CompleteLine:
+    """The last line: every kind acked at ``(horizon, 0, 0)``; a shared kind carries the fingerprint of
+    the shares read, ``(horizon, shares, 0)`` (:func:`src.services.phone.shared.fingerprint`)."""
+    each = [
+        shared.complete_ack(kind, horizon, shares)
+        if shares is not None and shared.is_shared(kind)
+        else acks.format_ack(kind, (horizon, 0, 0))
+        for kind in kinds
+    ]
     return CompleteLine(
         type='sync.complete.v1',
         data=CompleteData(horizon=str(horizon), acks=each),
