@@ -35,6 +35,7 @@ DETAIL_EXPECTED: Final = 'expected'
 DETAIL_FOUND: Final = 'found'
 DETAIL_AREA: Final = 'area'
 DETAIL_SAME_AS: Final = 'same_as'
+DETAIL_WAITING: Final = 'waiting'
 FOLDER: Final = 'folder'
 STORE: Final = 'store'
 SHORT_HASH: Final = 12
@@ -59,6 +60,11 @@ def sentence_of(kind: str, path: str | None, detail: Mapping[str, Any]) -> str:
     """The sentence of one finding, from what the check stored."""
     name = _name(path, detail)
     if kind == 'unknown_file':
+        if detail.get(DETAIL_WAITING):
+            return (
+                f'{name} is waiting to be imported: it was changed a moment ago, so the library '
+                'leaves it until it stops changing.'
+            )
         return f'{name} is in your folder but not in your library.'
     if kind == 'missing_original':
         place = 'the library store' if detail.get(DETAIL_WHERE) == STORE else 'your folder'

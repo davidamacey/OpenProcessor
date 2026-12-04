@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -24,6 +26,7 @@ from src.db.repos import library_health as repo
 from src.domain import health_words
 from src.domain.content_ref import ContentRef
 from src.schemas.curation.library_running import HealthFinding
+from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.library import health_report as hr
 
 
@@ -535,6 +538,37 @@ async def test_unknown_files_leave_out_what_a_photo_or_the_ingest_or_the_quarant
     assert ('unknown_file', 'source/photos/') in rec.unseen
     assert ('missing_original', 'source/photos/') in rec.unseen
     assert ('root_unmounted', ['photos']) in rec.paths
+
+
+@pytest.mark.asyncio
+async def test_a_file_still_being_copied_in_is_waiting_to_be_imported_not_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder scan leaves a file modified in the last ``SETTLE_S`` seconds for its next pass, so until then
+    no ingest record holds it. The report uses the scan's own window and words it as waiting, never as stray."""
+    rec = Recorder([])
+    rec.install(monkeypatch)
+    fresh, settled = tmp_path / 'copying.jpg', tmp_path / 'settled.jpg'
+    for path in (fresh, settled):
+        path.write_bytes(b'x')
+    old = time.time() - SETTLE_S - 60
+    os.utime(settled, (old, old))
+
+    await hr.record_scan_findings(
+        Ctx(),  # type: ignore[arg-type]
+        PROJECT,
+        [_root(tmp_path, ['copying.jpg', 'settled.jpg'])],
+        [],
+    )
+
+    by_name = {f.detail['name']: f for f in rec.upserts}
+    assert by_name['copying.jpg'].detail[health_words.DETAIL_WAITING] is True
+    assert health_words.DETAIL_WAITING not in by_name['settled.jpg'].detail
+    waiting = health_words.sentence_of('unknown_file', None, by_name['copying.jpg'].detail)
+    assert 'waiting to be imported' in waiting
+    assert 'not in your library' in health_words.sentence_of(
+        'unknown_file', None, by_name['settled.jpg'].detail
+    )
 
 
 @pytest.mark.asyncio

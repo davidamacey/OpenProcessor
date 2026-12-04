@@ -2,7 +2,8 @@
 
 Four things are reported (``library_health_findings``, the kinds of :mod:`src.domain.health_words`):
 
-* ``unknown_file``: a file in a watched folder that no photo and no ingest record holds;
+* ``unknown_file``: a file in a watched folder that no photo and no ingest record holds (one still being copied in,
+  modified within the folder scan's settle window, is worded as waiting to be imported);
 * ``missing_original`` and ``root_unmounted``: an original the record names that is gone, or a whole folder that
   is not connected (one finding for the folder, never one per file);
 * ``checksum_mismatch``: an original whose bytes no longer match the SHA-256 it was stored with;
@@ -56,6 +57,7 @@ from src.domain.storage_keys import STORE_ROOT, make_key
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
+from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
@@ -126,15 +128,16 @@ def _abs_path(root: RootReading, key: str) -> str:
     return str(root.path / key[len(root.prefix) :])
 
 
-def _stat_versions(paths: Sequence[str]) -> dict[str, str]:
-    """``<path>\\x1f<mtime_ns>:<size>`` of each file that can be read now (blocking); a file that cannot is left out."""
-    found: dict[str, str] = {}
+def _stat_versions(paths: Sequence[str]) -> dict[str, tuple[str, float]]:
+    """``(<path>\\x1f<mtime_ns>:<size>, mtime)`` of each file that can be read now (blocking); a file that cannot is
+    left out."""
+    found: dict[str, tuple[str, float]] = {}
     for path in paths:
         try:
             st = Path(path).stat()
         except OSError:
             continue
-        found[path] = f'{path}{VERSION_SEP}{st.st_mtime_ns}:{st.st_size}'
+        found[path] = (f'{path}{VERSION_SEP}{st.st_mtime_ns}:{st.st_size}', st.st_mtime)
     return found
 
 
@@ -142,12 +145,25 @@ def _in_quarantine(key: str) -> bool:
     return f'/{QUARANTINE_DIR}/' in f'/{key}'
 
 
-async def _unknown_files(ctx: JobContext, project: uuid.UUID, root: RootReading) -> list[str]:
+@dataclass(frozen=True)
+class UnknownFile:
+    """A file no photo and no ingest record holds; ``settling``: it was modified within the folder scan's settle
+    window, so the scan leaves it for the next pass and it is about to be imported, not unknown."""
+
+    key: str
+    settling: bool
+
+
+async def _unknown_files(
+    ctx: JobContext, project: uuid.UUID, root: RootReading
+) -> list[UnknownFile]:
     """The listed files of ``root`` that no photo holds (after the scan's repoints) and the ingest source has no
     record of: a file that repeats a stored photo, one ingest failed or skipped, or one waiting in the queue
-    has a record and is not unknown; neither is anything in the quarantine folder."""
+    has a record and is not unknown; neither is anything in the quarantine folder. A file still being copied in
+    (modified less than :data:`folder_scan.SETTLE_S` seconds ago, the scan's own test) is ``settling``."""
     candidates = sorted(k for k in root.unknown if not _in_quarantine(k))
-    out: list[str] = []
+    out: list[UnknownFile] = []
+    now = time.time()
     for start in range(0, len(candidates), BATCH):
         chunk = candidates[start : start + BATCH]
         async with ctx.session() as session:
@@ -155,13 +171,26 @@ async def _unknown_files(ctx: JobContext, project: uuid.UUID, root: RootReading)
         chunk = [k for k in chunk if k not in held]
         versions = await asyncio.to_thread(_stat_versions, [_abs_path(root, k) for k in chunk])
         async with ctx.session() as session:
-            known = await repo.ingest_known(session, root.source_id, list(versions.values()))
-        out += [k for k in chunk if (v := versions.get(_abs_path(root, k))) and v not in known]
+            known = await repo.ingest_known(
+                session, root.source_id, [v for v, _ in versions.values()]
+            )
+        out.extend(
+            UnknownFile(k, found[1] > now - SETTLE_S)
+            for k in chunk
+            if (found := versions.get(_abs_path(root, k))) and found[0] not in known
+        )
     return out
 
 
 def _name_of(key: str) -> dict[str, Any]:
     return {health_words.DETAIL_NAME: health_words.file_name(key)}
+
+
+def _unknown_finding(file: UnknownFile) -> repo.NewFinding:
+    detail = _name_of(file.key)
+    if file.settling:
+        detail[health_words.DETAIL_WAITING] = True
+    return repo.NewFinding('unknown_file', file.key, None, detail)
 
 
 async def _upsert_all(
@@ -192,7 +221,7 @@ async def record_scan_findings(
         await _upsert_all(
             ctx,
             project,
-            [repo.NewFinding('unknown_file', k, None, _name_of(k)) for k in unknown]
+            [_unknown_finding(f) for f in unknown]
             + [
                 repo.NewFinding(
                     'missing_original',
