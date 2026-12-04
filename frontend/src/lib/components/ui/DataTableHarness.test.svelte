@@ -18,11 +18,14 @@
   let {
     withActs = false,
     stack = false,
+    inherit = false,
     stackUntil,
     server,
   }: {
     withActs?: boolean;
     stack?: boolean;
+    /** Leave `stack` to the table's own default. */
+    inherit?: boolean;
     stackUntil?: '4xl' | '7xl';
     server?: Server;
   } = $props();
@@ -43,7 +46,7 @@
   rowKey={(r) => r.name}
   rowTestId={(r) => `row-${r.name}`}
   label="Test table"
-  {stack}
+  stack={inherit ? undefined : stack}
   {stackUntil}
   serverSort={server && {
     applied: server.applied,

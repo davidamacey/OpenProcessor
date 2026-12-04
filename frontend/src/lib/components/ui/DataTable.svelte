@@ -32,8 +32,7 @@
    * It stacks when its own container is narrow, not when the window is (a library pane beside
    * a sidebar is 544px wide at a 768px window): one block per row, every cell labelled by its
    * column except an `acts` column, no height cap, so a phone scrolls the page and not a box
-   * inside it. A table stacks when a column is flagged `acts` or when `stack` is set (a table
-   * whose count cells are themselves the acts).
+   * inside it. Every table stacks unless it sets `stack={false}` (a matrix that must stay a grid).
    * https://tailwindcss.com/docs/responsive-design#container-queries
    *
    * `serverSort` hands the order to the caller (a list the server sorts): the rows render as
@@ -61,7 +60,8 @@
     };
     /** A `data-testid` for each body row, for a test or a stub to find one row. */
     rowTestId?: (row: T) => string;
-    /** Stack in a narrow container even with no `acts` column. */
+    /** Stack in a narrow container (the default): one labelled block per row. `false` keeps a
+     *  matrix a sideways-scrolling grid with its first column pinned. */
     stack?: boolean;
     /** The container width from which a stacked table is a table again: `4xl` (56rem, the
      *  default) or `7xl` (80rem) for a table whose columns need that much room. */
@@ -77,7 +77,7 @@
     initialSort,
     serverSort,
     rowTestId,
-    stack = false,
+    stack = true,
     stackUntil = '4xl',
   }: Props = $props();
 
