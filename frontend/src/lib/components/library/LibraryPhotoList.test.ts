@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi, snip } from '$lib/test/mountUi';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+import * as api from '$lib/api_library';
 import LibraryPhotoList from './LibraryPhotoList.svelte';
 
 vi.mock('$app/navigation', () => ({
@@ -101,5 +102,27 @@ describe('LibraryPhotoList grid row', () => {
     await settle();
     const scrubber = el.querySelector('[data-testid="timeline-scrubber"]')!;
     expect(scrubber.parentElement!.className).toMatch(/\bmin-h-96\b/);
+  });
+});
+
+describe('LibraryPhotoList with no photos', () => {
+  it('offers no Years, Months, Days switch for nothing to group', async () => {
+    vi.mocked(api.getTimelineBuckets).mockResolvedValueOnce({
+      granularity: 'month',
+      buckets: [],
+      undated_count: 0,
+      total: 0,
+      revision: 1,
+    } as never);
+    const el = mountList(false);
+    await settle();
+    expect(el.textContent).toContain('Nothing');
+    expect(el.querySelector('[data-testid="timeline-zoom"]')).toBeNull();
+  });
+
+  it('offers the switch while there are photos', async () => {
+    const el = mountList(false);
+    await settle();
+    expect(el.querySelector('[data-testid="timeline-zoom"]')).not.toBeNull();
   });
 });

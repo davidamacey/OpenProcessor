@@ -122,18 +122,22 @@
       : 'The photos of this album did not load'}
   >
     {#snippet actions()}
-      <Button
-        icon="prints"
-        onclick={() =>
-          openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
-        data-testid="album-print"
-      >
-        {MAKE_PRINT_LABEL}
-      </Button>
-      {#if current.kind === 'manual'}
-        <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
-          Share
+      {#if current.member_count > 0}
+        <Button
+          icon="prints"
+          onclick={() =>
+            openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
+          data-testid="album-print"
+        >
+          {MAKE_PRINT_LABEL}
         </Button>
+      {/if}
+      {#if current.kind === 'manual'}
+        {#if current.member_count > 0}
+          <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
+            Share
+          </Button>
+        {/if}
         <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
           Edit album
         </Button>
@@ -153,7 +157,11 @@
           : 'Select photos in Photos and add them to this album.'}
       >
         {#snippet action()}
-          <LibraryHomeLink />
+          <LibraryHomeLink
+            label={current.kind === 'favourites'
+              ? 'Back to the library'
+              : 'Choose photos to add'}
+          />
         {/snippet}
       </EmptyState>
     {/snippet}

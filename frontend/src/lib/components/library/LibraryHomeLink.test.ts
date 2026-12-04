@@ -17,4 +17,11 @@ describe('LibraryHomeLink', () => {
       mountUi(LibraryHomeLink, { primary: false }).querySelector('a')!.className,
     ).not.toContain('btn-primary');
   });
+
+  it('takes its words from the page when the next step is more than going back', () => {
+    const link = mountUi(LibraryHomeLink, {
+      label: 'Choose photos to add',
+    }).querySelector('a')!;
+    expect(link.textContent!.trim()).toBe('Choose photos to add');
+  });
 });

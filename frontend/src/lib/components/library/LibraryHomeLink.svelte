@@ -10,8 +10,10 @@
   interface Props {
     /** The primary look; the one next step of an empty state is primary unless the page already has one. */
     primary?: boolean;
+    /** The words of the link when the next step is more than going back ("Choose photos to add"). */
+    label?: string;
   }
-  let { primary = true }: Props = $props();
+  let { primary = true, label = 'Back to the library' }: Props = $props();
 </script>
 
 <a
@@ -19,5 +21,5 @@
   href={resolve(libraryHref('/library') as '/')}
   data-testid="library-home-link"
 >
-  Back to the library
+  {label}
 </a>
