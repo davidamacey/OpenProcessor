@@ -8,6 +8,7 @@
   import Badge from '$components/ui/Badge.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -17,6 +18,7 @@
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
+  import { IMPORT_GUIDE_HREF } from '$lib/resourceLinks';
 
   let sentence = $state('');
   const list = new CursorList<ImportedItem>((cursor, signal) =>
@@ -53,7 +55,20 @@
       icon="imports"
       title="Nothing has been imported yet"
       description={sentence}
-    />
+    >
+      {#snippet action()}
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- the guide is the docs site, proxied same-origin, not a SvelteKit route -->
+        <a
+          class="btn touch:min-h-11"
+          href={IMPORT_GUIDE_HREF}
+          data-testid="imports-guide"
+        >
+          <Icon name="book" size={16} />
+          Open the guide
+        </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
+      {/snippet}
+    </EmptyState>
   {:else}
     <p class="mb-3 text-meta text-fg-2" data-testid="imports-sentence">{sentence}</p>
     <ul class="divide-y divide-line rounded-card border border-line bg-surface-1">

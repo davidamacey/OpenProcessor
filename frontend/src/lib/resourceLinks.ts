@@ -16,6 +16,11 @@ export const DOCS_ENTRY = {
   href: '/OpenProcessor/docs/cropwright/getting-started/introduction',
 } as const;
 
+/** The guide's steps for bringing a library in from another service (the Imports page's empty state
+ *  links to it; same-origin like `DOCS_ENTRY`). */
+export const IMPORT_GUIDE_HREF =
+  '/OpenProcessor/docs/guides/library-import-export-health#bring-a-library-in';
+
 /** A served URL as an `href`: an absolute http(s) URL, or a root-relative
  *  path with a single leading slash (a docs entry, resolved against our own
  *  origin). Svelte does not sanitize `href`, so `javascript:`, `data:`,

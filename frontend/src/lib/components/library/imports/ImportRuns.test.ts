@@ -62,5 +62,10 @@ describe('ImportRuns', () => {
     expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(
       'Run the import script again to bring in changes.',
     );
+    expect(
+      el
+        .querySelector<HTMLAnchorElement>('[data-testid="imports-guide"]')!
+        .getAttribute('href'),
+    ).toContain('/guides/library-import-export-health');
   });
 });
