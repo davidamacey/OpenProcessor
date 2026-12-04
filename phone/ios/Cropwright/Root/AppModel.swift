@@ -1,6 +1,6 @@
 import Foundation
-import Observation
 import OPPhoneCore
+import Observation
 
 /// The connect flow and what it leaves behind: the server, the device key, the chosen library and the
 /// open core. Screens read its state; every server answer reaches it through the core or the directory.
@@ -251,7 +251,7 @@ final class AppModel {
       do {
         try await environment.directory.forgetDevice(
           server: server, secret: secret, library: slug, deviceID: deviceID)
-      } catch PhoneError.refused(let status, _, _) where status == 401 || status == 404 {
+      } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
         // The server already forgot this device or the key: nothing left to forget there.
       } catch {
         signOutIssue = Self.sentence(for: error)
@@ -286,7 +286,7 @@ final class AppModel {
       let scenario: StubScenario = (library != nil && stub.stage == .register) ? stub.scenario.core : .full
       return try Core.openStub(dataDir: data, cacheDir: cache, deviceId: deviceID, scenario: scenario)
     }
-    guard let server else { throw PhoneError.failed(message: String(localized: "No server address is held.")) }
+    guard let server else { throw PhoneError.Failed(message: String(localized: "No server address is held.")) }
     return try Core.open(
       config: CoreConfig(
         dataDir: data, cacheDir: cache, serverUrl: server.absoluteString, library: library ?? "",
@@ -297,12 +297,12 @@ final class AppModel {
   static func sentence(for error: Error) -> String {
     guard let failure = error as? PhoneError else { return error.localizedDescription }
     switch failure {
-    case .offline(let message): return message
-    case .refused(_, _, let message): return message
-    case .server(let status): return String(localized: "The server failed (\(status)). Try again.")
-    case .cancelled: return String(localized: "Cancelled.")
-    case .gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
-    case .failed(let message): return message
+    case .Offline(let message): return message
+    case .Refused(_, _, let message): return message
+    case .Server(let status): return String(localized: "The server failed (\(status)). Try again.")
+    case .Cancelled: return String(localized: "Cancelled.")
+    case .Gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
+    case .Failed(let message): return message
     }
   }
 

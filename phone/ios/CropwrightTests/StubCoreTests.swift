@@ -35,7 +35,7 @@ import Testing
     do {
       _ = try await core.serverConfig(cancel: CancelToken())
       Issue.record("the offline stub answered")
-    } catch PhoneError.offline {
+    } catch PhoneError.Offline {
       // The core's own offline failure, which the screens show.
     }
   }
@@ -46,7 +46,7 @@ import Testing
     do {
       _ = try await core.serverConfig(cancel: CancelToken())
       Issue.record("the refusing stub answered")
-    } catch PhoneError.refused(_, _, let message) {
+    } catch PhoneError.Refused(_, _, let message) {
       #expect(!message.isEmpty)
     }
   }
