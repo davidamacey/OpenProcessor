@@ -18,6 +18,7 @@ from scripts.bench._print_eval_kit import (
     in_page_range,
     not_measured,
     placed_slots,
+    route_cursor_param,
     route_page_limit,
     text_matches,
     verdict,
@@ -49,6 +50,7 @@ def row_book(kit: Kit) -> list[dict[str, Any]]:
     """Books of the three largest memories: the 8 rules, the page range, the titles, and the Disk bar."""
     memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))
     memories = memories[:BOOK_MEMORIES]
+    kit.cases.drop_row('book')
     profile = kit.profile()
     failed_rules = bad_range = bad_titles = 0
     left: list[str] = []
@@ -138,11 +140,16 @@ def too_few_refused(kit: Kit, image_ids: list[str]) -> bool:
     (an office printer's, one page) the same selection is rightly accepted.
     """
     limit = route_page_limit('/library/prints')
-    before = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
+    name = route_cursor_param('/library/prints')
+    before = sum(
+        1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit, cursor_param=name)
+    )
     source = {'selection': {'image_ids': image_ids[:TOO_FEW_PHOTOS]}}
     body = kit.body('book', source, {'captions': True}, profile_id=deepest_book_profile(kit))
     response = kit.api.request('POST', '/library/prints', body)
-    after = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
+    after = sum(
+        1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit, cursor_param=name)
+    )
     return (
         response.status_code == HTTP_UNPROCESSABLE
         and error_code(response) == TOO_FEW_CODE

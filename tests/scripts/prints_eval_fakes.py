@@ -213,12 +213,13 @@ class FakePrints:
             '/library/albums/alb/photos': {
                 'photos': [{'image_id': i} for i in self.album_order], 'next_cursor': None
             },
-            '/library/prints': {'prints': [{'print_id': p} for p in self.documents], 'next_cursor': None},
         }  # fmt: skip
         if path == '/library/prints' and params.get('limit', 50) > PRINTS_LIST_MAX:
             raise AssertionError(
                 f'422: limit {params["limit"]} above the route maximum {PRINTS_LIST_MAX}'
             )
+        if path == '/library/prints':
+            return self._prints_page(params)
         if path in fixed:
             return fixed[path]
         if path.startswith('/library/photos/'):
@@ -239,6 +240,19 @@ class FakePrints:
                 'warnings': warned if self.faults.get('warn_all') else [],
             }
         return self.documents[path.rsplit('/', 1)[1]]
+
+    def _prints_page(self, params: dict[str, Any]) -> dict[str, Any]:
+        """``GET {L}/prints`` as the route pages it: by ``after`` (a ``cursor`` is not its name and is ignored), plus the
+        ``padding`` fault's extra documents so the list runs past one page."""
+        ids = [f'pad{n}' for n in range(self.faults.get('padding', 0))] + list(self.documents)
+        start = int(params.get('after') or 0)
+        size = int(params.get('limit', PRINTS_LIST_MAX))
+        page = ids[start : start + size]
+        more = start + size < len(ids)
+        return {
+            'prints': [{'print_id': p} for p in page],
+            'next_cursor': str(start + size) if more else None,
+        }
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         more = self._more_post(path, body)

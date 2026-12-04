@@ -39,12 +39,26 @@ PRINT_LADDER = (1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200
 CURATION_CONTRACT = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi' / 'curation.json'
 
 
+CURSOR_PARAMS = ('cursor', 'after')  # the names the contract's lists take a next_cursor by
+
+
 def route_page_limit(path: str) -> int:
     """The ``limit`` maximum the contract gives ``GET {L}<path>``; a page larger than it is refused with 422."""
     paths = json.loads(CURATION_CONTRACT.read_text())['paths']
     operation = paths[f'/curation/projects/{{project}}{path}']['get']
     limit = next(p for p in operation['parameters'] if p['name'] == 'limit')
     return int(limit['schema']['maximum'])
+
+
+def route_cursor_param(path: str) -> str:
+    """The query name ``GET {L}<path>`` takes the previous page's ``next_cursor`` by in the contract (``cursor`` or
+    ``after``); a list that names neither stops the run."""
+    paths = json.loads(CURATION_CONTRACT.read_text())['paths']
+    names = {p['name'] for p in paths[f'/curation/projects/{{project}}{path}']['get']['parameters']}
+    for name in CURSOR_PARAMS:
+        if name in names:
+            return name
+    raise SystemExit(f'GET {path} names no cursor parameter in the contract')
 
 
 def _zero(name: str, minimum: int, bound: float = 1.0) -> Bar:
@@ -159,6 +173,12 @@ class Cases:
 
     def all(self) -> list[Case]:
         return [Case(**c) for c in json.loads(self.path.read_text())] if self.path.is_file() else []
+
+    def drop_row(self, row: str) -> None:
+        """Forget every document ``row`` recorded: a row that remakes its set (the books of the largest memories, whose
+        ids change when the memories are built again) must not leave the earlier set for the rows that read them."""
+        if self.path.is_file():
+            self.path.write_text(json.dumps([asdict(c) for c in self.all() if c.row != row]))
 
     def add(self, case: Case) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
