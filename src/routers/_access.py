@@ -207,6 +207,22 @@ _SESSION = {
     **_routes('session', 'PUT', '/curation/account/notifications'),
 }
 
+_LINK = {
+    # chapter 15's link visitor (lane L-SL): the cookie of the path's link is the only credential
+    **_routes(
+        'link',
+        'GET',
+        '/curation/s/{link_id}',
+        '/curation/s/{link_id}/photos',
+        '/curation/s/{link_id}/photos/{image_id}',
+        '/curation/s/{link_id}/photos/{image_id}/thumbnail',
+        '/curation/s/{link_id}/photos/{image_id}/preview',
+        '/curation/s/{link_id}/photos/{image_id}/full',
+        '/curation/s/{link_id}/photos/{image_id}/download',
+    ),
+    **_routes('link', 'PUT', '/curation/s/{link_id}/me'),
+}
+
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 
 ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
@@ -215,6 +231,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_ADMIN,
     **_ADMIN_USERS,
     **_SESSION,
+    **_LINK,
     **_INFERENCE,
 }
 """(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""

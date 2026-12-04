@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 SAFE_METHODS: Final = frozenset({'GET', 'HEAD', 'OPTIONS'})
 SAME_ORIGIN_VALUES: Final = frozenset({'same-origin', 'none'})
 PUBLIC_AUTH_POST_PREFIX: Final = '/curation/auth/'
+PUBLIC_LINK_POSTS: Final = frozenset({'/curation/s/open', '/curation/s/{link_id}/password'})
+"""The two public routes of a link's visitor: a cross-site form that opens a link or gives a password for the
+victim is the same attack as a login form (the unsubscribe post is left out on purpose: RFC 8058 has a mail
+client post it)."""
 
 
 def csrf_applies(method: str, *, has_cookie: bool, public_auth_post: bool) -> bool:
@@ -57,9 +61,12 @@ def request_allowed(
 
 
 def is_public_auth_post(klass: str, method: str, path_template: str) -> bool:
-    """A public route of the sign-in family called with a body-changing method."""
+    """A public route of the sign-in family or a link visitor's open and password, called with a
+    body-changing method."""
     return (
         klass == 'public'
         and method.upper() not in SAFE_METHODS
-        and path_template.startswith(PUBLIC_AUTH_POST_PREFIX)
+        and (
+            path_template.startswith(PUBLIC_AUTH_POST_PREFIX) or path_template in PUBLIC_LINK_POSTS
+        )
     )

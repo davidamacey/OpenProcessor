@@ -334,3 +334,9 @@ LINK_LEFT_OUT_WORDS: Final = (
     'and photos not found.'
 )
 LINK_SLUG_ADDRESS_FORM_WORDS: Final = 'A custom address has 8 to 64 letters, digits and hyphens, and starts and ends with a letter or digit.'
+LINK_TOUCH_SECONDS: Final = 60
+"""``last_opened_at`` of a link is written at most once in this many seconds."""
+LINK_PASSWORD_LOCK_WORDS: Final = 'Too many wrong passwords. Wait a while before you try again.'
+LINK_VIEW_SENTENCE: Final = 'Shared by {name}. This link works until {until}.'
+LINK_VIEW_SENTENCE_ANON: Final = 'This link works until {until}.'
+LINK_PASSWORD_WRONG_WORDS: Final = 'That password is not right.'

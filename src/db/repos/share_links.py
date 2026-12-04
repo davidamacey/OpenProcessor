@@ -164,6 +164,12 @@ async def share_key_by_id(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def title_of(session: AsyncSession, link_key: int) -> str | None:
+    """A link's title by its primary key (the visitor's gate shows it once the link is open)."""
+    stmt = select(ShareLink.title).where(ShareLink.link_key == link_key)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
 async def media_photos(session: AsyncSession, keys: Sequence[int]) -> set[int]:
     """The keys among ``keys`` that are photos (not videos), one read by the primary key of ``photo_state``."""
     if not keys:
