@@ -3,7 +3,8 @@
 A memory goes only when every reason to keep it is absent (``library_memory_writes._MAY_CLEAN``):
 the machine suggested it, nobody ever made a claim on it, it has no render, it was not surfaced in the last
 ``lifecycle.stale_days``, no candidate of tonight's build has its subject, and it was last built more than
-``stale_days`` ago. A saved, edited, rendered or recently shown memory is never deleted.
+``stale_days`` ago or a new candidate replaced it (``superseded``: a rebuild after the events were cut anew
+made the same memory under a new subject). A saved, edited, rendered or recently shown memory is never deleted.
 
 Each batch of :data:`CLEAN_BATCH` is one transaction of two statements
 (``library_memory_writes.lock_cleanable``, then ``library_memory_writes.delete_cleanable``). The first
@@ -40,7 +41,11 @@ CLEAN_BATCH: Final = 200
 
 
 async def _terms(
-    project: uuid.UUID, kinds: Sequence[str], present: Iterable[str], now: dt.datetime
+    project: uuid.UUID,
+    kinds: Sequence[str],
+    present: Iterable[str],
+    superseded: Iterable[int],
+    now: dt.datetime,
 ) -> writes.CleanTerms:
     async with async_session_factory()() as session, project_tx(session, project):
         stale = (await load_profile(session, project)).lifecycle.stale_days
@@ -50,17 +55,24 @@ async def _terms(
         present=tuple(sorted(set(present))),
         built_before=now - dt.timedelta(days=stale),
         surfaced_after=today - dt.timedelta(days=stale),
+        superseded=tuple(sorted(set(superseded))),
     )
 
 
 async def clean_memories(
-    project: uuid.UUID, kinds: Sequence[str], present: Iterable[str], *, now: dt.datetime
+    project: uuid.UUID,
+    kinds: Sequence[str],
+    present: Iterable[str],
+    *,
+    superseded: Iterable[int] = (),
+    now: dt.datetime,
 ) -> dict[str, int]:
     """Delete the memories of ``kinds`` that :data:`~src.db.repos.library_memory_writes.DELETE_CLEANABLE_SQL` lets go;
-    ``present`` is the subjects of tonight's candidates of those kinds. The count deleted per kind."""
+    ``present`` is the subjects of tonight's candidates of those kinds and ``superseded`` the entity keys a
+    new candidate replaces (they go whatever their age). The count deleted per kind."""
     if not kinds:
         return {}
-    terms = await _terms(project, kinds, present, now)
+    terms = await _terms(project, kinds, present, superseded, now)
     cleaned: Counter[str] = Counter()
     after = 0
     while True:

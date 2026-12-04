@@ -8,8 +8,10 @@ resumes), only counts the new photos that could join a saved one (``n_new_photos
 to the cap of suggested ones, every other candidate best first by its own facts, at most
 :data:`MAX_NEW_PER_BUILD` a build. A candidate of a kind of
 :data:`~src.domain.memory_catalogue.CATALOGUE_ORDER` whose photos a stored memory of an earlier kind already
-holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). Making
-is not offering: which memories are shown on a day is the daily
+holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). A trip
+or an event whose stored memory carries a subject no candidate has any more (the events were cut anew) is
+reconciled first (:mod:`~src.services.library.memories.supersede`): a new candidate takes the untouched memory
+over, a duplicate is handed to the clean-up. Making is not offering: which memories are shown on a day is the daily
 pick's. Each memory is read, planned and written on its own, so a run killed between two leaves only
 whole memories.
 """
@@ -30,7 +32,7 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
-from src.domain.memory_catalogue import earlier_kinds, is_twin
+from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
@@ -47,7 +49,7 @@ from src.domain.memory_titles import (
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
-from src.services.library.memories import clips, periods, shots
+from src.services.library.memories import clips, periods, shots, supersede
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
@@ -101,6 +103,9 @@ class KindResult:
     """Every candidate of the slice was seen (no cancel): only then does the clean-up know tonight's."""
     present: frozenset[str] = frozenset()
     """The subjects of tonight's candidates, twins left out: the clean-up keeps their memories."""
+    superseded: frozenset[int] = frozenset()
+    """The stored memories a candidate of tonight replaces (:mod:`~src.services.library.memories.supersede`):
+    the clean-up deletes them whatever their age."""
 
 
 class ProfileError(RuntimeError):
@@ -484,6 +489,8 @@ class _Targets:
     """The stored, not dismissed memories of the kinds that win over this slice's twins."""
     subjects: frozenset[str] = frozenset()
     """The subjects of every candidate the producer answered."""
+    superseded: frozenset[int] = frozenset()
+    """The stored memories a new candidate replaces, for the clean-up."""
 
 
 def _split(
@@ -548,7 +555,7 @@ async def _targets(
     """Read what a slice needs and decide which candidates it makes: each suggested stored one (a rebuild),
     the saved ones it counts, and every new one, best first; for a kind of the catalogue order also the
     stored memories of the earlier kinds a twin is tested against (read once, bounded by the candidates'
-    periods). With ``only`` (a refresh) the one stored memory of that subject, whatever its state, and
+    periods); for a trip or an event also the reconcile of the stored memories whose subject is gone. With ``only`` (a refresh) the one stored memory of that subject, whatever its state, and
     nothing else."""
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
@@ -559,9 +566,13 @@ async def _targets(
             session, version=GENERATOR_VERSION, params=profile.model_dump(mode='json')
         )
         candidates = await producer(session, ctx)
-        stored = await _stored(session, project, kind)
+        read = await _stored(session, project, kind)
         history = await writes.kind_history(session, project, kind)
         earlier: list[writes.EarlierSet] = []
+        reconciled = supersede.Reconciled(read, ())
+        if only is None and kind in RE_CUT_KINDS:
+            reconciled = await supersede.reconcile(session, ctx, kind, candidates, read)
+        stored = reconciled.stored
         if only is not None:
             rebuild = [c for c in candidates if c.subject == only and c.subject in stored]
             counting: list[Candidate] = []
@@ -578,6 +589,7 @@ async def _targets(
                     min(c.period_start for c in made),
                     max(c.period_end for c in made),
                 )
+            earlier.extend(reconciled.kept)
         return _Targets(
             ctx,
             history,
@@ -592,6 +604,7 @@ async def _targets(
             profile.lifecycle.quiet_days,
             earlier,
             frozenset(c.subject for c in candidates),
+            reconciled.superseded,
         )
 
 
@@ -746,6 +759,7 @@ async def build_kind(
         len(twins),
         finished,
         frozenset(t.subjects - twins),
+        t.superseded,
     )
 
 
