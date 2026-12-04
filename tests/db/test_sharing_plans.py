@@ -42,6 +42,7 @@ from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
     notifications,
+    partner_shares,
     people_directory,
     person_links,
     share_directory as directory,
@@ -59,6 +60,9 @@ NEIGHBOUR_LINKS = 100_000
 NEIGHBOUR_SHARES = 20_000
 USERS = 100_000
 """Rows per table: a server of many libraries and people, so a sequential scan would show."""
+PARTNER_LIBRARIES = 1_000
+PARTNERS_PER_LIBRARY = 100
+"""Partner shares as a server holds them: many libraries, at most 100 partners in each."""
 GROUP_SIZE = 20
 GROUPS = 5_000
 _TABLES = (
@@ -113,9 +117,19 @@ def world(pg):
         )
         conn.execute(
             'INSERT INTO partner_shares (project_id, owner_user_key, partner_user_key, details, '
-            "allow_download) SELECT %s, %s, user_key, 'keep', true FROM users WHERE user_key BETWEEN %s AND %s "
-            'AND user_key <> %s',
-            (neighbour.project, neighbour.owner, low, high, neighbour.owner),
+            "allow_download) SELECT md5('partner-library-' || g)::uuid, %s, %s + mod(g * 7 + k, %s), 'keep', true "
+            'FROM generate_series(1, %s) g CROSS JOIN generate_series(1, %s) k '
+            'WHERE %s + mod(g * 7 + k, %s) <> %s',
+            (
+                neighbour.owner,
+                low,
+                USERS,
+                PARTNER_LIBRARIES,
+                PARTNERS_PER_LIBRARY,
+                low,
+                USERS,
+                neighbour.owner,
+            ),
         )
         conn.execute(
             'INSERT INTO notification_prefs (user_key, kind, unsubscribe_hash) '
@@ -681,6 +695,21 @@ def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_w
     _no_scan(found, 'share_link_photos', 'photo_state')
 
 
+def test_s8_the_month_counts_of_a_partners_library_are_one_aggregate_over_its_own_rows(
+    read_world,
+) -> None:
+    """One pass over the library's shared photos (30,000 here), grouped by month: it reads the library's rows
+    once and no other library's (the project predicate is in the filter), and has no join."""
+    owner: Library = read_world['owner']
+    statement = share_reads.months_stmt(SHARE_RULE).bindparams(p=owner.project)
+    found = _scoped_plan(read_world, statement, owner.project)
+    assert 'Aggregate' in found, found
+    assert f"project_id = '{owner.project}'" in found, found
+    assert 'Join' not in found, found
+    assert 'Nested Loop' not in found, found
+    assert 'JIT' not in found, found
+
+
 def test_s8_a_page_of_a_partners_library_reads_the_taken_index_dated_then_undated(
     read_world,
 ) -> None:
@@ -857,3 +886,30 @@ def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world
     found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
+
+
+def test_s14_the_partner_statements_of_the_repository_read_the_library_and_partner_indexes(
+    world,
+) -> None:
+    """A library's partners and one by its wire id (the owner's side, under the library's scope) and a
+    person's partner shares (the partner's side, as the system, newest first by share key)."""
+    import uuid
+
+    lib: Library = world['lib']
+    mine = _scoped_plan(
+        world, partner_shares.partners_of_library_stmt(lib.project, 100), lib.project
+    )
+    assert 'uq_partner_shares_library' in mine, mine
+    one = _scoped_plan(
+        world, partner_shares.partner_of_library_stmt(lib.project, uuid.uuid4()), lib.project
+    )
+    assert 'uq_partner_shares_partner_id' in one, one
+    of_person = _system_plan(
+        world, partner_shares.partners_of_person_stmt(world['friend'], after=None, limit=20)
+    )
+    assert 'ix_partner_shares_partner' in of_person, of_person
+    paged = _system_plan(
+        world, partner_shares.partners_of_person_stmt(world['friend'], after=10, limit=20)
+    )
+    _no_scan(mine + one + of_person + paged, 'partner_shares', 'projects')
+    assert 'JIT' not in mine + one + of_person + paged

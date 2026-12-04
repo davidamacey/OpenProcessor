@@ -295,3 +295,21 @@ ALBUM_FALLBACK: Final = 'an album'
 EMAIL_NOT_SET_UP: Final = (
     'Email needs a mail account and a public address on this server. Copy the link instead.'
 )
+
+# --- partner sharing (lane L-PA) --------------------------------------------------------------------------------
+
+MAX_PARTNERS_PER_LIBRARY: Final = 100
+"""The most partner shares one library holds."""
+MAX_PARTNER_LIBRARIES: Final = 20
+"""The most libraries shared as a partner that one person's list serves (each is read with its month counts)."""
+PARTNER_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'share_self': 'You cannot share your library with yourself.',
+    'share_unknown_user': 'That person is not on this server or cannot be added.',
+    'share_details_refused': "The library's location policy does not allow this choice.",
+    'partner_exists': 'This library is already shared with that person. Change that share instead.',
+    'too_many_partners': 'A library can be shared with at most {partners} people. Stop sharing with someone first.',
+    'partner_not_found': 'That partner share does not exist.',
+}
+"""The sentence of each way a request about partner shares is refused (``src.services.sharing.partners``);
+``{partners}`` is filled with the limit by the service."""
+NO_PARTNERS_WORDS: Final = 'No library is shared with you as a partner yet.'

@@ -27,7 +27,20 @@ ScopeRole = Literal['viewer', 'contributor', 'editor', 'visitor', 'partner']
 
 _ALBUM_RANK: Final[dict[str, int]] = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
 
-ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+_PARTNER = '/curation/shared/partners/{partner_id}'
+
+ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
+    {
+        # lane L-PA: a partner reads one library, read-only
+        ('GET', _PARTNER): PARTNER,
+        ('GET', f'{_PARTNER}/photos'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/thumbnail'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/preview'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/full'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/download'): PARTNER,
+    }
+)
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane
 adds its rows to the literal. ``HEAD`` is read as ``GET``."""
 
