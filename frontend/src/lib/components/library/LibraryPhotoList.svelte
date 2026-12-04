@@ -72,6 +72,8 @@
     selectionActs?: Snippet<[{ run: (act: Act) => Promise<void>; busy: boolean }]>;
     /** The served title of a failed read. */
     failedTitle: string;
+    /** What the count counts, singular: `photo` unless the list holds one kind of item. */
+    noun?: string;
   }
   const phone = new MediaQuery('max-width: 767px');
   let {
@@ -86,6 +88,7 @@
     empty,
     selectionActs,
     failedTitle,
+    noun = 'photo',
   }: Props = $props();
 
   const zoom = $derived(zoomOf(page.url.searchParams));
@@ -271,7 +274,7 @@
       actions={headerActions}
       description={store.status === 'ready' && store.total > 0
         ? [
-            pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),
+            pluralTotal(store.shownTotal.total, store.shownTotal.capped, noun),
             // On a phone the pinned header is the count alone (the sentence under it took three
             // lines of a 640 px window the photos need); the help is behind the info button.
             phone.current ? null : help,
