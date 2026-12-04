@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -65,6 +66,9 @@ class Ctx:
     )
     wapi: Any = None  # a workspace project's routes: training is refused in a library (409 project_is_library)
     shared: dict[str, Any] = field(default_factory=dict)
+    run_stamp: int = field(default_factory=lambda: int(time.time()))
+    """Seconds since the epoch when this run began: what a row puts in a name or a seed that the same library has not
+    met in an earlier run (a keyword, an upload's pixels)."""
 
     def target(self, name: str) -> TargetSpec:
         if name not in self.targets:

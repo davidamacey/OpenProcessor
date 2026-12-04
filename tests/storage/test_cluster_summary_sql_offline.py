@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+
 import pytest
 
 from src.db.repos import sum_cluster_sql as sql, sum_compact
@@ -24,6 +26,23 @@ def test_one_fill_statement_per_cluster_kind_in_kind_order() -> None:
     assert ['VALUES' not in s for s in statements] == [True] * 4
     for kind, statement in zip(sql.CLUSTER_KINDS, statements, strict=True):
         assert f'SELECT :p, {kind},' in statement
+
+
+def test_each_cluster_summary_names_the_columns_of_its_table_and_its_kind() -> None:
+    from src.db.base import Base
+
+    importlib.import_module('src.db.models')  # registers every table on the metadata
+
+    assert [c.kind for c in sql.CLUSTER_SUMMARIES] == list(sql.CLUSTER_KINDS)
+    for summary in sql.CLUSTER_SUMMARIES:
+        columns = {c.name for c in Base.metadata.tables[summary.table].columns}
+        named = {*sql.PARTITION_COLUMNS, *summary.keys, *summary.measures, *summary.unfolded}
+        assert columns == named, summary.table
+        assert summary.view == f'{summary.table}_now'
+        assert f'INSERT INTO {summary.table} AS s' in sql.UPSERTS[summary.kind - 7]
+    assert sql.CARD_TABLE in Base.metadata.tables
+    assert f'INSERT INTO {sql.CARD_TABLE} AS c' in sql.partition_cards()
+    assert f'FROM {sql.CARD_TABLE} c' in sql.LOCK_CARDS
 
 
 def test_the_card_review_array_follows_the_counted_tabs_in_order() -> None:

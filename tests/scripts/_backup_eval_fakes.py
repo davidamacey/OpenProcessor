@@ -67,13 +67,16 @@ def make_stack(
     return stk.Stack(project, tmp_path, tmp_path, runner or FakeRunner(), FakeClock())
 
 
+RUN_STAMP = 1_780_000_000
+
+
 def make_ctx(
     stack: stk.Stack, tmp_path: Path, api: Any = None, papi: Any = None, **options: Any
 ) -> cx.Ctx:
     return cx.Ctx(
         stack=stack, api=api or FakeApi(), papi=papi or FakeApi(), base_url='http://front', op_project='gate',
         work=tmp_path, targets={'local': stk.TargetSpec('/backup/local/repository', '/run/pw')}, bad_targets={},
-        selected=['local'], options=cx.Options(**options),
+        selected=['local'], options=cx.Options(**options), run_stamp=RUN_STAMP,
     )  # fmt: skip
 
 
@@ -86,18 +89,21 @@ JOB = '/jobs/{job_id}'
 
 TABLES = (
     'photos', 'claims', 'entities', 'exclusion_rules', 'config_documents', 'training_runs', 'events', 'jobs',
-    'backup_runs', 'faces',
+    'backup_runs', 'faces', 'gpu_reservations', 'sum_deltas', 'sum_timeline',
 )  # fmt: skip
 
 GROUPS = ('claims', 'albums', 'people', 'exclusions', 'config_documents', 'training_runs')
 
 ORIGINAL_NAMES = ('aa11', 'bb22', 'cc33')
 
+CREATED_ALBUM = 'album-of-this-run'
+
 
 def library() -> dict[str, Any]:
     return {
         'counts': {t: i + 3 for i, t in enumerate(TABLES)},
         'hashes': {g: f'hash-{g}' for g in GROUPS},
+        'folded': {v.view: f'fold-{v.view}' for v in snapshot.FOLDED_VIEWS},
         'originals': {n: n * 16 for n in ORIGINAL_NAMES},
     }
 
@@ -145,6 +151,9 @@ class World:
         if sql.startswith('SELECT storage_key FROM photos'):
             named = lib.get('named', list(lib['originals']))
             return '\n'.join(f'store/projects/1/originals/{n[:2]}/{n}' for n in named)
+        folded = re.search(r'FROM "(\w+_now)" GROUP BY', sql)
+        if folded:
+            return lib['folded'][folded.group(1)]
         if sql.startswith('SELECT coalesce(md5'):
             table = re.search(r'FROM "(\w+)" t', sql).group(1)  # type: ignore[union-attr]
             kind = re.search(r"kind = '(\w+)'", sql)
@@ -178,7 +187,7 @@ class World:
             return stk.Result(0)
         verb, rest = a[4], a[5:]
         if verb == 'down':
-            self.live = {'counts': {}, 'hashes': {}, 'originals': {}}
+            self.live = {'counts': {}, 'hashes': {}, 'folded': {}, 'originals': {}}
         if verb == 'exec':
             return self.exec(rest)
         return stk.Result(0, 'c1\n' if verb == 'ps' else '')
@@ -207,20 +216,19 @@ class World:
         api = FakeApi()
         api.on('GET', wire.BACKUP, lambda _p: self.overview())
         api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
-        api.on(
-            'GET',
-            JOB,
-            lambda _p, job_id: {
-                'status': self.job_status(job_id),
-                'progress': {'stage': self.job_stage(job_id)},
-            },
-        )
+        api.on('GET', JOB, lambda _p, job_id: self.global_job(job_id))
         api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [self.run_row(target_id)]})
         api.on('POST', wire.TARGET_RUN, self.run_target)
         return api
 
     def overview(self) -> dict[str, Any]:
         return {'targets': [{'target_id': 't-local', 'name': 'local', 'state': 'ok'}]}
+
+    def global_job(self, job_id: str) -> dict[str, Any]:
+        return {
+            'status': self.job_status(job_id),
+            'progress': {'stage': self.job_stage(job_id)},
+        }
 
     def job_status(self, job_id: str) -> str:
         return 'completed'
@@ -301,7 +309,8 @@ class Rollback(World):
         self.kept = False
         self.before: dict[str, Any] = {}
         self.trash_after: list[str] = []
-        self.albums_after: list[str] = []
+        self.trash_moves_summaries = False
+        self.albums_after: list[str] = []  # ids of the albums the library lists after the restore
         self.train_status = 'interrupted'  # what the restored row reads
         self.train_phase = 'running'  # what the live run reads until the restore
         self.train_ends_at_backup = False
@@ -322,6 +331,15 @@ class Rollback(World):
 
     def overview(self) -> dict[str, Any]:
         return {**super().overview(), 'kept_database': {'name': 'x'} if self.kept else None}
+
+    def global_job(self, job_id: str) -> dict[str, Any]:
+        if (
+            job_id == 'train1'
+        ):  # the deployment route answers 404 for a project's job (GET /curation/jobs/{id})
+            request = httpx.Request('GET', f'http://front/curation/jobs/{job_id}')
+            response = httpx.Response(404, json={'error': 'job_not_found'}, request=request)
+            raise httpx.HTTPStatusError('job_not_found', request=request, response=response)
+        return super().global_job(job_id)
 
     def job_status(self, job_id: str) -> str:
         if job_id != 'train1':
@@ -357,6 +375,11 @@ class Rollback(World):
         self.kept = False
         return {wire.JOB_ID: 'job1'}
 
+    def trash(self, _body: Any) -> dict[str, Any]:
+        if self.trash_moves_summaries:
+            self.live['folded']['sum_items_now'] = 'after-the-persons-changes'
+        return {}
+
     def train_start(self, _body: Any) -> dict[str, Any]:
         self.events.append('train_start')
         return {'job_id': 'train1'}
@@ -384,8 +407,11 @@ class Rollback(World):
                 'next_cursor': None,
             },
         )
-        api.on('POST', wire.TRASH, lambda _b: {})
-        api.on('POST', wire.ALBUMS, lambda _b: {})
+        api.on(
+            'GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)}
+        )  # the project's job route
+        api.on('POST', wire.TRASH, self.trash)
+        api.on('POST', wire.ALBUMS, lambda _b: {'album_id': CREATED_ALBUM})
         api.on('POST', wire.TRAIN_START, self.train_start)
         api.on(
             'GET',
@@ -404,7 +430,12 @@ class Rollback(World):
         api.on(
             'GET',
             wire.ALBUMS,
-            lambda _p: {'albums': [{'title': t} for t in self.albums_after], 'next_cursor': None},
+            lambda _p: {
+                'albums': [
+                    {'album_id': i, 'title': rows_restore.ALBUM_TITLE} for i in self.albums_after
+                ],
+                'next_cursor': None,
+            },
         )
         return api
 
@@ -435,9 +466,10 @@ class CrashWatch:
     """A scripted watch: the maintenance file and the database names answer in turn; the kill is recorded."""
 
     def __init__(self, files: list[dict[str, Any] | None], names: list[list[str]]) -> None:
-        self.files, self.names, self.kills = iter(files), iter(names), 0
+        self.files, self.names, self.kills, self.reads = iter(files), iter(names), 0, 0
 
     def read(self) -> dict[str, Any] | None:
+        self.reads += 1
         return next(self.files, None)
 
     def databases(self, ctx: cx.Ctx) -> list[str]:
@@ -464,7 +496,9 @@ LIVE = ['openprocessor']
 
 
 def crash_world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, per_step: Callable[[int], dict[str, int]]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    per_step: Callable[[int], rows_crash.StepResult],
 ) -> cx.Ctx:
     ctx = Rollback().ctx(tmp_path)
     monkeypatch.setattr(rows_crash, 'crash_once', lambda c, step, tid, point: per_step(step))
@@ -473,14 +507,34 @@ def crash_world(
     return ctx
 
 
-def clean_step(step: int) -> dict[str, int]:
-    return {'polls': 5, 'violations': 0, 'off_open': 0, 'killed_at_step': 1, 'finished': 1}
+def clean_step(step: int) -> rows_crash.StepResult:
+    return rows_crash.StepResult(
+        rows_crash.StepDetail(
+            step, killed_at=step, kill_seconds=1.5, finished=True, names_seen={'openprocessor'}
+        ),
+        polls=5,
+        killed_at_step=1,
+        finished=1,
+    )
 
 
-def xid_papi(preview: int, runs: list[list[int]]) -> FakeApi:
+def xid_papi(preview: int, runs: list[list[int]], taken: set[str] | None = None) -> FakeApi:
+    """``taken``: keywords already on every matching photo; the preview of a rule adding one of them is 0 photos."""
+    taken = set() if taken is None else taken
     api = FakeApi()
-    api.on('POST', wire.AUTOMATION_PREVIEW, lambda _b, rule_id: {'n_photos': preview})
-    api.on('PUT', wire.AUTOMATION, lambda _b, rule_id: {})
+    api.on(
+        'POST',
+        wire.AUTOMATION_PREVIEW,
+        lambda body, rule_id: {
+            'n_photos': 0 if body['actions'][0]['keyword'] in taken else preview
+        },
+    )
+
+    def put(body: dict[str, Any], rule_id: str) -> dict[str, Any]:
+        taken.add(body['actions'][0]['keyword'])
+        return {}
+
+    api.on('PUT', wire.AUTOMATION, put)
     answers = iter(runs)
     api.on(
         'GET',
@@ -622,7 +676,10 @@ def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo
 def expected_shas(tmp_path: Path, count: int) -> list[str]:
     folder = tmp_path / 'bracket'
     folder.mkdir(parents=True, exist_ok=True)
-    return [rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', i) for i in range(1, count + 1)]
+    return [
+        rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', RUN_STAMP * rows_repo.SEED_SPAN + i)
+        for i in range(1, count + 1)
+    ]
 
 
 BRACKET_RUN_UPLOADS = 24  # one per poll of the job while it reads `running` (see ``bracket_world``)
@@ -646,7 +703,9 @@ def run_bracket(
     }
     world.dump_text = (
         'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
-        + ''.join(f'{i}\t{s}\tk{i}\n' for i, s in enumerate(shas))
+        + ''.join(
+            f'{i}\t\\\\x{s}\tk{i}\n' for i, s in enumerate(shas)
+        )  # bytea as COPY prints it: \\x<hex>
         + '\\.\n'
     )
     present = set(shas) - drop

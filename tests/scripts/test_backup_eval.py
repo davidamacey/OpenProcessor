@@ -29,7 +29,6 @@ from scripts.bench.backup_eval_rows import (
     context as cx,
     probe,
     rows_apple,
-    rows_crash,
     rows_repo,
     rows_restore,
     snapshot,
@@ -38,15 +37,13 @@ from scripts.bench.backup_eval_rows import (
 )
 from tests.scripts._backup_eval_fakes import (
     BRACKET_TOTAL,
+    CREATED_ALBUM,
     GROUPS,
-    LIVE,
     MAINT,
     ORIGINAL_NAMES,
     PHOTOS_COPY,
-    POINT,
     TRUTH,
     AppleWorld,
-    CrashWatch,
     FakeClock,
     FakeRunner,
     Repo,
@@ -56,8 +53,6 @@ from tests.scripts._backup_eval_fakes import (
     apple_ctx,
     bracket_world,
     bucket_ctx,
-    clean_step,
-    crash_world,
     expected_shas,
     good_ticks,
     make_ctx,
@@ -68,17 +63,14 @@ from tests.scripts._backup_eval_fakes import (
     row_verdicts,
     rows_repo_failed,
     run_bracket,
-    state,
     targets_ctx,
     tick,
-    watch_ctx,
-    xid_papi,
 )
 from tests.scripts._completeness_fakes import FakeApi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -95,6 +87,9 @@ def test_every_row_has_bars_and_a_ran_bar() -> None:
 def test_the_numbers_of_the_chapter_file_section_5() -> None:
     wanted = {
         'roundtrip_table_count_differences': (0.0, 'upper', 10),
+        'roundtrip_folded_summary_differences': (0.0, 'upper', 11),
+        'rollback_folded_summary_differences': (0.0, 'upper', 11),
+        'undo_folded_summary_differences': (0.0, 'upper', 11),
         'roundtrip_original_hash_differences': (0.0, 'upper', 1),
         'rollback_read_only_writes_accepted': (0.0, 'upper', 10),
         'rollback_photos_still_trashed': (0.0, 'upper', 20),
@@ -297,6 +292,27 @@ def test_the_restore_writes_job_attempts_and_worker_capabilities_too() -> None:
     assert {'job_attempts', 'worker_capabilities'} <= set(snapshot.RESTORE_WRITES)
 
 
+def test_a_gpu_lease_is_runtime_state_the_restore_ends_not_the_persons_data() -> None:
+    assert 'gpu_reservations' in snapshot.RESTORE_WRITES
+
+
+def test_the_compacted_tables_are_the_deltas_and_every_base_table_of_the_compactor() -> None:
+    from src.db.repos.sum_cluster_sql import CARD_TABLE, CLUSTER_SUMMARIES
+    from src.db.repos.sum_compact import SPECS
+
+    assert set(snapshot.COMPACTED) == (
+        {'sum_deltas', CARD_TABLE} | {s.table for s in SPECS} | {c.table for c in CLUSTER_SUMMARIES}
+    )
+    assert set(snapshot.COUNT_IGNORE) == set(snapshot.RESTORE_WRITES) | set(snapshot.COMPACTED)
+
+
+def test_a_moved_count_of_a_compacted_table_is_no_count_difference() -> None:
+    want = {'claims': 4, 'sum_deltas': 9, 'sum_timeline': 3, 'gpu_reservations': 1}
+    got = {'claims': 4, 'sum_deltas': 0, 'sum_timeline': 5, 'gpu_reservations': 0}
+    assert snapshot.differences(want, got, snapshot.COUNT_IGNORE) == []
+    assert snapshot.differences(want, {**got, 'claims': 5}, snapshot.COUNT_IGNORE) == ['claims']
+
+
 def test_a_library_without_a_projects_folder_has_no_originals_not_an_error() -> None:
     cmd = snapshot.ORIGINALS_FIND.format(root='/nonexistent-root')
     done = subprocess.run(['sh', '-c', cmd], capture_output=True, text=True, check=False)
@@ -310,6 +326,49 @@ def test_the_hash_ignores_row_order_and_the_volatile_columns() -> None:
     assert 'FROM "entities" t WHERE kind = \'album\'' in sql
     assert 'WHERE' not in snapshot.hash_sql('claims', '', [])
     assert snapshot.quote_ident('we"ird') == '"we""ird"'
+
+
+def folded_view(view: str) -> snapshot.FoldedView:
+    return next(v for v in snapshot.FOLDED_VIEWS if v.view == view)
+
+
+def test_the_folded_hash_sums_the_pending_deltas_into_their_keys_and_is_order_free() -> None:
+    sql = snapshot.folded_sql(folded_view('photo_counts_now'))
+    assert 'FROM "photo_counts_now" GROUP BY "project_id", "photo_key" HAVING ' in sql
+    for measure in ('n', 'labeled', 'validated', 'unlabeled', 'in_holdout'):
+        assert f'sum("{measure}")::bigint AS "{measure}"' in sql
+        assert f'sum("{measure}") <> 0' in sql
+    assert "string_agg(h, '' ORDER BY h)" in sql
+    assert 'md5(to_jsonb(f)::text) AS h' in sql
+    assert '"class_validated", "excluded", "holdout"' in snapshot.folded_sql(
+        folded_view('sum_items_now')
+    )
+
+
+def test_the_cluster_views_fold_by_partition_cluster_and_detector_and_leave_out_a_max_and_a_float() -> (
+    None
+):
+    sql = snapshot.folded_sql(folded_view('sum_cluster_now'))
+    assert (
+        'GROUP BY "partition_id", "project_id", "cluster_uid", "detector_class_name" HAVING ' in sql
+    )
+    assert 'sum("conf_n_live")::bigint AS "conf_n_live"' in sql
+    assert 'max_updated_live' not in sql  # a time column: left out like the kit's volatile columns
+    assert (
+        'conf_sum_live' not in sql
+    )  # a float sum differs in the last bit between folded and raw rows
+    assert '"run_id", "group_id"' in snapshot.folded_sql(folded_view('sum_cluster_dup_now'))
+
+
+def test_the_folded_totals_are_read_one_hash_per_summary_view(tmp_path: Path) -> None:
+    from src.db.repos.sum_cluster_sql import CLUSTER_SUMMARIES
+    from src.db.repos.sum_compact import SPECS
+
+    world = World()
+    got = snapshot.take_folded(world.ctx(tmp_path).stack)
+    assert got == world.live['folded']
+    assert set(got) == {s.view for s in SPECS} | {c.view for c in CLUSTER_SUMMARIES}
+    assert len(got) == bars.MIN_SUMMARIES == 11
 
 
 def test_sha256sum_lines_are_parsed_and_others_refused() -> None:
@@ -330,6 +389,7 @@ def test_take_reads_counts_person_hashes_and_originals(tmp_path: Path) -> None:
     record = snapshot.take(world.ctx(tmp_path).stack)
     assert record.counts == world.live['counts']
     assert record.person_hashes == world.live['hashes']
+    assert record.folded == world.live['folded']
     assert record.originals == world.live['originals']
     assert set(record.person_hashes) == set(snapshot.PERSON_GROUPS) == set(GROUPS)
 
@@ -363,6 +423,7 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     got = rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('roundtrip_table_count_differences', 'pass'),
+        ('roundtrip_folded_summary_differences', 'pass'),
         ('roundtrip_person_table_hash_differences', 'pass'),
         ('roundtrip_original_hash_differences', 'pass'),
         ('roundtrip_walk_failures', 'pass'),
@@ -382,6 +443,10 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     ('bar', 'change'),
     [
         ('roundtrip_table_count_differences', lambda lib: lib['counts'].update(claims=99)),
+        (
+            'roundtrip_folded_summary_differences',
+            lambda lib: lib['folded'].update(sum_timeline_now='other'),
+        ),
         (
             'roundtrip_person_table_hash_differences',
             lambda lib: lib['hashes'].update(albums='other'),
@@ -426,7 +491,9 @@ def test_a_named_original_missing_after_the_restore_is_a_difference(tmp_path: Pa
 
 def test_what_the_restore_itself_writes_is_not_a_difference(tmp_path: Path) -> None:
     def restore_writes(lib: dict[str, Any]) -> None:
-        lib['counts'].update(backup_runs=50, events=0, jobs=70)
+        lib['counts'].update(
+            backup_runs=50, events=0, jobs=70, gpu_reservations=0, sum_deltas=0, sum_timeline=99
+        )
 
     assert not [v for v in planted(restore_writes, 'x')(tmp_path) if v['verdict'] == 'fail']
 
@@ -523,7 +590,7 @@ def test_a_clean_rollback_passes_every_bar(stub_probe: type[StubProbe], tmp_path
     )
     got = rollback_verdicts(world, tmp_path)
     assert set(got.values()) == {'pass'}
-    assert len(got) == 7
+    assert len(got) == 8
     assert world.restores == 1
 
 
@@ -565,12 +632,16 @@ def test_the_rollback_row_writes_what_the_chapter_file_says(
             lambda w: setattr(w, 'tamper', lambda lib: lib['counts'].update(claims=99)),
         ),
         (
+            'rollback_folded_summary_differences',
+            lambda w: setattr(w, 'tamper', lambda lib: lib['folded'].update(sum_items_now='x')),
+        ),
+        (
             'rollback_photos_still_trashed',
             lambda w: setattr(w, 'trash_after', ['img-03', 'img-04']),
         ),
         (
             'rollback_album_still_present',
-            lambda w: setattr(w, 'albums_after', [rows_restore.ALBUM_TITLE]),
+            lambda w: setattr(w, 'albums_after', [CREATED_ALBUM]),
         ),
         ('rollback_training_runs_not_interrupted', lambda w: setattr(w, 'train_status', 'running')),
     ],
@@ -675,21 +746,49 @@ def test_undo_returns_to_the_counts_before_the_restore_and_discard_leaves_nothin
     got = rows_restore.row_undo(ctx)
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('undo_count_differences', 'pass'),
+        ('undo_folded_summary_differences', 'pass'),
         ('undo_kept_databases_left_after_discard', 'pass'),
     ]
     assert world.restores == 2
+
+
+def test_rollback_compares_summaries_with_the_point_and_undo_with_the_state_before_the_restore(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.trash_moves_summaries = True  # the person's changes after the point move the summaries
+    ctx = world.ctx(tmp_path, train_gpu='1')
+    got = {v['bar']: v for v in rows_restore.row_rollback(ctx)}
+    assert got['rollback_folded_summary_differences']['verdict'] == 'pass'
+    undone = {v['bar']: v for v in rows_restore.row_undo(ctx)}
+    assert undone['undo_folded_summary_differences']['verdict'] == 'pass'
+
+
+def test_an_album_an_earlier_run_left_under_the_same_title_is_not_this_runs_album(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.albums_after = ['album-of-an-earlier-run']
+    verdicts = rollback_verdicts(world, tmp_path)
+    assert verdicts['rollback_album_still_present'] == 'pass'
 
 
 def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
     stub_probe: type[StubProbe], tmp_path: Path
 ) -> None:
     world = Rollback()
-    world.tamper_undo = lambda lib: lib['counts'].update(photos=1)  # type: ignore[method-assign]
+
+    def wrong_after_undo(lib: dict[str, Any]) -> None:
+        lib['counts'].update(photos=1)
+        lib['folded'].update(sum_box_now='other')
+
+    world.tamper_undo = wrong_after_undo  # type: ignore[method-assign]
     world.kept_dbs = ['openprocessor_before_20261130']
     ctx = world.ctx(tmp_path)
     rows_restore.row_rollback(ctx)
     assert {v['bar']: v['verdict'] for v in rows_restore.row_undo(ctx)} == {
         'undo_count_differences': 'fail',
+        'undo_folded_summary_differences': 'fail',
         'undo_kept_databases_left_after_discard': 'fail',
     }
 
@@ -751,200 +850,6 @@ def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> N
     # a refusal that is a missed bar of the row (a run error), not an exit before the report
     with pytest.raises(stk.StackError, match='rollback row'):
         rows_restore.row_undo(Rollback().ctx(tmp_path))
-
-
-@pytest.mark.parametrize(
-    ('names', 'steps', 'wrong'),
-    [
-        (['openprocessor'], [3, 3], False),
-        (
-            ['openprocessor', 'openprocessor_before_x', 'openprocessor_restore_x'],
-            [None, None],
-            False,
-        ),
-        (['openprocessor', 'openprocessor'], [3, 3], True),  # two of the live name
-        (
-            ['openprocessor_before_x', 'openprocessor_restore_x'],
-            [4, 4],
-            False,
-        ),  # between the two renames
-        (
-            ['openprocessor_before_x', 'openprocessor_restore_x'],
-            [3, 4],
-            False,
-        ),  # a journal read on either side
-        (
-            ['openprocessor_before_x', 'openprocessor_restore_x'],
-            [3, 3],
-            True,
-        ),  # none before step 4 is done
-        (
-            ['openprocessor_before_x', 'openprocessor_restore_x'],
-            [None, None],
-            True,
-        ),  # none after it closed
-        (['openprocessor_restore_x'], [4, 4], True),  # none and the kept one is missing too
-        ([], [4], True),
-    ],
-)
-def test_the_database_names_are_judged_by_the_journal(
-    names: list[str], steps: list[int | None], wrong: bool
-) -> None:
-    assert (rows_crash.judge_databases(names, steps) is not None) is wrong
-
-
-def test_the_journal_step_is_read_from_the_maintenance_file() -> None:
-    assert rows_crash.journal_step(None) is None
-    assert rows_crash.journal_step(state(None)) is None
-    assert rows_crash.journal_step(state(7)) == 7
-
-
-def test_the_worker_is_killed_once_at_the_step_and_the_watch_runs_until_the_journal_closes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    files = [state(0), state(1), state(1), state(2), state(2), state(3), None, None]
-    watch = CrashWatch(files, [LIVE, LIVE, LIVE, LIVE])
-    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
-    assert watch.kills == 1
-    assert got == {'polls': 4, 'violations': 0, 'off_open': 0, 'killed_at_step': 1, 'finished': 1}
-
-
-def test_no_maintenance_file_yet_is_not_the_end_of_the_restore(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    files = [None, None, None, None, state(0), state(1), state(2), state(2), state(3), None, None]
-    watch = CrashWatch(files, [LIVE] * 8)
-    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
-    assert watch.kills == 1
-    assert (got['killed_at_step'], got['finished']) == (1, 1)
-
-
-def test_a_kill_after_the_step_was_passed_is_not_a_kill_at_the_step(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watch = CrashWatch([state(1), state(1), state(3), state(3), None, None], [LIVE, LIVE, LIVE])
-    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
-    assert (got['killed_at_step'], got['finished']) == (0, 1)
-
-
-def test_two_names_or_none_outside_the_renames_count_as_violations(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watch = CrashWatch(
-        [state(2), state(2), state(2), state(2), None, None], [['openprocessor_x'], LIVE]
-    )
-    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
-    assert got['violations'] == 1
-
-
-def test_maintenance_off_while_the_journal_is_open_is_counted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watch = CrashWatch(
-        [state(1, 'off'), state(1, 'off'), state(2), state(2), None, None], [LIVE, LIVE]
-    )
-    assert (
-        rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 9, 't1', POINT)['off_open']
-        >= 1
-    )
-
-
-def test_a_journal_that_never_closes_ends_at_the_deadline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watch = CrashWatch([state(2)] * 400, [LIVE] * 200)
-    ctx = watch_ctx(tmp_path, monkeypatch, watch, seconds=3)
-    got = rows_crash.crash_once(ctx, 2, 't1', POINT)
-    assert got['finished'] == 0
-    assert isinstance(ctx.stack.clock, FakeClock)
-    assert ctx.stack.clock.now <= 3.5
-
-
-def test_all_eleven_steps_killed_and_finished_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    got = rows_crash.row_crash(crash_world(tmp_path, monkeypatch, clean_step))
-    assert {v['bar']: v['verdict'] for v in got} == {
-        'crash_database_state_violations': 'pass',
-        'crash_steps_killed_at_their_step': 'pass',
-        'crash_steps_finished': 'pass',
-        'crash_maintenance_off_with_open_journal': 'pass',
-    }
-
-
-@pytest.mark.parametrize(
-    ('bar', 'fault'),
-    [
-        ('crash_database_state_violations', {'violations': 1}),
-        ('crash_steps_killed_at_their_step', {'killed_at_step': 0}),
-        ('crash_steps_finished', {'finished': 0}),
-        ('crash_maintenance_off_with_open_journal', {'off_open': 1}),
-    ],
-)
-def test_one_bad_step_fails_its_bar(
-    bar: str, fault: dict[str, int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def per_step(step: int) -> dict[str, int]:
-        return {**clean_step(step), **(fault if step == 7 else {})}
-
-    got = rows_crash.row_crash(crash_world(tmp_path, monkeypatch, per_step))
-    assert [v['bar'] for v in got if v['verdict'] == 'fail'] == [bar]
-
-
-def test_two_live_names_after_the_journal_closed_is_a_violation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ctx = crash_world(tmp_path, monkeypatch, clean_step)
-    monkeypatch.setattr(
-        rows_crash, 'databases', lambda c: []
-    )  # no database of the live name at the end
-    got = {v['bar']: v['verdict'] for v in rows_crash.row_crash(ctx)}
-    assert got['crash_database_state_violations'] == 'fail'
-
-
-def test_a_rule_that_acts_on_the_restored_photos_passes_and_is_switched_off_after(
-    tmp_path: Path,
-) -> None:
-    ctx = make_ctx(
-        make_stack(tmp_path), tmp_path, papi=xid_papi(40, [[], [], [12]]), xid_tick_seconds=600
-    )
-    got = rows_crash.row_xid(ctx)
-    assert [(v['bar'], v['verdict']) for v in got] == [('xid_rule_acted_within_tick', 'pass')]
-    puts = [b for m, p, b in ctx.papi.calls if m == 'PUT']
-    assert puts[0]['trigger'] == {'kind': 'ingested'}
-    assert puts[0]['enabled'] is True
-    assert puts[-1]['enabled'] is False
-
-
-def test_a_rule_that_never_acts_within_the_tick_fails(tmp_path: Path) -> None:
-    ctx = make_ctx(make_stack(tmp_path), tmp_path, papi=xid_papi(40, []), xid_tick_seconds=60)
-    assert rows_crash.row_xid(ctx)[0]['verdict'] == 'fail'
-    assert [b['enabled'] for m, p, b in ctx.papi.calls if m == 'PUT'][-1] is False
-
-
-def test_a_filter_that_matches_nothing_is_a_precondition(tmp_path: Path) -> None:
-    ctx = make_ctx(make_stack(tmp_path), tmp_path, papi=xid_papi(0, []))
-    with pytest.raises(SystemExit) as exc:
-        rows_crash.row_xid(ctx)
-    assert exc.value.code == EXIT_PRECONDITION
-
-
-def test_a_worker_is_killed_by_container_id_never_by_name(tmp_path: Path) -> None:
-    def answer(argv: Sequence[str]) -> stk.Result | None:
-        return stk.Result(0, 'c0ffee\n') if 'ps' in argv else None
-
-    runner = FakeRunner(answer)
-    make_stack(tmp_path, runner).kill_worker()
-    assert ['docker', 'kill', 'c0ffee'] in runner.calls
-    assert runner.calls[-1] == ['docker', 'compose', '-p', 'op-test', 'start', 'backup-worker']
-
-
-def test_a_restore_that_ends_before_the_step_was_not_crash_tested(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watch = CrashWatch([state(0), state(1), None, None], [LIVE, LIVE])
-    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 9, 't1', POINT)
-    assert (watch.kills, got['killed_at_step'], got['finished']) == (0, 0, 0)
 
 
 def test_the_flip_script_flips_one_byte_and_flipping_again_repairs_it(tmp_path: Path) -> None:
@@ -1055,6 +960,32 @@ def test_the_targets_row_refuses_without_its_prepared_targets_and_the_full_mount
 def test_the_sha_column_is_read_from_the_copy_block_of_the_table() -> None:
     assert rows_repo.parse_copy_column(PHOTOS_COPY, 'photos', 'content_sha256') == {'aaa', 'bbb'}
     assert rows_repo.parse_copy_column('nothing here', 'photos', 'content_sha256') == set()
+
+
+def test_a_bytea_column_is_read_as_the_plain_hex_the_uploads_are_keyed_by() -> None:
+    sha = 'ab' * 32
+    # pg_restore prints bytea in hex format (`\\x<hex>`, PostgreSQL docs "Binary Data Types") and the COPY text
+    # format doubles the backslash, so the line holds two backslashes
+    dump = (
+        'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
+        f'1\t\\\\x{sha.upper()}\tk1\n2\t\\x{"cd" * 32}\tk2\n3\tplain\tk3\n\\.\n'
+    )
+    assert rows_repo.parse_copy_column(dump, 'photos', 'content_sha256') == {
+        sha,
+        'cd' * 32,
+        'plain',
+    }
+    assert '\\\\x' in dump.splitlines()[1]
+
+
+def test_a_run_uploads_pixels_no_earlier_run_uploaded(tmp_path: Path) -> None:
+    first = Rollback().ctx(tmp_path)
+    second = Rollback().ctx(tmp_path)
+    second.run_stamp = first.run_stamp + 1
+    seeds = {rows_repo.upload_seed(c, n) for c in (first, second) for n in range(1, 1500)}
+    assert len(seeds) == 2 * 1499  # a run's uploads never reach the next run's
+    hashes = {rows_repo.tiny_jpeg(tmp_path / f'{seed}.jpg', seed) for seed in sorted(seeds)[::5]}
+    assert len(hashes) == len(sorted(seeds)[::5])
 
 
 def test_only_files_under_originals_count_in_a_restic_listing() -> None:

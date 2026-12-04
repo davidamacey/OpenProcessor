@@ -11,17 +11,49 @@ built from constants, never from input.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Final
 
 from src.domain import review_tabs, tallies
 
 
-CLUSTER_KINDS: Final = (
-    tallies.KIND_CLUSTER,
-    tallies.KIND_CLUSTER_CLASS,
-    tallies.KIND_CLUSTER_REVIEW,
-    tallies.KIND_CLUSTER_DUP,
-)
+PARTITION_COLUMNS: Final = ('partition_id', 'project_id', 'cluster_uid', 'detector_class_name')
+"""The columns every cluster summary carries before its own keys."""
+CARD_TABLE: Final = 'sum_cluster_card'
+
+
+@dataclass(frozen=True)
+class ClusterSummary:
+    """One cluster summary: its delta kind, base table, ``_now`` view, own key columns and summed measures."""
+
+    kind: int
+    table: str
+    view: str
+    keys: tuple[str, ...]
+    """The key columns after :data:`PARTITION_COLUMNS`."""
+    measures: tuple[str, ...]
+    """The columns the compactor adds up, so a reader sums them over the base row and the pending deltas."""
+    unfolded: tuple[str, ...] = ()
+    """The other columns: a ``max`` and a float sum, which do not fold by integer addition."""
+
+
+CLUSTER_SUMMARIES: Final = (
+    ClusterSummary(
+        tallies.KIND_CLUSTER, 'sum_cluster', 'sum_cluster_now', (),
+        ('n_all', 'n_live', 'labelled_live', 'validated_live', 'conf_n_live'),
+        ('max_updated_live', 'conf_sum_live'),
+    ),
+    ClusterSummary(
+        tallies.KIND_CLUSTER_CLASS, 'sum_cluster_class', 'sum_cluster_class_now', ('class_id',), ('n',)
+    ),
+    ClusterSummary(
+        tallies.KIND_CLUSTER_REVIEW, 'sum_cluster_review', 'sum_cluster_review_now', ('tab',), ('n',)
+    ),
+    ClusterSummary(
+        tallies.KIND_CLUSTER_DUP, 'sum_cluster_dup', 'sum_cluster_dup_now', ('run_id', 'group_id'), ('n',)
+    ),
+)  # fmt: skip
+CLUSTER_KINDS: Final = tuple(summary.kind for summary in CLUSTER_SUMMARIES)
 CLUSTER_TABS: Final[tuple[str, ...]] = review_tabs.COUNTED_TABS
 """The tabs ``sum_cluster_review`` counts; ``sum_cluster_card.review_n`` follows this order."""
 

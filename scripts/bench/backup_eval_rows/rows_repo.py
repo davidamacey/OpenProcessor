@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shlex
 from typing import TYPE_CHECKING, Any
 
@@ -157,6 +158,19 @@ def row_targets(ctx: Ctx) -> list[dict[str, Any]]:
 # --- bracket ---------------------------------------------------------------------------------------------------
 
 
+BYTEA_HEX = re.compile(r'^\\{1,2}x([0-9a-fA-F]*)$')
+
+
+def copy_value(raw: str) -> str:
+    """One field of a COPY text line; a ``bytea`` becomes the plain lower-case hex the uploads are keyed by.
+
+    ``bytea`` output is the hex format ``\\x<hex>`` (PostgreSQL docs, "Binary Data Types") and the COPY text format
+    writes a backslash as two (docs, COPY "Text Format"), so the line holds ``\\\\x<hex>``.
+    """
+    found = BYTEA_HEX.match(raw)
+    return found.group(1).lower() if found else raw
+
+
 def parse_copy_column(dump_text: str, table: str, column: str) -> set[str]:
     """The values of ``column`` in the ``COPY public.<table>`` block of ``pg_restore --data-only`` text output."""
     values: set[str] = set()
@@ -171,7 +185,7 @@ def parse_copy_column(dump_text: str, table: str, column: str) -> set[str]:
         elif line == '\\.':
             break
         else:
-            values.add(line.split('\t')[index])
+            values.add(copy_value(line.split('\t')[index]))
     return values
 
 
@@ -186,11 +200,22 @@ def originals_in_listing(lines: str) -> set[str]:
     return found
 
 
+SEED_SPAN = 10_000  # uploads one run may make: a run's seeds are ``run_stamp * SEED_SPAN + n``
+
+
+def upload_seed(ctx: Ctx, n: int) -> int:
+    """The seed of the run's ``n``-th upload: no earlier run on the same library used it (the stamp is a new second)."""
+    return ctx.run_stamp * SEED_SPAN + n
+
+
 def tiny_jpeg(path: Path, seed: int) -> str:
-    """A distinct 32x32 JPEG written to ``path``; the SHA-256 of its bytes (the stored original's key)."""
-    image = Image.new('RGB', (32, 32), (seed % 256, (seed * 7) % 256, (seed * 13) % 256))
-    for x in range(32):
-        image.putpixel((x, seed % 32), ((x * 8) % 256, seed % 256, 255 - seed % 256))
+    """A distinct 32x32 JPEG written to ``path``; the SHA-256 of its bytes (the stored original's key).
+
+    The seed's 64 bits are the black and white pixels of the first two rows, so two seeds never give one image.
+    """
+    image = Image.new('RGB', (32, 32), (seed % 251, (seed * 7) % 251, (seed * 13) % 251))
+    for bit in range(64):
+        image.putpixel((bit % 32, bit // 32), (255, 255, 255) if seed >> bit & 1 else (0, 0, 0))
     image.save(path, 'JPEG', quality=95)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -235,10 +260,10 @@ def write_during_backup(
     uploaded: set[str] = set()
     erased: set[str] = set()
     clock = ctx.stack.clock
-    seed = 0
+    n = 0
     for _ in range(BRACKET_LEAD):
-        seed += 1
-        made = upload_one(ctx, folder, seed, erase=False)
+        n += 1
+        made = upload_one(ctx, folder, upload_seed(ctx, n), erase=False)
         if made:
             uploaded.add(made[0])
         clock.sleep(UPLOAD_PACE_SECONDS)
@@ -248,8 +273,8 @@ def write_during_backup(
     while not dump_is_done(ctx, job_id):
         if clock.monotonic() >= deadline:
             raise StackError('the backup job outlived its bound while uploads went on')
-        seed += 1
-        made = upload_one(ctx, folder, seed, erase=seed % ERASE_EVERY == 0)
+        n += 1
+        made = upload_one(ctx, folder, upload_seed(ctx, n), erase=n % ERASE_EVERY == 0)
         if made:
             uploaded.add(made[0])
             if made[1]:

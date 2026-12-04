@@ -1,7 +1,8 @@
 """What the kit records of a library before and after a backup, and how two records are compared (lane EK11).
 
 A record holds the exact row count of every table, an order-free content hash of each group of the person's
-tables, and the SHA-256 of every stored original (plus which of those files a database row names). All three are read inside the project with ``compose exec``
+tables, an order-free hash of each summary view's folded totals (the compactor moves the rows, not the totals), and
+the SHA-256 of every stored original (plus which of those files a database row names). All three are read inside the project with ``compose exec``
 (``psql`` as the superuser, ``sha256sum`` in the API container), never through the product, so a product bug
 cannot hide itself.
 """
@@ -15,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.db import roles, vector_ddl
+from src.db.repos.sum_cluster_sql import CARD_TABLE, CLUSTER_SUMMARIES, PARTITION_COLUMNS
+from src.db.repos.sum_compact import SPECS
 
 
 if TYPE_CHECKING:
@@ -34,9 +37,31 @@ PERSON_GROUPS: dict[str, tuple[str, str]] = {
 }
 # Tables the restore machinery writes itself (INTERFACE section 6, "Restore": step 6 truncates ``events``, step 8
 # adds the reconciled rows of ``backup_runs``, step 11 starts the health report jobs, whose attempts land in
-# ``job_attempts``, and the workers that come back register again in ``worker_capabilities``): never part of a
-# count compare.
-RESTORE_WRITES = ('backup_runs', 'events', 'job_attempts', 'jobs', 'worker_capabilities')
+# ``job_attempts``, and the workers that come back register again in ``worker_capabilities``) or that hold runtime
+# state a running job owns: ``gpu_reservations`` is the lease a job holds (``ON DELETE CASCADE`` on the job), deleted
+# when the job ends, and the restore's quiesce and the step-6 ``lose_expired`` sweep end the training run. Never part
+# of a count compare.
+RESTORE_WRITES = (
+    'backup_runs',
+    'events',
+    'gpu_reservations',
+    'job_attempts',
+    'jobs',
+    'worker_capabilities',
+)
+# The summaries the periodic compactor folds: ``sum_deltas``, every base table of ``sum_compact.SPECS`` and of the
+# cluster family (``sum_cluster_sql.CLUSTER_SUMMARIES``). Folding moves their ROW COUNTS while the summed values
+# stay equal, so the count compare skips them and the folded totals (``take_folded``) are compared instead. The
+# cluster card is no fold but a roll-up of the cluster base rows alone (not the pending deltas) that each
+# compactor batch rewrites for the clusters it touched, so its content and its row count depend on when the last
+# batch ran; the totals it rolls up are the four cluster views' folded hashes.
+COMPACTED = (
+    'sum_deltas',
+    *(spec.table for spec in SPECS),
+    *(summary.table for summary in CLUSTER_SUMMARIES),
+    CARD_TABLE,
+)
+COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED)
 # Every schema the app owns, from the app's own definitions: ``public`` plus the vector and the text schema.
 APP_SCHEMAS = ('public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA)
 TABLES_SQL = (
@@ -66,9 +91,26 @@ SHA256_HEX_LENGTH = 64
 
 
 @dataclass(frozen=True)
+class FoldedView:
+    """A summary ``_now`` view as the kit folds it: the columns that name a total and the columns summed."""
+
+    view: str
+    groups: tuple[str, ...]
+    measures: tuple[str, ...]
+
+
+FOLDED_VIEWS = (
+    *(FoldedView(spec.view, ('project_id', *spec.keys), spec.measures) for spec in SPECS),
+    *(FoldedView(c.view, (*PARTITION_COLUMNS, *c.keys), c.measures) for c in CLUSTER_SUMMARIES),
+)
+
+
+@dataclass(frozen=True)
 class Record:
     counts: Mapping[str, int]
     person_hashes: Mapping[str, str]
+    folded: Mapping[str, str]
+    """An order-free hash of each summary view's folded totals, by view name."""
     originals: Mapping[str, str]
     named: frozenset[str]
     """File names of the originals a database row names (the ones the manifest counts)."""
@@ -95,6 +137,14 @@ def count_sql(tables: Iterable[tuple[str, str]]) -> str:
     )
 
 
+def order_free_hash(row_hashes: str) -> str:
+    """One md5 over the per-row hashes (``h``) that the ``SELECT`` ``row_hashes`` yields, sorted first."""
+    return (
+        "SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), md5('')) FROM ("  # nosec B608  callers quote every name
+        f'{row_hashes}) s'
+    )
+
+
 def hash_sql(table: str, where: str, volatile: Iterable[str]) -> str:
     """One md5 over the rows of ``table`` (``where`` kept) with the volatile columns taken out.
 
@@ -104,9 +154,26 @@ def hash_sql(table: str, where: str, volatile: Iterable[str]) -> str:
     drop = ', '.join(f"'{c}'" for c in volatile)
     minus = f' - ARRAY[{drop}]::text[]' if drop else ''
     clause = f' WHERE {where}' if where else ''
-    return (
-        "SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), md5('')) FROM ("  # nosec B608  table quoted, rest constant
-        f'SELECT md5((to_jsonb(t){minus})::text) AS h FROM {quote_ident(table)} t{clause}) s'
+    return order_free_hash(
+        f'SELECT md5((to_jsonb(t){minus})::text) AS h FROM {quote_ident(table)} t{clause}'  # nosec B608  table quoted, rest constant
+    )
+
+
+def folded_sql(folded: FoldedView) -> str:
+    """The order-free hash of ``folded``'s view with base rows and pending deltas summed into their keys.
+
+    The view is a ``UNION ALL`` of the base table and the delta rows, so its raw rows move when the compactor
+    folds. Grouping by the key columns and summing the measures gives the totals a reader sees, which compaction
+    leaves equal; a key whose measures all sum to 0 is the same as no row. The columns left out of ``measures``
+    (the cluster summary's ``max_updated_live``, a time, and ``conf_sum_live``, a float sum whose last bit depends
+    on the order of the additions) are not part of the hash; the views carry no other time or identity column.
+    """
+    groups = ', '.join(quote_ident(c) for c in folded.groups)
+    sums = ', '.join(f'sum({quote_ident(m)})::bigint AS {quote_ident(m)}' for m in folded.measures)
+    live = ' OR '.join(f'sum({quote_ident(m)}) <> 0' for m in folded.measures)
+    return order_free_hash(
+        'SELECT md5(to_jsonb(f)::text) AS h FROM '  # nosec B608  names come from the product's constants, quoted
+        f'(SELECT {groups}, {sums} FROM {quote_ident(folded.view)} GROUP BY {groups} HAVING {live}) f'
     )
 
 
@@ -127,6 +194,11 @@ def take_counts(stack: Stack) -> dict[str, int]:
     return {t: int(n) for t, n in stack.psql(count_sql(tables))}
 
 
+def take_folded(stack: Stack) -> dict[str, str]:
+    """The folded-totals hash of every summary view, keyed by view name."""
+    return {v.view: stack.psql(folded_sql(v))[0][0] for v in FOLDED_VIEWS}
+
+
 def take(stack: Stack, store_root: str = wire.STORE_ROOT_IN_STACK) -> Record:
     """Read the library's record: every table's count, the person's hashes, every original's SHA-256."""
     counts = take_counts(stack)
@@ -138,7 +210,7 @@ def take(stack: Stack, store_root: str = wire.STORE_ROOT_IN_STACK) -> Record:
         wire.API_SERVICE, 'sh', '-c', ORIGINALS_FIND.format(root=store_root), timeout=HASH_TIMEOUT
     )
     named = frozenset(row[0].rsplit('/', 1)[-1] for row in stack.psql(NAMED_ORIGINALS_SQL))
-    return Record(counts, hashes, parse_sha256sum(out.stdout), named)
+    return Record(counts, hashes, take_folded(stack), parse_sha256sum(out.stdout), named)
 
 
 def original_differences(before: Record, after: Record) -> list[str]:

@@ -54,7 +54,8 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         wait_maintenance_off(ctx)
         after = snapshot.take(ctx.stack)
         extra = {'target': name}
-        count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.RESTORE_WRITES)
+        count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.COUNT_IGNORE)
+        folded_diffs = snapshot.differences(before.folded, after.folded)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.original_differences(before, after)
         walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
@@ -65,6 +66,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         )
         rows += [
             score(bars, 'roundtrip_table_count_differences', len(count_diffs), len(manifests[name]), listed=count_diffs, **extra),
+            score(bars, 'roundtrip_folded_summary_differences', len(folded_diffs), len(before.folded), listed=folded_diffs, **extra),
             score(bars, 'roundtrip_person_table_hash_differences', len(hash_diffs), len(before.person_hashes), listed=hash_diffs, **extra),
             score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.named), orphans_before=len(before.orphans), orphans_after=len(after.orphans), **extra),
             score(bars, 'roundtrip_walk_failures', int(walk.returncode != 0), 1, **extra),
@@ -166,8 +168,8 @@ def trashed_ids(ctx: Ctx) -> set[str]:
     return {r['image_id'] for r in paged(ctx.papi, wire.TRASH_LIST, 'photos')}
 
 
-def album_titles(ctx: Ctx) -> set[str]:
-    return {a['title'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
+def album_ids(ctx: Ctx) -> set[str]:
+    return {a['album_id'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
 
 
 def ensure_export(ctx: Ctx) -> None:
@@ -194,7 +196,9 @@ def start_training(ctx: Ctx) -> str:
 
 
 def training_status(ctx: Ctx, job_id: str) -> str:
-    return str(ctx.api.get(cx.path(wire.JOB, job_id=job_id))['status'])
+    """The run's status from the workspace project's own job route (``GET /curation/projects/<slug>/jobs/<id>``):
+    the deployment route ``GET /curation/jobs/<id>`` answers 404 ``job_not_found`` for a project's job."""
+    return str(ctx.wapi.get(cx.path(wire.JOB, job_id=job_id))['status'])
 
 
 def wait_training_running(ctx: Ctx, job_id: str) -> None:
@@ -242,15 +246,19 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     if training_status(ctx, train_job) in TERMINAL:
         raise StackError('the training run ended before the backup point was taken')
     manifest = snapshot.manifest_counts(ctx.stack)
+    folded_at_point = snapshot.take_folded(ctx.stack)
     tid = cx.target_id(ctx, name)
     point = cx.newest_point(ctx, tid)
     ctx.papi.post(wire.TRASH, {'selection': {'image_ids': photos}})
-    ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})
+    album_id = ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})[
+        'album_id'
+    ]  # an earlier run's leftover shares the title
     ctx.shared['rollback'] = {
         'name': name,
         'tid': tid,
         'point': point,
         'counts': snapshot.take_counts(ctx.stack),
+        'folded_after_changes': snapshot.take_folded(ctx.stack),
     }
     probe = probing.Probe(ctx.base_url, ctx.op_project, photos[0], headers=ctx.headers)
     probe.start()
@@ -260,15 +268,17 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         probe.stop()
     verdict = probing.judge(probe.ticks)
     after = snapshot.take_counts(ctx.stack)
-    diffs = snapshot.differences(manifest, after, snapshot.RESTORE_WRITES)
+    diffs = snapshot.differences(manifest, after, snapshot.COUNT_IGNORE)
+    folded_diffs = snapshot.differences(folded_at_point, snapshot.take_folded(ctx.stack))
     still_trashed = len(set(photos) & trashed_ids(ctx))
-    album_left = int(ALBUM_TITLE in album_titles(ctx))
+    album_left = int(album_id in album_ids(ctx))
     interrupted = training_status(ctx, train_job) == 'interrupted'
     return [
         score(bars, 'rollback_read_only_writes_accepted', verdict['writes_accepted'], verdict['checked_write']),
         score(bars, 'rollback_offline_requests_served', verdict['served'], verdict['checked_offline']),
         score(bars, 'rollback_levels_seen', verdict['levels_seen'], 2),
         score(bars, 'rollback_count_differences', len(diffs), len(manifest), listed=diffs),
+        score(bars, 'rollback_folded_summary_differences', len(folded_diffs), len(folded_at_point), listed=folded_diffs),
         score(bars, 'rollback_photos_still_trashed', still_trashed, len(photos)),
         score(bars, 'rollback_album_still_present', album_left, 1),
         score(bars, 'rollback_training_runs_not_interrupted', int(not interrupted), 1),
@@ -295,7 +305,10 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
         raise StackError(f'the undo job ended {status}')
     wait_maintenance_off(ctx)
     diffs = snapshot.differences(
-        state['counts'], snapshot.take_counts(ctx.stack), snapshot.RESTORE_WRITES
+        state['counts'], snapshot.take_counts(ctx.stack), snapshot.COUNT_IGNORE
+    )
+    folded_diffs = snapshot.differences(
+        state['folded_after_changes'], snapshot.take_folded(ctx.stack)
     )
     restore_and_wait(ctx, state['tid'], cx.newest_point(ctx, state['tid']))
     status = cx.finish_job(
@@ -314,6 +327,13 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
             len(diffs),
             len(state['counts']),
             listed=diffs,
+        ),
+        score(
+            bars,
+            'undo_folded_summary_differences',
+            len(folded_diffs),
+            len(state['folded_after_changes']),
+            listed=folded_diffs,
         ),
         score(bars, 'undo_kept_databases_left_after_discard', len(left), 1),
     ]
