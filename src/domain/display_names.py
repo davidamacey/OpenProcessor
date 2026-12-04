@@ -81,6 +81,7 @@ SPACE_TARGET_LABELS: dict[str, str] = {
     'frame': 'Frame',
     'item_text': 'Item text',
     'face': 'Face',
+    'video_frame': 'Video frame',
 }
 RUN_MODE_LABELS: dict[str, str] = {
     'build': 'Full build',
