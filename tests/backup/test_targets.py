@@ -543,3 +543,10 @@ def test_what_a_place_leaves_out_names_no_operator_tool() -> None:
     )
     for internal in ('Prometheus', 'Grafana', 'Loki', 'compose', 'secrets folder'):
         assert internal not in left
+
+
+def test_the_default_local_target_reads_this_server_and_a_named_one_keeps_its_name() -> None:
+    default = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
+    named = targets.target_wire(_target(name='Office NAS'), _facts(), bucket=False, now=NOW)
+    assert (default.name, default.display_name) == ('local', 'This server')
+    assert (named.name, named.display_name) == ('Office NAS', 'Office NAS')

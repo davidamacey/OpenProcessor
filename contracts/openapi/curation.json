@@ -5890,6 +5890,7 @@
             "targets": [
               {
                 "bytes_total": 48000000000,
+                "display_name": "This server",
                 "enabled": true,
                 "includes": {
                   "install_files": false,
@@ -6338,6 +6339,7 @@
         "examples": [
           {
             "bytes_total": 48000000000,
+            "display_name": "This server",
             "enabled": true,
             "includes": {
               "install_files": false,
@@ -6441,6 +6443,12 @@
             "description": "Size of the last run.",
             "title": "Bytes Total"
           },
+          "display_name": {
+            "default": "",
+            "description": "Served: what the screen calls the target (the default local one reads \"This server\").",
+            "title": "Display Name",
+            "type": "string"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -6494,6 +6502,7 @@
           },
           "name": {
             "default": "",
+            "description": "The id the command line and the runs use.",
             "title": "Name",
             "type": "string"
           },
@@ -6591,6 +6600,7 @@
         "required": [
           "target_id",
           "name",
+          "display_name",
           "kind",
           "repository",
           "place_label",

@@ -81,6 +81,7 @@ def make_target(state: str = 'ok', **over: Any) -> dict[str, Any]:
     fields: dict[str, Any] = {
         'target_id': TARGET_ID,
         'name': 'local',
+        'display_name': 'This server',
         'state': state,
         'state_message': STATES[state],
         'tone': TONES[state],

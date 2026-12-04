@@ -134,6 +134,15 @@ PLACE_WORDS: Final[Mapping[str, str]] = {
     'rest': 'A backup server',
 }
 """Where a target keeps its copies, by its kind: the card says this, the repository string is its tooltip."""
+DEFAULT_LOCAL_NAME: Final = 'local'
+THIS_SERVER: Final = 'This server'
+
+
+def target_title(name: str, kind: str) -> str:
+    """What a target is called on screen: the default folder on this server reads "This server", a named one keeps its name."""
+    return THIS_SERVER if kind == 'local' and name == DEFAULT_LOCAL_NAME else name
+
+
 STATUS_WORDS: Final[Mapping[str, str]] = {
     'running': 'is running',
     'succeeded': 'finished',

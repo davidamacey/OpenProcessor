@@ -456,6 +456,7 @@ export interface BackupSchedule {
 export interface BackupTarget {
   target_id: string;
   name: string;
+  display_name: string;
   kind: string;
   repository: string;
   place_label: string;
