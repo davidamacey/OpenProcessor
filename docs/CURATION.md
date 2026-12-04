@@ -1668,12 +1668,15 @@ over its time budget says `*_unknown` and is never zero.
 
 `POST .../library/photos/{image_id}/faces` takes `box` (normalised `x1, y1, x2, y2` of the displayed photo) and
 either `person_id` (an existing person) or `name` (a new person). The engine looks for a face in the box with one
-pass of the face branch over the whole photo at a score floor of 0.05; the detection that overlaps the box most
-(intersection over union of at least 0.3) is the face. The answer says whether it was found (`has_vector`): a
-found face is stored with the detector's box, landmarks, score and its face vector, so it helps find more of the
-person; a face the engine finds nothing in is stored with the drawn box, no landmarks and no score (a face with no
-detection score is a person's own box) and no vector, and `sentence` says it is not used to find more of the
-person. (`sentence` is always served and shown as it is; for a found face it names the person.) A box that overlaps a
+call of the face branch at a score floor of 0.05, over the whole photo and over the box itself (grown by 0.4 of its
+side on each side and enlarged to the detector's input); the detection that overlaps the box most (intersection
+over union of at least 0.3) is the face, stored with the detector's box, landmarks, score and its face vector.
+When no detection overlaps it, the face still gets a vector from the box: five points placed in the box at the
+detector's median proportions, aligned and embedded like any face (the box-based alignment face recognition
+pipelines fall back to when landmark detection fails); such a face is stored with the drawn box, no landmarks and
+no score (a face with no detection score is a person's own box), which marks its vector as made from the box.
+`has_vector` says whether a vector was stored; only when the engine embedded nothing is it false, and `sentence`
+then says the face is not used to find more of the person. (`sentence` is always served and shown as it is; for a found face it names the person.) A box that overlaps a
 face the photo already holds (intersection over union of at least 0.5) is refused, `409 face_exists`, with a
 sentence naming that face's person. The undo answer carries the sentence `Face removed.` Either way the face is the person's own (a `face_confirmed` claim): no regrouping run moves it. The act is
 one operation of kind `face_draw` (`op_id`); its Undo withdraws the claims and deletes the face and its vector,
