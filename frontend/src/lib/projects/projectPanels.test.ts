@@ -8,6 +8,7 @@ describe('the panels of a library', () => {
     'open-vocab-test',
     'dataset-import',
     'clustering',
+    'dashboard',
   ];
 
   it('has none of the panels whose routes read stored photos or crops', () => {
