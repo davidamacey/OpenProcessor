@@ -3676,3 +3676,4 @@ Share JSON answers `Cache-Control: no-store`. The least role of each route is `R
 | `PUT /curation/shared/albums/{share_id}/order` (`SharedOrder`; editor) | `SharedAlbum`; 409 `revision_conflict`, 422 for a photo not in the album |
 | `DELETE /curation/shared/albums/{share_id}/photos` (`SharedRemove`; contributor own, editor any) | `SharedAlbum`; 422 `validation_failed` for a photo this person may not take out (one answer for every reason) or more than 200 at a time |
 | `DELETE /curation/shared/albums/{share_id}/membership` | 204: a direct grant is deleted, a group grant is answered by an exit row |
+| `POST /curation/shared/albums/{share_id}/copy` (`SharedCopy`) | 202 `JobRefWire` (job `share_copy`; result `added`, `not_added`, `left_out_by_rules`); 403 `share_role_missing` for a viewer, 404 `share_not_found` for a library that is not the person's own, 409 `location_forbidden` for a library whose location policy keeps no place, 409 `job_busy` |

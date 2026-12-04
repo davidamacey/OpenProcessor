@@ -72361,6 +72361,40 @@
         "title": "SharedAlbumSetLine",
         "type": "object"
       },
+      "SharedCopy": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/copy``: photos of the contributor's own library copied into the\nalbum's library (a job; photos their own rules keep out are refused and counted).",
+        "examples": [
+          {
+            "from_project": "holiday",
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "from_project": {
+            "description": "The contributor's own library.",
+            "title": "From Project",
+            "type": "string"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "from_project",
+          "image_ids"
+        ],
+        "title": "SharedCopy",
+        "type": "object"
+      },
       "SharedOrder": {
         "additionalProperties": false,
         "description": "``PUT {R}/albums/{share_id}/order`` (an editor).",
@@ -153721,6 +153755,59 @@
         "tags": [
           "Sharing: shared with me",
           "Sharing: activity"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/copy": {
+      "post": {
+        "description": "Copy photos of your own library into the album (a contributor or an editor). The job reads each photo under\nyour library's own rules, never copies one the album's library already holds, and answers how many photos were\nadded and how many were not. 404 for a library that is not yours, 409 `location_forbidden` when your library's\nlocation policy keeps no place, 409 `job_busy` while another copy into this album runs.",
+        "operationId": "post_shared_copy_curation_shared_albums__share_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Shared Copy",
+        "tags": [
+          "Sharing: shared with me"
         ]
       }
     },

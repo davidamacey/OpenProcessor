@@ -1,0 +1,433 @@
+"""A contributor's copy from their own library into a shared album (chapter 15 INTERFACE section 8, lane L-CP).
+
+The first group is offline: the job's decisions with its reads and writes replaced by recorders (which photos are
+only added, which are landed, what the answer counts, what a refused library or policy does). The second group
+(``-m db``, pending the wave run) calls the route as each principal against the real tables.
+"""
+
+from __future__ import annotations
+
+import types
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+from test_album_roles import Roles, as_person, make_client
+
+from src.clients.photo_path import LandedCopy
+from src.clients.photo_path_errors import PhotoPathError
+from src.core.exceptions import RequestRejectedError
+from src.domain.content_ref import ContentRef
+from src.domain.share_roles import ROUTE_ROLES
+from src.domain.share_words import CONTRIBUTOR, COPY_NEEDS_KEEP_WORDS, COPY_SLICE
+from src.routers._access import ROUTE_ACCESS
+from src.schemas.curation.sharing_reads import SharedCopy
+from src.services.accounts import AccountRefusalError
+from src.services.sharing import copy
+
+
+KEY = 41
+SHARE = 'b' * 8
+PROJECT = uuid.uuid4()
+OWN = uuid.uuid4()
+
+
+def _sha(n: int) -> str:
+    return f'{n:064x}'
+
+
+def _source(n: int) -> copy.CopySource:
+    return copy.CopySource(
+        f'{n:032x}', f'store/projects/3/originals/00/{_sha(n)}', _sha(n), f'IMG_{n}.JPG'
+    )
+
+
+def _scope() -> Any:
+    return types.SimpleNamespace(project_id=PROJECT, recipient_project_id=OWN)
+
+
+class _Job:
+    def __init__(
+        self, params: dict[str, Any] | None = None, *, stop_after: int | None = None
+    ) -> None:
+        self.params = params or {}
+        self.progress_seen: list[tuple[int, int | None]] = []
+        self._stop_after = stop_after
+
+    def cancelled(self) -> bool:
+        return self._stop_after is not None and len(self.progress_seen) > self._stop_after
+
+    async def progress(self, done: int, total: int | None = None, **_k: Any) -> None:
+        self.progress_seen.append((done, total))
+
+
+WHO: Any = object()
+
+
+def _job(params: dict[str, Any] | None = None, *, stop_after: int | None = None) -> Any:
+    return _Job(params, stop_after=stop_after)
+
+
+# --- words and tables -------------------------------------------------------------------------------------
+
+
+def test_the_route_is_a_shared_route_for_a_contributor_or_better() -> None:
+    key = ('POST', '/curation/shared/albums/{share_id}/copy')
+    assert ROUTE_ACCESS[key] == 'shared'
+    assert ROUTE_ROLES[key] == CONTRIBUTOR
+
+
+@pytest.mark.parametrize(
+    ('identifier', 'storage_key', 'want'),
+    [
+        ('/home/sam/Trips/IMG_1.JPG', 'store/projects/3/originals/00/aa', 'IMG_1.JPG'),
+        ('C:\\Users\\sam\\IMG_2.heic', 'source/x/IMG_2.heic', 'IMG_2.heic'),
+        (None, 'source/camera/2019/IMG_3.jpg', 'IMG_3.jpg'),
+        (None, 'store/projects/3/originals/00/aa', 'ab' * 16),
+    ],
+)
+def test_the_copy_is_recorded_under_a_file_name_never_a_folder_of_the_contributors_computer(
+    identifier: str | None, storage_key: str, want: str
+) -> None:
+    assert copy._identifier('ab' * 16, identifier, storage_key) == want
+
+
+# --- start ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def start_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {'jobs': []}
+    record = types.SimpleNamespace(id=OWN, status='active', slug='mine')
+    other = types.SimpleNamespace(id=uuid.uuid4(), status='active', slug='theirs')
+
+    class Registry:
+        async def lookup(self, slug: str) -> Any:
+            return {
+                'mine': record,
+                'theirs': other,
+                'album': types.SimpleNamespace(id=PROJECT, status='active', slug='album'),
+            }.get(slug)
+
+    async def own_library(_person: int) -> uuid.UUID | None:
+        return seen.get('own', OWN)
+
+    async def policy(_record: Any, _person: int) -> None:
+        if seen.get('no_keep'):
+            raise copy.rejection(409, 'location_forbidden', COPY_NEEDS_KEEP_WORDS)
+
+    @asynccontextmanager
+    async def share_read(_scope: Any):
+        yield object()
+
+    async def owner_key_of(_session: Any, _project: Any) -> int:
+        return 9
+
+    async def start_job(_session: Any, kind: str, project: Any, **kw: Any) -> Any:
+        seen['jobs'].append((kind, project, kw))
+        return types.SimpleNamespace(job=types.SimpleNamespace(id=uuid.uuid4()))
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    monkeypatch.setattr(copy, 'get_project_registry', Registry)
+    monkeypatch.setattr(copy.credentials, 'own_library', own_library)
+    monkeypatch.setattr(copy, '_require_keep', policy)
+    monkeypatch.setattr(copy.views, 'share_read', share_read)
+    monkeypatch.setattr(copy, 'owner_key_of', owner_key_of)
+    monkeypatch.setattr(copy, 'start_job', start_job)
+    monkeypatch.setattr(copy, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(
+        copy, 'bind_user_actor', lambda key: seen.setdefault('actors', []).append(key) or _Null()
+    )
+    return seen
+
+
+class _Null:
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *_a: object) -> None:
+        return None
+
+
+def _body(slug: str, *ids: str) -> SharedCopy:
+    return SharedCopy(from_project=slug, image_ids=list(ids) or ['a' * 32])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('slug', ['theirs', 'album', 'nowhere'])
+async def test_a_library_that_is_not_the_contributors_own_is_the_one_404(
+    start_world: dict[str, Any], slug: str
+) -> None:
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy.start(_scope(), SHARE, 5, _body(slug))
+    assert caught.value.status_code == 404
+    assert caught.value.detail['error'] == 'share_not_found'
+    assert start_world['jobs'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_person_with_no_library_of_their_own_cannot_copy(
+    start_world: dict[str, Any],
+) -> None:
+    start_world['own'] = None
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy.start(_scope(), SHARE, 5, _body('mine'))
+    assert caught.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_library_whose_policy_keeps_no_place_is_refused_with_a_sentence(
+    start_world: dict[str, Any],
+) -> None:
+    start_world['no_keep'] = True
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy.start(_scope(), SHARE, 5, _body('mine'))
+    assert caught.value.status_code == 409
+    assert caught.value.detail['error'] == 'location_forbidden'
+    assert caught.value.detail['message'] == COPY_NEEDS_KEEP_WORDS
+    assert start_world['jobs'] == []
+
+
+@pytest.mark.asyncio
+async def test_the_job_is_queued_in_the_albums_library_as_its_owner_with_wire_ids_only(
+    start_world: dict[str, Any],
+) -> None:
+    ref = await copy.start(_scope(), SHARE, 5, _body('mine', 'a' * 32, 'b' * 32, 'a' * 32))
+    ((kind, project, kw),) = start_world['jobs']
+    assert (kind, project) == ('share_copy', PROJECT)
+    assert kw['params'] == {
+        'share_id': SHARE,
+        'contributor': 5,
+        'from_project': 'mine',
+        'image_ids': ['a' * 32, 'b' * 32],
+    }
+    assert start_world['actors'][-1] == 9, (
+        'the owner is a member of the library; the contributor is not'
+    )
+    assert (ref.kind, ref.label) == ('share_copy', 'Copying 2 photos')
+
+
+# --- the copy ---------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def copy_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {
+        'held': {},
+        'added_existing': [],
+        'landed': [],
+        'committed': [],
+        'refuse': set(),
+    }
+
+    async def held(_scope: Any, _sources: Any) -> dict[str, str]:
+        return state['held']
+
+    async def add_existing(_scope: Any, _who: Any, ids: list[str]) -> int:
+        state['added_existing'].append(list(ids))
+        return len(ids)
+
+    class Client:
+        async def land_copy(self, project_key: int, items: list[Any]) -> list[Any]:
+            state['landed'].append([i.sha256 for i in items])
+            return [
+                PhotoPathError(i.key, 'digest_mismatch', 'no')
+                if i.sha256 in state['refuse']
+                else LandedCopy(
+                    i.key,
+                    f'landing/{project_key}/{i.sha256}.u.0',
+                    ContentRef(7, 'c' * 32, i.sha256),
+                )
+                for i in items
+            ]
+
+    async def commit(_scope: Any, _who: Any, body: Any, *, registry: Any) -> list[bool]:
+        state['committed'].append([p.sha256 for p in body.photos])
+        return [True for _ in body.photos]
+
+    monkeypatch.setattr(copy, '_held_by_album', held)
+    monkeypatch.setattr(copy.uploads, 'add_existing', add_existing)
+    monkeypatch.setattr(copy, 'get_photo_path_client', lambda: Client())
+    monkeypatch.setattr(copy.uploads, 'commit', commit)
+    monkeypatch.setattr(copy, 'current_project_key', lambda: KEY)
+    monkeypatch.setattr(copy, 'get_class_registry', lambda: None)
+    return state
+
+
+def _own(*numbers: int) -> copy.OwnPhotos:
+    return copy.OwnPhotos(
+        asked=len(numbers), eligible=len(numbers), sources=[_source(n) for n in numbers]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_album_library_holds_is_only_added_and_its_bytes_are_never_landed(
+    copy_world: dict[str, Any],
+) -> None:
+    copy_world['held'] = {_sha(1): 'held-id'}
+    added, cancelled = await copy._copy_into(_job(), _scope(), WHO, _own(1, 2))
+    assert (added, cancelled) == (2, False)
+    assert copy_world['added_existing'] == [['held-id']]
+    assert copy_world['landed'] == [[_sha(2)]]
+    assert copy_world['committed'] == [[_sha(2)]]
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_front_refuses_is_not_committed_and_not_counted_as_added(
+    copy_world: dict[str, Any],
+) -> None:
+    copy_world['refuse'] = {_sha(2)}
+    added, _ = await copy._copy_into(_job(), _scope(), WHO, _own(1, 2, 3))
+    assert added == 2
+    assert copy_world['committed'] == [[_sha(1), _sha(3)]]
+
+
+@pytest.mark.asyncio
+async def test_photos_are_landed_and_committed_in_slices_with_progress(
+    copy_world: dict[str, Any],
+) -> None:
+    job = _job()
+    n = COPY_SLICE * 2 + 5
+    added, _ = await copy._copy_into(job, _scope(), WHO, _own(*range(1, n + 1)))
+    assert added == n
+    assert [len(batch) for batch in copy_world['committed']] == [COPY_SLICE, COPY_SLICE, 5]
+    assert job.progress_seen[-1] == (n, n)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_job_stops_between_slices_and_says_so(copy_world: dict[str, Any]) -> None:
+    job = _job(stop_after=1)
+    n = COPY_SLICE * 3
+    added, cancelled = await copy._copy_into(job, _scope(), WHO, _own(*range(1, n + 1)))
+    assert cancelled is True
+    assert 0 < added < n
+
+
+@pytest.mark.asyncio
+async def test_the_owners_quota_ends_the_copy_and_the_rest_is_not_added(
+    copy_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {'n': 0}
+
+    async def commit(_scope: Any, _who: Any, body: Any, *, registry: Any) -> list[bool]:
+        calls['n'] += 1
+        if calls['n'] == 2:
+            raise AccountRefusalError(413, 'quota_exceeded')
+        return [True for _ in body.photos]
+
+    monkeypatch.setattr(copy.uploads, 'commit', commit)
+    n = COPY_SLICE * 3
+    added, cancelled = await copy._copy_into(_job(), _scope(), WHO, _own(*range(1, n + 1)))
+    assert (added, cancelled, calls['n']) == (COPY_SLICE, False, 2)
+
+
+@pytest.mark.asyncio
+async def test_the_result_counts_what_was_added_and_what_was_not_and_never_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def binding(share_id: str, *, user_key: int, method: str):
+        assert (share_id, user_key, method) == (SHARE, 5, 'POST')
+        yield _scope()
+
+    async def own_photos(person: int, slug: str, ids: list[str]) -> copy.OwnPhotos:
+        assert (person, slug, ids) == (5, 'mine', ['a' * 32] * 3)
+        return copy.OwnPhotos(asked=5, eligible=3, sources=[_source(1), _source(2), _source(3)])
+
+    async def uploader(*_a: Any, **_k: Any) -> Any:
+        return object()
+
+    async def copy_into(*_a: Any) -> tuple[int, bool]:
+        return 2, False
+
+    required: list[str] = []
+    monkeypatch.setattr(copy.guard, 'album_binding', binding)
+    monkeypatch.setattr(copy.guard, 'require_role', lambda _scope, least: required.append(least))
+    monkeypatch.setattr(copy, '_own_photos', own_photos)
+    monkeypatch.setattr(copy.uploads, 'uploader', uploader)
+    monkeypatch.setattr(copy, '_copy_into', copy_into)
+    job = _job(
+        {'share_id': SHARE, 'contributor': 5, 'from_project': 'mine', 'image_ids': ['a' * 32] * 3}
+    )
+    result = await copy.run_share_copy(job)
+    assert result == {'added': 2, 'not_added': 1, 'left_out_by_rules': 2}
+    assert required == [CONTRIBUTOR], 'the role is judged again when the job runs'
+
+
+# --- the location policy ----------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('policy', 'refused'),
+    [('store', False), ('store_coarse', True), ('drop', True)],
+)
+async def test_only_a_policy_that_keeps_the_place_lets_the_original_be_copied(
+    monkeypatch: pytest.MonkeyPatch, policy: str, refused: bool
+) -> None:
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: Any):
+        yield
+
+    async def get_settings(_session: Any, _project: Any) -> Any:
+        return types.SimpleNamespace(location_policy=policy)
+
+    monkeypatch.setattr(copy, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(copy, 'project_tx', tx)
+    monkeypatch.setattr(copy.settings_repo, 'get_settings', get_settings)
+    monkeypatch.setattr(copy, 'bind_user_actor', lambda _key: _Null())
+    record = types.SimpleNamespace(id=OWN)
+    if not refused:
+        await copy._require_keep(record, 5)  # type: ignore[arg-type]
+        return
+    with pytest.raises(RequestRejectedError) as caught:
+        await copy._require_keep(record, 5)  # type: ignore[arg-type]
+    assert (caught.value.status_code, caught.value.detail['error']) == (409, 'location_forbidden')
+
+
+# --- the route against the real tables (database tier, pending the wave run) ---------------------------------
+
+
+def _copy_url(shared: Any) -> str:
+    return f'/curation/shared/albums/{shared.share_id}/copy'
+
+
+def _ask(shared: Any, client: Any, who: dict[str, str], slug: str = 'holiday') -> Any:
+    body = {'from_project': slug, 'image_ids': [shared.ids([0])[0]]}
+    return client.post(_copy_url(shared), json=body, headers=who)
+
+
+@pytest.mark.db
+def test_a_viewer_cannot_copy_and_a_stranger_does_not_find_the_share(
+    shared: Any, api_async_engine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = make_client(shared, monkeypatch)
+    roles = Roles(shared)
+    viewer = _ask(shared, client, as_person(roles.viewer))
+    assert (viewer.status_code, viewer.json()['detail']['error']) == (403, 'share_role_missing')
+    stranger = _ask(shared, client, as_person(roles.stranger))
+    assert (stranger.status_code, stranger.json()['detail']['error']) == (404, 'share_not_found')
+    anonymous = _ask(shared, client, {})
+    assert anonymous.status_code == 401
+
+
+@pytest.mark.db
+def test_a_contributor_names_a_library_that_is_not_theirs_and_gets_the_one_404(
+    shared: Any, api_async_engine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Alice holds no library of her own here, and the album's library is no library of hers to copy from."""
+    client = make_client(shared, monkeypatch)
+    album_library = shared.conn.execute(
+        'SELECT slug FROM projects WHERE id = %s', (shared.lib.project,)
+    ).fetchone()[0]
+    for slug in ('holiday', album_library):
+        answer = _ask(shared, client, as_person(shared.alice), slug)
+        assert (answer.status_code, answer.json()['detail']['error']) == (404, 'share_not_found')

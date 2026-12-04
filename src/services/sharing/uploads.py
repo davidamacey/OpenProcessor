@@ -251,20 +251,54 @@ async def _record(
             link_key=who.link_key,
             guest_name=who.guest_name,
         )
-        for image_id in added:
-            await enqueue(
-                session,
-                owner,
-                'photos_added',
-                {'share_id': str(who.share_id)},
-                photos_added_key(who.share_id, owner, to_uuid(image_id)),
-            )
+        await _tell_owner(session, who, owner, added)
         album = await _album_wire_id(session, scope, who)
-    if added:
-        selection = LibrarySelection(image_ids=added)
+    await _add_to_album(scope, album, added)
+
+
+async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str]) -> None:
+    """One ``photos_added`` row for each photo added (the outbox folds them into one email)."""
+    for image_id in added:
+        await enqueue(
+            session,
+            owner,
+            'photos_added',
+            {'share_id': str(who.share_id)},
+            photos_added_key(who.share_id, owner, to_uuid(image_id)),
+        )
+
+
+async def _add_to_album(scope: ShareScope, album: str, image_ids: list[str]) -> None:
+    if image_ids:
+        selection = LibrarySelection(image_ids=image_ids)
         await album_members.change_members(
             scope.project_id, album, 'add', TrashRequest(selection=selection)
         )
+
+
+async def add_existing(scope: ShareScope, who: Uploader, image_ids: list[str]) -> int:
+    """Add photos the library already holds to the album, those that pass the share rule now (a copy of a photo
+    the library has needs no bytes). How many were added; the others are not told apart from one another.
+
+    Raises:
+        RequestRejectedError: 404 when the album is gone or hidden.
+    """
+    owner = await _owner(scope)
+    with bind_user_actor(owner):
+        async with async_session_factory()() as session, project_tx(session, scope.project_id):
+            keys = await photo_keys_by_image_id(session, scope.project_id, image_ids)
+            shown = await repo.passing(
+                session,
+                scope.project_id,
+                list(keys.values()),
+                scope.rule.where_shared,
+                scope.rule.params,
+            )
+            added = [i for i in image_ids if keys.get(i) in shown]
+            await _tell_owner(session, who, owner, added)
+            album = await _album_wire_id(session, scope, who)
+        await _add_to_album(scope, album, added)
+    return len(added)
 
 
 async def _album_wire_id(session: Any, scope: ShareScope, who: Uploader) -> str:

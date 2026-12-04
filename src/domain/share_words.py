@@ -445,3 +445,18 @@ def link_uploads_sentence(n: int) -> str:
     if n == 0:
         return LINK_UPLOADS_NONE_WORDS
     return LINK_UPLOADS_ONE_WORDS if n == 1 else LINK_UPLOADS_WORDS.format(n=n)
+
+
+# --- a contributor's copy from their own library (lane L-CP) ----------------------------------------------------
+COPY_JOB_KIND_LABEL: Final = 'Copy to album'
+COPY_SLICE: Final = 64
+"""Photos landed and committed together: a slice is one call to the front and one commit."""
+COPY_NEEDS_KEEP_WORDS: Final = (
+    "Your library's location policy removes or blurs places, and a copy would carry each "
+    'photo with its place. Nothing was copied.'
+)
+
+
+def copy_job_label(n: int) -> str:
+    """The job's one line while it copies ``n`` photos."""
+    return 'Copying 1 photo' if n == 1 else f'Copying {n} photos'
