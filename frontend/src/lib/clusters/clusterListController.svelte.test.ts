@@ -30,6 +30,7 @@ function card(id: number | string, extra: Partial<Cluster> = {}): Cluster {
     dominant_pct: null,
     is_unlabeled: true,
     representative_crop_ids: [],
+    representative_thumb_urls: [],
     updated_at: null,
     ...extra,
   };
@@ -61,6 +62,7 @@ function response(
 const withReps = (c: Cluster): Cluster => ({
   ...c,
   representative_crop_ids: [`crop-${c.uid}`],
+  representative_thumb_urls: [`/t/crop-${c.uid}?c=aaaaaaaaaaaa`],
 });
 
 let cleanup: (() => void) | undefined;
@@ -222,6 +224,10 @@ describe('cluster list rendering', () => {
     expect(list.gridItems).toHaveLength(48);
     expect(list.gridItems[30]!.representative_crop_ids).toEqual(['crop-uid-31']);
     expect(list.gridItems[3]!.representative_crop_ids).toEqual(['crop-uid-4']);
+    // the served thumbnails follow their ids into the merged cards
+    expect(list.gridItems[30]!.representative_thumb_urls).toEqual([
+      '/t/crop-uid-31?c=aaaaaaaaaaaa',
+    ]);
   });
 
   it('exposes the served sort, options, flag vocabulary, truncation and total', async () => {

@@ -21,6 +21,10 @@ function render(over: Record<string, unknown> = {}): HTMLElement {
     uid: '0b9f9a38-0000-4000-8000-000000000007',
     size: 3,
     representative_crop_ids: ['a', 'b'],
+    representative_thumb_urls: [
+      '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
+      '/p/crops/b/thumbnail?v=2&c=aaaaaaaaaaaa',
+    ],
     display_no: 4,
     display_name: '',
     display_name_kind: 'none',
@@ -38,6 +42,17 @@ afterEach(() => {
 });
 
 describe('ClusterGridCard thumbnails', () => {
+  it('show the served url with its cache key and a size, never one built from the id', () => {
+    const srcs = [...render().querySelectorAll('img')].map(
+      (i) => new URL(i.src, 'http://x'),
+    );
+    expect(srcs.map((u) => u.pathname.split('/').slice(-2, -1)[0])).toEqual(['a', 'b']);
+    for (const u of srcs) {
+      expect(u.searchParams.get('c')).toBe('aaaaaaaaaaaa');
+      expect(u.searchParams.get('size')).toBe('160');
+    }
+  });
+
   it('are decorative: empty alt, never the literal word "thumb"', () => {
     const imgs = [...render().querySelectorAll('img')];
     expect(imgs).toHaveLength(2);

@@ -33,6 +33,7 @@ function fpCluster(): Cluster {
     dominant_pct: null,
     is_unlabeled: false,
     representative_crop_ids: [],
+    representative_thumb_urls: [],
     updated_at: null,
   };
 }

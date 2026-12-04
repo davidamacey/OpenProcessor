@@ -34,6 +34,7 @@ function render(extra: Partial<Cluster> = {}): HTMLElement {
     dominant_pct: 0.75,
     dominant_class_name: 'class_a',
     representative_crop_ids: [],
+    representative_thumb_urls: [],
     detector_top_class: 'widget_x',
     detector_top_share: 0.62,
     detector_conf_mean: 0.814,

@@ -287,12 +287,9 @@ export interface Cluster {
   /** True when no member has a class_name — pure candidate. */
   is_unlabeled: boolean;
   representative_crop_ids: string[]; // up to 4
-  // Optional explicit thumbnail URLs (one per representative_crop_ids
-  // entry, same order). Used by the synthetic region card so its
-  // tiles show region close-ups (API_PREFIX-relative /crops/{id}/region_thumbnail) rather
-  // than the default item-crop thumbnail. Regular clusters leave
-  // this undefined; the grid then falls back to getThumbUrl().
-  representative_thumb_urls?: string[];
+  /** The served thumbnail of each representative (same order, with its `c` cache key): the
+   *  item crop of a cluster card, the region close-up of the synthetic region card. */
+  representative_thumb_urls: string[];
   updated_at: string | null;
 }
 

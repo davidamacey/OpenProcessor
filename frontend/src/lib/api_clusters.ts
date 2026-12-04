@@ -49,6 +49,7 @@ type RawCluster = {
     crop_id: string;
     cluster_score: number | null;
     class_name: string | null;
+    thumbnail_url: string;
   }>;
   detector_top_class?: string | null;
   detector_top_share?: number | null;
@@ -107,6 +108,7 @@ function _rawClusterToCluster(c: RawCluster): Cluster {
     labelled_share: c.labelled_share,
     is_unlabeled: c.is_unlabeled,
     representative_crop_ids: (c.representatives ?? []).map((r) => r.crop_id),
+    representative_thumb_urls: (c.representatives ?? []).map((r) => r.thumbnail_url),
     updated_at: c.updated_at,
     detector_top_class: c.detector_top_class ?? null,
     detector_top_share: c.detector_top_share ?? null,
