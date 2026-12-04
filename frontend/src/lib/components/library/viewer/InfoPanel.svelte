@@ -9,6 +9,7 @@
   import ClassChip from '$components/library/ClassChip.svelte';
   import FileFacts from '$components/library/bundles/FileFacts.svelte';
   import RenamePersonDialog from '$components/library/people/RenamePersonDialog.svelte';
+  import PhoneHints from '$components/library/viewer/PhoneHints.svelte';
   import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -402,6 +403,9 @@
       href={photo.file_url}
       name={photo.file_name}
     />
+    {#if photo.hdr_label}
+      <p class="mt-1 text-meta text-fg-2" data-testid="info-hdr">{photo.hdr_label}</p>
+    {/if}
     {#if photo.motion}
       <p
         class="mt-1 flex items-start gap-1.5 text-meta text-fg-2"
@@ -419,6 +423,7 @@
       {#each SLOTS.actions as Filler, i (i)}<Filler {photo} />{/each}
     </section>
   {/if}
+  <PhoneHints hints={photo.phone_hints} />
   {#each SLOTS['info.panel'] as Filler, i (i)}<Filler {photo} />{/each}
 </div>
 
