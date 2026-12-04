@@ -29,15 +29,18 @@ The other names of a first-level region (``alternateNamesV2.txt`` in its zip: ``
 translation of the region's name is understood: the name of the region's ``geonameid`` in the languages the library
 reads (:func:`alias_languages`), never a historic name or a pseudo-language (``abbr``, ``link``, ``wkdt``, ...).
 GeoNames lists no "Algarve" for the Faro district (the Algarve is an area of its own there), so the names it lacks
-are in ``examples/place_aliases.json`` with the source of each (:func:`curated_aliases`); the table is replaced
-whole in one transaction.
+are in ``examples/place_aliases.json`` with the source of each (:func:`curated_aliases`). Each row is an :class:`~src.domain.place_rows.AliasRow` that carries its source
+(``curated`` or ``geonames``); the curated rows come first, so a curated name wins a clash of keys. The table is
+replaced whole in one transaction.
 
 One deployment transaction per chunk (``geo_places`` belongs to no project): rows are upserted by
 ``geonames_id`` through ``unnest`` arrays, rows of an older data set version are deleted at the end;
 the country outlines are replaced in one transaction (readers see the old set until it commits);
 and every located photo of every library gets an open ``geocoder`` ledger row for the new version
-(``seed``), so the place job re-places the libraries with it. A file of the wrong shape is refused
-before anything is written.
+(``seed``), so the place job re-places the libraries with it. Each of those steps (the town chunks, the outlines,
+the aliases, the ledger rows) is a transaction of its own, so a failure between two leaves the earlier ones
+loaded: loaded towns and outlines make :func:`loaded_version` answer, and ``places install`` loads again only
+with ``--force``. A file of the wrong shape is refused before anything is written.
 """
 
 from __future__ import annotations
@@ -55,6 +58,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.place_rows import CURATED, GEONAMES, AliasRow, GeoRow, ShapeRow
 from src.domain.points_of_interest import analysed_version
 from src.domain.query_sentence_text import shipped_languages
 from src.services.projects.script_binding import bind_script_actor
@@ -92,27 +96,7 @@ _SHAPES_MEMBER = 'shapes_all_low.txt'
 _ALTERNATE_MEMBER = 'alternateNamesV2.txt'
 _SHAPES_HEADER = 'geoNameId\tgeoJSON'
 
-GeoRow = tuple[
-    int,
-    str,
-    str,
-    str,
-    str | None,
-    str | None,
-    str | None,
-    float,
-    float,
-    int | None,
-    int | None,
-    str,
-]
-"""``geo_places`` columns: id, name, ascii name, country, admin1 code, admin1 name, admin2 name, latitude,
-longitude, population, parent town id (``None``: not a district), version."""
 _Unit = tuple[str, str, str, str, str]
-AliasRow = tuple[str, str, str]
-"""``geo_place_aliases`` columns the loader decides: country, admin1 code, name (the key is built in SQL)."""
-ShapeRow = tuple[int, str, int, int, str, str]
-"""``geo_country_shapes`` columns: country geonameId, ISO code, part, ring, outline text, version."""
 
 
 class PlaceDataError(ValueError):
@@ -179,7 +163,7 @@ def parse_aliases(
             continue
         region = regions.get(int(fields[1])) if fields[1].isdigit() else None
         if region is not None:
-            out[(*region, fields[ALIAS_NAME].strip())] = None
+            out[AliasRow(*region, fields[ALIAS_NAME].strip(), GEONAMES)] = None
     return list(out)
 
 
@@ -202,7 +186,7 @@ def curated_aliases(path: Path, regions: Mapping[int, tuple[str, str]]) -> list[
             raise PlaceDataError(
                 f'{path.name}: the alias {name!r} names {country}.{code}, not a GeoNames region'
             )
-        out.append((country, code, name))
+        out.append(AliasRow(country, code, name, CURATED))
     return out
 
 
@@ -262,16 +246,27 @@ def parse_cities(
         if fields[13]:
             unit = (country, fields[10], fields[11], fields[12], fields[13])
             units.setdefault(unit, []).append((geonames_id, fields[7]))
-        row: GeoRow = (
-            geonames_id, fields[1], fields[2], country, a1, a1_name, a2_name,
-            lat, lon, population, None, version,
-        )  # fmt: skip
-        rows.append(row)
+        rows.append(
+            GeoRow(
+                geonames_id,
+                fields[1],
+                fields[2],
+                country,
+                a1,
+                a1_name,
+                a2_name,
+                lat,
+                lon,
+                population,
+                None,
+                version,
+            )
+        )
     parents = district_parents(units)
     for row in rows:
-        parent = parents.get(row[0])
-        if parent is not None or row[0] not in sections:
-            yield (*row[:10], parent, row[11])
+        parent = parents.get(row.geonames_id)
+        if parent is not None or row.geonames_id not in sections:
+            yield row._replace(parent=parent)
 
 
 def parse_country_ids(text: str) -> dict[int, str]:
@@ -354,7 +349,7 @@ def parse_shapes(
                 rings += 1
                 if rings > MAX_RINGS:
                     raise PlaceDataError(f'more than {MAX_RINGS} rings: not shapes_all_low')
-                yield geonames_id, countries[geonames_id], part, ring, outline, version
+                yield ShapeRow(geonames_id, countries[geonames_id], part, ring, outline, version)
 
 
 def _unzipped(path: Path, member: str, limit: int = MAX_UNZIPPED_BYTES) -> Iterator[str]:

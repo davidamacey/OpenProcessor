@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.place_rows import AliasRow, GeoRow, ShapeRow
+
 EARTH_RADIUS_KM = 6371.0088
 CANDIDATES = 8
 SEED_CHUNK = 50_000
@@ -307,7 +309,7 @@ async def dataset_version(session: AsyncSession) -> str | None:
     return version if has_outlines is not None else None
 
 
-async def replace_country_shapes(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+async def replace_country_shapes(session: AsyncSession, rows: Sequence[ShapeRow]) -> None:
     """Replace every ring of ``geo_country_shapes`` by ``rows`` (country geonameId, ISO code, part,
     ring, outline text, version), in the caller's transaction: readers see the old set until it
     commits, and a ring the new set no longer has is gone."""
@@ -325,7 +327,7 @@ async def replace_country_shapes(session: AsyncSession, rows: Sequence[Sequence[
         )  # fmt: skip
 
 
-async def replace_aliases(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+async def replace_aliases(session: AsyncSession, rows: Sequence[AliasRow]) -> None:
     """Replace every row of ``geo_place_aliases`` by ``rows`` (country code, admin1 code, name, source), in the
     caller's transaction (readers see the old set until it commits). The key of a name is built in SQL
     (:func:`src.db.text_fold.folded_sql`, the parser's own fold); a name that folds to nothing is left out and
@@ -372,7 +374,7 @@ async def max_photo_key(session: AsyncSession) -> int:
     return int((await session.execute(_MAX_PHOTO_KEY)).scalar_one_or_none() or 0)
 
 
-async def upsert_geo_places(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+async def upsert_geo_places(session: AsyncSession, rows: Sequence[GeoRow]) -> None:
     """Upsert one chunk of ``geo_places`` rows given as tuples in column order (id, name, ascii,
     country, admin1 code, admin1 name, admin2 name, lat, lon, population, parent, version)."""
     ids, names, ascii_names, countries, a1, a1n, a2n, lats, lons, pops, parents, versions = (

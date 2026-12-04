@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts.library import fetch_geonames
+from src.domain.place_rows import AliasRow
 from src.services.library import places_load as load
 
 
@@ -34,7 +35,7 @@ def test_the_admin1_file_gives_each_geoname_id_its_country_and_code() -> None:
 
 def test_an_alternate_name_of_a_region_is_kept_with_its_country_and_code() -> None:
     rows = load.parse_aliases(iter([_alt(2268337, 'en', 'Faro District')]), IDS, LANGUAGES)
-    assert rows == [('PT', '09', 'Faro District')]
+    assert rows == [AliasRow('PT', '09', 'Faro District', 'geonames')]
 
 
 def test_a_historic_name_is_not_kept() -> None:
@@ -45,7 +46,7 @@ def test_a_historic_name_is_not_kept() -> None:
         IDS,
         LANGUAGES,
     )
-    assert rows == [('PT', '09', 'Distrito de Faro')]
+    assert rows == [AliasRow('PT', '09', 'Distrito de Faro', 'geonames')]
 
 
 @pytest.mark.parametrize('language', ['abbr', 'link', 'wkdt', 'iata', 'post', 'ru', 'ja'])
@@ -56,7 +57,7 @@ def test_a_pseudo_language_or_one_the_library_does_not_read_is_not_kept(language
 @pytest.mark.parametrize('language', ['', 'en', 'en-GB', 'pt-BR', 'es', 'fr', 'de', 'zh-Hans'])
 def test_the_name_without_language_english_and_the_search_languages_are_kept(language: str) -> None:
     assert load.parse_aliases(iter([_alt(2268337, language, 'Faro X')]), IDS, LANGUAGES) == [
-        ('PT', '09', 'Faro X')
+        AliasRow('PT', '09', 'Faro X', 'geonames')
     ]
 
 
@@ -66,7 +67,9 @@ def test_a_name_of_a_place_that_is_not_a_region_is_not_kept() -> None:
 
 def test_the_same_name_of_a_region_is_kept_once() -> None:
     lines = iter([_alt(2268337, 'en', 'Faro District'), _alt(2268337, 'en-GB', 'Faro District')])
-    assert load.parse_aliases(lines, IDS, LANGUAGES) == [('PT', '09', 'Faro District')]
+    assert load.parse_aliases(lines, IDS, LANGUAGES) == [
+        AliasRow('PT', '09', 'Faro District', 'geonames')
+    ]
 
 
 def test_a_line_of_the_wrong_width_raises() -> None:
@@ -82,7 +85,7 @@ def _curated(tmp_path: Path, *entries: dict[str, str]) -> Path:
 
 def test_the_curated_file_names_each_alias_with_the_region_it_means_and_why(tmp_path: Path) -> None:
     path = _curated(tmp_path, {'country': 'PT', 'admin1': '09', 'name': 'Algarve', 'note': 'n'})
-    assert load.curated_aliases(path, IDS) == [('PT', '09', 'Algarve')]
+    assert load.curated_aliases(path, IDS) == [AliasRow('PT', '09', 'Algarve', 'curated')]
 
 
 def test_a_curated_alias_of_a_region_geonames_does_not_list_is_refused(tmp_path: Path) -> None:
@@ -99,7 +102,7 @@ def test_a_curated_alias_with_no_note_is_refused(tmp_path: Path) -> None:
 
 def test_the_shipped_curated_file_names_the_algarve() -> None:
     rows = load.curated_aliases(load.CURATED_ALIASES, IDS)
-    assert ('PT', '09', 'Algarve') in rows
+    assert AliasRow('PT', '09', 'Algarve', 'curated') in rows
 
 
 def test_the_fetch_asks_for_the_alternate_names_beside_the_other_files() -> None:
