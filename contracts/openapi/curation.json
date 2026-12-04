@@ -27590,6 +27590,18 @@
             "description": "The image right before this one in the list, for walking back; null for the first row and when not in the list.",
             "title": "Previous Image Id"
           },
+          "previous_thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The previous image's served thumbnail, with its `c` cache key; null when `previous_image_id` is.",
+            "title": "Previous Thumbnail Url"
+          },
           "reason": {
             "anyOf": [
               {
@@ -27644,6 +27656,7 @@
           "cursor_before",
           "cursor_after",
           "previous_image_id",
+          "previous_thumbnail_url",
           "reason",
           "reason_message"
         ],

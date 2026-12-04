@@ -270,7 +270,8 @@ async def locate_photo(
     cap: int,
 ) -> PhotoLocation:
     """P5 over photos: the photo (``uq_photos_image_id``, then the filter), the matching photos
-    before it counted to ``cap`` and the one right before it."""
+    before it counted to ``cap`` and the one right before it (with the id and content key its
+    picture url is built from)."""
     base = {**flt.params, 'project': project_id}
     present = await session.execute(
         text('SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'),
@@ -279,7 +280,10 @@ async def locate_photo(
     if present.first() is None:
         return PhotoLocation(exists=False)
     conds = _conditions(flt)
-    head = f'SELECT p.photo_key, {sort.select_list()} {_LOCATE_FROM} WHERE '
+    head = (
+        'SELECT p.photo_key, p.image_id, p.content_sha256, p.imohash, '
+        f'{sort.select_list()} {_LOCATE_FROM} WHERE '
+    )
     own = (
         await session.execute(
             text(head + ' AND '.join([*conds, 'p.image_id = :image_id'])),  # nosec B608
@@ -572,6 +576,11 @@ class PictureRef(NamedTuple):
     cache_key: str
 
 
+def picture_of(row: Mapping[Any, Any]) -> PictureRef:
+    """The :class:`PictureRef` of a photo row that carries ``image_id``, ``content_sha256`` and ``imohash``."""
+    return PictureRef(to_wire(row['image_id']), cache_key(row['content_sha256'], row['imohash']))
+
+
 PIN_PICTURES_SQL = text(
     'SELECT photo_key, image_id, content_sha256, imohash FROM photos WHERE photo_key = ANY(:keys)'
 )
@@ -603,10 +612,7 @@ async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict
     if not photo_keys:
         return {}
     result = await session.execute(PIN_PICTURES_SQL, {'keys': sorted(set(photo_keys))})
-    return {
-        r.photo_key: PictureRef(to_wire(r.image_id), cache_key(r.content_sha256, r.imohash))
-        for r in result
-    }
+    return {r.photo_key: picture_of(r._mapping) for r in result}
 
 
 async def pictures_by_image_id(

@@ -194,6 +194,10 @@ class ImageLocate(BaseModel):
         description='The image right before this one in the list, for walking back; null for the '
         'first row and when not in the list.'
     )
+    previous_thumbnail_url: str | None = Field(
+        description="The previous image's served thumbnail, with its `c` cache key; null when "
+        '`previous_image_id` is.'
+    )
     reason: Literal['not_found', 'filtered_out'] | None = Field(
         description='Why it is not in the list; null when in_view.'
     )

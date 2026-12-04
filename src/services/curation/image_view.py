@@ -38,7 +38,12 @@ from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.images import ImageCard, ImageCounts, ImageLocate, ImagePage
 from src.schemas.curation.views import HiddenCounts
 from src.services.curation.image_boxes import record_box_views
-from src.services.curation.image_facts import near_dup_of, stored_file_name, thumbnail_url
+from src.services.curation.image_facts import (
+    near_dup_of,
+    picture_thumbnail_url,
+    stored_file_name,
+    thumbnail_url,
+)
 from src.services.curation.list_counts import CarriedCounts, carried_counts
 from src.services.curation.list_cursor import cursor_for_row, decode_cursor_state, split_rows
 
@@ -322,6 +327,7 @@ def _absent(image_id: str, reason: str, message: str, total: Total) -> ImageLoca
         cursor_before=None,
         cursor_after=None,
         previous_image_id=None,
+        previous_thumbnail_url=None,
         reason=reason,
         reason_message=message,
     )
@@ -363,9 +369,7 @@ async def locate_image(
             image_id, 'filtered_out', 'The image is not in the current filtered view.', total
         )
     previous = found.previous
-    wire_previous = None
-    if previous is not None:
-        wire_previous = await _wire_id(session, project_id, int(previous['photo_key']))
+    before = None if previous is None else photo_reads.picture_of(previous)
     return ImageLocate(
         image_id=image_id,
         in_view=True,
@@ -374,12 +378,10 @@ async def locate_image(
         index_capped=found.before.capped or found.before.unknown,
         cursor_before=None if previous is None else cursor_for_row(sort.spec, previous),
         cursor_after=cursor_for_row(sort.spec, found.own),
-        previous_image_id=wire_previous,
+        previous_image_id=None if before is None else before.image_id,
+        previous_thumbnail_url=(
+            None if before is None else picture_thumbnail_url(project_api_base(), before)
+        ),
         reason=None,
         reason_message=None,
     )
-
-
-async def _wire_id(session: AsyncSession, project_id: uuid.UUID, photo_key: int) -> str | None:
-    async with project_tx(session, project_id):
-        return (await photo_reads.pin_image_ids(session, [photo_key])).get(photo_key)
