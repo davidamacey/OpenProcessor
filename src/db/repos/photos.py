@@ -104,6 +104,9 @@ class NewPhoto(PhotoIdentity):
     client_metadata: Any | None = None
     media_kind: str = 'photo'
     """``video`` for a video registered as a library item (``register_videos``); written once, here."""
+    source_version: str | None = None
+    """``<mtime_ns>:<size>`` of the folder file the content was read from; ``None``: no folder file (an upload, a
+    store original, an object) or not known."""
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,7 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'ingest_request_id': photo.ingest_request_id,
         'source_state': photo.source_state,
         'media_kind': photo.media_kind,
+        'source_version': photo.source_version,
         # SQL NULL, not the JSON value null a bare None would store in a JSONB column
         'client_metadata': null() if photo.client_metadata is None else photo.client_metadata,
     }
