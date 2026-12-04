@@ -6,7 +6,7 @@
    */
   import { onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
-  import Chip from '$components/ui/Chip.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Section from '$components/ui/Section.svelte';
   import CoverageTable from '$lib/components/quality/CoverageTable.svelte';
@@ -48,12 +48,21 @@
     const warnings = plural(counts.warn, 'warning');
     if (readiness.verdict === 'blocked')
       return {
-        tone: 'danger' as const,
+        icon: 'circle-x' as const,
+        tone: 'border-danger-line bg-danger-soft text-danger-text',
         text: `Not ready: ${counts.block} blocking, ${warnings}`,
       };
     if (readiness.verdict === 'warn')
-      return { tone: 'warn' as const, text: `Ready, with ${warnings}` };
-    return { tone: 'success' as const, text: 'Ready to train' };
+      return {
+        icon: 'triangle-alert' as const,
+        tone: 'border-warn-line bg-warn-soft text-warn-text',
+        text: `Ready, with ${warnings}`,
+      };
+    return {
+      icon: 'circle-check' as const,
+      tone: 'border-success-line bg-success-soft text-success-text',
+      text: 'Ready to train',
+    };
   });
   const checkedAt = $derived(
     readiness ? formatTime(Date.parse(readiness.computed_at), '') : '',
@@ -73,9 +82,14 @@
   {:else}
     <div class="flex flex-wrap items-center gap-3">
       {#if verdict}
-        <Chip tone={verdict.tone} title="The overall result of the checks below">
+        <p
+          class="inline-flex items-center gap-2 rounded-control border px-3 py-1.5 text-body font-medium {verdict.tone}"
+          title="The overall result of the checks below"
+          data-testid="readiness-verdict-badge"
+        >
+          <Icon name={verdict.icon} size={16} />
           <span data-testid="readiness-verdict">{verdict.text}</span>
-        </Chip>
+        </p>
       {/if}
       <span class="grow"></span>
       {#if checkedAt}<span class="text-meta text-fg-3">checked {checkedAt}</span>{/if}
