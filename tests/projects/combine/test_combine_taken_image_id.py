@@ -94,8 +94,10 @@ async def test_a_replayed_page_of_that_photo_writes_nothing_twice(
     a_image, content_id, _ = await _taken(world)
     monkeypatch.setenv('OP_COMBINE_PAGE_SIZE', '1')
     request = world.request(SLUGS, MAPPING)
-    # the worker dies after the second page (cars-b's) committed and before its checkpoint was written
-    run = await run_job(world, request, kill_at=2)
+    # the worker dies after cars-b's page committed and before its checkpoint was written: with a page of one
+    # photo each source also ends on an empty page (the page is not known to be the last), so cars-a's two pages
+    # are checkpoints 1 and 2 and cars-b's photo is the third
+    run = await run_job(world, request, kill_at=3)
     assert run.status == 'failed'
     before = fold(world, 'combined')
     resumed = await run_job(world, request, resume=run)

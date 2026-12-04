@@ -123,7 +123,9 @@ def split_page(
         key = found[0]
         if (key, source_slug, photo.image_id) in combined:
             by_earlier = any(k == key and slug in earlier_sources for k, slug, _ in combined)
-            replayed.append(Matched(photo, key, copied_here=not by_earlier))
+            # the earlier run stored it under the SHA-256 id, so its items are the ones with re-derived crop ids
+            stored = _with_content_id(photo) if found[1] == taken_content_id(photo) else photo
+            replayed.append(Matched(stored, key, copied_here=not by_earlier))
         else:
             duplicate.append(Matched(photo, key))
     return PagePlan(tuple(new), tuple(duplicate), tuple(replayed), tuple(failed), origins)
