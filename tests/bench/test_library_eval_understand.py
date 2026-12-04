@@ -670,6 +670,7 @@ def live_api(places: dict[str, list[str]], models: set[str]) -> FakeApi:
             '/library/people': {'people': [], 'next_cursor': None},
             '/library/albums': {'albums': [], 'next_cursor': None},
             '/library/keywords': {'keywords': [], 'next_cursor': None},
+            '/library/meanings': {'items': [], 'next_cursor': None},
             '/library/places': served_places,
             '/library/facets': facets,
         }
@@ -703,6 +704,41 @@ def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() ->
         ('admin1', 'Ile-de-France'),
         ('locality', 'Tokyo'),
     }
+
+
+def test_a_meaning_is_held_only_when_the_library_serves_it() -> None:
+    # w9: the sentences row ran before the library's first meanings build, so every sentence with a meaning
+    # chip was scored wrong instead of not servable
+    snapshot = {**VOCAB, 'places': [], 'cameras': []}
+    api = live_api({}, set())
+    assert data.live_held(api, snapshot).meanings == set()
+    api.routes['/library/meanings'] = {
+        'items': [{'name': 'beach_day', 'label': 'Beach day'}],
+        'next_cursor': None,
+    }
+    assert data.live_held(api, snapshot).meanings == {'beach_day'}
+
+
+def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any) -> None:
+    manifest: dict[str, Any] = {'photos': []}
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))
+    monkeypatch.setattr(lu.refs, 'require_stamp', lambda _m: None)
+    monkeypatch.setattr(lu, 'ingest', lambda *_a: [])
+    monkeypatch.setattr(lu, 'group_people', lambda *_a: None)
+    monkeypatch.setattr(lu.data, 'name_persons', lambda *_a: {})
+    monkeypatch.setattr(lu.data, 'make_albums', lambda *_a: 0)
+    monkeypatch.setattr(lu.data, 'make_keywords', lambda *_a: 0)
+    waited: list[str] = []
+
+    def wait_job(_api: Any, job: str, _timeout: float) -> str:
+        waited.append(job)
+        return 'succeeded'
+
+    monkeypatch.setattr(lu, 'post_when_free', lambda _api, path, _b, _t: {'id': path})
+    monkeypatch.setattr(lu, 'wait_job', wait_job)
+    args = lu.build_parser().parse_args(['--project', 'p', '--work', str(tmp_path), '--build'])
+    assert lu.build_library(args, FakeApi({})) == 0
+    assert waited == [lu.MEANINGS_BUILD]
 
 
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:

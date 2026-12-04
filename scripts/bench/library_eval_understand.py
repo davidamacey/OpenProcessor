@@ -102,6 +102,7 @@ LOOKUP = '/library/photos/{image_id}/lookup'
 SETTINGS = '/library/settings'
 EVENTS = '/library/events'
 MEMORIES_BUILD = '/library/memories/build'
+MEANINGS_BUILD = '/library/meanings/build'
 
 ROWS = (
     'sentences',
@@ -1137,7 +1138,7 @@ def _meaning_names() -> list[str]:
 
 def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     """Ingest the manifest's photos (RQ12's held-out photos among them, as kind ``lookup``), group, name the
-    people, make the albums and keywords."""
+    people, make the albums and keywords, and wait for a meanings build."""
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
     try:
@@ -1161,6 +1162,12 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
         'albums': data.make_albums(client, manifest),
         'keywords': data.make_keywords(client, manifest),
     }
+    # the rows read the library's meanings: its first build copies the set in and scores the photos
+    wait_job(
+        client,
+        post_when_free(client, MEANINGS_BUILD, {}, JOB_TIMEOUT_SECONDS)['id'],
+        JOB_TIMEOUT_SECONDS,
+    )
     print(json.dumps(report))
     return 0
 
