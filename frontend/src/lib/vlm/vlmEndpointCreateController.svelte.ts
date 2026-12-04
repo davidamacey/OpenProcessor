@@ -104,6 +104,14 @@ export class VlmEndpointCreator {
     return this.typedName != null && !this.creating && this.schema != null;
   }
 
+  /** Why Create is disabled, in a sentence; null when it is not. */
+  get createBlockedReason(): string | null {
+    if (this.creating) return 'The endpoint is being created.';
+    if (this.typedName == null) return 'Enter a name for the endpoint.';
+    if (this.schema == null) return 'The form is still loading.';
+    return null;
+  }
+
   setName(value: string): void {
     this.name = value;
     this.createError = null;

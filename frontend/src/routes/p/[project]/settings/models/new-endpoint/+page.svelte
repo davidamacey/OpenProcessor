@@ -139,9 +139,7 @@
                 variant="primary"
                 size="sm"
                 disabled={!creator.canCreate}
-                disabledReason={creator.creating
-                  ? 'The endpoint is being created.'
-                  : 'Fill in the required fields and fix the problems above first.'}
+                disabledReason={creator.createBlockedReason ?? undefined}
                 data-testid="vlm-create"
                 onclick={() => void doCreate()}
               >
@@ -157,6 +155,11 @@
                 {creator.checks.testing ? 'Testing…' : 'Test connection'}
               </button>
             </div>
+            {#if creator.createBlockedReason && !creator.creating}
+              <p class="text-meta text-fg-2" data-testid="vlm-create-reason">
+                {creator.createBlockedReason}
+              </p>
+            {/if}
             {#if creator.createError}
               <p class="text-meta text-danger-text" data-testid="vlm-create-error">
                 {creator.createError}

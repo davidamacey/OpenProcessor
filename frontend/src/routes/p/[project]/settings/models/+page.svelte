@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models`: which VLM this
@@ -148,41 +149,53 @@
       {/if}
     </section>
 
-    <section id="local-model" class="surface flex flex-col gap-3 p-4">
-      <h2 class="text-title font-semibold">Local model</h2>
-      {#if models.catalogError && !models.catalog}
-        <p class="text-body text-danger-text" data-testid="vlm-catalog-error">
-          {models.catalogError}
-        </p>
-      {:else if !models.catalog}
-        <p class="text-body text-fg-3">Loading…</p>
-      {:else}
-        <LocalVlmPanel
-          catalog={models.catalog}
-          busy={models.localBusy}
-          error={models.localError}
-          errorCode={models.localErrorCode}
-          onselect={(id, force) => models.selectLocal(id, force)}
-          onclear={() => models.clearLocal()}
-        />
-      {/if}
-    </section>
+    <Disclosure
+      id="local-model"
+      class="surface p-4"
+      summaryClass="text-title font-semibold"
+    >
+      {#snippet summary()}Local model{/snippet}
+      <div class="mt-3 flex flex-col gap-3">
+        {#if models.catalogError && !models.catalog}
+          <p class="text-body text-danger-text" data-testid="vlm-catalog-error">
+            {models.catalogError}
+          </p>
+        {:else if !models.catalog}
+          <p class="text-body text-fg-3">Loading…</p>
+        {:else}
+          <LocalVlmPanel
+            catalog={models.catalog}
+            busy={models.localBusy}
+            error={models.localError}
+            errorCode={models.localErrorCode}
+            onselect={(id, force) => models.selectLocal(id, force)}
+            onclear={() => models.clearLocal()}
+          />
+        {/if}
+      </div>
+    </Disclosure>
 
-    <section id="model-choices" class="surface flex flex-col gap-3 p-4">
-      <h2 class="text-title font-semibold">All model choices</h2>
-      {#if models.modelChoicesError}
-        <p class="text-body text-danger-text" data-testid="model-choices-error">
-          {models.modelChoicesError}
-        </p>
-      {:else if !models.modelChoices}
-        <p class="text-body text-fg-3">Loading…</p>
-      {:else}
-        <ModelChoicesTable
-          choices={models.modelChoices}
-          scopeLabels={models.modelChoiceLabels}
-        />
-      {/if}
-    </section>
+    <Disclosure
+      id="model-choices"
+      class="surface p-4"
+      summaryClass="text-title font-semibold"
+    >
+      {#snippet summary()}All model choices{/snippet}
+      <div class="mt-3 flex flex-col gap-3">
+        {#if models.modelChoicesError}
+          <p class="text-body text-danger-text" data-testid="model-choices-error">
+            {models.modelChoicesError}
+          </p>
+        {:else if !models.modelChoices}
+          <p class="text-body text-fg-3">Loading…</p>
+        {:else}
+          <ModelChoicesTable
+            choices={models.modelChoices}
+            scopeLabels={models.modelChoiceLabels}
+          />
+        {/if}
+      </div>
+    </Disclosure>
   </ConfigGate>
 </div>
 
