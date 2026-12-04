@@ -209,4 +209,172 @@ def lch2(p: Lch2Params = Lch2Params()) -> np.ndarray:
     return out
 
 
-MODELS: dict[str, Callable[[], np.ndarray]] = {'current': current, 'lch': lch, 'lch2': lch2}
+@dataclass(frozen=True)
+class Lch3Params:
+    """``lch3``: ``lch2`` made fuzzy at its borders, the way Benavente et al. (2008) make a category a
+    fuzzy set with sloped edges, and with its borders moved where the judges of the first candidate drew them.
+
+    A cell keeps one class (the table stays one byte per cell) and gets a weight in ``[0, 1]``: the
+    product of how close its hue is to its colour's focal hue (1 within ``focal_core`` degrees, falling
+    linearly to 0 over ``focal_fall`` more; the focal hues are the median hue of the photos the first
+    candidate's judges accepted), optionally how far it is inside its sector (``margin``), and how far its chroma is
+    above its class's floor (1 from ``ramp`` above the floor, 0 at it). A colour's strength is the weighted share, so a photo full of pixels on the edge
+    of two colours, or barely chromatic, ranks low for both, and focal, vivid colour ranks first.
+    Black, white and grey weigh 1.
+
+    Borders moved from ``lch2`` (degrees of CIELAB D50 hue), from the first candidate's verdicts
+    (``judged_stats.py`` on the candidate folder, ``--model lch2`` and ``--model lch3``): pink to red at 3
+    (rejected pink had hue about 5, accepted 347 to 350), red to orange at 41 (rejected red 38, accepted
+    35), orange to yellow at 62 (rejected orange 59 to 66, accepted 52 to 56), pink's chroma floor 25,
+    purple from 300 to 338 with a chroma floor of 35 (rejected purple had chroma 36 to 40, accepted 42 to
+    47). Light red above ``red_max_l`` that is not vivid is salmon or peach: unnamed. Brown is the dark,
+    not vivid part of the warm hues 25 to 72 (``L < brown_l``, ``brown_c <= C < brown_max_c``; rejected
+    brown leaned yellow, hue 58 to 60 and chroma 34, against 53 and 40 accepted). Snow is
+    white: the white floor drops from L 82 to 75 (owner decision)."""
+
+    neutral_c: float = 8.0
+    black_l: float = 18.0
+    white_l: float = 75.0
+    dark_l: float = 12.0
+    dark_c: float = 25.0
+    pink_from: float = 338.0
+    red_from: float = 3.0
+    orange_from: float = 41.0
+    yellow_from: float = 62.0
+    green_from: float = 100.0
+    blue_from: float = 195.0
+    purple_from: float = 300.0
+    red_c: float = 40.0
+    red_max_l: float = 65.0
+    vivid_c: float = 60.0
+    pink_c: float = 25.0
+    pink_min_l: float = 45.0
+    orange_c: float = 50.0
+    orange_min_l: float = 55.0
+    yellow_c: float = 45.0
+    yellow_min_l: float = 65.0
+    brown_c: float = 28.0
+    brown_max_c: float = 60.0
+    brown_l: float = 48.0
+    brown_from: float = 25.0
+    brown_to: float = 72.0
+    green_c: float = 15.0
+    blue_c: float = 15.0
+    purple_c: float = 35.0
+    purple_min_l: float = 25.0
+    olive_h: float = 90.0
+    margin: float = 0.0
+    """Degrees inside a border where the hue weight reaches 1 (0: no border slope)."""
+    ramp: float = 0.0
+    """Chroma above a class's floor where the chroma weight reaches 1 (0: crisp)."""
+    focal_core: float = 0.0
+    """Degrees around a colour's focal hue where the focal weight is 1 (with ``focal_fall``)."""
+    focal_fall: float = 0.0
+    """Degrees past the core over which the focal weight falls to 0 (0: no focal weight)."""
+    focal_red: float = 35.0
+    focal_orange: float = 52.0
+    focal_yellow: float = 88.0
+    focal_brown: float = 53.0
+    focal_pink: float = 350.0
+    focal_purple: float = 318.0
+
+
+def _sectors(p: Lch3Params) -> dict[str, tuple[float, float]]:
+    return {
+        'pink': (p.pink_from, p.red_from),
+        'red': (p.red_from, p.orange_from),
+        'orange': (p.orange_from, p.yellow_from),
+        'yellow': (p.yellow_from, p.green_from),
+        'green': (p.green_from, p.blue_from),
+        'blue': (p.blue_from, p.purple_from),
+        'purple': (p.purple_from, p.pink_from),
+        'brown': (p.brown_from, p.brown_to),
+    }
+
+
+def _inside(h: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """Degrees of ``h`` inside the sector ``[lo, hi)`` (it may wrap past 360), negative outside."""
+    width = (hi - lo) % 360.0
+    off = (h - lo) % 360.0
+    return np.where(off < width, np.minimum(off, width - off), -1.0)
+
+
+def lch3_classes(p: Lch3Params) -> np.ndarray:
+    lum, c, h = cell_lch()
+    out = np.full(CELLS, NONE, dtype=np.uint8)
+    sec = {k: _inside(h, *v) >= 0 for k, v in _sectors(p).items()}
+
+    def put(mask: np.ndarray, name: str) -> None:
+        out[mask] = IDX[name]
+
+    put(sec['brown'] & (lum < p.brown_l) & (c >= p.brown_c) & (c < p.brown_max_c), 'brown')
+    put(sec['pink'] & (c >= p.pink_c) & (lum >= p.pink_min_l), 'pink')
+    put(sec['pink'] & (c >= p.red_c) & (lum < p.pink_min_l), 'red')
+    red_ok = (c >= p.red_c) & ((lum <= p.red_max_l) | (c >= p.vivid_c))
+    # a dark red below the brown sector (crimson, hue 3 to 25) stays red
+    dark_red_ok = (lum >= p.brown_l) | (c >= p.brown_max_c) | (h < p.brown_from)
+    put(sec['red'] & red_ok & dark_red_ok, 'red')
+    orange_ok = (c >= p.orange_c) & (lum >= p.orange_min_l)
+    put(sec['orange'] & (orange_ok | ((c >= p.brown_max_c) & (lum >= p.brown_l * 0.8))), 'orange')
+    put(sec['yellow'] & (c >= p.yellow_c) & (lum >= p.yellow_min_l), 'yellow')
+    olive = sec['yellow'] & (lum < p.yellow_min_l) & (c >= p.brown_c) & (h >= p.olive_h)
+    put(olive, 'green')
+    put(sec['green'] & (c >= p.green_c), 'green')
+    put(sec['blue'] & (c >= p.blue_c), 'blue')
+    put(sec['purple'] & (c >= p.purple_c) & (lum >= p.purple_min_l), 'purple')
+    dark_violet = sec['purple'] & (c >= p.purple_c) & (lum < p.purple_min_l)
+    put(dark_violet & (h < 315), 'blue')
+    put(dark_violet & (h >= 315), 'purple')
+    neutral = c < p.neutral_c
+    put(neutral, 'grey')
+    put(neutral & (lum < p.black_l), 'black')
+    put(neutral & (lum > p.white_l), 'white')
+    put((lum < p.dark_l) & (c < p.dark_c), 'black')
+    return out
+
+
+def lch3_weights(p: Lch3Params) -> np.ndarray:
+    """The weight of every cell for its own class (see :class:`Lch3Params`)."""
+    _lum, c, h = cell_lch()
+    cls = lch3_classes(p)
+    w = np.ones(CELLS)
+    floors = {
+        'pink': p.pink_c,
+        'red': p.red_c,
+        'orange': p.orange_c,
+        'yellow': p.yellow_c,
+        'green': p.green_c,
+        'blue': p.blue_c,
+        'purple': p.purple_c,
+        'brown': p.brown_c,
+    }
+    sectors = _sectors(p)
+    for name, floor in floors.items():
+        mine = cls == IDX[name]
+        hue_w = np.ones(CELLS)
+        if p.margin and name != 'brown':
+            hue_w = np.clip(_inside(h, *sectors[name]) / p.margin, 0.0, 1.0)
+        focal = getattr(p, f'focal_{name}', None)
+        if p.focal_fall and focal is not None:
+            off = np.abs((h - focal + 180.0) % 360.0 - 180.0)
+            hue_w = hue_w * np.clip(1.0 - (off - p.focal_core) / p.focal_fall, 0.0, 1.0)
+        chroma_w = np.clip((c - floor) / p.ramp, 0.0, 1.0) if p.ramp else np.ones(CELLS)
+        w = np.where(mine, hue_w * chroma_w, w)
+    w[cls == NONE] = 0.0
+    return w
+
+
+def lch3(p: Lch3Params = Lch3Params()) -> np.ndarray:
+    return lch3_classes(p)
+
+
+MODELS: dict[str, Callable[[], np.ndarray]] = {
+    'current': current,
+    'lch': lch,
+    'lch2': lch2,
+    'lch3': lch3,
+    'lch3_plain': lch3,
+}
+#: The per-cell weight of a model that has one (a model without weighs every cell 1; ``lch3_plain`` is
+#: ``lch3``'s classes counted plainly, what membership reads).
+WEIGHTS: dict[str, Callable[[], np.ndarray]] = {'lch3': lambda: lch3_weights(Lch3Params())}

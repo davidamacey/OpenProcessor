@@ -90,6 +90,8 @@ class Rule:
     """0: no chroma weighting; else a hue pixel weighs ``min(C / chroma_full, 1)``."""
     centre: float = 0.0
     """Weight of the centre box's shares in the strength (0: the whole picture only)."""
+    rank_model: str = ''
+    """When set, membership uses ``model``'s plain shares and the order uses this model's weighted ones."""
 
 
 def _table(model: str) -> np.ndarray:
@@ -100,7 +102,7 @@ def strengths(stats: Stats, rule: Rule) -> np.ndarray:
     cls = _table(rule.model)
     _, chroma, _ = models.cell_lch()
     hue_cell = ~np.append(NEUTRAL, False)[cls]
-    weight = np.ones(models.CELLS)
+    weight = models.WEIGHTS[rule.model]() if rule.model in models.WEIGHTS else np.ones(models.CELLS)
     if rule.chroma_floor:
         weight = np.where(hue_cell & (chroma < rule.chroma_floor), 0.0, weight)
     if rule.chroma_full:
@@ -110,6 +112,11 @@ def strengths(stats: Stats, rule: Rule) -> np.ndarray:
     if rule.centre:
         s = (1 - rule.centre) * s + rule.centre * stats.shares(key, cls, weight, centre=True)
     return s
+
+
+def rank_strengths(stats: Stats, rule: Rule) -> np.ndarray:
+    """The strengths a colour's list is ordered by: ``rank_model``'s when the rule names one."""
+    return strengths(stats, replace(rule, model=rule.rank_model) if rule.rank_model else rule)
 
 
 def chromatic_fraction(stats: Stats, floor: float) -> np.ndarray:
@@ -168,3 +175,7 @@ RULES['e_lch2_w60'] = replace(
 )
 # the same without chroma weighting: the engine needs no weighted counts
 RULES['e_lch2'] = replace(RULES['e_lch2_w60'], name='e_lch2', chroma_full=0.0)
+# the lch3 model with e_lch2's thresholds and centre weighting (tune_borders.py). With the weights
+# off by default (Lch3Params) the order is the plain centre-weighted share as well.
+RULES['f_lch3'] = replace(RULES['e_lch2'], name='f_lch3', model='lch3', chroma_floor=0.0)
+RULES['g_lch3'] = replace(RULES['f_lch3'], name='g_lch3', model='lch3_plain', rank_model='lch3')

@@ -12,13 +12,18 @@ from these histograms without decoding a photo again (``features.py``).
 Also stored: the frame size, the EXIF capture time (the library's ``taken`` order) and an 8 x 8 RGB
 thumbnail (to match photos of a judge folder back to their files).
 
+A fresh set for a blind check: ``--exclude DIR`` leaves out every file name present in DIR (the set already
+judged), and ``--sample N --seed S`` draws N of the rest with ``random.Random(S).sample`` over the sorted names.
+
 Usage:
     .venv/bin/python scripts/research/colour_names/photo_stats.py SRC_DIR OUT.npz [--workers 12] [--limit N]
+        [--exclude DIR] [--sample N --seed S]
 """
 
 from __future__ import annotations
 
 import argparse
+import random
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -88,8 +93,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('out', type=Path)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--exclude', type=Path)
+    ap.add_argument('--sample', type=int, default=0)
+    ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args(argv)
     files = sorted(p for p in args.src.iterdir() if p.suffix.lower() in {'.jpg', '.jpeg', '.png'})
+    if args.exclude:
+        seen = {p.name for p in args.exclude.iterdir()}
+        files = [p for p in files if p.name not in seen]
+    if args.sample:
+        files = sorted(random.Random(args.seed).sample(files, args.sample))
     if args.limit:
         files = files[: args.limit]
     with Pool(args.workers) as pool:

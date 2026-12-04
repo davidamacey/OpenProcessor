@@ -1,8 +1,9 @@
 # Colour naming v2: plan (chapter 9, colour filter)
 
-Status: phase 2 plan, written by the research lane c9-colour2 (phase 1) on 2026-12-03. Nothing here is
-built yet. A fresh agent can execute it from this file alone. The candidate rule still has to pass the
-vision judges on the folders listed in section 2.4. Section 9 says what to change if a colour fails.
+Status: phase 2 plan, written by the research lane c9-colour2. Round 1 on 2026-12-03 (rule `e_lch2`);
+round 2 on 2026-12-04 (rule `g_lch3`, the one to build; section 2). Nothing here is built yet. A fresh
+agent can execute it from this file alone. `g_lch3` still has to pass a blind judge pass on photos no judge
+has seen (section 2.4). Section 9 says what to change if a colour fails.
 
 ## 0. The user's job and the gate
 
@@ -48,11 +49,20 @@ The script `scripts/research/colour_names/judged_stats.py --model current` print
 reads the first-pass verdicts and the photo ids of the w10 folder, matched back to their files by
 `scripts/research/colour_names/match_judge.py`; all 549 matched, with no doubtful match.
 
-## 2. The chosen rule: `e_lch2`
+## 2. The chosen rule: `g_lch3` (round 2)
+
+Round 1 proposed `e_lch2`. Two blind judges scored its ranked first 50 (unsure counted as yes):
+
+- passed: black 0.98, white 0.92, grey 0.98, green 0.96, yellow 0.88, blue 0.96, red 0.80;
+- failed: orange 0.72, purple 0.68 (all 31 members), pink 0.56, brown 0.56.
+
+The control (today's rule, ranked by strength) was worse on yellow, purple, brown, orange and black, so the
+naming change ships (owner decision, round 2). Round 2 moved `lch2`'s borders to where the judges drew them,
+and the result is `lch3`. Sections 2.1 to 2.4 describe `g_lch3`. Section 2.5 keeps the round-1 numbers.
 
 ### 2.1 What it is
 
-**Naming model `lch2`.** A parametric model in CIE LCh, set up like the model of Benavente, Vanrell and
+**Naming model `lch3`.** A parametric model in CIE LCh, set up like the model of Benavente, Vanrell and
 Baldrich (2008): an achromatic centre, then hue sectors whose split depends on the lightness plane. The
 parameters are our own; section 7 says why. It works per 64-level table cell, so the engine still reads a
 pixel with one table lookup. Hue `h` is in degrees, and L and C are those of CIELAB D50 (the same Lab as
@@ -60,21 +70,47 @@ today's table). Cells are tested in the order below, and a later rule overwrites
 
 | Class | Cells (`h` in degrees; L, C of CIELAB D50) |
 |---|---|
-| brown | warm hue (`15 <= h < 96`, the red, orange and yellow sectors), `L < 52` and `C >= 20` |
-| pink | `h >= 335 or h < 15`, `C >= 20`, `L >= 45` |
-| red | (pink sector, `C >= 40`, `L < 45`) or (red sector `15 <= h < 44`, `C >= 40`, `L >= 31.2`) or (red sector, `C >= 55`) |
-| orange | `44 <= h < 75`, `C >= 50`, `L >= 55` |
-| yellow | `75 <= h < 96`, `C >= 45`, `L >= 65` |
-| green | (`96 <= h < 195`, `C >= 15`) or (yellow sector with `h >= 90`, `L < 65`, `C >= 20`), which is olive |
-| blue | `195 <= h < 300`, `C >= 15`; also dark violet: `300 <= h < 315`, `C >= 25`, `L < 25` |
-| purple | `300 <= h < 335`, `C >= 25`, and `L >= 25` or `h >= 315` |
+| brown | `25 <= h < 72`, `L < 48`, `28 <= C < 60` |
+| pink | `h >= 338 or h < 3`, `C >= 25`, `L >= 45` |
+| red | (pink sector, `C >= 40`, `L < 45`) or (red sector `3 <= h < 41`, `C >= 40`, (`L <= 65` or `C >= 60`), and (`L >= 48` or `C >= 60` or `h < 25`)) |
+| orange | `41 <= h < 62`, and (`C >= 50` and `L >= 55`) or (`C >= 60` and `L >= 38.4`) |
+| yellow | `62 <= h < 100`, `C >= 45`, `L >= 65` |
+| green | (`100 <= h < 195`, `C >= 15`) or olive (yellow sector, `h >= 90`, `L < 65`, `C >= 28`) |
+| blue | `195 <= h < 300`, `C >= 15`; also dark violet: `300 <= h < 315`, `C >= 35`, `L < 25` |
+| purple | `300 <= h < 338`, `C >= 35`, and `L >= 25` or `h >= 315` |
 | grey | `C < 8` (the achromatic centre) |
 | black | (`C < 8` and `L < 18`) or (`L < 12` and `C < 25`) |
-| white | `C < 8` and `L > 82` |
-| **unnamed** (new, index 11) | every other cell: muted, skin-like, beige and cream. It counts toward no colour |
+| white | `C < 8` and `L > 75` (snow is white: owner decision, round 2) |
+| **unnamed** (new, index 11) | every other cell: muted, skin-like, beige, cream, salmon and peach, light non-vivid red. It counts toward no colour |
 
-The executable reference is `scripts/research/colour_names/colour_models.py` (`Lch2Params`, `lch2`). The table
-above is the order of its `put` calls. Phase 2 moves the parameters into `src/domain/colours.py` (section 4).
+The executable reference is `scripts/research/colour_names/colour_models.py` (`Lch3Params` with its
+defaults, `lch3_classes`). The table above is the order of its `put` calls. Phase 2 moves the parameters
+into `src/domain/colours.py` (section 4).
+
+**What changed from `lch2`, and why.** `judged_stats.py` on the round-1 folder gives the median hue and
+chroma of a colour's pixels in the photos judged yes and no. Each change follows the side the "no" photos
+lay on:
+
+- pink to red at hue 3 (was 15): rejected pink had hue about 5, accepted 347 to 350. Pink's chroma floor is
+  25 (was 20);
+- red to orange at 41 (was 44): rejected red 38, accepted 35;
+- orange to yellow at 62 (was 75): rejected orange 59 to 66, accepted 52 to 56;
+- purple's chroma floor is 35 (was 25): rejected purple had chroma 36 to 40, accepted 42 to 47. Purple
+  ends at 338 (was 335);
+- brown is hue 25 to 72 with chroma 28 to 60 (was 15 to 96, chroma 20 and up). Rejected brown leaned yellow
+  (hue 58 to 60, chroma 34) against accepted (hue 53, chroma 40);
+- light red that is not vivid (`L > 65`, `C < 60`) is unnamed: salmon and peach;
+- white starts at L 75 (was 82): snow is white.
+
+**Weights tried, not kept.** `lch3_weights` can give each cell a weight below 1:
+
+- by its distance from the colour's focal hue (the median hue of accepted photos), fuzzy like Benavente's
+  sigmoids;
+- by its chroma above the colour's floor.
+
+On the judged pool the weights moved head precision by no more than noise: orange 0.91 with them against
+0.97 without, brown 0.74 against 0.70 (`tune_borders.py` variants `focal_and_chroma` and `chosen`). The
+rule counts plainly, so the engine needs no weight table.
 
 **Strength.** For each colour, strength = 0.5 × (its share of the whole picture) + 0.5 × (its share of the
 centre box). The centre box is the middle 60% of each side, `y0 = round(0.2 h)`, `y1 = round(0.8 h)`, and the
@@ -93,7 +129,53 @@ strongest ranks it lowered brown's head precision (P@600 0.68 against 0.78), so 
 then needs plain counts only. The neutral cap was not chosen: once the model separates the neutrals, it
 only loses recall.
 
-### 2.2 Numbers on the truth set
+### 2.2 Round-2 numbers
+
+**Head against the judged pool.** The pool (`pool.py`) holds every photo a judge has scored for a colour:
+the w10 first pass, round 1's control and round 1's candidate. That is 59 to 144 photos per colour. Each cell
+is the yes share among the judged photos of the rule's first 50, then how many of those 50 were judged. The
+pool is tuning data, so these numbers are optimistic: the decision is the blind fresh pass in 2.4.
+
+| Colour | black | white | grey | red | orange | yellow | green | blue | purple | pink | brown |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `e_lch2` (round 1, judged) | 0.98 | 0.92 | 0.98 | 0.80 | 0.72 | 0.88 | 0.96 | 0.96 | 0.68 | 0.56 | 0.56 |
+| `g_lch3` | 0.98 / 50 | 0.97 / 35 | 0.97 / 39 | 0.87 / 39 | 0.97 / 33 | 0.89 / 38 | 0.96 / 49 | 0.96 / 50 | 0.76 / 17 | 0.85 / 20 | 0.70 / 30 |
+| `lch2` borders, the rest `g_lch3` | 0.98 | 0.97 | 0.97 | 0.88 | 0.83 | 0.89 | 0.96 | 0.96 | 0.75 | 0.66 | 0.56 |
+
+Only 17 photos have purple and 20 have pink in all 12,000, so their whole member list is the head.
+Expected on fresh photos: 9 colours at or above 0.80, with purple and brown the risks.
+
+**Truth set** (600 photos, precision / recall, then how many of the 12,000 get the colour). Macro F0.5 is
+0.66 on the tuning half and 0.60 held out, against 0.66 / 0.61 for `e_lch2`:
+
+| Colour | black | white | grey | red | orange | yellow * | green | blue | purple * | pink * | brown |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `g_lch3` | .76 / .49, 1,008 | .78 / .19, 719 | .79 / .44, 1,979 | .90 / .31, 327 | 1.00 / .21, 329 | .20 / .18, 443 | .77 / .90, 3,191 | .59 / .90, 2,680 | 1.00 / .20, 17 | – / 0, 20 | .63 / .32, 1,905 |
+
+White's precision falls from 0.95 to 0.78 and its count grows from 440 to 719 because snow and bright
+off-white now count as white. The truth annotators often called those grey, and the owner's decision is
+white.
+
+### 2.3 Fresh photos for the blind check
+
+- 12,000 other COCO train2017 photos (same licence), drawn with
+  `photo_stats.py <COCO train2017 folder> OUT --exclude <coco12k folder> --sample 12000 --seed 20261204`;
+- none of them is in `coco12k`, checked: 0 shared names;
+- members of `g_lch3` there: black 940, white 691, grey 2,092, red 332, orange 291, yellow 447, green
+  3,018, blue 2,740, purple 28, pink 21, brown 1,939.
+
+### 2.4 The decision folder
+
+`artifacts_local/reports/gates/combined/judge/ch9_colour_candidate_g_lch3_fresh/` uses the w10 layout plus
+`rule.json`, in the order the product would serve: strongest first, the higher photo key on a tie. It holds
+499 photos: 50 per colour, all 28 purple and all 21 pink. No judge has seen any of them. I looked at the
+pink and brown sheets of an earlier build (weighted order, the same pink and brown members) as a check
+only, and changed nothing because of them:
+
+- pink is clean: shirts, flowers, a pink bike;
+- brown still holds clay courts, orange-lit rooms and pizza.
+
+### 2.5 Round 1 (`e_lch2`): numbers on the truth set
 
 The truth set has 600 random photos of the 12,000. Two vision annotators labelled the prominent colours,
 and a third labelled 150 of them to measure agreement: kappa 0.73 to 0.78 on black, white, grey, red,
@@ -143,7 +225,7 @@ yes. Each cell is photos kept, then the share judged yes (kept / yes):
 | today | 49 / 0.63 | 50 / 0.52 | 50 / 0.38 | 49 / 0.59 | 48 / 0.58 | 49 / 0.59 |
 | `e_lch2` | 24 / 0.88 | 18 / 0.78 | 16 / 0.62 | 22 / 0.73 | 18 / 0.78 | 34 / 0.65 |
 
-### 2.3 What I saw in the candidate's first 30
+### 2.6 Round 1: what I saw in the candidate's first 30
 
 I looked at contact sheets of the first 30 photos per colour; the vision judges are the measurement.
 
@@ -154,7 +236,7 @@ I looked at contact sheets of the first 30 photos per colour; the vision judges 
 
 The risk to the 9-of-11 bar is brown and grey; section 9 has the knobs.
 
-### 2.4 Judge folders written (for the coordinator's vision judges)
+### 2.7 Round 1: judge folders (judged blind)
 
 Both folders use the w10 layout: a subfolder per colour, files `NN_<COCO stem>.jpg`, `index.json`, plus
 `rule.json` holding the rule and its member counts. Both are under
@@ -179,10 +261,10 @@ Read first:
 - `native/frame_engine/tests/golden_colours.rs`.
 
 1. `colour_names.rs`:
-   - Replace `PROTOTYPES` and the nearest-prototype `build_table` with the `lch2` rule, built from constants
+   - Replace `PROTOTYPES` and the nearest-prototype `build_table` with the `lch3` rule, built from constants
      that mirror `src/domain/colours.py` (section 4): the same `lab()` (CSS Color 4 D65 matrix, Bradford to
      D50, the f32 decode table), then `C = hypot(a, b)` and `h = atan2(b, a)` in degrees, mod 360.
-   - Apply the same ordered assignments as `models.lch2`.
+   - Apply the same ordered assignments as `colour_models.lch3_classes` (section 2.1).
    - Add `UNNAMED: u8 = 11` and `CLASSES = 12`.
    - `COUNT` stays 11, the served colours.
    - Keep `TABLE_BITS = 6`: the table stays one byte per cell, `2^18` cells.
@@ -214,12 +296,16 @@ and no new output name: `colour_counts` changes shape only, and no compatibility
 
 1. `PALETTE` keeps names, labels, swatches, `neutral` and its index order (stored indexes never change).
    Delete `prototypes` and `_hex`.
-2. Add the `lch2` parameters as module constants or one frozen dataclass:
-   - neutral chroma 8; black L 18; white L 82; dark L 12 with dark C 25;
-   - sector starts: pink 335, red 15, orange 44, yellow 75, green 96, blue 195, purple 300;
-   - minimum chroma: red 40, pink 20, orange 50, yellow 45, brown 20, green 15, blue 15, purple 25;
-   - minimum L: pink 45, orange 55, yellow 65, purple 25; brown below L 52; olive from hue 90;
-   - the dark-violet split at hue 315.
+2. Add the `lch3` parameters (the defaults of `Lch3Params`) as module constants or one frozen dataclass:
+   - neutral chroma 8; black L 18; white L 75; dark L 12 with dark C 25;
+   - sector starts: pink 338, red 3, orange 41, yellow 62, green 100, blue 195, purple 300;
+   - minimum chroma: red 40, pink 25, orange 50, yellow 45, green 15, blue 15, purple 35;
+   - minimum L: pink 45, orange 55, yellow 65, purple 25; red above L 65 only with chroma 60 (vivid);
+   - brown: hue 25 to 72, L below 48, chroma 28 to 60; a vivid dark orange (chroma 60, L 38.4 and up) stays
+     orange; a dark red below hue 25 stays red;
+   - olive from hue 90; the dark-violet split at hue 315.
+
+   The weight fields of `Lch3Params` (`margin`, `ramp`, `focal_*`) are research only and are not moved.
 
    Rewrite the module doc: sources in section 7, the model in section 2.1.
 3. `UNNAMED = 11` and `CLASSES = 12`. `COUNT = 11` stays the served count.
@@ -242,7 +328,7 @@ and no new output name: `colour_counts` changes shape only, and no compatibility
 8. `src/domain/frame_engine_wire.py:125`: the shape comment `[2, 12]`, and the shape check if there is one.
 
 The rule's numbers live only here. The codegen script and the research scripts import them. Phase 2 makes
-`scripts/research/colour_names/colour_models.py` import the parameters from the domain (delete `Lch2Params`
+`scripts/research/colour_names/colour_models.py` import the parameters from the domain (delete `Lch3Params`
 there), so no second copy remains. No pixel work happens in `src/domain`: the table is built in codegen
 (numpy) and in Rust.
 
@@ -337,8 +423,13 @@ lists if they name tables (`rg -n "photo_signals" src/services src/db` shows whe
 5. **Kit.** `scripts/bench/_eval_rows_tidy.py` `row_colour` reads the first 50 of
    `/library/colours/{name}/photos` with `wire.first_ids`, not the timeline's `first_filtered`, and
    `_eval_wire_ch9.py` gets the path. That is lane EK9's file; the coordinator gives the edit to this lane or
-   to EK9. The gate wording "the first 50 photos of the filter" then means the colour's ranked list (open
-   question 1).
+   to EK9.
+
+   **Gate change note (coordinator decision, round 2).** The Colour row's "first 50 photos of the filter"
+   means the colour's ranked list (`/library/colours/{name}/photos`), strongest first: what a person sees
+   when they pick a colour. The judge folder of the row covers the rare colours too (pink, purple). A colour
+   with fewer than 50 members is judged on all of them. Record this note beside the row in
+   `chapters/9_library_completeness.md` when the lane lands.
 6. **Frontend (F9a, not this lane):** a colour chip opens the ranked list. The timeline with a colour term
    stays date-ordered for "red photos from 2019".
 
@@ -356,7 +447,7 @@ lists if they name tables (`rg -n "photo_signals" src/services src/db` shows whe
   - The model: fuzzy sets of sigmoids in CIELab on 6 lightness planes; achromatic categories by lightness
     sigmoids; chromatic categories by hue sectors with an elliptical achromatic centre.
   - Its parameter table (Table 1) and the authors' MATLAB code could not be fetched: the server refused the
-    connection on 2026-12-03, and no licence is stated on the pages found. So `lch2` only borrows the model's
+    connection on 2026-12-03, and no licence is stated on the pages found. So `lch2` and `lch3` only borrow the model's
     structure (achromatic centre, hue sectors, lightness planes) as a crisp partition with our own
     parameters.
   - If the table becomes available, a phase-2 option is to try it as a third model in `colour_models.py` under the
@@ -377,7 +468,7 @@ lists if they name tables (`rg -n "photo_signals" src/services src/db` shows whe
     - CBIR practice (HSV analysis for image retrieval; Wan and Kuo 1998, hierarchical colour clustering):
       low-saturation pixels are represented by grey, not by hue; saliency- or centre-weighted descriptors
       (Weighted Dominant Color Descriptor).
-  - `e_lch2` follows these: per-category chroma floors, an unnamed class, and centre weighting.
+  - `g_lch3` follows these: per-category chroma floors, an unnamed class, and centre weighting.
 - **PostgreSQL 18:**
   - Row Security Policies, https://www.postgresql.org/docs/18/ddl-rowsecurity.html;
   - leakproof functions and operators, https://www.postgresql.org/docs/18/sql-createfunction.html;
@@ -399,21 +490,28 @@ The owner's standing rule (2026-11-14: "wipe and re-ingest beats complicated mig
 
 ## 9. If the judges fail a colour
 
-Change only `src/domain/colours.py` parameters, re-run `evaluate.py` and `judge_folder.py` (minutes on the
-cached statistics), and ask for a new judge pass on the changed colours. The likely knobs:
+Change only `src/domain/colours.py` parameters, re-run `tune_borders.py` and `judge_folder.py` (minutes on
+the cached statistics), and ask for a new blind judge pass. That pass is on photos no judge has seen: draw a
+new set with `photo_stats.py --exclude ... --sample 12000 --seed <new>`. The judged pool (`pool.py`) is
+tuning data now. The likely knobs:
 
-- **brown** (clay courts, warm rooms): lower `brown_l` from 52 to 45. Or add a cast guard: brown only when
-  the photo's mean `b*` is not above a bound. On the truth set, brown's true positives had a median photo
-  mean `b*` of 13.8 against 11.0 for false positives, a weak signal. Clay is called orange by many people: raising `orange_min_l` from 55
-  to 45 sends it to orange.
-- **grey** (snow): lower `white_l` from 82 to 76 so bright snow is white.
+- **brown** (clay courts, orange-lit rooms, pizza): the weakest colour in both rounds. Tried in round 2 with
+  no gain on the pool:
+  - `brown_l` 42 (head 0.67 against 0.70);
+  - a cast guard. Brown ranked lower when the photo's bright pixels (L > 65) are warm, the white-patch
+    assumption of retinex. Accepted brown had bright-area `b*` 14.7 against 24.4 for rejected, but the guard
+    gave a head of 0.68 to 0.74, never above the 0.74 without it.
+
+  If brown fails the fresh pass, the 9-of-11 bar can still be met without it.
+- **purple and pink** have few members (28 and 21 of the fresh 12,000; 17 and 20 of the first). A share
+  floor of 0.05 instead of 0.08 adds members but lowered the head on the pool (pink 0.85 to 0.70), so it
+  is not taken.
 - **yellow** (pizza, cheese): raise `yellow_c` from 45 to 55.
-- **purple** (31 members only): fine for the bar, since the judge reads all 31.
 
 ## 10. Tests (each group red first)
 
 1. **Goldens.** `scripts/codegen/frame_engine_colour_goldens.py`:
-   - Build the table from the domain's `lch2` parameters: replace `prototype_table` and the nearest search
+   - Build the table from the domain's `lch3` parameters: replace `prototype_table` and the nearest search
      with the ordered LCh assignment.
    - Write the parameters, `table_sha256`, the `[2, 12]` counts of the seeded pictures and the solid patches
      (add solids on each new boundary: skin `e0ac8c`, beige `f5f5dc`, navy `000080`, olive `808000`, snow
@@ -503,20 +601,17 @@ cached statistics), and ask for a new judge pass on the changed colours. The lik
   - `.venv/bin/python -m pytest tests/library/test_colour_filter.py tests/db/test_library9_plans.py -m db`;
   - the signals branch cost per photo against the 2 ms stop line;
   - re-ingest `c9r2-colour`, then `<kit> --row colour` and the vision judges on the ranked first 50.
-  - Expected: the numbers of `ch9_colour_candidate_e_lch2_ranked/`, within decode noise. Check this with
+  - Expected: the blind verdicts of `ch9_colour_candidate_g_lch3_fresh/` (and, on the gate's own library,
+    a head like the rule's research first 50), within decode noise. Check this with
     `scripts/research/colour_names/judge_folder.py` against the served list: the research decodes with
     PIL, the engine with nvJPEG.
 
-## 14. Open questions
+## 14. Decisions (coordinator, round 2)
 
-1. **Gate wording.** The row reads "the first 50 photos of the filter". With this plan the colour's ranked
-   list is what a person gets from a colour chip, and the kit should read it. Agree the wording change
-   with the owner or coordinator.
-2. **One truth or two.** This plan drops `photo_signals.colours` for `photo_colours` (no duplicate data).
-   Keeping the GIN array beside the table is less change but two copies.
-3. **Which judged folder decides.** If the control `a_current_ranked` passes too, the naming change is
-   still wanted: it lifts truth-set precision for black, grey, red and orange, and it fixes pink as skin.
-   But the order change alone would then meet the bar. Which do we ship?
-4. **Unmeasured colours.** Yellow, pink and purple cannot be measured on a random sample. A targeted truth
-   set (photos the rule ranks high plus random) would measure them before the judge run.
-5. **Snow as white or grey** (section 9): a product choice for the person searching "white".
+1. **Gate wording.** The gate reads the colour's ranked list, what a person sees when they pick a colour
+   (change note in section 6, item 5).
+2. **One truth.** A photo's colours are stored once, in `photo_colours`. `photo_signals.colours` goes
+   (section 5).
+3. **The naming change ships**, with the order by strength.
+4. **No separate truth set for the rare colours.** The gate's judge folder covers them.
+5. **Snow is white.** `white_l` is 75 (section 2.1).

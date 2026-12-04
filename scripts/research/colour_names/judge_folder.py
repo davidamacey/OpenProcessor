@@ -55,8 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     stats = rules.Stats(args.stats)
     rule = rules.RULES[args.rule]
-    s = rules.strengths(stats, rule)
-    keep = rules.members(stats, rule, s)
+    keep = rules.members(stats, rule)
+    s = rules.rank_strengths(stats, rule)
     index: dict[str, dict[str, str]] = {}
     for c, name in enumerate(rules.models.NAMES):
         chosen = order_of(keep[:, c], s[:, c], stats.files, args.order)[: args.count]
