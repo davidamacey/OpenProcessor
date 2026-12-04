@@ -160,7 +160,7 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         return SimpleNamespace(location_policy=world.policy)
 
     async def analysis_row(*_a: Any) -> Any:
-        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
+        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None, None)
 
     async def visible_photo_keys(_session: Any, _project: Any, keys: Any) -> list[int]:
         world.calls.append('view')

@@ -84,6 +84,7 @@ def build_analysis(row: dispatch_reads.AnalysisRow, *, on: bool) -> VideoAnalysi
         refusal=refusal,
         analysed_at=None if row.analysed_at is None else row.analysed_at.isoformat(),
         eta_words=None,
+        poster_t_s=row.poster_t_s,
     )
 
 

@@ -84,6 +84,7 @@ class VideoAnalysis(LibraryResponse):
         refusal=None,
         analysed_at=None,
         eta_words='About 2 minutes left.',
+        poster_t_s=None,
     )
 
     state: VideoAnalysisState
@@ -101,6 +102,12 @@ class VideoAnalysis(LibraryResponse):
         default=None,
         description='Served words for the time left on this video while it is analysed, e.g. '
         '`About 2 minutes left.`; null when it is not running or no estimate is known.',
+    )
+    poster_t_s: float | None = Field(
+        default=None,
+        ge=0,
+        description='The second of the frame chosen as the poster of this video; null before the '
+        'analysis has chosen one.',
     )
 
 
