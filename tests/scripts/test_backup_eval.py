@@ -73,6 +73,7 @@ from tests.scripts._backup_eval_fakes import (
     watch_ctx,
     xid_papi,
 )
+from tests.scripts._completeness_fakes import FakeApi
 
 
 if TYPE_CHECKING:
@@ -618,6 +619,59 @@ def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
         'undo_count_differences': 'fail',
         'undo_kept_databases_left_after_discard': 'fail',
     }
+
+
+def maintenance_answer(status: int, error: str) -> httpx.HTTPStatusError:
+    request = httpx.Request('GET', 'http://front/curation/backup')
+    return httpx.HTTPStatusError(
+        'answer',
+        request=request,
+        response=httpx.Response(status, json={'error': error}, request=request),
+    )
+
+
+def settle_api(world: Rollback, failures: list[httpx.HTTPStatusError]) -> Any:
+    """An api whose overview fails with ``failures`` in turn, then serves the kept database."""
+    api = FakeApi()
+    pending = list(failures)
+
+    def overview(_params: Any) -> dict[str, Any]:
+        if pending:
+            raise pending.pop(0)
+        return world.overview()
+
+    api.on('GET', wire.BACKUP, overview)
+    api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
+    return api
+
+
+def test_settle_waits_through_the_maintenance_503_of_the_overview(tmp_path: Path) -> None:
+    world = Rollback()
+    world.kept = True
+    ctx = world.ctx(tmp_path)
+    ctx.api = settle_api(world, [maintenance_answer(503, wire.MAINTENANCE_ERROR)] * 3)
+    rows_restore.settle(ctx)
+    assert len(ctx.api.paths('GET')) >= 4  # three refused overviews, then the served one
+
+
+@pytest.mark.parametrize(('status', 'error'), [(503, 'busy'), (500, wire.MAINTENANCE_ERROR)])
+def test_settle_still_raises_on_any_other_failure_of_the_overview(
+    status: int, error: str, tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.kept = True
+    ctx = world.ctx(tmp_path)
+    ctx.api = settle_api(world, [maintenance_answer(status, error)])
+    with pytest.raises(httpx.HTTPStatusError):
+        rows_restore.settle(ctx)
+
+
+def test_settle_through_maintenance_ends_at_its_bound(tmp_path: Path) -> None:
+    world = Rollback()
+    ctx = world.ctx(tmp_path, restore_seconds=10)
+    ctx.api = settle_api(world, [maintenance_answer(503, wire.MAINTENANCE_ERROR)] * 100)
+    with pytest.raises(stk.StackError, match='the swap to settle'):
+        rows_restore.settle(ctx)
 
 
 def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> None:

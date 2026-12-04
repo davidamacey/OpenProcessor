@@ -138,11 +138,20 @@ def restore_and_wait(ctx: Ctx, tid: str, point: dict[str, Any]) -> None:
 
 
 def settle(ctx: Ctx) -> None:
-    """Wait until maintenance is off again and the overview serves the kept database."""
+    """Wait until maintenance is off again and the overview serves the kept database.
+
+    While the swap runs the overview answers the documented maintenance ``503``: that is "not yet", like the job
+    route in ``cx.finish_job``; any other failure raises.
+    """
 
     def settled() -> bool | None:
-        kept = cx.overview(ctx).get(wire.KEPT_DATABASE)
-        return True if kept and maintenance_level(ctx) == wire.LEVEL_OFF else None
+        try:
+            kept = cx.overview(ctx).get(wire.KEPT_DATABASE)
+            return True if kept and maintenance_level(ctx) == wire.LEVEL_OFF else None
+        except httpx.HTTPStatusError as exc:
+            if cx.is_maintenance_503(exc):
+                return None
+            raise
 
     poll(
         ctx.stack.clock,

@@ -78,6 +78,13 @@ def path(template: str, **parts: str) -> str:
     return template.format(**parts)
 
 
+def is_maintenance_503(exc: httpx.HTTPStatusError) -> bool:
+    """The documented ``503`` (error ``maintenance``) every route but the allowed ones answers during a restore."""
+    return (
+        exc.response.status_code == HTTP_UNAVAILABLE and wire.MAINTENANCE_ERROR in exc.response.text
+    )
+
+
 def finish_job(
     ctx: Ctx,
     ref: dict[str, Any],
@@ -102,10 +109,7 @@ def finish_job(
         try:
             status = str(ctx.api.get(path(wire.JOB, job_id=job_id))['status'])
         except httpx.HTTPStatusError as exc:
-            if (
-                exc.response.status_code == HTTP_UNAVAILABLE
-                and wire.MAINTENANCE_ERROR in exc.response.text
-            ):
+            if is_maintenance_503(exc):
                 return None
             raise
         return status if status in TERMINAL else None
