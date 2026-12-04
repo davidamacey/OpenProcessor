@@ -19,7 +19,11 @@ import pytest
 from PIL import Image
 from test_print_rules import Plan, _real_font, build
 
-from scripts.bench import _print_eval_kit as kit_mod, _print_eval_rows_files as rows_files
+from scripts.bench import (
+    _print_eval_kit as kit_mod,
+    _print_eval_rows_files as rows_files,
+    library_eval_prints as kit,
+)
 
 
 if TYPE_CHECKING:
@@ -150,7 +154,8 @@ class FakePrints:
                 photo['width'], photo['height'] = faults['photo_size']
         self.profile_list = faults.get('profiles', [PROFILE])
         self.country: str | None = 'PT'
-        self.excluded: set[str] = set()
+        self.rules: dict[str, dict[str, Any]] = {}
+        self.exported_revision: dict[str, int] = {}
         self.outputs: dict[str, str] = {}
         self.exports: list[str] = []
         self.people: dict[str, dict[str, Any]] = {
@@ -170,6 +175,15 @@ class FakePrints:
         self.album_order = [
             f'img{i}' for i in range(299, -1, -1)
         ]  # the album's own order, not the capture order
+
+    @property
+    def excluded(self) -> set[str]:
+        """The people a created output leaves out: the subjects of the enabled person rules at block or hide."""
+        return {
+            r['subject']['person_id']
+            for r in self.rules.values()
+            if r['subject_kind'] == 'person' and r['enabled'] and r['level'] in ('block', 'hide')
+        }
 
     def _decoys(self) -> dict[str, range]:
         """Memories larger than ``m1`` that hold no one (the ``decoys`` fault says how many), by id."""
@@ -235,6 +249,7 @@ class FakePrints:
             ]
             return {
                 'status': 'done',
+                'layout_revision': self.exported_revision.get(path.split('/')[3], 1),
                 'media': 'zip' if document['kind'] == 'prints' else 'pdf',
                 'output_id': self.outputs.get(path.split('/')[3], 'o0'),
                 'warnings': warned if self.faults.get('warn_all') else [],
@@ -322,7 +337,7 @@ class FakePrints:
         pages = self._by_profile(pages, profile)
         if body['kind'] == 'prints':
             pages = self._prints_pages(body)
-        document = {'print_id': print_id, 'kind': body['kind'], 'pages': pages}
+        document = {'print_id': print_id, 'kind': body['kind'], 'revision': 1, 'pages': pages}
         self.documents[print_id] = document
         texts = tuple(tuple(t['text'] for t in p['texts']) for p in pages)
         pictures = [
@@ -348,6 +363,8 @@ class FakePrints:
 
     # -- people, settings, calendars, exclusions (the rows calendar and eligibility)
     def _more_get(self, path: str) -> Any:
+        if path == '/library/exclusions':
+            return {'rules': list(self.rules.values())}
         if path == '/library/settings':
             return {'holiday_country': self.country, 'revision': 1}
         if path == '/library/people':
@@ -397,12 +414,13 @@ class FakePrints:
 
     def _more_post(self, path: str, body: dict[str, Any]) -> Any:
         if path == '/library/exclusions':
-            self.excluded.add(body['subject']['person_id'])
-            return {'sweep_job_id': None}
+            rule = {**body, 'rule_id': f'r{len(self.rules) + 1}', 'enabled': True}
+            self.rules[rule['rule_id']] = rule
+            return {'rule': rule, 'sweep_job_id': None}
         if path.endswith('/relayout'):
             if not self.faults.get('relayout_keeps'):
-                self.excluded_dropped = True
                 document = self.documents[path.split('/')[3]]
+                document['revision'] += 1
                 for page in document['pages']:
                     page['slots'] = [
                         s
@@ -412,11 +430,17 @@ class FakePrints:
             return {'id': 'j-relayout'}
         if path.endswith('/export'):
             self.outputs[path.split('/')[3]] = f'o{len(self.outputs) + 1}{len(self.exports)}'
+            self.exported_revision[path.split('/')[3]] = self.documents[path.split('/')[3]][
+                'revision'
+            ]
             self.exports.append(path)
             return {'job_id': 'j-export'}
         return None
 
     def _more_request(self, method: str, path: str) -> httpx.Response | None:
+        if method == 'DELETE' and path.startswith('/library/exclusions/'):
+            self.rules.pop(path.rsplit('/', 1)[1])
+            return httpx.Response(200, json={}, request=httpx.Request(method, path))
         document = self.documents.get(path.split('/')[3]) if path.count('/') >= 3 else None
         stale = (
             bool(self.excluded)
@@ -662,3 +686,15 @@ def _kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
 
 def _by_bar(rows: list[dict[str, Any]]) -> dict[str, str]:
     return {r['bar']: r['verdict'] for r in rows}
+
+
+def _calendar_kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
+    """A kit whose plan holds the five birth dates."""
+    k, api = _kit(tmp_path, **faults)
+    plan = {'year': 2025, 'album_files': [], 'birth_dates': [list(d) for d in kit.BIRTH_DATES]}
+    (tmp_path / 'plan.json').write_text(json.dumps(plan))
+    return k, api
+
+
+def _by(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {r['bar']: r for r in rows}

@@ -34,7 +34,9 @@ from tests.scripts.prints_eval_fakes import (
     PROFILE,
     SHOP,
     FakePrints,
+    _by,
     _by_bar,
+    _calendar_kit,
     _cut,
     _kit,
     _original,
@@ -520,18 +522,6 @@ def test_the_boxes_of_a_pdf_are_read_in_millimetres(tmp_path: Path) -> None:
 
 
 # ------------------------------------------------------------------ the row calendar
-
-
-def _calendar_kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
-    """A kit whose plan holds the five birth dates."""
-    k, api = _kit(tmp_path, **faults)
-    plan = {'year': 2025, 'album_files': [], 'birth_dates': [list(d) for d in kit.BIRTH_DATES]}
-    (tmp_path / 'plan.json').write_text(json.dumps(plan))
-    return k, api
-
-
-def _by(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {r['bar']: r for r in rows}
 
 
 def test_the_reference_grid_is_the_standard_librarys_padded_to_six_rows() -> None:

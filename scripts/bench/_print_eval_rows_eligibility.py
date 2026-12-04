@@ -23,6 +23,7 @@ PERSON_PHOTOS = 20  # the planted set: this many photos of one person placed ins
 PERSON_IN_MEMORY_MIN = (
     3  # the person's photos in the chosen memory: enough slots to go stale and be replaced
 )
+ROW = 'eligibility'
 HTTP_GONE = 410
 STALE_EXPORT_CODE = 'print_stale_slots'
 # the earlier file serves nothing: 410 stale while its sweep is queued, or 410 swept once the exclusion's own sweep
@@ -60,7 +61,13 @@ def slots_of(kit: Kit, document: dict[str, Any], person_id: str) -> list[dict[st
 
 
 def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
-    """Exclude the person after the book is made; the document, the export, the old file and a relayout must follow."""
+    """Exclude the person after the book is made; the document, the export, the old file and a relayout must follow.
+
+    The row removes its own rule and forgets its own case when it ends. A ``block`` rule on a person leaves that person
+    out of every output made afterwards (books, calendars, sheets), so a rule left behind would change every later
+    row. The case holds the file exported before the exclusion; the document is relaid after it, so a later row that
+    compared the two would count a difference the product does not have.
+    """
     planted = person_in_memory(kit)
     if planted is None:
         refuse(
@@ -68,17 +75,30 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
         )
     memory_id, person_id, _name = planted
     body = kit.body('book', {'memory_id': memory_id}, {'captions': True})
+    rule_id: str | None = None
     try:
-        document, first, _path = kit.make('eligibility', memory_id, body)
-    except RowError as exc:
-        refuse(f'the book before the exclusion could not be made: {exc}')
-    print_id = document['print_id']
-    rule = kit.api.post(
-        '/library/exclusions',
-        {'subject_kind': 'person', 'subject': {'person_id': person_id}, 'level': mem.LEVEL},
-    )
-    if rule.get('sweep_job_id'):
-        wait_job(kit.api, rule['sweep_job_id'], JOB_TIMEOUT)
+        try:
+            document, first, _path = kit.make(ROW, memory_id, body)
+        except RowError as exc:
+            refuse(f'the book before the exclusion could not be made: {exc}')
+        rule = kit.api.post(
+            '/library/exclusions',
+            {'subject_kind': 'person', 'subject': {'person_id': person_id}, 'level': mem.LEVEL},
+        )
+        rule_id = rule['rule']['rule_id']
+        if rule.get('sweep_job_id'):
+            wait_job(kit.api, rule['sweep_job_id'], JOB_TIMEOUT)
+        return excluded_after_book(kit, document['print_id'], first, person_id)
+    finally:
+        kit.cases.drop_row(ROW)
+        if rule_id is not None:
+            kit.api.request('DELETE', f'/library/exclusions/{rule_id}').raise_for_status()
+
+
+def excluded_after_book(
+    kit: Kit, print_id: str, first: dict[str, Any], person_id: str
+) -> list[dict[str, Any]]:
+    """The four verdicts of the person's rule against the book made before it (``first`` is that book's output)."""
     stale = kit.api.get(f'/library/prints/{print_id}')
     theirs = slots_of(kit, stale, person_id)
     not_stale = sum(not s['stale'] for s in theirs)
