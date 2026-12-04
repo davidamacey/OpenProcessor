@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { HOVER_DELAY_MS } from '$lib/library/hoverPlay.svelte';
+import { livePlayback } from '$lib/library/livePlayback.svelte';
 import { photoTile } from '$lib/test/fixtures/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 import PhotoTile from './PhotoTile.svelte';
@@ -110,5 +111,43 @@ describe('PhotoTile of a video', () => {
     expect(band.textContent).toContain('What is in the picture matches.');
     expect(button(el).getAttribute('title')).toContain('What is in the picture matches.');
     expect(mountTile(video()).querySelector('[data-testid="tile-moment"]')).toBeNull();
+  });
+});
+
+describe('PhotoTile of a Live Photo', () => {
+  const live = () =>
+    photoTile('l1', {
+      badges: ['live'],
+      motion_url: '/curation/projects/p/library/photos/l1/files/motion',
+    });
+  const hover = (el: HTMLElement) => {
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    flushSync();
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    livePlayback.set(true);
+  });
+  afterEach(() => {
+    livePlayback.set(true);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('wears a small LIVE badge in words, not only an icon', () => {
+    const badge = mountTile(live()).querySelector('[data-badge="live"]')!;
+    expect(badge.textContent).toContain('LIVE');
+  });
+
+  it('plays nothing on hover while Live is off, and still plays a video preview', () => {
+    livePlayback.set(false);
+    const el = mountTile(live());
+    hover(el);
+    expect(el.querySelector('[data-testid="tile-clip"]')).toBeNull();
+    const preview = mountTile();
+    hover(preview);
+    expect(preview.querySelector('[data-testid="tile-clip"]')).not.toBeNull();
   });
 });

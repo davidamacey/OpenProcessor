@@ -170,6 +170,48 @@ def test_the_live_button_shows_pressed_while_the_clip_plays_from_a_hover(stub, p
     expect(page.get_by_test_id('motion-toggle')).to_have_attribute('aria-pressed', 'true')
 
 
+def test_a_finger_held_on_a_live_photo_plays_the_clip_and_lifting_it_stops_it(stub, page, app_url):
+    _open(stub, page, app_url, LIVE, NARROW)
+    player = page.get_by_test_id('motion-player')
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+    player.dispatch_event('pointerdown', {'pointerType': 'touch'})
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_function(
+        "() => { const v = document.querySelector('[data-testid=motion-video]');"
+        ' return !!v && !v.paused && v.muted; }'
+    )
+    player.dispatch_event('pointerup', {'pointerType': 'touch'})
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_live_off_stops_the_hover_and_the_press_but_the_live_button_still_plays(
+    stub, page, app_url
+):
+    _open(stub, page, app_url, LIVE)
+    off = page.get_by_test_id('motion-live-off')
+    expect(off).to_have_attribute('aria-pressed', 'false')
+    off.click()
+    expect(off).to_have_attribute('aria-pressed', 'true')
+    player = page.get_by_test_id('motion-player')
+    player.hover()
+    player.dispatch_event('pointerdown', {'pointerType': 'touch'})
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+    player.dispatch_event('pointerup', {'pointerType': 'touch'})
+    page.get_by_test_id('motion-toggle').click()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.reload()
+    expect(page.get_by_test_id('motion-live-off')).to_have_attribute('aria-pressed', 'true')
+
+
+def test_less_motion_asked_for_stops_the_hover_from_playing_a_live_photo(stub, page, app_url):
+    page.emulate_media(reduced_motion='reduce')
+    _open(stub, page, app_url, LIVE)
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+    page.get_by_test_id('motion-toggle').click()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
 def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_url):
     _open(stub, page, app_url, BROKEN)
     page.get_by_test_id('motion-player').hover()
