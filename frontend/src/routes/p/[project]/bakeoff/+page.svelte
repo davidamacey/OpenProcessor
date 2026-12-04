@@ -61,8 +61,6 @@
   onDestroy(() => controller.destroy());
 </script>
 
-<svelte:head><title>Bake-off · Cropwright</title></svelte:head>
-
 <PageShell>
   <PageHeader
     title="Bake-off: model comparison"

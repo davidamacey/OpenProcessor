@@ -111,10 +111,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>Train · Cropwright</title>
-</svelte:head>
-
 <PageShell class="space-y-4">
   <PageHeader
     title="Train model"
