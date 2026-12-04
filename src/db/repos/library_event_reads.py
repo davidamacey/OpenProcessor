@@ -52,11 +52,17 @@ class MemberSummary:
 
 
 def _list_where(
-    where: Sequence[str], *, kind: str | None, after: tuple[dt.datetime, int] | None
+    where: Sequence[str],
+    *,
+    kind: str | None,
+    after: tuple[dt.datetime, int] | None,
+    only: Sequence[int] | None,
 ) -> str:
     parts = ['d.project_id = CAST(:ev_project AS uuid)']
     if kind is not None:
         parts.append('e.kind = :ev_kind')
+    if only is not None:
+        parts.append('d.entity_key = ANY(:ev_only)')
     if after is not None:
         parts.append('(d.start_local, d.entity_key) < (:ev_after_local, :ev_after_key)')
     parts.append(_VISIBLE_MEMBER.format(where=' AND '.join(where)))
@@ -68,8 +74,11 @@ def _list_params(
     params: Mapping[str, Any],
     kind: str | None,
     after: tuple[dt.datetime, int] | None,
+    only: Sequence[int] | None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {**params, 'ev_project': str(project)}
+    if only is not None:
+        out['ev_only'] = sorted(set(only))
     if kind is not None:
         out['ev_kind'] = kind
     if after is not None:
@@ -86,19 +95,23 @@ async def event_page(
     kind: str | None,
     after: tuple[dt.datetime, int] | None,
     limit: int,
+    only: Sequence[int] | None = None,
 ) -> list[EventRow]:
-    """Up to ``limit`` events or trips with a visible member, newest start first, past ``after``."""
+    """Up to ``limit`` events or trips with a visible member, newest start first, past ``after``; with
+    ``only`` just those entity keys (the notable ones)."""
     sql = (
         'SELECT d.entity_key, e.entity_id, e.kind, d.start_local, d.end_local, d.place_label '  # nosec B608  constant fragments; values are bound
         'FROM event_details d JOIN entities e ON e.entity_key = d.entity_key '
-        f'WHERE {_list_where(where, kind=kind, after=after)} '
+        f'WHERE {_list_where(where, kind=kind, after=after, only=only)} '
         'ORDER BY d.start_local DESC, d.entity_key DESC LIMIT :ev_limit'
     )
     statement = text(sql)
     if after is not None:
         statement = statement.bindparams(bindparam('ev_after_local', type_=DateTime()))
+    if only is not None:
+        statement = statement.bindparams(bindparam('ev_only', type_=_KEYS))
     rows = await session.execute(
-        statement, {**_list_params(project, params, kind, after), 'ev_limit': limit}
+        statement, {**_list_params(project, params, kind, after, only), 'ev_limit': limit}
     )
     return [
         EventRow(r.entity_key, r.entity_id, r.kind, r.start_local, r.end_local, r.place_label)
@@ -113,15 +126,21 @@ async def event_total(
     params: Mapping[str, Any],
     *,
     kind: str | None,
+    only: Sequence[int] | None = None,
 ) -> tuple[int, bool]:
     """How many events the list holds, stopping at :data:`CAP`; and whether it stopped."""
     sql = (
         'SELECT count(*) FROM (SELECT 1 FROM event_details d '  # nosec B608  constant fragments; values are bound
         'JOIN entities e ON e.entity_key = d.entity_key '
-        f'WHERE {_list_where(where, kind=kind, after=None)} LIMIT {CAP + 1}) t'
+        f'WHERE {_list_where(where, kind=kind, after=None, only=only)} LIMIT {CAP + 1}) t'
     )
+    statement = text(sql)
+    if only is not None:
+        statement = statement.bindparams(bindparam('ev_only', type_=_KEYS))
     n = int(
-        (await session.execute(text(sql), _list_params(project, params, kind, None))).scalar_one()
+        (
+            await session.execute(statement, _list_params(project, params, kind, None, only))
+        ).scalar_one()
     )
     return min(n, CAP), n > CAP
 

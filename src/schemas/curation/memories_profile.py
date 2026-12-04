@@ -180,7 +180,7 @@ class StandoutBar(_Strict):
         default=3, ge=2, description='The span term is full at this many calendar days.'
     )
     volume_factor: float = Field(
-        default=4.0,
+        default=8.0,
         gt=1,
         description="The volume term is full at this many times the library's usual day.",
     )

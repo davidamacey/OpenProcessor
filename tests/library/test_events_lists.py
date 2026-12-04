@@ -51,8 +51,15 @@ def w(pg, bound_async_engine) -> PeopleWorld:
 
 
 def _list(w: PeopleWorld, **q: Any) -> Any:
+    q.setdefault('notable', False)  # these three days are routine: the list shows every event here
     with w.bound():
         return w.run(lambda s: event_lists.list_events(s, w.project, EventsQuery(**q)))
+
+
+def test_the_default_list_holds_only_the_events_that_stand_out(w: PeopleWorld) -> None:
+    routine = _list(w, notable=True)
+    assert (routine.events, routine.total) == ([], 0)
+    assert _list(w, notable=False).total == 3
 
 
 def test_the_list_is_newest_first_with_counts_covers_and_served_titles(w: PeopleWorld) -> None:

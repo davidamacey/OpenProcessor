@@ -113425,6 +113425,18 @@
               "description": "Events and trips when left out.",
               "title": "Kind"
             }
+          },
+          {
+            "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people); `false` lists every event, the routine days too.",
+            "in": "query",
+            "name": "notable",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people); `false` lists every event, the routine days too.",
+              "title": "Notable",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

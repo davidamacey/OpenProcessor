@@ -192,6 +192,11 @@ class EventsQuery(LibraryFilter, PageQuery):
     model_config = example(kind='trip', limit=50)
 
     kind: EventKind | None = Field(default=None, description='Events and trips when left out.')
+    notable: bool = Field(
+        default=True,
+        description='Only the events and trips that stand out (an outing, a trip, a stay, a busy day, '
+        'a rare place, named people); `false` lists every event, the routine days too.',
+    )
 
 
 class EventPhotosQuery(PageQuery):

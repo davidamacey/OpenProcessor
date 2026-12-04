@@ -178,9 +178,10 @@ export function rejectMatch(matchId: string): Promise<CalendarMatchResult> {
 }
 
 /** `GET {L}/events`: events and trips, newest first as served, cursor paged. `kind` narrows to
- *  one; null lists both. */
+ *  one; null lists both. `notable` (the server's default) lists only the ones that stand out;
+ *  `false` lists every event. */
 export function getEvents(
-  query: Pick<EventsQuery, 'kind' | 'cursor'>,
+  query: Pick<EventsQuery, 'kind' | 'cursor' | 'notable'>,
   signal?: AbortSignal,
 ): Promise<Events> {
   return apiFetch<Events>(

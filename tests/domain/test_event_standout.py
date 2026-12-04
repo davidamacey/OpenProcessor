@@ -40,7 +40,7 @@ def test_a_trip_and_the_events_inside_it_are_notable() -> None:
 
 
 def test_a_day_with_far_more_photos_than_the_usual_day_is_notable() -> None:
-    events = [*_routine(), _event(1, 40, photos=20 * 4 + 20)]
+    events = [*_routine(), _event(1, 40, photos=20 * 8 + 20)]
     assert standouts(events, BAR)[1].notable
 
 
@@ -79,7 +79,7 @@ def test_the_usual_day_is_the_median_of_the_days_with_photos() -> None:
 
 
 def test_every_number_of_the_bar_changes_the_answer() -> None:
-    events = [*_routine(), _event(1, 40, photos=100)]
+    events = [*_routine(), _event(1, 40, photos=200)]
     assert standouts(events, BAR)[1].notable
     strict = StandoutBar(threshold=5.0)
     assert not standouts(events, strict)[1].notable

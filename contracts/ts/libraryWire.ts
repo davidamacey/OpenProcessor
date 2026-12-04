@@ -1209,6 +1209,7 @@ export interface EventsQuery {
   colour: string[] | null;
   media_kind: string | null;
   kind: string | null;
+  notable: boolean;
 }
 
 export interface EventsRebuildRequest {

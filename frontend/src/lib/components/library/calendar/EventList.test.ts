@@ -54,4 +54,20 @@ describe('EventList header', () => {
       'Search all photos again',
     );
   });
+
+  it('asks for the notable events by default', () => {
+    mountUi(EventList);
+    flushSync();
+    expect(getEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ notable: true }),
+      expect.anything(),
+    );
+  });
+
+  it('offers the routine days apart from the kinds', () => {
+    const el = mountUi(EventList);
+    flushSync();
+    expect(el.textContent).toContain('Every day');
+    expect(el.textContent).toContain('Notable');
+  });
 });
