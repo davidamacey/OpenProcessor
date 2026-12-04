@@ -99,7 +99,12 @@ async def get_activity(
     status_code=201,
     response_model=ShareActivityItem,
     summary='Comment on an album or a photo, or like a photo',
-    responses={200: {'description': 'The photo was already liked by you: the existing like.'}},
+    responses={
+        200: {
+            'model': ShareActivityItem,
+            'description': 'The photo was already liked by you: the existing like.',
+        }
+    },
 )
 async def post_activity(
     share_id: str,

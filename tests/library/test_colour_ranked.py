@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from src.db.queries.library_filter import ORDERS, LibraryScope
 from src.domain import colours as palette
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_visibility import ActiveRule
 from src.routers.curation import library_search
 from src.routers.curation._common import router
 from src.schemas.curation.library_search import ColourPhotos, ColourPhotosQuery
@@ -43,6 +44,21 @@ def test_the_colour_order_lists_the_photos_of_the_colour_in_the_strength_index_o
     assert RED in params.values()
     assert built.segments == ('v',), 'strength is never null: one segment'
     assert ORDERS['colour'].index == 'ix_photo_colours_strength'
+
+
+def test_the_colour_list_leaves_out_what_every_list_leaves_out() -> None:
+    """The bin, the hidden and archived photos (a locked photo is a hidden one) and what a hide rule covers
+    are out of the list of one colour, as they are out of the timeline: the clauses are the builder's."""
+    rule = ActiveRule(1, 'text', 'hide', {'text': 'receipt'})
+    scope = LibraryScope(project_id=PROJECT, location_policy='store', exclusion_rules=(rule,))
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(), 'colour', order_key=RED))
+    sql, _ = built.statement('v', None, 101)
+    for clause in ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived'):
+        assert clause in sql
+    plain, _ = query.build(
+        SCOPE, query.ListSpec(LibraryFilterSpec(), 'colour', order_key=RED)
+    ).statement('v', None, 101)
+    assert len(sql) > len(plain), 'the hide rule adds a clause'
 
 
 def test_the_colour_order_pages_by_keyset_on_strength_then_photo_key() -> None:

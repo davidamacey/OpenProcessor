@@ -475,14 +475,17 @@ async def test_a_zip_whose_photo_is_no_longer_shared_is_withdrawn_with_410(reads
 
 @pytest.mark.asyncio
 async def test_the_file_lasts_24_hours(reads: _Reads) -> None:
-    reads.job = _job(finished_at=NOW - dt.timedelta(hours=24, minutes=1))
+    # the service reads the clock as the call runs, so the ages are taken from the clock now, not from the
+    # module's import time (a long run of the suite put the test minutes past it)
+    now = dt.datetime.now(dt.UTC)
+    reads.job = _job(finished_at=now - dt.timedelta(hours=24, minutes=1))
     with pytest.raises(RequestRejectedError) as gone:
         await share_zip.zip_file(_scope(), LINK_ID, str(reads.job.id))
     assert gone.value.status_code == 410
     assert gone.value.detail['error'] == 'zip_expired'
     status = await share_zip.read_zip(_scope(), LINK_ID, str(reads.job.id))
     assert (status.state, status.file_url) == ('expired', None)
-    reads.job = _job(finished_at=NOW - dt.timedelta(hours=23, minutes=59))
+    reads.job = _job(finished_at=now - dt.timedelta(hours=23, minutes=59))
     await share_zip.zip_file(_scope(), LINK_ID, str(reads.job.id))
 
 

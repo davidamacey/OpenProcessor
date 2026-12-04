@@ -21,6 +21,7 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'aspect': 2.0, 'thumbhash': None, 'locality': None, 'edited': False, 'live': False,
         'raw': False, 'stack_size': None, 'projection': None, 'media_kind': 'photo',
         'duration_s': None, 'preview_ready': False,
+        'content_sha256': bytes(range(32)), 'imohash': bytes(range(16)),  # the widths the table checks
     }  # fmt: skip
     row.update(over)
     return row

@@ -102,6 +102,7 @@ SURFACE_CASES = {
     'map/cells': 'test_library_route_table: build() applies the view clauses',
     'trash': 'test_library_route_table: build() applies the view clauses',
     'albums/{album_id}/photos': 'test_library_route_table: build() applies the view clauses',
+    'colours/{colour}/photos': 'test_colour_ranked: test_the_colour_list_leaves_out_what_every_list_leaves_out, and test_library_route_table: build() applies the view clauses',
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
     'memories/{memory_id}/candidates': 'test_memory_add_photos: test_a_candidate_is_never_a_photo_a_person_could_not_add',

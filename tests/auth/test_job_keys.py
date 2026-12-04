@@ -65,7 +65,11 @@ def _mint(requested_by: int | None = 7, soft_limit_s: int = 24 * 3600) -> job_ke
 
 def test_the_flagged_kinds_are_the_ones_that_call_the_api_and_hold_known_scopes() -> None:
     flagged = {name: kind.api_scopes for name, kind in KINDS.items() if kind.api_scopes}
-    assert flagged == {'bulk_ingest_run': ('curation.write',), 'train': ('curation.write',)}
+    assert flagged == {
+        'bulk_ingest_run': ('curation.write',),
+        'library_path_repair': ('curation.write',),  # sends the kept paths through the ingest route
+        'train': ('curation.write',),
+    }
     for scopes in flagged.values():
         assert set(scopes) <= set(SCOPES) - {'admin', 'events.publish'}
     assert all(KINDS[name].project_scope == 'project' for name in flagged)

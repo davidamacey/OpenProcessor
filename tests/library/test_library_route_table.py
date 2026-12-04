@@ -50,6 +50,8 @@ def _argument(name: str, annotation: Any, session: Any) -> Any:
         extra = base.model_config.get('json_schema_extra')
         examples = extra.get('examples') if isinstance(extra, dict) else None
         return base.model_validate(examples[0]) if isinstance(examples, list) else base()
+    if name == 'colour':
+        return 'red'
     if name.endswith('_id'):
         return uuid.uuid4().hex
     msg = f'no test value for the parameter {name!r}'

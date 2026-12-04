@@ -4,3 +4,5 @@ tests/db/test_folder_plans.py
 tests/db/test_kept_originals_plans.py
 tests/db/test_library9_plans.py
 tests/db/test_library9_stage3_plans.py
+tests/db/test_path_repair_plans.py
+tests/db/test_photo_refresh_plans.py

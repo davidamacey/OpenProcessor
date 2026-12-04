@@ -89525,11 +89525,6 @@
         ],
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
             "description": "Successful Response"
           },
           "422": {
@@ -152721,6 +152716,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareActivityItem"
+                }
+              }
+            },
             "description": "The photo was already liked by you: the existing like."
           },
           "201": {

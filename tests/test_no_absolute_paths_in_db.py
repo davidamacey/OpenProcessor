@@ -64,6 +64,18 @@ NOT_STORAGE_KEYS = frozenset(
         'key_key',
         'device_key',
         'public_key',
+        # chapter 15 rows: the integer keys of an album's entity, a share, a link, the people and group
+        # a share is made to or for (``src/db/models/sharing.py``, ``user_groups``); none holds a path
+        'album_entity_key',
+        'share_key',
+        'link_key',
+        'grantee_user_key',
+        'grantee_group_key',
+        'owner_user_key',
+        'partner_user_key',
+        # the twelve hex digits of a photo's content hash a picture url carries (``c=``), set on a
+        # record, never written to a column
+        'cache_key',
     }
 )
 
