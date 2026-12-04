@@ -70,11 +70,15 @@ PLANS = {
     ],
 }
 GROUPS = list(ENGINES)
-# Groups whose unstamped engines can be adopted: the detector's cannot (no recipe is provable).
-ADOPTABLE = [g for g in GROUPS if g != 'yolo']
+# Groups whose unstamped engines can be adopted: an engine of a model with a recipe (the
+# detector, the OCR pair) cannot, no recipe or pin is provable from an engine with no stamp.
+ADOPTABLE = [g for g in GROUPS if g not in ('yolo', 'ocr')]
 YOLO = 'yolov11_small_trt_end2end'
 # The detector engine is built by the fused export recipe (B3); its stamp must say so.
 RECIPE = 'recipe=fused-v1'
+OCR_RECIPE = 'recipe=ppocrv6-medium-v1'
+OCR_DET = 'paddleocr_det_trt_uint8'
+OCR_REC = 'paddleocr_rec_trt_uint8'
 
 
 def _onnx_bytes(model: str) -> bytes:
@@ -93,11 +97,22 @@ def _put_onnx(tmp_path: Path, group: str) -> None:
         path.write_bytes(_onnx_bytes(model))
 
 
-def _row(model: str, precision: str, *, cc: str = '8.6', sha: str | None = None) -> str:
-    ws = 8 if model == 'paddleocr_rec_trt_uint8' else 4
+def _onnx_rel(model: str) -> str:
+    return next(
+        rel for engines in ENGINES.values() for m, (rel, _) in engines.items() if m == model
+    )
+
+
+def _row(
+    model: str, precision: str, *, cc: str = '8.6', sha: str | None = None, onnx: str | None = None
+) -> str:
+    ws = 8 if model == OCR_REC else 4
     flags = f'trt-python-api target=default workspace={ws}G'
     if model == YOLO:
         flags += f' {RECIPE}'
+    if model in (OCR_DET, OCR_REC):
+        flags += f' {OCR_RECIPE}'
+    flags += f' onnx={onnx or _onnx_rel(model)}'
     return f'{model}\t{precision}\t\tv110100\t{cc}\t{sha or _sha(model)}\t{flags}\n'
 
 
@@ -145,6 +160,8 @@ def test_build_records_a_full_stamp_for_every_engine(tmp_path: Path, bash, group
         assert rows[model][3:6] == ['v110100', '8.6', _sha(model)]
         assert rows[model][6]
         assert (RECIPE in rows[model][6]) == (model == YOLO)
+        assert (OCR_RECIPE in rows[model][6]) == (model in (OCR_DET, OCR_REC))
+        assert rows[model][6].endswith(f' onnx={ENGINES[group][model][0]}')
 
 
 @pytest.mark.parametrize('group', GROUPS)
@@ -260,14 +277,25 @@ def test_a_0_6_0_detector_stamp_is_stale_and_the_group_exports_again(tmp_path: P
 
 
 def test_only_the_detector_stamp_carries_a_recipe(tmp_path: Path, bash) -> None:
+    """Of the engines that are not the OCR pair (which has its own recipe, below)."""
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; '
-        f'for m in {YOLO} mobileclip2_s2_image_encoder scrfd_10g_bnkps paddleocr_det_trt_uint8; do '
+        f'for m in {YOLO} mobileclip2_s2_image_encoder scrfd_10g_bnkps; do '
         'echo "$m: $(_ms_build_flags $m)"; done'
     ).stdout
     lines = dict(line.split(': ', 1) for line in out.strip().splitlines())
     assert RECIPE in lines[YOLO]
     assert not [m for m, flags in lines.items() if m != YOLO and 'recipe=' in flags]
+
+
+def test_the_ocr_pair_stamps_carry_the_medium_recipe(tmp_path: Path, bash) -> None:
+    out = bash(
+        f'source {LIB}; OP_DIR="{tmp_path}"; '
+        f'for m in {OCR_DET} {OCR_REC}; do echo "$m: $(_ms_build_flags $m)"; done'
+    ).stdout
+    lines = dict(line.split(': ', 1) for line in out.strip().splitlines())
+    assert all(OCR_RECIPE in flags for flags in lines.values())
+    assert len(lines) == 2
 
 
 def _unadoptable(tmp_path: Path, group: str, case: str) -> str:
@@ -431,7 +459,7 @@ def test_a_pe_stamp_written_by_the_trtexec_banner_is_compared_with_the_wheel_ver
 def _old_format_stamps(group: str) -> dict[str, str]:
     return {
         m: f'{m}\t{prec}\t\tv110100\t8.6\t{_sha(m)}\ttrt-python-api {prec}'
-        f'{f" {RECIPE}" if m == YOLO else ""}\n'
+        f'{f" {RECIPE}" if m == YOLO else ""}{f" {OCR_RECIPE}" if m in (OCR_DET, OCR_REC) else ""}\n'
         for m, (_, prec) in ENGINES[group].items()
     }
 

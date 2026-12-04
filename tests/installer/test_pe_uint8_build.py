@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 NORMALIZE = '--mean 0.5 0.5 0.5 --std 0.5 0.5 0.5'
 FLAGS_OK = 'min1/opt8/max32 336x336 target=default workspace=8G strongly-typed input=uint8'
+# what a build writes: the same flags and the ONNX the engine was built from
+FLAGS_BUILT = f'{FLAGS_OK} onnx=pytorch_models/pe_image_encoder.onnx'
 
 
 def _build_script(tmp_path: Path, *, fp16_fails: bool, check_fails: bool = False) -> str:
@@ -101,7 +103,7 @@ def test_fp32_fallback_branch_applies_the_uint8_prefix_too(tmp_path: Path, bash)
     _assert_prefix_before_every_build(_calls(tmp_path), 2)
     row = _frame_row(tmp_path)
     assert row[1] == 'fp32_fallback'
-    assert row[6] == FLAGS_OK
+    assert row[6] == FLAGS_BUILT
 
 
 def test_clean_build_stamp_records_the_input_datatype(tmp_path: Path, bash) -> None:
@@ -109,7 +111,7 @@ def test_clean_build_stamp_records_the_input_datatype(tmp_path: Path, bash) -> N
     row = _frame_row(tmp_path)
     assert row[1] == 'fp16'
     assert row[5] == ONNX_SHA
-    assert row[6] == FLAGS_OK
+    assert row[6] == FLAGS_BUILT
 
 
 def test_a_datatype_mismatch_fails_the_install_and_records_no_stamp(tmp_path: Path, bash) -> None:

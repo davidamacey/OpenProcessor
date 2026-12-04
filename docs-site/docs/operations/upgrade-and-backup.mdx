@@ -137,6 +137,16 @@ Afterwards:
 ./openprocessor models status
 ```
 
+`models status` lists every engine against the release you installed: `[CURRENT]`, `[STALE]` (the
+release pins another ONNX file, TensorRT, recipe or build setting; the line says what changed) or
+`[MISSING]`. The upgrade rebuilds stale engines itself. If a rebuild cannot run, the upgrade still
+finishes and the old engine keeps serving; the summary and `models status` then name the group, and
+you rebuild it when a GPU is free:
+
+```bash
+./openprocessor models repair --only ocr   # the group named in the line
+```
+
 If the Triton image changed, rebuild the TensorRT engines:
 
 ```bash

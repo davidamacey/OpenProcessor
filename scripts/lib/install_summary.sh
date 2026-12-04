@@ -8,7 +8,7 @@
 # Kept out of the installer to hold that file to its size baseline.
 
 print_summary() {
-    local h="$1" api tri seg vlmp ml failed degraded
+    local h="$1" api tri seg vlmp ml failed degraded stale
     api="$(read_env_var "$ENV_FILE" API_PORT || true)"
     tri="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT || true)"
     log_step "Summary"
@@ -57,7 +57,7 @@ print_summary() {
     else
         echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     fi
-    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
+    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
     if [[ -n "$failed" ]]; then
         echo ""
         echo "  Failed model groups: ${failed}"
@@ -69,6 +69,13 @@ print_summary() {
         echo "  DEGRADED model groups (an FP32 fallback engine was built instead of FP16): ${degraded}"
         echo "    details: ./openprocessor models status"
         for g in $degraded; do echo "    retry FP16: ./openprocessor models install --only ${g}"; done
+    fi
+    stale="$(awk -F'\t' '$2 == "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
+    if [[ -n "$stale" ]]; then
+        echo ""
+        echo "  STALE model groups (this release pins another build; the rebuild failed, so the old engines keep serving): ${stale}"
+        echo "    details: ./openprocessor models status"
+        for g in $stale; do echo "    rebuild: ./openprocessor models repair --only ${g}"; done
     fi
     echo ""
     echo "  Manage: cd ${OP_REAL_DIR} && ./openprocessor status|logs|health|stop|start"

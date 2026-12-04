@@ -73,7 +73,7 @@ def index_of(lines: list[str], needle: str) -> int:
 
 
 # What the shimmed nvidia-smi answers to the compute_cap query (the stamp must match it).
-SHIM_COMPUTE_CAP = '0,NVIDIARTXA6000,49140,0,8.6'
+SHIM_COMPUTE_CAP = '8.6'
 
 # engine model -> the ONNX its build stamp hashes
 ONNX_OF_ENGINE = {
@@ -84,7 +84,7 @@ ONNX_OF_ENGINE = {
     'arcface_w600k_r50': 'pytorch_models/arcface_w600k_r50.onnx',
     'scrfd_10g_bnkps_uint8': 'pytorch_models/scrfd_10g_bnkps.onnx',
     'arcface_w600k_r50_uint8': 'pytorch_models/arcface_w600k_r50.onnx',
-    'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx',
+    'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_det_medium.onnx',
     'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx',
 }
 
@@ -105,6 +105,9 @@ def fake_engines(inst: Path) -> None:
         flags = f'trt-python-api target=default workspace={ws}G'
         if model == 'yolov11_small_trt_end2end':  # the detector's stamp names its export recipe
             flags += ' recipe=fused-v1'
+        if model.startswith('paddleocr_'):  # so does the OCR pair's (the PP-OCRv6 medium pin)
+            flags += ' recipe=ppocrv6-medium-v1'
+        flags += f' onnx={rel}'
         rows.append(f'{model}\tfp16\t\tv110100\t{SHIM_COMPUTE_CAP}\t{sha}\t{flags}\n')
     (inst / '.install' / 'precision.tsv').write_text(''.join(rows))
 
@@ -232,6 +235,50 @@ def test_rerun_skips_up_to_date_groups_and_repair_rebuilds_only_the_missing_one(
     assert [ln for ln in m if 'ultralytics_export.py' in ln]
     assert not [ln for ln in m if 'export_mobileclip' in ln or 'export_scrfd' in ln]
     assert all(f' -p {PROJECT} ' in ln for ln in m if 'docker compose' in ln)
+
+
+def _w13_ocr_stamps(inst: Path) -> None:
+    """The OCR rows as the w13 images left them: no recipe, no onnx= token."""
+    ledger = inst / '.install' / 'precision.tsv'
+    rows = []
+    for line in ledger.read_text().splitlines():
+        keep = re.sub(r' recipe=\S+| onnx=\S+', '', line) if line.startswith('paddleocr_') else line
+        rows.append(keep + '\n')
+    ledger.write_text(''.join(rows))
+
+
+def test_an_upgrade_rebuilds_the_ocr_engines_a_new_pin_made_stale(shimmed: Shimmed) -> None:
+    assert install(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    fake_engines(inst)
+    _w13_ocr_stamps(inst)
+    reset_mutations(shimmed)
+    again = install(shimmed)
+    assert again.returncode == 0, again.stderr[-2000:]
+    assert 'group ocr: engine stamp is stale' in again.stdout
+    assert 'group yolo: up to date, skipped' in again.stdout
+    m = shimmed.mutating_docker_calls()
+    assert [ln for ln in m if 'export_paddleocr_det.py' in ln]
+    assert not [ln for ln in m if 'ultralytics_export.py' in ln]
+
+
+def test_an_upgrade_whose_ocr_rebuild_fails_completes_and_names_the_repair(
+    shimmed: Shimmed,
+) -> None:
+    assert install(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    fake_engines(inst)
+    _w13_ocr_stamps(inst)
+    shimmed.flag('ocr_export_fail')
+    reset_mutations(shimmed)
+    again = install(shimmed)
+    out = again.stdout + again.stderr
+    assert again.returncode == 0, out[-2000:]
+    assert 'is installed and healthy' in again.stdout
+    assert 'stale: paddleocr_det_trt_uint8' in out
+    assert 'STALE model groups' in out
+    assert 'rebuild: ./openprocessor models repair --only ocr' in out
+    assert '"ocr": {"status": "stale"' in (inst / '.install' / 'state.json').read_text()
 
 
 def test_repair_needs_an_existing_install(shimmed: Shimmed) -> None:

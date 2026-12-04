@@ -66,8 +66,31 @@ _models_precision_section() {
     echo ""
 }
 
+# Every engine of the install's groups against its build stamp: current, stale (the release pins
+# another ONNX, another TensorRT, another recipe or build setting) or missing. Local files only,
+# so it prints even when Triton is down. A stale engine keeps serving its old build until rebuilt.
+_models_engine_section() {
+    local row group model state why
+    local -a groups=() rows=()
+    mapfile -t groups < <(model_setup_groups_for_tiers "$_MODELS_TIERS")
+    mapfile -t rows < <(model_setup_engine_report "${groups[@]}")
+    [[ ${#rows[@]} -gt 0 ]] || return 0
+    echo -e "${BOLD}Engines against this release:${NC}"
+    for row in "${rows[@]}"; do
+        IFS=$'\t' read -r group model state why <<< "$row"
+        case "$state" in
+            current) echo -e "  ${GREEN}[CURRENT]${NC} ${model}" ;;
+            stale) echo -e "  ${YELLOW}[STALE]${NC} ${model}: ${why}. It keeps serving its old build; run ./openprocessor models repair --only ${group}" ;;
+            *) echo -e "  ${RED}[MISSING]${NC} ${model}: ${why}; run ./openprocessor models install --only ${group}" ;;
+        esac
+    done
+    echo ""
+}
+
 cmd_models_status() {
     _models_precision_section
+    _models_load_env
+    _models_engine_section
     log_info "Fetching the model repository index from Triton..."
     local response
     response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2>/dev/null)
@@ -91,13 +114,15 @@ cmd_models_status() {
     done
 }
 
-# One implementation with the installer: scripts/lib/model_setup.sh.
-cmd_models_install() {
-    local only="$1" tiers="core" profiles
+# _models_load_env: the settings scripts/lib/model_setup.sh reads, from .env and .install/state.json
+# (OP_DIR and the rest, exported), and the tiers the install runs in _MODELS_TIERS. Sources model_setup.sh.
+_models_load_env() {
+    local profiles
     # shellcheck source=scripts/lib/model_setup.sh
     source "${SCRIPT_DIR}/lib/model_setup.sh"
+    _MODELS_TIERS="core"
     profiles="$(_env_value COMPOSE_PROFILES)"
-    [[ ",${profiles}," == *",curation,"* ]] && tiers="core curation"
+    [[ ",${profiles}," == *",curation,"* ]] && _MODELS_TIERS="core curation"
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
     OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
@@ -113,22 +138,32 @@ cmd_models_install() {
         # --encoder both was recorded: both engine sets are built whichever one serves.
         [[ "$(sed -n -E 's/^  "encoders": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)" == both ]] \
             && MODEL_SETUP_BOTH_ENCODERS=1
-    else
-        log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
     fi
     export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
         TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+}
+
+# One implementation with the installer: scripts/lib/model_setup.sh.
+cmd_models_install() {
+    local only="$1"
+    _models_load_env
+    [[ -f "$PROJECT_DIR/.install/state.json" ]] \
+        || log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
     # shellcheck source=scripts/lib/uint8_config_heal.sh
     source "${SCRIPT_DIR}/lib/uint8_config_heal.sh"
     heal_uint8_engine_configs "$PROJECT_DIR/models"
     dc up -d triton-server
-    if model_setup_run_groups "$tiers" "$only"; then
+    if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
+        if [[ -n "${MODEL_SETUP_STALE_GROUPS:-}" ]]; then
+            log_error "the rebuild failed for: ${MODEL_SETUP_STALE_GROUPS}; the old engines keep serving; see ${PROJECT_DIR}/.install/logs"
+            return 1
+        fi
         log_success "model groups done"
     else
         log_error "some model groups failed; see ${PROJECT_DIR}/.install/logs"
         return 1
     fi
-    if [[ -z "$only" || "$only" == pe ]] && [[ "$tiers" == *curation* ]]; then
+    if [[ -z "$only" || "$only" == pe ]] && [[ "$_MODELS_TIERS" == *curation* ]]; then
         dc restart api-py
     fi
 }
