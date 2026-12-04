@@ -989,6 +989,15 @@ is never changed and Undo in the activity list brings the earlier span back. A s
 one second answers 422 `video_trim_range`; a trim changed in another window answers 409 `revision_conflict`
 (with `current_revision`). The video's page also carries its `highlight` once the app has chosen one.
 
+Every analysed video gets a highlight: one span of 3 to 15 seconds chosen from its pictures and its sound, by a job
+(`library_video_highlight`) that runs after the analysis. Each sampled frame is scored on how sharp it is, the faces in
+it (their size, and open eyes), how much it moves, a tracked object in view and the loudness of the sound (measured
+once with ffmpeg's `ebur128` filter); the span with the best frames wins, never crosses a cut, and where the sound at
+an end is speech the end moves to the quietest moment within two seconds, so the clip does not begin or stop in the
+middle of a word. A highlight is a created output: a video a person rule leaves out of memories and renders gets no
+highlight, and one it had is dropped the next time the job runs; the page shows it only while the rules keep the
+video.
+
 Every 10 minutes a job makes ahead of any request what the app is about to show: for the videos of today's featured
 pick and the best-scored highlights it makes the one version every browser plays (a remux, or an H.264 transcode with
 HDR tone-mapped to SDR; none for a file that already plays everywhere), the hover preview and the storyboard, and it

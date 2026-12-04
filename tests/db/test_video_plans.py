@@ -445,6 +445,59 @@ def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_k
     )
 
 
+def test_the_highlight_job_reads_a_videos_frames_as_one_range_of_the_unique_index(world) -> None:
+    """The statement the highlight job runs (``video_signal_reads.frames_of``)."""
+    from src.db.repos import video_signal_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo': params['video'], 'cap': 50_000},
+        _own(video_signal_reads.FRAMES_SQL),
+        'video_frames',
+        'uq_video_frames_time',
+    )
+
+
+def test_the_highlight_job_reads_a_videos_faces_by_the_photo_key_index(world) -> None:
+    """The statement the highlight job runs (``video_signal_reads.faces_by_frame``): the faces of one photo,
+    grouped by frame."""
+    from src.db.repos import video_signal_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo': params['video']},
+        _own(video_signal_reads.FACES_SQL),
+        'faces',
+        'ix_faces_photo_key',
+    )
+
+
+def test_a_highlight_is_written_and_dropped_by_the_primary_key(world) -> None:
+    """The writer's two statements (``video_highlights.SAVE_SQL`` arbitrates on the primary key; ``DROP_SQL`` is a
+    primary-key delete)."""
+    from src.db.repos import video_highlights
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'photo_key': params['video'],
+        'start_s': 1.0,
+        'end_s': 9.0,
+        'score': 0.5,
+        'reasons': ['faces'],
+        'method': 'rubric_v1',
+    }
+    assert_plan(
+        conn, bound, _own(video_highlights.SAVE_SQL), 'video_highlights', 'pk_video_highlights'
+    )
+    assert_plan(
+        conn, bound, _own(video_highlights.DROP_SQL), 'video_highlights', 'pk_video_highlights'
+    )
+
+
 def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(world) -> None:
     """The statement the video page runs for the folded trim (``video_trim_reads.trim_of``)."""
     from src.db.repos import video_trim_reads
