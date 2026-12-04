@@ -254,24 +254,19 @@ def test_folders_row_with_too_few_folders_is_too_few(tmp_path: Path) -> None:
 
 
 def saved_world(same: bool) -> FakeApi:
+    """A saved search is served by the search route with ``smart_album=<id>``; the album's photos route needs a
+    timeline ``bucket`` and answers 400 for a saved search, so a row that opens it there raises."""
     api = FakeApi()
-    api.on(
-        'GET',
-        wire.SEARCH,
-        lambda p: {
-            'photos': [{'image_id': f'{p["q"]}{i}'} for i in range(60)],
-            'next_cursor': None,
-        },
-    )
-    api.on('POST', wire.SEARCH_SAVE, lambda b: {'smart_album_id': b['q']})
 
-    def opened(p: dict[str, Any], key: str) -> dict[str, Any]:
+    def search(p: dict[str, Any]) -> dict[str, Any]:
+        key = p.get('smart_album') or p['q']
         ids = [f'{key}{i}' for i in range(60)]
-        if not same and key == 'cat':
+        if not same and p.get('smart_album') == 'cat':
             ids[3], ids[4] = ids[4], ids[3]  # the order moved: not the same first 50
         return {'photos': [{'image_id': i} for i in ids], 'next_cursor': None}
 
-    api.on('GET', wire.SMART_ALBUM_PHOTOS, opened)
+    api.on('GET', wire.SEARCH, search)
+    api.on('POST', wire.SEARCH_SAVE, lambda b: {'smart_album_id': b['q']})
     return api
 
 

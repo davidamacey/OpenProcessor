@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 BUCKETS = '/library/timeline/buckets'
 TIMELINE_PHOTOS = '/library/timeline/photos'
 SEARCH = '/library/search'
-SMART_ALBUM_PHOTOS = '/library/smart_albums/{key}/photos'
 STACKS = '/library/stacks'
 STACK = '/library/stacks/{key}'
 PHOTO = '/library/photos/{key}'

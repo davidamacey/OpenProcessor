@@ -115,13 +115,15 @@ def row_folders(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 def row_saved_search(
     run: Run, bars: Mapping[str, Bar], queries: Sequence[str] = SAVED_QUERIES
 ) -> list[dict[str, Any]]:
-    """A search saved and opened again lists the same first 50 photos in the same order (this library's encoder)."""
+    """A search saved and opened again (``/library/search?smart_album=<id>``, how the product serves it) lists the same first 50 photos in the same order (this library's encoder)."""
     same = 0
     for q in queries:
         found = wire.first_ids(run.api, wire.SEARCH, SAVED_FIRST, q=q)
         saved = run.api.post(wire.SEARCH_SAVE, {'title': f'kit eval {q}', 'q': q})
-        path = wire.format_path(wire.SMART_ALBUM_PHOTOS, key=saved['smart_album_id'])
-        same += wire.first_ids(run.api, path, SAVED_FIRST) == found
+        reopened = wire.first_ids(
+            run.api, wire.SEARCH, SAVED_FIRST, smart_album=saved['smart_album_id']
+        )
+        same += reopened == found
     return [score(bars, 'saved_search_same_first_50', same, len(queries), project=run.project)]
 
 
