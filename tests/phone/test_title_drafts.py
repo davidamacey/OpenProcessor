@@ -6,11 +6,16 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from fixtures.job_rows import sql
 
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import new_project_record
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
 from src.services.library.memories import detail
@@ -76,13 +81,24 @@ def _view(project: uuid.UUID, key: int, revision: int) -> Any:
     return _run(run())
 
 
+@pytest.fixture
+def project(pg: Any) -> Iterator[uuid.UUID]:
+    """A library, bound for the test as a request would bind it: the services read the project's own
+    settings (the meanings switch) through the bound record."""
+    library = _helpers()._library(pg)
+    [(slug,)] = sql(pg, 'SELECT slug FROM projects WHERE id = %s', library)
+    with bind_project(replace(new_project_record(slug, base_curation_config()), kind='library')):
+        yield library
+
+
 @pytest.fixture(autouse=True)
 def _on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
 
 
-def test_only_ready_memories_without_a_live_draft_are_asked_for(pg: Any) -> None:
-    project = _helpers()._library(pg)
+def test_only_ready_memories_without_a_live_draft_are_asked_for(
+    pg: Any, project: uuid.UUID
+) -> None:
     device_id = _device(pg, project)
     _key, wire = _memory(pg, project)
     _memory(pg, project, stage='draft')
@@ -104,8 +120,9 @@ def test_only_ready_memories_without_a_live_draft_are_asked_for(pg: Any) -> None
     assert _run(titles.requests(project, device_id, None, None)).items == []
 
 
-def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_again(pg: Any) -> None:
-    project = _helpers()._library(pg)
+def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_again(
+    pg: Any, project: uuid.UUID
+) -> None:
     device_id = _device(pg, project)
     key, wire = _memory(pg, project)
     item = TitleDraftItem(memory_id=wire, facts_revision=2, draft='Old')
@@ -128,10 +145,11 @@ def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_agai
     ] == [4]
 
 
-def test_setting_an_offer_dismissed_serves_it_so_and_does_not_ask_again(pg: Any) -> None:
+def test_setting_an_offer_dismissed_serves_it_so_and_does_not_ask_again(
+    pg: Any, project: uuid.UUID
+) -> None:
     from src.db.repos import phone_hints
 
-    project = _helpers()._library(pg)
     device_id = _device(pg, project)
     key, wire = _memory(pg, project)
     item = TitleDraftItem(memory_id=wire, facts_revision=3, draft='Five days')
