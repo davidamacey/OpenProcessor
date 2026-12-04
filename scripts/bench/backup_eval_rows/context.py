@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
+import numpy as np
 
 from scripts.bench._eval_api import API_PREFIX, JOB_POLL_SECONDS, TERMINAL, HttpApi, wait_job
 from scripts.bench.backup_eval_rows import wire
@@ -34,6 +35,12 @@ class GlobalApi(HttpApi):
     ) -> None:
         super().__init__(base_url, '', timeout, headers=headers)
         self._prefix = API_PREFIX
+
+
+# The project slug the operator gives the walk, as ``--help`` documents it; the walk derives ``-src2`` and
+# ``-combined`` sub-projects from it and the product's slug limit applies to those.
+WALK_PROJECT_TEMPLATE = 'acc-ch11-{target}-{n}'
+BASE36 = 36
 
 
 @dataclass
@@ -164,11 +171,17 @@ def verify_passed(run: dict[str, Any]) -> bool:
 def walk_argv(ctx: Ctx, target: str, index: int) -> list[str]:
     """``--walk-cmd`` as an argument list for the ``index``-th target run.
 
-    ``{target}`` is the target's name and ``{n}`` a stamp unique to this run and target (``<run_stamp>-<index>``),
-    replaced before the command is split: a deleted project's slug is retired and a walk refuses a reused work folder,
-    so each target's walk needs its own project and work folder.
+    ``{target}`` is the target's name and ``{n}`` a stamp unique to this run and target (the run stamp and the target's
+    index, each in base 36: 6 + 1 characters for years to come), replaced before the command is split: a deleted
+    project's slug is retired and a walk refuses a reused work folder, so each target's walk needs its own project
+    and work folder. The stamp is short because the walk's sub-project slugs add ``-combined`` to the project's slug
+    and a slug is at most ``PROJECT_SLUG_MAX_LEN`` characters.
     """
-    stamp = f'{ctx.run_stamp}-{index}'
+    if not 0 <= index < BASE36:
+        raise StackError(
+            f'the walk stamp holds the target index in one character: target {index} is past it'
+        )
+    stamp = f'{np.base_repr(ctx.run_stamp, BASE36)}{np.base_repr(index, BASE36)}'.lower()
     return shlex.split(ctx.options.walk_cmd.replace('{target}', target).replace('{n}', stamp))
 
 

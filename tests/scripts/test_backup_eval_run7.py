@@ -6,18 +6,29 @@ Every expected value is written out by hand. Nothing here needs docker.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from scripts.bench import backup_eval as kit
-from scripts.bench.backup_eval_rows import rows_repo, rows_restore, snapshot
-from tests.scripts._backup_eval_fakes import BUCKET_KEY, BUCKET_SHA, Repo, World, bucket_ctx
+from scripts.bench.backup_eval_rows import context as cx, rows_repo, rows_restore, snapshot
+from scripts.bench.backup_eval_rows.stack import StackError
+from src.config.projects import PROJECT_SLUG_MAX_LEN, is_valid_slug
+from tests.scripts._backup_eval_fakes import (
+    BUCKET_KEY,
+    BUCKET_SHA,
+    Repo,
+    World,
+    bucket_ctx,
+    make_ctx,
+    make_stack,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 
 def _roundtrip(
@@ -122,3 +133,39 @@ def test_the_put_command_is_documented_in_the_help(capsys: pytest.CaptureFixture
     out = ' '.join(capsys.readouterr().out.split())
     assert '--bucket-put-cmd' in out
     assert 'SHA-256' in out
+
+
+def _walk_slug(tmp_path: Path, run_stamp: int, target: str, index: int) -> str:
+    ctx = make_ctx(
+        make_stack(tmp_path), tmp_path, walk_cmd=f'walk.sh --project {cx.WALK_PROJECT_TEMPLATE}'
+    )
+    ctx.run_stamp = run_stamp
+    argv = cx.walk_argv(ctx, target, index)
+    return argv[argv.index('--project') + 1]
+
+
+def test_the_longest_slug_the_walk_derives_fits_the_products_slug_limit(tmp_path: Path) -> None:
+    script = Path(__file__).parents[2] / 'scripts' / 'release' / 'acceptance_phases_import.sh'
+    suffixes = set(re.findall(r'\$\{SLUG\}-([a-z0-9]+)"', script.read_text()))
+    assert {'src2', 'combined'} <= suffixes
+    for target in ('local', 's3'):
+        for index in (0, 1, 35):
+            base = _walk_slug(tmp_path, 2_100_000_000, target, index)
+            for suffix in suffixes:
+                derived = f'{base}-{suffix}'
+                assert len(derived) <= PROJECT_SLUG_MAX_LEN, derived
+                assert is_valid_slug(derived), derived
+
+
+def test_the_walk_stamp_differs_by_run_and_by_target(tmp_path: Path) -> None:
+    slugs = {
+        _walk_slug(tmp_path, stamp, 'local', index)
+        for stamp in (1_796_393_663, 1_796_393_664)
+        for index in (0, 1)
+    }
+    assert len(slugs) == 4
+
+
+def test_a_target_index_past_the_stamp_s_one_character_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(StackError, match='target'):
+        _walk_slug(tmp_path, 1_796_393_663, 'local', 36)

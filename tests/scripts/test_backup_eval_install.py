@@ -83,10 +83,10 @@ def test_the_walk_command_gets_its_own_target_and_stamp_for_every_target(tmp_pat
     ctx.targets['s3'] = S3
     ctx.selected = ['local', 's3']
     rows_restore.row_roundtrip(ctx)
-    stamp = ctx.run_stamp
+    assert ctx.run_stamp == 1_780_000_000  # tfrksg in base 36
     assert [c for c in world.calls if c[0] == 'walk.sh'] == [
-        ['walk.sh', '--project', f'acc-{stamp}-0', '--workdir', f'/w/{stamp}-0/local'],
-        ['walk.sh', '--project', f'acc-{stamp}-1', '--workdir', f'/w/{stamp}-1/s3'],
+        ['walk.sh', '--project', 'acc-tfrksg0', '--workdir', '/w/tfrksg0/local'],
+        ['walk.sh', '--project', 'acc-tfrksg1', '--workdir', '/w/tfrksg1/s3'],
     ]
 
 
