@@ -56,6 +56,7 @@ EXPECTED = {
     'library_health',
     'library_automation',
     'project_size_reconcile',
+    'project_delete_sweep',
     'region_text_vote',
     'phone_sync_prune',
     'phone_marks_reconcile',

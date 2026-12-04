@@ -76,8 +76,11 @@ in status `building` and the `project_create` job in `job_id` (a repeat with the
 copies the settings you asked to clone and ends the project `active`;
 `project.created` follows on the global event stream, and `GET /curation/projects/{project}`
 shows the status. A create that fails leaves the project `failed` with the reason in the
-job; delete it to free the slug. A slug that is taken or retired is refused with 409
-before anything is written.
+job; delete it to retire the slug. A slug that is taken, still being deleted
+(`slug_deleting`) or retired is refused with 409 before anything is written. A delete
+answers 202 and finishes in a worker; a delete whose finish never started or failed is
+restarted by a sweep (after two minutes, then at most every ten minutes) until the
+project is gone and its slug retired.
 
 A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a

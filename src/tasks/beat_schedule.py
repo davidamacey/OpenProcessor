@@ -50,6 +50,7 @@ LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S = 10 * 60
 """Equal to ``library_meanings.INCREMENTAL_SLOT_S`` (a test holds them equal; the beat does not import
 the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
+PROJECT_DELETE_SWEEP_INTERVAL_S = 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
 LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
@@ -191,6 +192,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
+    )
+    schedule['project_delete_sweep'] = _every(
+        'op.periodic.project_delete_sweep', PROJECT_DELETE_SWEEP_INTERVAL_S
     )
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
