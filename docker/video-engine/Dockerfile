@@ -71,8 +71,12 @@ FROM ${DS_BASE} AS runtime
 # base's Triton tooling the C++ engine never imports (fastapi and starlette, virtualenv with its
 # python-discovery and filelock, setuptools with its vendored wheel and jaraco.context); apt and its
 # libraries upgraded to the fixed noble-updates build; and fixed anyio and certifi.
+# Cache key for the package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs it; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
        libprometheus-cpp-core1.0=1.0.2-2build2 \
        libprometheus-cpp-pull1.0=1.0.2-2build2 \
