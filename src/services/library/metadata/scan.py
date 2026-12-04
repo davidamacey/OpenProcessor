@@ -252,7 +252,11 @@ async def _scan_videos(
     async with ctx.session() as session:
         pairs = await link_members(session, project_id, lock_key, clips)
     counts.linked += sum(key in pairs.linked for _entry, key, _read in good)
-    # the clip of a Live Photo is a member, never a video of its own
+    # the clip of a Live Photo is a member, never a video of its own: one stored as a video before its
+    # still was known (or by a rule that did not pair it) leaves the videos now it is paired
+    paired = sorted(known[key].photo_key for key in pairs.linked if key in known)
+    if paired:
+        counts.clips_adopted += await remove_registered_clips(ctx.job_id, project_id, paired)
     stored = [(entry, key, read) for entry, key, read in good if key not in pairs.linked]
     fresh = [t for t in stored if t[1] not in known]
     prints = await _fingerprints(client, [key for _entry, key, _read in fresh], counts)
@@ -559,25 +563,6 @@ async def _relink_photos(
             return stop
 
 
-async def _relink(
-    ctx: JobContext,
-    state: _State,
-    client: PhotoPathClient,
-    project_id: uuid.UUID,
-    lock_key: int,
-    sources: Sequence[IngestSource],
-) -> JobResult | Yield | Paused | None:
-    """Re-link: the orphans first, then the photos that arrived since the last run."""
-    if (stop := await _relink_orphans(ctx, client, project_id, lock_key, state.counts)) is not None:
-        return stop
-    for source in sources:
-        stop = await _relink_photos(ctx, client, project_id, lock_key, source, state.counts)
-        if stop is not None:
-            return stop
-    await ctx.checkpoint(state.cursor())
-    return None
-
-
 def _take(walk: Iterator[MediaEntry], size: int) -> list[MediaEntry]:
     return list(itertools.islice(walk, size))
 
@@ -737,15 +722,21 @@ async def run(ctx: JobContext) -> JobResult | Yield | Paused:
         sources = [s for s in await list_sources() if s.backend == 'folder']
         for index in range(state.source_index, len(sources)):
             state.source_index = index
+            source = sources[index]
             if (
-                stop := await _scan_source(
-                    ctx, state, client, project_id, lock_key, policy, sources[index]
-                )
+                stop := await _scan_source(ctx, state, client, project_id, lock_key, policy, source)
             ) is not None:
                 return stop
+            # a source's clips and edits are paired as its pass ends: a later source that fails the job
+            # must not leave the ones before it unpaired
+            stop = await _relink_photos(ctx, client, project_id, lock_key, source, state.counts)
+            if stop is not None:
+                return stop
         state.source_index = len(sources)
-        if (stop := await _relink(ctx, state, client, project_id, lock_key, sources)) is not None:
+        stop = await _relink_orphans(ctx, client, project_id, lock_key, state.counts)
+        if stop is not None:
             return stop
+        await ctx.checkpoint(state.cursor())
     summary: dict[str, Any] = asdict(state.counts)
     if state.counts.unreadable:
         summary['notes'] = [
