@@ -43,7 +43,7 @@ from src.domain.wire_ids import to_uuid, to_wire
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -350,6 +350,13 @@ SET_SOURCE_VERSIONS_SQL = text(
     'AND p.source_version IS DISTINCT FROM v.version'
 )
 SET_UNSET_SOURCE_VERSIONS_SQL = text(str(SET_SOURCE_VERSIONS_SQL) + ' AND p.source_version IS NULL')
+SET_VERSIONS_OF_CONTENT_SQL = text(
+    'UPDATE photos p SET source_version = v.version '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:versions AS text[]), CAST(:shas AS bytea[])) '
+    'AS v(photo_key, version, sha) '
+    'WHERE p.project_id = :project AND p.photo_key = v.photo_key '
+    'AND p.source_version IS DISTINCT FROM v.version AND p.content_sha256 = v.sha'
+)
 
 
 async def set_source_versions(
@@ -358,20 +365,30 @@ async def set_source_versions(
     rows: Sequence[tuple[int, str]],
     *,
     only_unset: bool = False,
+    of_content: Mapping[int, bytes] | None = None,
 ) -> int:
     """Record the version of the file each photo's content came from, ``(photo_key, version)``: one statement for
     all of them over the primary key (the documented ``unnest`` set form,
     https://www.postgresql.org/docs/18/functions-array.html). A photo that already holds the version is not written.
     The last version given for a photo wins. With ``only_unset`` (the backfill) a photo that has a version keeps it,
-    so a re-run writes nothing and a later ingest's version is never overwritten. The number of photos written."""
-    latest = dict(rows)
-    if not latest:
+    so a re-run writes nothing and a later ingest's version is never overwritten. With ``of_content`` (a touch: the
+    file holds the bytes the photo holds) a photo is written only while its ``content_sha256`` is still the one given,
+    so a refresh that committed meanwhile is not stamped with the old file's version. The arrays are in ``photo_key``
+    order, so concurrent writers take row locks in one order. The number of photos written."""
+    ordered = sorted(dict(rows).items())
+    if not ordered:
         return 0
-    statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
-    result = await session.execute(
-        statement,
-        {'project': project_id, 'keys': list(latest), 'versions': list(latest.values())},
-    )
+    params: dict[str, Any] = {
+        'project': project_id,
+        'keys': [k for k, _ in ordered],
+        'versions': [v for _, v in ordered],
+    }
+    if of_content is not None:
+        params['shas'] = [of_content[k] for k, _ in ordered]
+        statement = SET_VERSIONS_OF_CONTENT_SQL
+    else:
+        statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
+    result = await session.execute(statement, params)
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 

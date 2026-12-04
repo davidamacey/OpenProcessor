@@ -117,6 +117,8 @@ class Record:
     """The ``PhotoFace`` rows of the still photos (a test sets them; ``delete_faces`` removes from it)."""
     contents: dict[str, Any] = field(default_factory=dict)
     """Wire id to the ``PhotoContent`` a refresh wrote last."""
+    guards: list[dict[int, bytes] | None] = field(default_factory=list)
+    """The ``of_content`` guard of each ``set_source_versions`` call."""
     versions_set: list[tuple[int, str]] = field(default_factory=list)
     """``(photo_key, version)`` written by ``set_source_versions``, in order."""
     next_key: int = 1
@@ -319,9 +321,16 @@ class Record:
                 self.gaps.get(space, {}).pop(key, None)
 
     async def set_source_versions(
-        self, _s: Any, _p: Any, rows: Sequence[tuple[int, str]], *, only_unset: bool = False
+        self,
+        _s: Any,
+        _p: Any,
+        rows: Sequence[tuple[int, str]],
+        *,
+        only_unset: bool = False,
+        of_content: Mapping[int, bytes] | None = None,
     ) -> int:
         self.calls.append(('set_source_versions', list(rows)))
+        self.guards.append(dict(of_content) if of_content is not None else None)
         self.versions_set += list(rows)
         return len(rows)
 

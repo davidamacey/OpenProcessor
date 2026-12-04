@@ -5,7 +5,8 @@ Each statement is captured from the code that sends it and explained as the appl
 section and read no table of a library by a sequential scan:
 
 * ``stored_at_keys`` (the member links and the path identity): ``ix_photos_storage_key``;
-* ``set_source_versions``, both forms (the backfill's only-if-unknown write and the touch's write): the photo's
+* ``set_source_versions``, its three forms (the backfill's only-if-unknown write, the plain write, and the touch's
+  write guarded by the content hash): the photo's
   primary key, ``pk_photos`` or ``ix_photos_project_photo``, one probe per photo of the batch;
 * ``folder_files_page`` (the backfill's page of the ingest queue): ``pk_ingest_source_files`` in key order.
 
@@ -48,7 +49,11 @@ from src.db.repos.photo_refresh import (
     UPDATE_CONTENTS_SQL,
     reread_statement,
 )
-from src.db.repos.photos import SET_SOURCE_VERSIONS_SQL, SET_UNSET_SOURCE_VERSIONS_SQL
+from src.db.repos.photos import (
+    SET_SOURCE_VERSIONS_SQL,
+    SET_UNSET_SOURCE_VERSIONS_SQL,
+    SET_VERSIONS_OF_CONTENT_SQL,
+)
 
 
 pytestmark = pytest.mark.db
@@ -193,6 +198,20 @@ def test_a_batch_of_versions_is_written_by_the_photo_primary_key(planner, statem
     params = {'project': project, 'keys': [5, 500, 50_000], 'versions': ['1:2', '3:4', '5:6']}
 
     plan = _plan(conn, project, statement, params)
+
+    _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
+
+
+def test_a_touch_writes_the_version_by_the_primary_key_guarded_by_the_content_hash(planner) -> None:
+    conn, project, _source = planner
+    params = {
+        'project': project,
+        'keys': [5, 500, 50_000],
+        'versions': ['1:2', '3:4', '5:6'],
+        'shas': [b'\x02' * 32] * 3,
+    }
+
+    plan = _plan(conn, project, SET_VERSIONS_OF_CONTENT_SQL, params)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
 

@@ -94,9 +94,11 @@ async def test_the_same_bytes_with_a_new_mtime_is_a_touch_that_only_updates_the_
 
     assert resolved.identity is PathIdentity.TOUCHED
     assert (result.status, result.image_id) == ('duplicate', first.image_id)
-    assert record_rows.versions_set == [
-        (record_rows.photo_keys[first.image_id], file_version(NOW_NS, len(A)))
-    ]
+    key = record_rows.photo_keys[first.image_id]
+    assert record_rows.versions_set == [(key, file_version(NOW_NS, len(A)))]
+    assert record_rows.guards[-1] == {key: bytes.fromhex(again.content.sha256)}, (
+        'a refresh that commits first is not stamped with this file version'
+    )
     assert len(engine.calls) == engine_calls  # the engine was not called
 
 

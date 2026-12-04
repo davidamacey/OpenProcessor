@@ -172,11 +172,16 @@ async def resolve_files(files: Sequence[PhotoFile]) -> list[Resolved]:
             _with_path_identity(base, file, held_key, at_keys.get(file.key, ()))
             for (base, held_key), file in zip(by_content, files, strict=True)
         ]
-        touches = [
-            (d.photo_key, r.version)
-            for r, d in decided
+        touches = {
+            d.photo_key: (r.version, bytes.fromhex(file.content.sha256))
+            for (r, d), file in zip(decided, files, strict=True)
             if d.identity is PathIdentity.TOUCHED and d.photo_key is not None and r.version
-        ]
+        }
         if touches:
-            await set_source_versions(session, project, touches)
+            await set_source_versions(
+                session,
+                project,
+                [(key, version) for key, (version, _) in touches.items()],
+                of_content={key: sha for key, (_, sha) in touches.items()},
+            )
     return [r for r, _ in decided]
