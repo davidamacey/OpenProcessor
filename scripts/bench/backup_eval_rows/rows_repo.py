@@ -80,7 +80,7 @@ def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
     try:
         damaged = ctx.stack.restic(spec, 'check', '--read-data', check=False)
         cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
-        verified = cx.newest_run(ctx, tid).get(wire.RUN_VERIFIED_AT) is not None
+        verified = cx.verify_passed(cx.newest_run(ctx, tid))
     finally:
         ctx.stack.exec(
             wire.WORKER_SERVICE,
@@ -321,7 +321,7 @@ def row_bracket(ctx: Ctx) -> list[dict[str, Any]]:
 
 
 def row_bucket(ctx: Ctx) -> list[dict[str, Any]]:
-    """With the s3local store: versioning reported, the verify finds every key, a key deleted by hand is named."""
+    """With the s3local store: versioning reported, the verify passes; after a key is deleted by hand it fails and names it."""
     if not ctx.selected:
         refuse('the bucket row needs --target')
     if not ctx.options.bucket_rm_cmd:
@@ -334,14 +334,15 @@ def row_bucket(ctx: Ctx) -> list[dict[str, Any]]:
     target = next(t for t in cx.overview(ctx)[wire.TARGETS] if t[wire.TARGET_ID] == tid)
     cx.back_up(ctx, name)
     status = cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
-    passed = status == cx.DONE and cx.newest_run(ctx, tid).get(wire.RUN_VERIFIED_AT) is not None
+    passed = status == cx.DONE and cx.verify_passed(cx.newest_run(ctx, tid))
     keys = ctx.stack.psql('SELECT storage_key FROM photos WHERE storage_key IS NOT NULL LIMIT 1')
     if not keys:
         refuse('the bucket row needs one stored original to delete from the bucket')
     key = keys[0][0]
     ctx.stack.run([a.replace('{key}', key) for a in shlex.split(ctx.options.bucket_rm_cmd)], 120.0)
     cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
-    named = key in json.dumps(cx.newest_run(ctx, tid))
+    after = cx.newest_run(ctx, tid)
+    named = not cx.verify_passed(after) and key in json.dumps(after)
     return [
         score(bars, 'bucket_versioning_reported', int(target.get(wire.BUCKET_VERSIONING) is not None), 1),
         score(bars, 'bucket_manifest_keys_missing', int(not passed), 1),

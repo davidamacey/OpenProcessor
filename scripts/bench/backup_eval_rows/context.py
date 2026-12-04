@@ -148,6 +148,17 @@ def newest_run(ctx: Ctx, tid: str) -> dict[str, Any]:
     return dict(runs[0])
 
 
+def verify_passed(run: dict[str, Any]) -> bool:
+    """A verify run's own result: ``verify.passed`` on the run row the verify job wrote.
+
+    ``verified_at`` is not read: a verify run keeps it null, the passing restore test sets it on the backup it tested.
+    """
+    verify = run.get(wire.RUN_VERIFY)
+    return run.get(wire.RUN_KIND) == wire.KIND_VERIFY and bool(
+        verify and verify.get(wire.VERIFY_PASSED)
+    )
+
+
 def newest_point(ctx: Ctx, tid: str) -> dict[str, Any]:
     points = ctx.api.get(path(wire.TARGET_POINTS, target_id=tid), limit=1)[wire.POINTS_LIST]
     if not points:
