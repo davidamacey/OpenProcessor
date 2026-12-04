@@ -7,9 +7,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.domain.memory_timeline import FULL_FRAME
 from src.services.library.render import overlays
 from src.services.library.render.crops import shot_box
-from src.services.library.render.ffmpeg_graph import PRESET_SIZE, CardInput, MusicInput, ShotInput
+from src.services.library.render.ffmpeg_graph import (
+    PRESET_SIZE,
+    CardInput,
+    ClipInput,
+    MusicInput,
+    ShotInput,
+)
 
 
 if TYPE_CHECKING:
@@ -55,7 +62,8 @@ def shot_inputs(
     captions: Sequence[Path | None],
     aspects: Sequence[float],
 ) -> list[ShotInput]:
-    """One :class:`ShotInput` per item, from its picture file, caption overlay and photo aspect."""
+    """One :class:`ShotInput` per item, from its file, caption overlay and photo aspect. The file of a
+    clip shot is the video; the engine cuts nothing for it, so it has no crop and no motion."""
     return [
         ShotInput(
             image=str(file),
@@ -66,8 +74,13 @@ def shot_inputs(
             from_=shot.motion.from_,
             to=shot.motion.to,
             photo_aspect=aspect,
-            crop_box=shot_box(shot.motion.from_, shot.motion.to, aspect, timeline.preset),
+            crop_box=FULL_FRAME
+            if shot.clip is not None
+            else shot_box(shot.motion.from_, shot.motion.to, aspect, timeline.preset),
             overlay=None if caption is None else str(caption),
+            clip=None
+            if shot.clip is None
+            else ClipInput(shot.clip.start_s, shot.clip.end_s, shot.clip.with_sound),
         )
         for shot, file, caption, aspect in zip(
             timeline.items, files, captions, aspects, strict=True

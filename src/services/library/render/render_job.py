@@ -4,8 +4,9 @@ The render row holds the timeline and preset frozen when the person asked. The j
 
 1. drops every shot whose photo is no longer eligible (``timelines.eligible_photo_keys``, the rule a
    created output obeys) and writes the member rows and ``n_photos`` of what stays;
-2. asks the engine for each shot's picture file (``crops.py``) and draws the cards and captions
-   (``overlays.py``); Python opens no photo;
+2. asks the engine for each still shot's picture file (``crops.py``) and draws the cards and captions
+   (``overlays.py``); Python opens no photo. A clip shot has no picture file: its video is read in place (or
+   fetched into the render's scratch folder when the store is a bucket) and FFmpeg seeks to its span;
 3. builds the filtergraph (``ffmpeg_graph.py``) and runs FFmpeg through ``video.ffmpeg.run`` (a
    hardened child with a timeout, progress and cancel), NVENC when this process's self-test proved it
    and libx264 otherwise, and libx264 again when NVENC fails to open a session;
@@ -24,7 +25,7 @@ import functools
 import tempfile
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -54,6 +55,7 @@ from src.services.library.render.ffmpeg_graph import (
 )
 from src.services.library.timelines import eligible_photo_keys
 from src.services.library.video import encoder_check, ffmpeg
+from src.services.library.video.job_common import source_file
 
 
 if TYPE_CHECKING:
@@ -144,6 +146,8 @@ async def _kept(
     """The timeline without the shots whose photo is gone or no longer eligible, and the photo of
     each remaining shot."""
     ids = [shot.image_id for shot in timeline.items]
+    if any(s.clip is not None and s.clip.image_id != s.image_id for s in timeline.items):
+        raise _failure('photo_unreadable')
     keys = await photo_keys_by_image_id(session, project, ids)
     eligible = await eligible_photo_keys(session, project, e, list(keys.values()), memory_key)
     keep = [keys.get(image_id) in eligible for image_id in ids]
@@ -297,11 +301,20 @@ async def _render(
             ),
         )
         for shot, photo in zip(timeline.items, photos, strict=True)
+        if shot.clip is None
     ]
     part_key, final_key = output_keys(slug, render_id)
-    async with _crop_scratch(store) as fetch:
+    async with _crop_scratch(store) as fetch, AsyncExitStack() as videos:
         try:
-            files = await shot_files(wants, timeline.preset, fetch)
+            stills = iter(await shot_files(wants, timeline.preset, fetch))
+            files = [
+                await videos.enter_async_context(
+                    source_file(store, photo.storage_key, photo.source_state)
+                )
+                if shot.clip is not None
+                else next(stills)
+                for shot, photo in zip(timeline.items, photos, strict=True)
+            ]
         except DerivedBusyError:
             raise _failure('engine_busy') from None
         except (DerivedRenderError, FileNotFoundError):

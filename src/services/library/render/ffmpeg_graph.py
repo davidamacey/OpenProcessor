@@ -18,6 +18,14 @@ A shot is one of two kinds, decided by ``framing.fits_preset`` (``ASPECT_TOLERAN
 never copied): a crop of the preset's aspect moved and zoomed by ``zoompan`` between its two rectangles
 inside the file the engine cut for their union; or, when a rectangle is not a crop of the preset's
 aspect, the whole photo on a blurred copy of itself.
+
+A third kind is a clip: a span of a video, an input read with an accurate seek (``-ss`` before ``-i``, the
+input is decoded from the previous keyframe and the frames before the span are dropped) for the length it
+plays, scaled to fit the preset and padded to it, at the timeline's frame rate. Its own sound is cut to the
+span, delayed to the shot's start and mixed over the music, which is ducked under it with
+``sidechaincompress`` (the sidechain input is the clips' sound; "acts like normal compressor but has the
+ability to compress detected signal using second input signal", ffmpeg-filters 8.105). A clip with no sound
+of its own leaves the music as it is.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.domain.framing import ASPECT_TOLERANCE, PRESET_ASPECT, fits_preset
+from src.services.library.video.ffmpeg import INPUT_FORMAT
 
 
 if TYPE_CHECKING:
@@ -63,6 +72,18 @@ HARDWARE_ARGS: Final = (
     '0',
 )
 Encoder = Literal['hardware', 'cpu']
+DUCK_THRESHOLD: Final = 0.01
+"""``sidechaincompress`` threshold (a linear amplitude, 0.001 to 1): the music is pulled down whenever the
+clips' sound is above about -40 dBFS, so even a quiet voice ducks it."""
+DUCK_RATIO: Final = 10
+"""Above the threshold the music is reduced by nine tenths of the excess: a voice at -26 dBFS takes about
+13 dB off the music."""
+DUCK_ATTACK_MS: Final = 50
+DUCK_RELEASE_MS: Final = 600
+"""The music comes back over this long after the sound ends, so a pause between words does not pump it."""
+CLIP_SOUND_FADE_S: Final = 0.03
+"""A clip's sound fades in and out over this long, so a cut into the middle of a word does not click."""
+SOUND_RATE: Final = 48_000
 
 
 @dataclass(frozen=True)
@@ -74,12 +95,21 @@ class CardInput:
 
 
 @dataclass(frozen=True)
+class ClipInput:
+    """The span of a video a shot plays (seconds in the video) and whether its own sound plays."""
+
+    start_s: float
+    end_s: float
+    with_sound: bool
+
+
+@dataclass(frozen=True)
 class ShotInput:
     """One item of the timeline with its file.
 
     ``image`` is the file the engine cut for ``crop_box`` (:func:`shot_crop_box`); for a blurred fill
-    it is the whole photo. ``overlay`` is the transparent picture of the shot's chapter title and
-    caption, if it has either.
+    it is the whole photo. For a clip (``clip`` set) it is the video file. ``overlay`` is the transparent
+    picture of the shot's chapter title and caption, if it has either.
     """
 
     image: str
@@ -92,6 +122,7 @@ class ShotInput:
     photo_aspect: float
     crop_box: Rect
     overlay: str | None = None
+    clip: ClipInput | None = None
 
 
 @dataclass(frozen=True)
@@ -246,6 +277,19 @@ def _fill_chain(src: str, tag: str, size: tuple[int, int], fps: int, n: int) -> 
     )
 
 
+def _clip_chain(src: str, size: tuple[int, int], fps: int, n: int) -> str:
+    """The clip's frames at the timeline's rate, fitted into the preset and padded to it, exactly ``n``
+    frames (the last one is held when the video ends before the shot does)."""
+    w, h = size
+    return (
+        f'[{src}]setpts=PTS-STARTPTS,fps={fps},'
+        f'scale={w}:{h}:force_original_aspect_ratio=decrease,'
+        f'pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,'
+        f'tpad=stop_mode=clone:stop_duration={_n(n / fps + 1)},'
+        f'trim=end_frame={n},setpts=PTS-STARTPTS'
+    )
+
+
 def _card_chain(src: str, size: tuple[int, int], fps: int, n: int) -> str:
     return f'[{src}]zoompan=z=1:d={n}:s={size[0]}x{size[1]}:fps={fps},setsar=1,format=yuv420p'
 
@@ -278,7 +322,7 @@ def _joined(clips: Sequence[_Clip], fps: int) -> tuple[list[str], str]:
     return parts, acc
 
 
-def _audio(music: MusicInput, index: int, total_s: float) -> str:
+def _music_chain(music: MusicInput, index: int, total_s: float, label: str) -> str:
     fade_in = min(music.fade_in_s, total_s)
     fade_out = min(music.fade_out_s, total_s)
     chain = (
@@ -288,7 +332,108 @@ def _audio(music: MusicInput, index: int, total_s: float) -> str:
         chain += f',afade=t=in:st=0:d={_n(fade_in)}'
     if fade_out > 0:
         chain += f',afade=t=out:st={_n(total_s - fade_out)}:d={_n(fade_out)}'
-    return f'{chain}[aout]'
+    return f'{chain}[{label}]'
+
+
+@dataclass(frozen=True)
+class _Voice:
+    """The sound of one clip: its input, where it starts on the timeline and how long it plays."""
+
+    index: int
+    start_s: float
+    length_s: float
+
+
+def _voice_chain(voice: _Voice, k: int) -> str:
+    fade = min(CLIP_SOUND_FADE_S, voice.length_s / 2)
+    return (
+        f'[{voice.index}:a]atrim=duration={_n(voice.length_s)},asetpts=PTS-STARTPTS,'
+        f'aresample={SOUND_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,'
+        f'afade=t=in:d={_n(fade)},afade=t=out:st={_n(voice.length_s - fade)}:d={_n(fade)},'
+        f'adelay={round(voice.start_s * 1000)}:all=1[v{k}]'
+    )
+
+
+def _audio(
+    music: MusicInput | None, music_index: int, voices: Sequence[_Voice], total_s: float
+) -> list[str]:
+    """The audio part of the graph, ending in the label ``aout``; empty when the render has no sound.
+
+    Music alone is its own chain. With clip sound, the clips' sounds are mixed on a timeline of the
+    video's length (``amix`` with ``normalize=0`` sums them, ffmpeg-filters 8.35; they never overlap, since
+    the shots abut) and, with music, the music is ducked under that mix by ``sidechaincompress`` and the two
+    are summed.
+    """
+    if not voices:
+        return [] if music is None else [_music_chain(music, music_index, total_s, 'aout')]
+    parts = [_voice_chain(v, k) for k, v in enumerate(voices)]
+    joined = ''.join(f'[v{k}]' for k in range(len(voices)))
+    mixed = f'amix=inputs={len(voices)}:duration=longest:normalize=0,' if len(voices) > 1 else ''
+    padded = f'apad=whole_dur={_n(total_s)}'
+    if music is None:
+        parts.append(f'{joined}{mixed}{padded}[aout]')
+        return parts
+    duck = (
+        f'threshold={_n(DUCK_THRESHOLD)}:ratio={DUCK_RATIO}:'
+        f'attack={DUCK_ATTACK_MS}:release={DUCK_RELEASE_MS}:makeup=1'
+    )
+    parts += [
+        f'{joined}{mixed}{padded},asplit=2[sc][voices]',
+        _music_chain(music, music_index, total_s, 'music'),
+        f'[music][sc]sidechaincompress={duck}[ducked]',
+        '[ducked][voices]amix=inputs=2:duration=first:normalize=0[aout]',
+    ]
+    return parts
+
+
+class _Inputs:
+    """The ``-i`` words of a render, in input order; each add answers the input's index."""
+
+    def __init__(self) -> None:
+        self.words: list[tuple[str, ...]] = []
+
+    def file(self, path: str) -> int:
+        self.words.append(('-i', path))
+        return len(self.words) - 1
+
+    def clip(self, shot: ShotInput, clip: ClipInput, length_s: float) -> int:
+        """A video read from ``clip.start_s`` for ``length_s``: ``-ss`` before ``-i`` seeks accurately when
+        the input is transcoded (ffmpeg's "Main options"), and the demuxer is forced as every other
+        video input of the product is (``video/ffmpeg.py``)."""
+        self.words.append(
+            ('-ss', _n(clip.start_s), '-t', _n(length_s), '-f', INPUT_FORMAT, '-i', shot.image)
+        )
+        return len(self.words) - 1
+
+    def music(self, music: MusicInput) -> int:
+        self.words.append(('-stream_loop', '-1', '-ss', _n(music.start_s), '-i', music.path))
+        return len(self.words) - 1
+
+
+def _shot_parts(
+    shot: ShotInput, clip: _Clip, inputs: _Inputs, preset: Preset, fps: int
+) -> tuple[list[str], int | None]:
+    """The filter parts of one shot ending in ``[clip.label]``, and the input of its sound (``None`` when
+    it plays none)."""
+    size = PRESET_SIZE[preset]
+    sound: int | None = None
+    if shot.clip is not None:
+        index = inputs.clip(shot, shot.clip, clip.length / fps)
+        chain = _clip_chain(f'{index}:v', size, fps, clip.length)
+        sound = index if shot.clip.with_sound else None
+    else:
+        src = f'{inputs.file(shot.image)}:v'
+        if needs_fill(shot.from_, shot.to, shot.photo_aspect, preset):
+            chain = _fill_chain(src, clip.label, size, fps, clip.length)
+        else:
+            chain = _motion_chain(src, shot, preset, fps, clip.length)
+    if shot.overlay is None:
+        return [f'{chain}[{clip.label}]'], sound
+    over = inputs.file(shot.overlay)
+    return [
+        f'{chain}[{clip.label}b]',
+        f'[{clip.label}b][{over}:v]overlay=x=0:y=0:format=auto,format=yuv420p[{clip.label}]',
+    ], sound
 
 
 def build_graph(
@@ -309,51 +454,40 @@ def build_graph(
         raise ValueError('a render needs at least one shot')
     size = PRESET_SIZE[preset]
     clips = _plan(shots, fps, title_card, end_card)
-    inputs: list[tuple[str, ...]] = []
+    inputs = _Inputs()
     parts: list[str] = []
-
-    def add_input(path: str) -> str:
-        inputs.append(('-i', path))
-        return f'{len(inputs) - 1}:v'
-
+    voices: list[_Voice] = []
     for clip in clips:
         if clip.kind == 'shot':
-            shot = shots[clip.index]
-            src = add_input(shot.image)
-            if needs_fill(shot.from_, shot.to, shot.photo_aspect, preset):
-                chain = _fill_chain(src, clip.label, size, fps, clip.length)
-            else:
-                chain = _motion_chain(src, shot, preset, fps, clip.length)
-            if shot.overlay is None:
-                parts.append(f'{chain}[{clip.label}]')
-            else:
-                parts.append(f'{chain}[{clip.label}b]')
-                over = add_input(shot.overlay)
-                parts.append(
-                    f'[{clip.label}b][{over}]overlay=x=0:y=0:format=auto,format=yuv420p[{clip.label}]'
+            shot_parts, sound = _shot_parts(shots[clip.index], clip, inputs, preset, fps)
+            parts += shot_parts
+            span = shots[clip.index].clip
+            if sound is not None and span is not None:
+                voices.append(
+                    _Voice(
+                        sound,
+                        (clip.t0 - clips[0].t0) / fps,
+                        min(span.end_s - span.start_s, clip.base / fps),
+                    )
                 )
         else:
             card = title_card if clip.kind == 'title' else end_card
             if card is None:
                 raise ValueError('a card clip needs its card')
             parts.append(
-                _card_chain(add_input(card.image), size, fps, clip.length) + f'[{clip.label}]'
+                _card_chain(f'{inputs.file(card.image)}:v', size, fps, clip.length)
+                + f'[{clip.label}]'
             )
     joins, video = _joined(clips, fps)
     parts += joins
     total_s = (clips[-1].t0 + clips[-1].base - clips[0].t0) / fps
-    audio_label = None
-    if music is not None:
-        inputs.append(
-            ('-stream_loop', '-1', '-ss', _n(music.start_s), '-i', music.path),
-        )
-        parts.append(_audio(music, len(inputs) - 1, total_s))
-        audio_label = 'aout'
+    music_index = 0 if music is None else inputs.music(music)
+    audio = _audio(music, music_index, voices, total_s)
     return BuiltGraph(
-        inputs=tuple(inputs),
-        filter_complex=';'.join(parts),
+        inputs=tuple(inputs.words),
+        filter_complex=';'.join([*parts, *audio]),
         video_label=video,
-        audio_label=audio_label,
+        audio_label='aout' if audio else None,
         total_s=total_s,
         fps=fps,
     )

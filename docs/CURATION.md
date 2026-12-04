@@ -1599,6 +1599,17 @@ again, except those whose pan and zoom the person set, which keep it. The stored
 not change. Both routes answer `404` for a memory the library does not hold and `409 project_not_library`
 for a project that is not a library.
 
+A memory may hold clips of the library's videos beside its photos. A shot that plays a clip carries `clip`
+(`image_id` of the video, `start_s` and `end_s` in the video, `with_sound`) and is held for the length of its
+span, whole frame, with the timeline's own cuts and dissolves; a clip is not placed on a beat (the shot after it
+is) and is never panned or zoomed. A video plays the span a person kept (its trim), else its highlight; a span
+longer than 15 seconds is cut to the highlight inside it, else to its first 15 seconds, and a video with neither
+is not a candidate of a memory. A memory holds at most one clip per chapter, its clips fill at most 40 percent
+of the slideshow, and its cover and the only shot of a chapter stay. A video is eligible as a photo is, whole
+video: one that is locked, trashed, hidden, not yet processed or of a person an exclusion rule covers never
+enters a memory, and a read or a render leaves it out again when a rule later covers it. `PUT` answers `422`
+for a clip whose `image_id` is not its shot's.
+
 ## Music and slideshow renders
 
 A slideshow becomes a video file in its own optional image (compose profile `render`, FFmpeg from the
@@ -1606,6 +1617,13 @@ distribution with free codecs only: H.264 and AAC, never a non-free build). Pyth
 shot the engine cuts the picture at 1.12 times the output's long side, FFmpeg's filter graph does the pan and
 zoom (`zoompan`), the dissolves (`xfade`) and the captions (`overlay`), and Pillow draws only the title card,
 the end card and the caption bands on an empty canvas.
+
+A clip shot has no picture cut by the engine: FFmpeg reads the video itself (an accurate seek to the span,
+the frames scaled to fit the preset and padded to it at the timeline's frame rate; a video in a bucket store
+is fetched into the render's scratch folder first). Its own sound plays from the start of the shot, and the
+music is ducked under it by a sidechain compressor (`sidechaincompress`: about 13 dB under a quiet voice, coming
+back 0.6 seconds after the sound ends) and mixed with it. A clip whose video has no sound, or that the timeline
+marks without sound, leaves the music as it is.
 
 - **Music.** A track is a file with its licence (`own`, `public_domain`, `cc0`, `cc_by`, `other`), an optional
   mood (`calm`, `warm`, `upbeat`) and, once analysed, its beats. The beats come from Beat This! (MIT code,

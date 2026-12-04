@@ -59,6 +59,7 @@ from src.schemas.curation.library_timeline import (
 )
 from src.services.curation.image_facts import preview_url
 from src.services.library import music_tracks as music_service
+from src.services.library.memories import clips
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memory_subjects import photo_subjects
 from src.services.library.render import music
@@ -120,6 +121,12 @@ async def _subjects(
     return {image_id: found[key] for image_id, key in keys.items() if key in found}
 
 
+def _stills(timeline: Timeline, keys: Mapping[str, int]) -> dict[str, int]:
+    """``keys`` without the shots that play a clip: a video has no crop to frame, so it is not framed."""
+    clipped = {s.image_id for s in timeline.items if s.clip is not None}
+    return {image_id: key for image_id, key in keys.items() if image_id not in clipped}
+
+
 async def _built_on_read(
     session: AsyncSession,
     project: uuid.UUID,
@@ -135,12 +142,15 @@ async def _built_on_read(
         session, project, e, [m.photo_key for m in members], memory.entity_key
     )
     kept = [m for m in members if m.photo_key in eligible]
+    _videos, spans = await clips.video_spans(session, project, [m.photo_key for m in kept])
     seeds: list[ShotSeed] = []
     previous: int | None = None
     for m in kept:
         title = m.chapter_title if m.chapter_idx != previous else None
         previous = m.chapter_idx
-        seeds.append(ShotSeed(to_wire(m.image_id), title, m.caption))
+        wire = to_wire(m.image_id)
+        span = spans.get(m.photo_key)
+        seeds.append(ShotSeed(wire, title, m.caption, None if span is None else span.of(wire)))
     timeline = build_timeline(
         seeds, preset=DEFAULT_PRESET, title=memory.name, subtitle=memory.subtitle
     )
@@ -150,7 +160,7 @@ async def _built_on_read(
         timeline = build_timeline(
             seeds, preset=DEFAULT_PRESET, title=memory.name, subtitle=memory.subtitle, music=seed
         )
-    keys = {to_wire(m.image_id): m.photo_key for m in kept}
+    keys = {to_wire(m.image_id): m.photo_key for m in kept if m.photo_key not in spans}
     return frame_timeline(timeline, await _subjects(session, project, keys))
 
 
@@ -174,7 +184,9 @@ async def _as_eligible_now(
     keep = [keys.get(i) in eligible for i in ids]
     if all(keep):
         return timeline
-    return reframe_after_drop(timeline, keep, await _subjects(session, project, keys))
+    return reframe_after_drop(
+        timeline, keep, await _subjects(session, project, _stills(timeline, keys))
+    )
 
 
 def _served(
@@ -244,7 +256,8 @@ async def timeline_for_render(
                 session, project, [s.image_id for s in timeline.items]
             )
             timeline = frame_timeline(
-                replace(timeline, preset=preset), await _subjects(session, project, keys)
+                replace(timeline, preset=preset),
+                await _subjects(session, project, _stills(timeline, keys)),
             )
     return replace(timeline, preset=preset), memory.entity_key
 
@@ -269,6 +282,16 @@ async def _require_eligible(
     memory_key: int,
 ) -> None:
     ids = [s.image_id for s in document.items]
+    astray = sorted(
+        {s.image_id for s in document.items if s.clip and s.clip.image_id != s.image_id}
+    )
+    if astray:
+        raise rejection(
+            422,
+            'validation_failed',
+            f'{len(astray)} clip(s) of the timeline play another video than the shot shows: '
+            + ', '.join(astray[:REFUSED_SHOWN]),
+        )
     try:
         keys = await photo_keys_by_image_id(session, project, ids)
     except WireIdError as exc:
