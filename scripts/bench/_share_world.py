@@ -300,14 +300,18 @@ def apply_planted(owner: Caller, world: World, m: planted.Manifest) -> None:
 def person_of_identity(
     owner: Caller, library: str, m: planted.Manifest, kind: str, minimum: int = 3
 ) -> str:
-    """The person most single-face photos of the planted identity are linked to (the face route of each photo)."""
+    """The person most photos of the planted identity are linked to, counting only photos with exactly one
+    assigned person (the face route of each photo): a photo with extra, unassigned faces still votes, one
+    that shows two people does not."""
     votes: dict[str, int] = {}
     for i in m.of_kind(kind)[: 2 * minimum + 2]:
         faces = (
             need(owner.send('GET', f'{library}/photos/{i.image_id}'), 'photo').json() or {}
         ).get('faces', [])
-        if len(faces) == 1 and faces[0].get('person_id'):
-            votes[faces[0]['person_id']] = votes.get(faces[0]['person_id'], 0) + 1
+        assigned = {f['person_id'] for f in faces if f.get('person_id')}
+        if len(assigned) == 1:
+            (person,) = assigned
+            votes[person] = votes.get(person, 0) + 1
     best = max(votes.items(), key=lambda kv: kv[1], default=None)
     if best is None or best[1] < minimum:
         refuse(
