@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import shlex
@@ -282,6 +283,17 @@ def tool_failure(args: Sequence[str], done: subprocess.CompletedProcess[str], ke
     return mask(text.replace(key, '<key>') if key else text)
 
 
+def post_when_built(client: Client, path: str, files: list[Any], key: str, **kwargs: Any) -> Any:
+    """One upload POST; a project made a moment ago answers 409 project_building, so it is asked again."""
+    reply = client.send('POST', path, files=files, key=key, timeout=600, **kwargs)
+    for _ in range(BUILD_WAIT_TRIES):
+        if reply.status != 409 or reply.error != 'project_building':
+            break
+        time.sleep(2.0)
+        reply = client.send('POST', path, files=files, key=key, timeout=600, **kwargs)
+    return reply
+
+
 def upload_folder(
     client: Client, project: str, folder: Path, key: str, limit: int | None = None
 ) -> int:
@@ -293,14 +305,7 @@ def upload_folder(
         batch = [
             ('images', (p.name, p.read_bytes(), 'image/jpeg')) for p in files[i : i + UPLOAD_BATCH]
         ]
-        reply = client.send('POST', path, files=batch, key=key, timeout=600)
-        for _ in range(
-            BUILD_WAIT_TRIES
-        ):  # a project made a moment ago answers 409 project_building
-            if reply.status != 409 or reply.error != 'project_building':
-                break
-            time.sleep(2.0)
-            reply = client.send('POST', path, files=batch, key=key, timeout=600)
+        reply = post_when_built(client, path, batch, key)
         if reply.status != 200:
             raise RuntimeError(f'upload answered {reply.status} {reply.error}')
     return len(files)
@@ -469,7 +474,11 @@ def _counter(ctx: Ctx, client: Client) -> Callable[[], Any]:
             client.send('GET', p).text
             for p in (wire.PROJECTS, wire.ACCOUNT_SESSIONS, wire.ACCOUNT_KEYS)
         ]
-        parts.append(client.send('GET', wire.PROJECT_STATS.format(project=ctx.slugs['a_lib'])).text)
+        stats = (
+            client.send('GET', wire.PROJECT_STATS.format(project=ctx.slugs['a_lib'])).json() or {}
+        )
+        (stats.get('disk') or {}).pop('computed_at', None)  # a clock that moves without any request
+        parts.append(json.dumps(stats, sort_keys=True))
         return parts
 
     return read
@@ -480,7 +489,7 @@ def row_csrf(ctx: Ctx) -> dict[str, Any]:
     a = ctx.session('a')
     count = _counter(ctx, a)
     cases: list[dict[str, Any]] = []
-    sampled = contract.sample_unsafe(ctx.ops, 20)
+    sampled = contract.sample_unsafe([op for op in ctx.ops if not wire.not_proxied(op[1])], 20)
     key = ctx.people['a'].key
     cross: list[tuple[str, dict[str, str], Any]] = [
         ('foreign origin', {}, FOREIGN_ORIGIN),

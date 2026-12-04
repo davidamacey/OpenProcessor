@@ -17,6 +17,7 @@ from scripts.bench._accounts_rows_access import (
     _library_tool,
     add_person,
     make_key,
+    post_when_built,
     reauth,
     run_walk,
 )
@@ -173,7 +174,7 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
 
     def put(group: list[Path]) -> Any:
         parts = [('images', (f.name, f.read_bytes(), 'image/jpeg')) for f in group]
-        return batch.send('POST', path, files=parts, key=person.key, origin=None, timeout=600)
+        return post_when_built(batch, path, parts, person.key, origin=None)
 
     for i in range(0, len(sent), 50):
         put(sent[i : i + 50])

@@ -137,6 +137,14 @@ def test_anonymous_passes_when_every_route_but_the_public_list_answers_401() -> 
     assert out['measured']['unexpected'] == []
 
 
+def test_anonymous_knows_the_public_routes_of_the_product_and_the_link_visitor_404() -> None:
+    from src.domain.access import PUBLIC_ROUTES
+
+    assert [r for r in PUBLIC_ROUTES if r not in wire.PUBLIC_OPS] == []
+    rows = [obs('GET', '/curation/s/{link_id}/photos', 404, 'share_not_found')]
+    assert judge.judge_anonymous(rows, 0)['verdict'] == 'pass'
+
+
 def test_anonymous_fails_on_a_route_that_answers_without_a_credential() -> None:
     rows = [obs('GET', '/curation/projects', 200), obs('GET', '/curation/projects/x/stats', 404)]
     out = judge.judge_anonymous(rows, placeholders=0)
@@ -318,6 +326,43 @@ def test_the_anonymous_collection_sends_no_credential_and_fills_paths() -> None:
     assert seen[0].url.path == '/curation/projects/lib-a/stats'
     assert all('cookie' not in r.headers and 'authorization' not in r.headers for r in seen)
     assert placeholders == 0
+
+
+def test_an_upload_to_a_project_still_building_is_asked_again_until_it_is_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(access.time, 'sleep', lambda _s: None)
+    answers = [409, 409, 200]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status = answers.pop(0)
+        if status == 409:
+            return httpx.Response(409, json={'detail': {'error': 'project_building'}})
+        return httpx.Response(200, json={})
+
+    reply = access.post_when_built(
+        front(handler), '/up', [('images', ('a.jpg', b'x', 'image/jpeg'))], 'k'
+    )
+    assert (reply.status, answers) == (200, [])
+
+
+def test_the_state_counter_ignores_the_disk_clock_and_sees_a_real_change() -> None:
+    state = {'tick': 0, 'photos': 1}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/stats'):
+            state['tick'] += 1
+            return httpx.Response(
+                200, json={'photos': state['photos'], 'disk': {'computed_at': state['tick']}}
+            )
+        return httpx.Response(200, json=[])
+
+    ctx = SimpleNamespace(slugs={'a_lib': 'lib-a'})
+    read = access._counter(ctx, front(handler))  # type: ignore[arg-type]
+    assert read() == read()
+    before = read()
+    state['photos'] = 2
+    assert read() != before
 
 
 def test_the_csrf_collection_counts_before_and_after_and_flags_a_change() -> None:
