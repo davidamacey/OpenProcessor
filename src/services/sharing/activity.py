@@ -364,7 +364,7 @@ async def activity_page(
     ]
     return ShareActivity(
         items=items,
-        next_after=next_after,
+        next_cursor=next_after,
         comments_enabled=scope.comments_enabled,
         comments_off_sentence=None if scope.comments_enabled else COMMENTS_OFF_WORDS,
         comment_max_length=MAX_COMMENT,

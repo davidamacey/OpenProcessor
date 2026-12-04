@@ -48,11 +48,11 @@ describe('owner routes ({L})', () => {
   });
 
   it('pages links by keyset and narrows them to one share', async () => {
-    await api.listLinks({ shareId: 's1', after: 'c9', limit: 50 });
+    await api.listLinks({ shareId: 's1', cursor: 'c9', limit: 50 });
     await api.listLinks({});
     expect(call(0).url.pathname).toBe(`${OWNER}/shares/links`);
     expect(call(0).url.searchParams.get('share_id')).toBe('s1');
-    expect(call(0).url.searchParams.get('after')).toBe('c9');
+    expect(call(0).url.searchParams.get('cursor')).toBe('c9');
     expect(call(0).url.searchParams.get('limit')).toBe('50');
     expect(call(1).url.search).toBe('');
   });
@@ -191,7 +191,7 @@ describe('the signed-in person ({U}) and a recipient ({R})', () => {
     await api.getPartnerLibrary('p1');
     await api.getPartnerPhotos('p1', null);
     await api.getPartnerPhoto('p1', 'i1');
-    expect(call(0).url.searchParams.get('after')).toBe('x1');
+    expect(call(0).url.searchParams.get('cursor')).toBe('x1');
     expect(call(1).init.method).toBe('POST');
     expect(call(2).url.pathname).toBe('/curation/shared/albums/s1/activity/act1');
     expect(call(3).url.pathname).toBe('/curation/shared/partners/p1');

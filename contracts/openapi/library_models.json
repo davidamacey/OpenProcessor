@@ -30136,7 +30136,7 @@
       },
       "PrintCandidates": {
         "additionalProperties": false,
-        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``.",
+        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&cursor=``.",
         "examples": [
           {
             "candidates": [
@@ -30187,7 +30187,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after`; null at the end.",
+            "description": "Pass as `cursor`; null at the end.",
             "title": "Next Cursor"
           }
         },
@@ -32398,7 +32398,7 @@
       },
       "Prints": {
         "additionalProperties": false,
-        "description": "``GET {L}/prints?after=&limit=``: newest first, a keyset cursor.",
+        "description": "``GET {L}/prints?cursor=&limit=``: newest first, a keyset cursor.",
         "examples": [
           {
             "next_cursor": null,
@@ -32430,7 +32430,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after`; null at the end.",
+            "description": "Pass as `cursor`; null at the end.",
             "title": "Next Cursor"
           },
           "prints": {
@@ -36704,7 +36704,7 @@
                 "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
-            "next_after": null
+            "next_cursor": null
           }
         ],
         "properties": {
@@ -36738,7 +36738,7 @@
             "title": "Items",
             "type": "array"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -36747,13 +36747,13 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page; null at the end.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
           }
         },
         "required": [
           "items",
-          "next_after",
+          "next_cursor",
           "comments_enabled",
           "comments_off_sentence",
           "comment_max_length"
@@ -37387,7 +37387,7 @@
                 "uploaded_files": 12
               }
             ],
-            "next_after": null
+            "next_cursor": null
           }
         ],
         "properties": {
@@ -37398,7 +37398,7 @@
             "title": "Links",
             "type": "array"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -37407,13 +37407,13 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page; null at the end.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
           }
         },
         "required": [
           "links",
-          "next_after"
+          "next_cursor"
         ],
         "title": "ShareLinks",
         "type": "object"

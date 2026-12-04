@@ -50,7 +50,7 @@ class LabelOpList(BaseModel):
     single_retention: int = Field(
         description='Single label writes kept per project (the newest), counted apart from the bulk ones.'
     )
-    next_after: str | None = Field(default=None, description='Pass as `after` for the next page.')
+    next_cursor: str | None = Field(default=None, description='Pass as `cursor` for the next page.')
 
 
 class LabelOpUndoRequest(BaseModel):

@@ -844,12 +844,12 @@ class PrintCard(LibraryResponse):
 
 
 class Prints(LibraryResponse):
-    """``GET {L}/prints?after=&limit=``: newest first, a keyset cursor."""
+    """``GET {L}/prints?cursor=&limit=``: newest first, a keyset cursor."""
 
     model_config = example(prints=[sample(PrintCard)], next_cursor=None)
 
     prints: list[PrintCard] = Field(max_length=MAX_LIST_PAGE)
-    next_cursor: str | None = Field(description='Pass as `after`; null at the end.')
+    next_cursor: str | None = Field(description='Pass as `cursor`; null at the end.')
 
 
 # --- the edits ------------------------------------------------------------------------
@@ -966,12 +966,12 @@ class PrintCandidate(PhotoTile):
 
 
 class PrintCandidates(LibraryResponse):
-    """``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``."""
+    """``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&cursor=``."""
 
     model_config = example(candidates=[sample(PrintCandidate)], next_cursor=None)
 
     candidates: list[PrintCandidate] = Field(max_length=MAX_LIST_PAGE)
-    next_cursor: str | None = Field(description='Pass as `after`; null at the end.')
+    next_cursor: str | None = Field(description='Pass as `cursor`; null at the end.')
 
 
 class PrintOutputStarted(LibraryResponse):

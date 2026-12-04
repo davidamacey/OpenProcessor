@@ -1134,11 +1134,6 @@ def test_the_book_row_forgets_the_books_of_memories_built_before(tmp_path: Path)
     assert 'old' not in {c.print_id for c in k.cases.all()}
 
 
-def test_the_prints_list_is_paged_by_the_routes_own_cursor_name() -> None:
-    assert kit_mod.route_cursor_param('/library/prints') == 'after'
-    assert kit_mod.route_cursor_param('/library/albums') == 'cursor'
-
-
 @needs_font
 def test_book_sources_counts_a_prints_list_longer_than_one_page(tmp_path: Path) -> None:
     """A library with more documents than one page: the count follows ``after`` to the end instead of looping."""

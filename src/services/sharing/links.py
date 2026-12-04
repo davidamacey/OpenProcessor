@@ -268,7 +268,7 @@ async def list_links(
     more = len(rows) > size
     return ShareLinks(
         links=links,
-        next_after=encode_cursor(CURSOR_SORT, [page[-1].link_key]) if more else None,
+        next_cursor=encode_cursor(CURSOR_SORT, [page[-1].link_key]) if more else None,
     )
 
 

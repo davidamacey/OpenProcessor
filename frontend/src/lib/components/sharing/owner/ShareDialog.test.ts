@@ -32,7 +32,7 @@ const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id
 async function open(share = albumShare({ grants: [grant()] })) {
   vi.mocked(api.getShareChoices).mockResolvedValue(shareChoices());
   vi.mocked(api.getAlbumShare).mockResolvedValue(share);
-  vi.mocked(api.listLinks).mockResolvedValue({ links: [shareLink()], next_after: null });
+  vi.mocked(api.listLinks).mockResolvedValue({ links: [shareLink()], next_cursor: null });
   vi.mocked(api.listGroups).mockResolvedValue({ groups: [] });
   const onclose = vi.fn();
   mountUi(ShareDialog, { albumId: 'a1', albumTitle: 'Portugal 2019', onclose });

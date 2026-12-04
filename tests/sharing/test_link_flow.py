@@ -165,7 +165,7 @@ async def test_the_owner_lists_the_link_and_its_photos_without_the_key(world: Sh
     assert link.state == 'active'
     assert 0 < (link.n_photos or 0) <= 6
     assert _key_of(created) not in shown.model_dump_json()
-    assert shown.next_after is None
+    assert shown.next_cursor is None
 
 
 # --- opening and the password ---------------------------------------------------------------------------

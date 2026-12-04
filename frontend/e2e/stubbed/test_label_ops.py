@@ -87,10 +87,10 @@ def many_ops(n):
 
 
 def list_page(rows, request):
-    """The served page: ``op_id`` descending, exclusive ``after``, ``next_after`` only when more remain."""
+    """The served page: ``op_id`` descending, exclusive ``cursor``, ``next_cursor`` only when more remain."""
     q = parse_qs(urlparse(request.url).query)
     limit = int(q.get('limit', ['20'])[0])
-    after = q.get('after', [None])[0]
+    after = q.get('cursor', [None])[0]
     older = sorted(
         (r for r in rows if after is None or r['op_id'] < after),
         key=lambda r: r['op_id'],
@@ -103,7 +103,7 @@ def list_page(rows, request):
         'limit': limit,
         'retention': 200,
         'single_retention': 1000,
-        'next_after': page[-1]['op_id'] if more else None,
+        'next_cursor': page[-1]['op_id'] if more else None,
     }
 
 
@@ -273,7 +273,7 @@ def test_load_older_pages_to_the_end(stub, page, app_url):
 
         page.get_by_test_id('label-ops-older').click()
         expect(rows).to_have_count(25, timeout=ACTION_TIMEOUT_MS)
-        assert 'after=op-05' in queries[-1]
+        assert 'cursor=op-05' in queries[-1]
         expect(page.get_by_test_id('label-ops-older')).to_have_count(0)
         end = page.get_by_test_id('label-ops-end')
         expect(end).to_be_visible()

@@ -80,7 +80,7 @@ export interface LabelOpList {
   retention: number;
   /** Single label writes kept, counted apart from the bulk ones. */
   single_retention: number;
-  next_after: string | null;
+  next_cursor: string | null;
 }
 
 /** `LabelOpUndoRequest`. */

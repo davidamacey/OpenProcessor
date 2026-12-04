@@ -315,11 +315,11 @@ export class AssistLoopController {
       const want = reset ? Math.max(this.nodes.length, NODE_PAGE) : NODE_PAGE;
       const page = await this.#deps.nodes(id, {
         decision: this.decisionFilter || undefined,
-        after: reset ? undefined : this.nodesNext,
+        cursor: reset ? undefined : this.nodesNext,
         limit: Math.min(500, want),
       });
       this.nodes = reset ? page.nodes : [...this.nodes, ...page.nodes];
-      this.nodesNext = page.next_after;
+      this.nodesNext = page.next_cursor;
       this.nodesError = null;
     } catch (e) {
       this.nodesError = vlmRunErrorText(e);
@@ -353,13 +353,13 @@ export class AssistLoopController {
     if (!id || !path) return;
     try {
       const page = await this.#deps.members(id, path, {
-        after: this.membersNext,
+        cursor: this.membersNext,
         limit: 200,
       });
       if (this.openNode !== path) return;
       this.members = [...this.members, ...page.crop_ids];
       this.memberThumbnails = [...this.memberThumbnails, ...page.thumbnail_urls];
-      this.membersNext = page.next_after;
+      this.membersNext = page.next_cursor;
     } catch (e) {
       this.membersError = vlmRunErrorText(e);
     }

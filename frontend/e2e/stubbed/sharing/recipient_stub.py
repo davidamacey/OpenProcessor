@@ -210,7 +210,7 @@ def serve_recipient(
         return library_model(
             'ShareActivity',
             items=r.activity,
-            next_after=None,
+            next_cursor=None,
             comments_enabled=r.comments_enabled,
         )
 

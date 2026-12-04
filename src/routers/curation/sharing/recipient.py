@@ -19,7 +19,7 @@ from src.core.auth import Principal, PrincipalDep, current_principal, request_co
 from src.domain.share_words import ACTIVITY_PAGE
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common_models import CacheKeyQ
-from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.sharing._pictures import send_download, send_picture, set_no_store
 from src.routers.curation.sharing.scopes import (
     AlbumScopeDep,
@@ -83,15 +83,13 @@ async def get_activity(
     share_id: str,
     scope: AlbumScopeDep,
     principal: PersonDep,
-    after: Annotated[
-        str | None, Query(description='The `next_after` of the previous page.')
-    ] = None,
+    cursor: CursorQ = None,
 ) -> ShareActivity:
     """Newest first, one keyset page. A line about a photo that is not shared now is left out."""
     person, _ = _person_ids(principal)
     try:
         return await activity.activity_page(
-            scope, person=person, after=after, limit=ACTIVITY_PAGE, base=_album_base(share_id)
+            scope, person=person, after=cursor, limit=ACTIVITY_PAGE, base=_album_base(share_id)
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc

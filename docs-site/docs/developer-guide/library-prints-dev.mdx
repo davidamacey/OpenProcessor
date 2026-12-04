@@ -34,5 +34,5 @@ layout job `src/services/periodic/library_print.py`. Routes are under
 - **Export bounds.** 202 with the output and job; one at a time per library (409 `job_busy`); at most
   1,000 pages or 4,000 photos (422 `print_too_large`). The engine cuts each picture once at the size its
   slot needs and the pictures it cut are forgotten afterwards.
-- **Paging** of lists is by cursor (`after`); candidates use a keyset on time and photo, never an offset.
+- **Paging** of lists is by cursor (`cursor`); candidates use a keyset on time and photo, never an offset.
 - Frontend: `frontend/src/routes/p/[project]/library/prints/`.

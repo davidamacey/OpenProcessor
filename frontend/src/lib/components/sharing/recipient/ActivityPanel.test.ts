@@ -22,7 +22,7 @@ const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id
 async function open(items: ReturnType<typeof activityItem>[], over = {}, props = {}) {
   vi.mocked(getShareActivity).mockResolvedValue({
     items,
-    next_after: null,
+    next_cursor: null,
     comments_enabled: true,
     comments_off_sentence: null,
     comment_max_length: 2000,

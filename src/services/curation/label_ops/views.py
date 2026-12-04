@@ -3,7 +3,7 @@ decides, in the wire shape."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import current_project_id
 from src.db.repos.records import class_op_counts
@@ -17,11 +17,13 @@ from src.services.curation.label_ops.store import (
     list_ops,
     served_status,
 )
-from src.services.rejections import rejection
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+CURSOR_SORT: Final = 'label_ops'
 
 _COUNT_CHUNK = 50
 """Operations counted per statement."""
@@ -68,12 +70,15 @@ def label_op_wire(record: LabelOpRecord, current: int, status: ServedStatus) -> 
     }
 
 
-async def list_label_ops(*, limit: int, undoable_only: bool, after: str | None) -> dict[str, Any]:
-    """Newest first by ``op_id``, older than ``after`` (exclusive). With
-    ``undoable_only`` the next ``limit`` undoable operations. ``next_after`` is
-    the page's last ``op_id`` only when a further operation exists."""
-    if after is not None and not LABEL_OP_ID_RE.fullmatch(after):
-        raise rejection(422, 'invalid_request', f'{after!r} is not a label operation id')
+async def list_label_ops(*, limit: int, undoable_only: bool, cursor: str | None) -> dict[str, Any]:
+    """Newest first by ``op_id``, older than the cursor's operation (exclusive). With
+    ``undoable_only`` the next ``limit`` undoable operations. ``next_cursor`` is
+    the token for the page's last ``op_id`` only when a further operation exists.
+
+    Raises:
+        CursorError: ``cursor`` is not one this list served.
+    """
+    after = _after(cursor)
     if not undoable_only:
         window = await list_ops(limit=limit + 1, after=after)
         page = window[:limit]
@@ -81,29 +86,45 @@ async def list_label_ops(*, limit: int, undoable_only: bool, after: str | None) 
         return _list_body(
             [label_op_wire(r, counts[r.op_id], await served_status(r)) for r in page],
             limit,
-            page[-1].op_id if len(window) > limit else None,
+            _token(page[-1].op_id) if len(window) > limit else None,
         )
     served: list[dict[str, Any]] = []
-    cursor = after
+    scan = after
     while len(served) <= limit:
-        chunk = await list_ops(limit=_COUNT_CHUNK, after=cursor)
+        chunk = await list_ops(limit=_COUNT_CHUNK, after=scan)
         if not chunk:
             break
-        cursor = chunk[-1].op_id
+        scan = chunk[-1].op_id
         counts = await current_counts(chunk)
         for record in chunk:
             wire = label_op_wire(record, counts[record.op_id], await served_status(record))
             if wire['undoable'] and len(served) <= limit:
                 served.append(wire)
     page_items = served[:limit]
-    return _list_body(page_items, limit, page_items[-1]['op_id'] if len(served) > limit else None)
+    return _list_body(
+        page_items, limit, _token(page_items[-1]['op_id']) if len(served) > limit else None
+    )
 
 
-def _list_body(items: list[dict[str, Any]], limit: int, next_after: str | None) -> dict[str, Any]:
+def _after(cursor: str | None) -> str | None:
+    if cursor is None:
+        return None
+    (op_id,) = decode_cursor(cursor, sort_id=CURSOR_SORT)
+    if not isinstance(op_id, str) or not LABEL_OP_ID_RE.fullmatch(op_id):
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg)
+    return op_id
+
+
+def _token(op_id: str) -> str:
+    return encode_cursor(CURSOR_SORT, [op_id])
+
+
+def _list_body(items: list[dict[str, Any]], limit: int, next_cursor: str | None) -> dict[str, Any]:
     return {
         'items': items,
         'limit': limit,
         'retention': LABEL_OPS_KEEP,
         'single_retention': SINGLE_LABEL_OPS_KEEP,
-        'next_after': next_after,
+        'next_cursor': next_cursor,
     }

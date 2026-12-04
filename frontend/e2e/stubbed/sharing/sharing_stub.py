@@ -183,7 +183,7 @@ def serve_sharing(stub: Any, *, refuse_keep: bool = False) -> Sharing:
     )
 
     def links_page(_request: Any, _m: Any) -> Any:
-        return library_model('ShareLinks', links=s.links, next_after=None)
+        return library_model('ShareLinks', links=s.links, next_cursor=None)
 
     def make_link(request: Any, _m: Any) -> Any:
         body = request.post_data_json

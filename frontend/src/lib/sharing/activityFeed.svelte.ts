@@ -26,7 +26,7 @@ export class ActivityFeed {
   commentsEnabled = $state(true);
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   error = $state<unknown>(null);
-  #after = $state<string | null>(null);
+  #cursor = $state<string | null>(null);
   #likes = $state.raw<Record<string, string>>({});
   readonly shareId: string;
 
@@ -35,14 +35,14 @@ export class ActivityFeed {
   }
 
   get hasMore(): boolean {
-    return this.#after !== null;
+    return this.#cursor !== null;
   }
 
   async load(): Promise<void> {
     try {
       const got = await getShareActivity(this.shareId, null);
       this.items = got.items;
-      this.#after = got.next_after;
+      this.#cursor = got.next_cursor;
       this.commentsEnabled = got.comments_enabled;
       this.status = 'ready';
       this.error = null;
@@ -53,10 +53,10 @@ export class ActivityFeed {
   }
 
   async more(): Promise<void> {
-    if (this.#after === null) return;
-    const got = await getShareActivity(this.shareId, this.#after);
+    if (this.#cursor === null) return;
+    const got = await getShareActivity(this.shareId, this.#cursor);
     this.items = [...this.items, ...got.items];
-    this.#after = got.next_after;
+    this.#cursor = got.next_cursor;
   }
 
   /** A comment on the album (`imageId` null) or on one photo. Throws the served refusal. */

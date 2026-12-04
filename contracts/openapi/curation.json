@@ -34941,7 +34941,7 @@
             "title": "Limit",
             "type": "integer"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -34950,8 +34950,8 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page.",
+            "title": "Next Cursor"
           },
           "retention": {
             "description": "Bulk operations kept per project (the newest).",
@@ -38471,7 +38471,7 @@
             "title": "Crop Ids",
             "type": "array"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -38480,7 +38480,7 @@
                 "type": "null"
               }
             ],
-            "title": "Next After"
+            "title": "Next Cursor"
           },
           "thumbnail_urls": {
             "description": "The served thumbnail of each `crop_ids` entry, in order, with its `c` cache key; null for an item that is gone.",
@@ -38667,7 +38667,7 @@
       },
       "LoopNodePage": {
         "properties": {
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -38676,8 +38676,8 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page.",
+            "title": "Next Cursor"
           },
           "nodes": {
             "items": {
@@ -52274,7 +52274,7 @@
       },
       "PrintCandidates": {
         "additionalProperties": false,
-        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``.",
+        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&cursor=``.",
         "examples": [
           {
             "candidates": [
@@ -52317,7 +52317,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after`; null at the end.",
+            "description": "Pass as `cursor`; null at the end.",
             "title": "Next Cursor"
           }
         },
@@ -54507,7 +54507,7 @@
       },
       "Prints": {
         "additionalProperties": false,
-        "description": "``GET {L}/prints?after=&limit=``: newest first, a keyset cursor.",
+        "description": "``GET {L}/prints?cursor=&limit=``: newest first, a keyset cursor.",
         "examples": [
           {
             "prints": [
@@ -54538,7 +54538,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after`; null at the end.",
+            "description": "Pass as `cursor`; null at the end.",
             "title": "Next Cursor"
           },
           "prints": {
@@ -71344,7 +71344,7 @@
             "title": "Items",
             "type": "array"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -71353,13 +71353,13 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page; null at the end.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
           }
         },
         "required": [
           "items",
-          "next_after",
+          "next_cursor",
           "comments_enabled",
           "comments_off_sentence",
           "comment_max_length"
@@ -71996,7 +71996,7 @@
             "title": "Links",
             "type": "array"
           },
-          "next_after": {
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -72005,13 +72005,13 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page; null at the end.",
-            "title": "Next After"
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
           }
         },
         "required": [
           "links",
-          "next_after"
+          "next_cursor"
         ],
         "title": "ShareLinks",
         "type": "object"
@@ -92350,9 +92350,9 @@
             }
           },
           {
-            "description": "`next_after` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -92363,8 +92363,8 @@
                   "type": "null"
                 }
               ],
-              "description": "`next_after` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {
@@ -92441,9 +92441,9 @@
             }
           },
           {
-            "description": "`next_after` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -92454,8 +92454,8 @@
                   "type": "null"
                 }
               ],
-              "description": "`next_after` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {
@@ -108273,7 +108273,7 @@
     },
     "/curation/projects/{project}/label_ops": {
       "get": {
-        "description": "The project's recorded bulk label and move operations, newest first.\n\n``current`` is how many items still carry the operation's label; an\noperation is ``undoable`` while that is above zero and it is not being\nwritten or undone. Class ids are never served: identity is the name.\nPage with ``after`` (the previous page's ``next_after``); ``next_after`` is\nnull at the end. A malformed ``after`` is 422 ``invalid_request``.",
+        "description": "The project's recorded bulk label and move operations, newest first.\n\n``current`` is how many items still carry the operation's label; an\noperation is ``undoable`` while that is above zero and it is not being\nwritten or undone. Class ids are never served: identity is the name.\nPage with ``cursor`` (the previous page's ``next_cursor``); ``next_cursor`` is\nnull at the end. A cursor this list did not serve is 400 ``cursor_invalid``.",
         "operationId": "get_label_ops_curation_projects__project__label_ops_get",
         "parameters": [
           {
@@ -108316,9 +108316,9 @@
             }
           },
           {
-            "description": "`next_after` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -108329,8 +108329,8 @@
                   "type": "null"
                 }
               ],
-              "description": "`next_after` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           }
         ],
@@ -125143,9 +125143,9 @@
             }
           },
           {
-            "description": "The `next_cursor` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -125156,8 +125156,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The `next_cursor` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {
@@ -125569,9 +125569,9 @@
             }
           },
           {
-            "description": "The `next_cursor` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -125582,8 +125582,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The `next_cursor` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {
@@ -127482,9 +127482,9 @@
             }
           },
           {
-            "description": "The page marker of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -127495,8 +127495,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The page marker of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {
@@ -155318,9 +155318,9 @@
             }
           },
           {
-            "description": "The `next_after` of the previous page.",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -155331,8 +155331,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The `next_after` of the previous page.",
-              "title": "After"
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           }
         ],

@@ -170,14 +170,14 @@ export function loopDeps(over: Partial<AssistLoopDeps> = {}): AssistLoopDeps {
     create: async (body) => loopState(body.dry_run ? 'dry_run' : 'queued'),
     list: async () => ({ loops: [state] }),
     get: async () => state,
-    nodes: async () => ({ nodes: [loopNode()], next_after: null }),
+    nodes: async () => ({ nodes: [loopNode()], next_cursor: null }),
     members: async () => ({
       crop_ids: ['c1', 'c2'],
       thumbnail_urls: [
         '/p/crops/c1/thumbnail?v=1&c=aaaaaaaaaaaa',
         '/p/crops/c2/thumbnail?v=2&c=aaaaaaaaaaaa',
       ],
-      next_after: null,
+      next_cursor: null,
     }),
     cancel: async () => loopState('cancelled'),
     pause: async () => loopState('paused', { pause_reason: 'user' }),

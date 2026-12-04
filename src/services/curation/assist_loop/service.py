@@ -242,27 +242,27 @@ async def node_page(
     *,
     level: int | None,
     decision: str | None,
-    after: str | None,
+    cursor: str | None,
     limit: int,
 ) -> LoopNodePage:
     run = await run_of(session, loop_id)
     return await _read(
         session,
         lambda s: views.node_page(
-            s, run.id, level=level, decision=decision, after=after, limit=limit
+            s, run.id, level=level, decision=decision, cursor=cursor, limit=limit
         ),
     )
 
 
 async def member_page(
-    session: AsyncSession, loop_id: str, path: str, *, after: str | None, limit: int
+    session: AsyncSession, loop_id: str, path: str, *, cursor: str | None, limit: int
 ) -> LoopMembersPage:
     run = await run_of(session, loop_id)
     found = await _read(
         session, lambda s: next((n for n in rows.nodes(s, run.id) if n.path == path), None)
     )
     return await views.member_page(
-        session, found, run.id, current_project().record.slug, path, after=after, limit=limit
+        session, found, run.id, current_project().record.slug, path, cursor=cursor, limit=limit
     )
 
 

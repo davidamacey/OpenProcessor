@@ -55,7 +55,7 @@ async def test_members_serve_their_thumbnail_with_the_content_cache_key(
         RUN,
         'slug',
         '0.1',
-        after=None,
+        cursor=None,
         limit=10,
     )
 

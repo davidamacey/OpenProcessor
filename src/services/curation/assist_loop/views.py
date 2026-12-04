@@ -4,7 +4,7 @@ the member ids of one node."""
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import current_project_id, project_api_base
 from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows, photo_reads
@@ -32,6 +32,7 @@ from src.schemas.curation.assist_loop import (
 )
 from src.services.curation.assist_loop.snapshots import SnapshotStore
 from src.services.curation.image_facts import crop_thumbnail_url
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.blockers import VLM_UNAVAILABLE, project_is_paused
 from src.services.rejections import rejection
 
@@ -194,6 +195,36 @@ def _node(row: rows.NodeRow) -> LoopNode:
     )
 
 
+NODES_SORT: Final = 'assist_loop_nodes'
+MEMBERS_SORT: Final = 'assist_loop_members'
+
+
+def _token(sort_id: str, key: str) -> str:
+    return encode_cursor(sort_id, [key])
+
+
+def _key(cursor: str, sort_id: str) -> str:
+    (key,) = decode_cursor(cursor, sort_id=sort_id)
+    if not isinstance(key, str):
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg)
+    return key
+
+
+def _node_after(cursor: str | None) -> tuple[int, int, tuple[int, ...]] | None:
+    if cursor is None:
+        return None
+    try:
+        return _order(_key(cursor, NODES_SORT))
+    except ValueError as exc:
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg) from exc
+
+
+def _member_after(cursor: str | None) -> str | None:
+    return None if cursor is None else _key(cursor, MEMBERS_SORT)
+
+
 def _page[T](
     items: list[T], key: Callable[[T], Any], after: Any, limit: int
 ) -> tuple[list[T], T | None]:
@@ -210,7 +241,7 @@ def node_page(
     *,
     level: int | None,
     decision: str | None,
-    after: str | None,
+    cursor: str | None,
     limit: int,
 ) -> LoopNodePage:
     found = [
@@ -219,12 +250,8 @@ def node_page(
         if (level is None or r.level == level) and (decision is None or r.decision == decision)
     ]
     found.sort(key=lambda n: _order(n.path))
-    try:
-        cursor = None if after is None else _order(after)
-    except ValueError:
-        raise rejection(422, 'invalid_request', f'{after!r} is not a node path') from None
-    page, last = _page(found, lambda n: _order(n.path), cursor, limit)
-    return LoopNodePage(nodes=page, next_after=last.path if last else None)
+    page, last = _page(found, lambda n: _order(n.path), _node_after(cursor), limit)
+    return LoopNodePage(nodes=page, next_cursor=_token(NODES_SORT, last.path) if last else None)
 
 
 async def member_page(
@@ -234,7 +261,7 @@ async def member_page(
     slug: str,
     path: str,
     *,
-    after: str | None,
+    cursor: str | None,
     limit: int,
 ) -> LoopMembersPage:
     """The crop ids pinned in ``node`` (read by the caller), from its blob, each with its served
@@ -250,7 +277,7 @@ async def member_page(
         )
     except ValueError as exc:
         raise rejection(404, 'not_found', str(exc)) from exc
-    page, last = _page(sorted(ids), lambda i: i, after, limit)
+    page, last = _page(sorted(ids), lambda i: i, _member_after(cursor), limit)
     async with project_tx(session, current_project_id()):
         pictures = await photo_reads.crop_pictures(session, current_project_id(), page)
     prefix = project_api_base()
@@ -260,7 +287,9 @@ async def member_page(
         else None
         for i in page
     ]
-    return LoopMembersPage(crop_ids=page, thumbnail_urls=urls, next_after=last)
+    return LoopMembersPage(
+        crop_ids=page, thumbnail_urls=urls, next_cursor=_token(MEMBERS_SORT, last) if last else None
+    )
 
 
 __all__ = ['loop_state', 'member_page', 'node_page', 'parse_loop_id']

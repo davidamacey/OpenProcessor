@@ -12,6 +12,7 @@ from src.core.db_session import DbSessionDep
 from src.db.session import project_tx
 from src.routers.curation._accept_machine_models import AcceptMachineRequest
 from src.routers.curation._common import RegistryDep, router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._selection_write_models import LabelOpAccepted
 from src.schemas.curation.label_ops import (
     AcceptedClassCount,
@@ -28,23 +29,27 @@ from src.services.curation.detector_adoption import detector_census, plan_adopti
 from src.services.curation.item_selection import SelectionError
 from src.services.curation.label_ops.undo import start as undo_start, undo_dry_run
 from src.services.curation.label_ops.views import list_label_ops
+from src.services.curation.list_cursor import CursorError
 
 
 @router.get('/label_ops', response_model=LabelOpList)
 async def get_label_ops(
     limit: int = Query(default=20, ge=1, le=50),
     undoable: bool | None = Query(default=None, description='true: only undoable operations.'),
-    after: str | None = Query(default=None, description='`next_after` of the previous page.'),
+    cursor: CursorQ = None,
 ) -> dict[str, Any]:
     """The project's recorded bulk label and move operations, newest first.
 
     ``current`` is how many items still carry the operation's label; an
     operation is ``undoable`` while that is above zero and it is not being
     written or undone. Class ids are never served: identity is the name.
-    Page with ``after`` (the previous page's ``next_after``); ``next_after`` is
-    null at the end. A malformed ``after`` is 422 ``invalid_request``.
+    Page with ``cursor`` (the previous page's ``next_cursor``); ``next_cursor`` is
+    null at the end. A cursor this list did not serve is 400 ``cursor_invalid``.
     """
-    return await list_label_ops(limit=limit, undoable_only=bool(undoable), after=after)
+    try:
+        return await list_label_ops(limit=limit, undoable_only=bool(undoable), cursor=cursor)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
 
 
 @router.post(
