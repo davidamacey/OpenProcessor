@@ -44,7 +44,7 @@ def _scope() -> FilterScope:
 
 
 def test_album_position_reads_the_members_through_the_position_index_order() -> None:
-    spec = query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=42)
+    spec = query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=42)
     built = query.build(_scope(), spec)
     sql, params = built.statement('v', None, 201)
     assert 'FROM photo_state s JOIN membership_state m ON m.entity_key = CAST(:flt' in sql
@@ -56,7 +56,7 @@ def test_album_position_reads_the_members_through_the_position_index_order() -> 
 
 def test_album_position_pages_after_a_double_cursor_without_losing_precision() -> None:
     built = query.build(
-        _scope(), query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=1)
+        _scope(), query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=1)
     )
     position = 1.0000000000000002
     cursor = encode_cursor(built.sort.sort_id, [position, 7], seg='v')
@@ -83,10 +83,10 @@ def test_a_double_cursor_value_that_is_not_a_finite_number_is_refused() -> None:
 
 
 def test_an_album_order_needs_its_album_and_no_other_order_takes_one() -> None:
-    with pytest.raises(ValueError, match='album_key'):
+    with pytest.raises(ValueError, match='order_key'):
         query.build(_scope(), query.ListSpec(LibraryFilterSpec(), 'album_position'))
-    with pytest.raises(ValueError, match='album_key'):
-        query.build(_scope(), query.ListSpec(LibraryFilterSpec(), 'taken', album_key=1))
+    with pytest.raises(ValueError, match='order_key'):
+        query.build(_scope(), query.ListSpec(LibraryFilterSpec(), 'taken', order_key=1))
 
 
 def test_taken_asc_reads_the_timeline_index_backwards_and_the_row_before_reads_it_forwards() -> (
@@ -106,7 +106,7 @@ def test_a_count_through_an_album_order_carries_the_join() -> None:
     from src.db.queries.library_filter import capped_count_sql
 
     built = query.build(
-        _scope(), query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=3)
+        _scope(), query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=3)
     )
     sql = capped_count_sql(built.where, cap_param='cap', joins=built.joins)
     assert 'JOIN membership_state m' in sql

@@ -1223,12 +1223,17 @@ a keyword) and `utility` (the photo is a member of an active utility meaning, so
 Videos are not a ready-made rule: a photo list holds no videos, they have their own list.
 
 **Colours.** The engine reads the colours of every photo it ingests from the same picture it measures sharpness on, with no
-extra decode and no model: each pixel takes the nearest of eleven basic colours (black, white, grey, red, orange, yellow,
-green, blue, purple, pink, brown; the terms of Berlin and Kay) in CIELAB, and the photo keeps up to three that cover at
-least 8 in 100 of its pixels (black, white and grey need 40 in 100). `GET {L}/colours` serves the colours with their
+extra decode and no model: each pixel is named by a fixed rule on its lightness, chroma and hue in CIELAB (the `lch3` model of
+`docs/design/colour_naming_v2_plan.md`: an achromatic centre, hue sectors split by lightness, and an unnamed class for muted,
+skin-like or beige pixels that counts toward no colour). The eleven colours are black, white, grey, red, orange, yellow,
+green, blue, purple, pink and brown (the terms of Berlin and Kay). A colour's strength in a photo is half its share of the
+whole picture plus half its share of the picture's centre (the middle 60% of each side); the photo keeps up to three colours of
+strength at least 0.08 (black, white and grey need 0.35), strongest first. `GET {L}/colours` serves the colours with their
 labels and swatches and how many photos have none read yet, with a sentence; every list takes `colour`, any of those names,
-and an unknown name is refused with the list. No job reads colours of a photo already stored (the engine's steps have no
-job to run again), so a photo ingested before colours were read has none until it is ingested again.
+and an unknown name is refused with the list. `GET {L}/colours/{colour}/photos` is what a person sees when they pick one
+colour: the photos that clearly show it, strongest first (the newest added first among equals), paged by cursor, narrowed by
+the other filter terms; a name no colour has is `422` with the served list. No job reads colours of a photo already stored (the
+engine's steps have no job to run again), so a photo ingested before colours were read has none until it is ingested again.
 
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name

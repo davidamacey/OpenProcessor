@@ -13924,6 +13924,88 @@
         "title": "ColourChoices",
         "type": "object"
       },
+      "ColourPhotos": {
+        "additionalProperties": false,
+        "description": "The photos that clearly show one colour, strongest first (a photo of equal strength, the newest added).",
+        "examples": [
+          {
+            "colour": "red",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "colour": {
+            "description": "The colour name, as `GET {L}/colours` serves it.",
+            "title": "Colour",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "colour",
+          "photos"
+        ],
+        "title": "ColourPhotos",
+        "type": "object"
+      },
       "CombineInclude": {
         "additionalProperties": false,
         "properties": {
@@ -109387,6 +109469,643 @@
           }
         },
         "summary": "Get Library Colours",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/colours/{colour}/photos": {
+      "get": {
+        "description": "The photos that clearly show `colour`, strongest first, inside the other filter terms: what a\nperson sees when they pick a colour. Photos ingested before colours were read are in no colour.",
+        "operationId": "get_colour_photos_curation_projects__project__library_colours__colour__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "colour",
+            "required": true,
+            "schema": {
+              "title": "Colour",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
+              "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
+          },
+          {
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "in": "query",
+            "name": "media_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "photo",
+                    "video"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`video` lists videos only; `photo` leaves videos out.",
+              "title": "Media Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColourPhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "The colour is not one `GET {L}/colours` serves; `detail` lists them."
+          }
+        },
+        "summary": "Get Colour Photos",
         "tags": [
           "Curation",
           "Library search"

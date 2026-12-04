@@ -34,7 +34,6 @@ async def counted_tiles(
 ) -> CountedTiles:
     """The page after ``cursor`` of the list ``spec`` (inside the caller's ``project_tx``), with the
     total of the totals rule carried through the cursor.
-
     Raises:
         CursorError: the cursor is garbage or belongs to another list.
     """

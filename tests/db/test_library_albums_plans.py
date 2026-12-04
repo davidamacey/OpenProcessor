@@ -152,7 +152,7 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
     try:
         async with async_session_factory()() as session, project_tx(session, project):
             scope = await query.library_scope(session, project)
-            by_hand = query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=album)
+            by_hand = query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=album)
             first = await step(
                 'album page in the person order',
                 'ix_membership_state_position',

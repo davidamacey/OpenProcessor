@@ -708,7 +708,7 @@ def test_s6_a_page_of_an_albums_photos_in_its_order_reads_the_position_index(rea
     spec = query.ListSpec(
         LibraryFilterSpec(),
         'album_position',
-        album_key=read_world['album'],
+        order_key=read_world['album'],
         also=query.Also(SHARE_RULE),
     )
     first = _page_plan(read_world, spec, 'v', None)

@@ -867,6 +867,49 @@ export interface ColourChoices {
   sentence: string;
 }
 
+export interface ColourPhotos {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  colour: string;
+  photos: PhotoTile[];
+}
+
+export interface ColourPhotosQuery {
+  cursor: string | null;
+  limit: number;
+  taken_from: string | null;
+  taken_to: string | null;
+  on_this_day: boolean | null;
+  class_name: string[] | null;
+  place: string[] | null;
+  geo_bbox: number[] | null;
+  camera_model: string[] | null;
+  lens_model: string[] | null;
+  keyword: string[] | null;
+  favourite: boolean | null;
+  pick: string | null;
+  album: string | null;
+  not_in_album: boolean | null;
+  has_location: boolean | null;
+  text: string | null;
+  smart_album: string | null;
+  person: string[] | null;
+  person_any: string[] | null;
+  visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
+}
+
 export interface CommentCreate {
   body: string;
   image_id: string | null;
