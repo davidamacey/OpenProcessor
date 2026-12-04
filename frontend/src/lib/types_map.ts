@@ -15,6 +15,8 @@ export interface MapMeta {
   n_located: number;
   /** Images with no stored position, or one the location policy does not serve. */
   n_without_location: number;
+  /** GPS tracks the library map draws as lines; always 0 on the workspace map. */
+  n_tracks: number;
   bounds: GeoBox | null;
   tile_url: string;
   tile_attribution: string;
@@ -55,4 +57,32 @@ export interface MapCellCollection {
 export interface MapViewQuery {
   zoom: number;
   bbox?: string;
+}
+
+/** One route feature of `GET {L}/map/routes`: a track's line or a video's marker. */
+export interface MapRouteFeature {
+  type: 'Feature';
+  geometry:
+    | { type: 'LineString'; coordinates: [number, number][] }
+    | { type: 'Point'; coordinates: [number, number] };
+  properties: MapRouteProperties;
+}
+
+export interface MapRouteProperties {
+  /** `track`: the line of a track; `video`: the marker of a video that has a track. */
+  kind: 'track' | 'video';
+  track_id: string;
+  title: string;
+  start_utc: string;
+  end_utc: string;
+  /** The video of the track; null for a GPX track. */
+  image_id: string | null;
+}
+
+/** `GET {L}/map/routes` (`application/geo+json`). */
+export interface MapRouteCollection {
+  type: 'FeatureCollection';
+  features: MapRouteFeature[];
+  /** More tracks matched than are served: zoom in or narrow the dates. */
+  truncated: boolean;
 }

@@ -218,7 +218,7 @@ def test_the_map_draws_the_served_cells_and_a_cell_opens_its_area(stub, page, ap
     with page.expect_request(lambda r: '/map/cells' in r.url) as asked:
         _open_map(stub, page, app_url)
     expect(page.get_by_test_id('places-map-counts')).to_have_text(
-        '1,920 photos with a location, 88 without', timeout=ACTION_TIMEOUT_MS
+        '1,920 photos with a location, 88 without; 1 GPS track', timeout=ACTION_TIMEOUT_MS
     )
     page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
     wait_for_paint(page)
@@ -230,8 +230,18 @@ def test_the_map_draws_the_served_cells_and_a_cell_opens_its_area(stub, page, ap
     )
 
 
-def test_a_library_with_no_located_photo_says_so_instead_of_an_empty_map(stub, page, app_url):
-    _open_map(stub, page, app_url, located=0)
+def test_the_map_reads_the_routes_of_the_area_it_shows(stub, page, app_url):
+    serve_search(stub)
+    with page.expect_request(lambda r: '/map/routes' in r.url) as asked:
+        _open_map(stub, page, app_url)
+    page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert 'bbox=' in asked.value.url
+
+
+def test_a_library_with_no_located_photo_and_no_track_says_so_instead_of_an_empty_map(
+    stub, page, app_url
+):
+    _open_map(stub, page, app_url, located=0, available=False)
     expect(page.get_by_test_id('empty-state')).to_contain_text(
         'No map yet', timeout=ACTION_TIMEOUT_MS
     )

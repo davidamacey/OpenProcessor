@@ -21,6 +21,7 @@ const CASES: [string, string[]][] = [
       location_policy: true,
       n_located: true,
       n_without_location: true,
+      n_tracks: true,
       bounds: true,
       tile_url: true,
       tile_attribution: true,
@@ -53,6 +54,25 @@ const CASES: [string, string[]][] = [
       thumbnail_url: true,
     }),
   ],
+  [
+    'MapRouteCollection',
+    keys<keyof T.MapRouteCollection>({ type: true, features: true, truncated: true }),
+  ],
+  [
+    'MapRouteFeature',
+    keys<keyof T.MapRouteFeature>({ type: true, geometry: true, properties: true }),
+  ],
+  [
+    'MapRouteProperties',
+    keys<keyof T.MapRouteProperties>({
+      kind: true,
+      track_id: true,
+      title: true,
+      start_utc: true,
+      end_utc: true,
+      image_id: true,
+    }),
+  ],
 ];
 
 describe('map wire types equal the contract', () => {
@@ -61,6 +81,21 @@ describe('map wire types equal the contract', () => {
       expect(local).toEqual(Object.keys(schemas[name]?.properties ?? {}).sort());
     });
   }
+
+  it('the library map serves its routes as GeoJSON', () => {
+    const paths = (spec as unknown as { paths: Record<string, Record<string, unknown>> })
+      .paths;
+    const routes = Object.keys(paths).find((p) =>
+      p.endsWith('/projects/{project}/library/map/routes'),
+    );
+    expect(routes).toBeDefined();
+    const get = paths[routes as string].get as {
+      responses: Record<string, { content?: Record<string, unknown> }>;
+    };
+    expect(Object.keys(get.responses['200'].content ?? {})).toContain(
+      'application/geo+json',
+    );
+  });
 
   it('the map routes exist and cells are served as GeoJSON', () => {
     const paths = (spec as unknown as { paths: Record<string, Record<string, unknown>> })
