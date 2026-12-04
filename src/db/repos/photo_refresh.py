@@ -34,6 +34,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from src.db.models.photos import Photo
 from src.db.repos.erasure import FACE_ENTRIES, ChunkRows, delete_explicit
 from src.db.repos.faces import lock_faces
+from src.db.repos.gallery_state import recount_persons
 from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
 from src.db.repos.upserts import any_of
 from src.domain.photo_refresh import CLEAR_CONDITION, CLEARED_TABLES
@@ -288,22 +289,34 @@ DELETE_FACES_SQL = text(
 ).bindparams(_KEYS)
 
 
+PERSONS_OF_FACES_SQL = text(
+    'SELECT DISTINCT person_entity_key FROM face_state '
+    'WHERE face_key = ANY(:keys) AND person_entity_key IS NOT NULL'
+).bindparams(_KEYS)
+
+
 async def delete_faces(
     session: AsyncSession, project_id: uuid.UUID, face_keys: Sequence[int]
 ) -> None:
     """Hold the faces (rank 7, in key order), delete what names them (entity edges, gaps, cluster members) and the
     rows, whose ``face_state`` cascades; their claims stay and go dormant. The vectors are deleted by the caller
-    first (:func:`~src.db.repos.vectors.delete_vectors`), as the erasure does."""
+    first (:func:`~src.db.repos.vectors.delete_vectors`), as the erasure does. The persons that held the faces are read
+    before the rows go and recounted after (:func:`~src.db.repos.gallery_state.recount_persons`, the erasure's
+    recount), so a person's ``member_count`` follows the faces that are gone."""
     keys = sorted(set(face_keys))
     if not keys:
         return
     held = await lock_faces(session, keys)
     if not held:
         return
+    persons = [
+        r.person_entity_key for r in await session.execute(PERSONS_OF_FACES_SQL, {'keys': held})
+    ]
     await delete_explicit(
         session, project_id, ChunkRows((), (), (), tuple(held), (), (), (), ()), only=FACE_ENTRIES
     )
     await session.execute(DELETE_FACES_SQL, {'project': project_id, 'keys': held})
+    await recount_persons(session, persons)
 
 
 FORGET_GAPS_SQL = text(

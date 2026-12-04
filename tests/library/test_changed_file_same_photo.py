@@ -22,7 +22,9 @@ from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.faces import lock_faces
 from src.db.repos.faces_drawn import DrawnFace, drawn_analyser, insert_face
+from src.db.repos.gallery_state import store_face_states
 from src.db.repos.library_files import StoredAtKey, stored_at_keys
 from src.db.repos.library_health import NewFinding, upsert_findings
 from src.db.session import async_session_factory, deployment_tx, project_tx
@@ -485,3 +487,93 @@ def test_a_failed_face_branch_leaves_the_old_faces_where_they_were(library: Any)
     assert [(f.face_key, f.face_id) for f in _faces(library.record)] == [
         (f.face_key, f.face_id) for f in before
     ], 'no answer about faces is not an answer of no faces'
+
+
+async def _person(record: Any) -> int:
+    """A person (an entity of kind ``person`` with its state row)."""
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        key = (
+            await session.execute(
+                text(
+                    "INSERT INTO entities (project_id, kind) VALUES (:p, 'person') RETURNING entity_key"
+                ),
+                {'p': record.id},
+            )
+        ).scalar_one()
+        await session.execute(
+            text(
+                'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+                "VALUES (:k, :p, 'person', 'active', 1, now())"
+            ),
+            {'k': key, 'p': record.id},
+        )
+    return int(key)
+
+
+async def _confirm(record: Any, face_key: int, person: int, kind: str = 'face_confirmed') -> None:
+    """A person's decision about a face, and the face refolded."""
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        await session.execute(
+            text(
+                'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+                "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', :kind, "
+                "'face', f.photo_key, f.face_id, :person, jsonb_build_object('person_entity_id', "
+                '(SELECT entity_id::text FROM entities WHERE entity_key = :person)) FROM faces f '
+                'WHERE f.face_key = :face'
+            ),
+            {'kind': kind, 'person': person, 'face': face_key},
+        )
+        await store_face_states(session, record.id, await lock_faces(session, [face_key]))
+
+
+def _member_count(record: Any, person: int) -> int:
+    [(n,)] = asyncio.run(
+        _read(
+            text('SELECT member_count FROM entity_state WHERE entity_key = :k').bindparams(
+                k=person
+            ),
+            record.id,
+        )
+    )
+    return int(n)
+
+
+def test_a_deleted_face_lowers_the_photo_count_of_the_person_who_held_it(library: Any) -> None:
+    keys = [f'source/lib/p{n}.jpg' for n in range(3)]
+    for n, key in enumerate(keys):
+        asyncio.run(
+            commit_group(
+                _service(),
+                [
+                    _prepared(
+                        f'count-{n}'.encode(), library.dims, mtime_ns=OLD_NS, boxes=[FACE], key=key
+                    )
+                ],
+            )
+        )
+    person = asyncio.run(_person(library.record))
+    for face in _faces(library.record):
+        asyncio.run(_confirm(library.record, face.face_key, person))
+    assert _member_count(library.record, person) == 3
+    [stored] = asyncio.run(_stored(library.record, keys[0]))
+
+    asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'count-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                    key=keys[0],
+                    library=_library([], library.dims[Target.FACE]),
+                )
+            ],
+        )
+    )
+
+    assert _member_count(library.record, person) == 2, (
+        'her photo with the deleted face no longer counts'
+    )

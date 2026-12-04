@@ -246,17 +246,15 @@ async def test_the_faces_of_a_batch_are_one_read_with_the_kind_of_each_faces_ana
 
 @pytest.mark.asyncio
 async def test_faces_are_deleted_with_what_names_them_and_their_state_cascades() -> None:
-    session = _Session()
-    session.rows = [
-        SimpleNamespace(face_key=3),
-        SimpleNamespace(face_key=9),
-    ]  # the locked faces still there
+    session = _Scripted(
+        [[SimpleNamespace(face_key=3), SimpleNamespace(face_key=9)]]
+    )  # the faces still there
 
     await repo.delete_faces(_db(session), PROJECT, [9, 3, 9])
 
     statements = [str(c[0]) for c in session.calls]
-    assert statements[-1] == str(repo.DELETE_FACES_SQL)
-    assert session.calls[-1][1] == {'project': PROJECT, 'keys': [3, 9]}
+    delete = [c for c in session.calls if c[0] is repo.DELETE_FACES_SQL]
+    assert [c[1] for c in delete] == [{'project': PROJECT, 'keys': [3, 9]}]
     assert 'FOR NO KEY UPDATE' in _sql(session.calls[0][0]), 'the faces are held first (rank 7)'
     assert any('entity_edges' in text for text in statements), 'what names a face goes with it'
 
@@ -318,3 +316,44 @@ def test_every_cleared_table_says_when_it_is_cleared() -> None:
     assert set(CLEAR_CONDITION) == CLEARED_TABLES
     assert set(CLEAR_CONDITION.values()) <= {'ledger', 'text_written', 'geometry_changed'}
     assert {t for t, c in CLEAR_CONDITION.items() if c != 'ledger'} == {'detections', 'text_lines'}
+
+
+class _Scripted(_Session):
+    """Answers each call from ``answers`` in turn (an empty list when it runs out)."""
+
+    def __init__(self, answers: list[list[Any]]) -> None:
+        super().__init__()
+        self.answers = answers
+
+    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
+        self.calls.append((statement, params or {}))
+        return _Rows(self.answers.pop(0) if self.answers else [], 1)
+
+
+@pytest.mark.asyncio
+async def test_the_persons_that_held_the_deleted_faces_are_read_first_and_recounted_last() -> None:
+    session = _Scripted(
+        [
+            [SimpleNamespace(face_key=3), SimpleNamespace(face_key=9)],  # the faces still there
+            [SimpleNamespace(person_entity_key=6), SimpleNamespace(person_entity_key=5)],
+        ]
+    )
+
+    await repo.delete_faces(_db(session), PROJECT, [9, 3])
+
+    statements = [c[0] for c in session.calls]
+    read = statements.index(repo.PERSONS_OF_FACES_SQL)
+    delete = statements.index(repo.DELETE_FACES_SQL)
+    assert read < delete, 'the persons are read while the faces still have their state'
+    assert delete == len(statements) - 2, 'the recount follows the delete, last'
+    assert 'UPDATE entity_state' in str(statements[-1])
+    assert session.calls[-1][1]['persons'] == [5, 6]
+
+
+@pytest.mark.asyncio
+async def test_faces_that_held_no_person_recount_nothing() -> None:
+    session = _Scripted([[SimpleNamespace(face_key=3)], []])
+
+    await repo.delete_faces(_db(session), PROJECT, [3])
+
+    assert not any('UPDATE entity_state' in str(c[0]) for c in session.calls)

@@ -14,7 +14,7 @@ section and read no table of a library by a sequential scan:
 * each delete of ``clear_refreshed``: ``ix_detections_photo_key``, ``ix_text_lines_photo_key``, ``pk_photo_places``,
   ``pk_meaning_keep_out``, ``ix_exclusion_candidates_photo``, ``ix_entity_edges_subject``, ``pk_analysis_ledger``;
 * ``forget_gaps``: ``pk_vector_gaps``;
-* ``faces_of_photos``: ``ix_faces_photo_key``; ``delete_faces``: ``pk_faces``; ``held_item_counts``: ``ix_items_photo``.
+* ``faces_of_photos``: ``ix_faces_photo_key``; ``delete_faces``: ``pk_faces``, the persons that held them ``pk_face_state``; ``held_item_counts``: ``ix_items_photo``.
 
 The statements that lane H adds (the conditional health writes, the repair group page) append their plans to this
 file with their functions.
@@ -46,6 +46,7 @@ from src.db.repos.photo_refresh import (
     FOLDER_FILES_SQL,
     FORGET_GAPS_SQL,
     HELD_ITEMS_SQL,
+    PERSONS_OF_FACES_SQL,
     UPDATE_CONTENTS_SQL,
     reread_statement,
 )
@@ -70,6 +71,7 @@ LARGE = (
     'analysis_ledger',
     'vector_gaps',
     'faces',
+    'face_state',
     'items',
 )
 """The tables that hold a row per photo or per queued file."""
@@ -127,6 +129,11 @@ def _seed_derived(conn: Any, project: uuid.UUID) -> None:
         "SELECT project_id, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', "
         'array_fill(0.5::real, ARRAY[10]), 0.9 FROM photos WHERE project_id = %s',
         (det, project),
+    )
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_state) '
+        "SELECT face_key, project_id, 'unassigned' FROM faces WHERE project_id = %s",
+        (project,),
     )
     conn.execute(
         'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
@@ -330,3 +337,11 @@ def test_the_items_a_run_did_not_find_are_counted_through_the_photo_index(planne
     plan = _plan(conn, project, HELD_ITEMS_SQL, {'keys': KEYS, 'found': [1, 2, 3]})
 
     _assert_indexed(plan, 'ix_items_photo')
+
+
+def test_the_persons_that_held_the_faces_are_found_by_the_face_state_primary_key(planner) -> None:
+    conn, project, _source = planner
+
+    plan = _plan(conn, project, PERSONS_OF_FACES_SQL, {'keys': KEYS})
+
+    _assert_indexed(plan, 'pk_face_state', 'face_state_pkey')

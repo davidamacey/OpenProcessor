@@ -496,7 +496,7 @@ async def delete_photo_memberships(
     if not wanted:
         return 0
     held = await session.execute(_PERSONS_OF_PHOTOS, {'photos': wanted})
-    await _recount_persons(session, [r.person_entity_key for r in held], excluded_photos=wanted)
+    await recount_persons(session, [r.person_entity_key for r in held], excluded_photos=wanted)
     lost = Counter(
         r.entity_key
         for r in await session.execute(_DELETE_PHOTO_MEMBERS, {'p': project, 'photos': wanted})
@@ -613,9 +613,12 @@ async def _merge_ends(session: AsyncSession, persons: Iterable[int]) -> dict[int
     return await _chain_ends(session, first)
 
 
-async def _recount_persons(
+async def recount_persons(
     session: AsyncSession, persons: Iterable[int], *, excluded_photos: Sequence[int] = ()
 ) -> None:
+    """Recount these persons' photos from ``face_state`` by the one rule (the distinct photos of the faces they hold
+    that a person sees); with ``excluded_photos`` those photos do not count (an erasure about to delete them). The
+    entity rows are updated last."""
     wanted = sorted(set(persons))
     if wanted:
         await session.execute(
@@ -633,7 +636,7 @@ async def _recount_moved(session: AsyncSession, written: Sequence[Any]) -> None:
         after = r.new_person if r.new_state in OWNING else None
         if before != after:
             moved.update(p for p in (before, after) if p is not None)
-    await _recount_persons(session, moved)
+    await recount_persons(session, moved)
 
 
 async def recount_persons_of_photos(session: AsyncSession, photo_keys: Sequence[int]) -> None:
