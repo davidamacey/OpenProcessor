@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.domain.library_events import (
+    PLACE_JUMP_KM,
+    SAME_DAY_MERGE_GAP,
     TRIP_MAX_DAYS,
     Shot,
     carve_pinned,
@@ -397,3 +399,57 @@ def test_a_trip_never_spans_more_than_the_longest_trip() -> None:
     assert len(result.trips) >= 2
     for trip in result.trips:
         assert (trip.end_local.date() - trip.start_local.date()).days + 1 <= TRIP_MAX_DAYS
+
+
+def test_two_bursts_of_one_local_day_an_hour_apart_are_one_outing() -> None:
+    morning = _shots(T0, 20, timedelta(minutes=1))
+    noon = _shots(T0 + timedelta(hours=1, minutes=30), 20, timedelta(minutes=1), first_key=100)
+    [event] = segment(morning + noon).events
+    assert event.photo_keys == tuple(s.photo_key for s in morning + noon)
+
+
+def test_a_chain_of_close_bursts_of_one_day_is_one_outing() -> None:
+    bursts = [
+        _shots(T0 + n * timedelta(hours=2), 15, timedelta(minutes=1), first_key=100 * n)
+        for n in range(4)
+    ]
+    assert len(segment([s for b in bursts for s in b]).events) == 1
+
+
+def test_bursts_further_apart_than_the_merge_gap_stay_two_events() -> None:
+    first = _shots(T0, 20, timedelta(minutes=1))
+    second = _shots(
+        T0 + SAME_DAY_MERGE_GAP + timedelta(hours=1), 20, timedelta(minutes=1), first_key=100
+    )
+    assert len(segment(first + second).events) == 2
+
+
+def test_bursts_on_two_calendar_days_never_merge_however_close() -> None:
+    late = _naive(2026, 6, 13, 23, 20)
+    first = _shots(late - timedelta(minutes=20), 20, timedelta(minutes=1))
+    second = _shots(late + timedelta(hours=1), 20, timedelta(minutes=1), first_key=100)
+    days = {e.start_local.date() for e in segment(first + second).events}
+    assert len(days) == 2
+
+
+def test_bursts_of_one_day_at_two_far_places_stay_two_events() -> None:
+    assert timedelta(hours=1) <= SAME_DAY_MERGE_GAP
+    here = _shots(T0, 20, timedelta(minutes=1), at=LISBON)
+    there = _shots(T0 + timedelta(hours=2), 20, timedelta(minutes=1), first_key=100, at=PARIS)
+    assert haversine_km(LISBON, PARIS) > PLACE_JUMP_KM
+    assert len(segment(here + there).events) == 2
+
+
+def test_bursts_of_one_day_a_short_move_apart_are_one_outing() -> None:
+    here = _shots(T0, 20, timedelta(minutes=1), at=LISBON)
+    there = _shots(
+        T0 + timedelta(hours=1, minutes=30), 20, timedelta(minutes=1), first_key=100, at=SINTRA
+    )
+    assert len(segment(here + there).events) == 1
+
+
+def test_the_merge_gap_is_a_parameter_a_harness_can_sweep() -> None:
+    first = _shots(T0, 20, timedelta(minutes=1))
+    second = _shots(T0 + timedelta(hours=2), 20, timedelta(minutes=1), first_key=100)
+    assert len(segment(first + second, same_day_gap=timedelta(minutes=45)).events) == 2
+    assert len(segment(first + second, same_day_gap=timedelta(hours=3)).events) == 1

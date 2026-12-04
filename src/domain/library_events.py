@@ -16,6 +16,13 @@ The rules (spec ``30_p2c_create.md`` section 2):
   gap above :data:`PLACE_MIN_GAP`;
 * an event of fewer than :data:`SMALL_EVENT` photos joins its nearer neighbour when the gap is within
   :data:`SMALL_JOIN` and the boundary between them is a time boundary, else it stays alone;
+* events of one local calendar day whose gap is within :data:`SAME_DAY_MERGE_GAP` and that lie at the same
+  place (no place boundary between them and centres not more than :data:`PLACE_JUMP_KM` apart) are one
+  event, an outing: the adaptive gap finds the pauses of a day (a meal, a rest, a walk with the phone put
+  away), and a person reads the pieces as one day twice. This is the time-scale reading of Cooper, Foote,
+  Girgensohn and Wilcox (2005, "Temporal event clustering for digital photo collections", ACM TOMM 1(3):
+  https://dl.acm.org/doi/10.1145/1083314.1083317): an event is a run whose photos are close at a coarse scale
+  even when a finer scale splits it; a day boundary and a change of place always stay a boundary;
 * an event whose centre is more than :data:`TRIP_KM` from home is away; a run of away events (events
   with no position between them do not break it) that touches at least two local calendar days is a
   trip, cut where the run is quiet for more than :data:`TRIP_MAX_GAP` between two events or would
@@ -41,7 +48,7 @@ from src.domain.location_policy import COARSE_DECIMALS
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-SEGMENTER_VERSION = '1'
+SEGMENTER_VERSION = '2'
 HALF_WINDOW = 10
 K = math.log(17)
 MIN_SPLIT_GAP = timedelta(minutes=30)
@@ -50,6 +57,7 @@ PLACE_JUMP_KM = 50.0
 PLACE_MIN_GAP = timedelta(minutes=30)
 SMALL_EVENT = 3
 SMALL_JOIN = timedelta(hours=2)
+SAME_DAY_MERGE_GAP = timedelta(hours=3)
 TRIP_KM = 100.0
 TRIP_MIN_DAYS = 2
 TRIP_MAX_DAYS = 45
@@ -186,6 +194,33 @@ def _join_small(
     return runs
 
 
+def _one_outing(
+    before: list[Shot], after: list[Shot], place_keys: set[int], gap: timedelta
+) -> bool:
+    """Whether two consecutive runs are one outing: one local calendar day, a gap within ``gap``, no
+    place boundary between them and centres within :data:`PLACE_JUMP_KM`. ``place_keys`` are the photo keys
+    that end a run at a place boundary."""
+    if before[-1].local.date() != after[0].local.date() or after[0].at - before[-1].at > gap:
+        return False
+    if before[-1].photo_key in place_keys:
+        return False
+    a, b = _centre(before, 'store'), _centre(after, 'store')
+    return a is None or b is None or haversine_km(a, b) <= PLACE_JUMP_KM
+
+
+def _merge_outings(
+    runs: list[list[Shot]], place_keys: set[int], gap: timedelta
+) -> list[list[Shot]]:
+    """Consecutive runs that are one outing (:func:`_one_outing`) joined into one."""
+    merged: list[list[Shot]] = []
+    for run in runs:
+        if merged and _one_outing(merged[-1], run, place_keys, gap):
+            merged[-1] = merged[-1] + run
+        else:
+            merged.append(list(run))
+    return merged
+
+
 def _centre(shots: list[Shot], policy: str) -> tuple[float, float] | None:
     if policy == 'drop':
         return None
@@ -259,10 +294,15 @@ def _trip_span(first: int, last: int, run: list[Shot], policy: str) -> TripSpan:
 
 
 def segment(
-    shots: list[Shot], *, policy: str = 'store', home: tuple[float, float] | None = None
+    shots: list[Shot],
+    *,
+    policy: str = 'store',
+    home: tuple[float, float] | None = None,
+    same_day_gap: timedelta = SAME_DAY_MERGE_GAP,
 ) -> Segmentation:
     """The events and trips of ``shots`` (any order) under the location ``policy``; ``home`` is the
-    centre of the home place, ``None`` while it is unknown (no trip then)."""
+    centre of the home place, ``None`` while it is unknown (no trip then); ``same_day_gap`` is the
+    largest gap inside one local day that still makes one outing."""
     located = policy != 'drop'
     ordered = sorted(
         (s if located else Shot(s.photo_key, s.at, s.local) for s in shots),
@@ -275,6 +315,7 @@ def segment(
     place_cuts = _place_boundaries(ordered) if located else set()
     cuts = sorted(time_cuts | place_cuts)
     runs = _join_small(_chunks(ordered, cuts), place_cuts, [*cuts, len(ordered) - 1])
+    runs = _merge_outings(runs, {ordered[i].photo_key for i in place_cuts}, same_day_gap)
     events = [_segment_of(run, policy, home) for run in runs]
     by_key = {s.photo_key: s for s in ordered}
     trips = []
@@ -423,6 +464,7 @@ SEGMENTER_PARAMS = {
     'place_min_gap_s': int(PLACE_MIN_GAP.total_seconds()),
     'small_event': SMALL_EVENT,
     'small_join_s': int(SMALL_JOIN.total_seconds()),
+    'same_day_merge_gap_s': int(SAME_DAY_MERGE_GAP.total_seconds()),
     'trip_km': TRIP_KM,
     'trip_min_days': TRIP_MIN_DAYS,
     'trip_max_days': TRIP_MAX_DAYS,
