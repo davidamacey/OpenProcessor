@@ -531,6 +531,16 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('GET', '/library/photos/{image_id}/motion/playback'): lambda _p: {
         'params': {'supported': 'original'}
     },
+    ('POST', '/library/photos/{image_id}/motion/playback'): lambda _p: {'json': {'mode': 'remux'}},
+    # sharing (the owner's routes): the world holds no second user, partner or link, so each answers its refusal
+    ('POST', '/library/partners'): lambda _p: {
+        'json': {'user_id': '00000000-0000-4000-8000-000000000001', 'details': 'coarse'}
+    },
+    ('PATCH', '/library/partners/{partner_id}'): lambda _p: {'json': {'allow_download': False}},
+    ('POST', '/library/shares/links'): lambda p: {
+        'json': {'target': 'album', 'album_id': p['album_id'], 'details': 'coarse'}
+    },
+    ('PATCH', '/library/shares/links/{link_id}'): lambda _p: {'json': {'allow_download': False}},
     ('GET', '/library/timeline/locate'): lambda p: {'params': {'image_id': p['image_id']}},
     # lane L-A3: smart albums
     ('GET', '/library/smart_albums/{smart_album_id}/photos'): lambda _p: {
@@ -787,6 +797,49 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
         (
             'the world holds no Live or motion photo, so the photo asked about has no clip to plan; the '
             'plan of a clip is in tests/library/test_motion_photos.py'
+        ),
+    ),
+    ('POST', '/library/partners'): (
+        422,
+        'share_unknown_user',
+        'the world holds no second user to share the library with; the owner route reads the library first',
+    ),
+    ('PATCH', '/library/partners/{partner_id}'): (
+        404,
+        'not_found',
+        'the world holds no partner share; the id is well formed and no library owns it',
+    ),
+    ('DELETE', '/library/partners/{partner_id}'): (
+        404,
+        'not_found',
+        'the world holds no partner share; the id is well formed and no library owns it',
+    ),
+    ('POST', '/library/shares/links'): (
+        409,
+        'share_public_url_missing',
+        'the world has no public address (OP_PUBLIC_URL) to make a link at',
+    ),
+    ('PATCH', '/library/shares/links/{link_id}'): (
+        404,
+        'not_found',
+        'the world holds no public link; the id is well formed and no library owns it',
+    ),
+    ('DELETE', '/library/shares/links/{link_id}'): (
+        404,
+        'not_found',
+        'the world holds no public link; the id is well formed and no library owns it',
+    ),
+    ('POST', '/library/shares/links/{link_id}/rotate'): (
+        409,
+        'share_public_url_missing',
+        'the world has no public address (OP_PUBLIC_URL) to make a link at',
+    ),
+    ('POST', '/library/photos/{image_id}/motion/playback'): (
+        404,
+        'the photo has no motion clip',
+        (
+            'the world holds no Live or motion photo, so the photo asked about has no clip to prepare a copy '
+            'of; the preparation of a copy is in tests/library/test_motion_photos.py'
         ),
     ),
 }
