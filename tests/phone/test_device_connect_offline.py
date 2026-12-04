@@ -348,3 +348,39 @@ async def test_thirty_calls_a_minute_from_one_address_then_429(
     other = audit.AuditContext(ip='203.0.113.10')
     with pytest.raises(RequestRejectedError):
         await device_connect.redeem_code('c' * 43, VERIFIER, other)
+
+
+@pytest.mark.asyncio
+async def test_the_key_is_made_with_a_device_connected_row_written_in_the_keys_transaction(
+    limiter: None, stored: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ``device_connected`` row rides the key's transaction (``within``): it carries the device name and
+    the key's id, never the code, the verifier or the secret."""
+    from src.services.accounts import api_keys
+
+    seen: dict[str, Any] = {}
+    key_id = uuid.uuid4()
+
+    async def create(*_a: Any, within: Any = None, **_k: Any) -> CreatedKey:
+        seen['within'] = within
+        return CreatedKey(_key_row(), 'op_abcd1234_' + '0' * 64)
+
+    async def record_in(
+        session: Any, kind: str, outcome: str, context: Any, **fields: Any
+    ) -> uuid.UUID:
+        seen['row'] = (session, kind, outcome, fields)
+        return uuid.uuid4()
+
+    monkeypatch.setattr(api_keys, 'create_key', create)
+    monkeypatch.setattr(audit, 'record_in', record_in)
+    await device_connect.redeem_code('c' * 43, VERIFIER, CONTEXT)
+    assert seen['within'] is not None, 'the audit row must be written inside the key transaction'
+    marker = object()
+    await seen['within'](marker, key_id)
+    session, kind, outcome, fields = seen['row']
+    assert (session, kind, outcome) == (marker, 'device_connected', 'ok')
+    assert fields['subject_user_key'] == 7
+    assert fields['detail'] == {'device': "Anna's iPhone", 'key_id': str(key_id)}
+    assert audit.clean_detail(fields['detail'])
+    for hidden in ('c' * 43, VERIFIER, '0' * 64):
+        assert hidden not in str(fields)
