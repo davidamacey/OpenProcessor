@@ -13399,12 +13399,18 @@
           "crop_id": {
             "title": "Crop Id",
             "type": "string"
+          },
+          "thumbnail_url": {
+            "description": "The item's served thumbnail, with its `c` cache key.",
+            "title": "Thumbnail Url",
+            "type": "string"
           }
         },
         "required": [
           "crop_id",
           "cluster_score",
-          "class_name"
+          "class_name",
+          "thumbnail_url"
         ],
         "title": "ClusterRepresentative",
         "type": "object"

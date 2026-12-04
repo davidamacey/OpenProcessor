@@ -21,6 +21,9 @@ class ClusterRepresentative(TypedDict):
         float | None, Field(description='Similarity to the cluster; higher is closer.')
     ]
     class_name: str | None
+    thumbnail_url: Annotated[
+        str, Field(description="The item's served thumbnail, with its `c` cache key.")
+    ]
 
 
 class ClusterCard(TypedDict):

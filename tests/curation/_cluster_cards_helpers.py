@@ -89,7 +89,11 @@ class Record:
     ) -> dict[uuid.UUID, list[reads.Representative]]:
         self.calls['reps'].append((list(uids), per_cluster))
         return {
-            u: [reads.Representative(u, uuid.UUID(int=n + 1), 0.9 - n / 10, 'van')]
+            u: [
+                reads.Representative(
+                    u, uuid.UUID(int=n + 1), 0.9 - n / 10, 'van', 'aaaaaaaaaaaa', 11
+                )
+            ]
             for u in uids
             for n in range(1)
         }

@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from src.config.project_context import current_project_id
+from src.config.project_context import current_project_id, project_api_base
 from src.db.queries.item_filter import item_filter_sql, refuse_pending
 from src.db.repos import cluster_card_reads as reads
 from src.db.repos.cluster_card_reads import CLUSTER_REVIEW_TABS
@@ -26,6 +26,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.views import HiddenCounts
 from src.services.clustering.partitions import display_numbers
 from src.services.curation.crop_listing import hidden_wire
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.wire import display_name_of
 from src.utils.class_names import normalize_class_name
 
@@ -191,11 +192,13 @@ def filter_cards(cards: list[ClusterCard], params: ClusterListParams) -> list[Cl
     return [c for c in cards if keep(c)]
 
 
-def _representative(rep: reads.Representative) -> ClusterRepresentative:
+def _representative(rep: reads.Representative, prefix: str) -> ClusterRepresentative:
+    crop_id = to_wire(rep.crop_id)
     return {
-        'crop_id': to_wire(rep.crop_id),
+        'crop_id': crop_id,
         'cluster_score': rep.score,
         'class_name': rep.class_name,
+        'thumbnail_url': crop_thumbnail_url(prefix, crop_id, rep.cache_key, rep.revision),
     }
 
 
@@ -210,7 +213,8 @@ async def fetch_representatives(
     found = await reads.representatives(
         session, current_project_id(), part, cluster_uids, per_cluster=per_cluster
     )
-    return [[_representative(r) for r in found.get(uid, [])] for uid in cluster_uids]
+    prefix = project_api_base()
+    return [[_representative(r, prefix) for r in found.get(uid, [])] for uid in cluster_uids]
 
 
 async def attach_display_nos(session: AsyncSession, cards: list[ClusterCard]) -> None:
