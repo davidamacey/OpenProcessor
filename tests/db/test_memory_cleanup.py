@@ -525,20 +525,48 @@ async def test_two_stored_events_cut_into_one_leave_one_memory(world: dict[str, 
     assert keys_by_subject(world) == {'event:new0': min(made.values())}
 
 
+async def _twin_world(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Each event stored twice, as an older build left it: the keys of the old cutting, then of the new one."""
+    await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
+    old = keys_by_subject(world)
+    with monkeypatch.context() as before_the_fix:
+        before_the_fix.setattr(builder, 'RE_CUT_KINDS', ())
+        await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
+    both = keys_by_subject(world)
+    assert len(both) == 4, 'the old build leaves each event twice'
+    return old, {s: k for s, k in both.items() if s.startswith('event:new')}
+
+
 async def test_a_duplicate_an_older_build_made_is_cleaned_on_the_next_build(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with bound(world):
-        await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
-        old = keys_by_subject(world)
-        with monkeypatch.context() as before_the_fix:
-            before_the_fix.setattr(builder, 'RE_CUT_KINDS', ())
-            await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
-        assert len(stored(world)) == 4, 'the old build leaves each event twice'
+        old, new = await _twin_world(world, monkeypatch)
         repaired = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
-    assert repaired.superseded == set(old.values())
+    assert repaired.superseded == set(new.values())
+    assert keys_by_subject(world) == {
+        'event:new0': old['event:old0'],
+        'event:new1': old['event:old1'],
+    }
+
+
+@pytest.mark.parametrize(('shown', 'other'), [('old', 'new'), ('new', 'old')])
+async def test_twins_leave_exactly_one_memory_and_it_is_the_one_that_was_shown(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, shown: str, other: str
+) -> None:
+    async with bound(world):
+        old, new = await _twin_world(world, monkeypatch)
+        by_cut = {'old': old, 'new': new}
+        keep, drop = by_cut[shown]['event:' + shown + '0'], by_cut[other]['event:' + other + '0']
+        # shown inside stale_days: the age cut alone kept both, which is what the live libraries showed
+        surfaced(world, keep, SECOND)
+        again = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
+    assert drop in again.superseded
+    assert keys_by_subject(world)['event:new0'] == keep
     assert sorted(keys_by_subject(world)) == ['event:new0', 'event:new1']
-    assert not set(old.values()) & set(keys_by_subject(world).values())
+    assert len(stored(world)) == 2
 
 
 async def _touch(world: dict[str, Any], how: str, subject: str) -> None:

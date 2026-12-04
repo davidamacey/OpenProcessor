@@ -3,8 +3,9 @@
 A memory goes only when every reason to keep it is absent (``library_memory_writes._MAY_CLEAN``):
 the machine suggested it, nobody ever made a claim on it, it has no render, it was not surfaced in the last
 ``lifecycle.stale_days``, no candidate of tonight's build has its subject, and it was last built more than
-``stale_days`` ago or a new candidate replaced it (``superseded``: a rebuild after the events were cut anew
-made the same memory under a new subject). A saved, edited, rendered or recently shown memory is never deleted.
+``stale_days`` ago or it was retired as the twin of a memory that stays (``superseded``: a rebuild after the
+events were cut anew made the same memory under a new subject; it goes shown or not, the build having kept
+the shown one). A saved, edited or rendered memory is never deleted, nor a recently shown one unless its twin stays.
 
 Each batch of :data:`CLEAN_BATCH` is one transaction of two statements
 (``library_memory_writes.lock_cleanable``, then ``library_memory_writes.delete_cleanable``). The first
@@ -68,8 +69,8 @@ async def clean_memories(
     now: dt.datetime,
 ) -> dict[str, int]:
     """Delete the memories of ``kinds`` that :data:`~src.db.repos.library_memory_writes.DELETE_CLEANABLE_SQL` lets go;
-    ``present`` is the subjects of tonight's candidates of those kinds and ``superseded`` the entity keys a
-    new candidate replaces (they go whatever their age). The count deleted per kind."""
+    ``present`` is the subjects of tonight's candidates of those kinds and ``superseded`` the entity keys
+    retired as twins (they go whatever their age and whether they were shown). The count deleted per kind."""
     if not kinds:
         return {}
     terms = await _terms(project, kinds, present, superseded, now)

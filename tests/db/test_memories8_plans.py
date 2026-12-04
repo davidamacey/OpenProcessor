@@ -29,6 +29,7 @@ from src.db.repos.library_memory_writes import (
     EARLIER_SETS_SQL,
     LOCK_CLEANABLE_SQL,
     ORPHANS_SQL,
+    TWIN_MARKS_SQL,
 )
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.library_ranking_reads import COUNT_SQL, DECISIONS_SQL, FIRST_COUNT, PAGE
@@ -410,6 +411,19 @@ def test_o1_the_orphans_of_a_kind_read_the_period_index_and_probe_claims_and_ren
     assert 'ix_claims_entity' in found, found
     assert 'ix_renders_memory' in found, found
     for table in ('membership_state', 'photo_state', 'claims', 'renders', 'memory_member_details'):
+        assert f'Seq Scan on {table}' not in found, found
+
+
+def test_o2_the_twin_marks_probe_the_named_memories_by_key(planner) -> None:
+    """Which of two twins stays: a few memories named by key; their claims, renders and surfaced days are
+    probed by the memory's key, none of the tables is read whole."""
+    conn, base = planner
+    keys = list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 41))
+    found = explain(conn, _bound(TWIN_MARKS_SQL.text), {'project': base['p'], 'keys': keys})
+    assert 'ix_claims_entity' in found, found
+    assert 'ix_renders_memory' in found, found
+    assert 'ix_memory_surfaced_entity' in found or 'pk_memory_surfaced' in found, found
+    for table in ('claims', 'renders', 'memory_surfaced', 'memory_details'):
         assert f'Seq Scan on {table}' not in found, found
 
 
