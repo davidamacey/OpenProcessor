@@ -627,35 +627,27 @@ async def test_the_people_count_after_a_run_is_the_rows_the_job_leaves(env) -> N
 
 
 class _Rows:
-    def __init__(self, rows: list[SimpleNamespace], scalar: int = 0) -> None:
-        self._rows, self._scalar = rows, scalar
+    def __init__(self, rows: list[SimpleNamespace]) -> None:
+        self._rows = rows
 
     def __iter__(self) -> object:
         return iter(self._rows)
 
-    def scalar_one(self) -> int:
-        return self._scalar
-
 
 class _StageSession:
-    """Answers the grouped open-rows read, then the video count (the two statements ``open_counts`` sends)."""
+    """Answers the one grouped open-rows read; a second statement is a failure of the test."""
 
-    def __init__(self, open_rows: list[SimpleNamespace], videos: int) -> None:
-        self._answers = [_Rows(open_rows), _Rows([], videos)]
+    def __init__(self, open_rows: list[SimpleNamespace]) -> None:
+        self._answers = [_Rows(open_rows)]
 
     def execute(self, _statement: object, _params: object) -> _Rows:
         return self._answers.pop(0)
 
 
-def test_the_people_stage_counts_a_video_waiting_for_its_faces_once() -> None:
+def test_the_people_stage_counts_only_what_its_job_takes_not_the_videos_it_cannot_run() -> None:
+    """A video's faces come from its analysis (the video backlog line), which the people assignment
+    job never takes: counting them made the stage report every video as missing and a run clear none."""
     rows = [SimpleNamespace(kind='face_grouping', state='pending', n=3)]
-    session: Any = _StageSession(rows, 4)
+    session: Any = _StageSession(rows)
     counts = library_stage_runs.open_counts(session, uuid.uuid4(), ['geocoder', 'face_grouping'])
-    assert counts[('face_grouping', 'pending')] == 7
-
-
-def test_a_stage_without_the_people_kind_reads_no_video_count() -> None:
-    rows = [SimpleNamespace(kind='geocoder', state='pending', n=2)]
-    session: Any = _StageSession(rows, 9)
-    counts = library_stage_runs.open_counts(session, uuid.uuid4(), ['geocoder'])
-    assert counts == {('geocoder', 'pending'): 2}
+    assert counts == {('face_grouping', 'pending'): 3}

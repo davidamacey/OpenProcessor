@@ -11,8 +11,6 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
-from src.db.repos.library_photo_reads import VIDEO_FACES_WAITING_SQL
-
 
 if TYPE_CHECKING:
     import uuid
@@ -31,14 +29,8 @@ def open_counts(
     session: Session, project: uuid.UUID, ledger_kinds: Sequence[str]
 ) -> dict[tuple[str, str], int]:
     """Photos with an open row, by ``(ledger kind, state)``, in one statement; a pair with none is absent.
-    The stage adds up the states its job takes (:attr:`~src.domain.queue_words.Stage.ledger_states`)."""
+    The stage adds up the states its job takes (:attr:`~src.domain.queue_words.Stage.ledger_states`).
+    A video with no ``face_grouping`` row yet is not counted: the people job never takes it (its faces
+    come from the video analysis, whose backlog the queues answer states on its own line)."""
     rows = session.execute(_OPEN, {'project': project, 'kinds': sorted(ledger_kinds)})
-    counts = {(r.kind, r.state): int(r.n) for r in rows}
-    if 'face_grouping' in ledger_kinds:
-        # a video has no grouping row until its analysis finishes: count it once, by its detector row
-        waiting = int(session.execute(VIDEO_FACES_WAITING_SQL, {'project': project}).scalar_one())
-        if waiting:
-            counts[('face_grouping', 'pending')] = (
-                counts.get(('face_grouping', 'pending'), 0) + waiting
-            )
-    return counts
+    return {(r.kind, r.state): int(r.n) for r in rows}
