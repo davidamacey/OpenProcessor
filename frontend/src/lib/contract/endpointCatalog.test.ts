@@ -642,6 +642,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   // A spread of the library filter and the page limit (the stacks and culling lists).
   'lib/api_libraryStacks.ts GET /library/stacks',
   'lib/api_libraryStacks.ts GET /library/culling/suggestions',
+  // A spread of the library filter, the cursor and the page limit (the photos of one colour).
+  'lib/api_libraryBrowse.ts GET /library/colours/*/photos',
 ]);
 const unresolvedSeen = new Set<string>();
 

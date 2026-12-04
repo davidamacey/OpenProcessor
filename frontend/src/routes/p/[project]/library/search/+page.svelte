@@ -5,7 +5,8 @@
    * the facets beside the results (year, objects, country, camera, lens, keyword) narrow the
    * search by a press. The words, the chips and the facets are all in the address, so a search
    * can be shared and the Back button steps through it. Results are the library's photos in the
-   * served order, in the timeline's tile; selecting brings up the same bulk bar.
+   * served order, in the timeline's tile; selecting brings up the same bulk bar. One colour picked
+   * with nothing else is the colour's own list, strongest first (`$lib/library/searchSource`).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -35,11 +36,11 @@
   import type {
     LibraryFilter,
     LibraryRule,
+    PhotoTile,
     QueryChip,
-    SearchTile,
     SuggestItem,
   } from '$contracts/ts/libraryWire';
-  import { ask, askAnswer, getSearch, understand } from '$lib/api_libraryPlaces';
+  import { ask, askAnswer, understand } from '$lib/api_libraryPlaces';
   import { getLibrarySettings } from '$lib/api_librarySettings';
   import { saveSearch } from '$lib/api_libraryBrowse';
   import { deleteSmartAlbum } from '$lib/api_libraryCollections';
@@ -63,6 +64,7 @@
   import { SEARCH_WORDS } from '$lib/library/pendingWords';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
   import { effectiveSearch, type Reading } from '$lib/library/searchReading';
+  import { fetchSearchPage, viewerContextFor } from '$lib/library/searchSource';
   import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
   import { photoHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
@@ -146,22 +148,21 @@
   let collections = $state.raw<CollectionHit[]>([]);
   // The served sentence when the library's photos are of another search model than the install's.
   let mismatch = $state<string | null>(null);
-  const results = createPager<SearchTile>({
+  // The colour whose list is shown, strongest first; null for a search.
+  let ranked = $state<string | null>(null);
+  const results = createPager<PhotoTile>({
     onReset: () => (mismatch = null),
     fetchPage: async (cursor) => {
-      const state = effective ?? search;
-      const res = await getSearch({
-        ...state.filter,
-        q: state.q || null,
-        cursor,
-        limit: PAGE_SIZE,
-      }).catch((e: unknown) => {
-        mismatch = encoderMismatchMessage(e);
-        throw e;
-      });
+      const res = await fetchSearchPage(effective ?? search, cursor, PAGE_SIZE).catch(
+        (e: unknown) => {
+          mismatch = encoderMismatchMessage(e);
+          throw e;
+        },
+      );
       if (cursor === null) {
-        echo = res.query_echo;
-        collections = res.collections ?? [];
+        echo = res.echo;
+        collections = res.collections;
+        ranked = res.ranked;
       }
       return {
         items: res.photos,
@@ -184,18 +185,11 @@
   let resultsEl = $state<HTMLDivElement | null>(null);
   const searchReturn = new SearchReturn(() => resultsEl);
 
-  // The viewer walks the ranked results: it asks the server for the same search.
+  // The viewer walks the ranked results: it asks the server for the same search, or for the
+  // colour's list by strength when that is what the results are.
   function open(photo: { image_id: string }): void {
     searchReturn.opened(photo.image_id);
-    void goto(
-      resolve(
-        photoHref(photo.image_id, {
-          context: 'search',
-          filter: asked.filter,
-          ...(asked.q ? { q: asked.q } : {}),
-        }) as '/',
-      ),
-    );
+    void goto(resolve(photoHref(photo.image_id, viewerContextFor(asked)) as '/'));
   }
 
   const list = new FlatPhotoList(
@@ -551,7 +545,11 @@
           {/snippet}
         </EmptyState>
       {:else}
-        {#if echo}
+        {#if ranked}
+          <p class="mb-2 text-body text-fg-2" data-testid="colour-ranked">
+            Strongest {colours.labelOf(ranked) ?? ranked} first
+          </p>
+        {:else if echo}
           <p class="mb-2 text-body text-fg-2" data-testid="search-echo">
             Showing photos for {echo}
           </p>

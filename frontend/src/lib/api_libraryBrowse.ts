@@ -1,11 +1,14 @@
 /**
- * The library's browse routes of chapter 9 (`{prefix}/library/...`): the folder tree, the rule presets, "Save this search" and the colours a photo can be searched by. Wire models are the
+ * The library's browse routes of chapter 9 (`{prefix}/library/...`): the folder tree, the rule presets, "Save this search", the colours a photo can be searched by and the
+ * photos of one colour. Wire models are the
  * generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   ColourChoices,
+  ColourPhotos,
   Folders,
+  LibraryFilter,
   RulePresets,
   SearchSaveRequest,
   SmartAlbum,
@@ -41,4 +44,18 @@ export function saveSearch(body: SearchSaveRequest): Promise<SmartAlbum> {
 /** `GET {L}/colours`: the colours photos can be searched by, with how many have none yet. */
 export function getColours(signal?: AbortSignal): Promise<ColourChoices> {
   return apiFetch<ColourChoices>(`${scoped()}/library/colours`, {}, signal);
+}
+
+/** `GET {L}/colours/{colour}/photos`: the photos that clearly show one colour, strongest first, inside
+ *  the other terms of `query` (its `colour` term stays empty: the colour is the path). */
+export function getColourPhotos(
+  colour: string,
+  query: LibraryFilter & { cursor: string | null; limit: number },
+  signal?: AbortSignal,
+): Promise<ColourPhotos> {
+  return apiFetch<ColourPhotos>(
+    `${scoped()}/library/colours/${encodeURIComponent(colour)}/photos${qs({ ...query })}`,
+    {},
+    signal,
+  );
 }

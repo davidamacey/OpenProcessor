@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { getSearch } from '$lib/api_libraryPlaces';
+import { getColourPhotos } from '$lib/api_libraryBrowse';
 import { mountUi } from '$lib/test/mountUi';
+import { visit } from '$lib/test/pageState.svelte';
 import Page from './+page.svelte';
 
 vi.mock('$app/state', async () => await import('$lib/test/pageState.svelte'));
@@ -11,6 +14,18 @@ vi.mock('$app/navigation', () => ({
   invalidateAll: vi.fn(),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+vi.mock('$lib/api_libraryBrowse', () => ({
+  getColours: vi.fn(() =>
+    Promise.resolve({
+      colours: [{ name: 'red', label: 'Red', swatch: '#d32f2f' }],
+      without_colours: 0,
+      without_colours_capped: false,
+      sentence: 'Every photo has its colours.',
+    }),
+  ),
+  getColourPhotos: vi.fn(),
+  saveSearch: vi.fn(),
+}));
 vi.mock('$lib/api_libraryPlaces', () => ({
   getSearch: vi.fn(() => new Promise(() => {})),
   getFacets: vi.fn(() => new Promise(() => {})),
@@ -32,5 +47,84 @@ describe('the search page, before a search', () => {
     expect(el.querySelector('#search-help')!.textContent!.trim()).toBe(
       'Words, a place, a keyword, a camera, a note or text read in photos.',
     );
+  });
+});
+
+const tile = {
+  image_id: 'img-1',
+  aspect: 1.5,
+  thumbhash: null,
+  thumbnail_url: '/t/img-1',
+  taken_local: null,
+  favourite: false,
+  pick: 'none',
+  badges: [],
+  alt: 'a red door',
+  stack_size: null,
+  motion_url: null,
+  panorama: null,
+  media_kind: 'photo',
+  analysis_words: null,
+  duration_s: null,
+  duration_words: null,
+  preview_url: null,
+};
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+  }
+}
+
+describe('the search page with one colour picked', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.mocked(getColourPhotos).mockReset();
+    vi.mocked(getSearch).mockClear();
+    vi.mocked(getColourPhotos).mockResolvedValue({
+      colour: 'red',
+      photos: [tile],
+      next_cursor: null,
+      total: 1,
+      total_capped: false,
+      total_unknown: false,
+    });
+  });
+
+  it("shows the colour's list, strongest first, from its own route", async () => {
+    visit('/p/demo/library/search?colour=red');
+    const el = mountUi(Page);
+    await settle();
+    expect(getColourPhotos).toHaveBeenCalledOnce();
+    expect(vi.mocked(getColourPhotos).mock.calls[0][0]).toBe('red');
+    expect(getSearch).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="colour-ranked"]')!.textContent!.trim()).toBe(
+      'Strongest Red first',
+    );
+    expect(el.querySelector('[data-testid="search-echo"]')).toBeNull();
+  });
+
+  it('reads the search, not the colour list, once words are typed', async () => {
+    vi.mocked(getSearch).mockResolvedValue({
+      photos: [],
+      next_cursor: null,
+      total: 0,
+      total_capped: false,
+      total_unknown: false,
+      query_echo: 'beach',
+      collections: [],
+    } as never);
+    visit('/p/demo/library/search?colour=red&q=beach');
+    mountUi(Page);
+    await settle();
+    expect(getColourPhotos).not.toHaveBeenCalled();
   });
 });
