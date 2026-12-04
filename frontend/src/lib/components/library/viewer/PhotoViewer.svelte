@@ -143,7 +143,7 @@
   // A new photo starts unzoomed; its faces are asked for again.
   $effect(() => {
     const opened = detail?.image_id;
-    if (opened) viewBeacon.note(opened);
+    const leave = opened ? viewBeacon.noteAfterDwell(opened) : undefined;
     zoom = 1;
     showFaces = false;
     showText = false;
@@ -154,6 +154,8 @@
     loaded = false;
     panoramaFailed = false;
     picture.reset();
+    // Leaving before the dwell is over drops the view: a plain load writes nothing.
+    return leave;
   });
   // The other version of the photo is another picture: a failure of the first is not its.
   $effect(() => {
