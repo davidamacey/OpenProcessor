@@ -86,7 +86,7 @@ async def test_every_call_is_503_when_the_storage_is_down(
     monkeypatch.setattr(rate_limits._Process, 'limiter', Down())
     calls = [
         rate_limits.ensure_room('sign_in_account', 'k', context=CONTEXT),
-        rate_limits.count('sign_in_address', 'k', context=CONTEXT),
+        rate_limits.count('sign_in_requests', 'k', context=CONTEXT),
         rate_limits.record_failure('sign_in_account', 'k'),
         rate_limits.clear('sign_in_account', 'k'),
     ]
