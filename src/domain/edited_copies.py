@@ -4,8 +4,11 @@ A photo is the edit of another when the two were taken within :data:`WINDOW_SECO
 same camera, the edit carries the tag of an editing program (``photo_capture.software``, the EXIF
 ``Software`` tag or XMP ``CreatorTool``), the other carries none or the camera's own, and the two
 image vectors have a cosine at or above the cut of the library's encoder. A burst (same time, same camera,
-same software) is never a pair: only the edit looks for an original, and it joins the one candidate it
-matches best, so the edit of burst frame k never stacks with frame k + 1.
+same software) is never a pair: only the edit looks for an original, and it joins one candidate: the one
+taken closest to its own capture time, then the one it matches best. An editing program keeps the capture
+time to the subsecond (EXIF ``SubSecTimeOriginal``) while burst frames differ in it, and the whole-frame
+cosine alone prefers a neighbour frame for 11 of the kit's 30 burst edits, so time decides first and the
+edit of burst frame k never stacks with frame k + 1.
 
 The cut is measured per encoder on the kit's ``edited`` set (``scripts/bench/_eval_sets_edited.py``): the
 measurement, its method and its curve against distinct public photos are ``docs/benchmarks/edited_copy_cut.json``,
@@ -78,10 +81,14 @@ def is_edit_of(edit_software: str | None, original_software: str | None, model: 
     return not is_unedited(edit_software, model) and is_unedited(original_software, model)
 
 
-def best_original(candidates: Iterable[tuple[int, float]], cut: float) -> tuple[int, float] | None:
-    """The candidate ``(photo_key, cosine)`` with the highest cosine at or above ``cut``, the lowest key
-    on a tie; ``None`` when none reaches the cut."""
+def best_original(
+    candidates: Iterable[tuple[int, float, float]], cut: float
+) -> tuple[int, float] | None:
+    """Of the candidates ``(photo_key, cosine, seconds between the capture times)`` at or above ``cut``,
+    ``(photo_key, cosine)`` of the one taken closest in time, then the highest cosine, then the lowest
+    key; ``None`` when none reaches the cut."""
     reaching = [c for c in candidates if c[1] >= cut]
     if not reaching:
         return None
-    return min(reaching, key=lambda c: (-c[1], c[0]))
+    key, cosine, _gap = min(reaching, key=lambda c: (c[2], -c[1], c[0]))
+    return key, cosine

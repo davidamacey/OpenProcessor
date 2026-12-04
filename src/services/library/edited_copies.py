@@ -4,9 +4,10 @@ After every image-level near-duplicate run (:mod:`src.services.library.stack_cha
 the photos that can be an edit, the photos taken within two seconds with the same camera and another
 software tag (``library_edited_copies.candidate_pairs``), keeps the pairs where the first is an editing
 program's tag and the second no tag or the camera's own (:func:`edited_copies.is_edit_of`), reads the stored
-image vectors of both in one read by keys, and lets each edit join the candidate with the highest cosine at
-or above the library encoder's cut. An edit joins only that one candidate, so the edit of burst frame k never
-stacks with frame k + 1; a burst is never a pair because its frames share one software tag.
+image vectors of both in one read by keys, and lets each edit join, of the candidates at or above the library
+encoder's cut, the one taken closest to its own time, then the one with the highest cosine. An edit joins only
+that one candidate, so the edit of burst frame k never stacks with frame k + 1; a burst is never a pair
+because its frames share one software tag.
 
 Where the stack goes: both photos in no group make a group of reason ``edited_copy`` (the original is its
 representative and its automatic top); a photo whose partner is already in a group joins it and the
@@ -137,12 +138,13 @@ def matches(
     cut: float,
 ) -> dict[int, tuple[int, float]]:
     """Each edit's best original: the pairs whose first photo is an editing program's tag and whose
-    second is none or the camera's own, scored by ``cosines[(edit, other)]``."""
-    candidates: dict[int, list[tuple[int, float]]] = {}
+    second is none or the camera's own, chosen by capture time, then by ``cosines[(edit, other)]``
+    (:func:`~src.domain.edited_copies.best_original`)."""
+    candidates: dict[int, list[tuple[int, float, float]]] = {}
     for p in pairs:
         cosine = cosines.get((p.photo_key, p.other_key))
         if cosine is not None and rule.is_edit_of(p.software, p.other_software, p.camera_model):
-            candidates.setdefault(p.photo_key, []).append((p.other_key, cosine))
+            candidates.setdefault(p.photo_key, []).append((p.other_key, cosine, p.gap_s))
     found = {e: rule.best_original(c, cut) for e, c in candidates.items()}
     return {e: m for e, m in found.items() if m is not None}
 

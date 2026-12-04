@@ -42,6 +42,8 @@ class CandidatePair:
     software: str | None
     other_software: str | None
     camera_model: str
+    gap_s: float
+    """Seconds between the two capture times."""
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ CANDIDATES_PER_PHOTO: Final = 500
 burst of one scene (or a batch stamped with one time), not the copies of a photo. The bound is also what keeps
 the planner to a probe of the window of each named photo (see the note below :data:`CANDIDATES_SQL`)."""
 CANDIDATES_SQL = text(
-    'WITH named AS MATERIALIZED (SELECT p.photo_key, '
+    'WITH named AS MATERIALIZED (SELECT p.photo_key, p.taken_local, '
     'p.taken_local - make_interval(secs => :window) AS window_from, '
     'p.taken_local + make_interval(secs => :window) AS window_to, '
     'pc.camera_make, pc.camera_model, pc.camera_serial, pc.software '
@@ -74,8 +76,9 @@ CANDIDATES_SQL = text(
     "AND p.media_kind = 'photo' "
     'AND p.taken_local IS NOT NULL AND pc.camera_make IS NOT NULL AND pc.camera_model IS NOT NULL) '
     'SELECT n.photo_key, o.photo_key AS other_key, n.software, oc.software AS other_software, '
-    'n.camera_model '
-    'FROM named n JOIN LATERAL (SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+    'n.camera_model, abs(extract(epoch FROM o.taken_local - n.taken_local))::float8 AS gap_s '
+    'FROM named n JOIN LATERAL (SELECT s.photo_key, s.taken_local FROM photo_state s '
+    'WHERE s.project_id = :project '
     'AND s.taken_local >= n.window_from AND s.taken_local <= n.window_to '
     "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND s.photo_key <> n.photo_key "
     'ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT :per_photo) o ON true '
@@ -126,7 +129,7 @@ async def candidate_pairs(
             'per_photo': CANDIDATES_PER_PHOTO,
         },
     )
-    return [CandidatePair(r[0], r[1], r[2], r[3], r[4]) for r in found]
+    return [CandidatePair(r[0], r[1], r[2], r[3], r[4], float(r[5])) for r in found]
 
 
 async def memberships(
