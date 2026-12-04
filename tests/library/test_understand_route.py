@@ -76,12 +76,21 @@ def _read(kind: str, value: str, label: str, photos: int = 0, **terms: Any) -> q
     return qs.Reading(kind, value, label, photos, terms)
 
 
-def _answer(sentence: str, *, drop: tuple[str, ...] = (), pick: tuple[str, ...] = ()) -> Understood:
+def _answer(
+    sentence: str,
+    *,
+    drop: tuple[str, ...] = (),
+    pick: tuple[str, ...] = (),
+    apply: tuple[str, ...] = (),
+) -> Understood:
     names = {
         'person': {'anna': [_read('person', 'p-anna', 'Anna', person=['p-anna'])]},
         'place': {
             'paris': [_read('place', 'locality:1', 'Paris', 10, place=['locality:1'])],
             'italy': [_read('place', 'country:IT', 'Italy', place=['country:IT'])],
+        },
+        'keyword': {
+            'pizza': [_read('keyword', 'pizza', 'pizza', 9, keyword=['pizza'])],
         },
         'class': {
             'cat': [_read('class', 'cat', 'cat', class_name=['cat'])],
@@ -90,7 +99,7 @@ def _answer(sentence: str, *, drop: tuple[str, ...] = (), pick: tuple[str, ...] 
     }
     names['person']['paris'] = [_read('person', 'p-paris', 'Paris', 500, person=['p-paris'])]
     ctx = qs.Context(TODAY, qs.load_words('en'), first_year=1998)
-    parsed = qs.parse(sentence, qs.Vocabulary(names), ctx, drop=drop, pick=pick)
+    parsed = qs.parse(sentence, qs.Vocabulary(names), ctx, drop=drop, pick=pick, apply=apply)
     return understand._answer(sentence, parsed, WORDS_EN, ctx.words, dropped=bool(drop))
 
 
@@ -107,7 +116,38 @@ def test_the_chips_are_served_in_words_with_the_merged_filter() -> None:
     assert answer.filter == LibraryFilter(
         person=['p-anna'], place=['country:IT'], taken_from='2025-06-01', taken_to='2025-08-31'
     )
-    assert (answer.words, answer.unsure, answer.note) == (None, False, None)
+    assert (answer.words, answer.query, answer.unsure, answer.note) == (None, None, False, None)
+
+
+def test_a_class_and_a_keyword_are_offered_and_the_sentence_is_searched_with_them() -> None:
+    answer = _answer('cats on the beach')
+    (chip,) = answer.chips
+    assert (chip.kind, chip.applied) == ('class', False)
+    assert answer.filter == LibraryFilter()
+    assert answer.query == 'cats on the beach'
+    assert answer.words == 'beach'  # the parse's leftover is unchanged
+    pizza = _answer('pizza in Italy')
+    assert [(c.kind, c.applied) for c in pizza.chips] == [('keyword', False), ('place', True)]
+    assert pizza.filter == LibraryFilter(place=['country:IT'])
+    assert pizza.query == 'pizza'
+
+
+def test_applying_an_offered_chip_makes_it_a_filter_and_takes_its_words_out_of_the_query() -> None:
+    answer = _answer('cats on the beach', apply=('class:cat',))
+    assert [c.applied for c in answer.chips] == [True]
+    assert answer.filter == LibraryFilter(class_name=['cat'])
+    assert answer.query == 'on the beach'
+    # an id the sentence does not offer is ignored, as for `pick` and `drop`
+    assert _answer('cats on the beach', apply=('class:dog', 'place:country:IT')) == _answer(
+        'cats on the beach'
+    )
+
+
+def test_person_place_and_date_words_leave_the_query_and_the_little_words_stay() -> None:
+    answer = _answer('Anna with a cat at the beach in Italy last summer')
+    assert answer.query == 'with a cat at the beach'
+    assert answer.filter.person == ['p-anna']
+    assert _answer('Anna in Italy').query is None
 
 
 def test_a_chip_with_two_readings_names_the_other_in_words() -> None:
@@ -125,14 +165,16 @@ def test_a_rule_chip_is_one_chip_with_its_rule_and_a_label_naming_its_parts() ->
     (chip,) = answer.chips
     assert chip.kind == 'rule'
     assert chip.label == 'Advanced rule: cat or dog'
-    assert answer.filter.rule == chip.filter.rule
-    assert answer.filter.class_name is None
+    assert (chip.applied, answer.filter) == (False, LibraryFilter())
+    assert chip.filter.rule is not None
+    assert _answer('cats or dogs', apply=(chip.chip_id,)).filter.rule == chip.filter.rule
 
 
 def test_nothing_matched_is_the_sentence_as_typed_with_the_served_note() -> None:
     answer = _answer('  a "red door" in the dusk  ')
     assert answer.chips == []
     assert (answer.unsure, answer.words) == (True, 'a "red door" in the dusk')
+    assert answer.query == 'a "red door" in the dusk'
     assert answer.note == WORDS_EN['unsure_note']
     assert answer.filter == LibraryFilter()
 
@@ -156,6 +198,9 @@ def test_taking_every_chip_out_is_not_unsure() -> None:
         'Anna Italy',
         False,
         None,
+    )
+    assert _answer('Anna in Italy', drop=('person:p-anna', 'place:country:IT')).query == (
+        'Anna in Italy'
     )
 
 

@@ -35,9 +35,11 @@ async def get_library_understand(
     session: DbSessionDep, q: Annotated[UnderstandQuery, Query()]
 ) -> Understood:
     """A typed sentence as the chips it names (people, places, dates, cameras, albums, keywords,
-    objects, meanings) and the words left for the search; `drop` removes chips (their words return),
-    `pick` chooses an alternative. The photos are `GET .../library/search` with the served filter and
-    words."""
+    objects, meanings) and the words left for the search. Person, place, date, camera and album chips are
+    applied: their terms are in `filter` and their words are not in `query`. Keyword, object and meaning
+    chips are offered (`applied` false) and rank through `query`; `apply` turns an offered chip into a
+    filter, `drop` removes chips (their words return), `pick` chooses an alternative. The photos are
+    `GET .../library/search` with the served `query` as `q` and the served `filter`."""
     return await understand.understand(session, current_project_id(), q)
 
 

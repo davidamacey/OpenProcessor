@@ -99,24 +99,45 @@ def test_the_literals_are_the_interface_words() -> None:
 def test_the_first_understood_example_is_pizza_in_italy_2019() -> None:
     first = Understood.model_validate(_examples(Understood)[0])
     assert first.sentence == 'pizza in Italy 2019'
-    assert [c.chip_id for c in first.chips] == [
-        'place:country:IT',
-        'date:2019-01-01..2019-12-31',
+    assert [(c.chip_id, c.applied) for c in first.chips] == [
+        ('keyword:pizza', False),
+        ('place:country:IT', True),
+        ('date:2019-01-01..2019-12-31', True),
     ]
-    assert first.words == 'pizza'
+    # the keyword is offered: its word stays in the search words, its term out of the filter
+    assert first.words is None
+    assert first.query == 'pizza'
+    assert first.filter.keyword is None
     assert first.filter.place == ['country:IT']
     assert (first.filter.taken_from, first.filter.taken_to) == ('2019-01-01', '2019-12-31')
     assert first.unsure is False
     assert first.note is None
 
 
-def test_the_second_understood_example_is_one_rule_chip_for_cats_or_dogs() -> None:
+def test_the_second_understood_example_is_one_offered_rule_chip_for_cats_or_dogs() -> None:
     second = Understood.model_validate(_examples(Understood)[1])
     assert second.sentence == 'cats or dogs'
-    assert [c.kind for c in second.chips] == ['rule']
-    assert second.chips[0].filter == second.filter
+    assert [(c.kind, c.applied) for c in second.chips] == [('rule', False)]
+    assert second.chips[0].filter.rule is not None
+    assert second.filter == LibraryFilter()
+    assert second.query == 'cats or dogs'
     assert second.chips[0].chip_id.startswith('rule:')
     assert len(second.chips[0].chip_id) == len('rule:') + 12
+
+
+def test_a_meaning_chip_is_never_applied() -> None:
+    body = next(b for b in _examples(QueryChip) if b['kind'] == 'meaning')
+    assert QueryChip.model_validate(body).applied is False
+    with pytest.raises(ValidationError, match='no terms to apply'):
+        QueryChip.model_validate({**body, 'applied': True})
+
+
+def test_a_chip_names_whether_it_is_applied() -> None:
+    body = _examples(QueryChip)[0]
+    assert QueryChip.model_validate(body).applied is True
+    without = {k: v for k, v in body.items() if k != 'applied'}
+    with pytest.raises(ValidationError, match='applied'):
+        QueryChip.model_validate(without)
 
 
 def test_a_meaning_chip_has_an_empty_filter_in_its_example() -> None:
@@ -192,16 +213,16 @@ def test_the_sentence_limit_is_the_one_of_the_search() -> None:
     assert [m.max_length for m in meta if hasattr(m, 'max_length')] == [500]
 
 
-@pytest.mark.parametrize('field', ['drop', 'pick'])
-def test_at_most_20_chip_ids_are_dropped_or_picked(field: str) -> None:
+@pytest.mark.parametrize('field', ['drop', 'pick', 'apply'])
+def test_at_most_20_chip_ids_are_dropped_picked_or_applied(field: str) -> None:
     assert UnderstandQuery.model_validate({'q': 'a', field: ['x'] * 20}).model_dump()[field]
     with pytest.raises(ValidationError):
         UnderstandQuery.model_validate({'q': 'a', field: ['x'] * 21})
 
 
-def test_drop_and_pick_default_to_empty_lists() -> None:
+def test_drop_pick_and_apply_default_to_empty_lists() -> None:
     query = UnderstandQuery.model_validate({'q': 'beach'})
-    assert (query.drop, query.pick) == ([], [])
+    assert (query.drop, query.pick, query.apply) == ([], [], [])
 
 
 # --- the question and the look-up -----------------------------------------------------------
