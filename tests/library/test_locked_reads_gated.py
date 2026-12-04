@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from fixtures.job_rows import sql
 
 from src.db.repos import library_photo_reads as reads, photo_reads
 from src.db.session import async_session_factory, project_tx
@@ -23,6 +24,7 @@ from src.schemas.curation.library_organise import LibrarySelection
 from src.services.accounts import locked_access
 from src.services.curation import item_embed_inline
 from src.services.library import annotations as photo_acts, photo_detail
+from src.services.near_duplicates.content_key import content_image_id
 
 
 def _session(*, open_folder: bool) -> SessionRecord:
@@ -148,12 +150,26 @@ async def _holds(world: dict[str, Any], image_id: str) -> bool:
         return await photo_detail.library_holds(session, world['project'], image_id)
 
 
+def _give_the_content_id(world: dict[str, Any], photo_key: int) -> str:
+    """The photo carries the id its bytes derive, as ingest gives it: the library holds a photo by content
+    only under that id (``library_holds``), and the seeded ids are random."""
+    ((imohash,),) = sql(world['pg'], 'SELECT imohash FROM photos WHERE photo_key = %s', photo_key)
+    image_id = content_image_id(bytes(imohash).hex())
+    sql(
+        world['pg'],
+        'UPDATE photos SET image_id = %s::uuid WHERE photo_key = %s',
+        image_id,
+        photo_key,
+    )
+    return image_id
+
+
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_a_locked_photo_is_absent_by_content_until_the_folder_is_open(
     world: dict[str, Any],
 ) -> None:
-    image_id = world['ids'][world['keys'][3]]
+    image_id = _give_the_content_id(world, world['keys'][3])
     assert await _holds(world, image_id) is True
     await photo_acts.run_photo_act(
         world['project'],
