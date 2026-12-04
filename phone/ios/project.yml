@@ -53,6 +53,9 @@ targets:
         SWIFT_APPROACHABLE_CONCURRENCY: NO
         DEFINES_MODULE: YES
         PRODUCT_MODULE_NAME: OPPhoneCore
+        # Only Swift imports this module: no Objective-C interface header to copy (that script phase fails under
+        # the user-script sandbox the app targets keep on).
+        SWIFT_INSTALL_OBJC_HEADER: NO
         SKIP_INSTALL: YES
   Cropwright:
     type: application

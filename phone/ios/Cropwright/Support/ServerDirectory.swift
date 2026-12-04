@@ -46,7 +46,7 @@ struct HTTPServerDirectory: ServerDirectory {
     do {
       return try JSONDecoder().decode(type, from: data)
     } catch {
-      throw PhoneError.failed(
+      throw PhoneError.Failed(
         message: String(localized: "The server's answer is not what this app expects: \(error.localizedDescription)"))
     }
   }
@@ -55,13 +55,14 @@ struct HTTPServerDirectory: ServerDirectory {
     -> URLRequest
   {
     guard var components = URLComponents(url: server, resolvingAgainstBaseURL: false) else {
-      throw PhoneError.failed(message: String(localized: "The server address is not valid."))
+      throw PhoneError.Failed(message: String(localized: "The server address is not valid."))
     }
-    components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
+    components.path =
+      components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
       ? path : "/" + components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path
     components.queryItems = query.isEmpty ? nil : query
     guard let url = components.url else {
-      throw PhoneError.failed(message: String(localized: "The server address is not valid."))
+      throw PhoneError.Failed(message: String(localized: "The server address is not valid."))
     }
     var request = URLRequest(url: url, timeoutInterval: 20)
     request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -75,15 +76,15 @@ struct HTTPServerDirectory: ServerDirectory {
     do {
       (data, response) = try await session.data(for: request)
     } catch {
-      throw PhoneError.offline(message: error.localizedDescription)
+      throw PhoneError.Offline(message: error.localizedDescription)
     }
     guard let http = response as? HTTPURLResponse else {
-      throw PhoneError.failed(message: String(localized: "The server did not answer with HTTP."))
+      throw PhoneError.Failed(message: String(localized: "The server did not answer with HTTP."))
     }
     switch http.statusCode {
     case 200..<300: return data
     case 400..<500: throw Self.refusal(status: http.statusCode, body: data)
-    default: throw PhoneError.server(status: UInt16(http.statusCode))
+    default: throw PhoneError.Server(status: UInt16(http.statusCode))
     }
   }
 
@@ -97,7 +98,7 @@ struct HTTPServerDirectory: ServerDirectory {
       let detail: Detail?
     }
     let detail = (try? JSONDecoder().decode(Envelope.self, from: body))?.detail
-    return PhoneError.refused(
+    return PhoneError.Refused(
       status: UInt16(status), code: detail?.error ?? "refused",
       message: detail?.message ?? HTTPURLResponse.localizedString(forStatusCode: status))
   }

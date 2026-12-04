@@ -54,7 +54,8 @@ final class ModelRig {
   let model: AppModel
   let secrets = MemorySecrets()
   let directory = FakeDirectory()
-  let defaults: UserDefaults
+  // UserDefaults is thread-safe; only the cleanup in deinit reads it off the main actor.
+  nonisolated(unsafe) let defaults: UserDefaults
   private let suite: String
   private let folder: URL
 
