@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A Live Photo tile wears a small LIVE badge (icon and word). The viewer has a Live off button: while it is pressed, hovering or pressing a photo no longer plays its motion, on the viewer or the grid (kept for the tab); the Live button still plays the clip on request. A finger held on the picture plays the clip and lifting it stops it; less motion asked for (`prefers-reduced-motion`) has the same effect as Live off, and the clip is fetched only when a gesture starts it.
 - The photo info shows the served HDR words under File, and a collapsed "From your phone" section with what the phone read (text as text, labels as chips, a score as a number, each with the served words and the device). A memory with a title its phone suggested shows it as a suggestion with Use this title (undoable) and Dismiss suggestion; a refusal shows the server's sentence.
 
 - Going back after a drill-down: a page's back link ("All people", "All tracks", "All stacks", ...) does what the browser's Back does when the app has a page before it, so the search keeps its query, a grid its place and the map its view; opened directly (a shared link, a new tab) it goes to the parent screen as before. The Places map keeps its centre and zoom in the address (`center=<lng>,<lat>&zoom=<z>`, replacing the entry as the map moves), so Back from a cell, a reload and a shared link return to the same view.

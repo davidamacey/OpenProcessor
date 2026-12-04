@@ -8,7 +8,9 @@
    * on a touch screen at rest: a long press on the photo starts a selection there. A photo with
    * a served clip (`motion_url`), or a video with a served preview (`preview_url`, null until it
    * is prepared), plays it muted after a 300 ms hover (a mouse or pen only, and not when less
-   * motion is asked for). A search hit of a video says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
+   * motion is asked for; a Live Photo's clip also not while Live is off). A Live Photo wears a
+   * small LIVE badge. The clip is fetched only once the hover has rested; a finger's long press
+   * selects, and the viewer plays the clip on a press. A search hit of a video says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
    * its poster exists the tile shows a video mark in place of a broken picture.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
@@ -19,6 +21,7 @@
   import { placeholderUrl } from '$lib/library/placeholder';
   import { longPress } from '$lib/actions/longPress';
   import { HoverPlay } from '$lib/library/hoverPlay.svelte';
+  import { livePlayback } from '$lib/library/livePlayback.svelte';
   import { CHECK_SHOWN_ON_HOVER, checkClass } from '$lib/library/selectCheck';
   import { SLOTS } from '$lib/library/slots';
   import type { Box } from '$lib/library/timelineLayout';
@@ -69,7 +72,12 @@
     data-month={month}
     data-selected={selected || undefined}
     onclick={onpress}
-    onpointerenter={clip ? (e) => hover.enter(e.pointerType) : undefined}
+    onpointerenter={clip
+      ? (e) => {
+          if (photo.motion_url && !livePlayback.on) return;
+          hover.enter(e.pointerType);
+        }
+      : undefined}
     onpointerleave={clip ? () => hover.leave() : undefined}
     use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
@@ -143,11 +151,17 @@
     >
       {#each badges as badge (badge)}
         <span
-          class="rounded-full bg-black/50 p-1 text-white"
+          class="flex items-center gap-1 rounded-full bg-black/50 p-1 text-white {badge ===
+          'live'
+            ? 'pr-1.5'
+            : ''}"
           data-badge={badge}
           title={badgeTitle(badge)}
         >
           <Icon name={badge} size={12} label={badgeTitle(badge)} />
+          {#if badge === 'live'}<span class="text-meta leading-none font-semibold">
+              LIVE
+            </span>{/if}
         </span>
       {/each}
       {#each fillers as Filler, i (i)}

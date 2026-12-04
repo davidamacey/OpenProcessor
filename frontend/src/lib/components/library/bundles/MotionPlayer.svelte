@@ -1,16 +1,19 @@
 <script lang="ts">
   /**
    * The Live Photo motion, laid over the viewer's picture: the served `motion` file plays, muted,
-   * while the pointer is over the picture or held down on it, or while the Live button is on
-   * (the way for a keyboard and a touch screen); the button is pressed while the clip plays and
-   * a second press stops it. The still stays under it and comes back when the clip ends,
-   * stops, or cannot be played; then a line says so and the button tries again.
-   * A photo with no motion file draws nothing.
+   * while the pointer is over the picture or a finger is held down on it, or while the Live button
+   * is on (the way for a keyboard); the button is pressed while the clip plays and a second press
+   * stops it. The clip is fetched only when one of these starts it, never with the page. The still
+   * stays under it and comes back when the clip ends, stops, or cannot be played; then a line says
+   * so and the button tries again. Live off (kept for the tab, `livePlayback`) and less motion asked
+   * for (`prefers-reduced-motion`) stop the hover and the press from playing; the Live button
+   * still does. A photo with no motion file draws nothing.
    */
   import Icon from '$components/ui/Icon.svelte';
   import { resolveApiUrl } from '$lib/api';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
   import { motionFile } from '$components/library/bundles/bundleView';
+  import { livePlayback } from '$lib/library/livePlayback.svelte';
 
   let { photo }: { photo: PhotoDetail } = $props();
 
@@ -32,7 +35,7 @@
   });
 
   function enter(e: PointerEvent) {
-    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'touch' || !livePlayback.gestureMayPlay()) return;
     ended = false;
     hovering = true;
   }
@@ -41,7 +44,7 @@
     ended = false;
   }
   function down(e: PointerEvent) {
-    if (e.pointerType !== 'touch') return;
+    if (e.pointerType !== 'touch' || !livePlayback.gestureMayPlay()) return;
     ended = false;
     pressing = true;
   }
@@ -79,13 +82,14 @@
 
 {#if motion}
   <div
-    class="absolute inset-0"
+    class="absolute inset-0 select-none [-webkit-touch-callout:none]"
     role="presentation"
     onpointerenter={enter}
     onpointerleave={leave}
     onpointerdown={down}
     onpointerup={up}
     onpointercancel={up}
+    oncontextmenu={(e) => e.preventDefault()}
     data-testid="motion-player"
   >
     {#if active}
@@ -120,6 +124,19 @@
         class={active && !playing ? 'animate-spin' : ''}
       />
       Live
+    </button>
+    <button
+      type="button"
+      class="absolute top-2 left-20 flex min-h-8 items-center gap-1.5 rounded-full bg-black/60 px-2.5 text-meta text-white hover:bg-black/75 touch:min-h-11"
+      aria-pressed={!livePlayback.on}
+      title={livePlayback.on
+        ? 'Turn Live off: hovering or pressing a photo no longer plays its motion'
+        : 'Turn Live on: hovering or pressing a photo plays its motion'}
+      data-testid="motion-live-off"
+      onclick={() => livePlayback.set(!livePlayback.on)}
+    >
+      <Icon name="ban" size={16} />
+      Live off
     </button>
     {#if failed}
       <p
