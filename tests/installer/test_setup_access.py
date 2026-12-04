@@ -70,7 +70,7 @@ def test_no_certificate_says_so_and_leaves_hsts_off(shimmed: Shimmed) -> None:
 
 def test_a_supplied_certificate_turns_hsts_on(shimmed: Shimmed) -> None:
     assert _bind(shimmed).returncode == 0
-    _tls(shimmed).mkdir(parents=True)
+    _tls(shimmed).mkdir(parents=True, exist_ok=True)
     for name in ('fullchain.pem', 'privkey.pem'):
         (_tls(shimmed) / name).write_text('x\n')
     done = _bind(shimmed)
@@ -80,7 +80,7 @@ def test_a_supplied_certificate_turns_hsts_on(shimmed: Shimmed) -> None:
 
 def test_a_self_signed_certificate_keeps_hsts_off_and_says_why(shimmed: Shimmed) -> None:
     assert _bind(shimmed).returncode == 0
-    _tls(shimmed).mkdir(parents=True)
+    _tls(shimmed).mkdir(parents=True, exist_ok=True)
     for name in ('fullchain.pem', 'privkey.pem'):
         (_tls(shimmed) / name).write_text('x\n')
     (shimmed.root / 'inst' / '.install' / 'self_signed_tls').write_text('')

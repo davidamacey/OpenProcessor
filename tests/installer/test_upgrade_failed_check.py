@@ -77,7 +77,7 @@ def test_a_refusal_after_the_files_changed_puts_them_back_too(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
     """The GPU step refuses after the release files and .env were written; this run had stopped the running
-    services for it, and says that they stay stopped."""
+    services for it, and starts the previous version's services again."""
     inst = _tag_install(shimmed, tmp_path)
     shimmed.containers([(PROJECT, str(inst.resolve()), f'{PROJECT}-api', '')])
     before = _tree(inst)
@@ -86,8 +86,8 @@ def test_a_refusal_after_the_files_changed_puts_them_back_too(
     assert done.returncode == 4, text[-2000:]
     assert _tree(inst) == before
     assert 'put back' in text
-    assert 'stay stopped' in text
-    assert './openprocessor start' in text
+    assert 'stay stopped' not in text
+    assert 'started again' in text
 
 
 def test_the_next_run_backs_up_with_the_installed_images_and_upgrades(
