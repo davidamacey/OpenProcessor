@@ -324,3 +324,9 @@ async def test_the_links_of_erased_photos_are_read_for_the_project_only() -> Non
     ((statement, params),) = sent
     assert 'project_id' in statement
     assert params['p'] == PROJECT
+
+
+def test_the_served_sentences_name_no_setting_variable() -> None:
+    for sentence in (service.SENTENCE, service.OFF, service.ONE_MOUNT_REFUSAL):
+        assert 'OP_' not in sentence
+    assert 'in the settings' not in service.OFF
