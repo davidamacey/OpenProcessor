@@ -109,7 +109,8 @@ RESOLUTION_COST: Final = 3.0
 for a big slot costs this much on a whole page, so it goes to a slot it can fill."""
 FRAME_CUT_COST: Final = 3.0
 """Per share of the page a photo fills whose own frame cuts a face or an animal (``frame_cut``): the same
-as a fully blurred one, so such a photo goes to a small slot beside clean photos. A guess; the gate counts
+as a fully blurred one, so such a photo goes to a small slot beside clean photos. A crop that leaves the cut
+subject out (``frame_to_aspect`` with ``drop_cuts``) is not charged. A guess; the gate counts
 the pages whose cut face is the original frame's (6 of the 8 fair pages of w13)."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
@@ -439,7 +440,7 @@ def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Place
     crop out)."""
     box = slot_box(frame, slot)
     aspect = (box[2] - box[0]) / (box[3] - box[1])
-    crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box))
+    crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box), drop_cuts=True)
     if crop is not None:
         clipped = animals_clipped(photo.subject, crop, ANIMAL_LOST_MAX, FRAME_CUT_LOST_MAX)
         if clipped is not None:
@@ -472,7 +473,7 @@ def quality_cost(photo: BookPhoto, placed: Placed, frame: PageFrame) -> float:
     soft = max(0.0, NEUTRAL_SHARPNESS - photo.sharpness) / NEUTRAL_SHARPNESS
     ppi = resolution_of(photo, placed)[0]
     short = max(0.0, 1.0 - ppi / PPI_OK)
-    cut = FRAME_CUT_COST if frame_cut(photo.subject) else 0.0
+    cut = FRAME_CUT_COST if frame_cut(photo.subject, placed.crop) else 0.0
     return share * (SOFT_COST * soft + RESOLUTION_COST * short + cut)
 
 

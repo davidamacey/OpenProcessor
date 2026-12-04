@@ -448,3 +448,86 @@ def test_animals_clipped_allows_less_of_a_box_the_frame_already_cuts() -> None:
     assert framing.animals_clipped(cut, crop, 0.1, 0.06) == 1
     assert framing.animals_clipped(inside, crop, 0.1, 0.02) == 1
     assert framing.animals_clipped(inside, (0.0, 0.0, 1.0, 1.0), 0.1, 0.02) == 0
+
+
+MAIN_FACE = (0.15, 0.3, 0.3, 0.55)
+EDGE_FACE = (0.0, 0.4, 0.04, 0.5)
+"""A background face the photo's own left edge cuts, smaller than ``MAIN_FACE``."""
+
+
+def _shows(crop: tuple[float, float, float, float], box: tuple[float, float, float, float]) -> bool:
+    return framing.shown_share(box, crop) > framing.SHOWN_SHARE
+
+
+def test_a_print_crop_leaves_out_a_background_face_the_frame_cuts_when_it_can() -> None:
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, EDGE_FACE))
+    kept = framing.frame_to_aspect(subject, 1.0)
+    dropped = framing.frame_to_aspect(subject, 1.0, drop_cuts=True)
+    assert kept is not None
+    assert _shows(kept, EDGE_FACE)  # the plain rule reaches the photo's edge beside the main face
+    assert dropped is not None
+    assert not _shows(dropped, EDGE_FACE)
+    assert _shows(dropped, grow_face(MAIN_FACE))
+    assert framing.shown_share(grow_face(MAIN_FACE), dropped) == pytest.approx(1.0)
+    assert dropped[2] - dropped[0] == pytest.approx(kept[2] - kept[0])  # no zoom needed here
+
+
+def test_a_crop_that_spans_the_photo_zooms_in_to_leave_the_cut_face_out() -> None:
+    main = (0.4, 0.3, 0.55, 0.6)
+    edge = (0.0, 0.5, 0.05, 0.65)
+    subject = PhotoSubject(6000, 4000, faces=(main, edge))
+    plain = framing.frame_to_aspect(subject, 1.5)
+    assert plain == (0.0, 0.0, 1.0, 1.0)
+    crop = framing.frame_to_aspect(subject, 1.5, drop_cuts=True)
+    assert crop is not None
+    assert not _shows(crop, edge)
+    assert framing.shown_share(grow_face(main), crop) == pytest.approx(1.0)
+    width, height = crop[2] - crop[0], crop[3] - crop[1]
+    assert width * 1.5 / height == pytest.approx(1.5)
+    assert width >= framing.DROP_SCALES[-1]
+
+
+def test_a_cut_face_is_kept_when_dropping_it_would_zoom_past_the_floor() -> None:
+    main = (0.4, 0.3, 0.55, 0.6)
+    edge = (0.0, 0.5, 0.3, 0.65)  # reaches in too far: no crop above the floor leaves it out
+    subject = PhotoSubject(6000, 4000, faces=(main, edge))
+    assert framing.frame_to_aspect(subject, 1.5, drop_cuts=True) == (0.0, 0.0, 1.0, 1.0)
+
+
+def test_a_face_the_frame_cuts_is_never_dropped_when_it_is_the_main_subject() -> None:
+    big_cut = (0.0, 0.2, 0.3, 0.6)
+    small_whole = (0.35, 0.3, 0.4, 0.4)
+    alone = PhotoSubject(6000, 4000, faces=(big_cut,))
+    assert framing.frame_to_aspect(alone, 1.0, drop_cuts=True) == framing.frame_to_aspect(
+        alone, 1.0
+    )
+    beside = PhotoSubject(6000, 4000, faces=(big_cut, small_whole))
+    crop = framing.frame_to_aspect(beside, 1.0, drop_cuts=True)
+    assert crop is not None
+    assert _shows(crop, big_cut)
+
+
+def test_a_person_box_around_a_dropped_face_does_not_pull_it_back_into_the_crop() -> None:
+    person = (0.0, 0.3, 0.12, 0.9)
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, EDGE_FACE), persons=(person,))
+    crop = framing.frame_to_aspect(subject, 1.0, drop_cuts=True)
+    assert crop is not None
+    assert not _shows(crop, EDGE_FACE)
+
+
+def test_a_background_animal_the_frame_cuts_is_left_out_and_not_counted_as_clipped() -> None:
+    cut_animal = (0.0, 0.5, 0.1, 0.7)
+    main = (0.35, 0.3, 0.5, 0.55)
+    subject = PhotoSubject(6000, 4000, faces=(main,), animals=(cut_animal,))
+    assert _shows(framing.frame_to_aspect(subject, 1.0) or FULL_FRAME, cut_animal)
+    crop = framing.frame_to_aspect(subject, 1.0, drop_cuts=True)
+    assert crop is not None
+    assert not _shows(crop, cut_animal)
+    assert framing.animals_clipped(subject, crop, 0.1, 0.02) == 0
+
+
+def test_frame_cut_counts_only_the_cut_subjects_the_crop_shows() -> None:
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, EDGE_FACE))
+    assert framing.frame_cut(subject)
+    assert framing.frame_cut(subject, (0.0, 0.0, 0.7, 1.0))
+    assert not framing.frame_cut(subject, (0.1, 0.0, 0.8, 1.0))

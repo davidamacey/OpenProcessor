@@ -340,7 +340,7 @@ def _row_counts(page: Page) -> list[int]:
 
 @pytest.mark.parametrize('columns', [3, 4, 5, 6, 8])
 @pytest.mark.parametrize('extra', [1, 2, 3, 5, 7, 11])
-def test_a_page_that_is_not_full_has_even_rows_and_never_a_lone_last_row(
+def test_a_page_that_is_not_full_has_full_rows_and_one_short_row_last(
     columns: int, extra: int
 ) -> None:
     _p, _n, _d, full = _sheet(1000, columns)
@@ -348,32 +348,31 @@ def test_a_page_that_is_not_full_has_even_rows_and_never_a_lone_last_row(
     _photos, _names, _dates, out = _sheet(2 * per_page + extra, columns)
     for page in out.pages:
         counts = _row_counts(page)
-        assert max(counts) - min(counts) <= 1, counts
         assert len(counts) == math.ceil(len(page.slots) / columns), counts
-        if len(page.slots) > columns:
-            assert counts[-1] > 1, counts
+        assert all(c == columns for c in counts[:-1]), counts
+        assert counts[-1] == len(page.slots) - columns * (len(counts) - 1)
 
 
 @pytest.mark.parametrize('columns', [4, 6])
-def test_a_page_that_is_not_full_is_centred_across_and_down(columns: int) -> None:
+def test_a_page_that_is_not_full_starts_at_the_grid_top_left_and_leaves_the_rest_blank_below(
+    columns: int,
+) -> None:
     _p, _n, _d, full = _sheet(1000, columns)
     per_page = len(full.pages[0].slots)
     _photos, _names, _dates, out = _sheet(2 * per_page + 5, columns)
-    safe = out.pages[0].frame.safe_box
     for page in out.pages[:-2]:
         assert len(page.slots) == per_page
+    grid = full.pages[0]
     for page in out.pages[-2:]:
-        for y in {round(s.box_mm[1], 2) for s in page.slots}:
-            row = [s for s in page.slots if round(s.box_mm[1], 2) == y]
-            left = min(s.box_mm[0] for s in row) - safe[0]
-            right = safe[2] - max(s.box_mm[2] for s in row)
-            assert left == pytest.approx(right, abs=0.05)
-        first_row = min(s.box_mm[1] for s in page.slots)
-        top_gap = first_row - min(s.box_mm[1] for s in full.pages[0].slots)
-        bottom_gap = max(s.box_mm[3] for s in full.pages[0].slots) - max(
-            s.box_mm[3] for s in page.slots
+        assert min(s.box_mm[1] for s in page.slots) == pytest.approx(
+            min(s.box_mm[1] for s in grid.slots), abs=0.05
         )
-        assert top_gap == pytest.approx(bottom_gap, abs=0.05)
+        assert min(s.box_mm[0] for s in page.slots) == pytest.approx(
+            min(s.box_mm[0] for s in grid.slots), abs=0.05
+        )
+        for slot, place in zip(page.slots, grid.slots, strict=False):
+            assert slot.box_mm == pytest.approx(place.box_mm, abs=0.05)
+        assert max(s.box_mm[3] for s in page.slots) < max(s.box_mm[3] for s in grid.slots) - 1.0
 
 
 def test_each_photo_is_whole_in_its_cell_and_the_cells_are_equal() -> None:

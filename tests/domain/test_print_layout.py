@@ -9,7 +9,15 @@ import typing
 import pytest
 
 from src.domain import print_layout as pl
-from src.domain.framing import FACE_MARGIN, PhotoSubject, animal_losses, frame_to_aspect, grow_face
+from src.domain.framing import (
+    FACE_MARGIN,
+    PhotoSubject,
+    animal_losses,
+    frame_cut,
+    frame_to_aspect,
+    grow_face,
+    shown_share,
+)
 from src.domain.memory_timeline import FULL_FRAME, Rect
 from src.domain.print_geometry import LADDER, Slot, load_catalogue
 from src.schemas.curation import library_prints as wire
@@ -950,3 +958,19 @@ def test_a_chapter_with_words_of_its_own_keeps_them() -> None:
     photos = [dataclasses.replace(p, chapter=chapter) for p in _plain_photos(28)]
     book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
     assert _chapter_page_words(book)[0]['caption'] == 'The long way round'
+
+
+def test_a_slot_crop_leaves_out_a_background_face_the_photos_frame_cuts_and_is_not_charged_for_it() -> (
+    None
+):
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
+    main, edge = (0.4, 0.3, 0.55, 0.6), (0.0, 0.5, 0.05, 0.65)
+    photo = pl.BookPhoto(1, PhotoSubject(6000, 4000, faces=(main, edge)))
+    placed = pl.place_photo(photo, frame, slot)
+    assert placed.fit == 'fill'
+    assert shown_share(edge, placed.crop) == 0.0
+    assert shown_share(grow_face(main), placed.crop) == pytest.approx(1.0)
+    assert not frame_cut(photo.subject, placed.crop)
+    shown = dataclasses.replace(placed, crop=FULL_FRAME)
+    assert pl.quality_cost(photo, shown, frame) > pl.quality_cost(photo, placed, frame)

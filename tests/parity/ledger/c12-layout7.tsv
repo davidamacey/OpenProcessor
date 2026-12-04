@@ -1,0 +1,3 @@
+# Lane c12-layout7 (chapter 12): a contact sheet that is not full is top-aligned in full rows, not centred in even rows.
+tests/domain/test_print_sheets.py::test_a_page_that_is_not_full_has_even_rows_and_never_a_lone_last_row	gone: the rule is replaced; a short page keeps full rows and one short last row (test_a_page_that_is_not_full_has_full_rows_and_one_short_row_last)
+tests/domain/test_print_sheets.py::test_a_page_that_is_not_full_is_centred_across_and_down	gone: the rule is replaced; a short page starts at the grid top left with the blank rows below (test_a_page_that_is_not_full_starts_at_the_grid_top_left_and_leaves_the_rest_blank_below)

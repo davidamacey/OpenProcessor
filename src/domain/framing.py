@@ -27,7 +27,7 @@ framing gives its shot is the person's and wins.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import pairwise, product
 from typing import TYPE_CHECKING, Final
 
 from src.domain.memory_timeline import (
@@ -78,6 +78,15 @@ boxes to the photo, so a subject the frame cuts has a box that runs to the edge 
 gate counts the pages whose cut face is the original frame's)."""
 EDGE_SNAP: Final = 0.01
 """A crop that would start or end within this share of the photo of an edge a face reaches runs to that edge."""
+SHOWN_SHARE: Final = 0.02
+"""A box with no more than this share inside a crop is not shown by it (a sliver is not a face)."""
+DROP_SCALES: Final = (1.0, 0.95, 0.9, 0.85, 0.8)
+"""The sizes, as shares of the largest crop of the aspect, a print crop may shrink to so as to leave out a
+background face or animal the photo's own frame cuts. A guess: the floor loses 36% of the area and a fifth
+of the pixels of each side, which the page programme prices through the crop's waste and ppi; the chapter 12
+gate counts the pages whose cut face is the original frame's."""
+MAX_DROPPED: Final = 3
+"""The most cut boxes one crop is asked to leave out; the rest stay as the plain rule leaves them."""
 _EPS: Final = 1e-9
 _PRECISION: Final = 9
 
@@ -311,16 +320,78 @@ def _with_others(
     return held
 
 
-def frame_to_aspect(
-    subject: PhotoSubject, aspect: float, *, keep: Rect = FULL_FRAME
+def _away(
+    xs: tuple[float, float],
+    ys: tuple[float, float],
+    size: tuple[float, float],
+    boxes: Sequence[Rect],
+) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """The origins of a ``size`` crop that stay inside ``xs`` and ``ys`` and clear every one of ``boxes`` on
+    one axis (the crop starts past the box, or ends before it, with ``EDGE_SNAP`` to spare). A box is left
+    through the side of the photo it touches first, then through the others; ``None`` when no way clears them
+    all."""
+    bounds = (xs, ys)
+    ways: list[list[tuple[int, float, float]]] = []
+    for box in boxes:
+        options = []
+        for axis in (0, 1):
+            past = (axis, box[axis + 2] + EDGE_SNAP, float('inf'))
+            before = (axis, float('-inf'), box[axis] - EDGE_SNAP - size[axis])
+            options.append((box[axis] > EDGE_TOUCH, past))
+            options.append((box[axis + 2] < 1.0 - EDGE_TOUCH, before))
+        ways.append([o for _far, o in sorted(options, key=lambda t: t[0])])
+    for choice in product(*ways):
+        lo, hi = [bounds[0][0], bounds[1][0]], [bounds[0][1], bounds[1][1]]
+        for axis, low, high in choice:
+            lo[axis], hi[axis] = max(lo[axis], low), min(hi[axis], high)
+        if lo[0] <= hi[0] + _EPS and lo[1] <= hi[1] + _EPS:
+            return (lo[0], hi[0]), (lo[1], hi[1])
+    return None
+
+
+def shown_share(box: Sequence[float], crop: Sequence[float]) -> float:
+    """The share of ``box`` that lies inside ``crop``."""
+    w = max(0.0, min(crop[2], box[2]) - max(crop[0], box[0]))
+    h = max(0.0, min(crop[3], box[3]) - max(crop[1], box[1]))
+    return w * h / _area(box)
+
+
+def background_cuts(subject: PhotoSubject) -> tuple[Rect, ...]:
+    """The faces and animals (of ``ANIMAL_MIN_AREA`` and up) that the photo's own frame cuts and that are
+    background: the photo also holds a face or an animal that its frame does not cut and that is at least as
+    large. A cut subject with none such beside it is the photo's subject, and no crop drops it."""
+    animals = [a for a in subject.animals if _area(a) >= ANIMAL_MIN_AREA]
+    things = [*subject.faces, *animals]
+    whole = [_area(b) for b in things if not touches_edge(b)]
+    if not whole:
+        return ()
+    return tuple(b for b in things if touches_edge(b) and _area(b) <= max(whole))
+
+
+def _without(subject: PhotoSubject, cuts: Sequence[Rect]) -> PhotoSubject:
+    """``subject`` without the ``cuts`` and the person boxes those faces stand in."""
+    heads = [((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in cuts if c in subject.faces]
+    return replace(
+        subject,
+        faces=tuple(f for f in subject.faces if f not in cuts),
+        animals=tuple(a for a in subject.animals if a not in cuts),
+        persons=tuple(
+            p
+            for p in subject.persons
+            if not any(p[0] <= x <= p[2] and p[1] <= y <= p[3] for x, y in heads)
+        ),
+    )
+
+
+def _frame(
+    subject: PhotoSubject,
+    aspect: float,
+    keep: Rect,
+    scale: float = 1.0,
+    away: Sequence[Rect] = (),
 ) -> Rect | None:
-    """The largest crop of ``aspect`` (width over height, in pixels) that holds every grown face with its
-    margin inside the ``keep`` part of the crop (a rectangle of fractions of the crop: the visible, safe
-    part of a slot that runs into the bleed), placed as ``_place`` aims it at the subject; ``None`` when no
-    crop of that aspect holds the faces. The person boxes are a softer guard: the crop also holds as many
-    of them, largest first, as it can without giving up a face."""
     face = face_union(subject)
-    cw, ch = _crop_size(subject.aspect, aspect)
+    cw, ch = (side * scale for side in _crop_size(subject.aspect, aspect))
     xs = _origins(0.0, 1.0, cw, None if face is None else (face[0], face[2]), (keep[0], keep[2]))
     ys = _origins(0.0, 1.0, ch, None if face is None else (face[1], face[3]), (keep[1], keep[3]))
     if xs is None or ys is None:
@@ -330,6 +401,11 @@ def frame_to_aspect(
     if held != face and held is not None:
         xs = _origins(0.0, 1.0, cw, (held[0], held[2]), (keep[0], keep[2])) or xs
         ys = _origins(0.0, 1.0, ch, (held[1], held[3]), (keep[1], keep[3])) or ys
+    if away:
+        clear = _away(xs, ys, (cw, ch), away)
+        if clear is None:
+            return None
+        xs, ys = clear
     aim = subject_box(subject)
     avoid = [*(person_head(p) for p in subject.persons), *animals]
     x0 = _place(*xs, cw, (aim[0], aim[2]), [(h[0], h[2]) for h in avoid])
@@ -338,6 +414,28 @@ def frame_to_aspect(
         x0 = _snap_to_edge(x0, xs, cw, (held[0], held[2]))
         y0 = _snap_to_edge(y0, ys, ch, (held[1], held[3]))
     return _tidy((x0, y0, x0 + cw, y0 + ch))
+
+
+def frame_to_aspect(
+    subject: PhotoSubject, aspect: float, *, keep: Rect = FULL_FRAME, drop_cuts: bool = False
+) -> Rect | None:
+    """The largest crop of ``aspect`` (width over height, in pixels) that holds every grown face with its
+    margin inside the ``keep`` part of the crop (a rectangle of fractions of the crop: the visible, safe
+    part of a slot that runs into the bleed), placed as ``_place`` aims it at the subject; ``None`` when no
+    crop of that aspect holds the faces. The person boxes are a softer guard: the crop also holds as many
+    of them, largest first, as it can without giving up a face.
+
+    ``drop_cuts`` (a printed page, which shows a photo large and still) first tries a crop that leaves out
+    the background faces and animals the photo's own frame cuts (``background_cuts``): the plain crop at
+    each of ``DROP_SCALES``, largest first, with the main subjects held and no cut box shown. When none
+    does, the plain crop stands."""
+    if drop_cuts and (cuts := background_cuts(subject)):
+        kept = _without(subject, cuts)
+        for scale in DROP_SCALES:
+            crop = _frame(kept, aspect, keep, scale, cuts[:MAX_DROPPED])
+            if crop is not None and all(shown_share(c, crop) <= SHOWN_SHARE for c in cuts):
+                return crop
+    return _frame(subject, aspect, keep)
 
 
 def animal_losses(subject: PhotoSubject, crop: Rect) -> tuple[float, ...]:
@@ -359,8 +457,15 @@ def animals_clipped(
     subject: PhotoSubject, crop: Rect, limit: float, cut_limit: float
 ) -> int | None:
     """How many animal boxes ``crop`` clips, or ``None`` when it leaves out more of one than allowed: ``limit``
-    of a box, ``cut_limit`` of a box the photo's own frame already cuts (it runs to the photo's edge)."""
-    cut = tuple(a for a in subject.animals if touches_edge(a))
+    of a box, ``cut_limit`` of a box the photo's own frame already cuts (it runs to the photo's edge). A
+    background animal the frame cuts (``background_cuts``) that ``crop`` leaves out altogether is not clipped
+    but dropped."""
+    dropped = background_cuts(subject)
+    cut = tuple(
+        a
+        for a in subject.animals
+        if touches_edge(a) and not (a in dropped and shown_share(a, crop) <= SHOWN_SHARE)
+    )
     free = tuple(a for a in subject.animals if not touches_edge(a))
     tight = animal_losses(replace(subject, animals=cut), crop)
     loose = animal_losses(replace(subject, animals=free), crop)
@@ -374,11 +479,14 @@ def touches_edge(box: Sequence[float]) -> bool:
     return min(box[0], box[1], 1.0 - box[2], 1.0 - box[3]) <= EDGE_TOUCH
 
 
-def frame_cut(subject: PhotoSubject) -> bool:
-    """Whether the photo's own frame cuts a face or an animal (of ``ANIMAL_MIN_AREA`` and up): no crop of it
-    can show that subject whole, so a page does not give the photo a big slot."""
+def frame_cut(subject: PhotoSubject, crop: Rect = FULL_FRAME) -> bool:
+    """Whether the photo's own frame cuts a face or an animal (of ``ANIMAL_MIN_AREA`` and up) that ``crop``
+    shows: no crop of it can show that subject whole, so a page does not give the photo a big slot, unless
+    the crop leaves the cut subject out."""
     animals = (a for a in subject.animals if _area(a) >= ANIMAL_MIN_AREA)
-    return any(touches_edge(b) for b in (*subject.faces, *animals))
+    return any(
+        touches_edge(b) and shown_share(b, crop) > SHOWN_SHARE for b in (*subject.faces, *animals)
+    )
 
 
 def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:

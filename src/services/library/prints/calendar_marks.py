@@ -50,6 +50,12 @@ FAVOURITE_BONUS: Final = 0.01
 EDGE_MARGIN: Final = 0.02
 """A face (grown for its hair and its sides, as the framing grows it) this near the edge of the original
 photo, as a share of its size, counts as cut by it."""
+PINNED_MARGIN: Final = 0.06
+"""A face this near the edge of the original (measured as ``EDGE_MARGIN`` is) is not cut but pressed against
+it: a crop cannot add the room, so a faces-at-the-bottom photo stays one on the page (a guess; the chapter 12
+gate counts the calendar pages the judges call faces crammed at an edge)."""
+PINNED_COST: Final = 0.5
+"""The share of a cut face's penalty a pressed face costs."""
 EDGE_PENALTY: Final = 0.2
 """Taken off the value of a photo whose faces are all cut by the original's edge; scaled by the share
 of its faces that are."""
@@ -88,21 +94,37 @@ def months_of(year: int, start_month: int) -> tuple[Month, ...]:
     )
 
 
+def _grown_within(face: Sequence[float], margin: float) -> bool:
+    """Whether a face grown as the framing grows it comes within ``margin`` of the photo's edge, as a share
+    of its own size."""
+    x0, y0, x1, y1 = face
+    w, h = x1 - x0, y1 - y0
+    return (
+        x0 - GROW_SIDE * w < margin
+        or y0 - GROW_UP * h < margin
+        or x1 + GROW_SIDE * w > 1.0 - margin
+        or y1 > 1.0 - margin
+    )
+
+
 def edge_share(subject: PhotoSubject | None) -> float:
-    """The share of the faces of ``subject`` that the original photo's own edge cuts or all but cuts."""
+    """How much of the faces of ``subject`` the original photo's own edge cuts, or presses against so that no
+    crop can give them room (``PINNED_COST`` of a cut one). The larger of the share of the faces and the
+    share of their area, so a big face run off the edge counts for more than the small faces beside it."""
     if subject is None or not subject.faces:
         return 0.0
-    cut = 0
-    for x0, y0, x1, y1 in subject.faces:
-        w, h = x1 - x0, y1 - y0
-        if (
-            x0 - GROW_SIDE * w < EDGE_MARGIN
-            or y0 - GROW_UP * h < EDGE_MARGIN
-            or x1 + GROW_SIDE * w > 1.0 - EDGE_MARGIN
-            or y1 > 1.0 - EDGE_MARGIN
-        ):
-            cut += 1
-    return cut / len(subject.faces)
+    cost = [
+        1.0
+        if _grown_within(f, EDGE_MARGIN)
+        else PINNED_COST
+        if _grown_within(f, PINNED_MARGIN)
+        else 0.0
+        for f in subject.faces
+    ]
+    areas = [(f[2] - f[0]) * (f[3] - f[1]) for f in subject.faces]
+    by_count = sum(cost) / len(cost)
+    by_area = sum(c * a for c, a in zip(cost, areas, strict=True)) / sum(areas)
+    return max(by_count, by_area)
 
 
 def _rank(shot: Shot, subjects: Mapping[int, PhotoSubject]) -> tuple[float, dt.datetime, int]:
