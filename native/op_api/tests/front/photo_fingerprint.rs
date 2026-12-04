@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::body::Body;
 use http::StatusCode;
@@ -19,6 +20,20 @@ const CALL: &str = "/internal/photo-path/v1/fingerprint";
 /// `b"abc"`: the key name of an original in the tests of `capture`; it is not a picture.
 pub const ABC: &[u8] = b"abc";
 pub const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+/// The modification time every file the [`Store`] writes has, in nanoseconds since the epoch: a
+/// value with a nanosecond part, so a front that answered seconds or microseconds would differ.
+pub const MTIME_NS: i64 = 1_700_000_000_123_456_789;
+
+fn set_mtime(path: &Path, mtime_ns: i64) {
+    let at = UNIX_EPOCH + Duration::from_nanos(u64::try_from(mtime_ns).unwrap());
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
 
 /// The committed test pictures of the host decoder, under the repository root.
 const HOST_IMAGES: &str = "native/frame_engine/tests/golden/host";
@@ -93,6 +108,7 @@ impl Store {
     fn write(path: &Path, bytes: &[u8]) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
+        set_mtime(path, MTIME_NS);
     }
 
     /// A landed file; the key is `landing/12/<name>`.
@@ -142,7 +158,7 @@ pub fn results(answer: &Answer) -> Vec<Value> {
 }
 
 fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str) -> Value {
-    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256})
+    json!({"key": key, "size": size, "mtime_ns": MTIME_NS, "imohash": imohash, "sha256": sha256})
 }
 
 #[tokio::test]
@@ -187,6 +203,37 @@ async fn an_original_answers_as_the_same_bytes_under_landing_do() {
         let want = |key: &str| fingerprint(key, BIG_LEN, BIG_IMOHASH, BIG_SHA256);
         assert_eq!(got[0], want(&landed));
         assert_eq!(got[1], want(&kept));
+    })
+    .await;
+}
+
+/// An edit saved over a file in place is a new `mtime_ns` and new hashes in the next answer, and
+/// the answer's `mtime_ns` is the file's own modification time to the nanosecond, with or without
+/// the header size.
+#[tokio::test]
+async fn an_edit_in_place_changes_mtime_ns_and_the_hashes_together() {
+    bounded("fingerprint_mtime", async {
+        let store = Store::new(&[]);
+        let key = store.source("a/edited.jpg", &host_image(SMALL));
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let first = results(&call(&internal, CALL, std::slice::from_ref(&key)).await);
+        assert_eq!(first[0]["mtime_ns"], MTIME_NS);
+
+        let path = store.sources.join("source_root/a/edited.jpg");
+        let later = MTIME_NS + 86_400_000_000_007;
+        fs::write(&path, big()).unwrap();
+        set_mtime(&path, later);
+        for sized in [false, true] {
+            let answer = if sized {
+                call_with_size(&internal, std::slice::from_ref(&key)).await
+            } else {
+                call(&internal, CALL, std::slice::from_ref(&key)).await
+            };
+            let got = results(&answer);
+            assert_eq!(got[0]["mtime_ns"], later, "sized: {sized}");
+            assert_eq!(got[0]["sha256"], BIG_SHA256, "sized: {sized}");
+            assert_eq!(got[0]["size"], BIG_LEN, "sized: {sized}");
+        }
     })
     .await;
 }
