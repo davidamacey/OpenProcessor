@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Mapping, Sequence
 
 PLAIN: Final = 'plain'
@@ -106,6 +107,16 @@ def years_line(years: Sequence[int], table: Mapping[str, Any]) -> str:
     if len(years) > MAX_GROUP:
         return str(words['range'].format(first=years[0], last=years[-1]))
     return str(words['list'].format(years=join_list([str(y) for y in years], table)))
+
+
+def day_line(day: dt.date, table: Mapping[str, Any]) -> str:
+    """A day in the table's own date style ("December 13, 2020"), the one written wherever a title
+    names a single day."""
+    return str(
+        table['dates']['day'].format(
+            month=table['months'][day.month - 1], day=day.day, year=day.year
+        )
+    )
 
 
 def plural(count: int, name: str, table: Mapping[str, Any]) -> str:

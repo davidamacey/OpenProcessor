@@ -69,7 +69,7 @@ def test_one_chapter_takes_the_memory_title_and_many_are_named_by_their_month() 
 
 def test_two_chapters_of_one_month_are_told_apart_by_their_date() -> None:
     both = Selection((pick(shot(1, 1), 0), pick(shot(2, 20), 1)), 2)
-    assert builder.chapter_titles(both, 'Summer', TEMPLATES) == ('2019-06-01', '2019-06-20')
+    assert builder.chapter_titles(both, 'Summer', TEMPLATES) == ('June 1, 2019', 'June 20, 2019')
 
 
 def test_a_period_memory_is_titled_by_its_unit_and_a_person_memory_by_the_person() -> None:

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import (
     config as config_repo,
@@ -38,6 +38,7 @@ from src.domain.memory_titles import (
     PERSON_SHARE,
     PLAIN,
     choose_variant,
+    day_line,
     load_templates,
     plural,
     why_line,
@@ -247,18 +248,16 @@ def title_facts(
     return TitleFacts(facts, variant, event_kind, templates, language)
 
 
-def chapter_titles(
-    chosen: Selection, title: str, templates: Mapping[str, object]
-) -> tuple[str, ...]:
+def chapter_titles(chosen: Selection, title: str, templates: Mapping[str, Any]) -> tuple[str, ...]:
     first: dict[int, dt.datetime] = {}
     for pick in chosen.picks:
         first.setdefault(pick.chapter, pick.shot.taken)
     if len(first) <= 1:
         return tuple(title for _ in first)
     months = templates['months']
-    names = [f'{months[t.month - 1]} {t.year}' for t in first.values()]  # type: ignore[index]
+    names = [f'{months[t.month - 1]} {t.year}' for t in first.values()]
     return tuple(
-        t.date().isoformat() if names.count(n) > 1 else n
+        day_line(t.date(), templates) if names.count(n) > 1 else n
         for t, n in zip(first.values(), names, strict=True)
     )
 

@@ -4,6 +4,9 @@
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
   ],
+  "dates": {
+    "day": "{month} {day}, {year}"
+  },
   "list": {
     "two": "{a} and {b}",
     "three": "{a}, {b} and {c}",
