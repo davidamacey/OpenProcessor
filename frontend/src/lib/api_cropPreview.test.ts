@@ -21,14 +21,14 @@ describe('getPreviewUrl', () => {
   });
 
   it('asks for the box with its surroundings in context mode', () => {
-    const url = new URL(getPreviewUrl(SERVED, 'context'), 'http://x');
+    const url = new URL(getPreviewUrl(SERVED, 'context')!, 'http://x');
     expect(url.searchParams.get('pad')).toBe('0.6');
   });
 
   it('never asks the server to draw the outline', () => {
     for (const mode of ['tight', 'context'] as const) {
       expect(
-        new URL(getPreviewUrl(SERVED, mode), 'http://x').searchParams.has('outline'),
+        new URL(getPreviewUrl(SERVED, mode)!, 'http://x').searchParams.has('outline'),
       ).toBe(false);
     }
   });
@@ -52,7 +52,7 @@ describe('getPreviewBox', () => {
     const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://x');
     expect(url.pathname).toMatch(/\/crops\/crop%201\/preview_box$/);
     expect(url.searchParams.get('pad')).toBe(
-      new URL(getPreviewUrl(SERVED, 'context'), 'http://x').searchParams.get('pad'),
+      new URL(getPreviewUrl(SERVED, 'context')!, 'http://x').searchParams.get('pad'),
     );
   });
 });
