@@ -36,6 +36,13 @@ class GlobalApi(HttpApi):
         self._prefix = API_PREFIX
 
 
+# The project slug the operator gives the walk, as ``--help`` documents it; the walk derives ``-src2`` and
+# ``-combined`` sub-projects from it and the product's slug limit applies to those.
+WALK_PROJECT_TEMPLATE = 'acc-ch11-{target}-{n}'
+BASE36 = 36
+DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+
 @dataclass
 class Options:
     """The operator's flags a row reads; a flag a row needs and lacks makes the row refuse, never guess."""
@@ -43,6 +50,7 @@ class Options:
     walk_cmd: str = ''
     train_gpu: str = '0'
     bucket_rm_cmd: str = ''
+    bucket_put_cmd: str = ''
     apple_data_root: Path | None = None
     job_seconds: float = JOB_SECONDS
     restore_seconds: float = RESTORE_SECONDS
@@ -160,14 +168,29 @@ def verify_passed(run: dict[str, Any]) -> bool:
     )
 
 
+def base36(number: int) -> str:
+    digits = []
+    while True:
+        number, digit = divmod(number, BASE36)
+        digits.append(DIGITS[digit])
+        if not number:
+            return ''.join(reversed(digits))
+
+
 def walk_argv(ctx: Ctx, target: str, index: int) -> list[str]:
     """``--walk-cmd`` as an argument list for the ``index``-th target run.
 
-    ``{target}`` is the target's name and ``{n}`` a stamp unique to this run and target (``<run_stamp>-<index>``),
-    replaced before the command is split: a deleted project's slug is retired and a walk refuses a reused work folder,
-    so each target's walk needs its own project and work folder.
+    ``{target}`` is the target's name and ``{n}`` a stamp unique to this run and target (the run stamp and the target's
+    index, each in base 36: 6 + 1 characters for years to come), replaced before the command is split: a deleted
+    project's slug is retired and a walk refuses a reused work folder, so each target's walk needs its own project
+    and work folder. The stamp is short because the walk's sub-project slugs add ``-combined`` to the project's slug
+    and a slug is at most ``PROJECT_SLUG_MAX_LEN`` characters.
     """
-    stamp = f'{ctx.run_stamp}-{index}'
+    if not 0 <= index < BASE36:
+        raise StackError(
+            f'the walk stamp holds the target index in one character: target {index} is past it'
+        )
+    stamp = f'{base36(ctx.run_stamp)}{base36(index)}'
     return shlex.split(ctx.options.walk_cmd.replace('{target}', target).replace('{n}', stamp))
 
 

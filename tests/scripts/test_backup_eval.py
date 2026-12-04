@@ -303,7 +303,11 @@ def test_the_compacted_tables_are_the_deltas_and_every_base_table_of_the_compact
     assert set(snapshot.COMPACTED) == (
         {'sum_deltas', CARD_TABLE} | {s.table for s in SPECS} | {c.table for c in CLUSTER_SUMMARIES}
     )
-    assert set(snapshot.COUNT_IGNORE) == set(snapshot.RESTORE_WRITES) | set(snapshot.COMPACTED)
+    assert set(snapshot.COUNT_IGNORE) == (
+        set(snapshot.RESTORE_WRITES)
+        | set(snapshot.COMPACTED)
+        | set(snapshot.ACCOUNT_RESTORE_WRITES)
+    )
 
 
 def test_a_moved_count_of_a_compacted_table_is_no_count_difference() -> None:
@@ -423,6 +427,7 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     got = rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('roundtrip_table_count_differences', 'pass'),
+        ('roundtrip_account_restore_writes', 'pass'),
         ('roundtrip_folded_summary_differences', 'pass'),
         ('roundtrip_person_table_hash_differences', 'pass'),
         ('roundtrip_original_hash_differences', 'pass'),
@@ -1083,10 +1088,7 @@ def test_an_erased_key_missing_from_the_files_must_be_named_by_the_run(
 def test_the_bucket_row_passes_when_verify_passes_and_names_the_deleted_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    world = Repo()
-    original_sql = world.sql
-    world.sql = lambda sql: 'store/k1' if 'storage_key' in sql else original_sql(sql)  # type: ignore[method-assign]
-    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True)
+    ctx = bucket_ctx(Repo(), tmp_path, monkeypatch, named=True)
     got = {v['bar']: v['verdict'] for v in rows_repo.row_bucket(ctx)}
     assert set(got.values()) == {'pass'}
 
@@ -1095,8 +1097,6 @@ def test_the_bucket_row_fails_when_the_deleted_key_is_not_named_or_verify_was_re
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world = Repo()
-    original_sql = world.sql
-    world.sql = lambda sql: 'store/k1' if 'storage_key' in sql else original_sql(sql)  # type: ignore[method-assign]
     ctx = bucket_ctx(world, tmp_path, monkeypatch, named=False)
     assert rows_repo_failed(rows_repo.row_bucket(ctx)) == {'bucket_deleted_key_not_named'}
     ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True, first_verify_passes=False)

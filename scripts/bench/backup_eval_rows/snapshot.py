@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.db import roles, vector_ddl
+from src.db.models.accounts import AuditEvent, AuthFlow
+from src.db.repos.backup_accounts import RESTORE_AUDIT_KIND
 from src.db.repos.sum_cluster_sql import CARD_TABLE, CLUSTER_SUMMARIES, PARTITION_COLUMNS
 from src.db.repos.sum_compact import SPECS
 
@@ -61,7 +63,19 @@ COMPACTED = (
     *(summary.table for summary in CLUSTER_SUMMARIES),
     CARD_TABLE,
 )
-COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED)
+# What the account restore writes on purpose (``src/services/backup/restore_accounts.py``, module docstring):
+# ``copy_live_security_state`` empties the sign-in flows (``clear_auth_flows``) and ``end_sessions`` appends one
+# ``session_revoked`` audit row when a session existed (``append_restore_audit``). Left out of the plain count compare, and checked by
+# ``account_restore_differences`` instead, so the ignore cannot hide a real change.
+ACCOUNT_RESTORE_WRITES = (AuthFlow.__tablename__, AuditEvent.__tablename__)
+AUTH_FLOWS_AFTER_RESTORE = 0
+RESTORE_AUDIT_KINDS = (RESTORE_AUDIT_KIND,)
+MAX_AUDIT_ROWS_BY_RESTORE = 1  # ``end_sessions`` appends its row only when a session existed
+NEWEST_AUDIT_KINDS_SQL = (
+    f'SELECT kind FROM {AuditEvent.__tablename__} ORDER BY id DESC LIMIT '  # nosec B608  a constant table name
+    '{count}'
+)
+COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED, *ACCOUNT_RESTORE_WRITES)
 # Every schema the app owns, from the app's own definitions: ``public`` plus the vector and the text schema.
 APP_SCHEMAS = ('public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA)
 TABLES_SQL = (
@@ -224,6 +238,37 @@ def differences(
     """The keys (outside ``ignore``) where ``want`` and ``got`` differ, including a key only one side holds."""
     skip = set(ignore)
     return sorted(k for k in (set(want) | set(got)) - skip if want.get(k) != got.get(k))
+
+
+def account_restore_differences(
+    stack: Stack, manifest: Mapping[str, int], after: Mapping[str, int]
+) -> list[str]:
+    """The account tables whose state after a restore is not what the account restore documents.
+
+    No sign-in flow is left. The audit log grew by at most ``MAX_AUDIT_ROWS_BY_RESTORE`` rows over the manifest and
+    every row it grew by (read from the newest rows) is of a kind the account restore writes.
+    """
+    flows, audit = ACCOUNT_RESTORE_WRITES
+    wrong = []
+    if after.get(flows) != AUTH_FLOWS_AFTER_RESTORE:
+        wrong.append(flows)
+    if audit not in manifest or audit not in after:
+        wrong.append(audit)
+        return wrong
+    grew = after[audit] - manifest[audit]
+    if not 0 <= grew <= MAX_AUDIT_ROWS_BY_RESTORE or any(
+        kind not in RESTORE_AUDIT_KINDS for kind in newest_audit_kinds(stack, grew)
+    ):
+        wrong.append(audit)
+    return wrong
+
+
+def newest_audit_kinds(stack: Stack, count: int) -> list[str]:
+    """The kinds of the ``count`` newest audit rows (the highest ids: the identity only moves forward)."""
+    if count <= 0:
+        return []
+    rows = stack.psql(NEWEST_AUDIT_KINDS_SQL.format(count=int(count)))
+    return [row[0] for row in rows]
 
 
 def manifest_counts(stack: Stack) -> dict[str, int]:

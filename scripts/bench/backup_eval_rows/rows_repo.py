@@ -17,14 +17,14 @@ from PIL import Image
 
 from scripts.bench._eval_api import TERMINAL, refuse
 from scripts.bench._eval_run_ch9 import score
-from scripts.bench.backup_eval_rows import context as cx, wire
+from scripts.bench.backup_eval_rows import context as cx, snapshot, wire
 from scripts.bench.backup_eval_rows.bars import BRACKET_UPLOADS, bars_for
 from scripts.bench.backup_eval_rows.stack import StackError
 from scripts.library._import_common import ingest_files
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from scripts.bench.backup_eval_rows.context import Ctx
@@ -326,31 +326,64 @@ def row_bracket(ctx: Ctx) -> list[dict[str, Any]]:
 # --- bucket ----------------------------------------------------------------------------------------------------
 
 
+def source_of_a_stored_original(work: Path, keys: Sequence[str]) -> tuple[str, Path]:
+    """The first stored key whose original is a file under ``work`` named by its SHA-256 (the key ends with it).
+
+    The bytes are checked against the name: putting the wrong bytes back would hide the loss it is meant to undo.
+    """
+    files = {p.stem: p for p in sorted(work.rglob('*')) if p.is_file()}
+    for key in keys:
+        sha = key.rsplit('/', 1)[-1]
+        path = files.get(sha)
+        if path is not None:
+            with path.open('rb') as handle:
+                if hashlib.file_digest(handle, 'sha256').hexdigest() == sha:
+                    return key, path
+    return refuse(
+        f'the bucket row needs the original of one stored key as a file under --work, named by its SHA-256 '
+        f'(to put the deleted object back); none of the {len(keys)} stored keys has one'
+    )
+
+
 def row_bucket(ctx: Ctx) -> list[dict[str, Any]]:
-    """With the s3local store: versioning reported, the verify passes; after a key is deleted by hand it fails and names it."""
+    """With the s3local store: versioning reported, the verify passes; after a key is deleted by hand it fails and
+    names it; with the object put back it passes again."""
     if not ctx.selected:
         refuse('the bucket row needs --target')
     if not ctx.options.bucket_rm_cmd:
         refuse(
             'the bucket row needs --bucket-rm-cmd (a command with {key} that deletes one object from the bucket)'
         )
+    if not ctx.options.bucket_put_cmd:
+        refuse(
+            'the bucket row needs --bucket-put-cmd (a command with {key} and {file} that puts the object back)'
+        )
     bars = bars_for('bucket')
     name = ctx.selected[0]
     tid = cx.target_id(ctx, name)
     target = next(t for t in cx.overview(ctx)[wire.TARGETS] if t[wire.TARGET_ID] == tid)
+    key, source = source_of_a_stored_original(
+        ctx.work, [row[0] for row in ctx.stack.psql(snapshot.NAMED_ORIGINALS_SQL)]
+    )
     cx.back_up(ctx, name)
     status = cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
     passed = status == cx.DONE and cx.verify_passed(cx.newest_run(ctx, tid))
-    keys = ctx.stack.psql('SELECT storage_key FROM photos WHERE storage_key IS NOT NULL LIMIT 1')
-    if not keys:
-        refuse('the bucket row needs one stored original to delete from the bucket')
-    key = keys[0][0]
-    ctx.stack.run([a.replace('{key}', key) for a in shlex.split(ctx.options.bucket_rm_cmd)], 120.0)
-    cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
-    after = cx.newest_run(ctx, tid)
+    ctx.stack.run(bucket_argv(ctx.options.bucket_rm_cmd, key, source), 120.0)
+    try:
+        cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
+        after = cx.newest_run(ctx, tid)
+    finally:
+        ctx.stack.run(bucket_argv(ctx.options.bucket_put_cmd, key, source), 120.0)
     named = not cx.verify_passed(after) and key in json.dumps(after)
+    cx.finish_job(ctx, ctx.api.post(cx.path(wire.TARGET_VERIFY, target_id=tid), {}))
+    restored = cx.verify_passed(cx.newest_run(ctx, tid))
     return [
         score(bars, 'bucket_versioning_reported', int(target.get(wire.BUCKET_VERSIONING) is not None), 1),
         score(bars, 'bucket_manifest_keys_missing', int(not passed), 1),
         score(bars, 'bucket_deleted_key_not_named', int(not named), 1),
+        score(bars, 'bucket_key_restored', int(restored), 1),
     ]  # fmt: skip
+
+
+def bucket_argv(template: str, key: str, source: Path) -> list[str]:
+    return [a.replace('{key}', key).replace('{file}', str(source)) for a in shlex.split(template)]

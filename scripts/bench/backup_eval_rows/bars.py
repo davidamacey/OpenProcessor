@@ -44,11 +44,13 @@ def ran(row: str) -> Bar:
 
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
-    # exact counts of every table equal the manifest (the runtime and compacted tables aside), the folded summary
+    # exact counts of every table equal the manifest (the runtime and compacted tables aside; the two tables the
+    # account restore writes are held to what it documents: no sign-in flow left, one audit row added), the folded summary
     # totals equal, the person's tables equal by content hash, every uploaded original equal by SHA-256, the
     # label-and-train walk green, the readable tree equal to the originals
     'roundtrip': (
         zero('roundtrip_table_count_differences', MIN_TABLES),
+        zero('roundtrip_account_restore_writes', 1),
         zero('roundtrip_folded_summary_differences', MIN_SUMMARIES),
         zero('roundtrip_person_table_hash_differences', MIN_PERSON_GROUPS),
         zero('roundtrip_original_hash_differences', 1),
@@ -113,11 +115,13 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         zero('bracket_erased_keys_not_named', 1),
         ran('bracket'),
     ),
-    # with the s3local store: versioning reported, every manifest key found, a key deleted by hand named
+    # with the s3local store: versioning reported, every manifest key found, a key deleted by hand named, and the
+    # object put back so the verify passes again (the next run starts from a whole bucket)
     'bucket': (
         all_of('bucket_versioning_reported', 1),
         zero('bucket_manifest_keys_missing', 1),
         zero('bucket_deleted_key_not_named', 1),
+        all_of('bucket_key_restored', 1),
         ran('bucket'),
     ),
     # times, albums, favourites and descriptions match the source for at least 0.99; a second run writes nothing

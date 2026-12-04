@@ -4,9 +4,10 @@
     .venv/bin/python scripts/bench/backup_eval.py --compose-project op-ch11-gate --work <dir> \\
         --op-project <slug> --row roundtrip --target local --target s3 --walk-cmd '<label-and-train walk>' ...
 
-``--walk-cmd`` runs once per target: ``{target}`` in it is the target's name and ``{n}`` a stamp unique to this run
-and target, for the walk's project slug and work folder (a deleted project's slug is retired, a work folder is not
-reused).
+``--walk-cmd`` runs once per target: ``{target}`` in it is the target's name and ``{n}`` a stamp of 7 characters
+unique to this run and target, for the walk's project slug and work folder (a deleted project's slug is retired, a
+work folder is not reused); the walk's own sub-project slugs add ``-combined``, so keep the slug short, for example
+``--project acc-ch11-{target}-{n}``.
 
 One command per row of ``chapters/11_backup.md`` section 5. Every bar is in ``bars.ROW_BARS``, written before
 anything is scored (``--bars`` prints them). The stack runs under ``--compose-project`` only: the live project name
@@ -37,9 +38,10 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench._eval_api import EXIT_PRECONDITION, HttpApi, exit_code, refuse
 from scripts.bench.backup_eval_rows import rows_apple, rows_crash, rows_repo, rows_restore
 from scripts.bench.backup_eval_rows.bars import ROW_BARS, ROWS, failed_to_run, row_ran
-from scripts.bench.backup_eval_rows.context import Ctx, GlobalApi, Options
+from scripts.bench.backup_eval_rows.context import WALK_PROJECT_TEMPLATE, Ctx, GlobalApi, Options
 from scripts.bench.backup_eval_rows.stack import Stack, StackError, read_targets
 from scripts.lib import api_auth
+from src.config.projects import PROJECT_SLUG_MAX_LEN
 
 
 if TYPE_CHECKING:
@@ -110,8 +112,10 @@ def build_parser() -> argparse.ArgumentParser:
         '--walk-cmd',
         default='',
         help='the label-and-train walk command (roundtrip row), run once per target; {target} is the '
-        "target's name and {n} a stamp unique to the run and the target (use it in the project slug and "
-        'work folder: a deleted project slug is retired and a work folder is not reused)',
+        "target's name and {n} a 7-character stamp unique to the run and the target (use it in the project "
+        'slug and work folder: a deleted project slug is retired and a work folder is not reused; the slug '
+        f'is at most {PROJECT_SLUG_MAX_LEN} characters, the walk adds -combined; for example '
+        f'{WALK_PROJECT_TEMPLATE})',
     )
     parser.add_argument(
         '--workspace-project',
@@ -122,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         '--bucket-rm-cmd', default='', help='bucket row: delete one object, {key} is its key'
+    )
+    parser.add_argument(
+        '--bucket-put-cmd',
+        default='',
+        help='bucket row: put the deleted object back, {key} is its key and {file} the original, a file under '
+        '--work named by its SHA-256 (the key ends with it); the row verifies again after it',
     )
     parser.add_argument('--apple-data-root', type=Path, help='apple row: a folder of public JPEGs')
     parser.add_argument('--ingest-root', help='where the API reads --work from (default --work)')
@@ -141,7 +151,7 @@ def make_ctx(args: argparse.Namespace, stack: Stack) -> Ctx:
     targets_file = args.targets_file or args.work / 'targets.json'
     targets, rest = read_targets(targets_file)
     options = Options(
-        walk_cmd=args.walk_cmd, train_gpu=args.train_gpu, bucket_rm_cmd=args.bucket_rm_cmd,
+        walk_cmd=args.walk_cmd, train_gpu=args.train_gpu, bucket_rm_cmd=args.bucket_rm_cmd, bucket_put_cmd=args.bucket_put_cmd,
         apple_data_root=args.apple_data_root,
         extra={'ingest_root': args.ingest_root, 'full_mount': rest.get('full_mount')},
     )  # fmt: skip
