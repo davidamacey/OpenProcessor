@@ -102,6 +102,7 @@ def _prepared(
     key: str = KEY,
     size: tuple[int, int] = (400, 300),
     boxes: Sequence[tuple[float, float, float, float]] = (),
+    library: LibraryAnswer | None = None,
 ) -> PreparedImage:
     """One decoded folder photo of ``data`` at ``key``; with ``refresh`` it is the edit of that stored photo."""
     content = replace(ContentRef.of_bytes(data), mtime_ns=mtime_ns)
@@ -133,7 +134,7 @@ def _prepared(
                 storage_key=key,
                 grid_key='grid.jpg',
                 thumbhash=b'th',
-                library=_library(boxes, dims[Target.FACE]),
+                library=library or _library(boxes, dims[Target.FACE]),
             ),
         ),
         decode_route='gpu',
@@ -453,3 +454,34 @@ def test_a_crop_replaces_the_machine_faces_and_leaves_a_persons_face_where_it_wa
     ]
     assert [f.face_id for f in after if f.kind == 'face_drawn'] == [drawn], 'a drawn face stays'
     assert outcome.result.human_geometry_kept == 1
+
+
+def test_a_failed_face_branch_leaves_the_old_faces_where_they_were(library: Any) -> None:
+    asyncio.run(
+        commit_group(
+            _service(), [_prepared(b'branch-old', library.dims, mtime_ns=OLD_NS, boxes=[FACE])]
+        )
+    )
+    [stored] = asyncio.run(_stored(library.record))
+    before = _faces(library.record)
+
+    [outcome] = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'branch-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                    library=LibraryAnswer(None, None, 'failed', 'engine said so'),
+                )
+            ],
+        )
+    )
+
+    assert outcome.result.status == 'success'
+    assert [(f.face_key, f.face_id) for f in _faces(library.record)] == [
+        (f.face_key, f.face_id) for f in before
+    ], 'no answer about faces is not an answer of no faces'

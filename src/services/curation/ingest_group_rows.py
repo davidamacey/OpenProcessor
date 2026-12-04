@@ -105,12 +105,15 @@ def library_photos(group: _Group) -> list[LibraryPhoto]:
     return photos
 
 
-def face_rule(ctx: ImageContext, refresh: Refresh, old: Sequence[PhotoFace]) -> FaceRefresh:
-    """The faces of a refreshed photo against the engine's answer for its new pixels (no answer: no new faces, so
-    every old machine face goes and a person's stay)."""
-    frame = ctx.require_frame()
-    answer = frame.library.faces if frame.library is not None and frame.library.faces else None
-    boxes = [] if answer is None else answer['face_boxes']
+def face_rule(ctx: ImageContext, refresh: Refresh, old: Sequence[PhotoFace]) -> FaceRefresh | None:
+    """The faces of a refreshed photo against the engine's answer for its new pixels. ``None`` when the engine gave no
+    answer about faces (the branch failed or did not run, or the frame carries no library answer): that is not an
+    answer of "no faces", so every old face and its vector stays and the ledger row says what happened. A branch that
+    ran and found none deletes the old machine faces."""
+    library = ctx.require_frame().library
+    if library is None or library.faces_status != 'done' or library.faces is None:
+        return None
+    boxes = library.faces['face_boxes']
     stored = refresh.resolved
     return plan_faces(
         old,
@@ -128,10 +131,11 @@ async def held_items(
     """For each refreshed photo whose geometry changed, how many boxes and faces a person's claim keeps where they
     were while the pixels moved under them: the items attach kept without finding them again, and the person's
     drawn faces."""
-    moved = {i: plan for i, plan in group.faces.items() if plan.geometry_changed}
+    moved = [i for i, refresh in group.refreshed.items() if refresh.geometry_changed]
     if not moved:
         return {}
     items = await held_item_counts(
         session, [group.photo_keys[i] for i in moved], sorted(attached.item_keys.values())
     )
-    return {i: plan.drawn_kept + items.get(group.photo_keys[i], 0) for i, plan in moved.items()}
+    drawn = {i: group.faces[i].drawn_kept if i in group.faces else 0 for i in moved}
+    return {i: drawn[i] + items.get(group.photo_keys[i], 0) for i in moved}

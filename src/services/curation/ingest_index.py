@@ -586,7 +586,9 @@ def _map_refreshed(group: _Group, refreshing: Mapping[int, Refresh], answer: Pho
             group.photo_keys[i] = answer.refreshed[refresh.image_id]
             group.inserted.add(i)
             group.refreshed[i] = refresh
-            group.faces[i] = face_rule(ctx, refresh, answer.faces.get(group.photo_keys[i], []))
+            plan = face_rule(ctx, refresh, answer.faces.get(group.photo_keys[i], []))
+            if plan is not None:
+                group.faces[i] = plan
         else:
             msg = f'{ctx.image_path} changed meanwhile; retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)

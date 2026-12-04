@@ -85,6 +85,14 @@ class Refresh:
     resolved: StoredAtKey
     content: PhotoContent
 
+    @property
+    def geometry_changed(self) -> bool:
+        """Whether the new pixels have another frame or aspect (a crop or rotation): boxes no longer fit."""
+        before = Geometry(self.resolved.frame, self.resolved.width, self.resolved.height)
+        return not geometry_kept(
+            before, Geometry(self.content.frame, self.content.width, self.content.height)
+        )
+
 
 @dataclass
 class RefreshOutcome:

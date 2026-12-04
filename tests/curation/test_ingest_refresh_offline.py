@@ -9,26 +9,30 @@ whole scenario ``tests/library/test_changed_file_same_photo.py``.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from curation.engine_fakes import Engine, engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
 from src.clients.photo_path_keys import file_key
-from src.db.repos.photo_refresh import PhotoFace
+from src.db.repos.library_files import StoredAtKey
+from src.db.repos.photo_refresh import PhotoContent, PhotoFace
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import Role, Target
 from src.domain.photo_refresh import Geometry, PathIdentity, file_version, refreshed_face_id
 from src.services.curation.ingest_finish import PhotoJob
+from src.services.curation.ingest_group_rows import face_rule
+from src.services.curation.ingest_library import LibraryAnswer
 from src.services.curation.ingest_models import (
     ERROR_KIND_CHANGED_MEANWHILE,
     ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_PATH_HELD_TWICE,
 )
-from src.services.curation.ingest_refresh import FaceRefresh, forget_old_faces, plan_faces
+from src.services.curation.ingest_refresh import FaceRefresh, Refresh, forget_old_faces, plan_faces
 
 
 if TYPE_CHECKING:
@@ -274,6 +278,7 @@ async def test_new_bytes_another_photo_stored_meanwhile_are_a_duplicate_of_it(
     )
 
 
+KEY_OF_FILE = 'source/lib/a.jpg'
 OLD_GEOMETRY = Geometry(frame=1, width=400, height=300)
 FACE_BOX = (0.1, 0.1, 0.3, 0.4)
 
@@ -349,3 +354,56 @@ async def test_nothing_is_asked_when_the_rule_deletes_nothing(record_rows: Recor
     await forget_old_faces(None, uuid.uuid4(), 1, plans)  # type: ignore[arg-type]  # the fake takes no session
 
     assert record_rows.calls == []
+
+
+def _stored(width: int = 400, height: int = 300) -> StoredAtKey:
+    return StoredAtKey(
+        7,
+        'a' * 32,
+        b'\x01' * 32,
+        '1:2',
+        'present',
+        'photo',
+        width,
+        height,
+        1,
+        dt.datetime.now(dt.UTC),
+    )
+
+
+def _refresh_of_stored(stored: StoredAtKey) -> Refresh:
+    content = PhotoContent(b'\x02' * 16, b'\x03' * 32, 5, 400, 300, 1, 'gpu', '3:5')
+    return Refresh('a' * 32, KEY_OF_FILE, stored, content)
+
+
+def _ctx(library: LibraryAnswer | None) -> Any:
+    frame = SimpleNamespace(library=library)
+    return SimpleNamespace(
+        image_id='a' * 32,
+        content=SimpleNamespace(sha256='f' * 64),
+        require_frame=lambda: frame,
+    )
+
+
+@pytest.mark.parametrize('status', ['failed', 'skipped'])
+def test_a_face_branch_that_failed_or_did_not_run_leaves_the_old_faces_alone(status: str) -> None:
+    answer = LibraryAnswer(None, None, status, 'engine said so')  # type: ignore[arg-type]  # a face status
+
+    plan = face_rule(_ctx(answer), _refresh_of_stored(_stored()), [_old_face(3, 'face_detector')])
+
+    assert plan is None, 'no answer is not an answer of no faces: nothing is deleted on it'
+
+
+def test_no_library_answer_at_all_leaves_the_old_faces_alone() -> None:
+    plan = face_rule(_ctx(None), _refresh_of_stored(_stored()), [_old_face(3, 'face_detector')])
+
+    assert plan is None
+
+
+def test_a_face_branch_that_ran_and_found_none_deletes_the_old_machine_faces() -> None:
+    answer = LibraryAnswer({'face_boxes': []}, None, 'done')
+
+    plan = face_rule(_ctx(answer), _refresh_of_stored(_stored()), [_old_face(3, 'face_detector')])
+
+    assert plan is not None
+    assert plan.delete_keys == (3,)
