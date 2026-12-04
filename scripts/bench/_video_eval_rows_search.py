@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench._eval_api import ingest, paged, refuse, report_ingest_failures, wait_job
@@ -39,7 +40,7 @@ from scripts.bench._video_eval_names import (
     ROUTE_SEARCH,
     ROUTE_VIDEO_PEOPLE,
 )
-from scripts.bench._video_set_v_input import Cue as SrtCue, truth_rows
+from scripts.bench._video_set_v_input import Copy, Cue as SrtCue, SetV, truth_rows
 
 
 if TYPE_CHECKING:
@@ -181,6 +182,45 @@ def video_names(items: dict[str, Item]) -> dict[str, str]:
     return {i.image_id: n for n, i in items.items() if i.tile.get('media_kind') == 'video'}
 
 
+NO_COPY = 'not measurable: no derived copy'  # a judged original no library clip derives from
+
+
+@dataclass(frozen=True)
+class VideoUnit:
+    """A library video as the truth sees it: its item ``key``, the judged original it is a copy of (``origin``)
+    and the copy (where its time zero sits on that original)."""
+
+    key: str
+    origin: str | None = None
+    copy: Copy | None = None
+
+    @property
+    def offset_s(self) -> float:
+        return self.copy.offset_s if self.copy else 0.0
+
+
+def video_units(items: dict[str, Item], set_v: SetV | None) -> dict[str, VideoUnit]:
+    """image id to :class:`VideoUnit`, for the video items. The truth names judged originals (``.ogv``, ``.mkv``)
+    that the library never holds; a derived copy answers to its original through ``SetV.copies``."""
+    units: dict[str, VideoUnit] = {}
+    for key, item in items.items():
+        if item.tile.get('media_kind') != 'video':
+            continue
+        found = set_v.origins.get(key) if set_v else None
+        units[item.image_id] = VideoUnit(key, *found) if found else VideoUnit(key)
+    return units
+
+
+def truth_name(unit: VideoUnit, spans: list[dict[str, Any]]) -> str:
+    """The name a ranked video answers to for one query: its judged original when the copy holds some judged
+    span of that original (a cut of a film may not), else its own key (right for no query)."""
+    if unit.copy is not None and unit.origin is not None:
+        mine = [(s['start_s'], s['end_s']) for s in spans if s['video'] == unit.origin]
+        if any(unit.copy.covers(start, end) for start, end in mine):
+            return unit.origin
+    return unit.key
+
+
 def reference_path_of(work: Path, project: str) -> Path:
     return work / f'reference_{project}.json'
 
@@ -199,11 +239,19 @@ def prepare_moments(ctx: Ctx) -> int:
     return report_ingest_failures(failed, len(photos))
 
 
+def not_measurable(set_v: SetV, videos: set[str]) -> dict[str, list[str]]:
+    """The check fact that names each judged original of ``videos`` no library clip derives from (empty: no fact)."""
+    lost = sorted(videos & set(set_v.without_copy()))
+    return {'not_measurable': [f'{v}: {NO_COPY}' for v in lost]} if lost else {}
+
+
 def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
     """Recall at 10 over the judged queries against the photo reference library; the served moment inside
-    a judged span (2 s slack) for the hits that are right."""
-    queries = truth_rows(ctx.truth, ctx.set_v, 'moments')
-    names = video_names(library_items(ctx.api, library_tiles(ctx.api), ctx.set_v))
+    a judged span (2 s slack) for the hits that are right. The truth names judged originals; a library video
+    answers for its original through the derived copy, and a copy's moment is moved to the original's time."""
+    set_v = ctx.need_set_v()
+    queries = truth_rows(ctx.truth, set_v, 'moments')
+    units = video_units(library_items(ctx.api, library_tiles(ctx.api), set_v), set_v)
     ref_names: dict[str, str] | None = (
         json.loads(ctx.reference_map.read_text()) if ctx.reference_map else None
     )
@@ -211,7 +259,9 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
     ref_recalls: list[float | None] = []
     in_k = in_n = 0
     for q in queries:
-        relevant = {sp['video'] for sp in q['spans']}
+        spans = [sp for sp in q['spans'] if set_v.covering(sp['video'], sp['start_s'], sp['end_s'])]
+        relevant = {sp['video'] for sp in spans}
+        names = {i: truth_name(u, spans) for i, u in units.items()}
         tiles = search_tiles(ctx.api, q['query'])
         top = ranked_names(tiles, names)[:MOMENT_RECALL_K]
         video_recalls.append(recall_at_k(top, relevant, MOMENT_RECALL_K))
@@ -223,38 +273,62 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
         for tile in tiles:
             video, moment = names.get(tile['image_id']), tile.get('moment')
             if video in relevant and video in top and moment:
-                spans = [(sp['start_s'], sp['end_s']) for sp in q['spans'] if sp['video'] == video]
+                mine = [(sp['start_s'], sp['end_s']) for sp in spans if sp['video'] == video]
                 in_n += 1
-                in_k += in_span(moment['t_s'], spans, MOMENT_SLACK_S)
+                in_k += in_span(
+                    moment['t_s'] + units[tile['image_id']].offset_s, mine, MOMENT_SLACK_S
+                )
     mean_video, mean_ref = mean_of(video_recalls), mean_of(ref_recalls)
     ref_ratio = (
         ratio(mean_video, mean_ref) if mean_video is not None and mean_ref is not None else None
     )
     n = sum(1 for r in video_recalls if r is not None)
+    lost = not_measurable(set_v, {sp['video'] for q in queries for sp in q['spans']})
     return [
         judge_threshold(
             MOMENT_RECALL_RATIO, ref_ratio, n, video_recall10=mean_video, reference_recall10=mean_ref,
             note=None if ref_names is not None else 'no reference library: run --prepare, then --reference-project',
+            **lost,
         ),
-        judge_rate(MOMENT_IN_SPAN, in_k, in_n),
+        judge_rate(MOMENT_IN_SPAN, in_k, in_n, **lost),
     ]  # fmt: skip
 
 
 def row_text(ctx: Ctx) -> list[dict[str, Any]]:
-    """Planted strings found by text search: the video in the first 10 with its moment within 2 s."""
-    planted = truth_rows(ctx.truth, ctx.set_v, 'text')
-    names = video_names(library_items(ctx.api, library_tiles(ctx.api), ctx.set_v))
-    found = anywhere = 0
+    """Planted strings found by text search: the video in the first 10 with its moment within 2 s. A judged
+    text span names an original: any derived copy that holds it counts (its moment moved to the original's
+    time); a planted string names the one clip that carries it."""
+    set_v = ctx.need_set_v()
+    planted = truth_rows(ctx.truth, set_v, 'text')
+    units = video_units(library_items(ctx.api, library_tiles(ctx.api), set_v), set_v)
+    found = anywhere = measured = 0
     for row in planted:
-        tiles = search_tiles(ctx.api, row['string'])
-        hits = [t for t in tiles[:MOMENT_RECALL_K] if names.get(t['image_id']) == row['video']]
+        want = row['video']
+        if want in set_v.copies:
+            holders = {c.key for c in set_v.covering(want, row['start_s'], row['end_s'])}
+            if not holders:
+                continue
+        else:
+            holders = {want}
+        measured += 1
+        hits = [
+            t
+            for t in search_tiles(ctx.api, row['string'])[:MOMENT_RECALL_K]
+            if (u := units.get(t['image_id'])) and u.key in holders
+        ]
         anywhere += bool(hits)
         found += any(
             t.get('moment')
-            and in_span(t['moment']['t_s'], [(row['start_s'], row['end_s'])], TEXT_SLACK_S)
+            and in_span(
+                t['moment']['t_s']
+                + (units[t['image_id']].offset_s if want in set_v.copies else 0.0),
+                [(row['start_s'], row['end_s'])],
+                TEXT_SLACK_S,
+            )
             for t in hits
         )
-    return [judge_rate(TEXT_FOUND_AT_MOMENT, found, len(planted), found_any_moment=anywhere)]
+    lost = not_measurable(set_v, {r['video'] for r in planted})
+    return [judge_rate(TEXT_FOUND_AT_MOMENT, found, measured, found_any_moment=anywhere, **lost)]
 
 
 def served_spans(api: Any, image_id: str) -> list[tuple[str, float, float]]:
@@ -282,41 +356,65 @@ def persons_of_stills(
     return {label: pid for label, pid in matched.items() if pid is not None}
 
 
+def _clipped(row: dict[str, Any], copy: Copy) -> dict[str, Any]:
+    """A judged appearance as the part of it a cut copy holds (a whole copy holds all of it)."""
+    end = row['end_s'] if copy.end_s is None else min(row['end_s'], copy.end_s)
+    return {**row, 'start_s': max(row['start_s'], copy.offset_s), 'end_s': end}
+
+
 def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     """Purity of the tracker's tracks, judged appearances found, tracks joining the person of the same actor's
     stills, and each such person's face count equal to stills plus exemplars.
 
+    The truth names judged originals; every library copy of one is scored on its own, its served spans moved
+    to the original's time (a cut of a film starts after the film's start).
+
     The source is the tracks the video engine's tracker made: each span a video's people route serves is one
     track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
     letter); the bar is judged on the mean over tracks and the minimum over tracks is reported beside it."""
-    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
-    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
+    set_v = ctx.need_set_v()
+    judged = truth_rows(ctx.truth, set_v, 'people')
+    items = library_items(ctx.api, library_tiles(ctx.api), set_v)
     person_of = persons_of_stills(ctx.api, items, judged)
+    originals = {r['video'] for r in judged}
     served: dict[str, list[tuple[str, float, float]]] = {
-        v: served_spans(ctx.api, items[v].image_id)
-        for v in {r['video'] for r in judged}
-        if v in items
+        c.key: [
+            (pid, start + c.offset_s, end + c.offset_s)
+            for pid, start, end in served_spans(ctx.api, items[c.key].image_id)
+        ]
+        for v in sorted(originals)
+        for c in set_v.copies.get(v, ())
+        if c.key in items
     }
-    frames = truth_rows(ctx.truth, ctx.set_v, 'people_frames')
+    frames = truth_rows(ctx.truth, set_v, 'people_frames')
     purities = [
         p
-        for video, spans in served.items()
-        for _, start, end in spans
-        if (p := track_purity(start, end, [f for f in frames if f['video'] == video])) is not None
+        for v in sorted(originals)
+        for c in set_v.copies.get(v, ())
+        if c.key in served
+        for _, start, end in served[c.key]
+        if (p := track_purity(start, end, [f for f in frames if f['video'] == v])) is not None
     ]
-    live = [r for r in judged if r['live_action'] and r['video'] in served]
-    found = sum(appearance_found(r, served[r['video']]) for r in live)
-    joinable = [r for r in live if r['label'] in person_of]
-    joined = sum(appearance_found(r, served[r['video']], person_of[r['label']]) for r in joinable)
+    live = [
+        (_clipped(r, c), c.key)
+        for r in judged
+        if r['live_action']
+        for c in set_v.covering(r['video'], r['start_s'], r['end_s'])
+        if c.key in served
+    ]
+    found = sum(appearance_found(r, served[key]) for r, key in live)
+    joinable = [(r, key) for r, key in live if r['label'] in person_of]
+    joined = sum(appearance_found(r, served[key], person_of[r['label']]) for r, key in joinable)
     mismatched = _face_count_mismatches(ctx.api, person_of, served)
+    lost = not_measurable(set_v, originals)
     return [
         judge_threshold(
             PEOPLE_PURITY, sum(p for p, _ in purities) / len(purities) if purities else None, len(purities),
-            min_track_purity=min((p for p, _ in purities), default=None),
+            min_track_purity=min((p for p, _ in purities), default=None), **lost,
         ),
-        judge_rate(PEOPLE_APPEARANCES, found, len(live)),
-        judge_rate(PEOPLE_JOIN, joined, len(joinable)),
-        judge_threshold(PEOPLE_COUNT_MISMATCH, len(mismatched), len(person_of), persons=mismatched[:10]),
+        judge_rate(PEOPLE_APPEARANCES, found, len(live), **lost),
+        judge_rate(PEOPLE_JOIN, joined, len(joinable), **lost),
+        judge_threshold(PEOPLE_COUNT_MISMATCH, len(mismatched), len(person_of), persons=mismatched[:10], **lost),
     ]  # fmt: skip
 
 
@@ -381,15 +479,22 @@ def _created_names(
 def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
     """One person excluded at ``hide`` then ``block``: no video of theirs in the views (hide) or in a created
     output (both levels); a video not yet analysed is not in one while the rule exists."""
-    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
-    queries = [q['query'] for q in truth_rows(ctx.truth, ctx.set_v, 'moments')][:EXCLUSION_QUERIES]
-    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
+    set_v = ctx.need_set_v()
+    judged = truth_rows(ctx.truth, set_v, 'people')
+    queries = [q['query'] for q in truth_rows(ctx.truth, set_v, 'moments')][:EXCLUSION_QUERIES]
+    items = library_items(ctx.api, library_tiles(ctx.api), set_v)
     names = video_names(items)
     person_of = persons_of_stills(ctx.api, items, judged)
     if not person_of:
         refuse('no judged person has stills the library groups into a person: nothing to exclude')
     label, person = sorted(person_of.items())[0]
-    truth_videos = {r['video'] for r in judged if r['label'] == label}
+    truth_videos = {
+        c.key
+        for v in {r['video'] for r in judged if r['label'] == label}
+        for c in set_v.copies.get(v, ())
+    }
+    if not truth_videos:
+        refuse(f'the videos of judged person {label}: {NO_COPY}; nothing to exclude')
     created = ctx.api.post(
         ROUTE_EXCLUSIONS,
         {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'hide'},

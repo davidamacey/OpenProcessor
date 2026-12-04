@@ -81,10 +81,17 @@ def excluded_label(ctx: Ctx, items: dict[str, Item], judged: list[dict[str, Any]
 
 
 def _excluded_spans(
-    judged: list[dict[str, Any]], label: str | None, video: str
+    set_v: SetV, judged: list[dict[str, Any]], label: str | None, key: str
 ) -> list[tuple[float, float]]:
+    """The excluded person's judged spans of the library video ``key``, in that video's own time: the truth
+    names the judged original, and a derived copy starts ``offset_s`` after the original's start."""
+    origin, offset = (
+        (found[0], found[1].offset_s) if (found := set_v.origins.get(key)) else (key, 0.0)
+    )
     return [
-        (r['start_s'], r['end_s']) for r in judged if r['label'] == label and r['video'] == video
+        (r['start_s'] - offset, r['end_s'] - offset)
+        for r in judged
+        if r['label'] == label and r['video'] == origin
     ]
 
 
@@ -125,7 +132,7 @@ def prepare_highlight(ctx: Ctx) -> int:
                 'id': f.id, 'video': f.name, 'start_s': span['start_s'], 'end_s': span['end_s'], 'frames': frames,
                 'loud_at_start': rub.loudness_near(curve, span['start_s']),
                 'loud_at_end': rub.loudness_near(curve, span['end_s']),
-                'in_excluded_span': _overlaps(span['start_s'], span['end_s'], _excluded_spans(judged, label, f.name)) if judged else None,
+                'in_excluded_span': _overlaps(span['start_s'], span['end_s'], _excluded_spans(set_v, judged, label, f.name)) if label else None,
             }
         )  # fmt: skip
     (ctx.work / SHEET_NAME).write_text(''.join(json.dumps(r) + '\n' for r in rows))
@@ -159,7 +166,7 @@ def row_highlight(ctx: Ctx) -> list[dict[str, Any]]:
             HIGHLIGHT_EXCLUDED_PERSON,
             sum(1 for x in flagged if x) if all(x is not None for x in flagged) else None,
             len(sheet),
-            note=None if all(x is not None for x in flagged) else 'no judged people truth: --truth was not given to --prepare',
+            note=None if all(x is not None for x in flagged) else 'no judged person has stills the library groups into a person (or --truth was not given to --prepare)',
         ),
     ]  # fmt: skip
 
@@ -225,9 +232,9 @@ def prepare_memories(ctx: Ctx) -> int:
             sub = folder / f'clip{n}'
             sub.mkdir(parents=True, exist_ok=True)
             row = clip_measures(ctx, set_v, name, shot, file, sub)
-            spans = _excluded_spans(judged, label, name)
+            spans = _excluded_spans(set_v, judged, label, name)
             row['in_excluded_span'] = (
-                _overlaps(shot['clip']['start_s'], shot['clip']['end_s'], spans) if judged else None
+                _overlaps(shot['clip']['start_s'], shot['clip']['end_s'], spans) if label else None
             )
             measured.append(row)
         records.append({'memory_id': card['memory_id'], 'clips': measured})

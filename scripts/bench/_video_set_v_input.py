@@ -14,6 +14,12 @@ truth folder is the ``truth/`` folder of the data root (``<subject>.json`` per j
 * a file name that set V holds in more than one folder (``tos_00.mp4`` under four) is named by its path from the data
   root (:attr:`VideoFile.name`); the library item is found by the folder the video detail serves
   (:meth:`SetV.key_of`);
+* the truth names the judged originals (``cv_1003102.ogv``) and the library holds only their derived copies, so
+  :attr:`SetV.copies` maps each judged original to the library clips derived from it (:class:`Copy`: the clip's key, where
+  its time zero sits on the original's timeline, and the end of the cut when the copy is a part of the original). A derived file
+  names its source in ``derived_from`` (a list of manifest ids; a derived file of a derived file is followed to the root,
+  audio parents are no source) and its seek in ``derive.args`` (``-ss``); a judged original that is itself a library clip is
+  its own copy. A judged original with no copy is listed by :meth:`SetV.without_copy`: its rows are not measurable;
 * ``codec_class`` is read from the probed ``facts`` (:func:`codec_class_of`); ``container`` is the file suffix;
 * the captions of a ``mov_text`` clip are its own ``captions`` cues, those of a sidecar clip the cues of its
   ``<id>_cues`` entry;
@@ -86,6 +92,21 @@ class VideoFile:
 
 
 @dataclass(frozen=True)
+class Copy:
+    """A library clip derived from a judged original: ``key`` names the library item (as :meth:`SetV.key_of`
+    does); a time ``t`` of the clip is ``t + offset_s`` on the original; ``end_s`` is where a cut ends on the
+    original's timeline (``None``: the copy holds the whole original)."""
+
+    key: str
+    offset_s: float = 0.0
+    end_s: float | None = None
+
+    def covers(self, start_s: float, end_s: float) -> bool:
+        """The span (original's seconds) shares time with the copy; a whole copy covers every span."""
+        return self.end_s is None or (start_s < self.end_s and end_s > self.offset_s)
+
+
+@dataclass(frozen=True)
 class SetV:
     root: Path
     files: list[VideoFile]
@@ -97,6 +118,20 @@ class SetV:
     ambiguous: dict[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # a file name held in several folders, to its paths from the data root
+    copies: dict[str, tuple[Copy, ...]] = field(
+        default_factory=dict
+    )  # a judged original's file name to the library clips derived from it
+    origins: dict[str, tuple[str, Copy]] = field(
+        default_factory=dict
+    )  # a copy's key back to its judged original and the copy
+
+    def covering(self, original: str, start_s: float, end_s: float) -> list[Copy]:
+        """The copies of a judged original whose time holds some of the span."""
+        return [c for c in self.copies.get(original, ()) if c.covers(start_s, end_s)]
+
+    def without_copy(self) -> list[str]:
+        """The judged originals no library clip derives from: nothing the library holds can be scored on them."""
+        return sorted(name for name, found in self.copies.items() if not found)
 
     def key_of(self, file_name: str, folder: str) -> str:
         """The name of the file the library serves as ``file_name`` in ``folder``: the name itself when set V
@@ -194,6 +229,52 @@ def _video_file(
     )
 
 
+def _seek_s(entry: dict[str, Any]) -> float | None:
+    """Seconds into its parent where a derived file starts (``-ss`` of ``derive.args``); ``None`` without one."""
+    args = entry.get('derive', {}).get('args', [])
+    return float(args[args.index('-ss') + 1]) if '-ss' in args else None
+
+
+def _roots(
+    entry: dict[str, Any],
+    by_id: dict[str, dict[str, Any]],
+    offset_s: float = 0.0,
+    cut: bool = False,
+) -> list[tuple[str, float, bool]]:
+    """(id, seconds the file's time zero sits after the root's, whether a seek cut it) of each video file
+    ``entry`` derives from, following ``derived_from`` through derived files; an audio file is no source of
+    the picture."""
+    if entry['kind'] != 'derived':
+        return [(entry['id'], offset_s, cut)]
+    seek = _seek_s(entry)
+    return [
+        root
+        for parent_id in entry['derived_from']
+        if by_id[parent_id]['kind'] in {'source', 'derived'}
+        for root in _roots(
+            by_id[parent_id], by_id, offset_s + (seek or 0.0), cut or seek is not None
+        )
+    ]
+
+
+def _copies(
+    entries: list[dict[str, Any]],
+    by_id: dict[str, dict[str, Any]],
+    judged: list[dict[str, Any]],
+    names: dict[str, str],
+) -> dict[str, tuple[Copy, ...]]:
+    """Per judged original (its file name): the library clips that are it or derive from it."""
+    found: dict[str, list[Copy]] = {e['id']: [] for e in judged}
+    for e in entries:
+        if _kind_of(e) != 'clip':
+            continue
+        length = float(e['facts'].get('duration_s', 0.0))
+        for root, offset, cut in _roots(e, by_id):
+            if root in found:
+                found[root].append(Copy(names[e['path']], offset, offset + length if cut else None))
+    return {names[by_id[i]['path']]: tuple(c) for i, c in found.items()}
+
+
 def _planted(entries: list[dict[str, Any]], names: dict[str, str]) -> tuple[dict[str, Any], ...]:
     return tuple(
         {
@@ -230,6 +311,7 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
         if (kind := _kind_of(e)) is not None
     ]
     judged = truth_subjects(doc['files'])
+    copies = _copies(doc['files'], by_id, judged, names)
     return SetV(
         root=root or path.parent,
         files=files,
@@ -237,6 +319,8 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
         sources={e['id']: e['source_id'] for e in judged},
         planted_text=_planted(doc['files'], names),
         ambiguous={n: tuple(ps) for n, ps in ambiguous.items()},
+        copies=copies,
+        origins={c.key: (name, c) for name, found in copies.items() for c in found},
     )
 
 
