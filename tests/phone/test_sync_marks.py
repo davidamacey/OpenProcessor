@@ -403,3 +403,49 @@ def test_the_backfill_marks_every_existing_subject_once(pg: Any) -> None:
         rows = conn.execute(_MARKS, (project,)).fetchall()
     assert [(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows] == expected
     assert len(expected) == 3 + 1 + 2
+
+
+# --- the photos UPDATE trigger: a changed content marks the photo (0046) --------------------------
+
+
+def test_a_changed_content_marks_the_photo_and_a_bookkeeping_update_does_not(pg: Any) -> None:
+    project = _library(pg)
+    first, _ = _photos(project, 2)
+    before = _xids(pg, project)
+    sql(pg, 'UPDATE photos SET checked_at = now() WHERE project_id = %s', project)
+    sql(pg, "UPDATE photos SET source_state = 'present' WHERE project_id = %s", project)
+    sql(
+        pg,
+        'UPDATE photos SET imohash = imohash, content_sha256 = content_sha256 WHERE photo_key = %s',
+        first,
+    )
+    assert _xids(pg, project) == before
+    sql(
+        pg,
+        "UPDATE photos SET content_sha256 = decode(repeat('ab', 32), 'hex') WHERE photo_key = %s",
+        first,
+    )
+    after = _xids(pg, project)
+    assert {k for k in after if after[k] != before[k]} == {(MARK_PHOTO, first, 0)}
+    assert _image_id(pg, first) == _marks(pg, project)[0][3]  # the id did not change
+
+
+def test_one_bulk_update_marks_only_the_rows_whose_content_changed_in_one_transaction(
+    pg: Any,
+) -> None:
+    project = _library(pg)
+    photos = _photos(project, 5)
+    changed = photos[:3]
+    before = _xids(pg, project)
+    sql(
+        pg,
+        'UPDATE photos SET content_sha256 = CASE WHEN photo_key = ANY(%s) '
+        "THEN decode(repeat('cd', 32), 'hex') ELSE content_sha256 END, checked_at = now() "
+        'WHERE project_id = %s',
+        changed,
+        project,
+    )
+    after = _xids(pg, project)
+    moved = {k for k in after if after[k] != before[k]}
+    assert moved == {(MARK_PHOTO, k, 0) for k in changed}
+    assert len({after[k] for k in moved}) == 1  # one statement, one transaction id for all of them

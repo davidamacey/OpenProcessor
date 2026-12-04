@@ -75,7 +75,7 @@ def test_the_revision_chains_on_the_head_it_was_read_against_and_is_the_one_head
     }
     assert module.down_revision == BASE_HEAD
     assert module.down_revision in named
-    assert code_head() == '0045_photo_source_version'  # the catch-up of installs follows it
+    assert code_head() == '0046_phone_marks_photo_content'  # the catch-up of installs follows it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -173,6 +173,7 @@ TRIGGERS: set[tuple[str, str]] = {
     ('photo_state', 'INSERT'), ('photo_state', 'UPDATE'),
     # T2
     ('photos', 'DELETE'),
+    ('photos', 'UPDATE'),
     # T3
     ('photo_exclusions', 'INSERT'), ('photo_exclusions', 'UPDATE'), ('photo_exclusions', 'DELETE'),
     # T4 (and the faces a face_state DELETE can no longer join to)
