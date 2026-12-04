@@ -15234,6 +15234,7 @@
               "share_not_found",
               "share_expired",
               "share_password_locked",
+              "share_password_wrong",
               "share_public_url_missing",
               "share_needs_https",
               "share_this_device_only",
@@ -150245,7 +150246,7 @@
     },
     "/curation/s/{link_id}/password": {
       "post": {
-        "description": "Give the link's password. 403 for a wrong one, 429 `share_password_locked` after ten wrong ones from this\naddress or a hundred an hour for the link; the right one opens the session under a new cookie.",
+        "description": "Give the link's password. 403 `share_password_wrong` for a wrong one, 429 `share_password_locked` after ten wrong ones from this\naddress or a hundred an hour for the link; the right one opens the session under a new cookie.",
         "operationId": "post_link_password_curation_s__link_id__password_post",
         "parameters": [
           {

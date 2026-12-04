@@ -470,6 +470,14 @@ def test_the_tables_hold_a_row_for_every_route_the_app_mounts_of_the_catalogue()
     assert set(waiting) <= {'L-GU', 'L-CP'}
 
 
+def test_the_password_route_accepts_a_wrong_password_as_403_share_password_wrong_only() -> None:
+    gate = route('POST', w.V + '/{link_id}/password')
+    ex = judge.expectation(gate, 'gate_session')
+    assert ex.accepts(403, 'share_password_wrong')
+    assert not ex.accepts(403, 'validation_failed')
+    assert ex.accepts(429, 'share_password_locked')
+
+
 def test_a_route_in_neither_table_is_reported() -> None:
     access = {(r.method, r.path): r.cls for r in w.ROUTES if r.key != EDIT_ALBUM.key}
     roles = {(r.method, r.path): r.role for r in w.ROUTES if r.cls in ('shared', 'link')}

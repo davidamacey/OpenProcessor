@@ -88,7 +88,7 @@ async def open_link(body: LinkOpen, request: Request, response: Response) -> Lin
 async def post_link_password(
     link_id: str, body: LinkPassword, request: Request, response: Response
 ) -> LinkGate:
-    """Give the link's password. 403 for a wrong one, 429 `share_password_locked` after ten wrong ones from this
+    """Give the link's password. 403 `share_password_wrong` for a wrong one, 429 `share_password_locked` after ten wrong ones from this
     address or a hundred an hour for the link; the right one opens the session under a new cookie."""
     try:
         visit = await link_access.accept_password(
@@ -99,7 +99,7 @@ async def post_link_password(
             context=request_context(request),
         )
     except link_access.WrongPasswordError:
-        raise rejection(403, 'validation_failed', LINK_PASSWORD_WRONG_WORDS) from None
+        raise rejection(403, 'share_password_wrong', LINK_PASSWORD_WRONG_WORDS) from None
     except link_access.LinkLockedError as locked:
         raise HTTPException(
             status_code=429,

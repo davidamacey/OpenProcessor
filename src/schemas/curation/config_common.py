@@ -288,6 +288,7 @@ ErrorCode = Literal[
     'share_not_found',
     'share_expired',
     'share_password_locked',
+    'share_password_wrong',
     'share_public_url_missing',
     'share_needs_https',
     'share_this_device_only',

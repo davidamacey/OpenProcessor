@@ -2660,7 +2660,7 @@ or stopping it (`DELETE {L}/shares/links/{link_id}`) ends every open visit at on
 "not available". `GET {L}/shares/links` lists the links, newest first, never a key.
 
 A visitor opens the page, which posts the key once (`POST /curation/s/open`) and gets a cookie for that link. A link with
-a password asks for it (`POST /curation/s/{link_id}/password`): after ten wrong passwords from one address in 15 minutes
+a password asks for it (`POST /curation/s/{link_id}/password`; a wrong one answers 403 `share_password_wrong`): after ten wrong passwords from one address in 15 minutes
 that address is locked out for that link (even with the right password), and a hundred wrong ones in an hour from anyone
 lock it for everybody; the lock ends by itself. An unknown address, a link you stopped and a link that was stopped and
 also expired all answer the same "not available"; only a link that has simply expired says so.

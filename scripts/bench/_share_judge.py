@@ -134,8 +134,8 @@ def expectation(route: w.Route, kind: str, link: Mapping[str, Any] | None = None
     if route.path.endswith('/password') and route.cls == 'public':
         return Expect(
             ex.statuses | {401},
-            ex.codes_403,
-            'a wrong password: 401 is the one status INTERFACE leaves open',
+            ex.codes_403 | {w.PASSWORD_WRONG_CODE},
+            'a wrong password: 403 with its own code (a 401 stays open)',
         )
     return ex
 

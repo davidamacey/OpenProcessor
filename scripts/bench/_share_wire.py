@@ -45,6 +45,7 @@ ROBOTS_DISALLOW: Final = 'Disallow: /s/'
 # What the one 404 of a not-live link must leave out: nothing echoed from the request.
 NOT_FOUND_CODE: Final = 'share_not_found'
 LOCKED_CODE: Final = 'share_password_locked'
+PASSWORD_WRONG_CODE: Final = 'share_password_wrong'  # 403 on a wrong link password
 ROLE_MISSING_CODE: Final = (
     'share_role_missing'  # 403: a person with a grant whose role is too weak for the route
 )

@@ -3625,7 +3625,7 @@ before any database statement, and a person's session is never read there.
 | `POST /curation/projects/{project}/library/shares/links/{link_id}/rotate` | `ShareLinkCreated`; a new key, the old one dead at once; 422 `validation_failed` for a custom-address link |
 | `DELETE /curation/projects/{project}/library/shares/links/{link_id}` | 204; sessions deleted in the same transaction |
 | `POST /curation/s/open` (`LinkOpen`) | `LinkGate` and the link's cookie; 404 `share_not_found` (unknown, revoked, revoked and expired: one body), 410 `share_expired`; 429 `too_many_attempts` over 30 a minute per address |
-| `POST /curation/s/{link_id}/password` (`LinkPassword`) | `LinkGate` and a new cookie; 403 `validation_failed` for a wrong password, 429 `share_password_locked` with `Retry-After`, 503 `rate_limiter_unavailable`, 503 `sign_in_busy` |
+| `POST /curation/s/{link_id}/password` (`LinkPassword`) | `LinkGate` and a new cookie; 403 `share_password_wrong` for a wrong password, 429 `share_password_locked` with `Retry-After`, 503 `rate_limiter_unavailable`, 503 `sign_in_busy` |
 | `PUT /curation/s/{link_id}/me` (`GuestName`) | `LinkGate` |
 | `GET /curation/s/{link_id}` | `LinkView` |
 | `GET /curation/s/{link_id}/photos?cursor=&limit=`, `GET .../photos/{image_id}`, `/thumbnail`, `/preview`, `/full`, `/download` | `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |

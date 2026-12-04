@@ -21,7 +21,11 @@ from src.core.auth import AccessRules, authenticate, install_account_access
 from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.domain.share_roles import ROUTE_ROLES, VISITOR
-from src.domain.share_words import SHARE_NOT_FOUND_WORDS, link_cookie_name
+from src.domain.share_words import (
+    LINK_PASSWORD_WRONG_WORDS,
+    SHARE_NOT_FOUND_WORDS,
+    link_cookie_name,
+)
 from src.routers._access import ROUTE_ACCESS, required_scope, route_class
 from src.routers.curation.sharing import link as link_router
 from src.services.accounts import credentials as account_credentials
@@ -132,6 +136,30 @@ def test_a_same_origin_page_reaches_the_service(client: TestClient, served: list
     assert answer.status_code == 404
     assert answer.json()['detail']['error'] == 'share_not_found'
     assert served == ['open']
+
+
+def test_a_wrong_password_is_a_403_with_its_own_code_and_a_lock_stays_a_429(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusals: list[Exception] = [
+        link_access.WrongPasswordError(),
+        link_access.LinkLockedError(retry_after=42),
+    ]
+
+    async def refuse(*_a: Any, **_k: Any) -> Any:
+        raise refusals.pop(0)
+
+    monkeypatch.setattr(link_access, 'accept_password', refuse)
+    headers = {'cookie': f'{link_cookie_name(str(LINK_ID))}=t', 'sec-fetch-site': 'same-origin'}
+    wrong = client.post(f'/curation/s/{LINK_ID}/password', json={'password': 'x'}, headers=headers)
+    assert wrong.status_code == 403
+    assert wrong.json()['detail'] == {
+        'error': 'share_password_wrong',
+        'message': LINK_PASSWORD_WRONG_WORDS,
+    }
+    locked = client.post(f'/curation/s/{LINK_ID}/password', json={'password': 'x'}, headers=headers)
+    assert (locked.status_code, locked.headers['retry-after']) == (429, '42')
+    assert locked.json()['detail']['error'] == 'share_password_locked'
 
 
 def test_a_cross_site_page_cannot_give_a_password_or_a_name(
