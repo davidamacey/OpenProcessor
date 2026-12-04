@@ -880,39 +880,89 @@ def test_only_a_local_repository_can_be_corrupted(tmp_path: Path) -> None:
         rows_repo.flip_pack_byte(ctx, ctx.targets['s3'])
 
 
-def test_a_flipped_byte_fails_the_read_and_leaves_the_run_unverified_and_is_repaired(
-    tmp_path: Path,
-) -> None:
+CORRUPTION_PASS = {
+    'corruption_check_read_data_failed': 'pass',
+    'corruption_run_verified_after_flip': 'pass',
+    'corruption_failed_run_code_is_verify_mismatch': 'pass',
+    'corruption_failed_share_is_damaged': 'pass',
+    'corruption_earlier_runs_read_clean_shares': 'pass',
+    'corruption_check_failed_after_repair': 'pass',
+}
+
+
+def corruption(world: Repo, tmp_path: Path) -> list[dict[str, Any]]:
+    return rows_repo.row_corruption(repo_ctx(world, tmp_path))
+
+
+def failed_bars(got: list[dict[str, Any]]) -> set[str]:
+    return {v['bar'] for v in got if v['verdict'] == 'fail'}
+
+
+def test_damage_in_the_next_share_fails_the_first_check_run_and_is_repaired(tmp_path: Path) -> None:
     world = Repo()
-    got = rows_repo.row_corruption(repo_ctx(world, tmp_path))
-    assert {v['bar']: v['verdict'] for v in got} == {
-        'corruption_check_read_data_failed': 'pass',
-        'corruption_run_verified_after_flip': 'pass',
-        'corruption_check_failed_after_repair': 'pass',
-    }
+    got = corruption(world, tmp_path)
+    assert {v['bar']: v['verdict'] for v in got} == CORRUPTION_PASS
+    assert got[0]['check_runs'] == 1
+    assert got[0]['damaged_shares'] == [1]
     assert world.flipped is False  # the repository was left as it was found
     assert world.verify_bodies == [
         {'mode': 'check'}
     ]  # the restore test never reads the flipped pack
 
 
-def test_corruption_bars_fail_when_the_read_misses_it_or_the_run_is_verified(
+def test_damage_several_shares_ahead_takes_runs_and_the_earlier_runs_pass(tmp_path: Path) -> None:
+    world = Repo()
+    world.damaged_shares = {3}
+    got = corruption(world, tmp_path)
+    assert {v['bar']: v['verdict'] for v in got} == CORRUPTION_PASS
+    assert got[0]['check_runs'] == 3
+    assert got[0]['shares_read'] == ['1/4', '2/4', '3/4']
+    assert world.verify_bodies == [{'mode': 'check'}] * 3
+
+
+def test_damage_in_the_last_share_is_found_on_the_run_that_closes_the_rotation(
     tmp_path: Path,
 ) -> None:
+    world = Repo()
+    world.damaged_shares = {4}
+    got = corruption(world, tmp_path)
+    assert {v['bar']: v['verdict'] for v in got} == CORRUPTION_PASS
+    assert len(world.verify_bodies) == world.check_groups
+
+
+def test_a_product_that_never_fails_within_a_rotation_is_red(tmp_path: Path) -> None:
+    world = Repo()
+    world.product_fails_on = set()
+    got = corruption(world, tmp_path)
+    assert failed_bars(got) == {
+        'corruption_run_verified_after_flip',
+        'corruption_failed_run_code_is_verify_mismatch',
+        'corruption_failed_share_is_damaged',
+        'corruption_earlier_runs_read_clean_shares',
+    }
+    assert len(world.verify_bodies) == world.check_groups  # one rotation, no more
+
+
+def test_a_product_that_fails_on_a_share_restic_calls_clean_is_red(tmp_path: Path) -> None:
+    world = Repo()
+    world.product_fails_on = {2}
+    assert failed_bars(corruption(world, tmp_path)) == {
+        'corruption_failed_share_is_damaged',
+        'corruption_earlier_runs_read_clean_shares',
+    }
+
+
+def test_a_product_that_passes_a_share_restic_calls_damaged_is_red(tmp_path: Path) -> None:
+    world = Repo()
+    world.damaged_shares = {1, 3}
+    world.product_fails_on = {3}
+    assert failed_bars(corruption(world, tmp_path)) == {'corruption_earlier_runs_read_clean_shares'}
+
+
+def test_corruption_bars_fail_when_restic_does_not_see_the_flip(tmp_path: Path) -> None:
     blind = Repo()
     blind.check_when_flipped = 0
-    assert {
-        v['bar']
-        for v in rows_repo.row_corruption(repo_ctx(blind, tmp_path))
-        if v['verdict'] == 'fail'
-    } == {'corruption_check_read_data_failed'}
-    verified = Repo()
-    verified.verify_passed = True
-    assert {
-        v['bar']
-        for v in rows_repo.row_corruption(repo_ctx(verified, tmp_path))
-        if v['verdict'] == 'fail'
-    } == {'corruption_run_verified_after_flip'}
+    assert 'corruption_check_read_data_failed' in failed_bars(corruption(blind, tmp_path))
 
 
 def test_the_three_prepared_bad_targets_refuse_with_their_codes(tmp_path: Path) -> None:

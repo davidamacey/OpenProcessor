@@ -62,6 +62,11 @@ KIND_VERIFY: Final = (
 )
 RUN_VERIFY: Final = 'verify'  # BackupRun.verify (BackupVerifyResult)
 VERIFY_PASSED: Final = 'passed'  # BackupVerifyResult.passed
+VERIFY_ERROR_CODE: Final = 'error_code'  # BackupVerifyResult.error_code
+VERIFY_READ_SUBSET: Final = (
+    'read_subset'  # BackupVerifyResult.read_subset: the share "n/t" a check read
+)
+VERIFY_MISMATCH: Final = 'verify_mismatch'  # the error code of a check that found damage
 VERIFY_MODE: Final = 'mode'  # BackupVerifyRequest.mode
 MODE_CHECK: Final = 'check'  # BackupVerifyMode: read the repository's data, restore nothing
 
