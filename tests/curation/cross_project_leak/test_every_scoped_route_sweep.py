@@ -58,7 +58,7 @@ from curation.cross_project_leak._foreign_witness import (
     other_rows_hidden,
     projects_of,
 )
-from curation.cross_project_leak._library_actors import ACTOR_HEADER, acting_as_actors
+from curation.cross_project_leak._library_actors import ACTOR_HEADER, PERSON, acting_as_actors
 from curation.cross_project_leak._library_world import (
     LIBRARY_SLUG,
     LibraryWorld,
@@ -73,6 +73,7 @@ from curation.cross_project_leak._route_tables import (
     LIBRARY_ACTORS,
     LIBRARY_NO_WRITE,
     LIBRARY_PATHS,
+    LIBRARY_PERSON_ROUTES,
     LIBRARY_PREFIX,
     LIBRARY_QUEUES_FIRST,
     LIBRARY_REFUSED,
@@ -510,6 +511,17 @@ def library_world(leak_env: LeakEnv) -> LibraryWorld:
 
 
 @pytest.fixture
+def public_address(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The world's deployment has a public https address, which the owner's link routes make addresses at."""
+    from src.config.accounts import account_settings
+
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.sweep.example.test')
+    account_settings.cache_clear()
+    yield
+    account_settings.cache_clear()
+
+
+@pytest.fixture
 def library_actors(leak_env: LeakEnv) -> Iterator[None]:
     """The library routes' callers (a phone's key, a session with the locked folder open) for the test."""
     with acting_as_actors(leak_env.app):
@@ -562,6 +574,8 @@ def _library_request(client: TestClient, method: str, template: str, world: Libr
     params = {**params, **{name: params[of] for name, of in LIBRARY_PATHS.get(key, {}).items()}}
     if key in LIBRARY_ACTORS:
         kwargs = {**kwargs, 'headers': {ACTOR_HEADER: LIBRARY_ACTORS[key]}}
+    if key in LIBRARY_PERSON_ROUTES:
+        kwargs = {**kwargs, 'headers': {ACTOR_HEADER: f'{PERSON}{world.owner_user_key}'}}
     return client.request(method, _library_url(template, params), **kwargs)
 
 
@@ -575,7 +589,7 @@ def _cancel_queued(conninfo: str, project: uuid.UUID, kind: str) -> None:
         )
 
 
-@pytest.mark.usefixtures('library_actors')
+@pytest.mark.usefixtures('library_actors', 'public_address')
 def test_every_library_route_stays_inside_the_library(
     leak_env: LeakEnv, library_world: LibraryWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -612,6 +626,7 @@ def test_every_library_route_stays_inside_the_library(
             set(LIBRARY_REQUESTS)
             | set(LIBRARY_NO_WRITE)
             | set(LIBRARY_ACTORS)
+            | set(LIBRARY_PERSON_ROUTES)
             | set(LIBRARY_PATHS)
             | set(LIBRARY_REFUSED)
             | CALENDAR_ALBUM_ROUTES

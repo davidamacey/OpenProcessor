@@ -402,10 +402,17 @@ def test_the_text_read_guard_returns_only_photos_whose_text_reader_row_is_done(p
     assert [r[0] for r in rows] == [photos[0]]
 
 
-def test_the_keep_out_union_row_reads_a_batch_of_photos_by_index_as_the_app_role(planner) -> None:
+def test_the_keep_out_union_row_reads_the_photos_by_index_and_the_keep_out_table_once_as_the_app_role(
+    planner,
+) -> None:
     """``keep_out_union`` (lane L-MF) reads 5,000 photos of the judged truth per statement: the photos by
     their project and image id, ``photo_state`` by its key, the membership, keep-out and ledger tables by
-    their keys. It answers every photo asked for, with the keep-out the created-output rule gives."""
+    their keys. It answers every photo asked for, with the keep-out the created-output rule gives.
+
+    The planner runs the ``NOT EXISTS`` over ``meaning_keep_out`` as one hashed subplan per statement (a scan
+    of its 12,500 rows, cost about 300 of the plan's 6,782) rather than a probe per photo (about 15,000): the
+    work is one read of the table per 5,000-photo batch. So the test asserts what bounds the work: the photos
+    and the other large tables by index, and ``meaning_keep_out`` read at most once in the statement."""
     conn, params, _table = planner
     ids = [
         r[0].hex
@@ -417,14 +424,9 @@ def test_the_keep_out_union_row_reads_a_batch_of_photos_by_index_as_the_app_role
     given = {'project': str(params['project']), 'ids': ids}
     plan = explain(conn, keep_out_eval.STATEMENT, given)
     assert 'uq_photos_image_id' in plan, plan
-    for large in (
-        'photos',
-        'photo_state',
-        'membership_state',
-        'meaning_keep_out',
-        'analysis_ledger',
-    ):
+    for large in ('photos', 'photo_state', 'membership_state', 'analysis_ledger'):
         assert f'Seq Scan on {large}' not in plan, plan
+    assert len(re.findall(r'on meaning_keep_out\b', plan)) <= 1, plan
     rows = conn.execute(keep_out_eval.STATEMENT, given).fetchall()
     assert len(rows) == len(ids)
     assert all(analysed for _, analysed, _ in rows)

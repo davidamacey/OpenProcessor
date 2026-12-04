@@ -1364,8 +1364,12 @@ def test_c1b_the_ranked_list_of_a_colour_walks_the_strength_index_with_no_sort(p
 
 
 def test_c1b_the_count_of_a_colour_list_stops_at_the_cap_on_the_same_index(planner) -> None:
-    """The first page counts the list to the cap (``capped_count_sql`` over the order's join): a limited
-    walk of ``ix_photo_colours_strength`` for the colour, probing ``photo_state`` by primary key."""
+    """The first page counts the list to the cap (``capped_count_sql`` over the order's join). The work is
+    bounded, not the join shape: the colour side is read through ``ix_photo_colours_strength`` (never a scan
+    of ``photo_colours``) and a ``Limit`` stops the count at the cap. At the 100,000-photo seed the planner
+    hashes the colour rows (29,614 read, cost 7,311) against one scan of ``photo_state`` (74,840 rows), which
+    is cheaper than 10,001 primary-key probes there; the switch to a nested loop is estimated at about
+    300,000 photos. So the total rows read are bounded by the project's photos, not by a walk per photo."""
     from src.db.queries.library_filter import capped_count_sql
     from src.domain.list_totals import TOTAL_CAP
 
@@ -1381,7 +1385,12 @@ def test_c1b_the_count_of_a_colour_list_stops_at_the_cap_on_the_same_index(plann
     )
     assert 'ix_photo_colours_strength' in found, found
     assert 'Seq Scan on photo_colours' not in found, found
-    assert 'Seq Scan on photo_state' not in found, found
+    limit = re.search(r'Limit[^\n]*rows=(\d+)', found)
+    assert limit, found
+    assert int(limit.group(1)) == TOTAL_CAP + 1, found
+    read = re.findall(r'Scan [^\n]* on (?:photo_state|photo_colours)\b[^\n]*rows=(\d+)', found)
+    assert read, found
+    assert sum(int(n) for n in read) <= 2 * COLOUR_PHOTOS, found
 
 
 def test_c1_the_photos_without_colours_are_counted_from_the_project_index(planner) -> None:

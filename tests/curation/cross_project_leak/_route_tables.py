@@ -532,9 +532,9 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'params': {'supported': 'original'}
     },
     ('POST', '/library/photos/{image_id}/motion/playback'): lambda _p: {'json': {'mode': 'remux'}},
-    # sharing (the owner's routes): the world holds no second user, partner or link, so each answers its refusal
-    ('POST', '/library/partners'): lambda _p: {
-        'json': {'user_id': '00000000-0000-4000-8000-000000000001', 'details': 'coarse'}
+    # sharing (the owner's routes): the world holds a second person, a partner share and a link
+    ('POST', '/library/partners'): lambda p: {
+        'json': {'user_id': p['new_partner_user_id'], 'details': 'coarse'}
     },
     ('PATCH', '/library/partners/{partner_id}'): lambda _p: {'json': {'allow_download': False}},
     ('POST', '/library/shares/links'): lambda p: {
@@ -799,6 +799,18 @@ LIBRARY_ACTORS: dict[tuple[str, str], str] = {
     ('POST', '/library/locked/move_out'): UNLOCKED,
 }
 """The routes that cannot answer the install owner's browser session, with who calls them (``_library_actors.py``)."""
+LIBRARY_PERSON_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ('GET', '/library/partners'),
+    ('POST', '/library/partners'),
+    ('PATCH', '/library/partners/{partner_id}'),
+    ('DELETE', '/library/partners/{partner_id}'),
+    ('POST', '/library/shares/links'),
+    ('PATCH', '/library/shares/links/{link_id}'),
+    ('POST', '/library/shares/links/{link_id}/rotate'),
+    ('DELETE', '/library/shares/links/{link_id}'),
+})  # fmt: skip
+"""The sharing routes that write an audit row: they are called as the library owner, a person of the database,
+because the audit row is read back through a policy that only a bound person (not the system) passes."""
 LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
     ('POST', '/library/photos/{image_id}/lookup'): {'image_id': 'member_image_id'},
     ('GET', '/library/photos/{image_id}/lookup/{job_id}'): {'image_id': 'member_image_id'},
@@ -844,41 +856,17 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
             'plan of a clip is in tests/library/test_motion_photos.py'
         ),
     ),
-    ('POST', '/library/partners'): (
-        422,
-        'share_unknown_user',
-        'the world holds no second user to share the library with; the owner route reads the library first',
-    ),
-    ('PATCH', '/library/partners/{partner_id}'): (
-        404,
-        'not_found',
-        'the world holds no partner share; the id is well formed and no library owns it',
-    ),
-    ('DELETE', '/library/partners/{partner_id}'): (
-        404,
-        'not_found',
-        'the world holds no partner share; the id is well formed and no library owns it',
-    ),
-    ('POST', '/library/shares/links'): (
-        409,
-        'share_public_url_missing',
-        'the world has no public address (OP_PUBLIC_URL) to make a link at',
-    ),
-    ('PATCH', '/library/shares/links/{link_id}'): (
-        404,
-        'not_found',
-        'the world holds no public link; the id is well formed and no library owns it',
-    ),
-    ('DELETE', '/library/shares/links/{link_id}'): (
-        404,
-        'not_found',
-        'the world holds no public link; the id is well formed and no library owns it',
-    ),
-    ('POST', '/library/shares/links/{link_id}/rotate'): (
-        409,
-        'share_public_url_missing',
-        'the world has no public address (OP_PUBLIC_URL) to make a link at',
-    ),
+    **{
+        ('GET', f'/library/phone/shared/{{share_id}}/photos/{{image_id}}/{kind}'): (
+            404,
+            'share_not_found',
+            (
+                "the world is nobody's recipient: an album shared with the person is another library's; "
+                'the shared picture routes are proven against one in tests/phone/test_shared_media.py'
+            ),
+        )
+        for kind in ('thumbnail', 'preview', 'download')
+    },
     ('POST', '/library/photos/{image_id}/motion/playback'): (
         404,
         'the photo has no motion clip',
@@ -892,6 +880,9 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
 asserts that very refusal and no other, so a 404 for a photo it cannot find still fails."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
+    ('DELETE', '/library/shares/links/{link_id}/uploads'): (
+        "moves the photos guests added through the link to the trash; the world's link has none"
+    ),
     (
         'POST',
         '/library/automations/{rule_id}/preview',
