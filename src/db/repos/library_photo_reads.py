@@ -77,7 +77,7 @@ BASE_SQL = text(
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
     'c.focal_length_35mm, c.orientation, c.has_location, c.altitude_m, c.location_accuracy_m, '
     'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
-    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, '
+    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, c.hdr_kind, '
     's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
     's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '

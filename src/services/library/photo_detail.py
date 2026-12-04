@@ -27,6 +27,7 @@ from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
 from src.domain.motion_photo import motion_note
 from src.domain.person_age import age_on
+from src.domain.phone_words import HDR_KIND_WORDS, HdrKind
 from src.domain.place_keys import point_key
 from src.domain.points_of_interest import near_label
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
@@ -250,6 +251,11 @@ async def _people_and_faces(
     ], wire
 
 
+def hdr_words(kind: HdrKind | None) -> str | None:
+    """The served words of a photo's HDR kind; ``None`` for a photo the capture reader has not read."""
+    return None if kind is None else HDR_KIND_WORDS[kind]
+
+
 async def motion_of(session: AsyncSession, photo_key: int) -> PhotoMotion | None:
     """The refusal of a motion photo whose clip was not taken: the check's code (read from the ledger) and its
     sentence. ``None`` for no reason, for a photo with no video and for a code this build does not know."""
@@ -333,6 +339,8 @@ async def read_photo_detail(
         has_text_lines=has_text_lines,
         panorama=base['projection'],
         motion=await motion_of(session, photo_key),
+        hdr_kind=base['hdr_kind'],
+        hdr_label=hdr_words(base['hdr_kind']),
     )
 
 
