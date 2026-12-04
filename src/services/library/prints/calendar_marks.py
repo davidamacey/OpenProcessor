@@ -2,7 +2,8 @@
 facts 8 and 11).
 
 The month photo is the best eligible photo of the source taken in that month (the memories' own
-quality, favourites first), else the best photo not used yet, so one photo is never on two months. The
+quality, favourites first, less for faces the original photo's own edge cuts: the page's crop can
+not bring them back), else the best photo not used yet, so one photo is never on two months. The
 holidays are the library's country's (and subdivision's) own; a library with no country shows none and
 serves the sentence that says why. The birthdays of the twelve months are read by one statement; a
 person a created output leaves out has none, and 29 February is kept on 28 February in a common year,
@@ -23,8 +24,10 @@ from src.db.repos.person_details import birthdays_in_months
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.birthday_rule import kept_day
+from src.domain.framing import GROW_SIDE, GROW_UP
 from src.domain.holidays import holidays_in
 from src.services.library import settings as library_settings
+from src.services.library.memory_subjects import photo_subjects
 from src.services.library.people.birthdays import left_out_people
 from src.services.library.prints.picks import eligible_shots, picks_of_shots
 
@@ -35,6 +38,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.framing import PhotoSubject
     from src.domain.memory_selection import Shot
     from src.schemas.curation.library_prints import PrintSource
     from src.services.library.prints.picks import PrintPick
@@ -42,6 +46,13 @@ if TYPE_CHECKING:
 MONTHS: Final = 12
 FAVOURITE_BONUS: Final = 0.01
 """As the choice's MMR: a favourite wins a tie of quality."""
+
+EDGE_MARGIN: Final = 0.02
+"""A face (grown for its hair and its sides, as the framing grows it) this near the edge of the original
+photo, as a share of its size, counts as cut by it."""
+EDGE_PENALTY: Final = 0.2
+"""Taken off the value of a photo whose faces are all cut by the original's edge; scaled by the share
+of its faces that are."""
 
 type Month = tuple[int, int]
 """``(year, month)``."""
@@ -77,15 +88,36 @@ def months_of(year: int, start_month: int) -> tuple[Month, ...]:
     )
 
 
-def _rank(shot: Shot) -> tuple[float, dt.datetime, int]:
+def edge_share(subject: PhotoSubject | None) -> float:
+    """The share of the faces of ``subject`` that the original photo's own edge cuts or all but cuts."""
+    if subject is None or not subject.faces:
+        return 0.0
+    cut = 0
+    for x0, y0, x1, y1 in subject.faces:
+        w, h = x1 - x0, y1 - y0
+        if (
+            x0 - GROW_SIDE * w < EDGE_MARGIN
+            or y0 - GROW_UP * h < EDGE_MARGIN
+            or x1 + GROW_SIDE * w > 1.0 - EDGE_MARGIN
+            or y1 > 1.0 - EDGE_MARGIN
+        ):
+            cut += 1
+    return cut / len(subject.faces)
+
+
+def _rank(shot: Shot, subjects: Mapping[int, PhotoSubject]) -> tuple[float, dt.datetime, int]:
     value = shot.quality * shot.weight + (FAVOURITE_BONUS if shot.favourite else 0.0)
+    value -= EDGE_PENALTY * edge_share(subjects.get(shot.photo_key))
     return -value, shot.taken, shot.photo_key
 
 
-def best_per_month(shots: Sequence[Shot], months: Sequence[Month]) -> dict[Month, Shot]:
+def best_per_month(
+    shots: Sequence[Shot], months: Sequence[Month], subjects: Mapping[int, PhotoSubject]
+) -> dict[Month, Shot]:
     """The photo of each month: the best shot taken in that calendar month (of any year of the source),
-    else the best one not used yet. No shot is used twice; a month the shots run out for is left out."""
-    ranked = sorted(shots, key=_rank)
+    else the best one not used yet. No shot is used twice; a month the shots run out for is left out.
+    ``subjects`` are the stored faces of the shots (a shot with none is ranked by its value alone)."""
+    ranked = sorted(shots, key=lambda s: _rank(s, subjects))
     by_month: defaultdict[int, list[Shot]] = defaultdict(list)
     for s in ranked:
         by_month[s.taken.month].append(s)
@@ -149,7 +181,10 @@ async def calendar_marks(
     """The month photos of ``source`` and the holidays and birthdays of the twelve months of the
     calendar of ``year`` from ``start_month``."""
     months = months_of(year, start_month)
-    chosen = best_per_month(await eligible_shots(session, project, source), months)
+    shots = await eligible_shots(session, project, source)
+    async with project_tx(session, project):
+        subjects = await photo_subjects(session, project, [s.photo_key for s in shots])
+    chosen = best_per_month(shots, months, subjects)
     picks = {p.photo_key: p for p in await picks_of_shots(session, project, list(chosen.values()))}
     month_photos = {ym: picks[s.photo_key] for ym, s in chosen.items() if s.photo_key in picks}
     holidays: tuple[DayMark, ...] = ()
