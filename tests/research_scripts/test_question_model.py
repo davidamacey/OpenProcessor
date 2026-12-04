@@ -22,7 +22,7 @@ def ctx(question: str, **over: Any) -> g.Context:
         'question': question,
         'placeholders': {
             '[person 1]': ('person', 'P152'),
-            '[place 1]': ('place', 'locality:2989799'),
+            '[place 1]': ('place', 'locality:3169070'),
             '[keyword 1]': ('keyword', 'garden'),
         },
         'classes': frozenset({'cat', 'dog', 'car'}),
@@ -87,7 +87,7 @@ def test_an_id_or_key_typed_by_the_model_is_refused() -> None:
     q = ctx('photos of [person 1] in [place 1]')
     assert g.ground(rule(cond('person', 'contains_all', ['P152'])), q) is not None
     assert g.ground(rule(cond('person', 'contains_all', ['Ben'])), q) is not None
-    assert g.ground(rule(cond('place', 'contains_any', ['locality:2989799'])), q) is not None
+    assert g.ground(rule(cond('place', 'contains_any', ['locality:3169070'])), q) is not None
     assert g.ground(rule(cond('place', 'contains_any', ['country:IT'])), q) is not None
 
 
@@ -153,7 +153,7 @@ def test_names_and_places_become_placeholders_and_dates_stay(
         rec['masked'] == 'Show me my favourite pictures of [place 1] with [person 1] this summer.'
     )
     assert rec['placeholders'] == {
-        '[place 1]': {'field': 'place', 'value': 'locality:2989799'},
+        '[place 1]': {'field': 'place', 'value': 'locality:3169070'},
         '[person 1]': {'field': 'person', 'value': 'P152'},
     }
     assert rec['date_ranges'] == [['2026-06-01', '2026-08-31']]
@@ -396,8 +396,8 @@ def test_build_and_the_dry_send_write_requests_without_a_model(tmp_path: Path) -
 PH = {
     '[person 1]': ('person', 'P152'),
     '[person 2]': ('person', 'P003'),
-    '[place 1]': ('place', 'locality:2989799'),
-    '[place 2]': ('place', 'locality:3006717'),
+    '[place 1]': ('place', 'locality:3169070'),
+    '[place 2]': ('place', 'admin1:US.NY'),
 }
 
 
@@ -473,12 +473,12 @@ def test_an_any_reply_that_equals_the_expected_rule_is_right_as_one_rule_chip() 
 
 
 def test_a_rule_chip_replaces_the_parser_chips_it_holds_and_a_nested_reply_is_never_equal() -> None:
-    parser = expected(('class', 'cat'), ('place', 'locality:2989799'))
+    parser = expected(('class', 'cat'), ('place', 'locality:3169070'))
     r = rule(cond('class_name', 'contains_none', ['cat']))
     got = sc.final_chips(parser, r, PH)
     assert sc.keys(got) == sc.keys(
         expected(
-            ('place', 'locality:2989799'), ('rule', {'match': 'none', 'parts': [['class', 'cat']]})
+            ('place', 'locality:3169070'), ('rule', {'match': 'none', 'parts': [['class', 'cat']]})
         )
     )
     nested = {
@@ -499,7 +499,7 @@ def test_two_people_any_is_person_any_and_two_places_any_are_two_place_chips() -
     )
     places = rule(cond('place', 'contains_any', ['[place 1]', '[place 2]']))
     assert sc.keys(sc.final_chips([], places, PH)) == sc.keys(
-        expected(('place', 'locality:2989799'), ('place', 'locality:3006717'))
+        expected(('place', 'locality:3169070'), ('place', 'admin1:US.NY'))
     )
 
 
