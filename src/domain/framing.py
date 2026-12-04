@@ -70,6 +70,8 @@ OBJECT_SHARE: Final = 0.5
 """An object box counts as one of the largest when its area is at least this share of the largest."""
 SAME_RECT: Final = 1e-6
 """Two rectangles this close, on every side, are the same (a client may round what it saves)."""
+EDGE_SNAP: Final = 0.01
+"""A crop that would start or end within this share of the photo of an edge a face reaches runs to that edge."""
 _EPS: Final = 1e-9
 _PRECISION: Final = 9
 
@@ -223,6 +225,26 @@ def _place(
     return min((min(max(g, lo), hi) for g in guesses), key=score)
 
 
+def _snap_to_edge(
+    origin: float, bounds: tuple[float, float], size: float, reach: tuple[float, float] | None
+) -> float:
+    """``origin`` moved onto the photo's edge when a crop that ends a sliver short of it would trim a face the
+    photo already cuts there: the held faces (``reach``, along this axis) come within ``EDGE_SNAP`` plus the
+    face margin of the edge, and the edge is a legal origin."""
+    if reach is None:
+        return origin
+    slack = EDGE_SNAP + FACE_MARGIN * size
+    if origin <= EDGE_SNAP and bounds[0] <= _EPS and reach[0] <= slack:
+        return 0.0
+    if (
+        1.0 - (origin + size) <= EDGE_SNAP
+        and bounds[1] >= 1.0 - size - _EPS
+        and 1.0 - reach[1] <= slack
+    ):
+        return 1.0 - size
+    return origin
+
+
 def _tidy(rect: Rect) -> Rect:
     x0, y0, x1, y1 = (min(max(round(v, _PRECISION), 0.0), 1.0) for v in rect)
     return (x0, y0, x1, y1)
@@ -295,6 +317,9 @@ def frame_to_aspect(
     heads = [person_head(p) for p in subject.persons]
     x0 = _place(*xs, cw, (aim[0], aim[2]), [(h[0], h[2]) for h in heads])
     y0 = _place(*ys, ch, (aim[1], aim[3]), [(h[1], h[3]) for h in heads])
+    if held is not None:
+        x0 = _snap_to_edge(x0, xs, cw, (held[0], held[2]))
+        y0 = _snap_to_edge(y0, ys, ch, (held[1], held[3]))
     return _tidy((x0, y0, x0 + cw, y0 + ch))
 
 

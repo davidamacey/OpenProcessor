@@ -349,6 +349,28 @@ def test_the_larger_person_is_kept_before_a_smaller_one() -> None:
     assert not _cuts(crop, big)
 
 
+@pytest.mark.parametrize(
+    ('face', 'side'),
+    [((0.0466, 0.1047, 0.194, 0.1862), 0), ((0.806, 0.1047, 0.9534, 0.1862), 2)],
+)
+def test_a_crop_never_nibbles_the_edge_beside_a_face_that_touches_it(
+    face: tuple[float, float, float, float], side: int
+) -> None:
+    subject = PhotoSubject(6000, 4000, faces=(face,))
+    crop = framing.frame_to_aspect(subject, 0.4)
+    assert crop is not None
+    edge = 0.0 if side == 0 else 1.0
+    assert crop[side] == edge
+    assert not _cuts(crop, grow_face(face))
+
+
+def test_a_crop_may_still_leave_an_edge_that_no_face_touches() -> None:
+    face = (0.3, 0.3, 0.34, 0.4)
+    crop = framing.frame_to_aspect(PhotoSubject(6000, 4000, faces=(face,)), 0.4)
+    assert crop is not None
+    assert crop[0] > 0.0
+
+
 def test_every_stored_face_box_is_protected_whatever_its_size_or_place() -> None:
     tiny_at_the_edge = (0.965, 0.42, 0.985, 0.47)
     main = (0.4, 0.2, 0.55, 0.5)
