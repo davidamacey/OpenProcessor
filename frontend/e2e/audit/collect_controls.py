@@ -575,8 +575,6 @@ class PageLog:
         page.on('response', self._response)
 
     def _request_failed(self, request: Any) -> None:
-        if live_views.is_blocked_failure(request.failure):  # refused on purpose by the live guard
-            return
         if not is_page_cancelled(request.failure):
             self.failed_requests.append(f'{request.method} {request.url} failed')
 
@@ -587,6 +585,8 @@ class PageLog:
             self.console_errors.append(message.text)
 
     def _response(self, response: Any) -> None:
+        if live_views.is_refused_write(response):  # refused on purpose by the live guard
+            return
         line = f'{response.request.method} {response.url} {response.status}'
         if response.status == STUB_GAP_STATUS or self._stub_raised(response):
             self.stub_gaps.append(line)
