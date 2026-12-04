@@ -37,7 +37,7 @@ CLOSED_REASONS = frozenset(
         'sidecar',  # runs only inside a model side-car image
         'export_metadata_writer',  # the ExifTool writer of export copies; no pixel is read
         'judge_sheet',  # pastes already-cut crops into one numbered sheet for the VLM judge
-        'not_a_picture_read',  # a label file, a manifest, run files for a hash, an iPhone edit sidecar (AAE), the calendar key and client files, the maintenance state file
+        'not_a_picture_read',  # a label file, a model's config, labels and class map, a manifest, run files for a hash, an iPhone edit sidecar (AAE), the calendar key and client files, the maintenance state file
         'test_fixture_maker',  # draws test pictures for the live harness
         'probe_on_cut_crop',  # the in-process probe model runs on a crop the engine already cut
     }
@@ -84,6 +84,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/library/calendar/secrets.py': 'not_a_picture_read',
     'src/services/library/metadata/scan.py': 'not_a_picture_read',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
+    'src/services/training/triton_promote.py': 'not_a_picture_read',
     'src/utils/maintenance_state.py': 'not_a_picture_read',
 }
 
