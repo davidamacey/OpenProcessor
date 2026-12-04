@@ -264,6 +264,8 @@ def browser_context_args(browser_context_args: dict[str, Any], live_url: str) ->
     return {
         **browser_context_args,
         'viewport': {'width': 1280, 'height': 720},
+        # A gate deployment serves a self-signed certificate over https.
+        'ignore_https_errors': True,
         **extra,
     }
 
