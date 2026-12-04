@@ -232,6 +232,8 @@ class ItemDoc(BaseModel):
     near_dup_is_representative: bool | None = None
     updated_at: str = ''
     thumbnail_url: str = ''
+    # The item's box with its surroundings (`GET /crops/{id}/preview`; the client adds `pad`).
+    preview_url: str = ''
     # The box: how many times a person has edited it (0 = never), who set it, and whether an
     # editor may move it (not for a person's own box), with the text to show for that.
     geometry_revision: int = 0

@@ -92,6 +92,7 @@
     "near_dup_is_representative",
     "updated_at",
     "thumbnail_url",
+    "preview_url",
     "geometry_revision",
     "geometry_source",
     "geometry_locked",
@@ -1332,6 +1333,11 @@
         ],
         "default": null,
         "title": "Origin Split"
+      },
+      "preview_url": {
+        "default": "",
+        "title": "Preview Url",
+        "type": "string"
       },
       "probe_actionable": {
         "anyOf": [

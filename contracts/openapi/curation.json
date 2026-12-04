@@ -31414,6 +31414,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -59995,6 +60000,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -65455,6 +65465,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -68097,6 +68112,11 @@
               }
             ],
             "title": "Origin Split"
+          },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
           },
           "probe_actionable": {
             "anyOf": [
@@ -97856,6 +97876,24 @@
               "minimum": 64,
               "title": "Max Side",
               "type": "integer"
+            }
+          },
+          {
+            "description": "A digest of the item box: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A digest of the item box: a cache key only, the server ignores it.",
+              "title": "V"
             }
           },
           {

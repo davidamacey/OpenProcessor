@@ -282,6 +282,10 @@ async def crop_context_preview(
     pad: _PadParam = 0.6,
     min_side: _MinSideParam = 320,
     max_side: _MaxSideParam = 1024,
+    v: Annotated[
+        int | None,
+        Query(description='A digest of the item box: a cache key only, the server ignores it.'),
+    ] = None,
     c: CacheKeyQ = None,
 ) -> Response:
     """The item's box with its surroundings, scaled so its longest side is between `min_side` and
@@ -294,6 +298,7 @@ async def crop_context_preview(
     `max_side`.
     """
     del c  # a cache key for the client: the picture is named by the photo
+    del v  # a cache key for the client: the ETag names the box
     _check_sides(min_side, max_side)
     photo, box, _stored, _item = await _crop(session, crop_id)
     headers = _preview_headers(photo.cache_key, box, pad, min_side, max_side)
