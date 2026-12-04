@@ -231,6 +231,23 @@ def originals_warning(*, originals: bool, bucket: bool) -> str | None:
     return None if originals or bucket else _LEFT_OUT_ORIGINALS
 
 
+def bucket_versioning_message(state: str, reason: str | None = None) -> str | None:
+    """The sentence under a bucket store's versioning state (``enabled`` needs none)."""
+    if state == 'off':
+        return (
+            'This bucket does not keep old versions of your photos, so a photo that is deleted or overwritten '
+            'cannot be recovered from the bucket.'
+        )
+    if state == 'suspended':
+        return (
+            'Versioning is paused on this bucket: a photo that is deleted or overwritten from now on '
+            'cannot be recovered from the bucket.'
+        )
+    if state == 'unknown':
+        return f'The bucket would not say whether it keeps old versions of your photos ({reason or "no answer"}).'
+    return None
+
+
 def ago_words(seconds: float) -> str:
     """``9 minutes ago``, ``1 hour ago``, ``2 days ago`` (``just now`` below a minute)."""
     whole = max(int(seconds), 0)

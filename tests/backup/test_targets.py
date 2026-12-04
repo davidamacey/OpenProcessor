@@ -6,6 +6,7 @@ and ``tests/db/test_backup_targets_db.py`` (pending the wave run).
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 import uuid
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from botocore.exceptions import BotoCoreError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.backup_runs import RunRow
@@ -550,3 +552,68 @@ def test_the_default_local_target_reads_this_server_and_a_named_one_keeps_its_na
     named = targets.target_wire(_target(name='Office NAS'), _facts(), bucket=False, now=NOW)
     assert (default.name, default.display_name) == ('local', 'This server')
     assert (named.name, named.display_name) == ('Office NAS', 'Office NAS')
+
+
+# --- the versioning of a bucket store ----------------------------------------------------------------------
+
+
+class _Store:
+    def __init__(self, status: str | None = None, error: Exception | None = None) -> None:
+        self.status = status
+        self.error = error
+
+    def versioning_status(self) -> str | None:
+        if self.error is not None:
+            raise self.error
+        return self.status
+
+
+def _facts_of(monkeypatch: pytest.MonkeyPatch, store: _Store) -> targets.BucketFacts:
+    monkeypatch.setattr(targets, 's3_store', lambda _settings: store)
+    monkeypatch.setattr(targets, 'store_s3_settings', lambda: None)
+    return targets._versioning_blocking()
+
+
+def test_an_enabled_bucket_reports_enabled_with_no_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _facts_of(monkeypatch, _Store('Enabled')) == targets.BucketFacts('enabled', None)
+
+
+def test_a_suspended_bucket_reports_suspended_and_says_changes_are_not_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got = _facts_of(monkeypatch, _Store('Suspended'))
+    assert got.versioning == 'suspended'
+    assert got.message is not None
+    assert 'paused' in got.message
+
+
+def test_a_bucket_that_never_had_versioning_reports_off_and_says_nothing_can_be_recovered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got = _facts_of(monkeypatch, _Store(None))
+    assert got.versioning == 'off'
+    assert got.message is not None
+    assert 'cannot be recovered' in got.message
+
+
+def test_a_failed_read_is_unknown_with_the_reason_never_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got = _facts_of(monkeypatch, _Store(error=BotoCoreError()))
+    assert got.versioning == 'unknown'
+    assert got.message is not None
+    assert 'BotoCoreError' in got.message
+
+
+def test_the_target_serves_the_bucket_facts_and_a_non_bucket_target_serves_null() -> None:
+    facts = targets.BucketFacts('off', 'sentence')
+    served = targets.target_wire(_target(), _facts(), bucket=True, now=NOW, bucket_facts=facts)
+    assert (served.bucket_versioning, served.bucket_versioning_message) == ('off', 'sentence')
+    plain = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
+    assert (plain.bucket_versioning, plain.bucket_versioning_message) == (None, None)
+
+
+def test_a_store_that_is_not_a_bucket_is_never_asked() -> None:
+    assert asyncio.run(targets.read_bucket_facts(bucket=False)) is None
