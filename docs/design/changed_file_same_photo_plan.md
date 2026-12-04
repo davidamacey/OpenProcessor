@@ -1,7 +1,8 @@
 # A file edited in place stays the same photo
 
-Plan, 3 Dec 2026. Branch base: `int/consolidate` (3d620c82c). Nothing here is built yet. A lane executes
-this file on its own; it needs no other conversation.
+Plan, 3 Dec 2026, revised after an independent review the same day (answers in section 12). Branch base:
+`int/consolidate`. Nothing here is built yet. A lane executes this file on its own; it needs no other
+conversation. Coordinator decision: the photo keeps its `image_id`.
 
 ## 1. The user's job and the defect
 
@@ -17,525 +18,661 @@ What happens today (found by lane c9-fix6, live on the ch9 health row on w10: tw
   the next run sends the file to ingest again.
 - Ingest dedup looks only at the content (`src/services/curation/ingest_dedup.py:60-82`, unique index
   `uq_photos_sha256`). New bytes are new content, so a **second photo** is inserted at the same `storage_key`.
-- `photos.storage_key` is not unique (`ix_photos_storage_key`). Nothing in `src` updates a photo for a changed
-  file at a known path: no statement writes `photos.image_id` or the content columns after insert.
-- The old photo's bytes are gone from disk, so the health job's hash check opens a `checksum_mismatch` finding
-  for it that never closes (`src/services/library/health_report.py:368-387`). It resolves only when the hash
-  matches again (`:393-396`).
+- `photos.storage_key` is not unique (`ix_photos_storage_key`, `src/db/models/photos.py:106`). Nothing in `src`
+  updates a photo's content columns after insert.
+- The old photo's bytes are gone from disk, so the health job opens a `checksum_mismatch` finding for it that
+  never closes (`src/services/library/health_report.py:368-387`). It resolves only when the hash matches again
+  (`:393-396`).
 
 ## 2. Prior art and the docs read
 
-### Immich (upstream immich-app/immich, commit a51a43856, read only)
+### Immich (a local clone, HEAD a51a43856, read only)
 
 - **Detection is by mtime only.** `changeOnDisk` returns `Refresh` when `fileModifiedAt` differs
   (`server/src/services/library.service.ts:42-48`). For external assets the checksum is a hash of the path
-  (`sha1Path`, `library.service.ts:518-519`), not of the content.
-- **It keeps the asset id.** A refresh queues the post-sync jobs on the existing asset id
-  (`library.service.ts:535-541`, `:635-637`). The metadata job updates the same row
-  (`services/metadata.service.ts` ~375-385). Uniqueness is `(ownerId, libraryId, checksum)`; there is no
-  unique index on `originalPath` (`schema/tables/asset.table.ts:37-47`, `:57-60`).
+  (`library.service.ts:518-519`).
+- **It keeps the asset id.** A refresh queues the post-sync jobs on the existing id (`library.service.ts:535-541`,
+  `:635-637`). The metadata job updates the same row (`services/metadata.service.ts` ~375-385).
 - **Everything derived runs again:** sidecar, then metadata, then thumbnails, then CLIP, faces and OCR, then
-  duplicate detection (`services/job.service.ts:105-120`, `:166-185`, `:249-253`). Each job overwrites its
-  output.
+  duplicates (`services/job.service.ts:105-120`, `:166-185`, `:249-253`).
 - **Faces:** a new detection with IoU > 0.5 against an existing face keeps that face row, with its id and
   person. Unmatched machine faces are deleted. Manual and EXIF faces are never deleted
   (`services/person.service.ts:486-521`).
-- **User state is kept** because the row is kept: albums, favourite, archive, stack, tags. User-locked EXIF
-  fields are not overwritten (`lockedPropertiesBehavior: 'skip'`, `repositories/asset.repository.ts:143`).
-- **Moves are not linked.** A moved file is a new asset, and the old one goes offline
-  (`library.service.ts:91-100`). There is no replace-asset path for uploads in the current tree.
-- **Stale browser caches are handled with a cache key.** Thumbnail and preview URLs carry
-  `c=<thumbhash>` (`web/src/lib/utils.ts:203-238`), so a stable id can serve new bytes.
+- **User state stays** because the row stays. User-locked EXIF fields are not overwritten
+  (`repositories/asset.repository.ts:143`).
+- **Moves are not linked** (`library.service.ts:91-100`), and there is no unique index on `originalPath`
+  (`schema/tables/asset.table.ts:37-47`, `:57-60`).
+- **Stale browser caches** are handled by a cache key in thumbnail and preview URLs, `c=<thumbhash>`
+  (`web/src/lib/utils.ts:203-238`).
 
 ### This repo
 
 - **The wire id.** `image_id` is the photo's wire id, derived from the content at first ingest
-  (`src/db/models/photos.py:3-5`). It is `sha256(imohash)[:32]`, or SHA-256 based when another photo already
-  holds that id (`src/services/near_duplicates/content_key.py:25-28`, `ingest_dedup.py:6-11`, `:76-81`). The
-  wire rules make it the id the frontend sees: `artifacts_local/plan_hub/chapters/LANE_RULES.md:97-99`.
-- **Derived files are named by it.** The key is `projects/<project key>/derived/<kind>/<image id>/<name>`
-  (`src/domain/derived_keys.py:1-10`; ch1 `artifacts_local/plan_hub/chapters/1_lanes/INTERFACE.md:483-497`).
-  The engine writes a derived file **only when the key is missing**
-  (`native/frame_engine/src/photo/derived_files.rs:121-134`). The preview and face thumbnails are served
-  `immutable` for a year (`src/routers/curation/library_photos.py:49-52`,
-  `src/routers/curation/library_people.py:81`). Grid thumbnails are served `max-age=3600`
-  (`src/routers/curation/images.py:71`).
-- **Ids derived from it.** A face id is `uuid5(image_id, 'face:<index>')`
-  (`src/services/curation/ingest_library.py:185-189`). A crop id is `sha256(image_id|bbox)[:32]`
+  (`src/db/models/photos.py:3-5`; `src/services/near_duplicates/content_key.py:25-28`). When another photo
+  already holds that id, the id is derived from SHA-256 instead (`ingest_dedup.py:76-81`).
+- **Derived files are named by it** (`src/domain/derived_keys.py:1-10`). The engine writes a derived file only
+  when the key is missing (`native/frame_engine/src/photo/derived_files.rs:121-134`). Preview and face
+  thumbnails are served `immutable` for a year (`src/routers/curation/library_photos.py:49-52`,
+  `src/routers/curation/library_people.py:81`).
+- **Ids derived from it:** face ids (`src/services/curation/ingest_library.py:185-189`) and crop ids
   (`src/services/detection/geometry.py:44-60`).
-- **Re-runs keep what a person decided.** `attach` matches a photo's item and box claims to the objects a run
-  found, so a touched item keeps its id across runs (`src/services/record/attach.py:1-23`). A re-run removes
-  the output it replaces first (`src/services/curation/ingest_rerun.py:27-55`).
-- **The lock rule.** Automation never overwrites human- or import-validated state
-  (`src/clients/occ_locks.py`; the SQL twin for re-runs is `src/db/queries/rerun_locks.py`). The claim log is
-  append only (`src/db/models/claims.py:1-5`, trigger `claims_append_only`).
-- **Follow-on work runs from the analysis ledger.** Any re-run's work list is "no row, another analyser, or
-  not `done`" (`src/db/models/analysis.py:1-6`, `src/db/repos/analysers.py:375-397`). The library stages
-  (places, meanings, people) take open rows (`src/db/repos/library_stage_runs.py:1-5`).
-- **Face grouping.** It assigns faces to persons and reads a person's decisions first
-  (`src/services/face_identity/grouping.py:1-18`, `:195-220`). Names live on the person entity.
-- **Moves already work.** The `library_source_scan` job repoints a photo whose bytes appear at a new path
-  (`src/services/library/source_scan.py:1-25`).
-- **Bit rot versus edits.** The ch9 eval kit models bit rot as a byte flip that **keeps the mtime**. Its
-  docstring names this defect: "a rewrite with a new time would be read as an edit and ingested as a second
-  photo at the same path" (`scripts/bench/_eval_sets_ch9.py:371-388`).
-- **Every table keyed by a photo** is listed in the erasure catalogue (`src/services/erasure/catalogue.py:38-208`).
-  `tests/storage/test_erasure_catalogue.py` guards that list.
-  `native/op_db/schema/head.sql` is stale: its last change is 37c3cda08 on 29 Nov, and it lacks the ch9 to
-  ch16 tables. Use the catalogue and `src/db/models/` as the list.
+- **Re-runs keep what a person decided.**
+  - `attach` matches a photo's item and box claims to the objects a run found (`src/services/record/attach.py:1-23`).
+  - A re-run first removes the output it replaces (`src/services/curation/ingest_rerun.py:27-55`).
+  - The lock rule is the shape of the data: a machine write cannot change what a claim decides
+    (`src/domain/fold_locks.py:1-7`). Its SQL twin for re-runs is `src/db/queries/rerun_locks.py`.
+  - Claims are append only (`src/db/models/claims.py:1-5`).
+- **Follow-on work runs from the analysis ledger.** A re-run's work list is "no row, another analyser, or not
+  `done`" (`src/db/models/analysis.py:1-6`; `src/db/repos/analysers.py:375-397`;
+  `src/db/repos/library_stage_runs.py:1-5`).
+- **Face grouping** reads persons' decisions first. Names live on the person entity
+  (`src/services/face_identity/grouping.py:1-18`, `:195-220`).
+- **Moves.** The `library_source_scan` job repoints a photo whose bytes appear at a new path, and flips a
+  `missing` photo back to `present` when its key is listed again (`src/services/library/source_scan.py:1-25`,
+  `:137-147`).
+- **In-place refresh with a stable id already exists for videos.** The metadata scan updates a known video's
+  row (`src/services/library/video/register.py:13-14`).
+- **Bit rot versus edits.** The ch9 eval kit models bit rot as a byte flip that keeps the mtime, and names
+  this defect (`scripts/bench/_eval_sets_ch9.py:371-388`).
+- **Every table keyed by a photo** is in the erasure catalogue (`src/services/erasure/catalogue.py:38-208`, 84
+  tables, guarded by `tests/storage/test_erasure_catalogue.py`). `native/op_db/schema/head.sql` is stale (last
+  change 29 Nov).
+- **Erasure.** A photo whose original sits in a source folder leaves a tombstone, and with `quarantine` on its
+  file is moved aside (`src/services/erasure/runner.py:204-212`). `ImportPhotos` and `ClipPhotos` skip both
+  (`runner.py:297`). `ClipPhotos` (`runner.py:126-130`) is the precedent for removing a photo whose file
+  stays. An erasure row names a running `jobs` row (`src/services/library/video/register.py:190-201`).
+- **Single-run claims** are the `jobs` fencing token (`src/db/repos/jobs.py:9-14`). CLAUDE.md's
+  `src/clients/job_lease.py` does not exist in this tree; that is a doc fix for lane H.
+- **Combine** copies a folder photo with the same key (`src/services/projects/combine/storage.py:150-151`) and
+  its `image_id` (`record_copy.py:186-191`). It fails a photo whose id the target holds for other bytes
+  (`page_plan.py:80-81`).
 - **Edited copies are not this case.** An edit saved as a **new** file is stacked with its original (ch9 lane
-  L-EC, `artifacts_local/plan_hub/chapters/9_lanes/L-EC_edited_copies.md`).
-- **The phone feed.** Phone sync marks are keyed by `photo_key`. Their upsert never rewrites the wire columns
-  (`src/db/phone_marks.py:82-85`). `photos` has a delete trigger only (`:395-405`).
+  L-EC).
 
 Standards consulted:
 
-- PostgreSQL 18 `CREATE INDEX CONCURRENTLY`: https://www.postgresql.org/docs/18/sql-createindex.html. The
-  repo helper is `src/db/migrations/concurrent.py`.
-- RFC 9111 (HTTP caching) and RFC 8246 (`immutable`): a changed resource behind an immutable response needs a
-  new URL. Immich's cache key above is the same pattern.
+- PostgreSQL 18 `CREATE INDEX` (https://www.postgresql.org/docs/18/sql-createindex.html): a unique index is
+  checked row by row and only constraints can be `DEFERRABLE`, so a partial unique index cannot be deferred.
+- Explicit locking (https://www.postgresql.org/docs/18/explicit-locking.html): transaction-level advisory
+  locks.
+- RFC 9111 (HTTP caching) and RFC 8246 (`immutable`): new bytes behind an immutable response need a new URL.
 
 ## 3. The rule
 
-**A file in a folder source is identified by its source and relative path.** That is `photos.storage_key`,
-`source/<root name>/<relative path>` (`src/clients/photo_path_keys.py:63-70`). An ingest of such a key that
-brings **new content** and **edit evidence** refreshes the photo already at that key. The photo keeps its
-`photo_key` and `image_id`; the content columns and everything derived from the pixels are computed again.
+**A file in a folder source is identified by its key**, `source/<root name>/<relative path>`
+(`src/clients/photo_path_keys.py:63-70`; not `source/project_state/...`). When an ingest of such a key brings
+new content **and edit evidence**, it refreshes the **present** photo at that key. The photo keeps `photo_key`
+and `image_id`; its content columns and everything derived from the pixels are computed again.
 
-**Edit evidence.** The incoming file version (`"<mtime_ns>:<size>"`, the queue key's version part) differs
-from the version the photo's current content came from (new column `photos.source_version`). This
-distinguishes the two cases the folder scan already separates:
+**The version.** `V = "<mtime_ns>:<size>"` of the file the Rust front hashed: the fingerprint answer gains
+`mtime_ns` (lane R). The version therefore belongs to the bytes that were hashed, and no client sends it.
+Each photo records the version its current content came from in the new column `photos.source_version`.
 
-- An **edit** writes a new mtime or size, so it is queued and refreshed.
-- **Bit rot** keeps both, so it is never queued (`folder_scan.py:1-9`) and stays a `checksum_mismatch`
-  finding. Without this check, any re-send of an unchanged version (`requeue_all`, `retry_dead`, a direct API
-  call) would refresh a corrupted file and hide the corruption the health report exists to find.
+**Edit evidence** is either of:
 
-The decision is one pure function, `decide_path_identity`, in the new module `src/domain/photo_refresh.py`.
-`key_is_folder` means the key starts with `source/` and not `source/project_state/`. Its inputs are:
+- `source_version` is set and `V != source_version`;
+- `source_version` is NULL and V's `mtime_ns` is later than `photos.created_at`. An edit after ingest has a
+  newer mtime; bit rot keeps the original, older mtime.
+
+NULL alone is never evidence. Bit rot keeps mtime and size (the eval kit's model), so it is refused and stays
+a finding. This holds for every re-send: `requeue_all`, `retry_dead` and direct API calls.
+
+**`decide_path_identity`** in the new module `src/domain/photo_refresh.py` is pure, and its **first match
+wins**. It takes three inputs:
 
 | name | what it is |
 |---|---|
-| `held` | the photo holding this SHA-256 |
-| `at_key` | the photo at this `storage_key` |
-| `V` | the incoming version |
+| `held` | the photo holding the file's SHA-256 |
+| `present_at_key` | the photos at the key with `source_state = 'present'`; `missing` ones are ignored |
+| `V` | the incoming version, or none for an upload or a store original |
 
-| Case | Outcome | Result on the wire |
-|---|---|---|
-| `held` is `at_key` (same bytes, same path) and `V` differs from `at_key.source_version` | **touched**: `source_version = V`, nothing derived again, no engine call | `duplicate` of that photo |
-| `held` exists and is not `at_key` (the file now holds another photo's bytes) | **conflict**: nothing changes; the path's photo keeps its open finding, now naming the other photo (section 7) | `duplicate` of `held` (today's behaviour) |
-| `held` exists, no photo at the key | today: `duplicate` (a copy, or a move the source scan repoints) | `duplicate` |
-| no `held`, `at_key` exists, `key_is_folder`, `V` given and `V != at_key.source_version` (NULL counts as different) | **refresh** `at_key` | `success`, `refreshed: true` |
-| no `held`, `at_key` exists, and `V` missing or equal | **refused**: nothing changes (an unversioned send, or bit rot) | `failed`, `error_kind='content_changed_in_place'` (terminal) |
-| no `held`, `at_key` exists, key not a folder key | cannot happen (store keys are content addressed) | `failed`, `content_changed_in_place` |
-| no `held`, no `at_key` | **new** photo with `source_version = V` | `success` (today) |
-| `at_key.media_kind = 'video'` | refused: videos are registered by the metadata scan, not this path | `failed`, `content_changed_in_place` |
+1. **Not a folder key.** The answer is today's: `duplicate` when `held` exists, else `new`.
+2. **More than one present photo at the key** (legacy duplicates, or a combine target): `refused`
+   (`path_held_twice`, terminal) when `held` is not one of them, else `duplicate`. The repair fixes these
+   (section 8).
+3. **The photo at the key is a video:** `refused` (`content_changed_in_place`). Videos are refreshed by the
+   metadata scan, not here.
+4. **`held` is the photo at the key:**
+   - with V and edit evidence: `touched` (`source_version = V`, answer `duplicate`, no engine call);
+   - otherwise: `duplicate`, nothing written.
+5. **`held` exists elsewhere:** `conflict`. Answer `duplicate` of `held` (today's behaviour). The photo at the
+   key keeps its finding, which now names `held` (section 7).
+6. **A photo at the key with V and edit evidence:** `refresh`.
+7. **A photo at the key otherwise:** `refused` (`content_changed_in_place`, terminal). Nothing changes.
+8. **Nothing at the key:** `new`, with `source_version = V`.
 
-Other sources:
+Case notes:
 
-- **Moved file** (new path, same bytes): the source scan already repoints the photo
-  (`source_scan.py:11-16`), and the ingest of the new path answers `duplicate`. This is unchanged.
-- **Moved and edited** (new path, new bytes): there is nothing to link by, so it is a new photo, and the old
-  photo becomes `missing` through the source scan. This is the same as Immich (`library.service.ts:91-100`).
-- **Upload, combine and dataset-import copies:** the key is a content-addressed store original
-  (`store/projects/<key>/originals/<xx>/<sha256>`) or a project-state copy. The path has no meaning, so these
-  never refresh. Immich has no replace path either.
-- **S3 object sources:** the object is kept as a content-addressed original, and a new ETag is a new
-  photo. The old photo keeps its bytes, so there is no finding. Applying the rule to objects (same bucket and
-  key, new ETag) is a **follow-up**, not this plan. The coordinator files it as an issue when this merges.
+- **`content_sha256` NULL** (allowed, `photos.py:72`): `held` never matches such a photo, so its first touch
+  becomes one full refresh. This is harmless (user state is kept), it happens once, and it is accepted.
+- **Moved file** (new path, same bytes): the source scan repoints the photo, and the ingest of the new path is
+  case 5 or `duplicate`.
+- **Moved and edited:** a new photo, and the old one becomes `missing`, as in Immich.
+- **Deleted file, then an unrelated photo saved under the same name:** the old photo is `missing`, so it is
+  not in `present_at_key`, and the new file is a new photo (case 8).
+  - Today the source scan would flip the old photo back to `present` because its key is listed again.
+  - Lane M changes that rule: a missing photo is "back" only when the file at its key fingerprints to its own
+    `content_sha256`.
+  - Without that change, a person's favourite and names would move onto an unrelated picture.
+- **Uploads, combine copies, dataset imports:** these never refresh (rule 1, or no V).
+- **S3 object sources:** a new ETag is a new photo with its own kept original. A refresh for S3 is a follow-up
+  issue, not this plan.
+
+**One present photo per folder key** is enforced by ingest, not by a unique index (section 8). Ingest takes a
+transaction advisory lock on each folder key it writes, together with the imohash locks and sorted with them.
+Under those locks it re-reads the key and turns a raced `new` into the transient kind `changed_meanwhile`; the
+retry resolves it as a refresh.
 
 ## 4. Identity
 
-| Field | After a refresh | Why |
-|---|---|---|
-| `photo_key` | **kept** | Every user-state row joins on it (catalogue) |
-| `image_id` (the wire id) | **kept** | The brief requires it, and Immich and Apple Photos keep the asset id. It keeps every link, the phone's id, `ingest_source_files.image_id`, claims on crop and face ids, and `photo_provenance.origin_image_id` in other projects valid |
-| `imohash`, `content_sha256`, `size_bytes`, `width`, `height`, `frame`, `decode_route` | **new** | These are the content |
-| `source_version` (new) | **new** | The edit evidence |
-| `source_state` | `present` | The file is there |
-| `ingest_run_tag`, `ingest_job_id`, `ingest_request_id` | the refreshing run's | Run follow-ups find the photo by run |
-| `storage_key`, `source`, `source_identifier`, `created_at`, `client_metadata`, `media_kind` | **kept** | |
+| Field | After a refresh |
+|---|---|
+| `photo_key`, `image_id`, `storage_key`, `source`, `source_identifier`, `created_at`, `client_metadata`, `media_kind` | kept |
+| `imohash`, `content_sha256`, `size_bytes`, `width`, `height`, `frame`, `decode_route`, `source_version` | new |
+| `source_state` | `present` |
+| `ingest_run_tag`, `ingest_job_id`, `ingest_request_id` | the refreshing run's |
 
-**What changes because `image_id` no longer names the bytes, and how each is handled:**
+What follows from `image_id` no longer naming the bytes:
 
-1. **Derived files under the same key.** The engine skips existing keys (`derived_files.rs:129-131`). So before
-   the engine call of a refresh, the stage calls
-   `get_photo_path_client().forget_derived(project_key, [image_id])` (`src/clients/photo_path.py:480`, the call
-   erasure uses at `src/services/erasure/files.py:333`). The engine then writes new thumbnails and crops, and
-   previews are re-rendered lazily from the file, which already holds the new bytes. If the refresh fails
-   after this point, the photo shows the new pixels with its old record until the retry; the queue retries
-   non-terminal failures.
-2. **Browser caches.** Every served URL of a photo's original or derived files carries
-   `c=<content cache key>`. The key is the first 12 hex digits of `content_sha256`, else of `imohash` (that
-   column may be NULL). The helper is `cache_key()` in `src/domain/derived_keys.py`. Face thumbnail URLs
-   carry the key of their photo. The routes accept and ignore `c`. The immutable headers stay correct because
-   the URL changes with the bytes.
-3. **Face ids.** A new face on a refreshed photo that is not matched to a kept face gets
-   `uuid5(image_id, f'face:{content_sha256[:16]}:{index}')`, never `face:{index}`, which a kept face may hold.
-   The same bytes still give the same ids.
-4. **Old bytes coming back.** If a later file has the photo's old bytes, `content_image_id(old imohash)` is
-   still taken by this photo. The existing rule then derives the new photo's id from SHA-256
-   (`ingest_dedup.py:78-79`, `ingest_index.py:478-481`), so there is no collision.
-5. **`by_content`.** `GET .../library/photos/by_content/{image_id}` must answer "held" only when the photo
-   still holds the bytes that id names: `content_image_id(imohash) == image_id` or
-   `content_image_id(sha256) == image_id`. Change it in its route handler
-   (`src/routers/curation/library_photos.py:58-75`, through its service).
-6. **The phone.** A `photos` UPDATE trigger, fired when the content changes, marks the photo, and the feed's
-   `photo.v1` row carries `content_key`, so the app fetches the files again (lane P).
+1. **Derived files.** These are deleted only after the engine has answered successfully, and before the
+   commit.
+   - The stage worker calls `forget_derived(project_key, [image_id])` (`src/clients/photo_path.py:480`, the
+     call erasure uses at `src/services/erasure/files.py:333`) right after a successful engine answer for a
+     refresh.
+   - Everything under the id is then rendered again lazily from the file, which holds the new bytes.
+   - A failed engine call deletes nothing, so the old record keeps its thumbnails.
+   - The remaining window (a commit that fails after the delete) shows the file's real pixels with the old
+     record until the retry. `changed_meanwhile` and `database_busy` are transient.
+   - No Rust write-with-replace is needed.
+2. **Cache key on every URL.** The key is `cache_key(content_sha256, imohash)`: the first 12 hex digits of
+   `content_sha256`, else of `imohash`, defined in `src/domain/derived_keys.py`.
+   - One module, `src/services/curation/image_facts.py`, builds **every** URL of a photo's files and crops
+     (thumbnail, preview, file, face thumbnail, crop thumbnail, share pictures, near-duplicate member
+     thumbnails), always with `c=<key>`.
+   - A ratchet test, `tests/codegen/test_photo_url_builders.py`, fails on any other f-string in `src/` that
+     ends in `/thumbnail`, `/preview` or `/file` for a photo, face or crop route. Its allow list is only
+     `image_facts.py`, plus the route decorators and the render, export and print files, which are not photo
+     files.
+   - The routes accept and ignore `c`. The frontend uses only served URLs; it may add size parameters to a
+     served URL, but it never builds one from an id.
+   - The crop preview and region thumbnail ETags hash the content key, not `image_path`
+     (`src/routers/curation/images.py:89-97`, `:250-256`).
+3. **Face ids.** An unmatched new face on a refreshed photo gets
+   `uuid5(image_id, f'face:{content_sha256[:16]}:{index}')`. That can never equal a kept `face:{index}` id, and
+   the same bytes still give the same ids.
+4. **Old bytes coming back.** `content_image_id(old imohash)` is still taken by this photo, so the existing rule
+   derives the newcomer's id from SHA-256 (`ingest_dedup.py:78-79`, `ingest_index.py:478-481`).
+5. **Questions about content asked by id.** `GET .../library/photos/by_content/{image_id}` answers "held" only
+   when `content_image_id(imohash) == image_id` or `content_image_id(sha256) == image_id`. The change goes in
+   `reads.image_present` (`src/db/repos/photo_reads.py`) through `library_holds`
+   (`src/services/library/photo_detail.py:337`).
+   - Questions about identity by id stay as they are; they are correct because the id is stable. Example:
+     the phone member upload's `of` (`src/services/phone/upload_admission.py:74-81`).
+6. **Combine.** When the target holds the incoming photo's `image_id` for other bytes, the photo gets the
+   SHA-256 id (`content_image_id(sha256_hex)`) instead of failing (`page_plan.py:80-81`). The source's id is
+   kept as `photo_provenance.origin_image_id`.
+   - Every copied id derived from the image id (crop ids, face ids) is derived again from the new id.
+   - If the SHA-256 id is taken too, the photo still fails.
+7. **The phone.** `photo_derivatives` already marks a photo when `thumbhash` or `aspect` changes
+   (`src/db/phone_marks.py:128-135`). A new `('photos', 'update')` trigger covers the rest, firing only when
+   `content_sha256` changes. The `photo.v1` row carries `content_key` so the app downloads the files again.
+   `wire1` needs no update, since `image_id` does not change.
 
-**Considered and rejected: give the photo the new content's id.** It keeps the content-derived invariant, but
-it breaks the brief and Immich's practice, and it costs more:
+**Doc updates (lane H).**
 
-- A tombstone or `replaces` line in the phone protocol, since marks are keyed by `photo_key`.
-- A table of retired ids, so that old bytes coming back do not take crop and face ids still held by kept
-  human items.
-- Rewriting `ingest_source_files`.
-- Every link to the photo would break.
-
-**Doc updates (lane C):**
-
-- `src/db/models/photos.py:3`, `content_key.py:26-27`, the comment at `library_photos.py:50-51` and
-  `docs/ARCHITECTURE.md` (the near-duplicates section). Each says: "`image_id` is derived from the content at
-  first ingest and stays the photo's id when a folder file is edited in place; the content is
-  `content_sha256`."
-- `docs/design/photo_library/02_current_system_gap.md:59`, `:258`: cross-project joins by `image_id` hold for
-  photos that were never refreshed; `by_content` checks the content (item 5 above).
+- The invariant sentence becomes: "`image_id` is derived from the content at first ingest and stays the
+  photo's id when a folder file is edited in place; the content is `content_sha256`." It goes in
+  `src/db/models/photos.py:3`, `content_key.py:26-27`, `library_photos.py:50-51`, `docs/ARCHITECTURE.md`
+  (near-duplicates) and `docs/design/photo_library/02_current_system_gap.md:59`, `:258`.
+- CLAUDE.md's `src/clients/occ_locks.py` and `job_lease.py` lines are corrected to `src/domain/fold_locks.py`,
+  `src/db/queries/rerun_locks.py` and the `jobs` fencing token.
 
 ## 5. Per-table decisions
 
-Every table of `CATALOGUE` (`src/services/erasure/catalogue.py`) gets a decision. The data lives in
 `REFRESH_POLICY: Mapping[str, Literal['keep', 'refresh', 'rederive', 'follow', 'na']]` in
-`src/domain/photo_refresh.py`. A new offline test, `tests/storage/test_refresh_policy_covers_catalogue.py`,
-fails when a catalogue table has no entry, so a later table must be decided too. The codes are:
+`src/domain/photo_refresh.py` holds one entry for each of the 84 catalogue tables, plus `PIXEL_EDGE_KINDS`. The
+domain module does not import `services`. The test `tests/storage/test_refresh_policy_covers_catalogue.py`
+compares its keys with `{e.table for e in CATALOGUE}` and fails on any difference.
 
-- `keep`: unchanged.
-- `refresh`: updated in place.
-- `rederive`: the machine rows are deleted and written again.
-- `follow`: decided by the step named.
-- `na`: never a folder photo.
-
-| Table / artefact | Decision | How |
+| Tables | Decision | How |
 |---|---|---|
-| `photos` | refresh | `update_photo_content` (section 4 columns) under the photo lock |
-| `photo_state` | keep + re-fold | User columns (favourite, pick, hidden, archived, trash, title, caption, stack pick, locked) are kept. The capture-derived columns are re-folded by `attach(..., capture=...)` (`ingest_index.py:837-845`), and claims win (`capture_corrected`, `text_set`) |
-| `claims` | keep | Append only. Claims on faces and items that vanish go dormant, as after any detector re-run (`src/services/record/human.py:613-615`) |
-| `photo_capture` | rederive | The new capture read, `capture_row` (`ingest_index.py:609`), through attach |
-| `photo_derivatives` | rederive | The upsert in `_photo_rows` (`ingest_index.py:588-612`) |
-| derived files (thumbs, crops, face crops, previews) | rederive | `forget_derived` before the engine call (section 4.1) |
-| RAW preview file (`raw_previews/<sha>`) | rederive | The new SHA gives a new file. After commit, forget the old path (`_raw_preview`, `src/services/erasure/files.py:92`) |
-| `photo_signals` | rederive | The upsert in `store_library` |
-| `text_lines` (whole photo, `item_key IS NULL`) | rederive | Delete them first: `put_photo_text` replaces only when there are new lines (`src/db/repos/text_search.py:220-240`). Then the in-transaction write |
-| `text_lines` (item), `txt.item_box_text`, `txt.item_line_text`, `box_texts` | follow items | Machine text follows its item or box. A person's `box_text_set` claims are kept |
-| `photo_search` | rederive | `refresh_search_copy` (already in `store_library`) |
-| `faces`, `face_state`, face vectors | follow the face rule | See below |
-| `items`, `item_state`, `detections`, `region_boxes`, `box_state`, `class_opinions`, `item_region_results`, `probe_predictions`, `item_scores`, `item_projections`, `assist_answers`, `item_notes`, `cluster_memberships`, `job_items`, `holdout_near_dup_moves` | follow attach | Delete the photo's machine `detections` (`import_id IS NULL`; imported rows are import-validated and not rebuildable, `src/db/repos/results.py:1-12`) before attach, as the re-run path does (`ingest_rerun.py:39-55`). Attach keeps claim-held items and drops vanished ones with their vectors (`attach.py:15-18`) |
-| item vectors | follow attach | Matched items get the run's vector. Kept items that no found object matched keep their vector when the geometry is kept, and lose it (with a gap, `record_gaps`, `src/db/repos/vectors.py:330`) when it changed, so a vector of other pixels is never served |
-| `analysis_ledger` | rederive | Delete every row of the photo, then the in-transaction writes add exactly the rows a new photo gets (the detector `done` row, `pending_face_work` rows, text, signals). Every follow-on job then sees the photo as new |
-| `photo_places` | rederive | Delete; the geocoder writes it again from the ledger |
-| `meaning_keep_out` | rederive | Delete; meanings write it again from the ledger |
-| `exclusion_candidates` | rederive | Delete; the exclusion sweep runs again from the ledger |
-| `photo_exclusions` | keep + re-fold | Human `exclusion_forced` and `exclusion_released` claims win; the sweep re-decides the rest |
-| `entity_edges` (photo subject) | split | Delete the edges written by **pixel-derived** analysers (meanings, things, text votes); keep the time- and place-based ones (events, places). Lane D lists the kinds with `rg -n "entity_edges" src --type py` and records them as `PIXEL_EDGE_KINDS` in `src/domain/photo_refresh.py` |
-| `membership_state` (albums, keywords) | keep | |
-| `memory_member_details`, `memory_details`, `memory_chapters`, `memory_timelines`, `memory_surfaced` | keep | The memories job may re-select from its ledger |
-| `photo_provenance`, `photo_files`, `photo_exposure`, `featured_log`, `smart_album_overrides`, `library_import_items`, `automation_runs`, `share_link_photos`, `share_activity`, `share_contributions`, `entity_state.cover_photo_key`, `dataset_export_photos`, `dataset_import_images` | keep | User state and history |
-| `render_members`, `print_members` | keep | Documents made from the old pixels stay as made. A print re-export renders from the current pixels |
+| `photos` | refresh | `update_photo_content` under the photo lock (section 6) |
+| `photo_state` | follow (re-fold) | User columns are kept. The capture-derived columns are re-folded by `attach(..., capture=...)` (`ingest_index.py:837-845`), and claims win (`capture_corrected`, `text_set`) |
+| `claims` | keep | Append only. Claims on faces and items that vanish go dormant, as after a detector re-run (`src/services/record/human.py:613-615`) |
+| `photo_capture` | rederive | The new capture read, through attach (`ingest_index.py:609`) |
+| `photo_derivatives` | rederive | Upsert of `thumbhash`, `aspect` and `grid_key` (`ingest_index.py:588-612`; these are all its value columns, `src/db/models/gallery.py:342-348`) |
+| `photo_signals` | rederive | Upsert in `store_library` (sharpness, exposure, colours) |
+| `photo_search` | rederive | `refresh_search_copy` |
+| `text_lines` | rederive (whole photo) / follow (item) | Whole-photo lines (`item_key IS NULL`) are deleted first, because `put_photo_text` replaces only when new lines exist (`src/db/repos/text_search.py:220-240`). Item lines follow their item |
+| `box_texts` | follow | Machine text follows its box. Human `box_text_set` claims are kept |
+| `faces`, `face_state` | follow (face rule) | See below |
+| `items`, `item_state`, `detections`, `region_boxes`, `box_state`, `class_opinions`, `item_region_results`, `probe_predictions`, `item_scores`, `item_projections`, `assist_answers`, `item_notes`, `cluster_memberships`, `job_items`, `holdout_near_dup_moves` | follow attach | Machine `detections` (`import_id IS NULL`) are deleted before attach, as the re-run path does (`ingest_rerun.py:39-55`). Attach keeps claim-held and locked items and drops vanished ones with their vectors (`attach.py:15-18`) |
+| `analysis_ledger` | rederive | Delete every row of the photo; the transaction then writes the rows a new photo gets |
+| `photo_places`, `meaning_keep_out`, `exclusion_candidates` | rederive | Delete; the geocoder, meanings and exclusion sweep write them again from the ledger |
+| `entity_edges` | rederive (pixel kinds) / keep (others) | Photo-subject edges of the analyser kinds in `PIXEL_EDGE_KINDS` are deleted. Lane D builds that list with `rg -n "entity_edges" src --type py`. Edges from time and place (events, places) are kept |
+| `photo_exclusions` | follow (re-fold) | Human `exclusion_forced` and `exclusion_released` claims win; the sweep re-decides the rest |
+| `near_dup_members`, `near_dup_edges`, `near_dup_pending`, `near_dup_groups` | rederive | `enqueue_pending(session, project, 'image', [image_id], 'added')` in the transaction (`ingest_index.py:876-879`). Human `duplicate_verdict` claims are kept |
+| `vector_gaps` | rederive | The photo's photo-subject vectors and gaps are deleted in every space, then the frame vector is inserted in the transaction. Other spaces refill from their ledger kind (lane B cites the job) |
+| `photo_files` | follow (metadata scan) | Bundle members (sidecar, RAW, motion, edited copy) are separate files the library metadata scan keeps current (`gallery.py:311-336`). The primary file's refresh does not touch them |
+| `library_health_findings` | refresh | `resolve_for_photos(..., ['missing_original', 'checksum_mismatch'], [photo_key])` and `mark_checked` in the transaction |
+| `photo_provenance`, `photo_exposure`, `featured_log`, `smart_album_overrides`, `library_import_items`, `automation_runs`, `share_link_photos`, `share_activity`, `share_contributions`, `entity_state`, `dataset_export_photos`, `dataset_import_images`, `membership_state`, `memory_member_details`, `memory_details`, `memory_chapters`, `memory_timelines`, `memory_surfaced`, `render_members`, `print_members`, `ingest_source_files` | keep | User state, history and documents made earlier. `ingest_source_files.image_id` is unchanged |
+| `entities`, `event_details`, `event_meanings`, `meaning_details`, `person_details`, `person_links`, `person_share_optouts`, `album_shares` | keep | Keyed by entity, not by photo content |
 | `photo_counts`, `sum_deltas` | follow | Maintained by the fold |
-| `library_health_findings` | refresh | `resolve_for_photos(session, project, ['missing_original', 'checksum_mismatch'], [photo_key])` and `mark_checked` in the refresh transaction (`src/db/repos/library_health.py:219`, `:320`) |
-| `near_dup_members`, `near_dup_edges`, `near_dup_pending`, `near_dup_groups.auto_top_key` | rederive | `enqueue_pending(session, project, 'image', [image_id], 'added')` in the transaction, as for new photos (`ingest_index.py:876-879`). Human `duplicate_verdict` claims are kept |
-| photo-subject vectors in every space (frame and others), `vector_gaps` of the photo | rederive | Delete the photo's photo-subject vectors and gaps in every space (`list_spaces`, `delete_vectors`), then the in-transaction frame vector insert. Other spaces (the second encoder) refill from their ledger kind. The lane confirms which job and cites it |
-| `ingest_source_files` | keep | `image_id` is unchanged. The new version's row is marked `done` as today |
-| `claims.subject_pair_id` | keep | |
-| `phone_sync_marks` | mark | Lane P |
-| `library_videos`, `video_*`, `media_tracks`, `media_track_points`, `video_playables`, `video_caption_text`, `motion_clips` | na | Videos are refused (section 3). A Live photo's motion clip is a separate file in `photo_files` |
-| `storage_tree_links` | na | Uploads only |
-| `erasure_jobs` | na | |
+| `phone_sync_marks` | follow | Triggers (section 4.7) |
+| `library_videos`, `video_frames`, `video_object_tracks`, `video_face_tracks`, `video_captions`, `video_highlights`, `video_caption_text`, `video_playables`, `media_tracks`, `media_track_points`, `motion_clips` | na | Videos are refused (rule 3). A Live photo's clip is its own file |
+| `storage_tree_links`, `erasure_jobs` | na | Uploads only, and the job's own row |
 
-**Geometry kept.** `geometry_kept(old, new)` is true when `frame` is equal and the aspect ratio
-`width / height` differs by at most 0.5 %. When it holds, normalised boxes still point at the same content.
-When it does not (a crop or a rotation), nothing is matched by box.
+Files that are not rows:
 
-**The face rule** runs in `store_library`, after `lock_faces`, rank 7 (`ingest_library.py:330-373`).
+- Derived files: section 4.1.
+- The old RAW preview (`raw_previews/<sha>`): forgotten after commit (`src/services/erasure/files.py:92`).
+- The exported sidecar is keyed by the storage key and holds user edits: follow. Lane D checks whether its
+  writer is ledger-driven (`rg -n "sidecar" src/services/library --type py`) and records the answer in the
+  policy module.
 
-1. Faces of a person's or an import's making (analyser kinds `face_drawn`, `face_region_import`) are **kept**
-   untouched, per the lock rule. If the geometry changed, their vectors are deleted (with a gap), so a vector
-   of other pixels is never served.
-2. Machine faces (`face_detector`), when the geometry is kept: each new face is matched to an old machine
-   face. The match uses `iou >= LABEL_IOU_MATCH` (`src/domain/box_overlap.py:11-21`; it is the same 0.5 as
-   Immich) and is greedy, best IoU first, one to one. A matched new face **takes the old `face_id`**: the
-   `faces` upsert on `(project_id, face_id)` (`results.py:68`) updates the row, so `face_key`, `face_state`
-   and every claim on that face (confirmed, rejected) stay. Its vector is replaced (`replace_vectors`).
-3. Unmatched old machine faces are deleted, with their face vectors (no foreign key) and `face_state` (by
-   cascade). Unmatched new faces are inserted with the refresh face id (section 4.3). If the geometry
-   changed, all old machine faces are deleted.
-4. `store_face_states` runs over every face of the photo. The `face_grouping` ledger row is `pending`, so
-   `library_people_group` places the new faces by its own rules. It reads persons' decisions first and
-   compares new faces to persons' reference faces. A person's name is on the person entity, so a re-detected
-   face lands in the named person by the same rules as any new face.
+**Geometry kept.** `geometry_kept(old, new)` is true when `frame` is equal and the aspect ratio differs by at
+most 0.5 %. When it is false (a crop or a rotation), nothing is matched by box.
 
-**Manual edits that may no longer fit the new pixels** are human-owned: boxes, drawn faces, region boxes,
-`geometry_set`, `item_drawn`. The refresh **never moves or deletes them** (the lock rule; automation may not
-undo a person's work). When the geometry changed, the result reports
-`human_geometry_kept: <count>` and the photo's machine output is still fully re-derived. Fixing a box is the
-person's call. This residual is named in section 11.
+**The face rule** runs in `store_library` after `lock_faces`, rank 7 (`ingest_library.py:330-373`). Lane D
+writes the pure planner `match_faces(old, new, geometry_kept) -> FacePlan(keep_ids, delete_keys, insert)`;
+lane B applies it.
 
-- **Rotation:** there is no rotation claim kind (`src/domain/claim_kinds.py:45-101`). Orientation is
-  `photos.frame`, refreshed from the file.
-- **Captions and titles:** human `text_set` claims win in the fold. The file's own title and caption are
-  re-read.
-- **Trash, lock and erase:** these are kept as user state. A file whose new bytes were erased before stays
-  erased (`src/routers/curation/ingest.py:184-196`, ruling M13), so there is no refresh. A photo under
-  erasure is gone when the refresh's re-read under the lock finds no row; that attempt fails and a retry
-  stores a new photo.
+1. Drawn and imported faces (analyser kinds `face_drawn`, `face_region_import`) are kept untouched. If the
+   geometry changed, their vectors are deleted, with a gap.
+2. Machine faces, when the geometry is kept: each new face is matched to an old machine face with
+   `iou >= LABEL_IOU_MATCH` (`src/domain/box_overlap.py:11-21`), greedily, best match first, one to one.
+   - A matched face takes the old `face_id`, so the `faces` upsert on `(project_id, face_id)`
+     (`src/db/repos/results.py:68`) keeps `face_key`, `face_state` and its claims.
+   - Its vector is replaced with `replace_vectors`.
+3. Unmatched old machine faces are deleted, with their face vectors and (by cascade) `face_state`. Unmatched
+   new faces get the refresh id (section 4.3). If the geometry changed, every old machine face is deleted.
+4. `store_face_states` runs over all the photo's faces. The pending `face_grouping` ledger row lets
+   `library_people_group` place new faces by its own rules into the named persons.
 
-## 6. The job path (reuse the ingest, no second pipeline)
+**Human geometry is never moved or deleted** (the lock rule). When the geometry changed, the result reports
+`human_geometry_kept: <count>`.
+
+- There is no rotation claim kind (`src/domain/claim_kinds.py:45-101`). Orientation is `photos.frame`, which
+  is refreshed.
+- Title and caption claims win in the fold.
+- Trash and lock stay.
+- New bytes that were erased before stay erased (`src/routers/curation/ingest.py:184-196`, ruling M13).
+
+## 6. The job path
 
 ```
 folder scan (new mtime:size -> new queue key; unchanged)
-  -> bulk run claims rows -> HttpBatchSender POST .../ingest/batch, now with items[].version
-  -> route: fingerprint (Rust front) -> service.ingest_batch(files, paths, versions)
-  -> resolve_stored_contents(files, versions): one read by SHA-256, one by storage key  (decide_path_identity)
-       touched  -> set_source_versions, answer duplicate
-       refused  -> answer failed content_changed_in_place
-       refresh  -> PhotoJob.resolved.refreshes = StoredAtKey(...); image_id = the stored one; created = True
-  -> stage_engine: refresh -> forget_derived([image_id]) then the normal engine call + capture read
-  -> commit_group (ONE transaction): imohash locks (rank 3), SHA check, original-hash locks,
-       refresh rows: lock photo (rank 5), re-read (same storage_key, same old content_sha256 and
-       source_version, else fail "changed meanwhile; retry"), clear machine rows (section 5),
-       update_photo_content, resolve findings, mark as inserted+refreshed
+  -> bulk run -> POST .../ingest/batch (paths only; unchanged)
+  -> route: fingerprint (Rust front; now with mtime_ns) -> service.ingest_batch(files, paths)
+  -> resolve_files(files): one read by SHA-256, one read by storage key -> decide_path_identity
+       touched -> set_source_versions, answer duplicate      refused -> answer failed
+       conflict -> answer duplicate of held                   refresh -> identity keeps the stored image_id
+  -> stage_engine: capture read + engine call as for a new photo; on success, forget_derived([image_id])
+  -> commit_group (ONE transaction):
+       imohash locks + folder-key locks (rank 3, one sorted call), SHA check, original-hash locks
+       refresh rows: lock the photo (rank 5); re-read it (same key, still present, same content_sha256 and
+         source_version as resolved, else changed_meanwhile); clear_refreshed; update_photo_content;
+         resolve findings; mark it inserted and refreshed
        -> attach (rank 5-6) -> vectors -> store_library (faces rank 7, face rule) -> ledger -> near-dup marks
-  -> after commit: forget the old RAW preview path (when the route was RAW)
+  -> after commit: forget the old RAW preview path
 ```
 
-- **Interfaces fixed by this plan.** Lanes code against these exactly.
-  - In `src/db/repos/photos.py`:
-    - `@dataclass(frozen=True) class StoredAtKey: photo_key: int; image_id: str; content_sha256: bytes | None; source_version: str | None; width: int; height: int; frame: int; media_kind: str`
-    - `photos_at_keys(session, project_id, keys: Sequence[str]) -> dict[str, StoredAtKey]`
-    - `set_source_versions(session, project_id, rows: Sequence[tuple[int, str]]) -> int`
-    - `NewPhoto.source_version: str | None = None`
-  - New `src/db/repos/photo_refresh.py`:
-    - `update_photo_content(session, project_id, photo_key, content: PhotoContent) -> None`
-    - `clear_refreshed(session, project_id, photo_keys: Sequence[int], pixel_edge_kinds: Sequence[str]) -> None`
-      deletes machine detections, whole-photo text lines, `photo_places`, `meaning_keep_out`,
-      `exclusion_candidates`, pixel-derived photo-subject `entity_edges` and all `analysis_ledger` rows.
-    - `machine_faces(session, project_id, photo_keys) -> list[OldFace]`
-    - `PhotoContent` holds the section 4 columns.
-  - `src/services/curation/ingest_dedup.py`: `Resolved` gains `refreshes: StoredAtKey | None = None`,
-    `touched: int | None = None` (a photo key) and `refused: bool = False`.
-  - `src/domain/photo_refresh.py`: `decide_path_identity`, `geometry_kept`, `match_faces`,
-    `refreshed_face_id`, `REFRESH_POLICY`, `PIXEL_EDGE_KINDS`.
-  - Wire:
-    - `IngestBatchItem.version: str | None`, pattern `^[0-9]+:[0-9]+$`, documented "the folder file's
-      `mtime_ns:size`; given by folder runs; without it a changed file at a known path is refused".
-    - `IngestResult` and its two wire twins (`src/services/curation/ingest_models.py:92`,
-      `src/routers/curation/_common_models.py:31`, `src/schemas/curation/internal_ingest.py:102`) gain
-      `refreshed: bool = False` and `human_geometry_kept: int = 0`.
-    - Error kind `content_changed_in_place` is added to `TERMINAL_ERROR_KINDS`
-      (`src/services/curation/bulk_ingest/source_queue.py:44-55`).
-- **Who sends the version.**
-  - The sender adds `'version': version_of(file_key)` per item (`sender.py:139`; `version_of` is at
-    `source_queue.py:87`; the claimed rows carry `file_key`, `ledger.py:54`).
-  - `POST /ingest/directory` (`src/routers/ingest/directory.py`) computes it from `stat`, with a helper
-    `file_version(stat)` moved out of `folder_scan.py:90` so the two cannot drift.
-  - A single-file `POST /ingest` passes none.
-- **Concurrency.**
-  - **Two versions of one path in flight.** Both resolve to the same photo. The first commits; the second's
-    re-read under the photo lock sees another `content_sha256` and fails with a retryable kind. Its retry
-    resolves again: either `duplicate` (same bytes) or a refresh against the new state.
-  - **Two never-seen versions of a new path.** The new unique index `uq_photos_storage_key` makes the second
-    insert fail. The group falls back photo by photo (`ingest_index.py:902-933`), that photo fails
-    retryably, and its retry refreshes.
-  - No in-process locks are used (memory: multi-user, ~30 workers). All locks are the existing ranked
-    advisory and row locks (`commit_group` docstring, `ingest_index.py:1-36`). The bulk run is already under
-    its job lease (`src/clients/job_lease.py`). The refresh adds no job and no lease.
-- **Size ratchet.** `ingest_index.py` is 982 lines, so the refresh step lives in the new
-  `src/services/curation/ingest_refresh.py`. `ingest_index.py` only routes refresh rows to it and adds
-  `group.refreshed`. `store_new_photos` gains a `refreshing` argument so the imohash locks stay one sorted
-  call.
-- **Guard test.** `tests/library/test_library_photo_writers.py` pins the writers of library photos. Add
-  `update_photo_content` to it, as the one writer that changes a photo's content.
+**Interfaces fixed by this plan.** Lanes code against these exactly.
+
+- `src/domain/content_ref.py`: `ContentRef.mtime_ns: int | None = None` (lane R).
+- `src/domain/photo_refresh.py` (lane D):
+  - `class PathIdentity(StrEnum)`: `NEW`, `DUPLICATE`, `TOUCHED`, `CONFLICT`, `REFRESH`, `REFUSED`.
+  - `file_version(mtime_ns: int, size: int) -> str`, also used at `folder_scan.py:90`.
+  - `has_edit_evidence(version: str | None, mtime_ns: int | None, stored_version: str | None, stored_created_at: dt.datetime) -> bool`.
+  - `decide_path_identity(*, folder_key: bool, held_key: int | None, at_key: Sequence[AtKeyFacts], version: str | None, mtime_ns: int | None) -> Decision(identity, photo_key, refusal_kind)`.
+    `AtKeyFacts` holds `photo_key`, `source_state`, `media_kind`, `source_version` and `created_at`.
+  - `geometry_kept`, `match_faces`, `refreshed_face_id`, `REFRESH_POLICY`, `PIXEL_EDGE_KINDS`.
+- `src/db/repos/library_files.py` (lane S): the existing `photos_by_storage_key` (`:67-78`) becomes
+  `stored_at_keys(session, project_id, keys) -> dict[str, list[StoredAtKey]]`.
+  - `StoredAtKey` holds `photo_key`, `image_id`, `content_sha256`, `source_version`, `source_state`,
+    `media_kind`, `width`, `height`, `frame` and `created_at`.
+  - Its four callers in `src/services/library/metadata/bundles.py` (`:293`, `:299`, `:371`, `:378`) take
+    `min(photo_key)` of the present rows. The tests that name the old function are updated.
+  - This avoids a duplicate reader.
+- `src/db/repos/photos.py` (lane S):
+  - `NewPhoto.source_version: str | None = None`.
+  - `lock_storage_keys(session, project_id, keys)`, in the style of `lock_imohashes` (`:258-292`).
+  - `set_source_versions(session, project_id, rows: Sequence[tuple[int, str]]) -> int`.
+- `src/db/repos/photo_refresh.py`, new (lane S):
+  - `@dataclass(frozen=True) class PhotoContent`, holding the section 4 "new" columns and the run fields.
+  - `reread_for_refresh(session, project_id, photo_key) -> StoredAtKey | None`, under the caller's photo lock.
+  - `update_photo_content(session, project_id, photo_key, content: PhotoContent) -> None`.
+  - `clear_refreshed(session, project_id, photo_keys, pixel_edge_kinds) -> None`: machine detections,
+    whole-photo text lines, `photo_places`, `meaning_keep_out`, `exclusion_candidates`, pixel-kind
+    photo-subject `entity_edges`, and every `analysis_ledger` row. Each delete is one set statement.
+  - `machine_faces(session, project_id, photo_keys) -> list[OldFace]`.
+- `src/db/repos/library_health.py` (lane S), for section 7:
+  - `upsert_findings_if_current(session, project, job_id, findings, expected: Mapping[int, bytes])`;
+  - `mark_checked_if_current(session, project, expected: Mapping[int, bytes])`.
+- `src/services/curation/ingest_dedup.py` (lane B):
+  - `resolve_stored_contents(contents)` stays unchanged for dataset imports
+    (`src/services/curation/dataset_import/already_stored.py:36`).
+  - A new `resolve_files(files: Sequence[PhotoFile]) -> list[Resolved]` adds the path identity.
+  - `Resolved` gains `identity: PathIdentity = PathIdentity.NEW`, `at_key: StoredAtKey | None = None` and
+    `version: str | None = None`.
+  - The mixin's `resolve_contents` is replaced by `resolve_files` at its callers (`ingest_batch.py:210`,
+    `:240`; `ingest.py:189-191`).
+- Wire (lane W, the only owner of `contracts/`):
+  - `refreshed: bool = False` and `human_geometry_kept: int = 0` on `IngestResult` and its twins
+    (`src/services/curation/ingest_models.py:92`, `src/routers/curation/_common_models.py:31`,
+    `src/schemas/curation/internal_ingest.py:102`);
+  - the optional `c` query parameter on every photo, face, crop and share picture route;
+  - `thumbnail_url` on the neighbours answer the photo viewer reads (lane W finds it from
+    `frontend/src/lib/library/viewerContext.ts`, `neighboursQuery`);
+  - `content_key` on the phone `photo.v1` row;
+  - a line each for `refreshed`, `content_changed_in_place`, `path_held_twice` and `changed_meanwhile` in
+    `docs/design/curation_api_contract.md`.
+- Error kinds (lane B, `src/services/curation/ingest_models.py`):
+  - `content_changed_in_place` and `path_held_twice` go in `TERMINAL_ERROR_KINDS`
+    (`bulk_ingest/source_queue.py:44-55`);
+  - `changed_meanwhile` goes in `TRANSIENT_ERROR_KINDS` (`ingest_models.py:43-49`).
+
+**What a refresh does at each `ctx.created` gate.** A refresh has `created = True` plus `ctx.refresh: StoredAtKey`
+(`ImageContext`, `ingest_index.py:144`). It is not the re-run case, because a re-run writes no faces, text,
+derivatives, capture or frame vector.
+
+| Gate | Behaviour for a refresh |
+|---|---|
+| whole-frame vector (`ingest_index.py:294`) | computed |
+| capture read (`ingest_stage.py:97`, `new_photo=True`) and location policy (`ingest_index.py:908`) | read and applied |
+| `_insert_new` (`:522`) | refresh rows go to `refresh_rows()` in the new `src/services/curation/ingest_refresh.py` inside `store_new_photos(..., refreshing=...)`, so the locks stay one sorted call |
+| `_find_stored` (`:572`) | not used |
+| the result | `success`, `refreshed=True` |
+
+`identify` (`ingest.py:160-202`) turns `touched`, `refused` and `conflict` into results before the engine. The
+runner already sends each path once per batch (`runner.py:402-408`), so one path is one job.
+
+**Concurrency.**
+
+- Two versions of one path in flight: the second's re-read under the photo lock fails `changed_meanwhile`
+  (transient), and its retry resolves again.
+- Two new versions of a never-seen path: the folder-key lock serialises them. The second finds the first
+  photo, fails `changed_meanwhile`, and refreshes on retry.
+- No in-process locks are used. The bulk run is a job under its fencing token. The refresh adds no job.
+
+**Size.** `ingest_index.py` is 982 lines, so the refresh logic lives in `ingest_refresh.py`.
+`tests/library/test_library_photo_writers.py` adds `update_photo_content` as the one content writer.
 
 ## 7. Health findings
 
-- **Refresh.** The refresh transaction resolves the photo's `checksum_mismatch` and `missing_original`
-  findings and stamps `checked_at` (section 5), so the edit closes them at once. A later health run hashes the
-  new content as sound and would resolve them anyway (`health_report.py:393-396`).
-- **Bit rot** (same mtime and size): there is no refresh, and the finding stays open. This is correct and
-  matches the eval kit.
-- **Conflict** (the file now holds another photo's bytes): nothing is merged and nothing is trashed. A merge
-  needs a person (ch9 decision 6, `9_library_completeness.md:243`). The finding stays open, and its detail
-  names the other photo: `_check_content` looks up `photos_by_sha256` for the found hash and adds
-  `DETAIL_SAME_AS` with `health_words.file_name` of that photo (`health_report.py:378-387`,
-  `src/domain/health_words.py`). The person trashes one photo or dismisses the finding.
-- **An edit that kept both mtime and size** looks like bit rot and stays a finding. This is a named residual,
-  and Immich has the same limit.
+- **Refresh.** The transaction resolves `checksum_mismatch` and `missing_original` for the photo and stamps
+  `checked_at`.
+- **Health job race.** The job reads a batch's hashes, fingerprints the files, then writes. A refresh can
+  commit in between. The job therefore writes its findings and `checked_at` only for photos whose
+  `content_sha256` still equals what the batch read. Lane H calls the conditional statements from section 6
+  in `_check_content` (`health_report.py:355-402`). A photo that changed is left for the next run.
+- **Bit rot:** no refresh, and the finding stays open (correct).
+- **Conflict:** nothing is merged or trashed, because a merge needs a person (ch9 decision 6). The finding's
+  detail names the other photo. This is new code: `_check_content` calls `photos_by_sha256` on the found hash
+  and adds a new detail key `DETAIL_SAME_AS` in `src/domain/health_words.py`.
+- **An edit that kept mtime and size** stays a finding. It is a residual, and Immich has the same limit.
 
-## 8. Migration
+## 8. Migration, uniqueness and repair
 
-There is one revision, the next free number at merge, for example
-`src/db/migrations/versions/0045_photo_source_identity.py`. Models change in `src/db/models/photos.py`.
+**No unique index on `(project_id, storage_key)`.** This is decided by correctness:
 
-1. Add the column `photos.source_version text NULL`.
-2. Backfill `source_version` for folder photos from the latest `done` `ingest_source_files` row with the
-   photo's `image_id`, using `split_part(file_key, E'\x1f', 2)`. One set statement; rows with none stay NULL,
-   which counts as "different" (section 3).
-3. Count the groups with more than one photo per `(project_id, storage_key)`. If there are any, **fail closed**
-   with the count per project and the instruction to run
-   `scripts/curation/repair_same_path_photos.py --project <slug>`. On test data the alternative is to wipe
-   the project and ingest again (owner rule: wipe and re-ingest beats a complicated migration).
-4. Create `CREATE UNIQUE INDEX CONCURRENTLY uq_photos_storage_key ON photos (project_id, storage_key) INCLUDE
-   (photo_key)` through `src/db/migrations/concurrent.py`, then drop `ix_photos_storage_key`, which is
-   redundant. Prefix range scans by the source scan still use the new index.
-5. The downgrade drops the index and the column.
+- **A full unique index** fails a repoint onto a key a `missing` photo still holds (a delete, then a rename),
+  and a combine of two versions of one shared folder key (`storage.py:150-151`).
+- **A partial unique index on present rows** fixes the first case but still fails the combine case. Because it
+  cannot be `DEFERRABLE`, it also fails a statement that swaps two keys, such as `_REPOINT`
+  (`src/db/repos/photos.py:484-496`).
+- **Ingest is the one writer that creates folder photos from files.** It enforces one present photo per folder
+  key under the folder-key advisory lock and the photo lock (sections 3 and 6). Repoints and combine keep
+  their present meaning.
+- Legacy duplicates are refused by rule 2 until repaired.
 
-**Production.** No released version has the `photos` table: v0.6.0 is the last tag and 0.7.0 is not cut. A
-fresh install gets the index from the head schema. Dev installs with defect rows, like the owner's library on
-w10, need the repair. `scripts/curation/repair_same_path_photos.py` (lane H) works as follows:
+**Revision `0045_photo_source_version`** (lane S; `versions/` ends at 0044):
 
-- `--dry-run` (the default) lists each group with its photo keys and the human-claim count per photo.
-- `--apply` keeps the **oldest** photo in each group (it holds the user state from before the edit). It
-  erases the newer ones through the existing erasure job (`erase_photos`,
-  `src/services/erasure/runner.py:406`; erasure is the one path that may delete claims). It then sends the
-  path once through the ingest with its current version, so the kept photo is refreshed.
-- A group whose newer photos carry human claims is **refused** unless `--include-claimed` is given.
+- It adds `photos.source_version text NULL` and nothing else. It needs no data step and no `CONCURRENTLY`
+  build.
+- `ix_photos_storage_key` and `ix_photos_storage_key_c` stay.
+- The downgrade drops the column.
 
-`head.sql` is regenerated by the coordinator with `scripts/codegen/dump_schema.py` in the wave; it needs a
-database.
+**Backfill by path** (lane S): a third step, `source_version`, in the `source_backfill` job
+(`src/services/source_backfill/job.py:1-40`). It is sliced and pausable like the other steps.
+
+- For the project's folder sources it pages through the `done` `ingest_source_files` rows. It maps each path to
+  its key in Python with `file_key(path_of(file_key))` (`src/clients/photo_path_keys.py:63`).
+- It sets `source_version = version_of(file_key)` on the photo whose `storage_key` is that key **and** whose
+  `image_id` is the row's `image_id`. Both must match, so a copy of the same bytes at another path donates
+  nothing.
+- Rows that stay unmatched keep NULL, which is governed by the mtime rule in section 3.
+- The step starts with the existing source-backfill start path (`params['steps'] = ['source_version']`).
+
+**Repair of legacy duplicates** (lane H): a job kind `library_path_repair`
+(`src/config/job_kinds/library_path_repair.py`, `src/tasks/library_path_repair.py`, handler
+`src/services/library/path_repair.py`). It is started by `scripts/curation/repair_same_path_photos.py
+--project <slug> [--apply] [--include-claimed]`. Without `--apply` it is a dry run.
+
+- **Groups:** present photos with one folder key, more than one per key. Groups that hold a combine copy
+  (`photo_provenance.kind = 'combine'`) are listed as "combine copies, left alone" and never touched.
+- **The dry run** lists, per group, the photo keys, their `created_at`, the human-claim count per photo, and
+  what `--apply` would do. It says plainly that the claims of an erased photo are erased with it.
+- **`--apply`:**
+  1. It keeps the **oldest** photo, which holds the user's state from before the edit.
+  2. It removes the others with a new erasure subject, `SupersededPhotos(PhotoKeys)`, in
+     `src/services/erasure/runner.py`. The subject joins `ImportPhotos | ClipPhotos` in the `tombstone=False`
+     test at `:297`, so it writes **no tombstone**. It also gets **no quarantine** (`:211`), so the live
+     source file is never moved. `reach_copies=False`. Only rows and derived files go, and the user's file
+     is not touched (`src/services/erasure/files.py:18-21`).
+  3. It then ingests the path once, in process, through the ingest service. The kept photo is refreshed:
+     the file's mtime is later than its `created_at`, so the NULL rule gives edit evidence.
+- **The claim guard:** a group whose newer photos hold human claims is refused unless `--include-claimed` is
+  given.
+- **Schema:** it runs on the new schema, because the revision adds a column only and never fails on
+  duplicates.
+- **On the owner's library** it runs only on his word: `--apply` erases rows.
 
 ## 9. Tests
 
-Each test is seen red before the fix.
+Each test is seen red before the fix. Lanes run only the offline tests. Database tests are written by the
+lanes and run in the wave.
 
-**Offline (in lanes):**
+**Offline:**
 
-- `tests/domain/test_photo_refresh.py`
-  - `decide_path_identity`: every row of the section 3 table, one case each.
-  - `geometry_kept`: equal, a 0.4 % and a 0.6 % aspect change, a frame change.
-  - `match_faces`: one to one, IoU 0.5 matches and 0.49 does not, best first, drawn faces never matched.
-  - `refreshed_face_id`: deterministic, and never equal to `face_id_of(image_id, i)`.
-- `tests/storage/test_refresh_policy_covers_catalogue.py`: every `CATALOGUE` table has a `REFRESH_POLICY`
-  entry.
-- `tests/curation/test_ingest_version_wire.py`
-  - `IngestBatchItem.version` pattern.
-  - The sender puts `version_of(key)` per item.
+- `tests/domain/test_photo_refresh.py` (lane D):
+  - one case per numbered rule in section 3, plus the NULL-version mtime cases (newer accepts, older refuses);
+  - `geometry_kept` at 0.4 % and 0.6 % aspect change and at a frame change;
+  - `match_faces` keep, delete and insert lists: IoU 0.5 matches, 0.49 does not, best first, drawn faces
+    excluded, geometry changed means delete all machine faces;
+  - `refreshed_face_id` is deterministic and differs from `face_id_of`;
   - `file_version` equals the folder scan's key part.
-- `tests/curation/test_cache_key_urls.py`
-  - `thumbnail_url`, `file_url`, the preview URLs, `face_thumbnail_url` and the crop thumbnail `v` all carry
-    the content key.
-  - The routes accept `c`.
-- Frontend (`npm run check`, vitest): the photo strip and grid helpers use the served URLs
-  (`frontend/src/lib/library/photoViewerState.svelte.ts:41`, `frontend/src/lib/api_libraryMetadata.ts:129`,
-  `frontend/src/lib/api_images.ts:92`).
-- `tests/phone/test_marks_cover_view_tables.py` passes with the new trigger. A unit test checks that
-  `photo_row` carries `content_key`.
+- `tests/storage/test_refresh_policy_covers_catalogue.py` (lane D).
+- `native/op_api/tests/front/photo_fingerprint.rs` and `tests/clients/test_photo_path_fingerprint_mtime.py` (lane R):
+  the answer carries `mtime_ns`, and the Python parse fills `ContentRef.mtime_ns`.
+- `tests/curation/test_ingest_refresh_offline.py` (lane B), with the repo fakes and `tests/_engine_fake.py`:
+  - `identify` maps each `PathIdentity` to its result;
+  - a refresh calls `forget_derived` only after a successful engine answer, and never after a failed one;
+  - `refresh_rows` calls, in order: photo lock, re-read, `clear_refreshed`, `update_photo_content`, the
+    findings writes;
+  - `store_library`'s refresh branch applies a `FacePlan` (`keep_ids` upserted with old ids, deletes, new
+    ids);
+  - the `changed_meanwhile` mapping.
+- `tests/codegen/test_photo_url_builders.py` (lane C): the ratchet, plus every builder in `image_facts.py`
+  carrying `c`.
+- `tests/library/test_source_scan.py` (lane M): a missing photo whose key reappears with other bytes stays
+  missing, and one whose own bytes return is back.
+- `tests/projects/combine/` (lane K): a taken id with other bytes gets the SHA-256 id, re-derived crop
+  ids and origin provenance.
+- `tests/phone/test_marks_cover_view_tables.py` (lane P) passes with the new trigger, and `photo_row` carries
+  `content_key`.
+- Frontend (lane F): `npm run check`, plus vitest for the helpers that take served URLs.
 
-**Database (pending wave run; lanes write them and do not run them):**
+**Database (wave):**
 
-- `tests/db/test_photos_at_keys_plan.py`: the plan of `photos_at_keys` as `op_app` uses
-  `uq_photos_storage_key` (`tests/db/_app_plan.py`).
-- `tests/db/test_photo_source_identity_migration.py`
-  - Duplicates make the revision refuse with the message.
-  - Without duplicates, the index exists and `source_version` is backfilled.
-- `tests/library/test_changed_file_same_photo.py`, with Postgres and the engine fake (`tests/_engine_fake.py`):
-  - **The exact scenario.** Ingest `a.jpg` from a folder source through `scan_folder` and a bulk run.
-    Favourite it, add it to an album, confirm its face to a named person and set a title. Rewrite `a.jpg` in
-    place with other bytes and a new mtime (`os.utime` forward), scan again and run again.
-    - There is exactly one `photos` row at the key, with the same `photo_key` and `image_id`, and a new
-      `content_sha256`, `size_bytes` and `source_version`.
-    - `photo_derivatives.thumbhash`, `photo_capture` and the faces are refreshed, and the frame vector
-      changed.
-    - The favourite, album membership, title, person name and confirmed face are kept (geometry kept, IoU
-      match).
+- Plan tests as `op_app` (`tests/db/_app_plan.py`), one per new statement:
+  - `stored_at_keys`;
+  - each `clear_refreshed` delete;
+  - `machine_faces`;
+  - `set_source_versions`;
+  - `update_photo_content`;
+  - the two conditional health statements;
+  - the backfill page;
+  - the repair group query.
+
+  All are in `tests/db/test_photo_refresh_plans.py` (lane S).
+- `tests/library/test_changed_file_same_photo.py` (lane B), with Postgres and the engine fake:
+  - **The exact scenario.** Ingest `a.jpg` through `scan_folder` and a bulk run. Favourite it, add it to an
+    album, confirm its face to a named person and set a title. Rewrite it in place with other bytes and a
+    newer mtime, then scan and run again.
+    - One photo row at the key, with the same `photo_key` and `image_id`, and a new `content_sha256`,
+      `size_bytes` and `source_version`.
+    - `thumbhash`, capture and faces are refreshed, and the frame vector has changed.
+    - The favourite, album, title, person name and confirmed face (IoU match) are kept.
     - The ledger equals a new photo's.
     - No open `checksum_mismatch` or `missing_original` finding.
-    - The engine fake saw a `forget_derived` for the image id before the engine call.
-  - **Pure touch.** Same bytes, new mtime: the new queue row is `done` with the same image id, the result is
-    `duplicate`, the engine fake got no call, `source_version` holds the new version and nothing else
-    changed.
-  - **Bit rot.** One flipped byte with the mtime kept (`write_keeping_mtime`): nothing is queued, and a forced
-    re-send of the same version answers `content_changed_in_place`. The photo is unchanged and the health
-    check's finding is open.
-  - **Conflict.** `a.jpg` is overwritten with `b.jpg`'s bytes: `duplicate` of b. `a`'s photo is unchanged and
-    its finding names b.
-  - **Crop edit** (aspect changes): all old machine faces are replaced, a drawn face is kept, and
-    `human_geometry_kept` counts the kept human boxes.
-  - **Race.** Two refresh attempts of one photo: one wins and the other's retry is `duplicate`. Two inserts of
-    a never-seen path: one photo.
-- **Live check row.** `scripts/bench/_eval_sets_ch9.py` gets a fourth fault, `edited`: a rewrite of another
-  photo with new bytes and a **new** mtime. The health row's checker
-  (`rg -n "checksum_mismatch" scripts/bench`) expects exactly one photo at that path, the same image id,
-  `refreshed`, and no finding. The `flipped` row's expectation is unchanged. Update the docstring at `:374-376`
-  to say an edit is refreshed in place. The coordinator runs the row on w10 in the wave and records it in the
-  ch9 eval ledger.
+  - **Pure touch** (same bytes, new mtime): `duplicate`, no engine call, `source_version` updated, nothing
+    else changed.
+  - **Bit rot** (byte flipped, mtime kept with `write_keeping_mtime`): nothing is queued. A forced re-send
+    answers `content_changed_in_place`. The finding stays open.
+  - **NULL version:** a legacy photo with a rotted file and an old mtime is refused; one with an edited file
+    and a newer mtime is refreshed.
+  - **Conflict:** the photo is unchanged and its finding names the other photo.
+  - **Deleted, then an unrelated file under the same name:** a new photo; the old one stays missing with its
+    state.
+  - **Crop edit:** machine faces are replaced, drawn faces kept, and `human_geometry_kept` counted.
+  - **Races:** two versions of one photo, and two never-seen versions of one path, each end with one photo.
+  - **Health race:** health read, then refresh commit, then health write: no stale finding.
+- `tests/library/test_path_repair.py` (lane H):
+  - a dry run lists the groups;
+  - `--apply` with quarantine on and a tombstone-free subject keeps the user's file in place, writes no
+    `erased_originals` row, and refreshes the kept photo;
+  - combine groups are left alone;
+  - a group with claims is refused without `--include-claimed`.
+- **Live check row.** `scripts/bench/_eval_sets_ch9.py` gets a fourth fault, `edited`: a rewrite with new
+  bytes and a newer mtime. The health row's checker (`rg -n "checksum_mismatch" scripts/bench`) expects one
+  photo at that path, the same image id, `refreshed`, and no finding. `flipped` is unchanged. The docstring at
+  `:374-376` is updated. The coordinator runs the row on w10 in the wave.
 
 ## 10. Lanes
 
-All lanes are Sonnet. Each works in its own worktree under `.claude/worktrees/<name>`, follows
-`artifacts_local/plan_hub/chapters/LANE_RULES.md`, commits one concern per commit with hooks on, and runs only
-the light checks: offline tests of the touched area, pre-commit on touched files, and `make contracts` when
-the wire changes. No database, compose or GPU runs. Each brief cites the docs read for the packages touched
-(SQLAlchemy 2 Core, PostgreSQL 18, FastAPI query parameters).
+Lanes are Sonnet, each in its own worktree under `.claude/worktrees/<name>`, and follow
+`artifacts_local/plan_hub/chapters/LANE_RULES.md`. They commit one concern per commit, with hooks on, and run
+only light checks: the touched area's offline tests and pre-commit on touched files. **Each file has exactly
+one owning lane**; a lane that starts from another lane's commit owns only its own files.
 
-| Lane | Effort | Files (exact) | Depends on |
+- **Contracts.** `contracts/` is owned only by lane W. Other lanes change no wire model, so the contract hooks
+  stay green.
+- **Migrations.** Lane S owns `0045`; lane P owns `0046`.
+- **Docs.** Each brief cites the official pages read for the packages touched (SQLAlchemy 2 Core,
+  PostgreSQL 18, FastAPI query parameters, tokio and axum for R).
+
+| Lane | Effort | Owns (exact files) | Starts after |
 |---|---|---|---|
-| **S** schema and repos | high | `src/db/migrations/versions/<next>_photo_source_identity.py`, `src/db/models/photos.py`, `src/db/repos/photos.py` (`StoredAtKey`, `photos_at_keys`, `set_source_versions`, `NewPhoto.source_version`, insert values), `src/db/repos/photo_refresh.py` (new), `tests/db/test_photos_at_keys_plan.py`, `tests/db/test_photo_source_identity_migration.py` | none |
-| **D** domain rules | medium | `src/domain/photo_refresh.py` (new), `tests/domain/test_photo_refresh.py`, `tests/storage/test_refresh_policy_covers_catalogue.py` | none |
-| **C** cache keys and URLs | medium | `src/domain/derived_keys.py` (`cache_key`); `src/services/curation/image_facts.py` (`thumbnail_url` and `file_url` take the key; mypy then finds every caller; update each one and its read to select `content_sha256`, `imohash`); `src/services/library/timelines.py:179`, `src/services/library/photo_detail.py:175`, `:325`, `src/services/library/tiles.py:103`, `src/services/library/people/listing.py:49-51` and its callers; `src/services/curation/wire_record.py:442`; `src/routers/curation/images.py:89-97`, `:250-256` (ETag on the content key, not `image_path`); routes `library_photos.py` (preview, `by_content` check), `images.py` (thumbnail, file), `library_people.py` (face thumbnail) accept `c`; the docs in section 4; `frontend/src/lib/api_libraryMetadata.ts`, `frontend/src/lib/api_images.ts`, `frontend/src/lib/library/photoViewerState.svelte.ts`; `contracts/`; `tests/curation/test_cache_key_urls.py` | none |
-| **B1** resolution and wire | high | `src/services/curation/ingest_dedup.py`, `src/services/curation/ingest.py` (identity, `PhotoJob` and `ImageContext` gain `refreshes` and `version`), `src/services/curation/ingest_batch.py`, `src/routers/curation/ingest.py` (`IngestBatchItem.version`), `src/routers/ingest/directory.py`, `src/services/curation/bulk_ingest/sender.py`, `src/services/curation/bulk_ingest/folder_scan.py` (`file_version`), `src/services/curation/bulk_ingest/source_queue.py` (terminal kind), `src/services/curation/ingest_models.py`, `src/routers/curation/_common_models.py`, `src/schemas/curation/internal_ingest.py`, `src/services/curation/dataset_import/already_stored.py` (passes no versions: imports never refresh), `contracts/`, `tests/curation/test_ingest_version_wire.py` | S and D interfaces (section 6) |
-| **B2** the refresh commit | high | `src/services/curation/ingest_refresh.py` (new), `src/services/curation/ingest_index.py` (route refresh rows, `group.refreshed`, frame vector replace, ledger, findings), `src/services/curation/ingest_stage.py` (`forget_derived` before the engine), `src/services/curation/ingest_library.py` (face rule, `refreshed_face_id`), `tests/library/test_library_photo_writers.py`, `tests/library/test_changed_file_same_photo.py` (pending wave) | B1's first commit (the dataclasses), S, D |
-| **P** phone marks | medium | `src/db/phone_marks.py` (a `('photos', 'update')` trigger fired only when `content_sha256` changes; the photo-mark upsert also sets `wire1`), its migration (same revision family as S or the next number), `src/services/phone/feed.py` (`photo_row` adds `content_key`), the phone wire schema it serialises, `contracts/`, `tests/phone/test_marks_cover_view_tables.py` | S (column) |
-| **H** health, eval kit, repair, docs | medium | `src/services/library/health_report.py` (`DETAIL_SAME_AS`), `src/domain/health_words.py`, `scripts/bench/_eval_sets_ch9.py` and the health row checker, `scripts/curation/repair_same_path_photos.py` (new; header, `--help`, dry run by default), `docs/ARCHITECTURE.md`, `docs/CURATION.md` (folder sources: edits are refreshed), the docs-site library page on folder sources, `CHANGELOG.md` (Fixed) | B2 merged (expectations) |
+| **W** wire | medium | the wire models named in section 6 (`ingest_models.py` result fields, `_common_models.py`, `internal_ingest.py`, the `c` parameter on routes in `src/routers/curation/library_photos.py`, `images.py`, `library_people.py`, `phone.py`, `sharing/link.py`, `sharing/recipient.py`, the neighbours answer schema, the phone `photo.v1` schema), `contracts/`, `docs/design/curation_api_contract.md` | none |
+| **R** fingerprint mtime | high | the Rust front's fingerprint handler in `native/op_api` (find it from `native/op_api/tests/front/photo_fingerprint.rs`), that test, `src/clients/photo_path.py` and `src/clients/photo_path_answers.py` (parse), `src/domain/content_ref.py`, `tests/clients/test_photo_path_fingerprint_mtime.py` | none |
+| **D** domain rules | medium | `src/domain/photo_refresh.py`, `src/services/curation/bulk_ingest/folder_scan.py` (`file_version` at `:90`), `tests/domain/test_photo_refresh.py`, `tests/storage/test_refresh_policy_covers_catalogue.py` | none |
+| **S** schema and repos | high | `src/db/migrations/versions/0045_photo_source_version.py`, `src/db/models/photos.py`, `src/db/repos/photos.py`, `src/db/repos/library_files.py`, `src/services/library/metadata/bundles.py` (call sites), `src/db/repos/photo_refresh.py`, `src/db/repos/library_health.py`, `src/services/source_backfill/` (new step), the tests naming `photos_by_storage_key`, `tests/db/test_photo_refresh_plans.py` | none |
+| **M** source-scan back rule | medium | `src/services/library/source_scan.py`, `tests/library/test_source_scan.py` | none |
+| **K** combine ids | medium | `src/services/projects/combine/page_plan.py`, `record_copy.py`, and the combine modules that copy crop or face ids (`rg -n "image_id" src/services/projects/combine`), plus their tests | none |
+| **B** ingest refresh | high | `src/services/curation/ingest_dedup.py`, `ingest.py`, `ingest_batch.py`, `ingest_finish.py`, `ingest_index.py`, `ingest_refresh.py` (new), `ingest_stage.py`, `ingest_library.py`, `ingest_models.py` (kinds only), `bulk_ingest/source_queue.py` (terminal kinds), `tests/curation/test_ingest_refresh_offline.py`, `tests/library/test_library_photo_writers.py`, `tests/library/test_changed_file_same_photo.py` | W, R, D, S |
+| **C** URL builders | medium | `src/domain/derived_keys.py` (`cache_key`), `src/services/curation/image_facts.py`, every builder caller: `src/services/curation/{identity_text_groups,image_detail,image_view,map_cells,region_fp_clusters,wire,wire_record}.py`, `src/services/library/{albums,event_lists,exclusion_review,exclusions,place_list,photo_detail,search,smart_albums,tiles,timelines}.py`, `src/services/library/{meanings/browse,memories/detail,people/faces,people/listing,prints/served,video/people}.py`, `src/services/near_duplicates/{member_views,status}.py`, `src/services/sharing/{views,activity,people}.py`, plus the reads they need widened (one join for `content_sha256` and `imohash` in each shared read, never one query per tile); the route bodies' ETags in `src/routers/curation/images.py`; `src/db/repos/photo_reads.py` (`image_present`); `tests/codegen/test_photo_url_builders.py` | W |
+| **F** frontend | medium | `frontend/src/lib/api_images.ts`, `api_libraryMetadata.ts`, `api_cropRead.ts`, `api_libraryPeople.ts`, `annotations/servedRegionSlot.ts`, `library/photoViewerState.svelte.ts` and the components that call those helpers (`rg -l "getImageThumbUrl\|getImageFileUrl\|photoThumbnailUrl\|getThumbUrl\|getPreviewUrl" frontend/src`); the helpers take a served URL plus size parameters; no id-built photo URL is left | W |
+| **P** phone | medium | `src/db/phone_marks.py`, `src/db/migrations/versions/0046_phone_marks_photo_content.py`, `src/services/phone/feed.py` (`photo_row` sets `content_key`), `tests/phone/` | W, S |
+| **H** health, repair, docs | medium | `src/services/library/health_report.py`, `src/domain/health_words.py`, `src/services/erasure/runner.py` (`SupersededPhotos`), the repair job (`src/config/job_kinds/library_path_repair.py`, `src/tasks/library_path_repair.py`, `src/services/library/path_repair.py`), `scripts/curation/repair_same_path_photos.py`, `scripts/bench/_eval_sets_ch9.py` and the health row checker, `tests/library/test_path_repair.py`, the docs in section 4, `CLAUDE.md` (the stale module lines), `docs/CURATION.md`, the docs-site page on folder sources, `CHANGELOG.md` | B, S |
 
-**Order:** S, D, C and P start together. B1 starts once S's and D's first commits exist; B2 starts on B1's
-first commit. H goes last. The coordinator merges all of them into `int/consolidate` with `--no-ff` and runs
-**one** wave:
+**Order.**
+
+1. W, R, D, S, M and K start together.
+2. C, F and P start when W is merged (P also needs S's revision number, which is fixed as 0045).
+3. B starts when W, R, D and S are merged.
+4. H goes last.
+
+**The wave.** The coordinator merges with `--no-ff` into `int/consolidate` and runs one wave:
 
 - `.venv/bin/pre-commit run --all-files`, plus pre-push.
-- The offline suite: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'`.
+- The offline suite.
 - The database tests above.
 - `make contracts-check`.
-- `cd frontend && npm run check && npm run build`.
-- `scripts/codegen/dump_schema.py` to regenerate `head.sql`.
-- `.venv/bin/python scripts/docs/check_docs_vs_code.py`.
-- The ch9 health row on w10, with the new `edited` fault.
+- `npm run check` and `npm run build`.
+- `scripts/codegen/dump_schema.py` (`head.sql`).
+- `scripts/docs/check_docs_vs_code.py`.
+- The ch9 health row on w10 with the `edited` fault.
 
 Reds go back to one lane.
 
-**Standards check per lane** (the reviewer asks each):
+**Standards each reviewer checks:**
 
-- Integer keys inside, wire ids outside: `StoredAtKey` stays inside the services.
+- Integer keys inside, wire ids outside.
 - SQL only in `src/db/repos/`.
-- No query per row: every new read is one set statement.
-- An index and a plan test for `photos_at_keys`.
-- The lock order kept as in section 6.
-- No new in-process locks.
-- Contracts regenerated in the same commit as the wire change.
-- No dead code: `ix_photos_storage_key` is dropped, and the docstring at `_eval_sets_ch9.py:374-376` is
-  updated.
+- One set statement per read, never one per row.
+- A plan test for every new statement.
+- The lock order of section 6, and no in-process locks.
+- One owner per file, `contracts/` only in W.
+- No dead code: `photos_by_storage_key` is replaced, not kept beside `stored_at_keys`, and no id-built photo
+  URL is left in the frontend.
+- The domain module imports no services.
 
 ## 11. Decisions, owner questions and residual risks
 
-**Owner decisions needed: none.** Every choice follows cited prior art (Immich keeps the asset id and re-runs
-everything derived; it matches faces at IoU 0.5; it cache-keys URLs) and the repo's own rules (the lock rule,
-the append-only claim log, ledger-driven re-runs, the bit-rot model of the ch9 eval kit). Two touchpoints for
-the coordinator:
+**Owner decisions needed: none.** The choices follow Immich (keep the id, re-run everything derived, faces at
+IoU 0.5, cache-keyed URLs), the repo's own rules (the lock rule, append-only claims, ledger re-runs, the eval
+kit's bit-rot model, the `ClipPhotos` erase precedent) and PostgreSQL's index semantics. Two touchpoints:
 
-1. **The phone app** must re-download a photo whose `content_key` changed. The app code belongs to the phone
-   session, so tell it when lane P merges.
-2. **Running the repair `--apply` on the owner's library** erases the newer duplicate rows through the erasure
-   job. It runs only when the owner asks, per his rule on deletes; `--dry-run` shows what it would do.
+1. **The phone session** must make the app re-download a photo whose `content_key` changed. Tell it when lane
+   P merges.
+2. **The repair's `--apply`** on the owner's library runs only on his word.
 
 **Residual risks:**
 
-- After a crop or rotation, kept human boxes and drawn faces point at other pixels. The refresh reports
-  `human_geometry_kept` but does not move them (the lock rule).
-- An edit that keeps both mtime and size is treated as bit rot and stays a finding. Immich has the same limit.
-- If a refresh fails after the derived-file purge, the photo shows the new pixels with its old record until
-  the queue's retry.
-- Cross-project `by_content` gives a false "not held" when a workspace holds the edited bytes under their
-  own id. Its false "held" for the old bytes is fixed (section 4.5).
-- S3 object sources keep one photo per object version until the follow-up lands.
-- Renders and print documents made before an edit keep the old pixels.
-- Lane D must list the analysers that write photo-subject `entity_edges` (`PIXEL_EDGE_KINDS`, found with
-  `rg`) before it commits. An unlisted kind defaults to **keep**, which can leave a stale meaning until its
-  job re-runs.
+- After a crop or rotation, kept human boxes and drawn faces point at other pixels. They are counted, never
+  moved.
+- An edit that keeps mtime and size stays a finding.
+- A commit that fails after the derived delete shows the file's pixels with the old record until the
+  transient retry. A viewer holding the old `c` in that window caches the file's real pixels.
+- `by_content` gives a false "not held" for a workspace image whose bytes equal an edited library photo.
+- Two files that swap names give two conflict findings naming each other. The source scan does not detect
+  swaps today. The person decides.
+- S3 objects keep one photo per version until the follow-up.
+- Renders and prints made before an edit keep the old pixels.
+- An analyser kind missing from `PIXEL_EDGE_KINDS` keeps a stale edge until its job re-runs.
+
+## 12. Review answers
+
+The independent review of 3 Dec raised findings 1 to 22.
+
+1. Fixed (section 8): repair uses a new `SupersededPhotos` subject, with no tombstone and no quarantine,
+   following `ClipPhotos` (`runner.py:126-130`, `:297`). Combine groups are left alone, and the dry run states
+   that claims are erased.
+2. Fixed by design (section 8): no unique index. Repoints and swaps are untouched. One present photo per
+   folder key is enforced under a folder-key advisory lock. Missing photos are ignored at the key, and lane M
+   stops path-only "back" flips.
+3. Fixed (sections 4.6 and 8): no index, so shared keys in combine targets insert as today. A taken id with
+   other bytes gets the SHA-256 id (lane K). The repair skips combine groups.
+4. Fixed (section 4.2, lanes W, C and F): one builder module, a ratchet test, served URLs everywhere
+   (neighbours included), all listed callers, the sharing and near-duplicate builders, and share routes that
+   accept `c`.
+5. Fixed differently: the version now comes from the Rust fingerprint (lane R). The runner, sender and routes
+   send nothing new.
+6. Fixed: rule 3 considers present photos only, and lane M changes the "back" rule.
+7. Fixed: NULL is never evidence by itself, and the mtime-after-`created_at` rule applies. The backfill
+   matches by path **and** image id, through the source-backfill job.
+8. Fixed: a numbered first-match list with the video rule early, the "same photo, no V" case, and NULL
+   `content_sha256` stated.
+9. Fixed: all 84 tables are named, `photo_files` is `follow`, and the test reads `CATALOGUE`. Disagree on
+   `photo_derivatives`: it has no `years` or `opened_at` column in this tree (`gallery.py:342-348`; the
+   reviewer's `:376-385` is `PhotoSignal` and `PhotoPlace`).
+10. Fixed: the conditional health writes (section 7), plus a race test.
+11. Fixed: the citations now name `fold_locks.py`, `rerun_locks.py` and the `jobs` fencing token. `PhotoJob`
+    is in `ingest_finish.py` and `ImageContext` in `ingest_index.py`, both owned by lane B.
+    `photos_by_storage_key` is extended into `stored_at_keys`. `DETAIL_SAME_AS` is marked new.
+12. Fixed: a per-gate table. It keeps `created = True`, because a re-run writes no faces, text, derivatives,
+    capture or frame vector. `identify` produces the early results.
+13. Fixed: delete only after a successful engine answer, before commit, so no Rust replace flag is needed.
+    The window is listed as a residual.
+14. Fixed: `changed_meanwhile` is transient. There is no unique-index violation left to map.
+15. Fixed: W alone owns `contracts/`, S owns 0045 and P owns 0046. B owns all the ingest files.
+16. Fixed: B has offline red tests, and every new statement has a plan test.
+17. Agree: `wire1` clause dropped. Lane W checks whether `photo.v1` is frozen before adding `content_key`.
+18. Moot: no unique index, so `ix_photos_storage_key` and `_c` stay, and the revision only adds a column. The
+    repair runs on the new schema.
+19. Agree: the video prior art is cited.
+20. Agree: RAW preview after commit. Lane D classifies the sidecar writer.
+21. Disagree: `upload_admission.py:74-81` resolves the photo a member belongs to by its wire id, which is
+    identity, not content. A stable id makes that answer right.
+22. Agree: the API contract lines are in lane W.
