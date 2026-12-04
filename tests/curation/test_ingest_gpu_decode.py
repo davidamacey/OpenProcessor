@@ -187,7 +187,11 @@ async def test_a_photo_the_engine_does_not_answer_fails_by_what_a_retry_can_chan
 
 @pytest.mark.parametrize(
     ('status', 'words'),
-    [('over_budget', 'needs more device memory'), ('huge', 'more pixels')],
+    [
+        ('over_budget', 'needs more memory to decode'),
+        ('huge', 'larger than any photo'),
+        ('too_large', 'larger than the engine reads'),
+    ],
 )
 @pytest.mark.asyncio
 async def test_a_photo_too_large_for_the_engine_fails_alone_with_its_reason_in_words(

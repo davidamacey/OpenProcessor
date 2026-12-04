@@ -44,8 +44,8 @@ sizes, which keep one decode lane and one worker: region 64 MiB, frame budget 63
 `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
 
 **Why those smallest sizes.** They are the engine's own memory rules for one photo of 100 megapixels,
-the largest the engine decodes (`OP_FRAME_ENGINE_MAX_MEGAPIXELS`, default 100; a larger one is refused
-`huge`), with every branch. A profile therefore never refuses a photo the engine would decode: a 50 MP
+the largest frame the engine holds (`OP_FRAME_ENGINE_MAX_MEGAPIXELS`, default 100; a larger one is
+decoded reduced on the host to fit, and only a photo past 2^30 pixels is refused `huge`), with every branch. A profile therefore never refuses a photo the engine would decode: a 50 MP
 photo on a 282 MiB pool, the earlier smallest size, ran out of device memory. The frame budget has to hold that
 photo's decoded frame and the resample scratch of its widest output (`rows` times the widest
 output times 12 bytes; 1,600 pixels, the largest stored rendition): 600 MB, or 572.2 MiB, for a

@@ -115,12 +115,19 @@ NO_FRAME = 'no_frame'
 #: How long a positive readiness verdict is trusted.
 READY_TTL_S = 5.0
 
-#: What a photo the engine refuses for its size says in words: a retry cannot change either, so
-#: the photo fails alone and the person sees why (``huge`` is above ``OP_FRAME_ENGINE_MAX_MEGAPIXELS``,
-#: ``over_budget`` is more than ``OP_FRAME_ENGINE_BUDGET_MIB`` can hold for one photo).
+#: What a photo the engine refuses for its size says in words: a retry cannot change any of them, so
+#: the photo fails alone and the person sees why and what can change. ``huge`` is past the engine's
+#: ceiling (2^30 pixels, or a JPEG side over 65,500 pixels); a photo over
+#: ``OP_FRAME_ENGINE_MAX_MEGAPIXELS`` but within it is decoded reduced, not refused. ``over_budget``
+#: is more than ``OP_FRAME_ENGINE_BUDGET_MIB`` (device) or ``OP_FRAME_ENGINE_HOST_DECODE_MIB``
+#: (host) can hold for one photo; ``too_large`` is a file above ``OP_FRAME_ENGINE_MAX_MESSAGE_MIB``.
 _SIZE_REFUSALS = {
-    'huge': 'it has more pixels than the engine accepts',
-    'over_budget': "it needs more device memory than the engine's frame budget holds for one photo",
+    'huge': 'it is larger than any photo the engine decodes: over 1,073 megapixels, or a JPEG side '
+    'over 65,500 pixels; resize or split it',
+    'over_budget': "it needs more memory to decode than the engine's budget holds for one photo; "
+    'raise OP_FRAME_ENGINE_BUDGET_MIB or OP_FRAME_ENGINE_HOST_DECODE_MIB',
+    'too_large': 'the file is larger than the engine reads (OP_FRAME_ENGINE_MAX_MESSAGE_MIB); '
+    'raise it or shrink the file',
 }
 #: Engine statuses that are the engine's load, not the file: a retry later can succeed.
 _TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})

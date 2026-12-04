@@ -99,8 +99,19 @@ lines of the same process (a `fork_posix.cc` warning, an ExifTool failure) are o
 `exhausted` ([Monitoring](./monitoring.mdx)). See
 [gRPC status codes](https://grpc.io/docs/guides/status-codes/).
 
-A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt), and one
-larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode. A photo
+A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt). A photo
+above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is not refused: it is decoded once, reduced, on the host
+(`decode_route` `cpu_over_cap`). These photos are refused, each with its reason in words:
+
+| Status | What happened | What you can do |
+|---|---|---|
+| `huge` | The photo is past the engine's ceiling: over 1,073 megapixels (2^30 pixels), or a JPEG side over 65,500 pixels. | Resize or split the photo. |
+| `over_budget` | One photo needs more memory to decode than the engine's budget holds. | Raise `OP_FRAME_ENGINE_BUDGET_MIB` (the card) or `OP_FRAME_ENGINE_HOST_DECODE_MIB` (host decodes). |
+| `too_large` | The file is larger than `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (default 256). | Raise that setting or shrink the file. |
+| `decoder` | The format's own library refused the file. libheif (HEIF, AVIF) keeps its own default limit of 2^30 pixels and refuses a larger photo this way. | Convert the photo to JPEG. |
+
+Host memory needed by the HEIF, JXL and JP2 decode paths is a formula not yet measured on real
+files of those formats, so a very large one of them may be refused `over_budget` until it is. A photo
 the engine itself refuses (its own `INTERNAL` error or an `INVALID_ARGUMENT`) fails at once as
 `detector_infer` with the engine's words; only `UNAVAILABLE`, `DEADLINE_EXCEEDED` and
 `RESOURCE_EXHAUSTED` after the client's retries are `engine_unavailable`.
@@ -133,7 +144,8 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (630 MiB, the smallest size, holds one 100 MP photo) |
 | `OP_FRAME_ENGINE_REGION_MIB` | `1024` | the shared-memory region to Triton; a photo with hundreds of detections wants more; one photo's first round of model inputs must fit it whole (64 MiB, the smallest size, holds the largest the product sends), or the photo is refused `over_budget` at once |
 | `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the colour tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
-| `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | you have bigger images (or want a lower refusal limit) |
+| `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | the largest frame the engine holds on the card; a larger photo is decoded reduced to fit, not refused. Raise it to keep full size for bigger photos (device memory grows with it) |
+| `OP_FRAME_ENGINE_HOST_DECODE_MIB` | derived: the larger of the floor (about 3.04 GiB at the defaults) and the smaller of 8 GiB and a quarter of the engine's memory | host decodes wait for this budget; raise it for many large photos at once. A value under the floor refuses the start |
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
 | `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | `15` | a model call is cancelled after it |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
@@ -179,5 +191,5 @@ the line to delete).
 | The engine does not start (memory) | The card is too small for the sizes: `./openprocessor gpu plan`, lower `OP_FRAME_ENGINE_BUDGET_MIB` and `OP_FRAME_ENGINE_REGION_MIB`, unload models you do not use, or use `OP_LOAD_PROFILE=ingest` ([Ingest load profile](./ingest-load-profile.mdx)). |
 | Engine unready after a CUDA error | A lost CUDA context makes it refuse work as retryable, report not ready and exit; Docker restarts it and it is ready within seconds. Repeated restarts: check `nvidia-smi` and the driver. |
 | A model failed to load, `/health` or `/ready` names it | The API loads a model by unloading it first, waiting up to 30 seconds until it is no longer ready, then loading it, so that model answers unavailable for a second or two. If it stays unavailable: `./openprocessor logs triton-server` for the reason, then `./openprocessor models repair`. The engine's own models are `pe_image_encoder`, the detector, and (for faces and text) the `uint8` SCRFD, ArcFace and PaddleOCR engines. |
-| Ingest is slow | Look in this order: (1) `op_frame_engine_stage_seconds_total` per stage ([Ingest stage timing](./ingest-stage-timing.mdx)); the largest stage is the limit; (2) `op_frame_engine_overloads_total` rising means the card is full: [Ingest load profile](./ingest-load-profile.mdx); for `cause="slab"` the engine log's `slab overload` line names what held the region (the photo's own bytes and open calls, the region's bytes in use and its free blocks); (3) the database and search volumes on a spinning disk: [Storage](./storage.mdx); (4) `op_decode_route_total`: many `cpu_*` routes mean photos are not baseline JPEGs (PNG, WebP, progressive) and decode on the host inside the engine. |
+| Ingest is slow | Look in this order: (1) `op_frame_engine_stage_seconds_total` per stage ([Ingest stage timing](./ingest-stage-timing.mdx)); the largest stage is the limit; (2) `op_frame_engine_overloads_total` rising means the card is full: [Ingest load profile](./ingest-load-profile.mdx); for `cause="slab"` the engine log's `slab overload` line names what held the region (the photo's own bytes and open calls, the region's bytes in use and its free blocks); (3) the database and search volumes on a spinning disk: [Storage](./storage.mdx); (4) `op_decode_route_total`: many `cpu_*` routes mean photos are not baseline JPEGs (PNG, WebP, progressive) and decode on the host inside the engine; `cpu_over_cap` means photos above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` decode reduced. |
 | Photos fail `decode_failed` | The file is not an image any decoder reads, or is above the megapixel limit. It is not retried. |

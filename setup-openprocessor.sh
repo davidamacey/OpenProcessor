@@ -937,8 +937,8 @@ _profile_for_free_gb() { if (( $1 >= $(_profile_min_free_gb full) )); then echo 
 # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; mirrors
 # "frame_engine_*" in config_templates/profiles/*.json. A profile without room for the working
 # sizes runs the engine at its smallest sizes with one decode lane and one worker; those sizes
-# hold one photo of the engine's largest size (OP_FRAME_ENGINE_MAX_MEGAPIXELS, 100), so no profile
-# refuses a photo the engine decodes at all, and a region that holds the largest round of model
+# hold one photo of the engine's largest frame (OP_FRAME_ENGINE_MAX_MEGAPIXELS, 100; a larger photo
+# decodes reduced to fit), so no profile refuses a photo the engine decodes at all, and a region that holds the largest round of model
 # inputs the product sends (tests/test_frame_engine_profile_sizes.py).
 _frame_engine_sizes_for_profile() {
     case "$1" in
