@@ -33,7 +33,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.config.env import env_bool, env_int
 from src.config.project_context import current_project_id
@@ -121,6 +121,7 @@ class ProjectionPoint(BaseModel):
     matched: bool = True
     # The legend slot of the point's class; the frontend maps a slot to a theme colour.
     colour_index: int | None = None
+    thumbnail_url: str = Field(description="The item's served thumbnail, with its `c` cache key.")
 
 
 class ProjectionLegendEntry(BaseModel):

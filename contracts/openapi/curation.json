@@ -54950,6 +54950,11 @@
             "title": "Matched",
             "type": "boolean"
           },
+          "thumbnail_url": {
+            "description": "The item's served thumbnail, with its `c` cache key.",
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
           "x": {
             "anyOf": [
               {
@@ -54973,6 +54978,9 @@
             "title": "Y"
           }
         },
+        "required": [
+          "thumbnail_url"
+        ],
         "title": "ProjectionPoint",
         "type": "object"
       },

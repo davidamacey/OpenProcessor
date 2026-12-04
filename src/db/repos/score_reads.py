@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.item_filter.cluster import SERVING_PARTITION
+from src.domain.derived_keys import cache_key
+from src.domain.item_geometry import crop_revision
 from src.domain.wire_ids import to_wire
 
 
@@ -63,6 +65,8 @@ class ProjectionPoint:
     class_name: str | None
     class_source: str | None
     matched: bool
+    cache_key: str
+    revision: int
 
 
 _CANDIDATES = (
@@ -184,9 +188,10 @@ async def scored_counts(session: AsyncSession, project_id: uuid.UUID) -> dict[st
 
 _POINTS = (
     'SELECT p.item_key, i.crop_id, p.x, p.y, m.cluster_uid, c.name AS class_name, s.class_source, '
-    '({matched}) AS matched '
+    '({matched}) AS matched, s.bbox, ph.content_sha256, ph.imohash '
     'FROM item_projections p JOIN item_state s ON s.item_key = p.item_key '
     'JOIN items i ON i.item_key = p.item_key '
+    'JOIN photos ph ON ph.photo_key = s.photo_key '
     'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
     'LEFT JOIN cluster_memberships m ON m.partition_id = {partition} '
     'AND m.subject_key = p.item_key '
@@ -214,6 +219,8 @@ async def projection_points(
             r.class_name,
             r.class_source,
             bool(r.matched),
+            cache_key(r.content_sha256, r.imohash),
+            crop_revision(r.bbox),
         )
         for r in rows
     ]

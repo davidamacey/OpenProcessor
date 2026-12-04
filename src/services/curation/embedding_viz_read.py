@@ -10,13 +10,15 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.config.project_context import project_api_base
 from src.core.logging import get_logger
 from src.db.queries.item_filter import item_filter_sql
 from src.db.repos import settings as settings_repo
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.project_counts import project_totals
-from src.db.repos.score_reads import projection_points
+from src.db.repos.score_reads import ProjectionPoint, projection_points
 from src.db.session import project_tx
+from src.services.curation.image_facts import crop_thumbnail_url
 
 
 if TYPE_CHECKING:
@@ -56,6 +58,14 @@ async def _load_run_metadata(session: AsyncSession, project_id: uuid.UUID) -> di
         'n_components': row.n_components,
         'metric': row.metric,
     }
+
+
+def _wire_point(point: ProjectionPoint, prefix: str) -> dict[str, Any]:
+    """A point as the wire carries it: the read's fields and the served thumbnail of its item."""
+    wire = asdict(point)
+    key, revision = wire.pop('cache_key'), wire.pop('revision')
+    wire['thumbnail_url'] = crop_thumbnail_url(prefix, point.crop_id, key, revision)
+    return wire
 
 
 def _legend(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -105,7 +115,8 @@ async def get_cached_projection(
     except SQLAlchemyError as exc:
         logger.warning('curation_viz_projection_read_failed', error=str(exc))
         raise ProjectionUnavailableError(str(exc)) from exc
-    points = [asdict(p) for p in read]
+    prefix = project_api_base()
+    points = [_wire_point(p, prefix) for p in read]
     return {
         'points': points,
         'legend': _legend(points),

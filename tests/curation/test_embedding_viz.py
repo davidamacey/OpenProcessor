@@ -349,6 +349,7 @@ async def test_get_cached_projection_never_triggers_a_fit(
             'class_source': 'vlm_unmatched',
             'matched': True,
             'colour_index': 0,
+            'thumbnail_url': '/curation/projects/default/crops/crop-a/thumbnail?v=7&c=aaaaaaaaaaaa',
         }
     ]
 
