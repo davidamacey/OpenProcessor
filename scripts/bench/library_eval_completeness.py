@@ -106,8 +106,8 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
     # share, the hand check and the load are measured by the lane's own bench, not by a route)
     'places': (Bar('places_with_a_point_within_100_m', 0.35, 0.33, 'lower', 2_000),),
     # a labelled line (TextOCR words grouped into lines) is found when a served line holds its text and covers at
-    # least half of its box; at least 0.90 of the lines (every photo has at least one line)
-    'text': (Bar('text_lines_found', 0.90, 0.85, 'lower', 100),),
+    # least half of its box; at least 0.90 of the lines
+    'text': (Bar('text_lines_found', 0.90, 0.85, 'lower', 300),),
     # every format's public sample ingests with 0 failures
     'formats': (Bar('format_samples_failed', 0.0, 0.2, 'upper', 15),),
     # times, albums, favourites, descriptions and locations match the source for at least 0.99 of the items; a
