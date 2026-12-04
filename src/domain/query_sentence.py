@@ -220,9 +220,19 @@ class Found:
     """The spans of the second date or album chips folded into this one (with their ``or``)."""
 
 
+def _is_town(reading: Reading) -> bool:
+    return reading.kind == 'place' and reading.value.startswith('locality:')
+
+
 def _rank(readings: Sequence[Reading], pick: frozenset[str]) -> list[Reading]:
+    """One span's readings in the order they win: a reading that is only a guess last; then the kind;
+    within the places, a town the library holds before a region or country (every reading of a span names
+    its words exactly, so a town here is an exact name match: "Kyoto" is the city, the prefecture is the
+    alternative, as geocoders rank them); then more photos."""
     order = {k: i for i, k in enumerate(KIND_ORDER)}
-    ranked = sorted(readings, key=lambda r: (r.weak, order[r.chip_kind], -r.photos))
+    ranked = sorted(
+        readings, key=lambda r: (r.weak, order[r.chip_kind], not _is_town(r), -r.photos)
+    )
     chosen = [r for r in ranked if r.chip_id in pick]
     return chosen + [r for r in ranked if r not in chosen]
 
