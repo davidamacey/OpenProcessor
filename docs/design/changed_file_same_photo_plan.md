@@ -48,7 +48,7 @@ What happens today (found by lane c9-fix6, live on the ch9 health row on w10: tw
 ### This repo
 
 - **The wire id.** `image_id` is the photo's wire id, derived from the content at first ingest
-  (`src/db/models/photos.py:3-5`; `src/services/near_duplicates/content_key.py:25-28`). When another photo
+  (`src/db/models/photos.py:3-5`; `src/services/near_duplicates/content_etag.py:25-28`). When another photo
   already holds that id, the id is derived from SHA-256 instead (`ingest_dedup.py:76-81`).
 - **Derived files are named by it** (`src/domain/derived_keys.py:1-10`). The engine writes a derived file only
   when the key is missing (`native/frame_engine/src/photo/derived_files.rs:121-134`). Preview and face
@@ -215,14 +215,14 @@ What follows from `image_id` no longer naming the bytes:
    - If the SHA-256 id is taken too, the photo still fails.
 7. **The phone.** `photo_derivatives` already marks a photo when `thumbhash` or `aspect` changes
    (`src/db/phone_marks.py:128-135`). A new `('photos', 'update')` trigger covers the rest, firing only when
-   `content_sha256` changes. The `photo.v1` row carries `content_key` so the app downloads the files again.
+   `content_sha256` changes. The `photo.v1` row carries `content_etag` so the app downloads the files again.
    `wire1` needs no update, since `image_id` does not change.
 
 **Doc updates (lane H).**
 
 - The invariant sentence becomes: "`image_id` is derived from the content at first ingest and stays the
   photo's id when a folder file is edited in place; the content is `content_sha256`." It goes in
-  `src/db/models/photos.py:3`, `content_key.py:26-27`, `library_photos.py:50-51`, `docs/ARCHITECTURE.md`
+  `src/db/models/photos.py:3`, `content_etag.py:26-27`, `library_photos.py:50-51`, `docs/ARCHITECTURE.md`
   (near-duplicates) and `docs/design/photo_library/02_current_system_gap.md:59`, `:258`.
 - CLAUDE.md's `src/clients/occ_locks.py` and `job_lease.py` lines are corrected to `src/domain/fold_locks.py`,
   `src/db/queries/rerun_locks.py` and the `jobs` fencing token.
@@ -364,7 +364,7 @@ folder scan (new mtime:size -> new queue key; unchanged)
   - the optional `c` query parameter on every photo, face, crop and share picture route;
   - `thumbnail_url` on the neighbours answer the photo viewer reads (lane W finds it from
     `frontend/src/lib/library/viewerContext.ts`, `neighboursQuery`);
-  - `content_key` on the phone `photo.v1` row;
+  - `content_etag` on the phone `photo.v1` row;
   - a line each for `refreshed`, `content_changed_in_place`, `path_held_twice` and `changed_meanwhile` in
     `docs/design/curation_api_contract.md`.
 - Error kinds (lane B, `src/services/curation/ingest_models.py`):
@@ -500,7 +500,7 @@ lanes and run in the wave.
 - `tests/projects/combine/` (lane K): a taken id with other bytes gets the SHA-256 id, re-derived crop
   ids and origin provenance.
 - `tests/phone/test_marks_cover_view_tables.py` (lane P) passes with the new trigger, and `photo_row` carries
-  `content_key`.
+  `content_etag`.
 - Frontend (lane F): `npm run check`, plus vitest for the helpers that take served URLs.
 
 **Database (wave):**
@@ -573,7 +573,7 @@ one owning lane**; a lane that starts from another lane's commit owns only its o
 | **B** ingest refresh | high | `src/services/curation/ingest_dedup.py`, `ingest.py`, `ingest_batch.py`, `ingest_finish.py`, `ingest_index.py`, `ingest_refresh.py` (new), `ingest_stage.py`, `ingest_library.py`, `ingest_models.py` (kinds only), `bulk_ingest/source_queue.py` (terminal kinds), `tests/curation/test_ingest_refresh_offline.py`, `tests/library/test_library_photo_writers.py`, `tests/library/test_changed_file_same_photo.py` | W, R, D, S |
 | **C** URL builders | medium | `src/domain/derived_keys.py` (`cache_key`), `src/services/curation/image_facts.py`, every builder caller: `src/services/curation/{identity_text_groups,image_detail,image_view,map_cells,region_fp_clusters,wire,wire_record}.py`, `src/services/library/{albums,event_lists,exclusion_review,exclusions,place_list,photo_detail,search,smart_albums,tiles,timelines}.py`, `src/services/library/{meanings/browse,memories/detail,people/faces,people/listing,prints/served,video/people}.py`, `src/services/near_duplicates/{member_views,status}.py`, `src/services/sharing/{views,activity,people}.py`, plus the reads they need widened (one join for `content_sha256` and `imohash` in each shared read, never one query per tile); the route bodies' ETags in `src/routers/curation/images.py`; `src/db/repos/photo_reads.py` (`image_present`); `tests/codegen/test_photo_url_builders.py` | W |
 | **F** frontend | medium | `frontend/src/lib/api_images.ts`, `api_libraryMetadata.ts`, `api_cropRead.ts`, `api_libraryPeople.ts`, `annotations/servedRegionSlot.ts`, `library/photoViewerState.svelte.ts` and the components that call those helpers (`rg -l "getImageThumbUrl\|getImageFileUrl\|photoThumbnailUrl\|getThumbUrl\|getPreviewUrl" frontend/src`); the helpers take a served URL plus size parameters; no id-built photo URL is left | W |
-| **P** phone | medium | `src/db/phone_marks.py`, `src/db/migrations/versions/0046_phone_marks_photo_content.py`, `src/services/phone/feed.py` (`photo_row` sets `content_key`), `tests/phone/` | W, S |
+| **P** phone | medium | `src/db/phone_marks.py`, `src/db/migrations/versions/0046_phone_marks_photo_content.py`, `src/services/phone/feed.py` (`photo_row` sets `content_etag`), `tests/phone/` | W, S |
 | **H** health, repair, docs | medium | `src/services/library/health_report.py`, `src/domain/health_words.py`, `src/services/erasure/runner.py` (`SupersededPhotos`), the repair job (`src/config/job_kinds/library_path_repair.py`, `src/tasks/library_path_repair.py`, `src/services/library/path_repair.py`), `scripts/curation/repair_same_path_photos.py`, `scripts/bench/_eval_sets_ch9.py` and the health row checker, `tests/library/test_path_repair.py`, the docs in section 4, `CLAUDE.md` (the stale module lines), `docs/CURATION.md`, the docs-site page on folder sources, `CHANGELOG.md` | B, S |
 
 **Order.**
@@ -614,7 +614,7 @@ Reds go back to one lane.
 IoU 0.5, cache-keyed URLs), the repo's own rules (the lock rule, append-only claims, ledger re-runs, the eval
 kit's bit-rot model, the `ClipPhotos` erase precedent) and PostgreSQL's index semantics. Two touchpoints:
 
-1. **The phone session** must make the app re-download a photo whose `content_key` changed. Tell it when lane
+1. **The phone session** must make the app re-download a photo whose `content_etag` changed. Tell it when lane
    P merges.
 2. **The repair's `--apply`** on the owner's library runs only on his word.
 
@@ -668,7 +668,7 @@ The independent review of 3 Dec raised findings 1 to 22.
 14. Fixed: `changed_meanwhile` is transient. There is no unique-index violation left to map.
 15. Fixed: W alone owns `contracts/`, S owns 0045 and P owns 0046. B owns all the ingest files.
 16. Fixed: B has offline red tests, and every new statement has a plan test.
-17. Agree: `wire1` clause dropped. Lane W checks whether `photo.v1` is frozen before adding `content_key`.
+17. Agree: `wire1` clause dropped. Lane W checks whether `photo.v1` is frozen before adding `content_etag`.
 18. Moot: no unique index, so `ix_photos_storage_key` and `_c` stay, and the revision only adds a column. The
     repair runs on the new schema.
 19. Agree: the video prior art is cited.
