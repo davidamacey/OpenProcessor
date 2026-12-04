@@ -343,13 +343,17 @@ class _Cells:
     left: float
     top: float
 
-    def picture(self, index: int) -> Box:
-        """The picture area of the ``index``-th photo of a page: full rows of ``columns`` from the top left of
-        the grid, so a page that is not full leaves its short last row and the blank rows below it at the
-        bottom, as a proof sheet does."""
+    def picture(self, index: int, used: int) -> Box:
+        """The picture area of the ``index``-th photo of a page that fills ``used`` rows of the grid: full rows
+        of ``columns`` from the top left, the cells as on a full page. The rows of a page of ``used`` rows are
+        spread down the grid so the last one ends where a full page's does; ``used`` equal to ``rows`` is the
+        grid itself."""
         row, col = divmod(index, self.columns)
+        pitch = self.picture_h + self.text_h + self.gap
+        if 1 < used < self.rows:
+            pitch *= (self.rows - 1) / (used - 1)
         x = self.left + col * (self.cell_w + self.gap)
-        y = self.top + row * (self.picture_h + self.text_h + self.gap)
+        y = self.top + row * pitch
         return (x, y, x + self.cell_w, y + self.picture_h)
 
 
@@ -392,8 +396,8 @@ def layout_contact_sheet(
     """The photographer's proof sheet: ``columns`` equal cells per row, as many rows as fill the live
     height under the header, each photo whole in its cell with its file name and capture date under it
     (a ``None`` list leaves that text out of every cell; a ``None`` entry leaves it out of one), and a
-    header with ``title`` and the page number. Photos in order, page after page; a page that is not full has
-    full rows from the top of the grid and its short last row left-aligned, the rest of the page blank."""
+    header with ``title`` and the page number. Photos in order, page after page; the last two pages share what
+    is left, hold full rows from the top left with a short last row, and spread those rows down the page."""
     if 'contact_sheet' not in profile.kinds:
         msg = f'the profile {profile.profile_id!r} does not print a contact sheet'
         raise ValueError(msg)
@@ -419,8 +423,9 @@ def layout_contact_sheet(
         builder = PageBuilder(f'page-{number:04d}', base, frame)
         builder.add_text(0, title)
         builder.add_text(1, page_number_words(number, total))
+        used = math.ceil(size / columns) if total > 1 else cells.rows
         for local, index in enumerate(range(first, first + size)):
-            _add_cell(builder, cells, local, photos[index], index, file_names, dates)
+            _add_cell(builder, cells, (local, used), photos[index], index, file_names, dates)
         first += size
         pages.append(builder.page())
     return PagesLayout(tuple(pages), ())
@@ -429,13 +434,14 @@ def layout_contact_sheet(
 def _add_cell(
     builder: PageBuilder,
     cells: _Cells,
-    local: int,
+    place: tuple[int, int],
     photo: BookPhoto,
     index: int,
     file_names: Sequence[str | None] | None,
     dates: Sequence[dt.date | None] | None,
 ) -> None:
-    box = round_box(cells.picture(local))
+    local, used = place
+    box = round_box(cells.picture(local, used))
     ppi, level, asked = resolution_of(photo, Placed(box, FULL_FRAME, 'whole', 0.0))
     builder.slots.append(
         Slot(

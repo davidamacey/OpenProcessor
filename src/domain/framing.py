@@ -356,20 +356,39 @@ def shown_share(box: Sequence[float], crop: Sequence[float]) -> float:
     return w * h / _area(box)
 
 
+def person_cut(person: Sequence[float]) -> bool:
+    """Whether the photo's own frame cuts a person box at a side or the top. The bottom is left out: a
+    standing person is cut there in nearly every portrait, with the head whole."""
+    return min(person[0], person[1], 1.0 - person[2]) <= EDGE_TOUCH
+
+
+def _person_on_a_face(person: Sequence[float], faces: Sequence[Rect]) -> bool:
+    return any(
+        person[0] <= (f[0] + f[2]) / 2 <= person[2] and person[1] <= (f[1] + f[3]) / 2 <= person[3]
+        for f in faces
+    )
+
+
 def background_cuts(subject: PhotoSubject) -> tuple[Rect, ...]:
-    """The faces and animals (of ``ANIMAL_MIN_AREA`` and up) that the photo's own frame cuts and that are
-    background: the photo also holds a face or an animal that its frame does not cut and that is at least as
-    large. A cut subject with none such beside it is the photo's subject, and no crop drops it."""
+    """The faces, animals (of ``ANIMAL_MIN_AREA`` and up) and heads of persons that the photo's own frame cuts
+    and that are background: the photo also holds a face, an animal or a head that its frame does not cut
+    and that is at least as large. A cut subject with none such beside it is the photo's subject, and no
+    crop drops it. A person stands for her head (``person_head``) when no face box stands on her (masked,
+    turned away), and only a person ``person_cut`` cuts counts."""
     animals = [a for a in subject.animals if _area(a) >= ANIMAL_MIN_AREA]
     things = [*subject.faces, *animals]
+    lone = [p for p in subject.persons if not _person_on_a_face(p, subject.faces)]
+    cut_heads = [person_head(p) for p in lone if person_cut(p)]
     whole = [_area(b) for b in things if not touches_edge(b)]
+    whole += [_area(person_head(p)) for p in lone if not person_cut(p)]
     if not whole:
         return ()
-    return tuple(b for b in things if touches_edge(b) and _area(b) <= max(whole))
+    cut = [*(b for b in things if touches_edge(b)), *cut_heads]
+    return tuple(b for b in cut if _area(b) <= max(whole))
 
 
 def _without(subject: PhotoSubject, cuts: Sequence[Rect]) -> PhotoSubject:
-    """``subject`` without the ``cuts`` and the person boxes those faces stand in."""
+    """``subject`` without the ``cuts`` and the person boxes those faces and heads stand in."""
     heads = [((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in cuts if c in subject.faces]
     return replace(
         subject,
@@ -378,7 +397,8 @@ def _without(subject: PhotoSubject, cuts: Sequence[Rect]) -> PhotoSubject:
         persons=tuple(
             p
             for p in subject.persons
-            if not any(p[0] <= x <= p[2] and p[1] <= y <= p[3] for x, y in heads)
+            if person_head(p) not in cuts
+            and not any(p[0] <= x <= p[2] and p[1] <= y <= p[3] for x, y in heads)
         ),
     )
 
@@ -431,15 +451,17 @@ def frame_to_aspect(
     of them, largest first, as it can without giving up a face.
 
     ``drop_cuts`` (a printed page, which shows a photo large and still) first tries a crop that leaves out
-    the background faces and animals the photo's own frame cuts (``background_cuts``): the plain crop at
-    each of ``DROP_SCALES``, largest first, with the main subjects held and no cut box shown. When none
+    the background faces, animals and unfaced people the photo's own frame cuts (``background_cuts``): the plain crop at
+    each of ``DROP_SCALES``, largest first, with the main subjects held and no cut box shown (a cut face is
+    cleared with its hair and ears, as ``grow_face`` grows it). When none
     does, the plain crop stands. ``crop_limit`` (a collage's ``MAX_CROP``) is the most of the photo a crop
     may leave out: a drop crop that takes more is not used."""
     if drop_cuts and (cuts := background_cuts(subject)):
         kept = _without(subject, cuts)
+        clear = [grow_face(c) if c in subject.faces else c for c in cuts]
         for scale in DROP_SCALES:
-            crop = _frame(kept, aspect, keep, scale, cuts[:MAX_DROPPED])
-            if crop is None or any(shown_share(c, crop) > SHOWN_SHARE for c in cuts):
+            crop = _frame(kept, aspect, keep, scale, clear[:MAX_DROPPED])
+            if crop is None or any(shown_share(c, crop) > SHOWN_SHARE for c in clear):
                 continue
             if crop_limit is not None and 1.0 - _area(crop) > crop_limit + _EPS:
                 continue

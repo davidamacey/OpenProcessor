@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import random
+from itertools import pairwise
 
 import pytest
 
@@ -354,9 +355,11 @@ def test_a_page_that_is_not_full_has_full_rows_and_one_short_row_last(
 
 
 @pytest.mark.parametrize('columns', [4, 6])
-def test_a_page_that_is_not_full_starts_at_the_grid_top_left_and_leaves_the_rest_blank_below(
+def test_the_last_two_sheets_spread_their_rows_down_the_page_with_the_cells_unchanged(
     columns: int,
 ) -> None:
+    """The last two sheets hold fewer rows than a full one; their rows are spread so the last row ends where a
+    full sheet's does, instead of a blank quarter at the bottom (w20 vision: judged unbalanced)."""
     _p, _n, _d, full = _sheet(1000, columns)
     per_page = len(full.pages[0].slots)
     _photos, _names, _dates, out = _sheet(2 * per_page + 5, columns)
@@ -364,15 +367,29 @@ def test_a_page_that_is_not_full_starts_at_the_grid_top_left_and_leaves_the_rest
         assert len(page.slots) == per_page
     grid = full.pages[0]
     for page in out.pages[-2:]:
+        assert len(_row_counts(page)) < len(_row_counts(grid))
         assert min(s.box_mm[1] for s in page.slots) == pytest.approx(
             min(s.box_mm[1] for s in grid.slots), abs=0.05
         )
-        assert min(s.box_mm[0] for s in page.slots) == pytest.approx(
-            min(s.box_mm[0] for s in grid.slots), abs=0.05
+        assert max(s.box_mm[3] for s in page.slots) == pytest.approx(
+            max(s.box_mm[3] for s in grid.slots), abs=0.05
         )
         for slot, place in zip(page.slots, grid.slots, strict=False):
-            assert slot.box_mm == pytest.approx(place.box_mm, abs=0.05)
-        assert max(s.box_mm[3] for s in page.slots) < max(s.box_mm[3] for s in grid.slots) - 1.0
+            assert slot.box_mm[0::2] == pytest.approx(place.box_mm[0::2], abs=0.05)
+            assert slot.box_mm[3] - slot.box_mm[1] == pytest.approx(
+                place.box_mm[3] - place.box_mm[1], abs=0.05
+            )
+        ys = sorted({round(s.box_mm[1], 2) for s in page.slots})
+        pitches = [b - a for a, b in pairwise(ys)]
+        assert max(pitches) - min(pitches) < 0.05  # even spacing
+
+
+def test_a_single_sheet_is_top_aligned_in_the_grid_whatever_its_count() -> None:
+    _p, _n, _d, full = _sheet(1000, 4)
+    _photos, _names, _dates, out = _sheet(6, 4)
+    assert len(out.pages) == 1
+    for slot, place in zip(out.pages[0].slots, full.pages[0].slots, strict=False):
+        assert slot.box_mm == pytest.approx(place.box_mm, abs=0.05)
 
 
 def test_each_photo_is_whole_in_its_cell_and_the_cells_are_equal() -> None:
