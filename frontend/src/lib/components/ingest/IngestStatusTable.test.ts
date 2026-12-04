@@ -31,6 +31,7 @@ describe('IngestStatusTable', () => {
       total: 42,
       by_source: [{ key: 'nas', doc_count: 42 }],
       by_day: [],
+      note: null,
     });
     instance = mount(IngestStatusTable, { target, props: {} });
     await vi.waitFor(() => {
@@ -74,6 +75,7 @@ describe('IngestStatusTable', () => {
         total: 1,
         by_source: [],
         by_day: [],
+        note: null,
       });
       instance = mount(IngestStatusTable, { target, props: {} });
       flushSync();
