@@ -223,7 +223,7 @@ def _card(
     return ImageCard(
         image_id=photo.image_id,
         file_name=stored_file_name(photo.source_identifier, photo.storage_key),
-        thumbnail_url=thumbnail_url(prefix, photo.image_id),
+        thumbnail_url=thumbnail_url(prefix, photo.image_id, photo.cache_key),
         width=photo.width,
         height=photo.height,
         source=photo.source,

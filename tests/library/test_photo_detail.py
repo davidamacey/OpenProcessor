@@ -222,3 +222,15 @@ async def test_by_content_asks_the_unique_image_id_and_a_malformed_id_is_absent(
     junk = await get_photo_by_content('not-an-id', SimpleNamespace())  # type: ignore[arg-type]
     assert (held.present, absent.present, junk.present) == (True, False, False)
     assert asked == [uuid.UUID(int=3), uuid.UUID(int=4)]
+
+
+def test_a_photo_is_held_under_an_id_only_while_the_id_names_its_bytes() -> None:
+    # an edited photo keeps its id but not its bytes: neither derivation of the stored bytes equals it
+    from src.db.repos import library_photo_reads as reads
+
+    for statement in (reads.IMAGE_PRESENT_SQL, reads.IMAGE_PRESENT_UNLOCKED_SQL):
+        sql = ' '.join(str(statement).split())
+        assert 'p.image_id = CAST(substr(encode(sha256(convert_to(encode(p.imohash,' in sql
+        assert (
+            'OR p.image_id = CAST(substr(encode(sha256(convert_to(encode(p.content_sha256,' in sql
+        )

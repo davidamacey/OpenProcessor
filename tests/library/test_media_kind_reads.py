@@ -391,7 +391,7 @@ _put(
     _repo('library_files'),
     'video_aware',
     'L-VI1a: the scan registers videos through the photo writer and reads the stored files by key',
-    'photos_by_storage_key',
+    'stored_at_keys_statement',
     'photos_after',
 )
 _put(
@@ -607,6 +607,7 @@ _put(
     'locate_photo',
     '_DETAIL_SQL',
     'pin_image_ids',
+    'pin_pictures',
     'count_matching_photos',
     'photo_source',
     '_CROP_SOURCES_SQL',

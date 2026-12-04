@@ -102,7 +102,7 @@ async def library_map_cells(
             cells=map_cells.MAX_CELLS,
         )
         kept = cells[: map_cells.MAX_CELLS]
-        pins = await photo_reads.pin_image_ids(
+        pins = await photo_reads.pin_pictures(
             session, [c.pin for c in kept if c.n == 1 and c.pin is not None]
         )
         located, unlocated, _extent = await reads.counts_and_extent(

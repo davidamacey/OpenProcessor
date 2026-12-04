@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from src.config.project_context import project_api_base
 from src.db.queries.library_filter import ORDERS
+from src.db.repos.photo_reads import PictureRef
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
@@ -29,11 +31,20 @@ ENCODER = search.TextEncoder(lambda _space: None, None)
 UUIDS = {key: uuid.UUID(int=key) for key in (10, 20, 30, 40)}
 WIRE = {key: to_wire(u) for key, u in UUIDS.items()}
 KINDS = {30: 'video'}
+KEY = {key: f'{key:012x}' for key in UUIDS}
+IMOHASH = {key: bytes([key]) * 16 for key in UUIDS}
+
+pytestmark = pytest.mark.usefixtures('bound_library')
 
 
 @asynccontextmanager
 async def _tx(_session: Any, _project: Any) -> AsyncIterator[None]:
     yield
+
+
+def _url(key: int, key_of: dict[int, str] = KEY) -> str:
+    """The served thumbnail of photo ``key`` in the project the test binds: the id and ``c=<key>``."""
+    return f'{project_api_base()}/images/{WIRE[key]}/thumbnail?c={key_of[key]}'
 
 
 def test_the_order_of_the_list_reaches_the_spec_of_a_filter_context() -> None:
@@ -72,8 +83,8 @@ def _ranked(monkeypatch: pytest.MonkeyPatch, keys: list[int], *, bounded: bool =
     async def photo_key(_s: Any, _p: Any, image_id: str) -> int:
         return next(k for k, w in WIRE.items() if w == image_id)
 
-    async def pin_image_ids(_s: Any, photo_keys: list[int]) -> dict[int, str]:
-        return {k: WIRE[k] for k in photo_keys}
+    async def pin_pictures(_s: Any, photo_keys: list[int]) -> dict[int, PictureRef]:
+        return {k: PictureRef(WIRE[k], KEY[k]) for k in photo_keys}
 
     monkeypatch.setattr(search, '_prepare', prepared)
     monkeypatch.setattr(search, '_ranked_in', ranked_in)
@@ -84,7 +95,7 @@ def _ranked(monkeypatch: pytest.MonkeyPatch, keys: list[int], *, bounded: bool =
     async def pin_media_kinds(_s: Any, photo_keys: list[int]) -> dict[int, str]:
         return {k: KINDS.get(k, 'photo') for k in photo_keys}
 
-    monkeypatch.setattr(search, 'pin_image_ids', pin_image_ids)
+    monkeypatch.setattr(search, 'pin_pictures', pin_pictures)
     monkeypatch.setattr(search, 'pin_media_kinds', pin_media_kinds)
 
 
@@ -106,6 +117,8 @@ async def test_a_search_steps_through_its_ranked_list(
     )
     assert got.before == ([] if previous is None else [WIRE[previous]])
     assert got.after == ([] if following is None else [WIRE[following]])
+    assert got.before_thumbnail_urls == ([] if previous is None else [_url(previous)])
+    assert got.after_thumbnail_urls == ([] if following is None else [_url(following)])
     assert (got.position, got.total, got.total_capped) == (position, 3, False)
 
 
@@ -184,7 +197,15 @@ def _track(
 
     async def photos_along(_s: Any, _p: Any, **kw: Any) -> list[dict[str, Any]]:
         seen['along'] = kw
-        return [{'image_id': UUIDS[k], 'media_kind': KINDS.get(k, 'photo')} for k in along]
+        return [
+            {
+                'image_id': UUIDS[k],
+                'content_sha256': None,
+                'imohash': IMOHASH[k],
+                'media_kind': KINDS.get(k, 'photo'),
+            }
+            for k in along
+        ]
 
     monkeypatch.setattr(neighbours, 'track_by_id', track_by_id)
     monkeypatch.setattr(neighbours, 'photos_along', photos_along)
@@ -200,6 +221,11 @@ async def test_a_track_steps_through_the_photos_taken_along_it(
     track = uuid.uuid4()
     got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[20], to_wire(track), 1)
     assert (got.before, got.after, got.position) == ([WIRE[10]], [WIRE[30]], 1)
+    track_keys = {
+        k: IMOHASH[k].hex()[:12] for k in IMOHASH
+    }  # no content hash: the file fingerprint
+    assert got.before_thumbnail_urls == [_url(10, track_keys)]
+    assert got.after_thumbnail_urls == [_url(30, track_keys)]
     assert (got.total, got.total_capped) == (3, False)
     assert seen['track'] == track
     assert (got.before_kinds, got.after_kinds) == (['photo'], ['video'])

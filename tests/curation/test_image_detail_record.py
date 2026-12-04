@@ -37,7 +37,7 @@ def _box(box_id: str, bbox: list[float], state: str = 'accepted', **over: Any) -
 
 def _detail(**over: Any) -> PhotoDetail:
     base: dict[str, Any] = {
-        'photo_key': 1, 'image_id': IMAGE.hex, 'source': 'disk', 'source_identifier': None,
+        'photo_key': 1, 'image_id': IMAGE.hex, 'cache_key': 'aaaaaaaaaaaa', 'source': 'disk', 'source_identifier': None,
         'storage_key': 'source/source_root/img-a.jpg', 'width': 1920, 'height': 1080,
         'created_at': NOW, 'taken_local': dt.datetime(2026, 8, 1, 10, 0, tzinfo=dt.UTC), 'taken_utc': None,
         'lat': 47.123456, 'lon': 8.654321, 'location_precision': None, 'dataset_split': 'val',

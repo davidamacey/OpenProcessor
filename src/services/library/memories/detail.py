@@ -41,7 +41,7 @@ from src.schemas.curation.library_create import (
     ReasonItem,
 )
 from src.schemas.curation.library_today import MemoryCandidate, MemoryCandidates
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, settings as library_settings
 from src.services.library.meanings import answers as meaning_answers
@@ -54,6 +54,8 @@ from src.services.rejections import rejection
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.photo_reads import PictureRef
 
 
 SORT_ID = 'memories'
@@ -88,7 +90,7 @@ def memory_reasons(raw: Any, shown: int) -> list[ReasonItem]:
 
 
 def memory_card(
-    row: views.MemoryRow, n: int, cover_image_id: str, surfaced: ReasonItem | None = None
+    row: views.MemoryRow, n: int, cover: PictureRef, surfaced: ReasonItem | None = None
 ) -> MemoryCard:
     """The card of a memory with its eligible photo count and cover; ``surfaced`` is why it is shown today."""
     return MemoryCard.model_validate(
@@ -97,7 +99,7 @@ def memory_card(
             'kind': row.kind,
             'title': row.name or '',
             'subtitle': row.description or row.subtitle,
-            'cover_url': thumbnail_url(project_api_base(), cover_image_id),
+            'cover_url': picture_thumbnail_url(project_api_base(), cover),
             'period_start': row.period_start.isoformat(),
             'period_end': row.period_end.isoformat(),
             'photo_count': n,
@@ -168,7 +170,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             session, project, keys, e.member_where, e.params
         )
         covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
-        ids = await photo_reads.pin_image_ids(session, list(covers.values()))
+        ids = await photo_reads.pin_pictures(session, list(covers.values()))
         total, capped = await views.total(
             session,
             project,
@@ -255,7 +257,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         covers = await views.eligible_covers(
             session, project, [row.entity_key], e.member_where, e.params
         )
-        cover_ids = await photo_reads.pin_image_ids(session, list(covers.values()))
+        cover_ids = await photo_reads.pin_pictures(session, list(covers.values()))
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
         n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)

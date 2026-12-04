@@ -9,7 +9,7 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _exclusion_worlds import _sql, add_june_photo
@@ -22,6 +22,10 @@ from src.services.library.memories import builder, detail, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
 from src.services.library.memories.store import MemoryPlan
 from src.services.library.settings import LibraryValues
+
+
+if TYPE_CHECKING:
+    from src.db.repos.photo_reads import PictureRef
 
 
 QUIET = 7
@@ -138,7 +142,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     async def covers(*_a: Any) -> dict[int, int]:
         return {}
 
-    async def pins(*_a: Any) -> dict[int, str]:
+    async def pins(*_a: Any) -> dict[int, PictureRef]:
         return {}
 
     async def mark(*_a: Any) -> int:
@@ -157,7 +161,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     monkeypatch.setattr(detail.views, 'total', total)
     monkeypatch.setattr(detail.views, 'eligible_covers', covers)
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
-    monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pins)
+    monkeypatch.setattr(detail.photo_reads, 'pin_pictures', pins)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark)
     monkeypatch.setattr(detail.views, 'kind_counts', kinds)
 

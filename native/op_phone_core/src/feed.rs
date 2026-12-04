@@ -92,6 +92,9 @@ pub struct PageOutcome {
     pub acks: Vec<Ack>,
     /// Photos the feed withdrew: the cache drops their files.
     pub withdrawn: Vec<String>,
+    /// Photos whose stored `content_etag` changed: the cache drops their files and fetches them
+    /// again on the next open; the row, albums and local identity stay.
+    pub refreshed: Vec<String>,
     /// True when the page held `sync.reset.v1`: the store was emptied and the cache drops everything.
     pub reset: bool,
     /// The horizon of a `sync.complete.v1` in the page.
@@ -125,6 +128,11 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
             let mut acks: Vec<&str> = Vec::new();
             match line {
                 SyncLine::Photo { data, ack } => {
+                    if let Some(stored) = photos::content_etag(tx, &data.image_id)?
+                        && data.content_etag.as_ref() != Some(&stored)
+                    {
+                        outcome.refreshed.push(data.image_id.clone());
+                    }
                     photos::upsert(tx, data)?;
                     outcome.photos = true;
                     acks.push(ack);

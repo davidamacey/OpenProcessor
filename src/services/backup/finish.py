@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.jobs import JobRow
+    from src.db.repos.jobs import CarriedJob
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -81,7 +81,7 @@ class UndoRequest:
     live: str
     stamp: str
     live_targets: tuple[Mapping[str, Any], ...]
-    job: JobRow | None = None
+    job: CarriedJob | None = None
     """The finish job's own row in the live database, written into the kept database as finished."""
 
     @property
@@ -237,7 +237,7 @@ async def run_finish_job(ctx: JobContext) -> dict[str, Any]:
         raise JobFailedError('pooler_in_path', words.ERROR_WORDS['pooler_in_path'])
     async with ctx.session() as session:
         live_targets = await targets_repo.list_all(session)
-        job = await session.run_sync(lambda sync: jobs_repo.get(sync, ctx.job_id))
+        job = await session.run_sync(lambda sync: jobs_repo.get_carried(sync, ctx.job_id))
     request = UndoRequest(
         run_id=uuid.UUID(str(ctx.job_id)),
         kept=kept,

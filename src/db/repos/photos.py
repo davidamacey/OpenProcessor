@@ -75,6 +75,7 @@ __all__ = [
     'repoint_photos',
     'set_content_sha256',
     'set_source_state',
+    'set_source_versions',
 ]
 
 
@@ -104,6 +105,9 @@ class NewPhoto(PhotoIdentity):
     client_metadata: Any | None = None
     media_kind: str = 'photo'
     """``video`` for a video registered as a library item (``register_videos``); written once, here."""
+    source_version: str | None = None
+    """``<mtime_ns>:<size>`` of the folder file the content was read from; ``None``: no folder file (an upload, a
+    store original, an object) or not known."""
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,7 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'ingest_request_id': photo.ingest_request_id,
         'source_state': photo.source_state,
         'media_kind': photo.media_kind,
+        'source_version': photo.source_version,
         # SQL NULL, not the JSON value null a bare None would store in a JSONB column
         'client_metadata': null() if photo.client_metadata is None else photo.client_metadata,
     }
@@ -315,6 +320,38 @@ async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: byte
         .values(content_sha256=sha256)
     )
     return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+SET_SOURCE_VERSIONS_SQL = text(
+    'UPDATE photos p SET source_version = v.version '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:versions AS text[])) AS v(photo_key, version) '
+    'WHERE p.project_id = :project AND p.photo_key = v.photo_key '
+    'AND p.source_version IS DISTINCT FROM v.version'
+)
+SET_UNSET_SOURCE_VERSIONS_SQL = text(str(SET_SOURCE_VERSIONS_SQL) + ' AND p.source_version IS NULL')
+
+
+async def set_source_versions(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    rows: Sequence[tuple[int, str]],
+    *,
+    only_unset: bool = False,
+) -> int:
+    """Record the version of the file each photo's content came from, ``(photo_key, version)``: one statement for
+    all of them over the primary key (the documented ``unnest`` set form,
+    https://www.postgresql.org/docs/18/functions-array.html). A photo that already holds the version is not written.
+    The last version given for a photo wins. With ``only_unset`` (the backfill) a photo that has a version keeps it,
+    so a re-run writes nothing and a later ingest's version is never overwritten. The number of photos written."""
+    latest = dict(rows)
+    if not latest:
+        return 0
+    statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
+    result = await session.execute(
+        statement,
+        {'project': project_id, 'keys': list(latest), 'versions': list(latest.values())},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 def photo_page_statement(project_id: uuid.UUID, after_photo_key: int, limit: int) -> Select[Any]:

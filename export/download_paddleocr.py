@@ -3,11 +3,11 @@
 Download PP-OCRv6 models for text detection and recognition.
 
 Models:
-- PP-OCRv6 small detection: ~10MB
-- PP-OCRv6 small recognition: ~21MB
+- PP-OCRv6 medium detection: ~62MB
+- PP-OCRv6 medium recognition: ~77MB (and its inference.yml, which carries the character dictionary)
 
 Sources:
-- PaddlePaddle ONNX repos on Hugging Face (PP-OCRv6_small_det_onnx, PP-OCRv6_small_rec_onnx), each
+- PaddlePaddle ONNX repos on Hugging Face (PP-OCRv6_medium_det_onnx, PP-OCRv6_medium_rec_onnx), each
   pinned to a commit and checked against the file's SHA-256 (``hub_pins.py``)
 
 Usage:
@@ -32,47 +32,66 @@ from hub_pins import ChecksumMismatchError, HubFilePin, matches_any, verify_file
 # Model Configuration
 # =============================================================================
 
-# PP-OCRv6 small tier (the balanced tier for desktop/mobile; PP-OCRv6 has no tier called "mobile").
+# PP-OCRv6 medium tier (docs/research/copy_text_ocr_v2_results.md: +0.044 lines on 400 public photos).
 # Source: the official PaddlePaddle ONNX repos on Hugging Face (Apache-2.0), exported by
-# PaddleOCR 3.7 itself; no third-party repackaging.
-# https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx
-# https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx
+# PaddleOCR itself; no third-party repackaging.
+# https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx
+# https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx
+REC_CONFIG_FILENAME = 'ppocrv6_rec_medium.inference.yml'
+
 MODELS: dict[str, dict[str, Any]] = {
     # Input: [B, 3, H, W], dynamic H and W. Output: text probability map.
-    'ppocrv6_det_small': {
+    'ppocrv6_det_medium': {
         'pins': [
             HubFilePin(
-                repo_id='PaddlePaddle/PP-OCRv6_small_det_onnx',
+                repo_id='PaddlePaddle/PP-OCRv6_medium_det_onnx',
                 filename='inference.onnx',
-                revision='28fe5895c24fd108c19eb3e8479f4ab385fbfc62',
-                sha256='d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e',
-                size_bytes=9_880_512,
+                revision='61323801669c338b7891481ec7bac61ce31b576a',
+                sha256='eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1',
+                size_bytes=62_032_837,
             ),
         ],
-        'filename': 'ppocrv6_det_small.onnx',
-        'size_mb': 10,
-        'description': 'PP-OCRv6 small text detector (PPLCNetV4 + RepLKFPN)',
+        'filename': 'ppocrv6_det_medium.onnx',
+        'size_mb': 62,
+        'description': 'PP-OCRv6 medium text detector',
         'input_shape': '[B, 3, H, W] (dynamic)',
         'output': 'probability map for text regions',
         'preprocessing': '(x / 255 - mean) / std, ImageNet mean/std, BGR array order',
     },
     # Input: [B, 3, 48, W], dynamic W. Output: [B, T, 18710] (18708 dictionary + blank + space).
-    'ppocrv6_rec_small': {
+    'ppocrv6_rec_medium': {
         'pins': [
             HubFilePin(
-                repo_id='PaddlePaddle/PP-OCRv6_small_rec_onnx',
+                repo_id='PaddlePaddle/PP-OCRv6_medium_rec_onnx',
                 filename='inference.onnx',
-                revision='b8f84f0b80c529de40b4fbb3544b84fa7233a513',
-                sha256='5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634',
-                size_bytes=21_159_378,
+                revision='50c7eacafc52fa7bcf4194e8cd08e46f8558504b',
+                sha256='9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba',
+                size_bytes=76_554_979,
             ),
         ],
-        'filename': 'ppocrv6_rec_small.onnx',
-        'size_mb': 21,
-        'description': 'PP-OCRv6 small text recognizer (EncoderWithLightSVTR, CTC)',
+        'filename': 'ppocrv6_rec_medium.onnx',
+        'size_mb': 77,
+        'description': 'PP-OCRv6 medium text recognizer (CTC)',
         'input_shape': '[B, 3, 48, W] (dynamic W)',
         'output': 'character sequence probabilities',
         'preprocessing': '(x / 255 - 0.5) / 0.5 = x / 127.5 - 1, BGR',
+    },
+    # The recogniser's own character_dict. export_paddleocr_rec.py refuses to build when it differs from
+    # the committed dictionary, so a model repo that changes its characters cannot ship unnoticed.
+    'ppocrv6_rec_medium_config': {
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_medium_rec_onnx',
+                filename='inference.yml',
+                revision='50c7eacafc52fa7bcf4194e8cd08e46f8558504b',
+                sha256='991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129',
+                size_bytes=150_580,
+            ),
+        ],
+        'filename': REC_CONFIG_FILENAME,
+        'size_mb': 1,
+        'description': 'PP-OCRv6 medium recognizer inference.yml (character_dict)',
+        'is_onnx': False,
     },
 }
 
@@ -190,7 +209,7 @@ def _existing_file_is_usable(output_path: Path, config: dict) -> bool:
         print('  Existing file is not the pinned file, re-downloading...')
         return False
     print(f'  Already exists and is the pinned file: {get_file_size_mb(output_path):.2f} MB')
-    if verify_onnx_model(output_path):
+    if not config.get('is_onnx', True) or verify_onnx_model(output_path):
         print('  Skipping download (use --force to re-download)')
         return True
     return False
@@ -207,7 +226,7 @@ def _fetch_from_source(pin: HubFilePin, output_path: Path, config: dict) -> bool
         print(f'  Refused: {exc}')
         output_path.unlink(missing_ok=True)
         return False
-    if verify_onnx_model(output_path):
+    if not config.get('is_onnx', True) or verify_onnx_model(output_path):
         return True
     print('  Model verification failed, trying next source...')
     output_path.unlink(missing_ok=True)
@@ -300,7 +319,8 @@ def main() -> int:
             print(f'  {model_id}:')
             print(f'    {config["description"]}')
             print(f'    Size: ~{config["size_mb"]} MB')
-            print(f'    Input: {config["input_shape"]}')
+            if 'input_shape' in config:
+                print(f'    Input: {config["input_shape"]}')
             print()
         print('Note: Multilingual dictionary (ppocrv6_dict.txt) is committed to git.')
         return 0
@@ -311,8 +331,8 @@ def main() -> int:
     print(f'Output directory: {OUTPUT_DIR}')
     print()
     print('Models to download:')
-    print('  - PP-OCRv6 Detection (text region detection)')
-    print('  - PP-OCRv6 Multilingual Recognition (text reading)')
+    print('  - PP-OCRv6 medium Detection (text region detection)')
+    print('  - PP-OCRv6 medium Recognition (text reading) and its inference.yml')
     print('  (Dictionary is committed to git, no download needed)')
 
     results = download_all(args.force)

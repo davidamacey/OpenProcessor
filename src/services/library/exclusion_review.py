@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.config.project_context import project_api_base
 from src.db.queries.library_filter.exclusions import ENTITY_ID_SQL
 from src.db.repos import exclusion_review as review
+from src.db.repos.photo_reads import pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_face import face_confirmed, face_rejected
@@ -31,11 +33,11 @@ from src.schemas.curation.library_curate import (
     ExclusionCandidates,
 )
 from src.schemas.curation.library_organise import LibraryOpResponse
+from src.services.curation.image_facts import face_thumbnail_url
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.face_identity.grouping import read_decisions
 from src.services.library import query
 from src.services.library.exclusions import RuleNotFoundError
-from src.services.library.people.listing import face_thumbnail_url
 from src.services.library.tiles import tiles_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -89,6 +91,7 @@ async def list_candidates(
         keys = [int(r['photo_key']) for r in page]
         evidence = await review.rows_of_photos(session, ref.rule_key, keys)
         tiles = await tiles_for(session, await query.library_scope(session, project), keys)
+        pictures = await pin_pictures(session, keys)
     by_photo: dict[int, list[CandidateEvidence]] = {}
     for row in evidence:
         by_photo.setdefault(row.photo_key, []).append(
@@ -98,7 +101,9 @@ async def list_candidates(
                 face_id=row.face_id,
                 face_url=None
                 if row.face_id is None
-                else face_thumbnail_url(uuid.UUID(row.face_id)),
+                else face_thumbnail_url(
+                    project_api_base(), row.face_id, pictures[row.photo_key].cache_key
+                ),
             )
         )
     served = dict(zip(keys, tiles, strict=False))

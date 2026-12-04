@@ -142,6 +142,9 @@ pub struct PhotoRow {
     pub updated: String,
     /// `none`, or how the file carries HDR; null until the server has read the file.
     pub hdr_kind: Option<HdrKind>,
+    /// Names the bytes of the photo's files; a changed value means the files were replaced, so the
+    /// cached ones are stale. Null until the server has read the file.
+    pub content_etag: Option<String>,
 }
 
 /// One album (the feed's `album.v1` data).

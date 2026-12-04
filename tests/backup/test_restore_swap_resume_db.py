@@ -4,8 +4,8 @@ The swap's own crash harness (``test_restore_swap.py``) proves the executor ends
 proves it can run again: on a real server, the cluster is left as a killed worker leaves it at each journal step
 (the next step's first statement done, the journal not yet moved), then
 
-- the backup worker's start gate passes (it used to wait for the live database, which step 3 closes and steps 4
-  and 5 rename away, and exit with ``dependency_unavailable: database``);
+- the backup worker's start gate passes (it used to wait for the live database, which step 3 closes, and exit
+  with ``dependency_unavailable: database``);
 - ``db-migrate``, which every service's start waits on, skips instead of failing on the closed database;
 - the executor, through the ``postgres`` database only, finishes the swap: the live name accepts connections and
   the kept database is there.
@@ -83,14 +83,18 @@ def state_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _leave_as_crashed(conninfo: str, live: str, restore: str, before: str, step: int) -> None:
-    """The cluster a worker killed at journal ``step`` leaves: the next step's first statement already ran."""
+    """The cluster a worker killed at journal ``step`` leaves: the next step's first statement already ran (step 3
+    closes the live database, step 4 first closes the restore database, then commits the swap)."""
     with psycopg.connect(conninfo, autocommit=True) as conn:
         if step >= swap.STEP_QUIESCE:
             _run(conn, 'ALTER DATABASE {} WITH ALLOW_CONNECTIONS false', live)
         if step >= swap.STEP_CLOSE:
-            _run(conn, 'ALTER DATABASE {} RENAME TO {}', live, before)
+            _run(conn, 'ALTER DATABASE {} WITH ALLOW_CONNECTIONS false', restore)
         if step >= swap.STEP_SET_ASIDE:
-            _run(conn, 'ALTER DATABASE {} RENAME TO {}', restore, live)
+            with conn.transaction():
+                _run(conn, 'ALTER DATABASE {} RENAME TO {}', live, before)
+                _run(conn, 'ALTER DATABASE {} RENAME TO {}', restore, live)
+                _run(conn, 'ALTER DATABASE {} WITH ALLOW_CONNECTIONS true', live)
 
 
 def _journal_at(step: int, restore: str, before: str) -> None:
@@ -161,6 +165,23 @@ def test_a_worker_killed_at_any_step_restarts_and_the_swap_finishes_with_no_hand
 
     settings = DatabaseSettings.from_env()
     deps = _executor(settings, _Clock())
+    assert swap.run(deps) == 'done'
+    assert deps.cluster.databases([live, restore, before]) == {live: True, before: False}
+    assert not state_file.exists()
+
+
+@pytest.mark.parametrize('step', [swap.STEP_CLOSE, swap.STEP_SET_ASIDE])
+def test_the_two_transaction_state_of_an_older_executor_is_finished_forward_on_the_server(
+    pg_own: PgDatabase, names: tuple[str, str, str], state_file: Path, step: int
+) -> None:
+    """{before, restore, no live}: an executor that renamed in two transactions (before 4 Dec) was killed between
+    them; the swap's step 5 renames the restore database into the live name and opens it."""
+    live, restore, before = names
+    _journal_at(step, restore, before)
+    with psycopg.connect(pg_own.server.conninfo(), autocommit=True) as conn:
+        _run(conn, 'ALTER DATABASE {} WITH ALLOW_CONNECTIONS false', live)
+        _run(conn, 'ALTER DATABASE {} RENAME TO {}', live, before)
+    deps = _executor(DatabaseSettings.from_env(), _Clock())
     assert swap.run(deps) == 'done'
     assert deps.cluster.databases([live, restore, before]) == {live: True, before: False}
     assert not state_file.exists()

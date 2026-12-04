@@ -87,13 +87,13 @@ _MaxSideParam = Annotated[
 ]
 
 
-def _region_thumbnail_headers(image_path: Any, bbox: Any, size: int | None) -> dict[str, str]:
+def _region_thumbnail_headers(content: str | None, bbox: Any, size: int | None) -> dict[str, str]:
     """Revalidate-every-time headers for a box close-up. The URL is only
     ``crop_id`` + ``box_id`` and a human can move the box, so a fixed
-    max-age would show the old crop; the ETag names the image, geometry and
-    size, so an unmoved box is a cheap 304 and a moved one is a new body."""
+    max-age would show the old crop; the ETag names the photo's content, geometry and
+    size, so an unmoved box is a cheap 304 and a moved one, or an edited photo, is a new body."""
     tag = hashlib.sha1(
-        f'{image_path}|{list(bbox)}|{size}'.encode(), usedforsecurity=False
+        f'{content}|{list(bbox)}|{size}'.encode(), usedforsecurity=False
     ).hexdigest()[:16]
     return {'Cache-Control': 'no-cache', 'ETag': f'"{tag}"'}
 
@@ -254,11 +254,11 @@ async def _thumbnail_key(
     return await crop_thumbnail_store_key(photo, box, size, None if size is None else stored)
 
 
-def _preview_headers(image_path: Any, bbox: Any, *params: object) -> dict[str, str]:
+def _preview_headers(content: str | None, bbox: Any, *params: object) -> dict[str, str]:
     """Revalidate-every-time headers for a preview: the URL names only the item, and a person can
-    move its box, so the ETag names the image, the box and every parameter."""
+    move its box or edit the photo, so the ETag names the photo's content, the box and every parameter."""
     tag = hashlib.sha1(
-        f'{image_path}|{list(bbox)}|{params}'.encode(), usedforsecurity=False
+        f'{content}|{list(bbox)}|{params}'.encode(), usedforsecurity=False
     ).hexdigest()[:16]
     return {'Cache-Control': 'no-cache', 'ETag': f'"{tag}"'}
 
@@ -296,7 +296,7 @@ async def crop_context_preview(
     del c  # a cache key for the client: the picture is named by the photo
     _check_sides(min_side, max_side)
     photo, box, _stored, _item = await _crop(session, crop_id)
-    headers = _preview_headers(photo.image_path, box, pad, min_side, max_side)
+    headers = _preview_headers(photo.cache_key, box, pad, min_side, max_side)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=protected(headers, locked=photo.locked))
     return await send_derived(
@@ -370,7 +370,7 @@ async def crop_region_thumbnail(
             detail={'error': 'unknown_box_id', 'message': f'the item has no box {box_id!r}'},
         )
 
-    headers = _region_thumbnail_headers(photo.image_path, region_bbox, size)
+    headers = _region_thumbnail_headers(photo.cache_key, region_bbox, size)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=protected(headers, locked=photo.locked))
     return await send_derived(

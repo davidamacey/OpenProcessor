@@ -39,7 +39,7 @@ def test_a_job_row_is_written_into_another_database_as_completed_with_its_result
             ),
         ).job
     with deployment_session(engine) as session:
-        row = repo.get(session, queued.id)
+        row = repo.get_carried(session, queued.id)
     assert row is not None
     # the restored database does not hold the row the live one had
     sql(pg, 'DELETE FROM jobs WHERE id = %s', queued.id)
@@ -74,5 +74,5 @@ def test_a_job_row_is_written_into_another_database_as_completed_with_its_result
         None,
         None,
         True,
-        None,
+        None,  # the system started it: no person in either database
     )

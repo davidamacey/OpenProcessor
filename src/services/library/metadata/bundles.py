@@ -22,7 +22,7 @@ from src.db.repos.library_files import (
     insert_orphans,
     member_sizes,
     orphan_sizes,
-    photos_by_storage_key,
+    stored_at_keys,
     taken_local_of,
     upsert_photo_files,
     videos_by_content_key,
@@ -120,6 +120,19 @@ def edited_stem(stem: str) -> str:
 def _sibling_keys(storage_key: str, stem: str, suffixes: tuple[str, ...]) -> list[str]:
     parent = PurePosixPath(storage_key).parent
     return [str(parent / name) for name in sibling_names(stem, suffixes)]
+
+
+async def _present_photo_keys(
+    session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> dict[str, int]:
+    """The photo of each storage key: the lowest ``photo_key`` of the ones that are present (a ``missing`` photo
+    is not the still a member belongs to); a key with none is absent. One read for the batch."""
+    found = await stored_at_keys(session, project_id, storage_keys)
+    return {
+        key: min(r.photo_key for r in rows if r.source_state == 'present')
+        for key, rows in found.items()
+        if any(r.source_state == 'present' for r in rows)
+    }
 
 
 def photo_candidates(storage_key: str, role: str) -> list[str]:
@@ -290,13 +303,13 @@ async def link_members(
     its capture time is within two seconds of the still's; a clip that is not stays a video, a RAW
     that is not is an orphan. Re-running with the same files gives the same rows."""
     result = Linked()
-    own = await photos_by_storage_key(
+    own = await _present_photo_keys(
         session, project_id, sorted({m.storage_key for m in members if m.role == 'raw'})
     )
     members = [m for m in members if m.storage_key not in own]
     result.own = sorted(own)
     candidates = {m.storage_key: photo_candidates(m.storage_key, m.role) for m in members}
-    found = await photos_by_storage_key(
+    found = await _present_photo_keys(
         session, project_id, sorted({key for keys in candidates.values() for key in keys})
     )
     chosen = {
@@ -368,14 +381,14 @@ async def recorded_members(
     keys = sorted({key for _role, key, _size in items})
     sizes = await orphan_sizes(session, project_id, keys)
     candidates = {key: photo_candidates(key, role) for role, key, _size in items}
-    found = await photos_by_storage_key(
+    found = await _present_photo_keys(
         session, project_id, sorted({c for names in candidates.values() for c in names})
     )
     photo_of = {
         key: found[c] for key, names in candidates.items() for c in reversed(names) if c in found
     }
     sizes.update(await member_sizes(session, sorted(set(photo_of.values())), list(photo_of)))
-    own = await photos_by_storage_key(
+    own = await _present_photo_keys(
         session, project_id, sorted({key for role, key, _size in items if role == 'raw'})
     )
     return {key for _role, key, size in items if key in own or sizes.get(key) == size}

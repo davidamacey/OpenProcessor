@@ -56,6 +56,7 @@ def test_an_age_turns_on_the_libraries_new_year(monkeypatch: pytest.MonkeyPatch)
                 revision=1,
                 state='named',
                 cover_face_id=None,
+                cover_key=None,
             )
         ]
 

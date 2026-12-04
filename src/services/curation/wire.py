@@ -21,6 +21,7 @@ from src.services.curation.class_sources import (
     vlm_suggestion,
     vlm_suggestion_dismissed,
 )
+from src.services.curation.image_facts import region_thumbnail_url
 from src.services.detection.cascade_detect.sanity import source_norm_to_crop_norm
 
 
@@ -192,12 +193,6 @@ def probe_actionable(
     )
 
 
-def box_thumbnail_url(prefix: str, crop_id: str, box_id: str) -> str:
-    """The region close-up of one box (``GET /crops/{id}/region_thumbnail``
-    needs its ``box_id``): the one place that URL is built."""
-    return f'{prefix}/crops/{crop_id}/region_thumbnail?box_id={box_id}'
-
-
 # Match keys the index searches; the readable ``text`` is what a client sees.
 STORAGE_ONLY_BOX_KEYS: tuple[str, ...] = ('text_norm', 'text_fold')
 
@@ -208,6 +203,7 @@ def region_box_to_wire(
     *,
     crop_id: str = '',
     prefix: str = '',
+    cache_key: str | None = None,
     ordinal: int = 1,
     label: str | None = None,
 ) -> dict[str, Any]:
@@ -222,7 +218,11 @@ def region_box_to_wire(
     doc['locked'] = is_locked_box(box)
     doc['display_name'] = region_box_name(box, ordinal, label)
     doc['bbox_in_parent'] = _source_to_parent(src, box.bbox_norm)
-    doc['thumbnail_url'] = box_thumbnail_url(prefix, crop_id, box.box_id) if crop_id else None
+    doc['thumbnail_url'] = (
+        region_thumbnail_url(prefix, crop_id, box.box_id, cache_key)
+        if crop_id and cache_key is not None
+        else None
+    )
     return doc
 
 
@@ -231,20 +231,23 @@ def region_boxes_to_wire(
     *,
     crop_id: str = '',
     prefix: str = '',
+    cache_key: str | None = None,
     label: str | None = None,
     boxes: Sequence[RegionBox] | None = None,
 ) -> dict[str, Any]:
     """The per-item box list plus its item-level summary fields.
     Each ``RegionBoxWire`` element also carries
     ``bbox_in_parent`` (the item-crop frame, derived; ``None`` with no
-    usable item box) and ``thumbnail_url`` (``crop_id`` unset -> both
+    usable item box) and ``thumbnail_url`` (``crop_id`` or ``cache_key`` unset -> both
     keys omitted, e.g. a bare doc with no crop identity)."""
     stored = read_boxes(src) if boxes is None else boxes
     # A profile lookup only for an item with an unread box, and not at all when the caller passed it.
     if label is None and any(not b.text for b in stored):
         label = slot_label()
     wired = [
-        region_box_to_wire(src, box, crop_id=crop_id, prefix=prefix, ordinal=n, label=label)
+        region_box_to_wire(
+            src, box, crop_id=crop_id, prefix=prefix, cache_key=cache_key, ordinal=n, label=label
+        )
         for n, box in enumerate(stored, start=1)
     ]
     return {
@@ -290,7 +293,6 @@ __all__ = [
     'REVIEW_EXTRA_KEYS',
     'SEARCH_EXTRA_KEYS',
     'TRAINING_CANDIDATE_EXTRA_KEYS',
-    'box_thumbnail_url',
     'display_name_of',
     'item_display_name',
     'region_box_name',

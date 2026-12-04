@@ -70,8 +70,8 @@ VIDEO_FACES_WAITING_SQL = text(
 finishes, so these are the people it still owes (``ix_analysis_ledger_open``, then the photo's primary key)."""
 
 BASE_SQL = text(
-    'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
-    'p.size_bytes, p.media_kind, '
+    'SELECT p.image_id, p.content_sha256, p.imohash, p.source_identifier, p.storage_key, p.source_state, '
+    'p.width, p.height, p.size_bytes, p.media_kind, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
@@ -163,11 +163,24 @@ ROLE_FILES_SQL = text(
     'SELECT storage_key FROM photo_files WHERE photo_key = :key AND project_id = :project '
     'AND role = :role ORDER BY storage_key'
 )
+
+
+# The id a photo derives from content (``content_image_id`` in ``src/services/near_duplicates/content_key.py``):
+# the first 32 hex digits of the SHA-256 of the hex of the imohash, or of the SHA-256 after a collision. A photo
+# edited in place keeps its id but not its bytes, so the id names the content only when it still equals one of
+# these two derivations of the stored bytes.
+def _id_of(column: str) -> str:
+    return f"CAST(substr(encode(sha256(convert_to(encode(p.{column}, 'hex'), 'UTF8')), 'hex'), 1, 32) AS uuid)"
+
+
+_NAMES_CONTENT = f'(p.image_id = {_id_of("imohash")} OR p.image_id = {_id_of("content_sha256")})'
 IMAGE_PRESENT_SQL = text(
-    'SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'
+    'SELECT 1 FROM photos p WHERE p.project_id = :project AND p.image_id = :image_id '  # nosec B608  constant fragments; values are bound
+    f'AND {_NAMES_CONTENT}'
 )
 IMAGE_PRESENT_UNLOCKED_SQL = text(
-    'SELECT 1 FROM photos p WHERE p.project_id = :project AND p.image_id = :image_id '
+    'SELECT 1 FROM photos p WHERE p.project_id = :project AND p.image_id = :image_id '  # nosec B608  constant fragments; values are bound
+    f'AND {_NAMES_CONTENT} '
     'AND NOT EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = p.photo_key AND s.locked)'
 )
 
@@ -388,8 +401,9 @@ async def role_file_keys(
 async def image_present(
     session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, include_locked: bool
 ) -> bool:
-    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``); a photo in the
-    locked folder only with ``include_locked`` (the request's session has the folder open)."""
+    """Whether the project holds a photo whose bytes this content-derived id names (``uq_photos_image_id``); a
+    photo edited in place keeps its id, so it is not held under it any more. A photo in the locked folder only
+    with ``include_locked`` (the request's session has the folder open)."""
     statement = IMAGE_PRESENT_SQL if include_locked else IMAGE_PRESENT_UNLOCKED_SQL
     result = await session.execute(statement, {'project': project_id, 'image_id': image_id})
     return result.first() is not None

@@ -22,6 +22,7 @@ from src.db.repos.person_details import birth_dates_by_person_id
 from src.db.repos.photo_reads import analyser_names
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata, serial_suffix
 from src.domain.country_names import country_name
+from src.domain.derived_keys import cache_key
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
 from src.domain.motion_photo import motion_note
@@ -46,7 +47,7 @@ from src.schemas.curation.library_organise import (
     PlaceWire,
 )
 from src.services.accounts import locked_access
-from src.services.curation.image_facts import file_url, stored_file_name
+from src.services.curation.image_facts import file_url, preview_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
 
@@ -266,6 +267,7 @@ async def read_photo_detail(
     if base is None:
         return None
     image_id = to_wire(base['image_id'])
+    key = cache_key(base['content_sha256'], base['imohash'])
     parser = None
     if base['capture_analyser'] is not None:
         name, version = (await analyser_names(session, [base['capture_analyser']])).get(
@@ -322,8 +324,8 @@ async def read_photo_detail(
         signals=await _signals(session, photo_key),
         track_id=None if track is None else str(track),
         near_dup_group_id=None if group is None else str(group.lineage_id),
-        preview_url=f'{prefix}/library/photos/{image_id}/preview',
-        file_url=file_url(prefix, image_id),
+        preview_url=preview_url(prefix, image_id, key),
+        file_url=file_url(prefix, image_id, key),
         people=people,
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,

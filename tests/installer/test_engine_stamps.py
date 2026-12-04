@@ -37,8 +37,8 @@ ENGINES: dict[str, dict[str, tuple[str, str]]] = {
         'arcface_w600k_r50_uint8': ('pytorch_models/arcface_w600k_r50.onnx', 'fp16'),
     },
     'ocr': {
-        'paddleocr_det_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_det_small.onnx', 'fp32'),
-        'paddleocr_rec_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_rec_small.onnx', 'fp32'),
+        'paddleocr_det_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_det_medium.onnx', 'fp32'),
+        'paddleocr_rec_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_rec_medium.onnx', 'fp32'),
     },
 }
 GROUP_MODELS = {

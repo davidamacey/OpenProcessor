@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 6;
+pub const CURRENT_VERSION: u32 = 7;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -195,4 +195,10 @@ CREATE INDEX local_assets_export_failed ON local_assets (local_ref, resource_kin
 ALTER TABLE uploads ADD COLUMN last_code TEXT;
 -- failures, upload stage
 CREATE INDEX uploads_failed ON uploads (local_ref, resource_kind) WHERE attempts > 0;
+";
+
+// A photo's `content_etag` (changed-file plan, phone). Existing rows keep every value and read null;
+// the first sync that carries an etag sets it, and only a later change of a stored etag drops files.
+const V7: &str = "
+ALTER TABLE photos ADD COLUMN content_etag TEXT;
 ";

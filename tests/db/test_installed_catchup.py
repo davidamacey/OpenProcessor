@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0044_place_aliases'
+HEAD = '0046_phone_marks_photo_content'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -111,6 +111,7 @@ def _make_installed(pg: PgDatabase) -> None:
             'ALTER TABLE geo_places DROP COLUMN parent_geonames_id'
         )  # 0043 adds it after 0039
         op.execute('DROP TABLE geo_place_aliases')  # 0044 adds it after 0039
+        op.execute('ALTER TABLE photos DROP COLUMN source_version')  # 0045 adds it after 0039
         op.execute(f"UPDATE alembic_version SET version_num = '{INSTALLED}'")
     engine.dispose()
 

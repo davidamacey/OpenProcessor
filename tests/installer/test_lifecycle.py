@@ -85,7 +85,7 @@ ONNX_OF_ENGINE = {
     'scrfd_10g_bnkps_uint8': 'pytorch_models/scrfd_10g_bnkps.onnx',
     'arcface_w600k_r50_uint8': 'pytorch_models/arcface_w600k_r50.onnx',
     'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx',
-    'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_small.onnx',
+    'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx',
 }
 
 

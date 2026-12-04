@@ -43254,16 +43254,32 @@
             "type": "string"
           },
           "a_thumbnail_url": {
-            "title": "A Thumbnail Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when that photo is no longer in the library",
+            "title": "A Thumbnail Url"
           },
           "b_id": {
             "title": "B Id",
             "type": "string"
           },
           "b_thumbnail_url": {
-            "title": "B Thumbnail Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when that photo is no longer in the library",
+            "title": "B Thumbnail Url"
           },
           "decided_at": {
             "title": "Decided At",

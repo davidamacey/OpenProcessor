@@ -34,7 +34,7 @@ from src.schemas.curation.library_create import (
     EventsQuery,
 )
 from src.schemas.curation.library_today import EventPatch
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import list_pages, notes, query, settings, timeline
 from src.services.library.meanings import answers as meaning_answers
@@ -42,10 +42,11 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.photo_reads import PictureRef
     from src.schemas.curation.library_organise import TimelinePhotos
 
 SORT_ID = 'events'
@@ -81,7 +82,7 @@ def _match_ref(ref: match_reads.MatchRef | None) -> CalendarMatchRef | None:
 def _card(
     row: reads.EventRow,
     summary: reads.MemberSummary,
-    covers: dict[int, str],
+    covers: Mapping[int, PictureRef],
     language: str,
     ref: match_reads.MatchRef | None = None,
 ) -> EventCard:
@@ -93,7 +94,7 @@ def _card(
         start_local=_iso(row.start_local),
         end_local=_iso(row.end_local),
         photo_count=summary.n,
-        cover_url=None if cover is None else thumbnail_url(project_api_base(), cover),
+        cover_url=None if cover is None else picture_thumbnail_url(project_api_base(), cover),
         place_label=row.place_label,
         calendar_match=_match_ref(ref),
     )
@@ -109,7 +110,7 @@ async def cards_of(
     )
     rows = await match_reads.event_rows(session, project, entity_keys)
     summaries = await reads.member_summaries(session, list(rows), built.where, built.params)
-    covers = await photo_reads.pin_image_ids(
+    covers = await photo_reads.pin_pictures(
         session, [s.cover_photo_key for s in summaries.values()]
     )
     refs = await match_reads.refs_of(session, list(rows))
@@ -143,7 +144,7 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         total, capped = await reads.event_total(
             session, project, built.where, built.params, kind=q.kind
         )
-        covers = await photo_reads.pin_image_ids(
+        covers = await photo_reads.pin_pictures(
             session, [s.cover_photo_key for s in summaries.values()]
         )
         refs = await match_reads.refs_of(session, [r.entity_key for r in page])
@@ -218,7 +219,7 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         if summary is None:
             raise _not_found(event_id)
         days = await reads.day_counts(session, row.entity_key, built.where, built.params)
-        covers = await photo_reads.pin_image_ids(session, [summary.cover_photo_key])
+        covers = await photo_reads.pin_pictures(session, [summary.cover_photo_key])
         values = await settings.read_values(session, project)
         ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
         state = (await words.notes_of(session, [row.entity_key]))[row.entity_key]

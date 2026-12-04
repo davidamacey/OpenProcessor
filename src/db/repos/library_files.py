@@ -1,8 +1,9 @@
 """The files of one photo (``photo_files``) and the member files found with no photo (``orphan_files``).
 
 Every function takes a session inside ``project_tx`` and never commits. Photos are found by their
-storage key (``ix_photos_storage_key``: ``project_id``, ``storage_key``), the photo's own rows by its
-key (the primary keys of ``photo_capture`` and ``photo_files``), the orphans by their unique key.
+storage key (``ix_photos_storage_key``: ``project_id``, ``storage_key``; more than one photo can hold a key, so a
+read answers a list per key), the photo's own rows by its key (the primary keys of ``photo_capture`` and
+``photo_files``), the orphans by their unique key.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.gallery import PhotoFile
@@ -18,6 +19,7 @@ from src.db.models.library import LibraryVideo, OrphanFile
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.upserts import any_of
 from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -64,18 +66,78 @@ class VideoAt:
     tracks_reader: str | None
 
 
-async def photos_by_storage_key(
+@dataclass(frozen=True)
+class StoredAtKey:
+    """A photo as the storage-key probe reads it: what the path identity rule and the refresh decide on. ``image_id``
+    is the wire id (32 hex digits); ``source_version`` is ``<mtime_ns>:<size>`` of the file the content came from
+    (``None``: unknown)."""
+
+    photo_key: int
+    image_id: str
+    content_sha256: bytes | None
+    source_version: str | None
+    source_state: str
+    media_kind: str
+    width: int
+    height: int
+    frame: int
+    created_at: dt.datetime
+
+
+STORED_COLUMNS = (
+    Photo.photo_key,
+    Photo.image_id,
+    Photo.content_sha256,
+    Photo.source_version,
+    Photo.source_state,
+    Photo.media_kind,
+    Photo.width,
+    Photo.height,
+    Photo.frame,
+    Photo.created_at,
+)
+"""The columns of :class:`StoredAtKey`, in its field order; the refresh's re-read selects the same ones."""
+
+
+def stored_of_row(row: Any) -> StoredAtKey:
+    """A :class:`StoredAtKey` from a row of :data:`STORED_COLUMNS`."""
+    return StoredAtKey(
+        row.photo_key,
+        to_wire(row.image_id),
+        None if row.content_sha256 is None else bytes(row.content_sha256),
+        row.source_version,
+        row.source_state,
+        row.media_kind,
+        row.width,
+        row.height,
+        row.frame,
+        row.created_at,
+    )
+
+
+def stored_at_keys_statement(
+    project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> Select[*tuple[Any, ...]]:
+    """The photos of these storage keys, the key first, then the photo columns, in key order
+    (``ix_photos_storage_key``: the project and key range, ``photo_key`` ordered within a key)."""
+    return (
+        select(Photo.storage_key, *STORED_COLUMNS)
+        .where(Photo.project_id == project_id, any_of(Photo.storage_key, storage_keys))
+        .order_by(Photo.storage_key, Photo.photo_key)
+    )
+
+
+async def stored_at_keys(
     session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
-) -> dict[str, int]:
-    """The photo of each storage key (``ix_photos_storage_key``); a key with no photo is absent."""
+) -> dict[str, list[StoredAtKey]]:
+    """The photos of each storage key, lowest ``photo_key`` first, present or not (the caller decides what a
+    ``missing`` one means); a key with no photo is absent. One read for the whole batch."""
     if not storage_keys:
         return {}
-    rows = await session.execute(
-        select(Photo.storage_key, func.min(Photo.photo_key).label('photo_key'))
-        .where(Photo.project_id == project_id, any_of(Photo.storage_key, storage_keys))
-        .group_by(Photo.storage_key)
-    )
-    return {r.storage_key: r.photo_key for r in rows}
+    found: dict[str, list[StoredAtKey]] = {}
+    for row in await session.execute(stored_at_keys_statement(project_id, storage_keys)):
+        found.setdefault(row.storage_key, []).append(stored_of_row(row))
+    return found
 
 
 async def taken_local_of(

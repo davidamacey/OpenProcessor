@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from src.config.project_context import project_api_base
 from src.db.repos import library_albums as repo, library_photo_reads as reads
 from src.db.repos.entities import create_entity, entity_id_for, entity_keys_by_id, lock_entities
-from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photo_reads import pin_image_ids, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_entity import (
@@ -40,7 +40,7 @@ from src.domain.list_totals import Total
 from src.domain.wire_ids import to_uuid, to_wire
 from src.schemas.curation.library_browse import Album, AlbumCreate, AlbumPatch, Albums, AlbumSort
 from src.schemas.curation.library_organise import TimelinePhotos
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url, thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import album_order, query, summary
 from src.services.library.exclusion_filters import ViewFilter, view_filter
@@ -100,7 +100,11 @@ def wire_of(row: repo.AlbumRow) -> Album:
         kind='manual',
         title=row.name or '',
         description=row.description,
-        cover_url=None if row.cover is None else thumbnail_url(project_api_base(), row.cover),
+        cover_url=(
+            None
+            if row.cover is None or row.cover_key is None
+            else thumbnail_url(project_api_base(), row.cover, row.cover_key)
+        ),
         sort=album_sort(row),
         member_count=row.member_count,
         revision=row.revision,
@@ -151,14 +155,14 @@ async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
     scope = await query.library_scope(session, project, positions=False)
     spec = query.ListSpec(LibraryFilterSpec(visibility='favourites'))
     page = await query.page_keys(session, scope, spec, cursor=None, limit=1)
-    cover = await pin_image_ids(session, page.photo_keys)
+    cover = await pin_pictures(session, page.photo_keys)
     first = next(iter(cover.values()), None)
     return Album(
         album_id=favourites_album_id(project),
         kind='favourites',
         title='Favourites',
         description=None,
-        cover_url=None if first is None else thumbnail_url(project_api_base(), first),
+        cover_url=None if first is None else picture_thumbnail_url(project_api_base(), first),
         sort='taken_desc',
         member_count=await summary.count_favourites(session, scope),
         revision=0,

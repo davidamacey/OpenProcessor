@@ -67,6 +67,30 @@ def check_image_id(image_id: str) -> str:
     return image_id
 
 
+#: Hex digits of the content hash a served url carries as ``c``.
+CACHE_KEY_LENGTH = 12
+
+
+def cache_key(content_sha256: bytes | None, imohash: bytes) -> str:
+    """The key a served picture url carries as ``c=<key>``: the first 12 hex digits of the photo's
+    ``content_sha256``, else of its ``imohash``.
+
+    A photo edited in place keeps its ``image_id`` and its derived files are rendered again from the
+    new bytes, so the url of an unchanged id must change with the content or a browser keeps the old
+    picture (the routes serve ``immutable`` responses; RFC 8246).
+
+    The phone feed serves the same string as ``content_etag``, in SQL as
+    ``left(encode(coalesce(content_sha256, imohash), 'hex'), 12)`` (``S2_EXTRAS`` of the phone feed's
+    read, ``src/db/repos/phone_sync.py``), so a ``c=`` of a url and a phone ``content_etag`` are one rule.
+    """
+    return cache_key_of_hex(None if content_sha256 is None else content_sha256.hex(), imohash.hex())
+
+
+def cache_key_of_hex(content_sha256: str | None, imohash: str) -> str:
+    """:func:`cache_key` of hashes already written as hex (a ``PhotoSource``, a ``ContentRef``)."""
+    return (content_sha256 or imohash)[:CACHE_KEY_LENGTH]
+
+
 def raw_preview_path(sha256: str) -> str:
     """The embedded JPEG of the RAW whose content has ``sha256``, relative to the project's derived
     folder: ``raw_previews/<sha256[0:2]>/<sha256>.jpg`` (``StorageKey::raw_preview`` in

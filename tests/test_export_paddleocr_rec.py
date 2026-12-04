@@ -25,6 +25,7 @@ build.
 
 from __future__ import annotations
 
+import json
 import sys
 import types
 from pathlib import Path
@@ -130,7 +131,7 @@ class TestExplicitBatchAcrossTrtVersions:
     def test_builds_when_explicit_batch_flag_is_absent_trt11(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
+        onnx_path = tmp_path / 'ppocrv6_rec_medium.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
         plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
         _install_fake_tensorrt(
@@ -145,7 +146,7 @@ class TestExplicitBatchAcrossTrtVersions:
     def test_builds_when_explicit_batch_flag_is_present_trt10(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
+        onnx_path = tmp_path / 'ppocrv6_rec_medium.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
         plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
         _install_fake_tensorrt(
@@ -162,7 +163,7 @@ class TestConvertToTensorrtViaPythonApi:
     def test_builds_the_engine_with_no_docker_dependency(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
+        onnx_path = tmp_path / 'ppocrv6_rec_medium.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
         plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
 
@@ -192,7 +193,7 @@ class TestConvertToTensorrtViaPythonApi:
     def test_the_engine_is_built_from_the_uint8_graph_with_the_argmax(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
+        onnx_path = tmp_path / 'ppocrv6_rec_medium.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
         _, parser = _install_fake_tensorrt(monkeypatch, parse_ok=True, engine=b'fake-engine')
         steps: list[str] = []
@@ -320,7 +321,8 @@ def test_main_fails_loudly_when_tensorrt_conversion_fails(
     """Fail-open half: main() used to always return 0, even when
     the whole point of the run (an installed model.plan) never happened."""
     monkeypatch.setattr(rec_export, 'check_onnx_exists', lambda: True)
-    monkeypatch.setattr(rec_export, 'ONNX_PATH', tmp_path / 'ppocrv6_rec_small.onnx')
+    monkeypatch.setattr(rec_export, 'dictionary_problem', lambda *_a: None)
+    monkeypatch.setattr(rec_export, 'ONNX_PATH', tmp_path / 'ppocrv6_rec_medium.onnx')
     rec_export.ONNX_PATH.write_bytes(b'fake-onnx-bytes')
     monkeypatch.setattr(rec_export, 'verify_onnx_model', lambda _p: {'ok': True})
     monkeypatch.setattr(rec_export, 'test_onnx_inference', lambda _p: True)
@@ -328,3 +330,49 @@ def test_main_fails_loudly_when_tensorrt_conversion_fails(
     monkeypatch.setattr(sys, 'argv', ['export_paddleocr_rec.py'])
 
     assert rec_export.main() == 1
+
+
+def _model_yml(tmp_path: Path, chars: list[str]) -> Path:
+    path = tmp_path / 'inference.yml'
+    path.write_text(json.dumps({'PostProcess': {'character_dict': chars}}), encoding='utf-8')
+    return path
+
+
+def _dict_file(tmp_path: Path, chars: list[str]) -> Path:
+    path = tmp_path / 'dict.txt'
+    path.write_text('\n'.join(chars) + '\n', encoding='utf-8')
+    return path
+
+
+def test_the_committed_dictionary_is_what_the_model_repo_lists(tmp_path: Path) -> None:
+    chars = ['a', 'b', '"', '#']
+    problem = rec_export.dictionary_problem(
+        _model_yml(tmp_path, chars), _dict_file(tmp_path, chars)
+    )
+    assert problem is None
+
+
+def test_a_dictionary_that_differs_from_the_model_repo_refuses_the_build(tmp_path: Path) -> None:
+    yml = _model_yml(tmp_path, ['a', 'b', 'c'])
+    assert rec_export.dictionary_problem(yml, _dict_file(tmp_path, ['a', 'c', 'b'])) is not None
+    assert rec_export.dictionary_problem(yml, _dict_file(tmp_path, ['a', 'b'])) is not None
+
+
+def test_a_missing_model_yml_refuses_the_build(tmp_path: Path) -> None:
+    problem = rec_export.dictionary_problem(tmp_path / 'none.yml', _dict_file(tmp_path, ['a']))
+    assert problem is not None
+
+
+def test_main_refuses_a_build_when_the_dictionary_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rec_export, 'check_onnx_exists', lambda: True)
+    monkeypatch.setattr(rec_export, 'dictionary_problem', lambda *_a: 'different')
+    monkeypatch.setattr(sys, 'argv', ['export_paddleocr_rec.py'])
+    assert rec_export.main() == 1
+
+
+def test_the_committed_dictionary_is_the_pinned_yml_of_the_real_model_repo() -> None:
+    """JSON is YAML: the real file is checked in the download test; here only the committed side parses."""
+    lines = rec_export.DICT_PATH.read_text(encoding='utf-8').split('\n')
+    assert len(lines) - 1 + 2 == rec_export.NUM_CHARS

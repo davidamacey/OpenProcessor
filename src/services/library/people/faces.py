@@ -13,15 +13,18 @@ import dataclasses
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from src.config.project_context import project_api_base
 from src.db.repos import library_people_reads as reads
 from src.db.session import project_tx
+from src.domain.derived_keys import cache_key
 from src.domain.list_totals import Total
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import FaceCard, Faces, FacesQuery
 from src.services.curation.derived_files import crop_store_key
+from src.services.curation.image_facts import face_thumbnail_url
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library.exclusion_filters import people_filter
-from src.services.library.people.listing import face_thumbnail_url, require_person
+from src.services.library.people.listing import require_person
 from src.services.rejections import rejection
 
 
@@ -41,7 +44,11 @@ def _card(row: Mapping[str, Any]) -> FaceCard:
     return FaceCard(
         face_id=to_wire(row['face_id']),
         image_id=to_wire(row['image_id']),
-        thumbnail_url=face_thumbnail_url(row['face_id']),
+        thumbnail_url=face_thumbnail_url(
+            project_api_base(),
+            to_wire(row['face_id']),
+            cache_key(row['content_sha256'], row['imohash']),
+        ),
         score=None if row['score'] is None else float(row['score']),
         state=row['state'],
         quality=None if row['quality'] is None else float(row['quality']),

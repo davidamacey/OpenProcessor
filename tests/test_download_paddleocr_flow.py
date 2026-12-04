@@ -98,3 +98,25 @@ def test_failed_verification_falls_through_and_removes_file(calls, tmp_path):
     assert dl.download_model('m', cfg) is False
     assert calls['download'] == [p.url for p in cfg['pins']]
     assert not (tmp_path / 'm.onnx').exists()
+
+
+def test_the_medium_models_and_the_rec_config_are_pinned_and_the_config_is_not_checked_as_onnx(
+    calls, tmp_path
+):
+    assert set(dl.MODELS) == {
+        'ppocrv6_det_medium',
+        'ppocrv6_rec_medium',
+        'ppocrv6_rec_medium_config',
+    }
+    for config in dl.MODELS.values():
+        (pin,) = config['pins']
+        assert pin.revision
+        assert len(pin.sha256) == 64
+        assert pin.size_bytes
+        assert 'medium' in pin.repo_id
+    config_entry = dl.MODELS['ppocrv6_rec_medium_config']
+    payload = b'y' * 64
+    calls['state']['payload'] = payload
+    pin = HubFilePin('a', 'inference.yml', 'abc', hashlib.sha256(payload).hexdigest(), 64)
+    assert dl.download_model('c', {**config_entry, 'pins': [pin]}) is True
+    assert calls['verify'] == []

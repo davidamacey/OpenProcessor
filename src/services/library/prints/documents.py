@@ -21,7 +21,7 @@ from src.db.repos import (
     print_documents as repo,
     print_outputs as outputs,
 )
-from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photo_reads import pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import print_words
@@ -362,12 +362,12 @@ async def standing_of(
     session: AsyncSession, project: uuid.UUID, row: repo.DocumentRow, e: Eligibility
 ) -> served.Standing:
     """What is known of the photos of ``row`` now: its member rows, the ones the rule still lets be
-    printed and their wire ids. The session is inside ``project_tx``."""
+    printed and their wire ids and cache keys. The session is inside ``project_tx``."""
     held = (await repo.members_of(session, project, [row.print_key])).get(row.print_key, set())
     live = [k for k in _slot_keys(row.layout) if k in held]
     eligible = await eligible_now(session, project, live, e)
-    ids = await pin_image_ids(session, sorted(eligible))
-    return served.Standing(held, eligible, ids, project_api_base())
+    pictures = await pin_pictures(session, sorted(eligible))
+    return served.Standing(held, eligible, pictures, project_api_base())
 
 
 async def get(session: AsyncSession, project: uuid.UUID, print_id: str) -> PrintDocument:
@@ -421,14 +421,14 @@ async def list_prints(
         page = rows[:limit]
         covers = sorted({r.cover_photo_key for r in page if r.cover_photo_key is not None})
         eligible = await eligible_now(session, project, covers, e)
-        ids = await pin_image_ids(session, sorted(eligible))
+        pictures = await pin_pictures(session, sorted(eligible))
         gone = await output_state.stale_cards(session, project, e, page)
     base = project_api_base()
     last = page[-1] if len(rows) > limit and page else None
     return Prints(
         prints=[
             served.served_card(
-                r, ids.get(r.cover_photo_key or 0), base, output_stale=r.print_key in gone
+                r, pictures.get(r.cover_photo_key or 0), base, output_stale=r.print_key in gone
             )
             for r in page
         ],

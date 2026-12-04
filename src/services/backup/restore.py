@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
-    from src.db.repos.jobs import JobRow
+    from src.db.repos.jobs import CarriedJob
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -114,7 +114,7 @@ class PrepareRequest:
     live: str
     stamp: str
     live_targets: tuple[Mapping[str, Any], ...]
-    job: JobRow | None = None
+    job: CarriedJob | None = None
     """The ``backup_restore`` job's own row in the live database, written into the restore database as finished."""
 
     @property
@@ -485,7 +485,7 @@ async def _request(ctx: JobContext, settings: DatabaseSettings) -> PrepareReques
             None if target is None else await runs_repo.point(session, target.target_key, run_id)
         )
         live_targets = await targets_repo.list_all(session)
-        job = await session.run_sync(lambda sync: jobs_repo.get(sync, ctx.job_id))
+        job = await session.run_sync(lambda sync: jobs_repo.get_carried(sync, ctx.job_id))
     if target is None or point is None:
         raise JobFailedError('not_found', f'There is no restore point {run_id}.')
     if str(ctx.params.get('confirm') or '') != confirm_phrase(point, target):

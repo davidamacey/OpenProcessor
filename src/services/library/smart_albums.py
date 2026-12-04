@@ -42,6 +42,7 @@ from src.db.queries.library_filter.collections import (
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.totals import rows_in_budget
 from src.db.repos import calendar_albums as calendar_albums_repo, library_calendar as calendar_repo
+from src.db.repos.photo_reads import pin_pictures
 from src.db.session import project_tx
 from src.domain import rule_presets as presets_domain
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
@@ -59,7 +60,6 @@ from src.domain.library_rules import (
 )
 from src.domain.library_visibility import show_less_test
 from src.domain.list_totals import TOTAL_CAP
-from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, PhotoTile
 from src.schemas.curation.library_rules import (
     LibraryRule,
@@ -72,7 +72,7 @@ from src.schemas.curation.library_rules import (
     SmartAlbums,
     SmartAlbumWrite,
 )
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, rule_holidays, search, timeline
 from src.services.library.calendar.events import entry_row
@@ -184,6 +184,7 @@ async def counted(
         await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS) if sql else []
     )
     by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
+    covers = await pin_pictures(session, [c for _n, c in by_row.values() if c is not None])
     events, private = await _entries_of(session, project_id, rows)
     overrides = await calendar_albums_repo.override_counts(
         session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
@@ -203,7 +204,7 @@ async def counted(
                 count=min(n, TOTAL_CAP),
                 count_capped=n > TOTAL_CAP,
                 count_unknown=found is None or _is_search(row),
-                cover_url=None if cover is None else thumbnail_url(prefix, to_wire(cover)),
+                cover_url=None if cover is None else picture_thumbnail_url(prefix, covers[cover]),
                 revision=int(row['revision']),
                 state=row['state'],
                 mode=row['mode'],

@@ -1,5 +1,12 @@
 """The served facts of a photo row: the name to show, the position under the location policy and
-the URLs of its pixels. Shared by the gallery card, the single-image view and the map."""
+the URLs of its pixels. Shared by the gallery card, the single-image view and the map.
+
+This module builds **every** url of a photo's pictures (a photo, a face, a crop, a share picture, a
+near-duplicate member), and each carries ``c=<key>``: the key is ``cache_key`` of the photo's
+content (``src/domain/derived_keys.py``). A photo edited in place keeps its id, so a url built from
+the id alone would let a browser show the old, immutable picture. ``tests/codegen/test_photo_url_builders.py``
+fails on any other module that builds such a url. The key is read with the photo (one join of
+``content_sha256`` and ``imohash``, never a query per tile): callers hand the builder what they read."""
 
 from __future__ import annotations
 
@@ -14,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from src.db.repos.near_dup import PhotoGroup
+    from src.db.repos.photo_reads import PictureRef
 
 
 def stored_file_name(source_identifier: str | None, storage_key: str) -> str:
@@ -36,12 +44,56 @@ def served_location(
     return ImageLocation(latitude=lat, longitude=lon, precision=precision)
 
 
-def thumbnail_url(prefix: str, image_id: str) -> str:
-    return f'{prefix}/images/{image_id}/thumbnail'
+def thumbnail_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /images/{id}/thumbnail`` of a photo, with the cache key of its content."""
+    return f'{prefix}/images/{image_id}/thumbnail?c={key}'
 
 
-def file_url(prefix: str, image_id: str) -> str:
-    return f'{prefix}/images/{image_id}/file'
+def preview_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /library/photos/{id}/preview`` of a photo, with the cache key of its content."""
+    return f'{prefix}/library/photos/{image_id}/preview?c={key}'
+
+
+def crop_thumbnail_url(prefix: str, crop_id: str, key: str, revision: int) -> str:
+    """``GET /crops/{id}/thumbnail`` of an item, with the digest of its box (``v``) and the cache key of
+    its photo's content (``c``)."""
+    return f'{prefix}/crops/{crop_id}/thumbnail?v={revision}&c={key}'
+
+
+def region_thumbnail_url(prefix: str, crop_id: str, box_id: str, key: str) -> str:
+    """``GET /crops/{id}/region_thumbnail`` of one region box, with the cache key of its photo's content."""
+    return f'{prefix}/crops/{crop_id}/region_thumbnail?box_id={box_id}&c={key}'
+
+
+def member_thumbnail_url(prefix: str, level: str, member_id: str, key: str) -> str:
+    """The picture of a near-duplicate member: an image thumbnail at the image level, a crop thumbnail at the
+    item level, with the cache key of the photo's content."""
+    if level == 'image':
+        return thumbnail_url(prefix, member_id, key)
+    return f'{prefix}/crops/{member_id}/thumbnail?c={key}'
+
+
+def shared_picture_url(base: str, image_id: str, kind: str, key: str) -> str:
+    """A picture of a shared photo (``thumbnail``, ``preview``, ``full`` or ``download``) under a share's
+    route ``base``, with the cache key of the photo's content."""
+    return f'{base}/photos/{image_id}/{kind}?c={key}'
+
+
+def face_thumbnail_url(prefix: str, face_id: str, key: str) -> str:
+    """``GET /library/faces/{id}/thumbnail`` of a face, with the cache key of its photo's content (the
+    crop is cut from that photo)."""
+    return f'{prefix}/library/faces/{face_id}/thumbnail?c={key}'
+
+
+def picture_thumbnail_url(prefix: str, picture: PictureRef) -> str:
+    """:func:`thumbnail_url` of a photo read as a :class:`~src.db.repos.photo_reads.PictureRef`
+    (a cover, a neighbour)."""
+    return thumbnail_url(prefix, picture.image_id, picture.cache_key)
+
+
+def file_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /images/{id}/file`` of a photo, with the cache key of its content."""
+    return f'{prefix}/images/{image_id}/file?c={key}'
 
 
 def near_dup_of(groups: Mapping[str, PhotoGroup] | None) -> ImageNearDup | None:
