@@ -29,6 +29,12 @@ fun MainTabs(
   backup: @Composable () -> Unit,
   settings: @Composable () -> Unit,
   modifier: Modifier = Modifier,
+  photos: @Composable () -> Unit = {
+    PlaceholderScreen(R.string.tab_photos, R.drawable.ic_photo_library, R.string.photos_placeholder)
+  },
+  albums: @Composable () -> Unit = {
+    PlaceholderScreen(R.string.tab_albums, R.drawable.ic_photo_album, R.string.albums_placeholder)
+  },
 ) {
   val navController = rememberNavController()
   val entry = navController.currentBackStackEntryAsState().value
@@ -54,12 +60,8 @@ fun MainTabs(
     },
   ) {
     NavHost(navController = navController, startDestination = PhotosRoute) {
-      composable<PhotosRoute> {
-        PlaceholderScreen(R.string.tab_photos, R.drawable.ic_photo_library, R.string.photos_placeholder)
-      }
-      composable<AlbumsRoute> {
-        PlaceholderScreen(R.string.tab_albums, R.drawable.ic_photo_album, R.string.albums_placeholder)
-      }
+      composable<PhotosRoute> { photos() }
+      composable<AlbumsRoute> { albums() }
       composable<BackupRoute> { backup() }
       composable<SettingsRoute> { settings() }
     }

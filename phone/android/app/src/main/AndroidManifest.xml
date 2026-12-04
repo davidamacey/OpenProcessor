@@ -3,7 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Whether the network is metered or roaming, for the Wi-Fi only and cellular switches. -->
+    <!-- Whether the network is metered or roaming (the Wi-Fi only and cellular switches), and to tell an unmetered Wi-Fi
+         from a metered network before an HDR original is opened by itself. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Asked for only when the person taps "Scan QR code". -->
     <uses-permission android:name="android.permission.CAMERA" />

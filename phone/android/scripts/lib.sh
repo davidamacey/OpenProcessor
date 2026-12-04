@@ -42,9 +42,19 @@ gradle() {
   (cd "$ANDROID_DIR" && nice -n 19 timeout "${OP_GRADLE_TIMEOUT_S:-1500}" ./gradlew --console=plain --no-daemon --max-workers=4 "$@")
 }
 
-# The native core and its Kotlin bindings (scripts/build_core.sh, lane PC17) must exist before anything compiles.
+# core_is_stale: true when the generated bindings are missing or older than a Rust source of the core or its FFI
+# (bindings left from a build of an older tree make the app fail to compile against names that are not there).
+core_is_stale() {
+  local generated=$ANDROID_DIR/core/generated/kotlin native=$ANDROID_DIR/../../native
+  [[ -d $generated ]] || return 0
+  [[ -n $(find "$native/op_phone_core" "$native/op_phone_ffi" "$native/Cargo.lock" -type f \
+    \( -name '*.rs' -o -name Cargo.toml -o -name Cargo.lock \) -newer "$generated" -print -quit) ]]
+}
+
+# The native core and its Kotlin bindings (scripts/build_core.sh, lane PC17) must exist, and match this tree,
+# before anything compiles.
 ensure_core() {
-  if [[ ! -d $ANDROID_DIR/core/generated/kotlin ]]; then
+  if core_is_stale; then
     say "core"
     "$ANDROID_DIR/scripts/build_core.sh"
   fi
