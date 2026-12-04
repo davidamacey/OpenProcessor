@@ -38,6 +38,7 @@ from src.schemas.curation.sharing_reads import (
     SharedAlbum,
     SharedAlbumEdit,
     SharedCopy,
+    SharedCopyStatus,
     SharedOrder,
     SharedPartners,
     SharedPhotoDetail,
@@ -396,3 +397,18 @@ async def post_shared_copy(
     location policy keeps no place, 409 `job_busy` while another copy into this album runs."""
     set_no_store(response)
     return await copy.start(scope, share_id, _person(principal), body)
+
+
+@router.get('/albums/{share_id}/copy/{job_id}', response_model=SharedCopyStatus)
+async def get_shared_copy(
+    scope: AlbumScopeDep,
+    share_id: str,
+    job_id: uuid.UUID,
+    principal: PrincipalDep,
+    response: Response,
+) -> SharedCopyStatus:
+    """One copy you started: its state and progress, and when it ends how many photos were added, not added and
+    left out by your own library's rules, with the sentence to show. 404 for anyone else, another album's job or
+    an unknown id."""
+    set_no_store(response)
+    return await copy.status(scope, share_id, _person(principal), job_id)

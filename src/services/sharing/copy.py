@@ -30,7 +30,11 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients.photo_path import CopyItem, get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.config.project_context import bind_project, current_project_key
-from src.db.repos import settings as settings_repo, share_uploads as share_repo
+from src.db.repos import (
+    jobs_listing as listing,
+    settings as settings_repo,
+    share_uploads as share_repo,
+)
 from src.db.repos.photos import load_photos, photo_names, photos_by_sha256
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, bind_user_actor, project_tx
@@ -38,14 +42,17 @@ from src.domain import export_words as words
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.share_words import (
     CONTRIBUTOR,
+    COPY_FAILED_WORDS,
     COPY_JOB_KIND_LABEL,
     COPY_NEEDS_KEEP_WORDS,
     COPY_SLICE,
     copy_job_label,
+    copy_result_words,
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
 from src.schemas.curation.library_organise import LibrarySelection
+from src.schemas.curation.sharing_reads import SharedCopyResult, SharedCopyStatus
 from src.services.accounts import AccountRefusalError
 from src.services.classes.registry import get_class_registry
 from src.services.jobs.service import start_job
@@ -161,6 +168,49 @@ async def start(
         kind_label=COPY_JOB_KIND_LABEL,
         id=str(started.job.id),
         label=copy_job_label(len(image_ids)),
+    )
+
+
+def _words(shown: SharedCopyResult | None, status: str) -> str | None:
+    if shown is not None:
+        return copy_result_words(
+            shown.added, shown.not_added, shown.left_out_by_rules, cancelled=shown.cancelled
+        )
+    return COPY_FAILED_WORDS if status == 'failed' else None
+
+
+async def status(
+    scope: guard.ShareScope, share_id: str, person: int, job_id: uuid.UUID
+) -> SharedCopyStatus:
+    """``GET {R}/albums/{share_id}/copy/{job_id}``: one copy of this album, to the contributor who started it.
+    The job runs as the album's owner, so the job routes do not show it to the contributor; the starter is the
+    job's own ``contributor`` parameter. Another person, another album's job and an unknown id are the one 404."""
+    flt = listing.JobFilter(scope.project_id, kinds=(JOB_KIND,))
+    async with views.share_read(scope) as session:
+        found = await session.run_sync(lambda sync: listing.get_one(sync, flt, job_id))
+    params = {} if found is None else dict(found.row.params or {})
+    if found is None or params.get('contributor') != person or params.get('share_id') != share_id:
+        raise not_found('no_copy_job')
+    row = found.row
+    progress = dict(row.progress or {})
+    result = dict(row.result) if row.result is not None else None
+    shown = (
+        None
+        if result is None
+        else SharedCopyResult(
+            added=int(result.get('added', 0)),
+            not_added=int(result.get('not_added', 0)),
+            left_out_by_rules=int(result.get('left_out_by_rules', 0)),
+            cancelled=bool(result.get('cancelled', False)),
+        )
+    )
+    return SharedCopyStatus(
+        id=str(row.id),
+        status=row.status,
+        done=progress.get('done'),
+        total=progress.get('total'),
+        result=shown,
+        message=_words(shown, row.status),
     )
 
 

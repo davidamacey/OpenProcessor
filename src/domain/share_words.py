@@ -457,6 +457,26 @@ COPY_NEEDS_KEEP_WORDS: Final = (
 )
 
 
+COPY_FAILED_WORDS: Final = 'The copy did not finish. Nothing more was added; you can try again.'
+
+
 def copy_job_label(n: int) -> str:
     """The job's one line while it copies ``n`` photos."""
     return 'Copying 1 photo' if n == 1 else f'Copying {n} photos'
+
+
+def _photos(n: int) -> str:
+    return '1 photo' if n == 1 else f'{n} photos'
+
+
+def copy_result_words(
+    added: int, not_added: int, left_out_by_rules: int, *, cancelled: bool
+) -> str:
+    """The contributor's own sentence for a finished copy; it never says why a photo was not added."""
+    lines = ['Stopped.'] if cancelled else []
+    lines.append(f'{_photos(added)} added.' if added else 'No photos added.')
+    if not_added:
+        lines.append(f'{_photos(not_added)} not added.')
+    if left_out_by_rules:
+        lines.append(f'{_photos(left_out_by_rules)} left out by your rules.')
+    return ' '.join(lines)

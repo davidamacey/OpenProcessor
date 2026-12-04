@@ -72395,6 +72395,132 @@
         "title": "SharedCopy",
         "type": "object"
       },
+      "SharedCopyResult": {
+        "additionalProperties": false,
+        "description": "What a finished copy did: the photos added, the ones not added (whatever the reason) and the ones the\ncontributor's own library rules kept out.",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "left_out_by_rules": {
+            "title": "Left Out By Rules",
+            "type": "integer"
+          },
+          "not_added": {
+            "title": "Not Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "not_added",
+          "left_out_by_rules",
+          "cancelled"
+        ],
+        "title": "SharedCopyResult",
+        "type": "object"
+      },
+      "SharedCopyStatus": {
+        "additionalProperties": false,
+        "description": "``GET {R}/albums/{share_id}/copy/{job_id}``: one copy, to the contributor who started it.",
+        "examples": [
+          {
+            "done": 4,
+            "id": "0b1f3a9e-6f0a-4c1b-9a53-2d6a1d4c7e10",
+            "message": "3 photos added. 1 photo not added.",
+            "result": {
+              "added": 3,
+              "cancelled": false,
+              "left_out_by_rules": 0,
+              "not_added": 1
+            },
+            "status": "completed",
+            "total": 4
+          }
+        ],
+        "properties": {
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos handled so far; null before the job reports.",
+            "title": "Done"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sentence to show when the copy ended; null before.",
+            "title": "Message"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedCopyResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the copy ends."
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "paused",
+              "cancelling",
+              "completed",
+              "completed_with_errors",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "done",
+          "total",
+          "result",
+          "message"
+        ],
+        "title": "SharedCopyStatus",
+        "type": "object"
+      },
       "SharedOrder": {
         "additionalProperties": false,
         "description": "``PUT {R}/albums/{share_id}/order`` (an editor).",
@@ -154032,6 +154158,59 @@
           }
         },
         "summary": "Post Shared Copy",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/copy/{job_id}": {
+      "get": {
+        "description": "One copy you started: its state and progress, and when it ends how many photos were added, not added and\nleft out by your own library's rules, with the sentence to show. 404 for anyone else, another album's job or\nan unknown id.",
+        "operationId": "get_shared_copy_curation_shared_albums__share_id__copy__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedCopyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Copy",
         "tags": [
           "Sharing: shared with me"
         ]

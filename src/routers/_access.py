@@ -240,6 +240,7 @@ _SHARE_RECIPIENT = {
     **_routes('shared', 'PUT', f'{_SHARED_ALBUM}/order'),
     **_routes('shared', 'DELETE', f'{_SHARED_ALBUM}/photos', f'{_SHARED_ALBUM}/membership'),
     **_routes('shared', 'POST', f'{_SHARED_ALBUM}/copy'),
+    **_routes('shared', 'GET', f'{_SHARED_ALBUM}/copy/{{job_id}}'),
 }
 
 _SESSION = {
