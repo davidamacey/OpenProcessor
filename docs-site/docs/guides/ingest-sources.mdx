@@ -202,6 +202,20 @@ resolve inside the container, and `mcli` answers `Object does not exist`. Then f
 `OP_S3_ENDPOINT_URL=http://s3-local:9000`, `OP_S3_PATH_STYLE=1` and `OP_S3_ALLOWED=photos/incoming/`.
 The `openprocessor` bucket of that server holds the product's own files: never point a source at it.
 
+## A file you edit in place
+
+A folder file is known by its path. Save over it in another app (a crop, an exposure change) and the library keeps
+one photo for it: the same photo with its albums, favourite, titles and people, and everything made from the
+pixels (thumbnails, faces, text, place) computed again. A change counts as an edit when the file's time and size
+differ from the ones the photo was made from. The same bytes with a new time change nothing. New bytes with the old
+time and size, which is how bit rot looks, are refused and stay a health finding. An edit that keeps both the time
+and the size is not detected.
+
+If two photos were made at one path before this behaviour, run
+`python -m scripts.curation.repair_same_path_photos --project <slug>` to list them and add `--apply` to keep the oldest
+of each and refresh it from the file. Developer view and the rules:
+[CURATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md#a-file-edited-in-place).
+
 ## Limits
 
 | Variable | Default | Meaning |
@@ -230,6 +244,9 @@ costs a request per 1000 objects each pass; use the webhook there.
   | over `OP_S3_MAX_OBJECT_MB` | `too_large` | `dead` |
   | not an accepted extension, empty or undecodable | decode `error_kind` | `dead` |
   | engine or database busy, photo awaiting its repair, a batch that got no answer | `engine_unavailable`, `database_busy`, `incomplete_write`, `busy` | `failed`, **no attempt used**: sent again after 10 to 300 s while the run lasts, by a resume after that; never `dead` |
+  | another run stored or refreshed the same file at the same moment | `changed_meanwhile` | `failed`, **no attempt used**: sent again after 5 s |
+  | folder file whose bytes changed with no sign of an edit (bit rot) or that is a video | `content_changed_in_place` | `dead`; the photo is kept and the health report lists the file |
+  | two photos hold the file's path (made before an edit kept the same photo) | `path_held_twice` | `dead` until `repair_same_path_photos` has left one photo, then `retry-dead` |
 
   `retry-dead` puts dead rows back to `pending`; a source with no trigger then needs **Run now**.
 - **Where to read failures:** `GET .../ingest/bulk/{run_id}/failures` and the source's `errors`.
