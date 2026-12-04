@@ -20,6 +20,7 @@ from src.db.repos.analysers import LedgerEntry, face_detector_analyser, forget_l
 from src.db.repos.video_frames import WindowSpaces, primary_spaces, reset_for_analysis
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
+from src.domain.video_words import NO_VIDEO_WORDS, already_analysing_words
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.services import engine_inference
@@ -43,7 +44,8 @@ async def start(project: uuid.UUID, selection: LibrarySelection) -> JobRefWire:
     """Reset the selection's videos and start the analysis of the first.
 
     Raises:
-        RequestRejectedError: no video in the selection (422), or more than :data:`MAX_VIDEOS` (422).
+        RequestRejectedError: no video in the selection, every chosen video already queued or being analysed
+            (the videos waiting for analysis are queued by the dispatcher), or more than :data:`MAX_VIDEOS` (all 422).
     """
     async with async_session_factory()() as session, project_tx(session, project):
         scope = await photo_acts.selection_scope(session, project, selection)
@@ -52,11 +54,21 @@ async def start(project: uuid.UUID, selection: LibrarySelection) -> JobRefWire:
             keys += chunk.photo_keys
             if len(keys) > MAX_VIDEOS * 4:
                 break
-        videos = await reads.videos_among(session, project, keys)
+        chosen = await reads.videos_among(session, project, keys)
+        if not chosen:
+            raise RequestRejectedError(
+                422, {'error': 'no_video_to_analyse', 'message': NO_VIDEO_WORDS}
+            )
         live = await reads.live_images(session, project)
-        videos = [v for v in videos if to_wire(v.image_id) not in live]
+        videos = [v for v in chosen if to_wire(v.image_id) not in live]
         if not videos:
-            raise RequestRejectedError(422, {'error': 'no_video_to_analyse'})
+            raise RequestRejectedError(
+                422,
+                {
+                    'error': 'videos_already_queued',
+                    'message': already_analysing_words(len(chosen)),
+                },
+            )
         if len(videos) > MAX_VIDEOS:
             raise RequestRejectedError(422, {'error': 'too_many_videos', 'limit': MAX_VIDEOS})
         spaces = await primary_spaces(session, project)
