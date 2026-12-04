@@ -40,3 +40,6 @@ FOREIGN_KEYS = {(t, 'project_id', 'projects', 'c') for t in TABLES} | {
     ('memory_title_drafts', 'memory_entity_key', 'entities', 'c'),
     ('memory_title_drafts', 'device_key', 'phone_devices', 'n'),
 }
+
+# the cross-library read of the marks of shared albums (a definer function), owned by the migration role
+FUNCTIONS = {'op_phone_shared_marks'}

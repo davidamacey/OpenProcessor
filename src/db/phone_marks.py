@@ -44,7 +44,7 @@ trigger functions in PL/pgSQL, ``TG_OP`` and transition tables
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from src.db.models.phone import MARK_ALBUM, MARK_ALBUM_MEMBER, MARK_PHOTO
@@ -74,9 +74,12 @@ CAPTURE_SERVED: Final = (
     'lat',
     'lon',
     'projection',
+    'hdr_kind',
 )
-"""T8: the ``photo_capture`` columns of the capture time, place and kind a photo row reads (chapter 17
-appends ``hdr_kind`` here)."""
+"""T8: the ``photo_capture`` columns of the capture time, place and kind a photo row reads. ``hdr_kind``
+(chapter 17, revision 0048) is the HDR badge of the tile."""
+CAPTURE_SERVED_BEFORE_HDR: Final = CAPTURE_SERVED[:-1]
+"""The list revision 0048 replaces; its downgrade makes the function again from it, because the column goes."""
 PLACE_SERVED: Final = (
     'geonames_id',
     'country_code',
@@ -329,6 +332,15 @@ def _photo_function(source: PhotoSource) -> str:
     return _HEAD.format(name=function_name(source.table), body=body)
 
 
+def capture_function(*, with_hdr: bool = True) -> str:
+    """T8's function for ``photo_capture``: with ``hdr_kind`` in the compared columns (revision 0048), or
+    without it (what revision 0039 made, which the downgrade of 0048 puts back as the column goes)."""
+    source = next(s for s in PHOTO_SOURCES if s.table == 'photo_capture')
+    if not with_hdr:
+        source = replace(source, compared=CAPTURE_SERVED_BEFORE_HDR)
+    return _photo_function(source)
+
+
 # --- T2, T5, T6 -------------------------------------------------------------------------------------
 
 _PHOTOS_DELETE = f"""
@@ -481,3 +493,64 @@ BACKFILL: Final = (
 )
 """Run in the revision's transaction right after the triggers: ``CREATE TRIGGER`` blocks writers of the
 table until the commit, so nothing is missed or marked twice (the rule of ``0019g``)."""
+
+
+# --- the shared albums' marks across libraries (chapter 17, revision 0048) ----------------------------
+
+SHARED_MARKS_SIGNATURE: Final = 'op_phone_shared_marks(bigint, xid8, bigint, bigint, xid8, integer)'
+SHARED_MARKS_FUNCTION: Final = f"""
+CREATE FUNCTION public.op_phone_shared_marks(wanted_user bigint, after_xid xid8, after_key1 bigint,
+                                             after_key2 bigint, horizon xid8, page_size integer)
+  RETURNS TABLE (project_id uuid, kind smallint, key1 bigint, key2 bigint, wire1 uuid, wire2 uuid,
+                 deleted boolean, sync_xid xid8)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE
+  SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $f$
+#variable_conflict error
+BEGIN
+  IF NOT (SELECT public.op_scope_is_deployment() AND public.op_actor_is_system()) THEN
+    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY
+  WITH candidates AS (
+    SELECT g.share_key FROM public.share_grants g WHERE g.grantee_user_key = wanted_user
+    UNION
+    SELECT g.share_key FROM public.share_grants g
+    JOIN public.user_group_members gm ON gm.group_key = g.grantee_group_key
+    WHERE gm.user_key = wanted_user
+  ), readable AS (
+    SELECT s.project_id, s.album_entity_key FROM public.album_shares s
+    JOIN candidates c ON c.share_key = s.share_key
+    WHERE public.op_share_role(s.share_key, wanted_user) IS NOT NULL
+  )
+  SELECT m.project_id, m.kind, m.key1, m.key2, m.wire1, m.wire2, m.deleted, m.sync_xid
+  FROM readable r
+  JOIN public.phone_sync_marks m ON m.project_id = r.project_id
+   AND m.kind IN ({MARK_ALBUM}, {MARK_ALBUM_MEMBER}) AND m.key1 = r.album_entity_key
+  WHERE m.sync_xid >= after_xid
+    AND (m.sync_xid > after_xid OR m.key1 > after_key1 OR (m.key1 = after_key1 AND m.key2 > after_key2))
+    AND m.sync_xid < horizon
+  ORDER BY m.sync_xid, m.key1, m.key2
+  LIMIT page_size;
+END $f$
+"""  # nosec B608  constant fragments of this module, no value
+"""The marks of the albums other people share with a person, for the phone feed of shared albums.
+
+Row security by project keeps one transaction from reading the marks of several libraries, so this
+``SECURITY DEFINER`` function (owned by the migration role, which reads past the policies) does it, the
+shape of ``schema_0024/definer_reads.py`` and ``op_people_by_name``. It answers only the system actor in
+deployment scope and raises ``actor_not_set`` for any other, so no request-bound transaction can ask for
+another person's marks. The albums are the ones chapter 15's S3 lists (the person's direct grants and the
+grants of their groups), each judged by ``op_share_role``, the one place the grant rule is written: a
+person who is not active, an owner who is not, an exit row, a revoked grant or an unshared album gives no
+row. It returns the marks of kind 2 (album) and 3 (member) of those albums after the cursor and below the
+horizon (the strict bound of ``phone_sync.S1``), in one global order ``(sync_xid, key1, key2)``: a member
+mark has a photo key above 0 in ``key2`` and an album mark has 0, and ``key1`` is one identity sequence
+across libraries, so the three numbers are a unique cursor for both kinds of every library. Each album is
+read through the primary key ``(project_id, kind, key1, key2)``.
+
+Plain ``plpgsql`` with ``#variable_conflict error`` and a qualified name for every column, because the
+result columns are variables too. Documentation: CREATE FUNCTION and "Writing SECURITY DEFINER Functions
+Safely" (https://www.postgresql.org/docs/18/sql-createfunction.html), PL/pgSQL ``RETURN QUERY`` and
+``#variable_conflict`` (https://www.postgresql.org/docs/18/plpgsql-control-structures.html,
+https://www.postgresql.org/docs/18/plpgsql-implementation.html), the keyset written out as ``a >= :a AND (a > :a OR ...)``, which the leakproof hook
+(``docs/performance/rls_and_query_plans.md``) asks for."""

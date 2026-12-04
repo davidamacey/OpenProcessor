@@ -32,6 +32,7 @@ MODULE = 'src.db.migrations.versions.0048_phone_features'
 VERSIONS = Path('src/db/migrations/versions')
 CREATION_ORDER = ('phone_hints', 'memory_title_drafts')
 POLICY = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'
+SHARED_MARKS = 'op_phone_shared_marks(bigint, xid8, bigint, bigint, xid8, integer)'
 
 
 def _module() -> ModuleType:
@@ -46,6 +47,14 @@ def upgrade_sql() -> str:
 @cache
 def downgrade_sql() -> str:
     return _render(_module().downgrade)
+
+
+def _function(sql: str, name: str) -> str:
+    found = re.search(
+        rf'CREATE (?:OR REPLACE )?FUNCTION public\.{name}\(.*?END \$(\w*)\$', sql, flags=re.S
+    )
+    assert found, name
+    return found.group(0)
 
 
 def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_head() -> None:
@@ -180,6 +189,66 @@ def test_the_models_carry_the_same_indexes_and_checks() -> None:
         if isinstance(c.name, str) and c.name.startswith('ck_')
     }
     assert checks >= plan.NAMED_CHECKS
+
+
+def test_t8_is_replaced_not_recreated_and_compares_the_hdr_kind_beside_the_old_columns() -> None:
+    sql = upgrade_sql()
+    assert 'CREATE TRIGGER' not in sql, 'the one trigger on photo_capture is revision 0039 s'
+    function = _function(sql, 'phone_marks_photo_capture')
+    assert function.startswith('CREATE OR REPLACE FUNCTION public.phone_marks_photo_capture()')
+    compared = re.search(r'WHERE ROW\((.*?)\) IS DISTINCT FROM ROW\((.*?)\)', function)
+    assert compared
+    new = [c.removeprefix('n.') for c in compared.group(1).split(', ')]
+    assert new == [
+        'taken_local', 'taken_utc', 'offset_minutes', 'has_location', 'lat', 'lon', 'projection',
+        'hdr_kind',
+    ]  # fmt: skip
+    assert compared.group(2).split(', ') == [f'o.{c}' for c in new]
+
+
+def test_the_downgrade_puts_t8_back_without_the_column_before_the_column_goes() -> None:
+    down = downgrade_sql()
+    function = _function(down, 'phone_marks_photo_capture')
+    assert 'hdr_kind' not in function
+    assert 'n.projection) IS DISTINCT FROM' in function
+    assert down.index('phone_marks_photo_capture') < down.index('DROP COLUMN hdr_kind')
+
+
+def test_the_shared_marks_function_is_a_definer_with_a_fixed_search_path_and_no_public_execute() -> (
+    None
+):
+    sql = upgrade_sql()
+    function = _function(sql, 'op_phone_shared_marks')
+    assert 'LANGUAGE plpgsql STABLE SECURITY DEFINER' in function
+    assert 'SET search_path = pg_catalog, pg_temp' in function
+    assert f'REVOKE EXECUTE ON FUNCTION public.{SHARED_MARKS} FROM PUBLIC;' in sql
+    assert f'DROP FUNCTION public.{SHARED_MARKS};' in downgrade_sql()
+
+
+def test_the_shared_marks_function_answers_only_the_system_actor_in_deployment_scope() -> None:
+    body = upgrade_sql()[upgrade_sql().index('FUNCTION public.op_phone_shared_marks') :]
+    assert 'public.op_scope_is_deployment() AND public.op_actor_is_system()' in body
+    assert "RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege'" in body
+
+
+def test_the_shared_marks_function_judges_each_share_by_the_one_role_rule_and_orders_globally() -> (
+    None
+):
+    sql = upgrade_sql()
+    body = sql[sql.index('FUNCTION public.op_phone_shared_marks') :]
+    assert 'public.op_share_role(s.share_key, wanted_user) IS NOT NULL' in body
+    assert 'g.grantee_user_key = wanted_user' in body
+    assert 'gm.user_key = wanted_user' in body
+    assert 'm.kind IN (2, 3)' in body
+    assert 'm.sync_xid >= after_xid' in body
+    assert (
+        'm.sync_xid > after_xid OR m.key1 > after_key1 OR (m.key1 = after_key1 AND m.key2 > after_key2)'
+        in body
+    ), (
+        'the keyset the leakproof hook asks for, equal to the row comparison (xid, key1, key2) > cursor'
+    )
+    assert 'm.sync_xid < horizon' in body, 'the strict bound of the feed page (phone_sync S1)'
+    assert 'ORDER BY m.sync_xid, m.key1, m.key2\n  LIMIT page_size' in body
 
 
 def test_the_catalogue_names_both_new_tables_and_each_has_its_use() -> None:

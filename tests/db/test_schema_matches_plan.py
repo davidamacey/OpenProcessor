@@ -396,11 +396,12 @@ NAMED_CHECKS |= colour.NAMED_CHECKS
 POLICIES |= colour.POLICIES
 FOREIGN_KEYS |= colour.FOREIGN_KEYS
 
-# 0048: chapter 17's hints and title drafts, the HDR kind of a capture
+# 0048: chapter 17's hints and title drafts, the HDR kind of a capture, the shared albums' marks function
 TABLES |= phone2.TABLES
 PARTIAL_INDEXES |= phone2.PARTIAL_INDEXES
 PLAIN_INDEXES |= phone2.PLAIN_INDEXES
 NAMED_CHECKS |= phone2.NAMED_CHECKS
+FUNCTIONS |= phone2.FUNCTIONS
 POLICIES |= phone2.POLICIES
 FOREIGN_KEYS |= phone2.FOREIGN_KEYS
 
