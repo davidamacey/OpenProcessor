@@ -19,27 +19,30 @@ from scripts.bench._print_eval_kit import (
 )
 
 
-PERSON_PHOTOS = 20  # the planted set: a person with at least this many photos in one memory
+PERSON_PHOTOS = 20  # the planted set: this many photos of one person placed inside one series
+PERSON_IN_MEMORY_MIN = (
+    3  # the person's photos in the chosen memory: enough slots to go stale and be replaced
+)
 HTTP_GONE = 410
 STALE_EXPORT_CODE = 'print_stale_slots'
 STALE_FILE_CODE = 'print_output_stale'
 
 
 def person_in_memory(kit: Kit) -> tuple[str, str, str] | None:
-    """``(memory id, person id, person's name or id)`` of a person with 20 photos in one memory: the planted
-    person's own memory, found by the people the photos show, whatever its rank by size (the memory a planted
-    series lands in is the product's to decide, not the kit's)."""
-    memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))
-    for memory in memories:
+    """``(memory id, person id, person's name or id)``: the memory that shows one person most often and that person, at
+    least ``PERSON_IN_MEMORY_MIN`` times. A memory holds a curated few photos and spreads its people, so the planted
+    series of ``PERSON_PHOTOS`` reaches a memory only in part; which memory and how many are the product's to decide."""
+    best: tuple[int, str, str] | None = None
+    for memory in mem.memories_with_photos(kit.api):
         counts: Counter[str] = Counter()
         for image_id in memory['photos']:
             counts.update(
                 {f['person_id'] for f in kit.photo(image_id)['faces'] if f.get('person_id')}
             )
         for person_id, n in counts.most_common(1):
-            if n >= PERSON_PHOTOS:
-                return memory['memory_id'], person_id, person_id
-    return None
+            if n >= PERSON_IN_MEMORY_MIN and (best is None or n > best[0]):
+                best = (n, memory['memory_id'], person_id)
+    return None if best is None else (best[1], best[2], best[2])
 
 
 def slots_of(kit: Kit, document: dict[str, Any], person_id: str) -> list[dict[str, Any]]:
@@ -58,7 +61,9 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
     """Exclude the person after the book is made; the document, the export, the old file and a relayout must follow."""
     planted = person_in_memory(kit)
     if planted is None:
-        refuse(f'no person has {PERSON_PHOTOS} photos in one memory: the planted set is missing')
+        refuse(
+            f'no person has {PERSON_IN_MEMORY_MIN} photos in one memory: the planted set is missing'
+        )
     memory_id, person_id, _name = planted
     body = kit.body('book', {'memory_id': memory_id}, {'captions': True})
     try:

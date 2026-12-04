@@ -306,6 +306,8 @@ class FakePrints:
                 slot['ppi_level'] = self.faults.get('level', 'ok')
         profile = next(p for p in self.profile_list if p['profile_id'] == body['profile_id'])
         pages = self._by_profile(pages, profile)
+        if body['kind'] == 'prints':
+            pages = self._prints_pages(body)
         document = {'print_id': print_id, 'kind': body['kind'], 'pages': pages}
         self.documents[print_id] = document
         texts = tuple(tuple(t['text'] for t in p['texts']) for p in pages)
@@ -533,22 +535,53 @@ class FakePrints:
             slot['crop'] = [0, 0, 1, 1 - crop_loss]
         return [page]
 
-    def _zip_of(self, body: dict[str, Any], path: Path) -> None:
-        """A zip with one JPEG per photo and size, at the 300 ppi pixel counts (a fault shortens, resizes or drops one)."""
+    def _prints_pages(self, body: dict[str, Any]) -> list[dict[str, Any]]:
+        """One page per photo and size, cut to the size; the ``own_pixels`` faults crop the first photo's first size
+        to 80 percent of its 300 ppi pixels (served ``soft``, or ``ok`` with ``own_pixels_unwarned``)."""
         sizes = [s for s in PRINT_SIZES if s['print_size_id'] in body['options']['size_ids']]
+        pages: list[dict[str, Any]] = []
+        for n, image_id in enumerate(body['source']['selection']['image_ids']):
+            for m, size in enumerate(sizes):
+                page = _page(len(pages) + 1, 'photos', [], (image_id,))
+                page['trim_mm'] = [size['width_mm'], size['height_mm']]
+                page['bleed_mm'], page['safe_mm'] = 0.0, 0.0
+                if (n, m) == (0, 0) and self._own_pixels():
+                    photo = self.photos[image_id]
+                    long_side, short_side = (
+                        round(v * 0.8) for v in rows_files.expected_pixels(size)
+                    )
+                    [slot] = page['slots']
+                    slot['crop'] = [0, 0, long_side / photo['width'], short_side / photo['height']]
+                    slot['ppi'] = 240.0
+                    slot['ppi_level'] = 'ok' if self.faults.get('own_pixels_unwarned') else 'soft'
+                pages.append(page)
+        return pages
+
+    def _own_pixels(self) -> bool:
+        return bool(self.faults.get('own_pixels') or self.faults.get('own_pixels_unwarned'))
+
+    def _zip_of(self, body: dict[str, Any], path: Path) -> None:
+        """A zip with one JPEG per photo and size at the 300 ppi pixel counts and the pack's manifest (a fault shortens,
+        resizes or drops one, or writes the first at its crop's own pixels)."""
+        sizes = [s for s in PRINT_SIZES if s['print_size_id'] in body['options']['size_ids']]
+        entries = []
         with zipfile.ZipFile(path, 'w') as pack:
             for n, image_id in enumerate(body['source']['selection']['image_ids']):
-                for size in sizes:
-                    if self.faults.get('zip_short') and (n, size['print_size_id']) == (
-                        0,
-                        sizes[0]['print_size_id'],
-                    ):
+                for m, size in enumerate(sizes):
+                    if self.faults.get('zip_short') and (n, m) == (0, 0):
                         continue
                     long_side, short_side = rows_files.expected_pixels(size)
+                    if (n, m) == (0, 0) and self._own_pixels():
+                        long_side, short_side = round(long_side * 0.8), round(short_side * 0.8)
                     off = 10 if self.faults.get('wrong_pixels') else 0
                     out = io.BytesIO()
                     Image.new('RGB', (long_side + off, short_side), 'white').save(out, 'JPEG')
-                    pack.writestr(f'{image_id}_{size["print_size_id"]}.jpg', out.getvalue())
+                    name = f'{image_id}_{size["print_size_id"]}.jpg'
+                    pack.writestr(name, out.getvalue())
+                    entries.append(
+                        {'image_id': image_id, 'name': name, 'size': size['print_size_id']}
+                    )
+            pack.writestr('manifest.json', json.dumps({'files': entries}))
 
     def _by_profile(
         self, pages: list[dict[str, Any]], profile: dict[str, Any]

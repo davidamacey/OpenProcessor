@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from scripts.bench._print_eval_kit import (
     text_matches,
     verdict,
 )
+from scripts.bench._print_eval_rows_layout import SOFT_LEVELS, crop_pixels
 
 
 PRINT_PPI = 300
@@ -27,6 +29,8 @@ ASPECT_TOLERANCE = 0.005
 CM_PER_INCH = 2.54
 MM_PER_INCH = 25.4
 DENSITY_TOLERANCE = 0.5
+MM_TOLERANCE = 0.1  # a page cut to a print size, against the size in millimetres
+MANIFEST_NAME = 'manifest.json'  # the pack's list of files: name, image_id, size
 EXIF_GROUPS = ('GPS', 'ExifIFD', 'InteropIFD', 'MakerNotes')
 DENSITY_KEYS = ('XResolution', 'YResolution', 'ResolutionUnit')
 COVERAGE_MIN = 0.90
@@ -79,18 +83,69 @@ def expected_pixels(size: dict[str, Any]) -> tuple[int, int]:
     return round(max(a, b)), round(min(a, b))
 
 
-def size_fault(pixels: tuple[int, int], sizes: list[dict[str, Any]]) -> bool:
-    """Whether a file's pixels match no print size: its aspect within 0.5 percent of a size's, the sides within 1 px."""
+def size_fault(
+    pixels: tuple[int, int], size: dict[str, Any], slot: dict[str, Any], photo: dict[str, Any]
+) -> bool:
+    """Whether a file breaks the bar for its own print size: the size's aspect within 0.5 percent, and the sides
+    ``round(inches x 300)`` within 1 px or the crop's own pixels (a crop is never enlarged) with the level served."""
     long_side, short_side = max(pixels), min(pixels)
-    for size in sizes:
-        want_long, want_short = expected_pixels(size)
-        aspect = want_long / want_short
-        if abs(long_side / short_side - aspect) / aspect <= ASPECT_TOLERANCE:
-            return not (
-                abs(long_side - want_long) <= SIZE_TOLERANCE_PX
-                and abs(short_side - want_short) <= SIZE_TOLERANCE_PX
+    want_long, want_short = expected_pixels(size)
+    aspect = want_long / want_short
+    if abs(long_side / short_side - aspect) / aspect > ASPECT_TOLERANCE:
+        return True
+    if (
+        abs(long_side - want_long) <= SIZE_TOLERANCE_PX
+        and abs(short_side - want_short) <= SIZE_TOLERANCE_PX
+    ):
+        return False
+    crop_w, crop_h = crop_pixels(photo, slot)
+    own_long, own_short = max(crop_w, crop_h), min(crop_w, crop_h)
+    return not (
+        slot['ppi_level'] in SOFT_LEVELS
+        and abs(long_side - own_long) <= SIZE_TOLERANCE_PX
+        and abs(short_side - own_short) <= SIZE_TOLERANCE_PX
+    )
+
+
+def size_slot(
+    document: dict[str, Any], image_id: str, size: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The slot that holds ``image_id`` on the page cut to ``size`` (either orientation), or None."""
+    want = sorted((size['width_mm'], size['height_mm']))
+    for page, slot in placed_slots(document):
+        trim = sorted(page['trim_mm'])
+        if slot['image_id'] == image_id and all(
+            abs(a - b) <= MM_TOLERANCE for a, b in zip(trim, want, strict=True)
+        ):
+            return slot
+    return None
+
+
+def files_faults(
+    kit: Kit,
+    document: dict[str, Any],
+    entries: list[dict[str, Any]],
+    folder: Path,
+    sizes: list[dict[str, Any]],
+) -> int:
+    """The zip manifest's files that break the size bar (a file with no page of its photo and size counts as one)."""
+    by_id = {s['print_size_id']: s for s in sizes}
+    bad = 0
+    for entry in entries:
+        size = by_id.get(entry['size'])
+        slot = None if size is None else size_slot(document, entry['image_id'], size)
+        if size is None or slot is None:
+            print(f'prints: {entry["name"]} has no page of its photo at size {entry["size"]}')
+            bad += 1
+            continue
+        with Image.open(folder / entry['name']) as picture:
+            pixels = picture.size
+        if size_fault(pixels, size, slot, kit.photo(entry['image_id'])):
+            print(
+                f'prints: {entry["name"]} {pixels} wrong for {entry["size"]} (level {slot["ppi_level"]})'
             )
-    return True
+            bad += 1
+    return bad
 
 
 def sharp_photos(kit: Kit, order: list[str]) -> list[str]:
@@ -130,8 +185,9 @@ def row_prints(kit: Kit) -> list[dict[str, Any]]:
     with zipfile.ZipFile(path) as pack:
         names = [n for n in pack.namelist() if n.lower().endswith(('.jpg', '.jpeg'))]
         pack.extractall(folder, members=names)
+        entries = json.loads(pack.read(MANIFEST_NAME))['files']
     files = [folder / n for n in names if (folder / n).resolve().is_relative_to(folder.resolve())]
-    bad_size = sum(size_fault(Image.open(f).size, sizes) for f in files)
+    bad_size = files_faults(kit, document, entries, folder, sizes)
     tags = read_tags(files)
     bad_tags = sum(bool(tag_faults(tags[f.name])) for f in files)
     print(f'prints: {len(files)} files, {bad_size} wrong size, {bad_tags} wrong tags')
