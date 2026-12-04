@@ -5,7 +5,8 @@ Runs ``scripts/library/fetch_geonames.py`` into a temporary directory and loads 
 ``src.services.library.places_load``: the same two steps by hand, in one command. The data is
 GeoNames (https://www.geonames.org/), licence Creative Commons Attribution 4.0
 (https://creativecommons.org/licenses/by/4.0/), credited in ``ATTRIBUTION.md``; the download is the
-``cities500`` set and the two admin code files of https://download.geonames.org/export/dump/.
+``cities500`` set, the admin code files, the country list and outlines and the alternate names of
+https://download.geonames.org/export/dump/ (about 250 MB; the alternate names are 0.2 GB of it).
 
     python -m scripts.library.install_places           # does nothing when a data set is loaded
     python -m scripts.library.install_places --force   # fetch and load again (a newer GeoNames set)

@@ -394,6 +394,20 @@ Index(
 )
 
 
+class GeoPlaceAlias(Base):
+    """Shared reference data (no project): another name a first-level region is typed by. ``key_name`` is the name
+    as the parser folds it (built in SQL by the loader), first in the key so the lookup by a typed name is the key."""
+
+    __tablename__ = 'geo_place_aliases'
+
+    key_name: Mapped[str] = mapped_column(primary_key=True)
+    country_code: Mapped[str] = mapped_column(CHAR(2), primary_key=True)
+    admin1_code: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    source: Mapped[str]
+    """``geonames`` (an alternate name of the region) or ``curated`` (``examples/place_aliases.json``)."""
+
+
 class GeoCountryShape(Base):
     """Shared reference data (no project): one ring of a country boundary. ``ring`` 0 is the outer
     boundary of polygon ``part``, 1 and up are its holes."""

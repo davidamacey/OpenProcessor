@@ -1,4 +1,4 @@
-"""``scripts/library/fetch_geonames.py``: the five files it asks for and the sizes it refuses below.
+"""``scripts/library/fetch_geonames.py``: the six files it asks for and the sizes it refuses below.
 
 The download is replaced (no network); the manifest the loader reads is what is under test.
 """
@@ -43,6 +43,7 @@ def test_the_towns_the_region_names_the_countries_and_their_outlines_are_fetched
         'admin2Codes.txt',
         'countryInfo.txt',
         'shapes_all_low.zip',
+        'alternateNamesV2.zip',
     ]
     manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest['licence'] == 'CC-BY-4.0'

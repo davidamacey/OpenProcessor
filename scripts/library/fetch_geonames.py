@@ -3,7 +3,7 @@
 
 Source: https://download.geonames.org/export/dump/ (licence Creative Commons Attribution 4.0,
 https://creativecommons.org/licenses/by/4.0/, stated in that folder's readme.txt; the credit is in
-ATTRIBUTION.md). Five files go into ``--out`` (a new, empty directory):
+ATTRIBUTION.md). Six files go into ``--out`` (a new, empty directory):
 
 * ``cities500.zip``: every place with a population above 500 or the seat of an administrative
   division down to PPLA4 (about 237,000 rows); tab-separated UTF-8, the ``geoname`` table columns;
@@ -15,7 +15,11 @@ ATTRIBUTION.md). Five files go into ``--out`` (a new, empty directory):
 * ``shapes_all_low.zip``: ``shapes_all_low.txt``, the country boundaries in the readme's "Boundaries"
   format (header ``geoNameId<TAB>geoJSON``, then a country's geonameid and its GeoJSON ``Polygon`` or
   ``MultiPolygon`` per line; about 250 countries, Antarctica included, 38,000 rings). They place a
-  photo that is far from every town in its country.
+  photo that is far from every town in its country;
+* ``alternateNamesV2.zip``: ``alternateNamesV2.txt``, every alternate name of every place (about 800 MB
+  unzipped; columns alternateNameId, geonameid, isolanguage, alternate name, isPreferredName, isShortName,
+  isColloquial, isHistoric, from, to). The loader keeps the names of the first-level regions only, so a region
+  typed by the name people know ("Faro District", a translation) is understood.
 
 ``manifest.json`` records the date, the URLs, the sizes, the SHA-256 of each file and the data set
 version (``geonames-<date>``) that the loader (``python -m src.services.library.places_load``) stores
@@ -46,6 +50,7 @@ FILES = (
     'admin2Codes.txt',
     'countryInfo.txt',
     'shapes_all_low.zip',
+    'alternateNamesV2.zip',
 )
 LICENCE = 'CC-BY-4.0'
 MIN_BYTES = {
@@ -54,6 +59,7 @@ MIN_BYTES = {
     'admin2Codes.txt': 500_000,
     'countryInfo.txt': 20_000,
     'shapes_all_low.zip': 500_000,
+    'alternateNamesV2.zip': 100_000_000,
 }
 
 

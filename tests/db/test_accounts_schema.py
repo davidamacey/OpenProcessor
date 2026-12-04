@@ -32,7 +32,7 @@ TABLES = (
 )  # fmt: skip
 PREVIOUS_HEAD = '0035_prints_books'
 ACCOUNTS = '0036_accounts'
-HEAD = '0043_place_parents'  # chapters 14, 15 and 16 chain after 0036
+HEAD = '0044_place_aliases'  # chapters 14, 15 and 16 chain after 0036
 _FLOW = (
     "INSERT INTO auth_flows (kind, expires_at, return_to) VALUES ('passkey_sign_in', "
     "now() + interval '5 minutes', %s)"

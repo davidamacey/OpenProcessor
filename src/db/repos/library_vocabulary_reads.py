@@ -11,7 +11,9 @@ a person a hide rule names, and a place, album or keyword no photo in view holds
 * U1 people: the named, visible people with a photo, through ``ix_entity_state_list``.
 * U2 towns and U3 first-level regions, one statement: a loose index scan over ``ix_photo_places_filter``
   (a recursive common table expression, one probe per held town, never a group over the photos), the
-  towns to ``geo_places`` by its primary key, never a scan of it; counts are capped.
+  towns to ``geo_places`` by its primary key, never a scan of it; counts are capped. A region is also found by an
+  alias (``geo_place_aliases``, "Algarve" for the Faro district): the typed names are probed in the table's key,
+  which leads with the folded name, and joined to the regions the library holds.
 * U4 the library's distinct (make, model) pairs by a loose index scan over ``ix_photo_capture_camera``
   (a recursive common table expression; PostgreSQL wiki, "Loose indexscan"); U4b which of the pairs the
   sentence named have a photo in view.
@@ -28,6 +30,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos import library_search_reads as reads
 from src.db.repos.person_faces import OWNING
+from src.db.text_fold import folded_sql as _folded
 
 
 if TYPE_CHECKING:
@@ -45,11 +48,6 @@ COUNT_CAP = 1_000
 CAMERA_PAIR_LIMIT = 2_000
 """The most (make, model) pairs read: a library holds a few hundred."""
 CAMERA_CHECK_LIMIT = 400
-
-
-def _folded(column: str) -> str:
-    """``column`` as the parser folds a word (accents off, lower case, one space between words)."""
-    return f"btrim(regexp_replace(lower(public.unaccent({column})), '[^[:alnum:]]+', ' ', 'g'))"
 
 
 class Named(NamedTuple):
@@ -171,16 +169,22 @@ _PLACES = (
     'FROM geo_places WHERE geonames_id = h.geonames_id LIMIT 1) g), '
     'matched_towns AS (SELECT * FROM named WHERE key_name = ANY(CAST(:names AS text[])) '
     'OR key_ascii = ANY(CAST(:names AS text[])) ORDER BY geonames_id LIMIT :n), '
-    'matched_regions AS (SELECT * FROM (SELECT DISTINCT ON (country_code, admin1) country_code, '
-    f'admin1, admin1_name, {_folded("admin1_name")} AS key_region FROM named '
-    'WHERE admin1 IS NOT NULL ORDER BY country_code, admin1, geonames_id) r '
-    'WHERE key_region = ANY(CAST(:names AS text[])) LIMIT :n) '
+    'regions AS (SELECT DISTINCT ON (country_code, admin1) country_code, admin1, admin1_name, '
+    f'{_folded("admin1_name")} AS key_region FROM named WHERE admin1 IS NOT NULL '
+    'ORDER BY country_code, admin1, geonames_id), '
+    'matched_regions AS (SELECT * FROM ('
+    'SELECT country_code, admin1, admin1_name, key_region AS key FROM regions '
+    'WHERE key_region = ANY(CAST(:names AS text[])) '
+    'UNION '
+    'SELECT r.country_code, r.admin1, r.admin1_name, a.key_name FROM geo_place_aliases a '
+    'JOIN regions r ON r.country_code = a.country_code AND r.admin1 = a.admin1_code '
+    'WHERE a.key_name = ANY(CAST(:names AS text[]))) m LIMIT :n) '
     "SELECT 'town' AS kind, t.geonames_id, t.name, t.ascii_name, t.country_code, t.admin1_code, "
     't.admin1_name, c.n, t.key_name AS key_a, t.key_ascii AS key_b '
     'FROM matched_towns t, LATERAL (SELECT ' + _TOWN_COUNT + 'AS n) c WHERE c.n > 0 '
     'UNION ALL '
     "SELECT 'region', CAST(NULL AS integer), CAST(NULL AS text), CAST(NULL AS text), r.country_code, "
-    'r.admin1, r.admin1_name, c.n, r.key_region, CAST(NULL AS text) '
+    'r.admin1, r.admin1_name, c.n, r.key, CAST(NULL AS text) '
     'FROM matched_regions r, LATERAL (SELECT ('
     + _COUNT.format(place='r', admin1='pp.admin1 = r.admin1', tail='TRUE')
     + ') AS n) c WHERE c.n > 0'
@@ -307,11 +311,26 @@ async def classes(
     return [Named(str(r[0]), str(r[0]), 0, (str(r[1]),)) for r in rows]
 
 
+def _regions_by_name(rows: Sequence[Any]) -> list[Region]:
+    """One :class:`Region` for each region of ``rows`` (a row for each name it answers to: its own and its
+    aliases), holding every key the sentence hit."""
+    keys: dict[tuple[str, str], list[str]] = {}
+    first: dict[tuple[str, str], Any] = {}
+    for r in rows:
+        region = (str(r[4]), str(r[5]))
+        first.setdefault(region, r)
+        keys.setdefault(region, []).append(str(r[8]))
+    return [
+        Region(c, a, str(first[c, a][6]), int(first[c, a][7]), tuple(sorted(found)))
+        for (c, a), found in keys.items()
+    ]
+
+
 async def places(
     session: AsyncSession, project: uuid.UUID, names: Sequence[str], view: reads.SuggestView
 ) -> tuple[list[Town], list[Region]]:
     """U2 and U3: the towns the library holds whose name or ascii name, and the first-level regions
-    whose name, is in ``names``, most photos first (counts are capped, see ``COUNT_CAP``)."""
+    whose name or alias (``geo_place_aliases``), is in ``names``, most photos first (counts are capped, see ``COUNT_CAP``)."""
     binds = {
         'project': project,
         'names': list(names),
@@ -333,11 +352,7 @@ async def places(
         for r in rows
         if r[0] == 'town'
     ]
-    regions = [
-        Region(str(r[4]), str(r[5]), str(r[6]), int(r[7]), (str(r[8]),))
-        for r in rows
-        if r[0] == 'region'
-    ]
+    regions = _regions_by_name([r for r in rows if r[0] == 'region'])
     return (
         sorted(towns, key=lambda t: (-t.photos, t.geonames_id)),
         sorted(regions, key=lambda r: (-r.photos, r.country, r.admin1_code)),

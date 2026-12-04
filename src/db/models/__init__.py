@@ -105,6 +105,7 @@ from src.db.models.jobs import (
 from src.db.models.library import (
     GeoCountryShape,
     GeoPlace,
+    GeoPlaceAlias,
     LibraryVideo,
     MediaTrack,
     MediaTrackPoint,
@@ -299,6 +300,7 @@ __all__ = [
     'FeaturedLog',
     'GeoCountryShape',
     'GeoPlace',
+    'GeoPlaceAlias',
     'GeoPoint',
     'GpuDevice',
     'GpuReservation',

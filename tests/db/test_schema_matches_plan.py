@@ -309,6 +309,9 @@ POLICIES |= {('project_data_sizes', 'p_project_data_sizes_project')}
 TABLES |= {'geo_country_shapes'}
 PLAIN_INDEXES |= {'ix_geo_country_shapes_box'}
 UNPROTECTED |= {'geo_country_shapes'}
+# 0044: the alias names of the first-level regions, shared reference data (keyed by the folded name)
+TABLES |= {'geo_place_aliases'}
+UNPROTECTED |= {'geo_place_aliases'}
 FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
 
 # 0034: chapter 11's two deployment-wide tables (no project column, no row security) and their indexes

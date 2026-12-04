@@ -2,7 +2,7 @@
 
 ``python -m src.services.library.places_load DIR`` reads what ``scripts/library/fetch_geonames.py``
 wrote (``manifest.json``, ``cities500.zip``, ``admin1CodesASCII.txt``, ``admin2Codes.txt``,
-``countryInfo.txt``, ``shapes_all_low.zip``).
+``countryInfo.txt``, ``shapes_all_low.zip``, ``alternateNamesV2.zip``).
 File formats are those of the GeoNames export readme
 (https://download.geonames.org/export/dump/readme.txt): tab-separated UTF-8; ``cities500.txt`` has
 the ``geoname`` table's 19 columns (geonameid, name, asciiname, alternatenames, latitude, longitude,
@@ -22,6 +22,15 @@ arrondissements are ``PPL``, Marseille's ``PPLA5``) and some as sections of a po
 no photo is held by a neighbourhood. ``geo_places.dataset_version`` is the fetched version plus those steps
 (:func:`stored_version`). The data is CC BY 4.0 (credited in
 ``ATTRIBUTION.md``).
+
+The other names of a first-level region (``alternateNamesV2.txt`` in its zip: ``alternateNameId``, ``geonameid``,
+``isolanguage``, ``alternate name``, ``isPreferredName``, ``isShortName``, ``isColloquial``, ``isHistoric``,
+``from``, ``to``) go to ``geo_place_aliases`` (:func:`parse_aliases`), so a person who types "Faro District" or a
+translation of the region's name is understood: the name of the region's ``geonameid`` in the languages the library
+reads (:func:`alias_languages`), never a historic name or a pseudo-language (``abbr``, ``link``, ``wkdt``, ...).
+GeoNames lists no "Algarve" for the Faro district (the Algarve is an area of its own there), so the names it lacks
+are in ``examples/place_aliases.json`` with the source of each (:func:`curated_aliases`); the table is replaced
+whole in one transaction.
 
 One deployment transaction per chunk (``geo_places`` belongs to no project): rows are upserted by
 ``geonames_id`` through ``unnest`` arrays, rows of an older data set version are deleted at the end;
@@ -47,11 +56,12 @@ from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.points_of_interest import analysed_version
+from src.domain.query_sentence_text import shipped_languages
 from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,10 +79,17 @@ seat of the unit the ``admin4`` code names, so it is the lowest code that can be
 STORED_FILTER = 'sections-of-no-town-out+districts-up'
 MAX_ROWS = 2_000_000
 MAX_UNZIPPED_BYTES = 1 << 30
+MAX_ALIAS_BYTES = 4 << 30
+"""``alternateNamesV2.txt`` is about 0.8 GB unzipped today and grows; it is read line by line, never held."""
+ALTERNATE_COLUMNS = 10
+ALIAS_NAME, ALIAS_LANGUAGE, ALIAS_HISTORIC = 3, 2, 7
+CURATED_ALIASES = Path(__file__).resolve().parents[3] / 'examples' / 'place_aliases.json'
+"""The names of regions GeoNames does not list, each with the source of the claim."""
 MAX_RINGS = 500_000
 COUNTRY_INFO_COLUMNS = 17
 _MEMBER = 'cities500.txt'
 _SHAPES_MEMBER = 'shapes_all_low.txt'
+_ALTERNATE_MEMBER = 'alternateNamesV2.txt'
 _SHAPES_HEADER = 'geoNameId\tgeoJSON'
 
 GeoRow = tuple[
@@ -92,6 +109,8 @@ GeoRow = tuple[
 """``geo_places`` columns: id, name, ascii name, country, admin1 code, admin1 name, admin2 name, latitude,
 longitude, population, parent town id (``None``: not a district), version."""
 _Unit = tuple[str, str, str, str, str]
+AliasRow = tuple[str, str, str]
+"""``geo_place_aliases`` columns the loader decides: country, admin1 code, name (the key is built in SQL)."""
 ShapeRow = tuple[int, str, int, int, str, str]
 """``geo_country_shapes`` columns: country geonameId, ISO code, part, ring, outline text, version."""
 
@@ -116,6 +135,74 @@ def parse_names(text: str) -> dict[str, str]:
         if len(fields) != 4:
             raise PlaceDataError(f'a code file row has {len(fields)} columns, not 4: {fields[:2]}')
         out[fields[0]] = fields[1] or fields[2]
+    return out
+
+
+def parse_admin1_ids(text: str) -> dict[int, tuple[str, str]]:
+    """``geonameId`` of a first-level region to its ``(country, admin1 code)``, from an ``admin1CodesASCII.txt`` body
+    (the key column is ``<country>.<code>``, the geonameId the fourth)."""
+    out: dict[int, tuple[str, str]] = {}
+    for fields in csv.reader(io.StringIO(text), delimiter='\t', quoting=csv.QUOTE_NONE):
+        if not fields:
+            continue
+        country, _, code = fields[0].partition('.')
+        if len(fields) != 4 or not code or not fields[3].isdigit():
+            raise PlaceDataError(f'a code file row has no region id: {fields[:2]}')
+        out[int(fields[3])] = (country, code)
+    return out
+
+
+def alias_languages() -> frozenset[str]:
+    """The languages a region's alternate name is kept in: none given (the name as the place's own people write
+    it), English, and every language a library's search can read (``examples/query_sentence/<code>.json``). A
+    GeoNames language such as ``pt-BR`` or ``zh-Hans`` counts by its first part."""
+    return frozenset({'', 'en', *shipped_languages()})
+
+
+def parse_aliases(
+    lines: Iterator[str], regions: Mapping[int, tuple[str, str]], languages: Collection[str]
+) -> list[AliasRow]:
+    """The alternate names of the first-level regions in ``alternateNamesV2.txt`` lines, each once, as
+    ``(country, admin1 code, name)``. A name of a place that is not a region, of a language outside ``languages``
+    (this leaves the pseudo-languages ``abbr``, ``link``, ``wkdt``, ``iata``, ``post`` out too) or marked historic
+    is skipped. A line of another width raises :class:`PlaceDataError`."""
+    out: dict[AliasRow, None] = {}
+    for number, line in enumerate(lines, 1):
+        fields = line.rstrip('\n').split('\t')
+        if len(fields) != ALTERNATE_COLUMNS:
+            raise PlaceDataError(
+                f'alternateNamesV2 line {number}: {len(fields)} columns, not {ALTERNATE_COLUMNS}'
+            )
+        if fields[ALIAS_HISTORIC] == '1' or not fields[ALIAS_NAME].strip():
+            continue
+        if fields[ALIAS_LANGUAGE].split('-', 1)[0] not in languages:
+            continue
+        region = regions.get(int(fields[1])) if fields[1].isdigit() else None
+        if region is not None:
+            out[(*region, fields[ALIAS_NAME].strip())] = None
+    return list(out)
+
+
+def curated_aliases(path: Path, regions: Mapping[int, tuple[str, str]]) -> list[AliasRow]:
+    """The names ``path`` (``examples/place_aliases.json``) gives to regions GeoNames lists: each entry holds the
+    country, the admin1 code, the name and the note that says why the name means that region. An entry with no
+    note, or for a region ``regions`` (the admin1 file) does not hold, raises :class:`PlaceDataError`: a name
+    nobody can trace, or for a region that is gone, is never loaded."""
+    known = set(regions.values())
+    out: list[AliasRow] = []
+    for entry in json.loads(path.read_text(encoding='utf-8'))['aliases']:
+        country, code, name = entry.get('country'), entry.get('admin1'), entry.get('name')
+        if not (country and code and name):
+            raise PlaceDataError(
+                f'{path.name}: an alias needs a country, an admin1 code and a name: {entry}'
+            )
+        if not str(entry.get('note', '')).strip():
+            raise PlaceDataError(f'{path.name}: the alias {name!r} has no note giving its source')
+        if (country, code) not in known:
+            raise PlaceDataError(
+                f'{path.name}: the alias {name!r} names {country}.{code}, not a GeoNames region'
+            )
+        out.append((country, code, name))
     return out
 
 
@@ -270,21 +357,22 @@ def parse_shapes(
                 yield geonames_id, countries[geonames_id], part, ring, outline, version
 
 
-def _unzipped(path: Path, member: str) -> Iterator[str]:
-    """The lines of ``member`` of the zip at ``path``, refused above :data:`MAX_UNZIPPED_BYTES`."""
+def _unzipped(path: Path, member: str, limit: int = MAX_UNZIPPED_BYTES) -> Iterator[str]:
+    """The lines of ``member`` of the zip at ``path``, refused above ``limit`` bytes."""
     with zipfile.ZipFile(path) as archive:
         info = archive.getinfo(member)
-        if info.file_size > MAX_UNZIPPED_BYTES:
-            raise PlaceDataError(f'{member} is larger than {MAX_UNZIPPED_BYTES} bytes')
+        if info.file_size > limit:
+            raise PlaceDataError(f'{member} is larger than {limit} bytes')
         with archive.open(info) as raw:
             yield from io.TextIOWrapper(raw, encoding='utf-8')
 
 
-def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow]]:
+def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow], list[AliasRow]]:
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
     version = stored_version(str(manifest['dataset_version']))
     admin1 = parse_names((directory / 'admin1CodesASCII.txt').read_text(encoding='utf-8'))
     admin2 = parse_names((directory / 'admin2Codes.txt').read_text(encoding='utf-8'))
+    regions = parse_admin1_ids((directory / 'admin1CodesASCII.txt').read_text(encoding='utf-8'))
     countries = parse_country_ids((directory / 'countryInfo.txt').read_text(encoding='utf-8'))
     rows = list(
         parse_cities(_unzipped(directory / 'cities500.zip', _MEMBER), admin1, admin2, version)
@@ -298,7 +386,15 @@ def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow]]:
     )
     if not shapes:
         raise PlaceDataError('shapes_all_low.txt has no ring')
-    return version, rows, shapes
+    aliases = [
+        *curated_aliases(CURATED_ALIASES, regions),
+        *parse_aliases(
+            _unzipped(directory / 'alternateNamesV2.zip', _ALTERNATE_MEMBER, MAX_ALIAS_BYTES),
+            regions,
+            alias_languages(),
+        ),
+    ]
+    return version, rows, shapes, aliases
 
 
 async def loaded_version() -> str | None:
@@ -313,8 +409,8 @@ async def loaded_version() -> str | None:
 
 async def load(directory: Path) -> dict[str, int | str]:
     """Load the data set of ``directory``; its version and the counts of towns loaded, towns of an
-    old version removed, country rings loaded and ledger rows opened."""
-    version, rows, shapes = await asyncio.to_thread(_read, directory)
+    old version removed, country rings loaded, region aliases loaded and ledger rows opened."""
+    version, rows, shapes, aliases = await asyncio.to_thread(_read, directory)
     async with async_session_factory()() as session:
         for start in range(0, len(rows), repo.GEO_CHUNK):
             async with deployment_tx(session, 'load geo_places'):
@@ -323,12 +419,15 @@ async def load(directory: Path) -> dict[str, int | str]:
             removed = await repo.delete_other_versions(session, version)
         async with deployment_tx(session, 'replace geo_country_shapes'):
             await repo.replace_country_shapes(session, shapes)
+        async with deployment_tx(session, 'replace geo_place_aliases'):
+            await repo.replace_aliases(session, aliases)
         opened = await seed(session, version)
     return {
         'version': version,
         'loaded': len(rows),
         'removed': removed,
         'rings': len(shapes),
+        'aliases': len(aliases),
         'opened': opened,
     }
 
