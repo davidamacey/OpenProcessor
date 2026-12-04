@@ -292,7 +292,7 @@
           <tbody class="max-md:block">
             {#each admin.list as p (p.slug)}
               <tr
-                class="border-t border-line align-top max-md:flex max-md:flex-wrap"
+                class="border-t border-line align-top max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-1"
                 data-testid="project-row-{p.slug}"
               >
                 <td class="px-3 py-2 max-md:w-full">
@@ -320,7 +320,7 @@
                     </a>
                   {/if}
                 </td>
-                <td class="px-3 py-2 max-md:w-full max-md:pt-0">
+                <td class="px-3 py-2 max-md:w-auto max-md:py-1">
                   <div class="flex flex-wrap items-center gap-1">
                     <span
                       class="rounded px-1.5 py-0.5 text-meta {p.status === 'active'
@@ -342,7 +342,7 @@
                   </div>
                 </td>
                 <td
-                  class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
                 >
                   <span
                     class="mr-1 text-meta text-fg-3 md:hidden"
@@ -352,7 +352,7 @@
                   </span>{formatCount(p.counts.images)}
                 </td>
                 <td
-                  class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
                 >
                   <span
                     class="mr-1 text-meta text-fg-3 md:hidden"
@@ -362,7 +362,7 @@
                   </span>{formatCount(p.counts.items)}
                 </td>
                 <td
-                  class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
                 >
                   <span
                     class="mr-1 text-meta text-fg-3 md:hidden"
@@ -371,7 +371,7 @@
                     Validated&#32;
                   </span>{formatCount(p.counts.validated)}
                 </td>
-                <td class="px-3 py-2 max-md:w-full">
+                <td class="px-3 py-2 max-md:w-full max-md:py-1">
                   <div
                     class="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start md:flex-nowrap"
                   >
