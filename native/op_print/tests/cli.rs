@@ -223,3 +223,118 @@ fn a_document_past_the_size_bound_is_refused_unread() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(error_code(&out), "bad_document");
 }
+
+fn ground(request: &Value) -> Output {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("ground.json");
+    fs::write(&path, request.to_string()).expect("the request");
+    op_print(&[
+        "ground",
+        "--request",
+        s(&path),
+        "--input",
+        s(&root().join("tests/fixtures")),
+    ])
+}
+
+fn region(file: &str, cols: u32, rows: u32) -> Value {
+    json!({"file": file, "left": 0.1, "top": 0.5, "right": 0.9, "bottom": 1.0, "cols": cols, "rows": rows})
+}
+
+#[test]
+fn ground_prints_one_grid_of_luminances_per_region_in_request_order() {
+    let out = ground(&json!({"version": 1, "regions": [
+        region("crop_landscape.jpg", 8, 3), region("crop_portrait.jpg", 2, 2)]}));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let cells = one_json_line(&out)["cells"].clone();
+    assert_eq!(
+        [
+            cells[0].as_array().map(Vec::len),
+            cells[1].as_array().map(Vec::len)
+        ],
+        [Some(24), Some(4)]
+    );
+    for value in cells
+        .as_array()
+        .expect("regions")
+        .iter()
+        .flat_map(|r| r.as_array().expect("cells"))
+    {
+        let luminance = value.as_f64().expect("a number");
+        assert!((0.0..=1.0).contains(&luminance), "{luminance}");
+    }
+}
+
+#[test]
+fn ground_refuses_what_it_cannot_measure_with_the_code_of_each() {
+    let cases = [
+        (json!({"version": 2, "regions": []}), "unsupported_version"),
+        (
+            json!({"version": 1, "regions": [], "extra": 1}),
+            "bad_document",
+        ),
+        (
+            json!({"version": 1, "regions": [region("../crop_square.jpg", 2, 2)]}),
+            "bad_path",
+        ),
+        (
+            json!({"version": 1, "regions": [region("nowhere.jpg", 2, 2)]}),
+            "image_missing",
+        ),
+        (
+            json!({"version": 1, "regions": [region("crop_square.jpg", 0, 2)]}),
+            "bad_geometry",
+        ),
+        (
+            json!({"version": 1, "regions": [region("crop_square.jpg", 2, 257)]}),
+            "bad_geometry",
+        ),
+        (
+            json!({"version": 1, "regions": [{"file": "crop_square.jpg", "left": 0.9, "top": 0.0,
+            "right": 0.1, "bottom": 1.0, "cols": 2, "rows": 2}]}),
+            "bad_geometry",
+        ),
+        (
+            json!({"version": 1, "regions": [{"file": "crop_square.jpg", "left": 0.0, "top": 0.0,
+            "right": 1.5, "bottom": 1.0, "cols": 2, "rows": 2}]}),
+            "bad_geometry",
+        ),
+    ];
+    for (request, code) in cases {
+        let out = ground(&request);
+        assert_eq!(out.status.code(), Some(1), "{request}");
+        assert_eq!(error_code(&out), code, "{request}");
+    }
+}
+
+#[test]
+fn ground_refuses_a_file_that_is_not_a_jpeg() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    fs::write(dir.path().join("note.jpg"), b"not a picture").expect("the file");
+    fs::write(
+        dir.path().join("ground.json"),
+        json!({"version": 1, "regions": [region("note.jpg", 2, 2)]}).to_string(),
+    )
+    .expect("the request");
+    let out = op_print(&[
+        "ground",
+        "--request",
+        s(&dir.path().join("ground.json")),
+        "--input",
+        s(dir.path()),
+    ]);
+    assert_eq!(error_code(&out), "image_invalid");
+}
+
+#[test]
+fn ground_refuses_a_request_of_more_cells_than_its_answer_may_hold() {
+    let regions: Vec<Value> = (0..40)
+        .map(|_| region("crop_square.jpg", 256, 256))
+        .collect();
+    let out = ground(&json!({"version": 1, "regions": regions}));
+    assert_eq!(error_code(&out), "limit_images");
+}

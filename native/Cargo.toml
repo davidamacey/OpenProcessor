@@ -108,6 +108,8 @@ unicode-general-category = "=1.1.0"
 uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
 xmp-writer = "=0.3.3"
+# The JPEG decoder krilla and `image` already use: `op_print ground` reads the pixels under a caption with it.
+zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std", "x86", "neon"] }
 
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
 # https://rust-lang.github.io/rust-clippy/stable/index.html. `unwrap` stays allowed inside

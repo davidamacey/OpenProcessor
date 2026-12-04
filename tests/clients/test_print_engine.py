@@ -220,3 +220,33 @@ def test_the_asset_folders_are_the_ones_the_image_installs() -> None:
     assert Path('/usr/local/bin/op-print') == pe.PRINT_BIN
     assert Path('/usr/local/share/op-print/fonts') == pe.FONTS_DIR
     assert Path('/usr/local/share/op-print/profiles') == pe.PROFILES_DIR
+
+
+def _asks(count: int) -> list[pe.GroundAsk]:
+    return [pe.GroundAsk('a.jpg', 0.1, 0.5, 0.9, 1.0, cols=4 + i % 3, rows=2) for i in range(count)]
+
+
+def test_a_ground_run_writes_the_request_and_returns_one_grid_per_ask(tmp_path: Path) -> None:
+    request = tmp_path / 'ground.json'
+    grids = pe.ground_cells(request, _asks(3), tmp_path, timeout_s=10, program=fake_op_print.PATH)
+    assert [len(g) for g in grids] == [8, 10, 12]
+    sent = json.loads(request.read_text())
+    assert sent['version'] == 1
+    assert sent['regions'][1] == {
+        'file': 'a.jpg',
+        'left': 0.1,
+        'top': 0.5,
+        'right': 0.9,
+        'bottom': 1.0,
+        'cols': 5,
+        'rows': 2,
+    }
+
+
+def test_many_asks_go_to_the_program_in_batches_and_come_back_in_order(tmp_path: Path) -> None:
+    request = tmp_path / 'ground.json'
+    asks = _asks(pe.GROUND_BATCH * 2 + 5)
+    grids = pe.ground_cells(request, asks, tmp_path, timeout_s=10, program=fake_op_print.PATH)
+    assert [len(g) for g in grids] == [a.cols * a.rows for a in asks]
+    calls = (tmp_path / 'ground.json.calls').read_text().split()
+    assert calls == [str(pe.GROUND_BATCH), str(pe.GROUND_BATCH), '5']

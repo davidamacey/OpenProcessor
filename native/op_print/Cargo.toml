@@ -25,6 +25,7 @@ sha2 = { workspace = true }
 tempfile = { workspace = true }
 uuid = { workspace = true, features = ["v8"] }
 xmp-writer = { workspace = true }
+zune-jpeg = { workspace = true }
 
 [lints]
 workspace = true

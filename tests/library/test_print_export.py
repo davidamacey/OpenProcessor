@@ -560,13 +560,24 @@ def test_a_twelve_page_book_is_one_pdf_whose_pictures_are_the_cut_crops(world: W
 def test_the_captions_are_set_for_what_lies_under_them_before_the_program_draws_the_pages(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[Path] = []
+    measured: list[tuple[Path, Path, list[print_engine.GroundAsk], float]] = []
 
-    def apply(document: dict[str, Any], inputs: Path) -> int:
-        seen.append(inputs)
+    def ground_cells(
+        request: Path,
+        asks: Sequence[print_engine.GroundAsk],
+        input_dir: Path,
+        **kw: Any,
+    ) -> list[list[float]]:
+        measured.append((request, input_dir, list(asks), kw['timeout_s']))
+        return [[0.5] * (a.cols * a.rows) for a in asks]
+
+    def apply(document: dict[str, Any], ground: Any) -> int:
+        asked = print_engine.GroundAsk('p001_s1.jpg', 0.0, 0.5, 1.0, 1.0, 2, 3)
+        assert ground([asked]) == [[0.5] * 6]
         document['pages'][0]['items'].append({'text': {'text': 'set', 'colour': '#111111'}})
         return 1
 
+    monkeypatch.setattr(print_engine, 'ground_cells', ground_cells)
     monkeypatch.setattr(export_job.caption_contrast, 'apply', apply)
     _book(world, photos=2)
     _run(world)
@@ -574,7 +585,10 @@ def test_the_captions_are_set_for_what_lies_under_them_before_the_program_draws_
     assert run['document']['pages'][0]['items'][-1] == {
         'text': {'text': 'set', 'colour': '#111111'}
     }
-    assert seen[0].name == 'in'
+    [(request, inputs, asks, timeout)] = measured
+    assert (request.name, inputs.name) == ('ground.json', 'in')
+    assert [a.file for a in asks] == ['p001_s1.jpg']
+    assert 0 < run['timeout'] <= timeout  # the same clock: the ground is measured first
     assert (
         'p001_s1.jpg' in run['files']
     )  # the crops the correction read are the ones the program gets

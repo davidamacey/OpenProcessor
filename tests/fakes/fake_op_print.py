@@ -4,7 +4,9 @@
 ``{"mode": "ok", "report": {...}}`` prints the report and writes the output (the argv as JSON);
 ``error`` prints one JSON error and exits 2; ``garbage`` prints text that is no JSON and exits 1;
 ``crash`` exits 139 with nothing on stdout; ``sleep`` sleeps; ``big`` prints more bytes than any report;
-``stderr`` writes a long stderr and exits 1. Stdlib only, so it runs under the scrubbed environment.
+``stderr`` writes a long stderr and exits 1. ``ground`` has no spec file: it answers every region of its
+request with a grid of 0.25 and appends one line to ``<request>.calls``. Stdlib only, so it runs under the
+scrubbed environment.
 """
 
 from __future__ import annotations
@@ -20,6 +22,16 @@ PATH = Path(__file__).resolve()
 
 def _arg(name: str) -> str:
     return sys.argv[sys.argv.index(name) + 1]
+
+
+def ground() -> int:
+    request = Path(_arg('--request'))
+    regions = json.loads(request.read_text())['regions']
+    with request.with_name(request.name + '.calls').open('a') as calls:
+        calls.write(f'{len(regions)}\n')
+    cells = [[0.25] * (r['cols'] * r['rows']) for r in regions]
+    sys.stdout.write(json.dumps({'cells': cells}) + '\n')
+    return 0
 
 
 def main() -> int:
@@ -55,4 +67,4 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(ground() if sys.argv[1] == 'ground' else main())
