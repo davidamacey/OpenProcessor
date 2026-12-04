@@ -48,6 +48,22 @@ STREAM_OR_FILE = frozenset(
         'GET /library/videos/{image_id}/preview',
         'GET /library/videos/{image_id}/storyboard.vtt',
         'GET /library/videos/{image_id}/storyboard/{sheet}',
+        # RFC 8058 one-click unsubscribe: 200 with no body at all
+        'POST /curation/notifications/unsubscribe/{token}',
+        # the pictures and the zip of a share, outside a project
+        'GET /curation/s/{link_id}/photos/{image_id}/download',
+        'GET /curation/s/{link_id}/photos/{image_id}/full',
+        'GET /curation/s/{link_id}/photos/{image_id}/preview',
+        'GET /curation/s/{link_id}/photos/{image_id}/thumbnail',
+        'GET /curation/shared/albums/{share_id}/photos/{image_id}/download',
+        'GET /curation/shared/albums/{share_id}/photos/{image_id}/full',
+        'GET /curation/shared/albums/{share_id}/photos/{image_id}/preview',
+        'GET /curation/shared/albums/{share_id}/photos/{image_id}/thumbnail',
+        'GET /curation/shared/partners/{partner_id}/photos/{image_id}/download',
+        'GET /curation/shared/partners/{partner_id}/photos/{image_id}/full',
+        'GET /curation/shared/partners/{partner_id}/photos/{image_id}/preview',
+        'GET /curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail',
+        'GET /curation/s/{link_id}/zip/{export_id}/file',
     }
 )
 
@@ -75,7 +91,7 @@ LEGACY_DICT = frozenset(
 
 
 JUSTIFICATIONS = {
-    'STREAM_OR_FILE': 'a server-sent event stream or a file/image download: not a JSON body',
+    'STREAM_OR_FILE': 'a server-sent event stream, a file/image download or an answer with no body: not a JSON body',
     'LEGACY_DICT': (
         'a free-form dict payload from before 0.4.0 that gained no field in 0.4.0; '
         'typed route by route (this list only shrinks)'

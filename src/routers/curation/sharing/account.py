@@ -98,7 +98,10 @@ async def get_unsubscribe(token: str) -> UnsubscribeView:
 
 
 @notifications_router.post(
-    '/unsubscribe/{token}', status_code=200, summary='Switch a kind of email off'
+    '/unsubscribe/{token}',
+    status_code=200,
+    response_class=Response,
+    summary='Switch a kind of email off',
 )
 async def post_unsubscribe(token: str) -> Response:
     """The one-click unsubscribe of RFC 8058 (form body ``List-Unsubscribe=One-Click``, no cookie read). It never
