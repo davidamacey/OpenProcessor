@@ -107,6 +107,8 @@ class Memories:
     candidates: list[dict[str, Any]] = field(default_factory=list)
     job_script: list[str] = field(default_factory=lambda: ['running', 'completed'])
     job_reads: int = 0
+    # True makes `title_draft/use` answer 409 `title_facts_changed`.
+    draft_stale: bool = False
     # Served page length of the memories list (all in one page when None) and what it was asked.
     page_size: int | None = None
     list_requests: list[dict[str, list[str]]] = field(default_factory=list)
@@ -282,6 +284,7 @@ KIND_LABELS = {
     'theme': 'Themes',
 }
 
+FACTS_CHANGED = 'This memory changed since your phone read it, so the suggestion was not used.'
 STALE = 'This memory changed while you were editing it. Reload and try again.'
 
 
@@ -359,6 +362,29 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         return row
 
     stub.on('PATCH', r'/library/memories/([^/]+)$', patch)
+
+    def title_draft(act: str) -> Any:
+        def answer(_r: Any, m: Any) -> Any:
+            row = detail_of(m)
+            data.writes.append((act.upper(), m.group(1), None))
+            draft = row.get('title_draft')
+            if not draft or draft['state'] != 'offered':
+                return 404, {'detail': {'error': 'not_found', 'message': 'There is no suggestion.'}}
+            if act == 'use':
+                if data.draft_stale:
+                    return 409, {
+                        'detail': {'error': 'title_facts_changed', 'message': FACTS_CHANGED}
+                    }
+                card = next(c for c in data.cards if c['memory_id'] == m.group(1))
+                row['title'] = card['title'] = draft['text']
+                row['revision'] += 1
+            draft['state'] = 'used' if act == 'use' else 'dismissed'
+            return row
+
+        return answer
+
+    stub.on('POST', r'/library/memories/([^/]+)/title_draft/use$', title_draft('use'))
+    stub.on('POST', r'/library/memories/([^/]+)/title_draft/dismiss$', title_draft('dismiss'))
 
     def finish(_r: Any, m: Any) -> Any:
         row = detail_of(m)

@@ -42,6 +42,7 @@
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
+  import TitleSuggestion from './TitleSuggestion.svelte';
   import {
     MAKE_PRINT_LABEL,
     openPrintCreate,
@@ -382,6 +383,12 @@
       {/if}
     {/snippet}
   </PageHeader>
+
+  {#if memory && status === 'ready'}
+    <div class="mb-3 empty:hidden">
+      <TitleSuggestion {memory} onmemory={(m) => (memory = m)} />
+    </div>
+  {/if}
 
   {#if memory?.surfaced && status === 'ready'}
     <p class="mb-3 text-meta text-fg-2" data-testid="memory-surfaced">

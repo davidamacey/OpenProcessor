@@ -209,6 +209,9 @@ class Viewer:
             'files': [],
             'faces': faces,
             'excluded_by': [],
+            'hdr_kind': None,
+            'hdr_label': None,
+            'phone_hints': [],
         }
 
     def detail(self, image_id: str) -> dict[str, Any]:
