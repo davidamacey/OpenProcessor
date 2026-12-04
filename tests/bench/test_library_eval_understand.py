@@ -821,6 +821,24 @@ def test_a_meaning_is_held_only_when_the_library_serves_it() -> None:
     assert data.live_held(api, snapshot).meanings == {'beach_day'}
 
 
+def test_an_event_meaning_is_held_when_the_list_serves_it_by_kind() -> None:
+    # w12: GET /library/meanings serves theme, setting and utility unless `kind` is asked, while the
+    # understander makes a chip for every event_kind meaning too: 12 sentences were left out as not servable
+    snapshot = {**VOCAB, 'places': [], 'cameras': []}
+    api = live_api({}, set())
+    by_kind = {
+        'theme': [{'name': 'sunset', 'label': 'Sunsets'}],
+        'event_kind': [{'name': 'beach_day', 'label': 'Beach day'}],
+    }
+
+    def meanings(kind: list[str] | None = None, **_: Any) -> dict[str, Any]:
+        asked = kind or ['theme', 'setting', 'utility']
+        return {'items': [i for k in asked for i in by_kind.get(k, [])], 'next_cursor': None}
+
+    api.routes['/library/meanings'] = meanings
+    assert data.live_held(api, snapshot).meanings == {'sunset', 'beach_day'}
+
+
 def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any) -> None:
     manifest: dict[str, Any] = {'photos': []}
     (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))

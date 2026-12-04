@@ -628,6 +628,9 @@ def served_place_key(item: Mapping[str, Any]) -> str | None:
 
 
 PLACE_LEVELS = ('country', 'admin1', 'locality')
+# ``GET /library/meanings`` leaves ``event_kind`` out unless asked (``browse.DEFAULT_KINDS``); the understander makes
+# a chip for every kind, so a meaning is held when the list serves it under any of them.
+MEANING_KINDS = ('theme', 'setting', 'utility', 'event_kind')
 UNDERSTAND_ROUTE = '/library/search/understand'
 
 
@@ -654,7 +657,9 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         },
         albums={a['title'] for a in paged(api, '/library/albums', 'albums')},
         keywords={k['name'] for k in paged(api, '/library/keywords', 'keywords')},
-        meanings={m['name'] for m in paged(api, '/library/meanings', 'items')},
+        meanings={
+            m['name'] for m in paged(api, '/library/meanings', 'items', kind=list(MEANING_KINDS))
+        },
     )
     # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
     rows = [
