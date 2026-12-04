@@ -220,7 +220,10 @@ def test_model_config_over_grpc_and_http_matches_the_repository_config(fake) -> 
 def test_a_promoted_model_is_listed_after_load_and_answers_the_warm_up(fake) -> None:
     module, client, http = fake
     (module.MODEL_REPO / 'promoted_x' / '1').mkdir(parents=True)
-    (module.MODEL_REPO / 'promoted_x' / '1' / 'model.onnx').write_bytes(b'x')
+    (module.MODEL_REPO / 'promoted_x' / '1' / 'model.plan').write_bytes(b'x')
+    (module.MODEL_REPO / 'promoted_x' / 'config.pbtxt').write_text(
+        'name: "promoted_x"\nplatform: "tensorrt_plan"\n'
+    )
 
     def post(path: str, body: bytes = b''):
         return urllib.request.urlopen(  # nosec B310 - loopback
