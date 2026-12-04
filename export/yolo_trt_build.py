@@ -1,10 +1,18 @@
-"""The TensorRT engine of a fused detector ONNX: FP16 bake, uint8 input, bounded batch profile."""
+"""The TensorRT engine of a fused detector ONNX: FP16 bake, uint8 input, bounded batch profile.
+
+Imported by ``ultralytics_export.py``; run as a script by a promote (``export/promote_tasks.py``),
+which builds the engine of a trained run's ONNX in its own process::
+
+    python export/yolo_trt_build.py --onnx best.onnx --plan model.plan --max-batch 8
+"""
 
 from __future__ import annotations
 
+import argparse
 import gc
 import logging
 import os
+import sys
 from pathlib import Path
 
 import tensorrt as trt
@@ -46,35 +54,53 @@ def setup_trt_builder() -> tuple[
     return builder, config, create_explicit_network(builder), trt_logger
 
 
-def _bake_inputs(onnx_path: Path, max_batch: int) -> tuple[Path, list[Path]]:
+def _bake_inputs(
+    onnx_path: Path, max_batch: int, input_size: int, *, fp16: bool
+) -> tuple[Path, list[Path]]:
     """The ONNX the builder parses, and the intermediate files to remove after the build.
 
     TensorRT 11 is strongly typed (no FP16 builder flag), so FP16 is baked into the ONNX first
     by NVIDIA ModelOpt AutoCast through the Ultralytics wrapper, which feeds proper calibration
     shapes for the dynamic axes (the plain graph rewrite of ``trt_utils.bake_fp16_onnx`` mis-types
-    this graph's Concat nodes). The engine then takes uint8 pixels and scales them itself, a
-    quarter of the bytes over gRPC.
+    this graph's Concat nodes); ``fp16=False`` keeps the FP32 graph. The engine then takes uint8
+    pixels and scales them itself, a quarter of the bytes over gRPC.
     """
-    from ultralytics.utils.export.engine import modelopt_quantize_onnx
+    intermediates: list[Path] = []
+    typed_onnx = onnx_path
+    if fp16:
+        from ultralytics.utils.export.engine import modelopt_quantize_onnx
 
-    fp16_onnx = Path(
-        modelopt_quantize_onnx(
-            str(onnx_path), quantize=16, shape=(max_batch, 3, IMG_SIZE, IMG_SIZE), dynamic=True
+        typed_onnx = Path(
+            modelopt_quantize_onnx(
+                str(onnx_path),
+                quantize=16,
+                shape=(max_batch, 3, input_size, input_size),
+                dynamic=True,
+            )
         )
-    )
-    u8_onnx = add_uint8_input(fp16_onnx, fp16_onnx.with_suffix('.u8.onnx'))
-    return u8_onnx, [fp16_onnx, u8_onnx]
+        intermediates.append(typed_onnx)
+    u8_onnx = add_uint8_input(typed_onnx, typed_onnx.with_suffix('.u8.onnx'))
+    intermediates.append(u8_onnx)
+    return u8_onnx, intermediates
 
 
-def build_fused_engine(onnx_path: Path, plan_path: Path, max_batch: int) -> bool:
-    """Build the FP16, uint8-input engine of ``onnx_path`` at ``plan_path``; False when it fails.
+def build_fused_engine(
+    onnx_path: Path,
+    plan_path: Path,
+    max_batch: int,
+    *,
+    input_size: int = IMG_SIZE,
+    fp16: bool = True,
+) -> bool:
+    """Build the uint8-input engine of ``onnx_path`` at ``plan_path``; False when it fails.
 
-    The optimization profile bounds EVERY dynamic axis (batch 1..``max_batch``, fixed 640x640):
+    The optimization profile bounds EVERY dynamic axis (batch 1..``max_batch``, fixed
+    ``input_size`` square, 640 by default):
     the Ultralytics export leaves H and W dynamic, and an unbounded spatial axis makes TensorRT
     budget for gigantic activations (12+ GB tactics) that fail on consumer GPUs. ``max_batch``
     is the batch the ONNX was exported with (the NMS is unrolled for it).
     """
-    u8_onnx, intermediates = _bake_inputs(onnx_path, max_batch)
+    u8_onnx, intermediates = _bake_inputs(onnx_path, max_batch, input_size, fp16=fp16)
     try:
         builder, config, network, trt_logger = setup_trt_builder()
         parser = trt.OnnxParser(network, trt_logger)
@@ -84,7 +110,7 @@ def build_fused_engine(onnx_path: Path, plan_path: Path, max_batch: int) -> bool
             return False
 
         profile = builder.create_optimization_profile()
-        side = (3, IMG_SIZE, IMG_SIZE)
+        side = (3, input_size, input_size)
         shapes = {
             'min': (1, *side),
             'opt': (max(1, max_batch // 2), *side),
@@ -106,3 +132,23 @@ def build_fused_engine(onnx_path: Path, plan_path: Path, max_batch: int) -> bool
             path.unlink(missing_ok=True)
     logger.info(f'Engine saved: {plan_path} ({plan_path.stat().st_size / 1e6:.1f} MB)')
     return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Build one engine; exit 0 when the plan was written, 1 when the build failed."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--onnx', type=Path, required=True, help='fused detector ONNX')
+    parser.add_argument('--plan', type=Path, required=True, help='where the engine is written')
+    parser.add_argument('--max-batch', type=int, required=True, help='batch profile maximum')
+    parser.add_argument('--input-size', type=int, default=IMG_SIZE, help='square input side')
+    parser.add_argument('--fp32', action='store_true', help='keep FP32 (no ModelOpt FP16 bake)')
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)-8s | %(message)s')
+    built = build_fused_engine(
+        args.onnx, args.plan, args.max_batch, input_size=args.input_size, fp16=not args.fp32
+    )
+    return 0 if built else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

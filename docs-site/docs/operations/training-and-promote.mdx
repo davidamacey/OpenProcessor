@@ -157,31 +157,24 @@ also claims its GPU through the arbiter, like training.
 ## Promote
 
 `POST /curation/projects/{project}/train/promote/{job_id}` takes a finished
-run's ONNX export, writes it into the Triton model repository
-(`models/<name>/1/model.onnx` plus a YOLO26 single-output `config.pbtxt`
-and a `labels.txt`), and asks Triton to load it, then runs two warm-up inferences so the TensorRT
-engine is built before the first real request.
+run's ONNX export, builds its TensorRT engine (FP16, uint8 input, the same
+recipe as the shipped detectors), places it in the Triton model repository
+(`models/<name>/<version>/model.plan` plus a `tensorrt_plan` `config.pbtxt` and
+a `labels.txt`), asks Triton to load it and runs two warm-up inferences. The
+Triton image serves TensorRT engines only, so the build runs on the
+model-export worker (`model-export-worker`, which `--profile training` starts
+with the trainer); while it is down the call answers `503`.
 
-That takes 2-3 minutes, so by default the call validates the request (gate,
-class remap, name) and returns `202` with a `promote_id`. Poll
+That takes minutes, so the call validates the request (gate, class remap,
+name) and returns `202` with a `promote_id`. Poll
 `GET .../train/promote/{job_id}/jobs/{promote_id}`: `status` moves through
-`queued`, `exporting` (copy and config), `loading` (Triton load), `building`
-(first warm-up, where the engine compiles), `warming` (max-batch warm-up) and
-ends at `done` (with `result`, the same body a synchronous promote returns) or
-`failed` (with `error` and `error_status`, the HTTP status a synchronous call
-would have returned). The latest promote also appears as `promote` in
-`GET .../train/status/{job_id}`. A second promote of the same run while one is
-active returns that job with `200` (`409 promote_in_progress` if it asked for a
-different `triton_name`); a job whose API process died reads `failed`. Use the `202` job
-and polling for UIs and for anything behind a reverse proxy: proxies time out
-near 120 seconds (an nginx in front of the API answers `504` at 120 s), well
-before a promote ends. `?wait=true` blocks and returns the `200` body
-directly; use it only from scripts that call the API directly, with a client
-timeout of at least 300 seconds. If a `wait=true` connection is cut (a proxy
-`504`, a client timeout), the promote is not cancelled: it keeps running and
-the model finishes loading and warming, so check
-that the model reports ready in the project's model list instead of
-re-submitting.
+`queued`, `exporting` (checks of the ONNX), `building` (the TensorRT build),
+`loading` (placing the engine and the Triton load), `warming` (warm-up at
+batch 1 and the max batch) and ends at `done` (with `result`) or `failed`
+(with `error`). The latest promote also appears as `promote` in
+`GET .../train/status/{job_id}`. A second promote of the same Triton name while
+one is active is `409 job_busy`. A promote that fails leaves the repository as
+it was: no new version, and no model folder without a version.
 
 Promote is gated on the run's metrics (mAP50, per-class precision and support). To
 bypass the gate, send `"force": true` in the JSON body or add `?force=true` to the
@@ -215,9 +208,7 @@ class's own name from the project registry; a run that collapsed several
 classes into one keeps the trainer's name for it.
 
 The promote response's `cold_start_expected_on_first_inference` is `false` only
-after the promote ran a warm-up inference at batch 1 and at the model's
-`max_batch_size`; a request with a batch size outside what the engine has seen
-makes the TensorRT accelerator rebuild (about 90 s), so both are warmed.
+after both warm-up inferences succeeded.
 
 It is gated on the run's `eval` block:
 
@@ -233,8 +224,9 @@ example `map50_below_floor` when mAP50 is under `0.65`. A failing gate is a
 `422` whose body lists structured `failures` and says
 whether `force=true` can bypass that particular failure (a run that isn't
 finished can't be forced). Other outcomes: `404` (no job or no ONNX yet),
-`409` (a model with that name exists; pass `overwrite=true`), `502`
-(Triton refused the load).
+`409` (a model with that name exists; pass `overwrite=true`), `503` (no
+model-export worker). A failed engine build or a load Triton refuses ends the
+job `failed` with the reason in `error`.
 
 For a subset or single-class run, promote resolves the class remap (from
 the manifest's lineage, then the weights directory) before writing

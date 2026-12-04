@@ -79,11 +79,13 @@ def install(monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any]) -> None:
 
 def run_job(captured: dict[str, Any]) -> Any:
     """What the worker does with the queued plan: ``execute_promote`` (the promoter is faked by
-    the test; the recorder is never used by the fake)."""
+    the test; the recorder and the engine builder are never used by the fake)."""
     import asyncio
 
     from src.services.training.promote_run import execute_promote
 
     return asyncio.run(
-        execute_promote(captured['plan'], captured['payload'], cast('Any', object()))
+        execute_promote(
+            captured['plan'], captured['payload'], cast('Any', object()), cast('Any', object())
+        )
     )

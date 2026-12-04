@@ -1,7 +1,6 @@
 """Command-line wrapper for ``src/utils/uint8_input.py`` (the in-graph uint8 input prefix).
 
-The implementation lives in ``src`` so the API image (promote step) and the export scripts
-share one copy.
+The implementation lives in ``src`` so every export script shares one copy.
 
 Usage (for build scripts that shell out to ``trtexec``)::
 

@@ -1,0 +1,71 @@
+"""The `promote` job handler: build the TensorRT engine of a validated plan, serve it, record it.
+
+The handler rebuilds the plan the route validated from the job's parameters and runs
+:func:`~src.services.training.promote_run.execute_promote`; the stored rows come from
+:class:`~src.services.training.promote_job.DbPromotionRecorder`. The engine build needs TensorRT,
+which only the export image carries, so the kind runs on the ``gpu_export`` queue and the export
+image registers this handler with its builder (``export/promote_tasks.py``). The heavy imports
+(httpx, the ONNX tools) stay inside the handler so importing this module loads none of them.
+
+The phases the promoter reports (``exporting``, ``building``, ``loading``, ``warming``) become
+``progress.stage`` values; cancel is checked before the work starts (the build and the Triton
+load are not interruptible without leaving a half-placed model; a failure rolls back).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from src.config.project_context import bind_project
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from src.services.training.triton_promote import EngineBuilder
+    from src.tasks.runtime.context import JobContext
+
+REQUESTED_BY = 'job'
+
+
+def make_promote_handler(
+    engine_builder: EngineBuilder,
+) -> Callable[[JobContext], Awaitable[dict[str, Any]]]:
+    """The ``promote`` handler that builds engines with ``engine_builder``."""
+
+    async def promote(ctx: JobContext) -> dict[str, Any]:
+        return await run_promote(ctx, engine_builder)
+
+    return promote
+
+
+async def run_promote(ctx: JobContext, engine_builder: EngineBuilder) -> dict[str, Any]:
+    """Run one ``promote`` job to its response (an exception fails the job)."""
+    from src.services.projects.registry import get_project_registry
+    from src.services.training import promote_job
+    from src.services.training.promote_run import execute_promote
+
+    if ctx.project_id is None or ctx.project_slug is None:
+        raise ValueError('a promote job belongs to a project')
+    record = await get_project_registry().lookup(ctx.project_slug)
+    if record is None:
+        raise LookupError(f'project {ctx.project_slug!r} no longer exists')
+    plan, payload = promote_job.plan_from_params(ctx.params)
+    recorder = promote_job.DbPromotionRecorder(
+        ctx.session,
+        project_id=ctx.project_id,
+        job_id=ctx.job_id,
+        plan=plan,
+        requested_by=REQUESTED_BY,
+    )
+    steps = len(promote_job.RUNNING_PHASES)
+    if ctx.cancelled():
+        return {'cancelled': True}
+
+    async def on_phase(phase: str) -> None:
+        if phase in promote_job.RUNNING_PHASES:
+            await ctx.progress(promote_job.RUNNING_PHASES.index(phase), steps, phase)
+
+    with bind_project(record):
+        response = await execute_promote(plan, payload, recorder, engine_builder, on_phase)
+    return response.model_dump()

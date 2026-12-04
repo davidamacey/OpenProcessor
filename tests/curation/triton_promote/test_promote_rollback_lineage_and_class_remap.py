@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from curation.triton_promote._helpers import CLASS_MAP, FakeRecorder, _promoter
+from curation.triton_promote._helpers import CLASS_MAP, FakeEngineBuilder, FakeRecorder, _promoter
 from src.services.training.triton_promote import PromoteResult, TritonPromoter
 
 
@@ -44,7 +44,7 @@ async def test_promote_restores_previous_version_on_failure(
         msg = 'simulated disk failure mid-copy'
         raise OSError(msg)
 
-    monkeypatch.setattr('src.services.training.triton_promote.add_uint8_input', _boom)
+    monkeypatch.setattr('src.services.training.triton_promote.shutil.copyfile', _boom)
     monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
 
     promoter = _promoter(scratch_models_dir)
@@ -53,6 +53,7 @@ async def test_promote_restores_previous_version_on_failure(
             status=fake_status,
             triton_name=triton_name,
             recorder=FakeRecorder(CLASS_MAP),
+            engine_builder=FakeEngineBuilder(),
             overwrite=True,
         )
 
@@ -70,8 +71,8 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failure writing config.pbtxt (after a successful ONNX copy) must
-    also roll back the new version dir, not leave a weights-only half-model."""
+    """A failure writing config.pbtxt (after the plan was placed) rolls back the new version
+    dir and, with no earlier version, the whole model folder."""
     triton_name = 'op_smoke_v1'
     monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
 
@@ -79,10 +80,8 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
         msg = 'simulated config render failure'
         raise RuntimeError(msg)
 
-    # triton_promote.py does `from ...yolo26_triton_config import render_config`,
-    # binding the name into its own module namespace — patch it there, not on
-    # the source module, or the already-imported reference won't see it.
-    monkeypatch.setattr('src.services.training.triton_promote.render_config', _boom)
+    # triton_promote.py binds render_fused_config into its own namespace: patch it there.
+    monkeypatch.setattr('src.services.training.triton_promote.render_fused_config', _boom)
 
     promoter = _promoter(scratch_models_dir)
     with pytest.raises(RuntimeError, match='simulated config render failure'):
@@ -90,8 +89,9 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
             status=fake_status,
             triton_name=triton_name,
             recorder=FakeRecorder(CLASS_MAP),
+            engine_builder=FakeEngineBuilder(),
         )
-    assert not (scratch_models_dir / triton_name / '1').exists()
+    assert not (scratch_models_dir / triton_name).exists()
 
 
 # =============================================================================
@@ -114,7 +114,10 @@ async def test_promote_records_the_version_and_writes_labels_from_the_recorded_r
     recorder.class_id_to_name = {0: 'stored_a', 1: 'stored_b'}
 
     result: PromoteResult = await promoter.promote(
-        status=fake_status, triton_name=triton_name, recorder=recorder
+        status=fake_status,
+        triton_name=triton_name,
+        recorder=recorder,
+        engine_builder=FakeEngineBuilder(),
     )
 
     assert recorder.recorded == [(triton_name, 1)]
@@ -135,9 +138,18 @@ async def test_a_re_promote_records_the_next_version(
     monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
     promoter = _promoter(scratch_models_dir)
     recorder = FakeRecorder(CLASS_MAP)
-    await promoter.promote(status=fake_status, triton_name='op_smoke_v1', recorder=recorder)
     await promoter.promote(
-        status=fake_status, triton_name='op_smoke_v1', recorder=recorder, overwrite=True
+        status=fake_status,
+        triton_name='op_smoke_v1',
+        recorder=recorder,
+        engine_builder=FakeEngineBuilder(),
+    )
+    await promoter.promote(
+        status=fake_status,
+        triton_name='op_smoke_v1',
+        recorder=recorder,
+        engine_builder=FakeEngineBuilder(),
+        overwrite=True,
     )
 
     assert recorder.recorded == [('op_smoke_v1', 1), ('op_smoke_v1', 2)]
@@ -161,7 +173,12 @@ async def test_a_failed_load_withdraws_the_recorded_promotion_and_the_new_versio
     recorder = FakeRecorder(CLASS_MAP)
 
     with pytest.raises(TritonLoadError):
-        await promoter.promote(status=fake_status, triton_name='op_smoke_v1', recorder=recorder)
+        await promoter.promote(
+            status=fake_status,
+            triton_name='op_smoke_v1',
+            recorder=recorder,
+            engine_builder=FakeEngineBuilder(),
+        )
 
     assert recorder.recorded == [('op_smoke_v1', 1)]
     assert recorder.withdrawn == 1
@@ -181,7 +198,10 @@ async def test_a_fail_soft_load_keeps_the_promotion(
     recorder = FakeRecorder(CLASS_MAP)
 
     result = await promoter.promote(
-        status=fake_status, triton_name='op_smoke_v1', recorder=recorder
+        status=fake_status,
+        triton_name='op_smoke_v1',
+        recorder=recorder,
+        engine_builder=FakeEngineBuilder(),
     )
     assert result.triton_loaded is False
     assert recorder.withdrawn == 0
@@ -331,6 +351,7 @@ async def test_promote_copies_the_stored_class_remap_into_model_dir(
         status=fake_status,
         triton_name='op_smoke_remap',
         recorder=FakeRecorder({0: 'pickup', 1: 'license_plate'}, class_remap=stored),
+        engine_builder=FakeEngineBuilder(),
     )
     assert result.class_remap_source == 'manifest'
     remap_dest = json.loads(

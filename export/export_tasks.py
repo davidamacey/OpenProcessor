@@ -1,5 +1,7 @@
 """The ``gpu_export`` consumer: the export image's Celery app and the ``model_export`` handler.
 
+The same consumer runs the ``promote`` job (``export/promote_tasks.py``).
+
     celery -A export.export_tasks worker -Q gpu_export -c 1 --max-tasks-per-child=1
 
 ``POST /models/upload`` and ``POST /models/{name}/export`` start a ``model_export`` job
@@ -62,7 +64,8 @@ from export_worker import (
 
 logger = logging.getLogger('export_tasks')
 
-app = make_app(include=['export.export_tasks'])
+# The promote builds its engine here too (export/promote_tasks.py).
+app = make_app(include=['export.export_tasks', 'export.promote_tasks'])
 install_log_context()
 
 MODELS_DIR = Path('/app/models')

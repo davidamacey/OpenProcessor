@@ -6,8 +6,8 @@ arithmetic the client's lookup table used (divide, subtract, divide, in float32)
 of every consumer of the input, so the rest of the graph, and an FP16 bake that ran before this,
 are untouched. TensorRT fuses the cast and the arithmetic into the first layer.
 
-Used by the promote step (``src/services/training/triton_promote.py``) and, through the
-``export/uint8_input.py`` command-line wrapper, by the engine build scripts.
+Used through the ``export/uint8_input.py`` command-line wrapper by the engine build scripts,
+including the build of a promoted engine (``export/yolo_trt_build.py``).
 """
 
 from __future__ import annotations

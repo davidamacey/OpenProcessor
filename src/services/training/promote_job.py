@@ -1,10 +1,12 @@
 """The `promote` job: start it, read it, and record what it promoted.
 
-A promote copies the ONNX into the Triton repo, asks Triton to load it, then pays the TensorRT
-engine build with throwaway inferences: 2-3 minutes, so it is always a job on ``jobs`` (queue
-``jobs``, exclusive per Triton model name, 02b section 2.1). The route validates first (every 4xx
-a caller can fix is synchronous), :func:`start_promote` stores the validated plan as the job's
-parameters, and the handler (``src/tasks/promote.py``) rebuilds the plan and runs the existing
+A promote builds the TensorRT engine of the trained ONNX, places the plan in the Triton repo, asks
+Triton to load it and warms it up: minutes, so it is always a job (queue
+``gpu_export``, where the export image carries TensorRT; exclusive per Triton model name, 02b
+section 2.1). The route validates first (every 4xx a caller can fix is synchronous),
+:func:`start_promote` refuses while no export worker consumes the queue and stores the validated
+plan as the job's parameters, and the handler (``src/services/training/promote_handler.py``,
+registered by ``export/promote_tasks.py``) rebuilds the plan and runs
 :func:`~src.services.training.promote_run.execute_promote`.
 
 What a promote records lives in PostgreSQL (``models``, ``promotions``): :class:`DbPromotionRecorder`
@@ -23,6 +25,7 @@ from src.db.session import project_tx
 from src.schemas.train_promote import PromoteJobStatus, PromoteRequest, PromoteResponse
 from src.services.jobs import status as job_status
 from src.services.jobs.service import start_job
+from src.services.models.model_export_jobs import require_export_consumer
 from src.services.training.class_remap import ClassRemapResult
 from src.services.training.job_models import TrainJobStatus
 from src.services.training.promote_gate import PromoteGateFailure
@@ -39,11 +42,11 @@ if TYPE_CHECKING:
     from src.services.jobs.service import StartResult
 
 KIND = 'promote'
-# Order is the order a healthy promote moves through. ``building`` is the first warm-up
-# inference (the TensorRT accelerator compiles the engine there, not in Triton's /load);
-# ``warming`` is the max-batch pass.
-PHASES = ('queued', 'exporting', 'loading', 'building', 'warming', 'done', 'failed')
-RUNNING_PHASES = ('exporting', 'loading', 'building', 'warming')
+# Order is the order a healthy promote moves through: ``exporting`` checks the trained ONNX,
+# ``building`` is the TensorRT build, ``loading`` places the plan and loads it into Triton,
+# ``warming`` runs the warm-up inferences.
+PHASES = ('queued', 'exporting', 'building', 'loading', 'warming', 'done', 'failed')
+RUNNING_PHASES = ('exporting', 'building', 'loading', 'warming')
 _FAILED = frozenset({'failed', 'cancelled', 'interrupted', 'completed_with_errors'})
 
 
@@ -89,7 +92,13 @@ async def start_promote(
     *,
     requested_by: str,
 ) -> StartResult:
-    """Queue the promote; 409 ``job_busy`` while one of the same Triton name is active."""
+    """Queue the promote; 409 ``job_busy`` while one of the same Triton name is active.
+
+    Raises:
+        ExportWorkerUnavailableError: no worker consumes ``gpu_export``, so the job would wait
+            unclaimed (the route answers 503).
+    """
+    await require_export_consumer()
     return await start_job(
         session,
         KIND,
@@ -202,7 +211,7 @@ class DbPromotionRecorder:
             family='yolo26',
             task='detect',
             labels=self._labels,
-            artifact_storage_key=f'models/{triton_name}/{triton_version}/model.onnx',
+            artifact_storage_key=f'models/{triton_name}/{triton_version}/model.plan',
             created_by=self._requested_by,
         )
         async with self._sessions() as session:

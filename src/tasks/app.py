@@ -27,7 +27,6 @@ TASK_MODULES = (
     'src.tasks.jobs_c',
     'src.tasks.trigger',
     'src.tasks.assist_loop',
-    'src.tasks.promote',
     'src.tasks.periodic',
     'src.tasks.b4_fanout',
     'src.tasks.b4_project',

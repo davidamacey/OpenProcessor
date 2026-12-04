@@ -20,7 +20,7 @@ from src.services.training.triton_repo import set_explicitly_unloaded
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
 
@@ -39,18 +39,16 @@ class TritonHttpControl:
         triton_name: str,
         input_size: int,
         max_batch_size: int,
-        on_phase: Callable[[str], None] | None = None,
+        on_phase: Callable[[str], Awaitable[None]] | None = None,
     ) -> bool:
-        """Throwaway inferences (blank images) so the TensorRT engine exists
-        before the first real request. The accelerator builds for the shapes it
-        has seen and rebuilds (~90 s) when a request arrives outside that range,
-        so batch 1 alone leaves the first dynamically-batched request cold:
-        warm batch 1 AND ``max_batch_size``. Best-effort: ``False`` unless every
-        warm-up succeeded; the promote itself is already complete."""
+        """Throwaway inferences (blank images) at batch 1 and ``max_batch_size`` once the plan
+        is loaded, so the first real request, single or dynamically batched, does not pay the
+        engine's first-run setup. Best-effort: ``False`` unless every warm-up succeeded; the
+        promote itself is already complete."""
         url = f'{self.triton_http_url}/v2/models/{triton_name}/infer'
+        if on_phase:
+            await on_phase('warming')
         for batch in sorted({1, max_batch_size}):
-            if on_phase:
-                on_phase('building' if batch == 1 else 'warming')
             body = {
                 'inputs': [
                     {

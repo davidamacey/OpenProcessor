@@ -19,7 +19,9 @@ KServe v2 inference protocol that Triton implements
 gRPC service is ``inference.GRPCInferenceService``).
 
 A model a training promote wrote into the repository (``FAKE_TRITON_MODEL_REPO``, a directory
-holding ``<name>/<version>/model.onnx``) is listed once loaded and answers like the detector, over
+holding ``<name>/<version>/model.plan`` and a ``tensorrt_plan`` ``config.pbtxt``: the shipped
+Triton image has the TensorRT backend only, so a load of anything else is refused) is listed once
+loaded and answers like the detector, over
 gRPC and over the HTTP ``/v2/models/<name>/infer`` call the promote's warm-up makes. Every other
 model and call stays unimplemented: a code path that needs other inference still fails loudly.
 """
@@ -208,8 +210,13 @@ _PROMOTED_SPEC = _MODELS['yolov11_small_trt_end2end']
 
 
 def _on_disk(name: str) -> bool:
-    versions = MODEL_REPO / name
-    return versions.is_dir() and any(versions.glob('[0-9]*/model.onnx'))
+    model_dir = MODEL_REPO / name
+    config = model_dir / 'config.pbtxt'
+    return (
+        config.is_file()
+        and 'platform: "tensorrt_plan"' in config.read_text()
+        and any(model_dir.glob('[0-9]*/model.plan'))
+    )
 
 
 def _promoted() -> list[str]:
@@ -233,7 +240,7 @@ def _repository_index() -> list[dict[str, str]]:
 
 
 def _load(name: str) -> bool:
-    """Triton's explicit load: a built-in is always loaded; a promoted model needs its ONNX."""
+    """Triton's explicit load: a built-in is always loaded; a promoted model needs its plan."""
     if name in _builtin():
         return True
     if not _on_disk(name):

@@ -12,6 +12,7 @@ from src.core.db_session import DbSessionDep
 from src.schemas.train_promote import PromoteJobStatus, PromoteRequest, ReloadPromotedResponse
 from src.services.engine_inference import forget_detector_size
 from src.services.jobs import status as job_status
+from src.services.models.model_export import ExportWorkerUnavailableError
 from src.services.training import promote_job
 from src.services.training.promote_gate import PromoteGateFailedResponse
 from src.services.training.promote_run import prepare_promote
@@ -28,6 +29,7 @@ REQUESTED_BY = 'api'
     responses={
         409: {'description': 'a promote of this Triton model name is already active (`job_busy`)'},
         422: {'model': PromoteGateFailedResponse},
+        503: {'description': 'The model-export worker, which builds the engine, is not running'},
     },
 )
 async def promote_run_job(
@@ -47,17 +49,19 @@ async def promote_run_job(
     """Promote a finished training run into the Triton model repo, as a job.
 
     Every 4xx a caller can fix is answered here, before anything is queued; the
-    build, load and warm-up (2-3 minutes) run as a ``promote`` job. Poll
+    engine build, load and warm-up (minutes) run as a ``promote`` job on the
+    model-export worker, the image that carries TensorRT. Poll
     ``GET {api_prefix}/train/promote/{job_id}/jobs/{promote_id}`` with the
-    returned ``promote_id``: ``queued`` -> ``exporting`` -> ``loading`` ->
-    ``building`` -> ``warming`` -> ``done`` | ``failed``.
+    returned ``promote_id``: ``queued`` -> ``exporting`` -> ``building`` ->
+    ``loading`` -> ``warming`` -> ``done`` | ``failed``.
 
-    The job reads the run's ``status.json`` for the ONNX export the trainer
-    produced during the ``exporting`` state, copies it into
-    ``models/<triton_name>/<version>/model.onnx``, stores the ``models`` and
+    The job checks the run's ONNX export (the NMS-free ``[300, 6]`` head),
+    builds its TensorRT engine, places it as
+    ``models/<triton_name>/<version>/model.plan``, stores the ``models`` and
     ``promotions`` rows (the previous live promotion of the name is superseded),
     writes ``config.pbtxt`` and ``labels.txt`` from the stored labels and
-    POSTs Triton's load endpoint.
+    POSTs Triton's load endpoint. A promote that fails leaves no new version
+    and no model folder without one.
 
     Errors:
         404: job not found, or its ONNX export hasn't been written
@@ -71,14 +75,19 @@ async def promote_run_job(
               a caller never has to string-parse a message, and
               ``force_allowed`` says whether resubmitting with
               ``force=true`` can get past this specific failure.
+        503: no model-export worker consumes ``gpu_export``, so nothing would
+              build the engine
     """
     if force and not payload.force:
         payload = payload.model_copy(update={'force': True})
 
     plan = await prepare_promote(job_id, payload)
-    started = await promote_job.start_promote(
-        session, current_project_id(), plan, payload, requested_by=REQUESTED_BY
-    )
+    try:
+        started = await promote_job.start_promote(
+            session, current_project_id(), plan, payload, requested_by=REQUESTED_BY
+        )
+    except ExportWorkerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     view = await job_status.get_job(session, started.job.id, project=current_project_id())
     return promote_job.wire(view)
 
@@ -89,8 +98,8 @@ async def promote_job_status(
     promote_id: Annotated[uuid.UUID, PathParam(description='promote_id from the 202 response')],
     session: DbSessionDep,
 ) -> PromoteJobStatus:
-    """Phase of a promote job: ``queued`` -> ``exporting`` -> ``loading``
-    -> ``building`` -> ``warming`` -> ``done`` | ``failed``. ``result`` (the
+    """Phase of a promote job: ``queued`` -> ``exporting`` -> ``building``
+    -> ``loading`` -> ``warming`` -> ``done`` | ``failed``. ``result`` (the
     :class:`PromoteResponse` shape) is set on ``done``; ``error`` on ``failed``.
     404 for an unknown id or one that belongs to a different run."""
     state = await promote_job.read_job(session, current_project_id(), promote_id)

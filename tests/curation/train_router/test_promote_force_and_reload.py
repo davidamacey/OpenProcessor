@@ -240,3 +240,30 @@ def test_reload_promoted_route_defaults_to_empty_lists(
 
     assert r.status_code == 200, r.text
     assert r.json() == {'status': 'ok', 'reloaded': [], 'failed': []}
+
+
+def test_promote_answers_503_while_no_export_worker_builds_engines(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine is built on the model-export worker: without one the promote is refused, not
+    queued to wait for a consumer that never comes."""
+    import uuid
+    from types import SimpleNamespace
+
+    from src.services.models.model_export import ExportWorkerUnavailableError
+
+    async def plan(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(triton_name='det')
+
+    async def no_worker(*_a: Any, **_k: Any) -> Any:
+        raise ExportWorkerUnavailableError('no consumer listens on gpu_export')
+
+    monkeypatch.setattr('src.routers.curation.train.promote.prepare_promote', plan)
+    monkeypatch.setattr('src.services.training.promote_job.start_promote', no_worker)
+    monkeypatch.setattr('src.routers.curation.train.promote.current_project_id', uuid.uuid4)
+
+    r = app_client.post(
+        '/curation/projects/default/train/promote/some-run', json={'triton_name': 'det'}
+    )
+    assert r.status_code == 503, r.text
+    assert 'gpu_export' in r.text

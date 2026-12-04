@@ -16,6 +16,43 @@ def _promoter(models_dir: Path) -> TritonPromoter:
     return TritonPromoter(triton_models_dir=models_dir, triton_http_url='http://unused:8000')
 
 
+PLAN_BYTES = b'FAKE-TENSORRT-PLAN'
+
+
+@dataclass
+class FakeEngineBuilder:
+    """Stands in for the export image's TensorRT build: writes a plan, or raises ``fail``.
+
+    ``repo_during_build`` records the model repository's entries while the build ran, so a test
+    can prove nothing was placed in the repository before the engine existed.
+    """
+
+    models_dir: Path | None = None
+    fail: BaseException | None = None
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    repo_during_build: list[str] = field(default_factory=list)
+
+    async def __call__(
+        self, onnx: Path, plan: Path, *, max_batch: int, input_size: int, fp16: bool
+    ) -> None:
+        self.calls.append(
+            {
+                'onnx': onnx,
+                'plan': plan,
+                'max_batch': max_batch,
+                'input_size': input_size,
+                'fp16': fp16,
+            }
+        )
+        if self.models_dir is not None:
+            self.repo_during_build = sorted(
+                str(p.relative_to(self.models_dir)) for p in self.models_dir.rglob('*')
+            )
+        if self.fail is not None:
+            raise self.fail
+        plan.write_bytes(PLAN_BYTES)
+
+
 CLASS_MAP = {0: 'pickup', 1: 'sedan'}
 
 

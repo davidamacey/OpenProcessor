@@ -44,18 +44,22 @@ for name, task in app.tasks.items():
 print(json.dumps(out))
 """
 
-# (module the image starts, extra sys.path entries, the one routed task it serves)
+# (module the image starts, extra sys.path entries, the routed tasks it serves)
 GPU_APPS = [
-    pytest.param('celery_tasks', ['docker/trainer'], 'op.gpu_train.train', id='trainer'),
-    pytest.param('export.export_tasks', [], 'op.export.model_export', id='export'),
-    pytest.param('scripts.curation.bakeoff.bakeoff_tasks', [], 'op.gpu_eval.bakeoff', id='bakeoff'),
+    pytest.param('celery_tasks', ['docker/trainer'], {'op.gpu_train.train'}, id='trainer'),
+    pytest.param(
+        'export.export_tasks', [], {'op.export.model_export', 'op.promote.run'}, id='export'
+    ),
+    pytest.param(
+        'scripts.curation.bakeoff.bakeoff_tasks', [], {'op.gpu_eval.bakeoff'}, id='bakeoff'
+    ),
 ]
 GPU_QUEUES = frozenset({TaskQueues.GPU_TRAIN, TaskQueues.GPU_EXPORT, TaskQueues.GPU_EVAL})
 
 
 @pytest.mark.parametrize(('module', 'paths', 'expected'), GPU_APPS)
 def test_a_gpu_apps_routed_task_accepts_exactly_one_job_id(
-    module: str, paths: list[str], expected: str, tmp_path: Path
+    module: str, paths: list[str], expected: set[str], tmp_path: Path
 ) -> None:
     password = tmp_path / 'queue_password'
     password.write_text('test-password\n')
@@ -73,6 +77,6 @@ def test_a_gpu_apps_routed_task_accepts_exactly_one_job_id(
     )
     shapes: dict[str, list[bool]] = json.loads(result.stdout.strip().splitlines()[-1])
     gpu_tasks = {name: shape for name, shape in shapes.items() if ROUTES.get(name) in GPU_QUEUES}
-    assert set(gpu_tasks) == {expected}, f'{module} registers {sorted(shapes)}'
+    assert set(gpu_tasks) == expected, f'{module} registers {sorted(shapes)}'
     # binds the job id; refuses no argument; refuses an extra argument
-    assert gpu_tasks[expected] == [True, False, False]
+    assert all(gpu_tasks[name] == [True, False, False] for name in expected), gpu_tasks
