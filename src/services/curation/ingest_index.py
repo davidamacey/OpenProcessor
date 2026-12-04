@@ -70,6 +70,7 @@ from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_group_rows import (
     face_rule,
     held_items,
+    kept_items,
     library_photos,
     new_items,
     photo_rows,
@@ -783,7 +784,12 @@ async def _store_group(
         ),
     )  # fmt: skip
     await place_created(session, project, group, attached)
-    await seed_region_stage(session, project, new_items(prepared, group, attached), context)
+    await seed_region_stage(
+        session,
+        project,
+        [*new_items(prepared, group, attached), *kept_items(prepared, group, attached)],
+        context,
+    )
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
         ledger += [

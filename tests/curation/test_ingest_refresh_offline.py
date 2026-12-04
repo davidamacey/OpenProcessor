@@ -535,3 +535,32 @@ async def test_the_embeddings_of_the_old_faces_are_read_only_when_the_geometry_c
     assert cropped_calls == [('face_vectors', [3])], (
         'the machine face only: a drawn face is never matched'
     )
+
+
+@pytest.mark.asyncio
+async def test_the_items_an_edited_photo_keeps_go_back_to_the_region_stage_with_the_new_ones(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation import ingest_index
+
+    seeded: list[list[int]] = []
+
+    async def seed(_session: Any, _project: Any, created: Any, _context: Any) -> int:
+        seeded.append(sorted(key for key, _item in created))
+        return len(created)
+
+    monkeypatch.setattr(ingest_index, 'seed_region_stage', seed)
+    svc, _engine = _service(tmp_path, A, B)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    [item_key] = [
+        key
+        for key, photo in record_rows.items.values()
+        if photo == record_rows.photo_keys[first.image_id]
+    ]
+
+    await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+
+    assert seeded[0] == [item_key], 'a new photo: its new item'
+    assert seeded[1] == [item_key], (
+        'the edit: the item attach kept is read again by the region stage'
+    )

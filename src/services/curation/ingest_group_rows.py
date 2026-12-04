@@ -65,6 +65,21 @@ def text_written(ctx: ImageContext) -> bool:
     return library is not None and library.text is not None
 
 
+def kept_items(
+    prepared: Sequence[PreparedImage], group: _Group, attached: AttachOutcome
+) -> list[tuple[int, DetectedItem]]:
+    """``(item key, detected item)`` of each object of a refreshed photo whose item the run found again (attach kept
+    it): its box and item-text vectors, and its region readings, stand for the old pixels, so the region stage reads
+    it again when a profile covers it."""
+    created = set(attached.created)
+    return [
+        (attached.item_keys[cid], item)
+        for i in sorted(group.refreshed)
+        for cid, item in zip(prepared[i].cids, prepared[i].items, strict=True)
+        if attached.item_keys.get(cid) not in created
+    ]
+
+
 def replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
     """The stored photos of the group by what a re-run replaces on them (a new photo has none). A refreshed photo
     whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors that run again; one whose
