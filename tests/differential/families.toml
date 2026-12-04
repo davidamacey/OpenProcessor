@@ -222,9 +222,12 @@ name = "sharing"
 contract = "curation"
 slice = "C15"
 # chapter 15: the admin's check that a share link opens from outside the home network; Python keeps it and
-# the front forwards it. The owner's share routes live under the library and belong to gallery
+# the front forwards it; the recipient's album activity (comments and likes) and the token-only unsubscribe
+# link of a share email. The owner's share routes live under the library and belong to gallery
 paths = [
   "/curation/server/*",
+  "/curation/shared/*",
+  "/curation/notifications/unsubscribe/*",
 ]
 
 [[family]]
