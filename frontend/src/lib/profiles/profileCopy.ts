@@ -7,7 +7,7 @@ import type { ActivePanelCopy } from '$components/config/ConfigActivePanel.svelt
 export const PROFILE_ACTIVE_COPY: ActivePanelCopy = {
   title: 'Active region profile',
   noneText: 'Region detection is off',
-  noneEnvText: 'No region profile is configured (region detection is off)',
+  noneEnvText: 'Region detection is off. Clone a template below to turn it on.',
   appliedColumn: 'Profile',
   appliedRef: 'profile',
   appliedNoneText: 'none',

@@ -17,11 +17,12 @@
 
 <label class="flex flex-col gap-1 text-meta text-fg-2">
   Description
-  <input
-    class="input input-sm max-w-md text-body"
+  <!-- A textarea that grows with its text, so a long description is read in full, not cut. -->
+  <textarea
+    class="input input-sm field-sizing-content max-w-md resize-none text-body"
+    rows="1"
     value={text}
-    title={text || undefined}
     readonly={!ed.editable}
-    oninput={(e) => ed.setDescription((e.currentTarget as HTMLInputElement).value)}
-  />
+    oninput={(e) => ed.setDescription((e.currentTarget as HTMLTextAreaElement).value)}
+  ></textarea>
 </label>
