@@ -17,9 +17,7 @@
 #   TRITON_HTTP_PORT      host port Triton's HTTP endpoint is published on
 #   OP_HEALTH_HOST        host to reach published ports on (default 127.0.0.1)
 #   MODEL_SETUP_LOGDIR    step logs (default $OP_DIR/.install/logs, mode 700)
-#   MODEL_SETUP_STATE     state.json path (default $OP_DIR/.install/state.json)
 #   MODEL_SETUP_GROUPS_FILE  per-group results, TSV name<TAB>status<TAB>seconds
-#   MODEL_SETUP_TRITON_DIGEST  the Triton image digest engines are built with
 #   GPU_PROFILE           minimal|small|standard|full (preflight's config pass); minimal and small build
 #                         engines with the small target (scripts/lib/trt_settings.sh)
 #   OP_TRT_BUILD_TARGET / OP_TRT_WORKSPACE_GB   optional overrides of the build target / workspace
@@ -221,12 +219,15 @@ triton_load_and_wait() {
 # -----------------------------------------------------------------------------
 # Skip logic (section 4.2, "Idempotent skip")
 # -----------------------------------------------------------------------------
-# group_should_skip OUTPUTS TRITON_MODELS STATE_FILE TRITON_DIGEST
+# group_should_skip OUTPUTS TRITON_MODELS
 # OUTPUTS: space-separated file paths. TRITON_MODELS: space-separated model
-# names ("" for none). Returns 0 (skip) only if every output exists, every
-# model reports READY, and state.json records the same Triton digest.
+# names ("" for none). Returns 0 (skip) only if every output exists and every
+# model reports READY (Triton loaded it: this GPU, this TensorRT, this config).
+# What the engines were built from is the build stamp's business
+# (model_setup_stamp_stale), not the Triton image's: every release has a new
+# image digest and none of that is a reason to rebuild an unchanged engine.
 group_should_skip() {
-    local outputs="$1" models="$2" state_file="$3" digest="$4" f m recorded
+    local outputs="$1" models="$2" f m
     local -a out_list model_list
     read -ra out_list <<< "$outputs"
     read -ra model_list <<< "$models"
@@ -237,10 +238,7 @@ group_should_skip() {
     for m in ${model_list[@]+"${model_list[@]}"}; do
         triton_model_ready "$m" || return 1
     done
-
-    [[ -f "$state_file" && -n "$digest" ]] || return 1
-    recorded="$(sed -n -E 's/.*"triton_image_digest":[[:space:]]*"([^"]*)".*/\1/p' "$state_file" | head -n1)"
-    [[ -n "$recorded" && "$recorded" == "$digest" ]]
+    return 0
 }
 
 # _ms_load_present_engines GROUP OUTPUTS MODELS: asks Triton to load the models of a group
@@ -501,7 +499,6 @@ _ms_retry3() {
 # Returns 0 on success or skip, non-zero on failure. Records the result.
 model_setup_run_group() {
     local group="$1" started models m outputs
-    local state="${MODEL_SETUP_STATE:-${OP_DIR:?OP_DIR not set}/.install/state.json}"
     models="$(model_setup_group_models "$group")"
     outputs="$(model_setup_group_outputs "$group")"
 
@@ -526,7 +523,7 @@ model_setup_run_group() {
             return 1
         fi
         if ! _ms_group_stamp_stale "$group" \
-            && group_should_skip "$outputs" "$models" "$state" "${MODEL_SETUP_TRITON_DIGEST:-}"; then
+            && group_should_skip "$outputs" "$models"; then
             log_info "group ${group}: up to date, skipped"
             _ms_record "$group" skipped 0
             return 0

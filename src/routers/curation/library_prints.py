@@ -74,7 +74,8 @@ async def create_print(session: DbSessionDep, body: PrintCreate) -> PrintStarted
     lays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served
     reason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`
     (a profile, page size or print size that does not exist), `print_kind_not_in_profile`,
-    `print_source_empty` (no photo of the source may be printed) and `print_source_too_large`."""
+    `print_source_empty` (no photo of the source may be printed), `print_too_few_photos` (fewer photos
+    than the profile's `min_pages` can be made of; no document is stored) and `print_source_too_large`."""
     return await documents.create(session, current_project_id(), body)
 
 

@@ -15,6 +15,7 @@
   import { formatInstant } from '$lib/format/date';
   import { maintenance } from '$stores/maintenance.svelte';
   import { INCLUDES } from './includeLabels';
+  import { TARGET_TONES } from './targetTones';
   import RestorePoints from './RestorePoints.svelte';
   import TargetRuns from './TargetRuns.svelte';
   import TargetSettings from './TargetSettings.svelte';
@@ -35,6 +36,7 @@
   let settingsOpen = $state(false);
   let runsOpen = $state(false);
 
+  const look = $derived(TARGET_TONES[target.tone]);
   const closed = $derived(maintenance.state.level !== 'off');
   const copied = $derived(INCLUDES.filter((i) => i.copied(target)).map((i) => i.label));
   const schedule = $derived(
@@ -81,10 +83,27 @@
     </div>
   </div>
 
-  <p class="mb-1 flex items-start gap-2 text-body text-fg-1" data-testid="target-state">
-    <Icon name="info" size={16} class="mt-0.5 text-fg-3" />
+  <p
+    class="mb-2 flex items-start gap-2 rounded-control border px-3 py-2 text-body text-fg-1 {look.box}"
+    data-testid="target-state"
+    data-tone={target.tone}
+  >
+    <Icon name={look.icon} size={16} class="mt-0.5 {look.iconClass}" />
     <span>{target.state_message}</span>
   </p>
+  {#if target.warnings.length > 0}
+    <ul
+      class="mb-2 flex flex-col gap-1 rounded-control border border-warn-line bg-warn-soft px-3 py-2 text-body text-fg-1"
+      data-testid="target-warnings"
+    >
+      {#each target.warnings as sentence (sentence)}
+        <li class="flex items-start gap-2">
+          <Icon name="triangle-alert" size={16} class="mt-0.5 text-warn-text" />
+          <span>{sentence}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   {#if !target.enabled}
     <p class="mb-3"><Badge tone="warn">Scheduled backups are off</Badge></p>
   {/if}

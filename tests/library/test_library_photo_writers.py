@@ -1,7 +1,8 @@
 """The write paths that add a photo to a project, pinned (INTERFACE section 7, the M7 ruling).
 
-Every path that adds a photo to a LIBRARY writes the photo's ``face_detector`` and ``face_grouping``
-ledger rows in the same transaction: ``store_new_photos`` does so for a bound library, so the
+Every path that adds a photo to a LIBRARY writes the photo's ``face_detector`` ledger row, and a still its
+``face_grouping`` row too (a video's comes when its analysis finishes), in the same transaction:
+``store_new_photos`` does so for a bound library, so the
 hidden set of a person rule finds every photo not yet checked for faces through the open rows of
 the ledger and never reads the library for a row that is not there. A new caller of
 ``insert_photos`` (the catalogue insert) or of ``store_new_photos`` fails here until it is listed
@@ -13,6 +14,11 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.services.curation import ingest_library
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,3 +69,24 @@ def test_the_callers_of_the_catalogue_insert_are_the_listed_ones() -> None:
 
 def test_the_callers_of_the_shared_photo_insert_are_the_listed_ones() -> None:
     assert _callers('store_new_photos') == STORE_NEW_PHOTOS_CALLERS
+
+
+@pytest.mark.asyncio
+async def test_a_video_gets_its_detector_row_only_and_a_still_gets_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def detector(_session: Any, _spec: Any) -> int:
+        return 11
+
+    async def grouping(_session: Any) -> int:
+        return 22
+
+    monkeypatch.setattr(ingest_library, 'face_detector_analyser', detector)
+    monkeypatch.setattr(ingest_library, 'face_grouping_analyser', grouping)
+    entries = await ingest_library.pending_face_work(None, {7: 'photo', 9: 'video'})  # type: ignore[arg-type]
+    assert [(e.photo_key, e.kind, e.analyser_id, e.state) for e in entries] == [
+        (7, 'face_detector', 11, 'pending'),
+        (7, 'face_grouping', 22, 'pending'),
+        (9, 'face_detector', 11, 'pending'),
+    ]
+    assert await ingest_library.pending_face_work(None, {}) == []  # type: ignore[arg-type]

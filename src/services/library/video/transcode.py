@@ -82,9 +82,10 @@ _HDR_PARAMS: Final = {
     'pq': 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc',
 }
 _SDR_PARAMS: Final = 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'
-_TONEMAP: Final = (
-    'tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0'
-)
+TONEMAP_OPTIONS: Final = 'p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0'
+"""The tone map to BT.709 SDR, shared by the card's ``tonemap_cuda`` here and the storyboard's CPU ``tonemapx``
+(jellyfin-ffmpeg's filter takes the same option names: ``-h filter=tonemapx``)."""
+_TONEMAP: Final = f'tonemap_cuda=format=yuv420p:{TONEMAP_OPTIONS}'
 
 
 # --- the pure parts --------------------------------------------------------------------------
@@ -119,6 +120,11 @@ def _hex(text: str) -> int:
         return -1
 
 
+def hdr_params(facts: VideoFacts) -> str | None:
+    """The ``setparams`` filter that tags an HDR stream's colour (HLG or PQ), ``None`` for an SDR stream."""
+    return _HDR_PARAMS.get(facts.transfer or '')
+
+
 def _frame_rate(facts: VideoFacts) -> str:
     return f'{round(facts.frame_rate or DEFAULT_FRAME_RATE, 3):g}'
 
@@ -136,7 +142,7 @@ def video_filter(
     written (the transcode's by default, the preview's for the hover clip): HDR is tone-mapped and tagged
     BT.709 whatever the size.
     """
-    hdr = _HDR_PARAMS.get(facts.transfer or '')
+    hdr = hdr_params(facts)
     chain = [hdr or _SDR_PARAMS]
     if not hardware_decode:
         deep = hdr is not None or (facts.bit_depth or 8) >= 10

@@ -93,6 +93,20 @@ def test_create_project_slug_retired_after_delete() -> None:
     assert exc_info.value.detail['error'] == 'slug_retired'
 
 
+def test_a_slug_whose_project_is_still_deleting_is_refused_with_slug_deleting() -> None:
+    """The slug stays reserved until the delete finishes, and the refusal says so (it frees
+    into ``slug_retired``, never back into use)."""
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    with pytest.raises(RequestRejectedError) as exc_info:
+        asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha again'))
+    assert exc_info.value.detail['error'] == 'slug_deleting'
+    assert exc_info.value.status_code == 409
+
+
 def test_create_project_never_asks_the_search_cluster_for_capacity() -> None:
     _registry_for()
 

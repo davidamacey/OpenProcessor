@@ -45,7 +45,7 @@ TILES_SQL = (
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
     'LEFT JOIN photo_capture pc ON pc.photo_key = s.photo_key '
     'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
-    'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.video_key = lv.video_key '
+    'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.photo_key = s.photo_key '
     "AND vp.mode = 'preview' AND vp.state = 'ready' "
     "LEFT JOIN analysis_ledger al ON al.photo_key = s.photo_key AND al.kind = 'video_analysis' "
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '

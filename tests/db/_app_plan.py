@@ -53,6 +53,8 @@ __all__ = [
     'app_plan_with_bodies',
     'as_app',
     'binds_settings',
+    'rows_read',
+    'scanned',
 ]
 _ROLE_SETTINGS = (
     'SELECT unnest(s.setconfig) FROM pg_db_role_setting s '
@@ -69,6 +71,25 @@ def binds_settings(statement: str) -> bool:
     scoped transaction begins with since chapter 13, or a ``set_config``) rather than reading a table: a
     test that explains the statements a service ran leaves these out."""
     return 'op_bind_scope(' in statement or 'set_config' in statement
+
+
+def scanned(node: dict[str, Any]) -> int:
+    """The most rows any node of an ``EXPLAIN (ANALYZE, FORMAT JSON)`` plan read or threw away by its filter:
+    what a bounded page must stay far under."""
+    own = int(node.get('Actual Rows', 0)) + int(node.get('Rows Removed by Filter', 0))
+    return max([own, *(scanned(child) for child in node.get('Plans', []))])
+
+
+def rows_read(node: dict[str, Any], relation: str) -> int:
+    """The rows the scans of ``relation`` in an ``EXPLAIN (ANALYZE, FORMAT JSON)`` plan read in all (kept and
+    removed by a filter, times the loops of the node): an index scan that filters every row of a table still
+    "uses the index" and reads the table."""
+    own = 0
+    if node.get('Relation Name') == relation:
+        own = (int(node.get('Actual Rows', 0)) + int(node.get('Rows Removed by Filter', 0))) * int(
+            node.get('Actual Loops', 1)
+        )
+    return own + sum(rows_read(child, relation) for child in node.get('Plans', []))
 
 
 class JitInPlanError(AssertionError):

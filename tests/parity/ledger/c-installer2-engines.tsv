@@ -1,0 +1,4 @@
+# Lane c-installer2: the engine skip decision no longer reads the Triton image digest.
+tests/installer/test_model_setup.py::test_group_should_skip_false_when_digest_differs	gone: a new Triton image digest no longer rebuilds engines; the stamp (ONNX hash, TensorRT version, GPU architecture, build flags) decides, held by tests/installer/test_engine_stamps.py::test_a_new_triton_image_does_not_rebuild_engines_with_a_matching_stamp
+tests/installer/test_model_setup.py::test_group_should_skip_true_when_outputs_and_state_match	python: tests/installer/test_model_setup.py::test_group_should_skip_true_when_outputs_exist_and_models_are_ready
+tests/installer/test_model_setup.py::test_group_should_skip_false_when_no_state_file	gone: group_should_skip no longer reads state.json (the stamp decides, not the Triton image digest)

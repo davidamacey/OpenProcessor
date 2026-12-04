@@ -723,7 +723,8 @@ async def mark_needs_reauth(
 def syncable_statement(project: uuid.UUID) -> Select[Any]:
     """The one statement :func:`syncable_account_ids` sends (the plan test reads its plan): the project's
     accounts by the project prefix of ``uq_calendar_accounts_account_id``, each with its calendars by
-    ``uq_calendar_sources_account_external``."""
+    ``uq_calendar_sources_account_external``; or, from the calendars that are switched on, each one's account by
+    ``pk_calendar_accounts`` (the planner takes whichever has fewer rows to read)."""
     on = (
         select(1)
         .where(CalendarSource.account_key == CalendarAccount.account_key, CalendarSource.enabled)

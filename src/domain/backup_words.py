@@ -164,8 +164,8 @@ _LEFT_OUT_SECRETS = (
 _LEFT_OUT_ACTIVITY = 'The activity log is not copied; it is emptied on every restore.'
 _LEFT_OUT_MONITORING = 'Monitoring history (Prometheus, Grafana, Loki) is not copied.'
 _LEFT_OUT_ORIGINALS = (
-    'Uploaded originals are not copied by this place. Turn the choice on to copy them, '
-    'or keep another copy of them.'
+    'Your uploaded photos are not copied by this place. Turn on "Photos you uploaded" in its '
+    'settings to copy them, or keep another copy of them.'
 )
 _LEFT_OUT_BUCKET = (
     "Your photos are in a bucket and are not copied out of it. Rely on the bucket's own "
@@ -205,6 +205,15 @@ def not_included(
     if not sources:
         left.append(_LEFT_OUT_FOLDERS)
     return left
+
+
+def originals_warning(*, originals: bool, bucket: bool) -> str | None:
+    """The sentence a target card shows as a warning: this place does not copy the uploaded photos.
+
+    A bucket store has its own sentence in ``not_included`` (its photos are protected by the bucket), so it
+    warns of nothing here.
+    """
+    return None if originals or bucket else _LEFT_OUT_ORIGINALS
 
 
 def ago_words(seconds: float) -> str:
@@ -257,20 +266,23 @@ def _counted(n: int, one: str, many: str) -> str:
     return f'{n:,} {one if n == 1 else many}'
 
 
-def changes_since_sentence(photos: int, decisions: int) -> str:
-    """What changed in the library since a restore point, from the signed differences of two counts."""
+def lost_sentence(photos: int, decisions: int, *, since: str) -> str:
+    """What going back loses, from the signed growth of two counts: only what the library gained since ``since``
+    can be lost; fewer photos or decisions than then are not a loss."""
     parts = [
-        (_counted(about(abs(delta)), one, many), delta > 0)
+        _counted(about(delta), one, many)
         for delta, one, many in ((photos, 'photo', 'photos'), (decisions, 'decision', 'decisions'))
-        if delta
+        if delta > 0
     ]
     if not parts:
-        return 'About the same as then.'
-    if len({more for _, more in parts}) == 1:
-        word = 'more' if parts[0][1] else 'fewer'
-        return f'About {" and ".join(text for text, _ in parts)} {word} than then.'
-    mixed = [f'{text} {"more" if more else "fewer"}' for text, more in parts]
-    return f'About {" and ".join(mixed)} than then.'
+        return f'Nothing you added since {since}.'
+    return f'About {" and ".join(parts)} you added since {since}.'
+
+
+RESTORE_WHILE_RUNNING: Final = (
+    'Your library can be looked at but not changed while the copy is put back, and for a short time '
+    'it is not available at all.'
+)
 
 
 def point_summary(photos: int | None, models: int) -> str:

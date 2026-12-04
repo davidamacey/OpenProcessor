@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
+from src.db import roles, vector_ddl
 
 
 if TYPE_CHECKING:
@@ -32,11 +33,16 @@ PERSON_GROUPS: dict[str, tuple[str, str]] = {
     'training_runs': ('training_runs', ''),
 }
 # Tables the restore machinery writes itself (INTERFACE section 6, "Restore": step 6 truncates ``events``, step 8
-# adds the reconciled rows of ``backup_runs``, step 11 starts the health report jobs): never part of a count compare.
-RESTORE_WRITES = ('backup_runs', 'events', 'jobs')
+# adds the reconciled rows of ``backup_runs``, step 11 starts the health report jobs, whose attempts land in
+# ``job_attempts``, and the workers that come back register again in ``worker_capabilities``): never part of a
+# count compare.
+RESTORE_WRITES = ('backup_runs', 'events', 'job_attempts', 'jobs', 'worker_capabilities')
+# Every schema the app owns, from the app's own definitions: ``public`` plus the vector and the text schema.
+APP_SCHEMAS = ('public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA)
 TABLES_SQL = (
-    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
-    "AND table_type = 'BASE TABLE' ORDER BY 1"
+    'SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('  # nosec B608  schema names are the app's own constants
+    + ', '.join(f"'{name}'" for name in APP_SCHEMAS)
+    + ") AND table_type = 'BASE TABLE' ORDER BY 1, 2"
 )
 # Columns that change legitimately across a restore: identity counters, every time type, and the transaction ids
 # the restore settles (INTERFACE fact 4).
@@ -45,7 +51,11 @@ VOLATILE_COLUMNS_SQL = (
     "AND (is_identity = 'YES' OR data_type IN ('timestamp with time zone', 'timestamp without time zone', 'date', "
     "'time with time zone', 'time without time zone') OR udt_name = 'xid8') ORDER BY 1"
 )
-ORIGINALS_FIND = 'find {root}/projects -path "*/originals/*" -type f -exec sha256sum {{}} +'
+# A library that never stored an original has no ``projects`` folder: that is no originals, not an error.
+ORIGINALS_FIND = (
+    'if [ -d {root}/projects ]; then '
+    'find {root}/projects -path "*/originals/*" -type f -exec sha256sum {{}} +; fi'
+)
 HASH_TIMEOUT = 1800.0
 SHA256_HEX_LENGTH = 64
 
@@ -61,10 +71,15 @@ def quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def count_sql(tables: Iterable[str]) -> str:
+def table_key(schema: str, table: str) -> str:
+    """The name a table has in the backup manifest's row counts: bare in ``public``, else ``schema.table``."""
+    return table if schema == 'public' else f'{schema}.{table}'
+
+
+def count_sql(tables: Iterable[tuple[str, str]]) -> str:
     return ' UNION ALL '.join(
-        f"SELECT '{t}', count(*) FROM {quote_ident(t)}"  # nosec B608  names come from information_schema, quoted
-        for t in tables
+        f"SELECT '{table_key(s, t)}', count(*) FROM {quote_ident(s)}.{quote_ident(t)}"  # nosec B608  names come from information_schema, quoted
+        for s, t in tables
     )
 
 
@@ -95,8 +110,8 @@ def parse_sha256sum(output: str) -> dict[str, str]:
 
 
 def take_counts(stack: Stack) -> dict[str, int]:
-    """The exact row count of every table of the live database."""
-    tables = [row[0] for row in stack.psql(TABLES_SQL)]
+    """The exact row count of every table of every schema the app owns, keyed as the manifest keys them."""
+    tables = [(row[0], row[1]) for row in stack.psql(TABLES_SQL)]
     return {t: int(n) for t, n in stack.psql(count_sql(tables))}
 
 

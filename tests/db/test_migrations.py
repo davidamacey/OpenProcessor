@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0039_phone_sync'
+HEAD = '0043_place_parents'
 
 
 def test_there_is_exactly_one_head() -> None:

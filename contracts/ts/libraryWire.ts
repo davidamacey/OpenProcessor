@@ -418,6 +418,7 @@ export interface BackupOverview {
   kept_database: KeptDatabase | null;
   maintenance: MaintenanceState;
   add_target_hint: string;
+  add_target_command: string;
   time_zones: string[];
 }
 
@@ -465,6 +466,7 @@ export interface BackupTarget {
   retention: RetentionPolicy;
   includes: BackupIncludes;
   verify_every_days: number;
+  warnings: string[];
   not_included: string[];
   last_run: BackupRun | null;
   last_success_at: string | null;
@@ -1763,6 +1765,7 @@ export interface KeptDatabase {
   sentence: string;
   undo_message: string;
   discard_message: string;
+  lost_by_undo: string | null;
 }
 
 export interface KeptForModels {
@@ -2913,7 +2916,7 @@ export interface PhotoDetail {
   has_text_lines: boolean;
   panorama: string | null;
   media_kind: string;
-  motion_note: string | null;
+  motion: PhotoMotion | null;
   hdr_kind: string | null;
   hdr_label: string | null;
   phone_hints: PhotoHint[];
@@ -2981,6 +2984,11 @@ export interface PhotoMeanings {
 
 export interface PhotoMeaningsQuery {
   kind: string[] | null;
+}
+
+export interface PhotoMotion {
+  code: string;
+  note: string;
 }
 
 export interface PhotoNeighbours {
@@ -3662,7 +3670,8 @@ export interface RestorePoint {
   verified_at: string | null;
   confirm_phrase: string;
   estimate_minutes: number | null;
-  changes_since: string | null;
+  lost_by_restoring: string | null;
+  while_running: string;
   summary: string;
   note: string;
 }
@@ -3917,9 +3926,10 @@ export interface SetupInfo {
 }
 
 export interface SetupLinkAnswer {
-  setup_link: string;
+  setup_link: string | null;
   setup_expires_at: string;
-  warning: string;
+  queued: boolean;
+  warning: string | null;
 }
 
 export interface SetupPasswordRequest {
@@ -3932,6 +3942,8 @@ export interface ShareActivity {
   items: ShareActivityItem[];
   next_after: string | null;
   comments_enabled: boolean;
+  comments_off_sentence: string | null;
+  comment_max_length: number;
 }
 
 export interface ShareActivityItem {
@@ -3942,6 +3954,7 @@ export interface ShareActivityItem {
   image_id: string | null;
   thumbnail_url: string | null;
   n_photos: number | null;
+  sentence: string;
   created_at: string;
   can_delete: boolean;
 }
@@ -4027,6 +4040,7 @@ export interface SharedAlbum {
   description: string | null;
   owner_name: string;
   role: string;
+  role_label: string;
   cover_url: string | null;
   photo_count: number;
   sort: string;
@@ -4039,6 +4053,8 @@ export interface SharedAlbum {
   can_edit: boolean;
   can_comment: boolean;
   can_leave: boolean;
+  comments_off_sentence: string | null;
+  comment_max_length: number;
 }
 
 export interface SharedAlbumDeleteLine {
@@ -4143,6 +4159,7 @@ export interface SharedPhoto {
   image_id: string;
   width: number;
   height: number;
+  alt: string;
   thumbnail_url: string;
   preview_url: string;
   full_url: string;
@@ -4156,6 +4173,7 @@ export interface SharedPhotoDetail {
   image_id: string;
   width: number;
   height: number;
+  alt: string;
   thumbnail_url: string;
   preview_url: string;
   full_url: string;
@@ -4172,6 +4190,8 @@ export interface SharedPhotoDetail {
   people: SharedPerson[];
   can_download: boolean;
   can_comment: boolean;
+  liked_by_me: boolean;
+  comment_max_length: number;
 }
 
 export interface SharedPhotos {

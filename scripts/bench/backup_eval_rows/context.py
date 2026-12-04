@@ -6,9 +6,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from scripts.bench._eval_api import API_PREFIX, HttpApi, wait_job
+import httpx
+
+from scripts.bench._eval_api import API_PREFIX, JOB_POLL_SECONDS, TERMINAL, HttpApi, wait_job
 from scripts.bench.backup_eval_rows import wire
-from scripts.bench.backup_eval_rows.stack import StackError
+from scripts.bench.backup_eval_rows.stack import StackError, poll
 
 
 if TYPE_CHECKING:
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
 JOB_SECONDS = 1800.0
 RESTORE_SECONDS = 3600.0
 DONE = 'completed'
+HTTP_UNAVAILABLE = 503
 
 
 class GlobalApi(HttpApi):
@@ -60,6 +63,7 @@ class Ctx:
     headers: dict[str, str] | None = (
         None  # the person's key header, for the calls a row makes itself
     )
+    wapi: Any = None  # a workspace project's routes: training is refused in a library (409 project_is_library)
     shared: dict[str, Any] = field(default_factory=dict)
 
     def target(self, name: str) -> TargetSpec:
@@ -74,13 +78,39 @@ def path(template: str, **parts: str) -> str:
     return template.format(**parts)
 
 
-def finish_job(ctx: Ctx, ref: dict[str, Any], seconds: float | None = None) -> str:
-    """Wait for the job a route answered with; a job past ``seconds`` is a ``StackError``."""
-    try:
-        status = wait_job(ctx.api, str(ref[wire.JOB_ID]), seconds or ctx.options.job_seconds)
-    except SystemExit as exc:
-        raise StackError(str(exc)) from exc
-    return status
+def finish_job(
+    ctx: Ctx,
+    ref: dict[str, Any],
+    seconds: float | None = None,
+    *,
+    through_maintenance: bool = False,
+) -> str:
+    """Wait for the job a route answered with; a job past ``seconds`` is a ``StackError``.
+
+    A restore holds the install in maintenance while it swaps: ``GET /jobs/<id>`` then answers the documented
+    ``503`` (error ``maintenance``) and, once the swap is done, the job again. ``through_maintenance`` keeps asking
+    through that answer; any other failure still raises.
+    """
+    job_id, limit = str(ref[wire.JOB_ID]), seconds or ctx.options.job_seconds
+    if not through_maintenance:
+        try:
+            return wait_job(ctx.api, job_id, limit)
+        except SystemExit as exc:
+            raise StackError(str(exc)) from exc
+
+    def terminal() -> str | None:
+        try:
+            status = str(ctx.api.get(path(wire.JOB, job_id=job_id))['status'])
+        except httpx.HTTPStatusError as exc:
+            if (
+                exc.response.status_code == HTTP_UNAVAILABLE
+                and wire.MAINTENANCE_ERROR in exc.response.text
+            ):
+                return None
+            raise
+        return status if status in TERMINAL else None
+
+    return poll(ctx.stack.clock, terminal, limit, f'job {job_id} to finish', JOB_POLL_SECONDS)
 
 
 def overview(ctx: Ctx) -> dict[str, Any]:

@@ -14,7 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, system_actor
 from src.tasks.runtime.context import JobResult
 from src.tasks.runtime.register import register_job
 
@@ -51,7 +51,12 @@ async def project_delete(ctx: JobContext) -> dict[str, Any]:
         await ctx.checkpoint({'table': table, 'deleted': deleted})
         await ctx.progress(0, None, 'rows', {'table': table, 'deleted': deleted})
 
-    finished = await delete_project_finish(slug=slug, on_rows_deleted=rows_deleted)
+    # The route authorised the delete (project owner). The purge removes every row of the project,
+    # the starter's own membership among them; as that person every later bind of the project
+    # would be refused (not_a_member) and the row would stay 'deleting'. The finish of an
+    # authorised delete is the system's, as is the sweep's resume of a stranded one.
+    with system_actor(f'project delete finish {slug}'):
+        finished = await delete_project_finish(slug=slug, on_rows_deleted=rows_deleted)
     cleanup = finished.mlflow_cleanup.to_wire()
     await apublish_global_event(
         'project.deleted',

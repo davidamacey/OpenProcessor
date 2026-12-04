@@ -670,7 +670,7 @@ fn request_of<'a>(
 }
 
 /// The refusal of a 4xx: the served code and sentence of `{"detail": {"error", "message"}}`.
-fn refusal(response: &Response) -> ClientError {
+pub(crate) fn refusal(response: &Response) -> ClientError {
     let detail: serde_json::Value =
         serde_json::from_slice(&response.body).unwrap_or(serde_json::Value::Null);
     let text = |key: &str| {

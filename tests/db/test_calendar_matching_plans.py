@@ -95,7 +95,9 @@ CASES: tuple[tuple[str, str, str], ...] = (
         ),
     ),
     (
-        'uq_calendar_accounts_account_id',
+        # the tick's accounts: from the project's prefix of the account id index, or (as the planner takes it
+        # for the project's few enabled calendars) from those calendars to their accounts by the primary key
+        'uq_calendar_accounts_account_id|pk_calendar_accounts',
         'calendar_accounts',
         '__tick__',
     ),
@@ -156,8 +158,8 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "+ interval '40 minutes', 3, false, 'v1', %(det)s, 'Sintra, Portugal' FROM generate_series(1, %(n)s) g"
         ),
         (
-            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
-            "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status, secret_ciphertext, '
+            "secret_key_id) SELECT %(p)s, 'ics_url', 'a' || g, 'active', '\\x01'::bytea, 'k1' FROM generate_series(1, 20) g"
         ),
         (
             'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone, enabled) '
@@ -173,8 +175,9 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "'default', now() FROM generate_series(1, %(n)s) g"
         ),
         (
-            'INSERT INTO calendar_accounts (project_id, provider, display_name, provider_subject, status) '
-            "SELECT %(p)s, 'google', 'g-' || g, 'sub-' || g || '-' || %(base)s, 'active' "
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, provider_subject, status, '
+            "secret_ciphertext, secret_key_id) SELECT %(p)s, 'google', 'g-' || g, 'sub-' || g || '-' || %(base)s, "
+            "'active', '\\x01'::bytea, 'k1' "
             'FROM generate_series(1, 5000) g'
         ),
         (
@@ -232,6 +235,7 @@ def planner(pg):
         analyse(
             conn,
             'event_details',
+            'calendar_accounts',
             'calendar_events',
             'calendar_matches',
             'calendar_sources',

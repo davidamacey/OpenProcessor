@@ -384,10 +384,8 @@ async def test_a_job_already_live_for_the_same_file_is_not_counted_twice(
 async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
     jobs: Jobs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def to_send(
-        _s: Any, _p: Any, after: int, stale: dt.datetime, n: int
-    ) -> list[tuple[int, uuid.UUID]]:
-        assert (after, n) == (0, 200)
+    async def to_send(_s: Any, _p: Any, stale: dt.datetime, n: int) -> list[tuple[int, uuid.UUID]]:
+        assert n == 200
         assert stale == NOW - dt.timedelta(minutes=5)
         return [(1, uuid.UUID(int=1)), (2, uuid.UUID(int=2))]
 

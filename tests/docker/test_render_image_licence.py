@@ -233,7 +233,7 @@ def test_the_images_ffmpeg_has_the_encoders_and_filters_the_graph_uses() -> None
     assert 'libx264' in encoders
     assert 'libfdk_aac' not in encoders
     filters = _in_image('-hide_banner', '-filters')
-    for name in ('zoompan', 'xfade', 'overlay', 'gblur', 'concat'):
+    for name in ('zoompan', 'xfade', 'overlay', 'gblur', 'concat', 'tonemapx', 'tonemap_cuda'):
         assert re.search(rf'\b{name}\b', filters), name
     assert re.search(r'ffmpeg version (7|8)\.', _in_image('-hide_banner', '-version')), (
         '-/filter_complex needs FFmpeg 7.0 or later'

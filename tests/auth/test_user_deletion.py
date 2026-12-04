@@ -301,11 +301,13 @@ async def test_a_person_with_no_library_becomes_a_tombstone_that_keeps_the_row(
     assert (gone.password_hash, gone.pin_hash) == (None, None)
     assert key not in extra.oidc
     assert extra.leftovers_deleted == [key]
+    assert extra.forgotten == [key]
     assert world.audit[-1]['kind'] == 'user_deleted'
     assert world.audit[-1]['subject_user_key'] == key
     assert world.users[key].id is not None
     again = await accounts_tick.tick()
     assert again.tombstoned == []
+    assert extra.forgotten == [key]
     assert world.kinds().count('user_deleted') == 1
 
 

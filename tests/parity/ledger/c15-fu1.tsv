@@ -1,0 +1,1 @@
+tests/schemas/test_sharing_wire.py::test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet	gone: renamed to test_the_sharing_routers_mount_under_their_prefixes_and_every_route_is_classified in the same file; the routers hold routes now, so it checks the mounts and that ROUTE_ACCESS classifies every route (lane c15-fu1)

@@ -45,7 +45,7 @@ from src.services.engine_inference import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -301,24 +301,30 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
     return LibraryRows(faces, vectors, text, signals, ledger)
 
 
-async def pending_face_work(session: AsyncSession, photo_keys: Iterable[int]) -> list[LedgerEntry]:
-    """Both face ledger rows ``pending`` for photos new to the bound library.
+async def pending_face_work(
+    session: AsyncSession, media_kinds: Mapping[int, str]
+) -> list[LedgerEntry]:
+    """The face ledger rows ``pending`` for photos new to the bound library (``photo_key`` to its ``media_kind``).
 
-    Every path that adds a photo to a library writes them in its transaction (INTERFACE section 7,
-    through :func:`~src.services.curation.ingest_index.store_new_photos`), so the hidden set of a
-    person rule finds each photo not yet checked for faces through ``ix_analysis_ledger_open`` and
-    never reads the library for a row that is not there. :func:`store_library` then records the
-    face branch's answer over the first row; a photo the engine gave no library answer keeps both
-    ``pending``.
+    A photo gets ``face_detector`` and ``face_grouping`` (INTERFACE section 7, through
+    :func:`~src.services.curation.ingest_index.store_new_photos`), so the hidden set of a person rule
+    finds each photo not yet checked for faces through ``ix_analysis_ledger_open`` and never reads the
+    library for a row that is not there. A video gets only ``face_detector``: its ``face_grouping`` row
+    is written when its analysis finishes (``analyse_ports.Ports.finish_video``), so the people work
+    list never reads the backlog of unanalysed videos; its open detector row keeps it hidden meanwhile.
+    :func:`store_library` then records the face branch's answer over the first row; a photo the engine
+    gave no library answer keeps its rows ``pending``.
     """
-    keys = sorted(set(photo_keys))
-    if not keys:
+    if not media_kinds:
         return []
-    kinds = (
-        ('face_detector', await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))),
-        ('face_grouping', await face_grouping_analyser(session)),
-    )
-    return [LedgerEntry(key, kind, analyser, 'pending') for key in keys for kind, analyser in kinds]
+    detector = await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))
+    grouping = await face_grouping_analyser(session)
+    entries: list[LedgerEntry] = []
+    for key in sorted(media_kinds):
+        entries.append(LedgerEntry(key, 'face_detector', detector, 'pending'))
+        if media_kinds[key] != 'video':
+            entries.append(LedgerEntry(key, 'face_grouping', grouping, 'pending'))
+    return entries
 
 
 async def store_library(

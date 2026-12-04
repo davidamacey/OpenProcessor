@@ -84,6 +84,7 @@ final class AppModel {
       libraryName = environment.defaults.string(forKey: Stored.libraryName)
       do {
         core = try openCore(library: slug, secret: environment.secrets.read(SecretAccount.deviceKey))
+        attachBackup()
         phase = .ready
       } catch {
         phase = .chooseLibrary
@@ -215,6 +216,7 @@ final class AppModel {
         appVersion: environment.appVersion, lastBackupAt: nil, lastError: nil, settings: settings.reported())
       _ = try await opened.backup().reportDevice(info: info, cancel: cancel)
       core = opened
+      attachBackup()
       environment.defaults.set(slug, forKey: Stored.library)
       environment.defaults.set(libraryName, forKey: Stored.libraryName)
       phase = .ready
@@ -258,6 +260,7 @@ final class AppModel {
     }
     core?.setCredential(secret: nil)
     core = nil
+    attachBackup()
     forgetEverything()
     server = nil
     librarySlug = nil
@@ -270,6 +273,11 @@ final class AppModel {
   }
 
   // MARK: Helpers
+
+  /// The backup follows the open core (and stops with it at sign-out).
+  private func attachBackup() {
+    BackupCenter.shared.attach(core: core, library: librarySlug, environment: environment, settings: settings)
+  }
 
   private func openCore(library: String?, secret: String?) throws -> Core {
     let data = environment.paths.data(for: library).path
@@ -293,7 +301,7 @@ final class AppModel {
     case .Refused(_, _, let message): return message
     case .Server(let status): return String(localized: "The server failed (\(status)). Try again.")
     case .Cancelled: return String(localized: "Cancelled.")
-    case .Gone: return String(localized: "This photo is no longer in your library.")
+    case .Gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
     case .Failed(let message): return message
     }
   }

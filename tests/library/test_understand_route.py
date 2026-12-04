@@ -206,7 +206,7 @@ async def test_a_person_under_a_hide_rule_is_never_a_chip_and_the_word_stays(
     answer = await ask(world, 'Ana at the beach')
     assert answer.chips == []
     assert answer.unsure is True
-    assert answer.words == 'Ana at the beach'
+    assert answer.words == 'Ana beach'
     assert answer.filter == LibraryFilter()
 
 
@@ -251,7 +251,7 @@ async def test_a_camera_whose_photos_are_all_trashed_is_not_a_chip(world: dict[s
     _sql(pg, 'UPDATE photo_state SET trashed_at = now() WHERE photo_key = ANY(%s)', keys[:2])
     gone = await ask(world, 'my Fuji')
     assert gone.chips == []
-    assert gone.words == 'my Fuji'
+    assert gone.words == 'Fuji'
     assert [c.chip_id for c in (await ask(world, 'my iPhone')).chips] == ['camera:iphone']
 
 

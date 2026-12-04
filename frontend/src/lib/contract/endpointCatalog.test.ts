@@ -127,7 +127,9 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_embeddingSpaces.ts',
   'lib/api_backup.ts',
   'lib/api_sharing.ts',
+  'lib/api_sharingRecipient.ts',
   'lib/api_libraryPhones.ts',
+  'lib/components/sharing/link/linkUpload.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -140,6 +142,7 @@ const PROJECT_PREFIX_SCANNED_FILES = [
   'lib/api_projects.ts',
   'lib/api_combine.ts',
   'lib/api_libraryCalendar.ts',
+  'lib/api_sharingRecipient.ts',
 ] as const;
 
 function read(rel: string): string {
@@ -300,6 +303,18 @@ const MANUAL_OVERRIDES: Array<{
     file: 'lib/api_library.ts',
     marker: 'export function getTimelineBuckets(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnMonths(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnPhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit'],
   },
   {
     file: 'lib/api_library.ts',
@@ -652,8 +667,6 @@ const PENDING_ROUTES: Array<{
 }> = [
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
-  { route: 'GET /library/videos/*/moments', lane: 'L-VSR', chapter: 14 },
-  { route: 'GET /library/videos/*/people', lane: 'L-VFT', chapter: 14 },
   { route: 'GET /library/shares/choices', lane: 'L-AL', chapter: 15 },
   { route: 'GET /library/albums/*/share', lane: 'L-AL', chapter: 15 },
   { route: 'PUT /library/albums/*/share', lane: 'L-AL', chapter: 15 },
@@ -672,29 +685,10 @@ const PENDING_ROUTES: Array<{
   { route: 'POST /library/partners', lane: 'L-PA', chapter: 15 },
   { route: 'PATCH /library/partners/*', lane: 'L-PA', chapter: 15 },
   { route: 'DELETE /library/partners/*', lane: 'L-PA', chapter: 15 },
-  { route: 'GET /library/people/*/links', lane: 'L-SP', chapter: 15 },
-  { route: 'POST /library/people/*/links/find', lane: 'L-SP', chapter: 15 },
-  { route: 'POST /library/people/*/links/*/accept', lane: 'L-SP', chapter: 15 },
-  { route: 'POST /library/people/*/links/*/refuse', lane: 'L-SP', chapter: 15 },
-  { route: 'DELETE /library/people/*/links/*', lane: 'L-SP', chapter: 15 },
-  { route: 'PUT /library/people/*/share_optout', lane: 'L-SP', chapter: 15 },
-  { route: 'GET /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'POST /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'PATCH /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'DELETE /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'PUT /account/groups/*/members', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'GET /account/people', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'GET /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
-  { route: 'PUT /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
-  {
-    route: 'GET /notifications/unsubscribe/*',
-    lane: 'L-EM',
-    chapter: 15,
-    scope: 'global',
-  },
   { route: 'POST /account/devices/connect', lane: 'L-DC', chapter: 16, scope: 'global' },
   { route: 'GET /shared', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/partners', lane: 'L-PA', chapter: 15, scope: 'global' },
+  { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*/photos', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*/photos/*', lane: 'L-AL', chapter: 15, scope: 'global' },
@@ -732,6 +726,7 @@ const PENDING_ROUTES: Array<{
   { route: 'GET /s/*/photos/*', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/zip', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'GET /s/*/zip/*', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
 ];
 const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
   `${scope}:${route}`;

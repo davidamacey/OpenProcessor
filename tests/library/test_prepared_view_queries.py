@@ -76,7 +76,7 @@ def no_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _row(**playable: Any) -> SimpleNamespace:
-    video = {'video_key': 41, '_mapping': {'video_key': 41}}
+    video = {'photo_key': 41, '_mapping': {'photo_key': 41}}
     return SimpleNamespace(**video, **{**COLUMNS, **playable})
 
 

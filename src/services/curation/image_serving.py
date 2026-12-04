@@ -286,10 +286,20 @@ async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str
     except WireIdError as exc:
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
     async with project_tx(session, project_id):
-        found = await photo_reads.photo_source(session, project_id, wanted)
-    if found is None or not await may_read(found):
+        found = await read_photo(session, project_id, wanted)
+    if found is None:
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
     return found
+
+
+async def read_photo(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
+) -> PhotoSource | None:
+    """The photo read inside the caller's open transaction, through the locked-folder gate
+    (:func:`may_read`): ``None`` for a missing photo and for a locked one this request may not read. For a
+    caller that owns its transaction (a share's read-only one); everyone else uses :func:`find_photo`."""
+    found = await photo_reads.photo_source(session, project_id, image_id)
+    return found if found is not None and await may_read(found) else None
 
 
 async def may_read(photo: PhotoSource) -> bool:

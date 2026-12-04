@@ -1,0 +1,189 @@
+@preconcurrency import OPPhoneCore
+import SwiftUI
+import UIKit
+
+/// The Backup tab: what is backed up, waiting and failing (the core's counts and its failures with their
+/// served sentences), what to back up, and Back up now. Its four states: loading (the first pass has not
+/// told yet), empty (no access to the photos, or nothing to back up), failed (the pass's sentence) and
+/// full.
+struct BackupScreen: View {
+  let controller: BackupController
+
+  var body: some View {
+    content
+      .navigationTitle("Backup")
+      .task { controller.refreshStatus() }
+  }
+
+  @ViewBuilder private var content: some View {
+    if !controller.access.canRead {
+      AccessNeeded(controller: controller)
+    } else if case .failed(let sentence) = controller.phase {
+      ContentUnavailableView {
+        Label("Backup stopped", systemImage: "exclamationmark.icloud")
+      } description: {
+        Text(verbatim: sentence).accessibilityIdentifier("backup.error")
+      } actions: {
+        BackUpNowButton(controller: controller)
+      }
+    } else if let status = controller.status, !(status.isEmpty && controller.phase == .running) {
+      if status.isEmpty {
+        ContentUnavailableView {
+          Label("Nothing to back up yet", systemImage: "photo.on.rectangle")
+        } description: {
+          Text("New photos and videos on this iPhone are backed up as they arrive.")
+            .accessibilityIdentifier("backup.empty")
+        } actions: {
+          NavigationLink("Choose what to back up") { AlbumPicker(controller: controller) }
+            .accessibilityIdentifier("backup.scope")
+        }
+      } else {
+        BackupStatusList(controller: controller, status: status)
+      }
+    } else {
+      ProgressView("Reading this iPhone's photos")
+        .accessibilityIdentifier("backup.loading")
+    }
+  }
+}
+
+/// No access yet (one next step: ask), or access refused (one next step: the Settings app).
+private struct AccessNeeded: View {
+  let controller: BackupController
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    ContentUnavailableView {
+      Label("Allow access to your photos", systemImage: "photo.badge.exclamationmark")
+    } description: {
+      Text("Cropwright backs up your photos and videos, unchanged, to your own server.")
+        .accessibilityIdentifier("backup.empty")
+    } actions: {
+      if controller.access == .undetermined {
+        Button("Allow access") {
+          Task {
+            await controller.requestAccess()
+            await controller.run(.appOpen)
+          }
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("backup.allow")
+      } else {
+        Button("Open Settings") {
+          if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("backup.settings")
+      }
+    }
+  }
+}
+
+/// The full state: the counts, the scope, the failures and Back up now.
+private struct BackupStatusList: View {
+  let controller: BackupController
+  let status: BackupStatus
+
+  var body: some View {
+    List {
+      Section {
+        count("Backed up", status.backedUp, symbol: "checkmark.icloud", id: "backup.count.backedUp")
+        count("Waiting", status.waiting, symbol: "clock", id: "backup.count.waiting")
+        count("Failed", status.failed, symbol: "exclamationmark.triangle", id: "backup.count.failed")
+        if controller.phase == .running {
+          HStack {
+            ProgressView()
+            Text("Backing up")
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("backup.running")
+        }
+      } header: {
+        Text("This iPhone")
+      }
+      Section {
+        NavigationLink {
+          AlbumPicker(controller: controller)
+        } label: {
+          LabeledContent("Back up", value: scopeWords)
+        }
+        .accessibilityIdentifier("backup.scope")
+        if controller.access == .limited {
+          Text("Cropwright can read only the photos you chose. Allow full access in Settings to back up all of them.")
+            .font(.footnote)
+            .accessibilityIdentifier("backup.limited")
+        }
+      }
+      if !controller.failures.isEmpty {
+        Section("Not backed up yet") {
+          ForEach(Array(controller.failures.enumerated()), id: \.offset) { _, failure in
+            Label {
+              Text(verbatim: FailureWords.sentence(of: failure))
+            } icon: {
+              Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+            }
+          }
+          if controller.moreFailures != nil {
+            Button("Show more") { controller.loadMoreFailures() }
+              .accessibilityIdentifier("backup.failures.more")
+          }
+        }
+      }
+      Section {
+        BackUpNowButton(controller: controller)
+      } footer: {
+        Text("iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.")
+      }
+    }
+  }
+
+  private var scopeWords: String {
+    switch controller.scope {
+    case .everything: return String(localized: "All photos")
+    case .albums(let albums): return String(localized: "Albums chosen: \(albums.count)")
+    }
+  }
+
+  private func count(_ title: LocalizedStringKey, _ value: UInt64, symbol: String, id: String) -> some View {
+    LabeledContent {
+      Text(value, format: .number)
+    } label: {
+      Label(title, systemImage: symbol)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier(id)
+  }
+}
+
+extension BackupStatus {
+  /// Nothing listed yet: nothing backed up, waiting or failing.
+  fileprivate var isEmpty: Bool { backedUp + waiting + failed == 0 }
+}
+
+/// The words of a failure: the sentence the core holds (the server's for a refusal, this app's for an
+/// export), or this app's words for the two codes that carry none.
+enum FailureWords {
+  static func sentence(of failure: BackupFailure) -> String {
+    if let sentence = failure.sentence { return sentence }
+    switch failure.code {
+    case "offline": return String(localized: "The server could not be reached. It is tried again later.")
+    default: return String(localized: "The server could not take the file. It is tried again later.")
+    }
+  }
+}
+
+/// Starts a pass now; on iOS 26 and later it goes on with the system's progress when the app is left.
+private struct BackUpNowButton: View {
+  let controller: BackupController
+
+  var body: some View {
+    Button {
+      BackUpNow.start(controller)
+    } label: {
+      Label("Back up now", systemImage: "arrow.clockwise.icloud")
+    }
+    .buttonStyle(.borderedProminent)
+    .disabled(controller.phase == .running)
+    .accessibilityIdentifier("backup.now")
+  }
+}

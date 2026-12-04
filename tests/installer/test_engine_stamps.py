@@ -112,12 +112,11 @@ def _installed(tmp_path: Path, group: str, stamps: dict[str, str]) -> str:
         plan.parent.mkdir(parents=True, exist_ok=True)
         plan.write_text('x')
     (tmp_path / '.install').mkdir(exist_ok=True)
-    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:abc"}')
     (tmp_path / '.install' / 'groups.tsv').write_text(f'{group}\tok\t5\n')
     (tmp_path / '.install' / 'precision.tsv').write_text(''.join(stamps.values()))
     _put_onnx(tmp_path, group)
     return (
-        f'source {LIB}; OP_DIR="{tmp_path}"; MODEL_SETUP_TRITON_DIGEST=sha256:abc; {STAMP_STUBS}'
+        f'source {LIB}; OP_DIR="{tmp_path}"; {STAMP_STUBS}'
         'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; '
         'dc() { return 0; }; '
     )
@@ -322,12 +321,11 @@ def test_an_unstamped_engine_that_cannot_be_verified_is_rebuilt(
 
 def test_a_missing_pe_stamp_is_never_adopted(tmp_path: Path, bash) -> None:
     prelude = (
-        f'source {LIB}; OP_DIR="{tmp_path}"; MODEL_SETUP_TRITON_DIGEST=sha256:abc; {STAMP_STUBS}'
+        f'source {LIB}; OP_DIR="{tmp_path}"; {STAMP_STUBS}'
         'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; '
         'dc() { touch "$OP_DIR/rebuilt"; return 0; }; '
     )
     (tmp_path / '.install').mkdir()
-    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:abc"}')
     for rel in ('models/pe_image_encoder/1/model.plan', 'pytorch_models/pe_image_encoder.onnx'):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text('x')
@@ -625,3 +623,81 @@ def test_a_failing_preload_stops_the_group_instead_of_rebuilding(tmp_path: Path,
     out = bash('set -e; ' + prelude + 'model_setup_run_group yolo; echo "rc=$?"')
     assert 'rc=0' not in out.stdout
     assert not (tmp_path / 'rebuilt').exists()
+
+
+# ---- the stamp, not the Triton image, decides whether an engine is rebuilt ----
+
+
+@pytest.mark.parametrize('group', GROUPS)
+def test_a_new_triton_image_does_not_rebuild_engines_with_a_matching_stamp(
+    tmp_path: Path, bash, group: str
+) -> None:
+    """Every upgrade brings a new Triton image digest; the engines (about 27 minutes of builds) are
+    rebuilt only when what they were built from changed: the ONNX, TensorRT, the GPU architecture or the
+    build flags, which the stamp holds."""
+    # state.json holds the digest of the Triton image of the last install; the upgrade brings another
+    (tmp_path / '.install').mkdir(exist_ok=True)
+    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:old"}')
+    prelude = (
+        _installed(tmp_path, group, _good_stamps(group)) + 'MODEL_SETUP_TRITON_DIGEST=sha256:new; '
+    )
+    out = bash(prelude + f'model_setup_run_group {group}').stdout
+    assert 'up to date, skipped' in out
+
+
+@pytest.mark.parametrize('group', GROUPS)
+def test_another_tensorrt_version_rebuilds_the_group(tmp_path: Path, bash, group: str) -> None:
+    prelude = (
+        _installed(tmp_path, group, _good_stamps(group)) + '_ms_trt_version() { echo v120000; }; '
+    )
+    out = bash(prelude + f'model_setup_run_group {group}').stdout
+    assert 'skipped' not in out
+    assert 'built with TensorRT v110100, now v120000' in out
+
+
+@pytest.mark.parametrize('group', GROUPS)
+def test_a_stamp_without_a_tensorrt_version_rebuilds_the_group(
+    tmp_path: Path, bash, group: str
+) -> None:
+    stamps = {m: row.replace('\tv110100\t', '\t\t', 1) for m, row in _good_stamps(group).items()}
+    out = bash(_installed(tmp_path, group, stamps) + f'model_setup_run_group {group}').stdout
+    assert 'skipped' not in out
+    assert 'stamp has no TensorRT version' in out
+
+
+def test_an_unreadable_tensorrt_version_does_not_force_a_rebuild(tmp_path: Path, bash) -> None:
+    """With the export image not answering there is nothing to compare; the engines are READY."""
+    prelude = _installed(tmp_path, 'ocr', _good_stamps('ocr')) + '_ms_trt_version() { :; }; '
+    assert 'up to date, skipped' in bash(prelude + 'model_setup_run_group ocr').stdout
+
+
+@pytest.mark.parametrize('group', GROUPS)
+def test_an_old_stamp_without_the_onnx_hash_rebuilds_once_then_carries_it(
+    tmp_path: Path, bash, group: str
+) -> None:
+    old = {m: row.replace(_sha(m), '') for m, row in _good_stamps(group).items()}
+    prelude = _installed(tmp_path, group, old)
+    first = bash(prelude + f'model_setup_run_group {group}').stdout
+    assert 'stamp has no ONNX hash' in first
+    assert 'skipped' not in first
+    assert {m: r[5] for m, r in _rows(tmp_path).items()} == {m: _sha(m) for m in ENGINES[group]}
+    second = bash(prelude + f'model_setup_run_group {group}').stdout
+    assert 'up to date, skipped' in second
+
+
+@pytest.mark.parametrize('group', GROUPS)
+def test_a_build_whose_onnx_is_not_on_the_host_still_carries_a_hash_field(
+    tmp_path: Path, bash, group: str
+) -> None:
+    """The export runs in a container: when its ONNX is not under the install dir the stamp says so
+    ("-", the adopted-engine placeholder) instead of an empty field, which every later run took for an old
+    stamp and rebuilt, upgrade after upgrade."""
+    (tmp_path / '.install').mkdir()
+    prelude = (
+        f'source {LIB}; OP_DIR="{tmp_path}"; sleep() {{ :; }}; {STAMP_STUBS} '
+        'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; dc() { return 0; }; '
+    )
+    assert 'rc=0' in bash(prelude + f'model_setup_run_group {group}; echo "rc=$?"').stdout
+    assert {r[5] for r in _rows(tmp_path).values()} == {'-'}
+    again = bash(prelude + f'model_setup_run_group {group}').stdout
+    assert 'stamp has no ONNX hash' not in again

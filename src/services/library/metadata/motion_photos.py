@@ -24,12 +24,14 @@ from src.db.repos.analysers import (
     photos_needing,
     record_ledger,
 )
-from src.db.repos.library_files import NewPhotoFile, upsert_photo_files
 from src.db.repos.photos import load_photos
 from src.db.repos.projects import get_by_id
 from src.db.session import async_session_factory, project_tx
+from src.domain.gps_track import TRACKS_READER_VERSION
 from src.domain.motion_photo import LEDGER_KIND, MOTION_CLIP_MAX_BYTES, NOT_MOTION, REFUSAL_CODES
+from src.domain.video_codec import facts_of_streams
 from src.services.jobs.bound import bound_job_project
+from src.services.library.metadata.bundles import MotionMember, record_motion_members
 from src.services.periodic.runner import start_job_or_busy
 from src.tasks.runtime.context import JobContext, JobResult, Paused
 
@@ -91,7 +93,7 @@ async def run_page(
     )
     tally = Tally(photos=len(photos))
     ledger: list[LedgerEntry] = []
-    members: list[NewPhotoFile] = []
+    members: list[MotionMember] = []
     for photo, answer in zip(photos, answers, strict=True):
         if isinstance(answer, PhotoPathError):
             tally.unreadable += 1
@@ -99,9 +101,26 @@ async def run_page(
                 LedgerEntry(photo.photo_key, LEDGER_KIND, analyser, 'failed', answer.kind)
             )
         elif answer.destination is not None:
+            # the clip's stream facts are read here, outside the transaction, so its playback plan needs no
+            # ExifTool call per request; a clip that does not read is not recorded and asked for again
+            read = await photo_path.get_photo_path_client().tracks(
+                answer.destination, answer.size or 0
+            )
+            if isinstance(read, PhotoPathError):
+                tally.unreadable += 1
+                ledger.append(
+                    LedgerEntry(photo.photo_key, LEDGER_KIND, analyser, 'failed', read.kind)
+                )
+                continue
             tally.kept += 1
             members.append(
-                NewPhotoFile(photo.photo_key, 'motion', answer.destination, answer.size or 0)
+                MotionMember(
+                    photo.photo_key,
+                    answer.destination,
+                    answer.size or 0,
+                    facts_of_streams(read.streams, answer.size or 0),
+                    TRACKS_READER_VERSION,
+                )
             )
             ledger.append(LedgerEntry(photo.photo_key, LEDGER_KIND, analyser, 'done'))
         elif answer.reason == NOT_MOTION or answer.reason in REFUSAL_CODES:
@@ -115,7 +134,7 @@ async def run_page(
                 LedgerEntry(photo.photo_key, LEDGER_KIND, analyser, 'failed', 'unknown_reason')
             )
     async with async_session_factory()() as session, project_tx(session, project):
-        await upsert_photo_files(session, project, members)
+        await record_motion_members(session, project, project_key, members)
         await record_ledger(session, project, ledger)
     return photos[-1].photo_key, tally
 

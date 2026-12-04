@@ -528,6 +528,9 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     },
     # lane L-A3: the timeline
     ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
+    ('GET', '/library/photos/{image_id}/motion/playback'): lambda _p: {
+        'params': {'supported': 'original'}
+    },
     ('GET', '/library/timeline/locate'): lambda p: {'params': {'image_id': p['image_id']}},
     # lane L-A3: smart albums
     ('GET', '/library/smart_albums/{smart_album_id}/photos'): lambda _p: {
@@ -776,6 +779,14 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
             "the world has no active model to ask; the photo is found first (404 for another library's), "
             'so the refusal reads the library; the answer of a look-up is in '
             'tests/library/test_photo_lookup.py'
+        ),
+    ),
+    ('GET', '/library/photos/{image_id}/motion/playback'): (
+        404,
+        'the photo has no motion clip',
+        (
+            'the world holds no Live or motion photo, so the photo asked about has no clip to plan; the '
+            'plan of a clip is in tests/library/test_motion_photos.py'
         ),
     ),
 }

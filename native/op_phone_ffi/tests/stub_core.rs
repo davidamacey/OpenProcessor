@@ -7,8 +7,9 @@
 )]
 
 use op_phone_ffi::{
-    AssetDescription, CancelToken, Core, Directory, HintKind, HintPayload, HintReading, LabelScore,
-    LocalResource, PhoneError, PictureKind, ResourceKind, StubScenario, TitleDraft,
+    AssetDescription, CancelToken, Core, Directory, FailureStage, HintKind, HintPayload,
+    HintReading, HttpHeader, LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind,
+    StubScenario, TitleDraft, UploadAnswer,
 };
 use tempfile::TempDir;
 
@@ -91,12 +92,12 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
             local_ref: "L1".into(),
             kind: ResourceKind::Photo,
             modified_ms: 1,
-            size: 4096,
+            size: Some(4096),
             created_ms: 1,
         }])
         .unwrap();
     assert_eq!(listed.added, 1);
-    assert_eq!(backup.to_export(10).unwrap().len(), 1);
+    assert_eq!(backup.to_export(0, 10).unwrap().len(), 1);
     let hashes = backup
         .hash(
             "L1".into(),
@@ -282,4 +283,228 @@ async fn a_reading_the_server_would_refuse_and_a_draft_of_two_lines_are_refused_
         .await
         .unwrap_err();
     assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
+}
+
+#[tokio::test]
+async fn deletions_on_the_phone_are_marked_listed_and_forgotten_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    let mut resources = Vec::new();
+    for (n, local_ref) in ["L1", "L2"].into_iter().enumerate() {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        std::fs::write(&file, vec![u8::try_from(n).unwrap() + 3; 4096]).unwrap();
+        resources.push(LocalResource {
+            local_ref: local_ref.into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: i64::try_from(n).unwrap(),
+        });
+    }
+    backup.list(resources).unwrap();
+    for local_ref in ["L1", "L2"] {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        backup
+            .hash(
+                local_ref.into(),
+                ResourceKind::Photo,
+                file.to_string_lossy().into_owned(),
+            )
+            .await
+            .unwrap();
+    }
+    backup.check(CancelToken::new()).await.unwrap();
+    let file = dir.path().join("L1.jpg");
+    backup
+        .tus_upload(
+            "L1".into(),
+            ResourceKind::Photo,
+            file.to_string_lossy().into_owned(),
+            0,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap();
+    backup.verify(CancelToken::new()).await.unwrap();
+    assert_eq!(backup.status().unwrap().backed_up, 1);
+
+    // L1 is held and verified on the server; L2 was never uploaded.
+    let marked = backup
+        .phone_deleted(vec!["L1".into(), "L2".into()], 5)
+        .unwrap();
+    assert_eq!(marked, 1);
+    let page = backup.deleted_on_phone(None, 10).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(
+        (
+            page.items[0].local_ref.as_str(),
+            page.items[0].deleted_at_ms,
+            page.items[0].verified
+        ),
+        ("L1", 5, true)
+    );
+    let status = backup.status().unwrap();
+    assert_eq!((status.backed_up, status.waiting), (1, 0));
+    assert!(backup.due_uploads(0, 10).unwrap().is_empty());
+    assert_eq!(
+        backup.reconcile_present(vec![], 9).unwrap(),
+        0,
+        "L1 is marked already"
+    );
+
+    assert_eq!(backup.forget(vec!["L1".into()]).unwrap(), 1);
+    assert!(backup.deleted_on_phone(None, 10).unwrap().items.is_empty());
+}
+
+#[tokio::test]
+async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_back_the_answer() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    core.set_credential(Some("op_test_0000_key".into()));
+    let backup = core.backup();
+    let file = dir.path().join("L1.jpg");
+    std::fs::write(&file, vec![5_u8; 2048]).unwrap();
+    backup
+        .list(vec![LocalResource {
+            local_ref: "L1".into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: 1,
+        }])
+        .unwrap();
+    let hashes = backup
+        .hash(
+            "L1".into(),
+            ResourceKind::Photo,
+            file.to_string_lossy().into_owned(),
+        )
+        .await
+        .unwrap();
+    backup.check(CancelToken::new()).await.unwrap();
+
+    let request = backup
+        .upload_request("L1".into(), ResourceKind::Photo, CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(request.method, "POST");
+    let header = |name: &str| {
+        request
+            .headers
+            .iter()
+            .find(|h| h.name.eq_ignore_ascii_case(name))
+            .map(|h| h.value.clone())
+    };
+    assert_eq!(header("OP-Role").as_deref(), Some("original"));
+    assert_eq!(header("OP-Sha256"), Some(hashes.sha256.clone()));
+    assert_eq!(header("OP-Local-Ref").as_deref(), Some("L1"));
+    assert_eq!(
+        header("Authorization").as_deref(),
+        Some("Bearer op_test_0000_key")
+    );
+
+    backup
+        .upload_started("L1".into(), ResourceKind::Photo)
+        .unwrap();
+    let refused = backup
+        .upload_answered(
+            "L1".into(),
+            ResourceKind::Photo,
+            413,
+            vec![],
+            br#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#.to_vec(),
+            100,
+        )
+        .unwrap();
+    let UploadAnswer::Refused {
+        code,
+        sentence,
+        retry_at,
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(code, "quota_exceeded");
+    assert_eq!(sentence.as_deref(), Some("Your library is full."));
+    assert!(retry_at > 100);
+    assert_eq!(backup.status().unwrap().failed, 1);
+
+    let accepted = backup
+        .upload_answered(
+            "L1".into(),
+            ResourceKind::Photo,
+            204,
+            vec![HttpHeader {
+                name: "OP-Image-Id".into(),
+                value: "srv-1".into(),
+            }],
+            vec![],
+            200,
+        )
+        .unwrap();
+    assert_eq!(
+        accepted,
+        UploadAnswer::Accepted {
+            image_id: "srv-1".into(),
+            result: String::new()
+        }
+    );
+    let error = backup
+        .upload_request("L2".into(), ResourceKind::Photo, CancelToken::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
+}
+
+#[tokio::test]
+async fn the_export_failures_are_listed_and_counted_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    backup
+        .list(vec![LocalResource {
+            local_ref: "L1".into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: 1,
+        }])
+        .unwrap();
+    let retry_at = backup
+        .export_failed(
+            "L1".into(),
+            ResourceKind::Photo,
+            1000,
+            "icloud".into(),
+            Some("Not downloaded from iCloud.".into()),
+        )
+        .unwrap();
+    assert!(retry_at > 1000);
+    assert!(
+        backup.to_export(1000, 10).unwrap().is_empty(),
+        "waiting out its back-off"
+    );
+    assert_eq!(backup.to_export(retry_at, 10).unwrap().len(), 1);
+    assert_eq!(backup.status().unwrap().failed, 1);
+    let page = backup.failures(None, 10).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 1);
+    let failure = &page.items[0];
+    assert_eq!(
+        (
+            failure.stage,
+            failure.code.as_str(),
+            failure.sentence.as_deref(),
+            failure.attempts
+        ),
+        (
+            FailureStage::Export,
+            "icloud",
+            Some("Not downloaded from iCloud."),
+            1
+        )
+    );
+    assert_eq!(failure.retry_at, retry_at);
 }

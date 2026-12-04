@@ -27,6 +27,7 @@ from src.db.repos.library_files import (
     upsert_photo_files,
     videos_by_content_key,
 )
+from src.db.repos.motion_clips import NewMotionClip, upsert_motion_clips
 from src.db.repos.photos import lock_original_hashes
 from src.services.curation.bulk_ingest.limits import (
     DEFAULT_EXTENSIONS,
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.video_codec import VideoFacts
 
 # ``IMG_E1234`` is the edited render of ``IMG_1234`` (the iPhone's transfer naming).
 _EDITED_STEM: Final = re.compile(r'^(IMG_)E(\d+)$', re.IGNORECASE)
@@ -192,6 +195,20 @@ class MemberFile:
     taken_local: str | None = None
     recipe: dict[str, Any] | None = None
     content_identifier: str | None = None
+    facts: VideoFacts | None = None
+    tracks_reader: str | None = None
+    """The stream facts of a ``motion`` member and the reader that read them: a clip is never recorded without."""
+
+
+@dataclass(frozen=True)
+class MotionMember:
+    """A Live photo's clip as one writer takes it: the still it belongs to, its file and what was read of it."""
+
+    photo_key: int
+    storage_key: str
+    size_bytes: int
+    facts: VideoFacts
+    tracks_reader: str
 
 
 @dataclass
@@ -228,6 +245,38 @@ async def record_photo_files(
         held.append(replace(row, content_sha256=bytes.fromhex(found['sha'])))
     await lock_original_hashes(session, project_lock_key, shas)
     await upsert_photo_files(session, project_id, held)
+
+
+async def record_motion_members(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    project_lock_key: int,
+    members: Sequence[MotionMember],
+) -> None:
+    """The one writer of a ``motion`` member: its ``photo_files`` row and its ``motion_clips`` facts, in the
+    caller's transaction, so no clip is a member without the facts its playback plan reads."""
+    if not members:
+        return
+    await record_photo_files(
+        session,
+        project_id,
+        project_lock_key,
+        [NewPhotoFile(m.photo_key, 'motion', m.storage_key, m.size_bytes) for m in members],
+    )
+    await upsert_motion_clips(
+        session,
+        project_id,
+        [NewMotionClip(m.photo_key, m.storage_key, m.tracks_reader, m.facts) for m in members],
+    )
+
+
+def _motion_member(photo_key: int, member: MemberFile) -> MotionMember:
+    if member.facts is None or member.tracks_reader is None:
+        msg = f'the motion member {member.storage_key} has no stream facts: read its tracks first'
+        raise ValueError(msg)
+    return MotionMember(
+        photo_key, member.storage_key, member.size_bytes, member.facts, member.tracks_reader
+    )
 
 
 async def link_members(
@@ -273,6 +322,7 @@ async def link_members(
         else {}
     )
     files: list[NewPhotoFile] = []
+    clips: list[MotionMember] = []
     orphans: list[NewOrphan] = []
     for member in members:
         photo = chosen.get(member.storage_key)
@@ -282,11 +332,19 @@ async def link_members(
             if not confirms_pair(member_id, still_id, member.taken_local, times.get(photo)):
                 photo = None
         if photo is not None:
-            files.append(
-                NewPhotoFile(
-                    photo, member.role, member.storage_key, member.size_bytes, None, member.recipe
+            if member.role == 'motion':
+                clips.append(_motion_member(photo, member))
+            else:
+                files.append(
+                    NewPhotoFile(
+                        photo,
+                        member.role,
+                        member.storage_key,
+                        member.size_bytes,
+                        None,
+                        member.recipe,
+                    )
                 )
-            )
             result.linked[member.storage_key] = photo
         elif member.role == 'motion':
             result.plain.append(member.storage_key)
@@ -294,6 +352,7 @@ async def link_members(
             orphans.append(NewOrphan(member.role, member.storage_key, member.size_bytes))
             result.orphaned.append(member.storage_key)
     await record_photo_files(session, project_id, project_lock_key, files)
+    await record_motion_members(session, project_id, project_lock_key, clips)
     await insert_orphans(session, project_id, orphans)
     await delete_orphans(session, project_id, [*result.linked, *result.own])
     result.subtitled = sorted({f.photo_key for f in files if f.role == 'subtitle'})
@@ -355,22 +414,23 @@ async def adopt_clips(
         else {}
     )
     adopted = [
-        v
+        (v, v.tracks_reader)
         for v in videos
-        if confirms_pair(
+        if v.tracks_reader is not None  # a row no reader stamped has facts nothing vouches for
+        and confirms_pair(
             (v.capture or {}).get('content_identifier'),
             ids.get(by_clip[v.content_key]),
             (v.capture or {}).get('taken_local'),
             times.get(by_clip[v.content_key]),
         )
     ]
-    await record_photo_files(
+    await record_motion_members(
         session,
         project_id,
         project_lock_key,
         [
-            NewPhotoFile(by_clip[v.content_key], 'motion', v.content_key, v.size_bytes)
-            for v in adopted
+            MotionMember(by_clip[v.content_key], v.content_key, v.size_bytes, v.facts, reader)
+            for v, reader in adopted
         ],
     )
-    return Adopted(len(adopted), tuple(sorted(v.photo_key for v in adopted)))
+    return Adopted(len(adopted), tuple(sorted(v.photo_key for v, _ in adopted)))

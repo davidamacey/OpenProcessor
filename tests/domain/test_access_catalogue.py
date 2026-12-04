@@ -93,6 +93,8 @@ def test_roles_states_methods_and_classes() -> None:
         'inference',
         'admin',
         'internal',
+        'link',
+        'shared',
     )
 
 
@@ -145,4 +147,5 @@ def test_the_rate_limits_are_the_interface_strings() -> None:
         'pin_cumulative': '15/year',
         'failed_key_address': '60/minute',
         'flow_create_address': '60/minute',
+        'people_search_person': '60/minute',
     }

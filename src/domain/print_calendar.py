@@ -59,13 +59,19 @@ COLUMNS: Final = 7
 POINTS_PER_INCH: Final = 72.0
 DAY_PT: Final = 9.0
 WEEKDAY_PT: Final = 8.0
-MARK_PT: Final = 6.5
+MARK_PT: Final = 7.5
 """Sizes for a page 210 mm wide; they scale with the page's short side like a template's."""
+MARK_MIN_PT: Final = 6.5
+"""A holiday or a birthday is never set smaller than this, on any page size (a label at arm's length)."""
 MIN_PT_SHARE: Final = 0.7
 """The smallest size a text may be shrunk to, as a share of its size."""
 LEADING: Final = 1.3
 """A line is this many times its type size high."""
 GLYPH_EM: Final = 0.55
+BLOCK_EM: Final = 1.37
+"""One line of the print fonts needs a box this many ems high (Noto Sans ascent plus descent is 1.362)."""
+PITCH_EM: Final = 1.25
+"""Distance between baselines in ems; the same value as ``LINE_PITCH_EM`` of ``native/op_print/src/pdf/text.rs``."""
 """The average advance of a glyph of the print fonts in ems (Noto Sans, a safe bound for English)."""
 CELL_PAD_MM: Final = 1.0
 GRID_GAP_MM: Final = 2.0
@@ -81,7 +87,9 @@ _COLOURS: Final = {
     'birthday': '#1b5fa8',
     'caption': '#444444',
 }
-_MIN_MARK_LINES: Final = 2
+_EDGE_MM: Final = 0.01
+MARK_MAX_LINES: Final = 2
+"""A holiday or a birthday wraps to at most this many lines before a shorter form is used."""
 
 
 @dataclass(frozen=True)
@@ -94,6 +102,8 @@ class CalendarMark:
     kind: MarkKind
     text: str
     year: int | None = None
+    shorter: tuple[str, ...] = ()
+    """Shorter forms of ``text``, longest first, for a cell too narrow to hold it in two lines."""
 
 
 @dataclass(frozen=True)
@@ -139,9 +149,11 @@ def generated_text(
     align: str = 'left',
     editable: bool = True,
     max_chars: int | None = None,
+    min_pt: float | None = None,
 ) -> TextBox:
     """A text the layout made itself (a grid cell's number, a sheet's file name): ``max_chars`` follows
-    its box and size unless given, and ``text`` is shortened to it."""
+    its box and size unless given, and ``text`` is shortened to it; ``min_pt`` is the smallest size the
+    program may set it at (a share of ``size_pt`` unless given)."""
     width = box[2] - box[0]
     limit = chars_that_fit(width, size_pt) if max_chars is None else max_chars
     shown, _cut = shorten_text(text, limit)
@@ -151,7 +163,7 @@ def generated_text(
         text=shown,
         box_mm=round_box(box),
         size_pt=round(size_pt, 1),
-        min_size_pt=round(size_pt * MIN_PT_SHARE, 1),
+        min_size_pt=round(size_pt * MIN_PT_SHARE if min_pt is None else min_pt, 1),
         font=font,
         align=align,
         colour=_COLOURS.get(role, '#222222'),
@@ -190,11 +202,32 @@ class _MonthGrid:
         self.head_h = HEADER_ROW * row_h
         self.pad = CELL_PAD_MM * scale
         self.day_pt = DAY_PT * scale
-        self.mark_pt = MARK_PT * scale
         self.day_h = points_to_mm(self.day_pt) * LEADING
-        free = row_h - 2 * self.pad - self.day_h
-        self.line_h = min(points_to_mm(self.mark_pt) * LEADING, free / _MIN_MARK_LINES)
-        self.lines = int(free / self.line_h + 1e-9)
+        self.mark_w = self.cell_w - 2 * self.pad
+        self.free_h = row_h - 2 * self.pad - self.day_h
+        two_lines_pt = self.free_h / points_to_mm(1.0) / (BLOCK_EM + PITCH_EM)
+        self.mark_pt = max(MARK_MIN_PT, min(MARK_PT * scale, two_lines_pt))
+        room = int((self.free_h / points_to_mm(self.mark_pt) - BLOCK_EM) / PITCH_EM + 1e-9) + 1
+        self.max_lines = max(1, min(MARK_MAX_LINES, room))
+
+    def block_h(self, lines: int) -> float:
+        """The height of a box that holds ``lines`` lines of a mark at the grid's mark size."""
+        return points_to_mm(self.mark_pt) * (BLOCK_EM + (lines - 1) * PITCH_EM)
+
+    def lines_of(self, text: str, size_pt: float) -> int:
+        """How many lines ``text`` wraps to in a mark box at ``size_pt`` (words kept whole; a word wider
+        than a line is broken)."""
+        per_line = chars_that_fit(self.mark_w, size_pt)
+        lines, used = 1, 0
+        for word in text.split():
+            needed = len(word) if used == 0 else used + 1 + len(word)
+            if needed <= per_line:
+                used = needed
+                continue
+            lines += 1 if used else 0
+            lines += (len(word) - 1) // per_line
+            used = (len(word) - 1) % per_line + 1
+        return lines
 
     def cell(self, row: int, col: int) -> Box:
         x0 = self.left + col * self.cell_w
@@ -213,9 +246,9 @@ class _MonthGrid:
             cell[1] + self.pad + self.day_h,
         )
 
-    def mark_box(self, cell: Box, line: int) -> Box:
-        y = cell[1] + self.pad + self.day_h + line * self.line_h
-        return (cell[0] + self.pad, y, cell[2] - self.pad, y + self.line_h)
+    def mark_box(self, cell: Box, top: float, lines: int) -> Box:
+        y = cell[1] + self.pad + self.day_h + top
+        return (cell[0] + self.pad, y, cell[2] - self.pad, y + self.block_h(lines))
 
 
 def _marks_by_day(
@@ -238,9 +271,10 @@ def _grid_parts(
     month: int,
     first_weekday: int,
     marks: Sequence[CalendarMark],
-) -> tuple[list[TextBox], list[Shape]]:
+) -> tuple[list[TextBox], list[Shape], list[LayoutWarning]]:
     texts: list[TextBox] = []
     shapes: list[Shape] = []
+    warnings: list[LayoutWarning] = []
     for col, name in enumerate(weekday_words(first_weekday)):
         texts.append(
             generated_text(
@@ -276,33 +310,79 @@ def _grid_parts(
                     max_chars=2,
                 )
             )
-            texts.extend(_cell_marks(page_id, grid, cell, day, by_day.get(day, [])))
-    return texts, shapes
+            cell_texts, cell_warnings = _cell_marks(page_id, grid, cell, day, by_day.get(day, []))
+            texts.extend(cell_texts)
+            warnings.extend(cell_warnings)
+    return texts, shapes, warnings
+
+
+def _mark_words(grid: _MonthGrid, mark: CalendarMark) -> tuple[str, bool]:
+    """What a mark says in a cell and whether that is less than it was given: the text when it wraps to
+    the lines a cell has at the smallest size, else its first shorter form that does, else the last form
+    with words taken off its end (never an ellipsis)."""
+    forms = (mark.text, *mark.shorter)
+    for form in forms:
+        if grid.lines_of(form, MARK_MIN_PT) <= grid.max_lines:
+            return form, False
+    words = forms[-1].split()
+    while len(words) > 1 and grid.lines_of(' '.join(words), MARK_MIN_PT) > grid.max_lines:
+        words.pop()
+    kept = ' '.join(words)
+    room = grid.max_lines * chars_that_fit(grid.mark_w, MARK_MIN_PT)
+    return kept[:room].rstrip(), True
 
 
 def _cell_marks(
     page_id: str, grid: _MonthGrid, cell: Box, day: int, marks: Sequence[CalendarMark]
-) -> list[TextBox]:
-    """The marks of a day, one line each; when they do not all fit, the first ones and ``+N``."""
-    shown = list(marks) if len(marks) <= grid.lines else list(marks[: grid.lines - 1])
-    out = [
-        generated_text(
-            f'{page_id}-d{day}-m{i}', m.kind, m.text, grid.mark_box(cell, i), grid.mark_pt
-        )
-        for i, m in enumerate(shown)
-    ]
-    if len(shown) < len(marks):
+) -> tuple[list[TextBox], list[LayoutWarning]]:
+    """The marks of a day, each as tall as its words need; when they do not all fit, the first ones and
+    ``+N``."""
+    said = [_mark_words(grid, m) for m in marks]
+    heights = [min(grid.lines_of(w, grid.mark_pt), grid.max_lines) for w, _cut in said]
+    warnings = [LayoutWarning('text_shortened', page_id)] if any(cut for _w, cut in said) else []
+    if sum(grid.block_h(n) for n in heights) <= grid.free_h + _EDGE_MM:
+        count = len(marks)
+    else:
+        count, used = 0, 0.0
+        while (
+            count < len(marks)
+            and used + grid.block_h(heights[count]) + grid.block_h(1) <= grid.free_h + _EDGE_MM
+        ):
+            used += grid.block_h(heights[count])
+            count += 1
+        count = max(count, 1)
+    out: list[TextBox] = []
+    top = 0.0
+    chars = grid.max_lines * chars_that_fit(grid.mark_w, MARK_MIN_PT)
+    for i in range(count):
         out.append(
             generated_text(
-                f'{page_id}-d{day}-more',
-                'caption',
-                f'+{len(marks) - len(shown)}',
-                grid.mark_box(cell, len(shown)),
+                f'{page_id}-d{day}-m{i}',
+                marks[i].kind,
+                said[i][0],
+                grid.mark_box(cell, top, heights[i]),
                 grid.mark_pt,
-                editable=False,
+                max_chars=chars,
+                min_pt=MARK_MIN_PT,
             )
         )
-    return out
+        top += grid.block_h(heights[i])
+    if count < len(marks):
+        if top + grid.block_h(1) > grid.free_h + _EDGE_MM:
+            warnings.append(LayoutWarning('marks_hidden', page_id))
+        else:
+            out.append(
+                generated_text(
+                    f'{page_id}-d{day}-more',
+                    'caption',
+                    f'+{len(marks) - count}',
+                    grid.mark_box(cell, top, 1),
+                    grid.mark_pt,
+                    editable=False,
+                    min_pt=MARK_MIN_PT,
+                )
+            )
+    return out, warnings
 
 
 def _month_template(templates: Sequence[Template], page_size: PageSize) -> Template:
@@ -331,9 +411,10 @@ def _month_page(
         builder.add_photo(0, photo)
     builder.add_text(0, month_words(year, month))
     title = builder.texts[-1].box_mm
-    texts, shapes = _grid_parts(
+    texts, shapes, mark_warnings = _grid_parts(
         page_id, _MonthGrid(builder, title), year, month, first_weekday, marks
     )
+    warnings.extend(mark_warnings)
     page = builder.page()
     page = dataclasses.replace(page, texts=(*page.texts, *texts), shapes=tuple(shapes))
     return page, [*builder.warnings, *warnings]

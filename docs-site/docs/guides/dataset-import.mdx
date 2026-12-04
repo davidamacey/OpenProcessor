@@ -109,7 +109,7 @@ to `source`.
 | `processing` | `none` | `propose` also runs the detector to find what the labels missed |
 | `label_trust` | `validated` | `validated`: imported labels are ground truth. `suggestion`: boxes are proposals a reviewer confirms |
 | `parents` | `auto` | For region classes: parent items from the labels, or run the detector (`detect`) |
-| `freeze_test_split` | null | Freeze the dataset's test split as the held-out set (null is false, except for an export that was itself frozen) |
+| `freeze_test_split` | null | Freeze the dataset's test split as the held-out set (null freezes it when the dataset has a `test` split; send `false` to keep it out; an export that was itself frozen follows its own lock) |
 | `missing_label` | `unlabeled` | An image with no label file is `unlabeled` or `negative` |
 | `region_negatives` | true | Parent items with no region box on labeled frames are recorded as having none |
 | `region_containment` | 0.9 | 0.5 to 1.0; threshold for assigning a region box to a parent |

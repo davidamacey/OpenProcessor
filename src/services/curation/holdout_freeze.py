@@ -1,6 +1,6 @@
 """The curated test-holdout freeze (``POST /test_holdout/freeze``) and the holdout stats.
 
-The cohort is read from the record (human-validated items, in item-key pages; an item with no
+The cohort is read from the record (validated items, whoever validated them, in item-key pages; an item with no
 class is a stratum of its own) and
 selected by :func:`~src.services.curation.holdout.select_test_holdout` (the single canonical
 algorithm); the near-duplicates of the selection join it (``leak_closure``). One transaction
@@ -137,7 +137,7 @@ async def _select(
         closure = await leak_closure(session, project_id, chosen)
     held_ids = sorted({*chosen, *closure.moved_ids})
     cohort_spec = {
-        'cohort': 'class_validated AND class_source = human',
+        'cohort': 'class_validated',
         'selection': SELECTION,
         'percent': percent,
         'fraction': fraction,
@@ -228,7 +228,7 @@ async def _continue(
 async def freeze_test_holdout(
     session: AsyncSession, *, percent: float, force: bool
 ) -> FreezeResult:
-    """Freeze a deterministic per-class ``percent`` of the human-validated items as the test set,
+    """Freeze a deterministic per-class ``percent`` of the validated items as the test set,
     or continue the freeze a crash left ``writing``.
 
     Refuses when items are already held out unless ``force``. Raises :class:`HoldoutExistsError`,

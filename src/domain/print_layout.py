@@ -548,6 +548,18 @@ class BookPlanner:
         return fixed
 
 
+def book_fixed_pages(profile: Profile, n_chapters: int) -> int:
+    """The pages of a book that hold no photo of their own: the title page, a page per chapter and the
+    cover and back page when the profile asks for them."""
+    return 1 + n_chapters + (2 if profile.cover_pages == 'first_last' else 0)
+
+
+def min_book_photos(profile: Profile) -> int:
+    """The fewest photos any book of ``profile`` can be made of: one photo per page (the widest the
+    layout goes) and no chapter page still has to reach ``min_pages``. Fewer is a certain refusal."""
+    return max(1, profile.min_pages - book_fixed_pages(profile, 0))
+
+
 # --- assembling the pages -------------------------------------------------------------------
 
 
@@ -745,7 +757,7 @@ def layout_book(
     n_runs = sum(
         1 for i in range(len(photos)) if planner.run_start[i] and photos[i].chapter is not None
     )
-    fixed = 1 + n_runs + (2 if profile.cover_pages == 'first_last' else 0)
+    fixed = book_fixed_pages(profile, n_runs)
     cost, plan = planner.plan(fixed, profile)
     specs = _specs(photos, plan, profile, options, book)
     pages: list[Page] = []

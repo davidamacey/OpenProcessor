@@ -734,6 +734,39 @@
         "title": "ActiveRegionProfileSummary",
         "type": "object"
       },
+      "AddedBy": {
+        "additionalProperties": false,
+        "description": "Who added a photo to a shared album.",
+        "examples": [
+          {
+            "kind": "guest",
+            "name": "Grandma"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "owner",
+              "person",
+              "guest",
+              "left"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "A display name, a guest name, or \"a person who left\".",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "AddedBy",
+        "type": "object"
+      },
       "AdminUserCreate": {
         "additionalProperties": false,
         "description": "``POST /admin/users`` (step-up): the person is `pending` until they use the setup link.",
@@ -5722,7 +5755,8 @@
         "description": "``GET /curation/backup``: every target, the kept database, and the maintenance state.",
         "examples": [
           {
-            "add_target_hint": "Run ./openprocessor backup target add on the server to add a place.",
+            "add_target_command": "./openprocessor backup target add NAME --repository URL",
+            "add_target_hint": "To add a place to back up to (another disk, a NAS, a bucket), run this on the server with your own name and place. Passwords are never typed here.",
             "maintenance": {
               "label": "Restoring your library",
               "level": "read_only",
@@ -5789,7 +5823,10 @@
                 "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
                 "tone": "ok",
-                "verify_every_days": 7
+                "verify_every_days": 7,
+                "warnings": [
+                  "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+                ]
               }
             ],
             "time_zones": [
@@ -5799,9 +5836,15 @@
           }
         ],
         "properties": {
+          "add_target_command": {
+            "default": "",
+            "description": "Served command line for adding a target, shown to copy.",
+            "title": "Add Target Command",
+            "type": "string"
+          },
           "add_target_hint": {
             "default": "",
-            "description": "Served command text for adding a target on the server.",
+            "description": "Served sentence that says how a target is added on the server.",
             "title": "Add Target Hint",
             "type": "string"
           },
@@ -5839,6 +5882,7 @@
           "kept_database",
           "maintenance",
           "add_target_hint",
+          "add_target_command",
           "time_zones"
         ],
         "title": "BackupOverview",
@@ -6226,7 +6270,10 @@
             "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
             "tone": "ok",
-            "verify_every_days": 7
+            "verify_every_days": 7,
+            "warnings": [
+              "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+            ]
           }
         ],
         "properties": {
@@ -6340,7 +6387,7 @@
             "title": "Next Due At"
           },
           "not_included": {
-            "description": "Served sentences: what is left out and why.",
+            "description": "Served sentences: what else is left out and why.",
             "items": {
               "type": "string"
             },
@@ -6403,6 +6450,14 @@
             "minimum": 1.0,
             "title": "Verify Every Days",
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Served sentences the card shows as warnings, first: what a person would be surprised to find missing from this place (the uploaded photos, when it does not copy them). A sentence here is not repeated in `not_included`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -6418,6 +6473,7 @@
           "retention",
           "includes",
           "verify_every_days",
+          "warnings",
           "not_included",
           "last_run",
           "last_success_at",
@@ -14189,6 +14245,41 @@
         "title": "CombineTarget",
         "type": "object"
       },
+      "CommentCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a comment on the album, or on one photo of it.",
+        "examples": [
+          {
+            "body": "What a day!",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "body": {
+            "description": "The comment; the service refuses what is not 1 to 2000 characters after NFC.",
+            "maxLength": 8000,
+            "title": "Body",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null comments on the album.",
+            "title": "Image Id"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentCreate",
+        "type": "object"
+      },
       "CommonMetricBlock": {
         "description": "The same metrics restricted to the comparison's common_classes.",
         "properties": {
@@ -14810,6 +14901,7 @@
               "project_is_library",
               "project_busy",
               "slug_taken",
+              "slug_deleting",
               "slug_retired",
               "idempotency_key_spent",
               "last_active_project",
@@ -16729,7 +16821,7 @@
             ],
             "suggest": "reject",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -16974,7 +17066,7 @@
                 ],
                 "suggest": "reject",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -22001,7 +22093,7 @@
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -22229,7 +22321,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -24846,7 +24938,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
@@ -24883,7 +24975,7 @@
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "years_ago": 3
           }
@@ -25638,6 +25730,87 @@
           }
         },
         "title": "GoogleStartRequest",
+        "type": "object"
+      },
+      "GroupCreate": {
+        "additionalProperties": false,
+        "description": "``POST {U}/groups``.",
+        "examples": [
+          {
+            "name": "Family",
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "type": "object"
+      },
+      "GroupEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {U}/groups/{group_id}``.",
+        "examples": [
+          {
+            "name": "Close family"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupEdit",
+        "type": "object"
+      },
+      "GroupMembers": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/groups/{group_id}/members``: the whole member list; a person added later sees every\nalbum shared with the group at the next request.",
+        "examples": [
+          {
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "GroupMembers",
         "type": "object"
       },
       "GroupingRunRequest": {
@@ -32446,6 +32619,7 @@
           {
             "created_at": "2026-11-30T04:10:00Z",
             "discard_message": "This frees 21 GB for good; you cannot undo the restore afterwards.",
+            "lost_by_undo": "About 120 photos and 40 decisions you added since the restore.",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "sentence": "Your library from before the restore is kept, using 21 GB.",
             "size_bytes": 21000000000,
@@ -32469,6 +32643,18 @@
             "description": "Served confirm sentence of \"Free the space\".",
             "title": "Discard Message",
             "type": "string"
+          },
+          "lost_by_undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: what undoing the restore throws away, \"about N photos and M decisions you added since the restore\"; null when it cannot be said (a restore from before this was recorded).",
+            "title": "Lost By Undo"
           },
           "run_id": {
             "default": "",
@@ -32500,7 +32686,8 @@
           "size_bytes",
           "sentence",
           "undo_message",
-          "discard_message"
+          "discard_message",
+          "lost_by_undo"
         ],
         "title": "KeptDatabase",
         "type": "object"
@@ -34875,7 +35062,7 @@
                 "pick": "none",
                 "score": 0.41,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -35822,6 +36009,26 @@
         "title": "LibrarySummary",
         "type": "object"
       },
+      "LikeCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a like on one photo; a second answers the first.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id"
+        ],
+        "title": "LikeCreate",
+        "type": "object"
+      },
       "LocationPolicyResponse": {
         "properties": {
           "location_policy": {
@@ -36033,7 +36240,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -39029,7 +39236,7 @@
                     ],
                     "role": "cover",
                     "taken_local": "2019-06-14T18:22:05",
-                    "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                    "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                     "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
                   }
                 ],
@@ -39335,7 +39542,7 @@
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -39561,7 +39768,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ]
@@ -39786,7 +39993,7 @@
                 ],
                 "role": "cover",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -40010,7 +40217,7 @@
             ],
             "role": "cover",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -42767,6 +42974,162 @@
         "title": "NotCoveredClass",
         "type": "object"
       },
+      "NotificationChange": {
+        "additionalProperties": false,
+        "description": "One kind of email switched on or off.",
+        "examples": [
+          {
+            "email": false,
+            "kind": "album_shared"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "email"
+        ],
+        "title": "NotificationChange",
+        "type": "object"
+      },
+      "NotificationPref": {
+        "additionalProperties": false,
+        "description": "One kind of email and whether the signed-in person gets it.",
+        "examples": [
+          {
+            "email": true,
+            "help": "One email each time someone shares an album with you.",
+            "kind": "album_shared",
+            "label": "When an album is shared with me"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "help",
+          "email"
+        ],
+        "title": "NotificationPref",
+        "type": "object"
+      },
+      "NotificationPrefs": {
+        "additionalProperties": false,
+        "description": "``GET {U}/notifications``.",
+        "examples": [
+          {
+            "mail_configured": true,
+            "prefs": [
+              {
+                "email": true,
+                "help": "One email each time someone shares an album with you.",
+                "kind": "album_shared",
+                "label": "When an album is shared with me"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "mail_configured": {
+            "description": "False until the server has a mail account.",
+            "title": "Mail Configured",
+            "type": "boolean"
+          },
+          "prefs": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationPref"
+            },
+            "title": "Prefs",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: says that no email is sent until a mail account is set.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "prefs",
+          "mail_configured",
+          "sentence"
+        ],
+        "title": "NotificationPrefs",
+        "type": "object"
+      },
+      "NotificationPrefsPut": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/notifications``: the kinds to change; a kind not named stays as it is.",
+        "examples": [
+          {
+            "changes": [
+              {
+                "email": false,
+                "kind": "album_shared"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChange"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "NotificationPrefsPut",
+        "type": "object"
+      },
       "OAuthStart": {
         "additionalProperties": false,
         "examples": [
@@ -42819,7 +43182,8 @@
         "examples": [
           {
             "class_name": "car",
-            "count": 2
+            "count": 2,
+            "display_name": "Car"
           }
         ],
         "properties": {
@@ -44972,6 +45336,290 @@
         "title": "PageSize",
         "type": "object"
       },
+      "PartnerCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/partners``: a read-only view of this library for one person.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "default": true,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "details"
+        ],
+        "title": "PartnerCreate",
+        "type": "object"
+      },
+      "PartnerEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/partners/{partner_id}``: only the fields sent change.",
+        "examples": [
+          {
+            "allow_download": false
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Download"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "coarse",
+                  "drop",
+                  "strip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "title": "PartnerEdit",
+        "type": "object"
+      },
+      "PartnerLibrary": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners/{partner_id}``: a library shared with me as a partner.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "months": [
+              {
+                "count": 312,
+                "month": 11,
+                "year": 2026
+              }
+            ],
+            "n_photos": 18400,
+            "owner_name": "Sam",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "title": "Sam",
+            "undated": 12
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "months": {
+            "description": "Newest first; dated photos only.",
+            "items": {
+              "$ref": "#/components/schemas/PartnerMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "undated": {
+            "description": "Photos with no capture date, listed after the dated ones.",
+            "minimum": 0.0,
+            "title": "Undated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "partner_id",
+          "title",
+          "owner_name",
+          "details",
+          "allow_download",
+          "n_photos",
+          "months",
+          "undated"
+        ],
+        "title": "PartnerLibrary",
+        "type": "object"
+      },
+      "PartnerMonth": {
+        "additionalProperties": false,
+        "description": "Photos of one month of a partner's library, counted under the share's rule.",
+        "examples": [
+          {
+            "count": 312,
+            "month": 11,
+            "year": 2026
+          }
+        ],
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "count"
+        ],
+        "title": "PartnerMonth",
+        "type": "object"
+      },
+      "PartnerShare": {
+        "additionalProperties": false,
+        "description": "One partner of a library, as the owner sees it.",
+        "examples": [
+          {
+            "allow_download": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "details": "coarse",
+            "display_name": "Alex",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partner_id",
+          "user_id",
+          "display_name",
+          "details",
+          "allow_download",
+          "created_at"
+        ],
+        "title": "PartnerShare",
+        "type": "object"
+      },
+      "PartnerShares": {
+        "additionalProperties": false,
+        "description": "``GET {L}/partners``.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "details": "coarse",
+                "display_name": "Alex",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerShare"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "partners"
+        ],
+        "title": "PartnerShares",
+        "type": "object"
+      },
       "PasskeyOptions": {
         "additionalProperties": false,
         "description": "The options of a WebAuthn ceremony (registration, sign-in or step-up).\n\n``options`` is the object the browser gives to ``navigator.credentials`` (parsed by\n``@simplewebauthn/browser``); ``flow_id`` comes back with the answer.",
@@ -45754,6 +46402,145 @@
         "title": "PersonCard",
         "type": "object"
       },
+      "PersonLink": {
+        "additionalProperties": false,
+        "description": "A person of my library that may be the same as one of a library shared with me. It carries the\nstate, my own person and a picture from the share; never a score, a name or id of the other\nlibrary's person, or a face box.",
+        "examples": [
+          {
+            "active": false,
+            "created_at": "2026-12-01T09:30:00Z",
+            "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "owner_name": "Sam",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_name": "Mum",
+            "state": "proposed"
+          }
+        ],
+        "properties": {
+          "active": {
+            "description": "Accepted, the other person is not opted out and is under no rule: names are shared.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "crop_url": {
+            "description": "A picture of a photo the share shows, under the share's own prefix.",
+            "title": "Crop Url",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "description": "Whose library the proposal comes from.",
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The recipient's own person.",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recipient's own name for that person.",
+            "title": "Person Name"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "state",
+          "person_id",
+          "person_name",
+          "owner_name",
+          "crop_url",
+          "active",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "PersonLink",
+        "type": "object"
+      },
+      "PersonLinks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/{person_id}/links``.",
+        "examples": [
+          {
+            "links": [
+              {
+                "active": false,
+                "created_at": "2026-12-01T09:30:00Z",
+                "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+                "owner_name": "Sam",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "person_name": "Mum",
+                "state": "proposed"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PersonLink"
+            },
+            "maxItems": 500,
+            "title": "Links",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why there is nothing to propose (another face space, no share).",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "links",
+          "sentence"
+        ],
+        "title": "PersonLinks",
+        "type": "object"
+      },
       "PersonPatch": {
         "additionalProperties": false,
         "examples": [
@@ -46486,7 +47273,8 @@
             "objects": [
               {
                 "class_name": "car",
-                "count": 2
+                "count": 2,
+                "display_name": "Car"
               }
             ],
             "people": [
@@ -46680,17 +47468,16 @@
             "title": "Media Kind",
             "type": "string"
           },
-          "motion_note": {
+          "motion": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PhotoMotion"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "A sentence saying why the clip of a motion photo was not taken out of the file (a clip that lies outside the file, is not a video, is too large or is in a form not supported yet); null for every other photo.",
-            "title": "Motion Note"
+            "description": "Why the clip of a motion photo was not taken out of the file; null for every other photo."
           },
           "near_dup_group_id": {
             "anyOf": [
@@ -46828,7 +47615,7 @@
           "has_text_lines",
           "panorama",
           "media_kind",
-          "motion_note",
+          "motion",
           "hdr_kind",
           "hdr_label",
           "phone_hints"
@@ -47197,7 +47984,7 @@
               "stack_pick": "none",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "updated": "2026-11-30T09:14:02Z"
             },
             "type": "photo.v1"
@@ -47309,6 +48096,44 @@
           "meanings"
         ],
         "title": "PhotoMeanings",
+        "type": "object"
+      },
+      "PhotoMotion": {
+        "additionalProperties": false,
+        "description": "The refusal of a motion photo's clip, served on its detail.",
+        "examples": [
+          {
+            "code": "outside_file",
+            "note": "The motion clip is listed outside the file, so it was not taken out."
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "The check's refusal: a clip that lies outside the file, is not a video, is too large or is in a form not supported yet.",
+            "enum": [
+              "format_not_supported",
+              "bad_directory",
+              "outside_file",
+              "empty",
+              "too_large",
+              "no_ftyp",
+              "image_end",
+              "location_remains"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for `code`.",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "note"
+        ],
+        "title": "PhotoMotion",
         "type": "object"
       },
       "PhotoNeighbours": {
@@ -47477,7 +48302,7 @@
             "stack_pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "taken_utc": "2019-06-14T17:22:05Z",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "updated": "2026-11-30T09:14:02Z"
           }
         ],
@@ -47882,7 +48707,7 @@
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -48133,7 +48958,7 @@
               "stack_pick": "none",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "updated": "2026-11-30T09:14:02Z"
             },
             "type": "photo.v2"
@@ -49285,7 +50110,7 @@
             "ppi_level": "ok",
             "ppi_words": "Prints sharp at this size.",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -49521,7 +50346,7 @@
                 "ppi_level": "ok",
                 "ppi_words": "Prints sharp at this size.",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ]
@@ -62273,32 +63098,21 @@
         "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
         "examples": [
           {
-            "changes_since": "About 120 photos and 40 decisions more than then.",
             "confirm_phrase": "Monday 30 November 2026, 03:09",
             "estimate_minutes": 25,
             "label": "Monday 30 November 2026, 03:09",
+            "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
             "note": "",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "size_bytes": 48000000000,
             "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
             "taken_at": "2026-11-30T03:09:00Z",
             "verified": true,
-            "verified_at": "2026-11-30T03:41:00Z"
+            "verified_at": "2026-11-30T03:41:00Z",
+            "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
           }
         ],
         "properties": {
-          "changes_since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Served: \"about N photos and M decisions more than then\", from the manifest and the catalog estimate; null when it cannot be said.",
-            "title": "Changes Since"
-          },
           "confirm_phrase": {
             "default": "",
             "description": "The text a person types to confirm; the restore compares it as served.",
@@ -62323,6 +63137,18 @@
             "description": "Served: the point named for a person.",
             "title": "Label",
             "type": "string"
+          },
+          "lost_by_restoring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: what restoring this copy throws away, \"about N photos and M decisions you added since this copy was made\" or \"nothing you added since ...\"; from the manifest and the catalog estimate; null when it cannot be said.",
+            "title": "Lost By Restoring"
           },
           "note": {
             "default": "",
@@ -62373,6 +63199,12 @@
               }
             ],
             "title": "Verified At"
+          },
+          "while_running": {
+            "default": "",
+            "description": "Served: what the person can and cannot do while the restore runs.",
+            "title": "While Running",
+            "type": "string"
           }
         },
         "required": [
@@ -62384,7 +63216,8 @@
           "verified_at",
           "confirm_phrase",
           "estimate_minutes",
-          "changes_since",
+          "lost_by_restoring",
+          "while_running",
           "summary",
           "note"
         ],
@@ -62398,17 +63231,18 @@
           {
             "points": [
               {
-                "changes_since": "About 120 photos and 40 decisions more than then.",
                 "confirm_phrase": "Monday 30 November 2026, 03:09",
                 "estimate_minutes": 25,
                 "label": "Monday 30 November 2026, 03:09",
+                "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
                 "note": "",
                 "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
                 "size_bytes": 48000000000,
                 "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
                 "taken_at": "2026-11-30T03:09:00Z",
                 "verified": true,
-                "verified_at": "2026-11-30T03:41:00Z"
+                "verified_at": "2026-11-30T03:41:00Z",
+                "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
               }
             ],
             "total": 1,
@@ -64665,7 +65499,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ]
@@ -66853,7 +67687,7 @@
             "pick": "none",
             "score": 0.41,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           },
           {
@@ -66879,7 +67713,7 @@
             "pick": "none",
             "score": 0.38,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -67654,7 +68488,8 @@
             "classes": [
               {
                 "class_name": "car",
-                "count": 2
+                "count": 2,
+                "display_name": "Car"
               }
             ],
             "dry_run": true,
@@ -68264,30 +69099,53 @@
         "description": "``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working.",
         "examples": [
           {
+            "queued": false,
             "setup_expires_at": "2026-12-04T09:30:00Z",
             "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
           }
         ],
         "properties": {
+          "queued": {
+            "default": false,
+            "description": "True when the link went into the email outbox: the answer never holds it.",
+            "title": "Queued",
+            "type": "boolean"
+          },
           "setup_expires_at": {
             "title": "Setup Expires At",
             "type": "string"
           },
           "setup_link": {
-            "title": "Setup Link",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link, shown once; null when it was sent by email (``queued``).",
+            "title": "Setup Link"
           },
           "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
-            "description": "The words that say the link is shown once.",
-            "title": "Warning",
-            "type": "string"
+            "description": "The words that say the link is shown once; null when it was sent by email.",
+            "title": "Warning"
           }
         },
         "required": [
           "setup_link",
           "setup_expires_at",
+          "queued",
           "warning"
         ],
         "title": "SetupLinkAnswer",
@@ -68338,6 +69196,225 @@
           "password"
         ],
         "title": "SetupPasswordRequest",
+        "type": "object"
+      },
+      "ShareActivity": {
+        "additionalProperties": false,
+        "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
+        "examples": [
+          {
+            "comment_max_length": 2000,
+            "comments_enabled": true,
+            "items": [
+              {
+                "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+                "author": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "body": "What a day!",
+                "can_delete": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "comment",
+                "sentence": "Grandma commented",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1.0,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
+          "comments_enabled": {
+            "description": "False: new comments are refused, old ones stay visible.",
+            "title": "Comments Enabled",
+            "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `comments_enabled` is false.",
+            "title": "Comments Off Sentence"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShareActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null at the end.",
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "items",
+          "next_after",
+          "comments_enabled",
+          "comments_off_sentence",
+          "comment_max_length"
+        ],
+        "title": "ShareActivity",
+        "type": "object"
+      },
+      "ShareActivityItem": {
+        "additionalProperties": false,
+        "description": "One line of an album's activity. ``photos_added`` lines are made at read time from who added\nwhat, grouped by author and day, and have no ``activity_id``.",
+        "examples": [
+          {
+            "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+            "author": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "body": "What a day!",
+            "can_delete": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "comment",
+            "sentence": "Grandma commented",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AddedBy"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A comment, as the plain text it was written in.",
+            "title": "Body"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "kind": {
+            "enum": [
+              "comment",
+              "like",
+              "photos_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n_photos": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `photos_added`.",
+            "title": "N Photos"
+          },
+          "sentence": {
+            "description": "The line to show: who did what, in served words.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo's tile under the share's prefix.",
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "activity_id",
+          "kind",
+          "author",
+          "body",
+          "image_id",
+          "thumbnail_url",
+          "n_photos",
+          "sentence",
+          "created_at",
+          "can_delete"
+        ],
+        "title": "ShareActivityItem",
+        "type": "object"
+      },
+      "ShareOptout": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/people/{person_id}/share_optout``: a person never proposed and never named in a share.",
+        "examples": [
+          {
+            "never_share": true
+          }
+        ],
+        "properties": {
+          "never_share": {
+            "title": "Never Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "never_share"
+        ],
+        "title": "ShareOptout",
         "type": "object"
       },
       "SharedAlbumDeleteLine": {
@@ -68534,7 +69611,7 @@
               "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=="
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
             },
             "type": "shared_album_member.v1"
           }
@@ -68578,7 +69655,7 @@
             "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
             "taken_local": "2019-06-14T18:22:05",
             "taken_utc": "2019-06-14T17:22:05Z",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=="
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
           }
         ],
         "properties": {
@@ -68845,6 +69922,505 @@
           "data"
         ],
         "title": "SharedAlbumSetLine",
+        "type": "object"
+      },
+      "SharedPartners": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners``: the libraries shared with the signed-in person as a partner.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "details": "coarse",
+                "months": [
+                  {
+                    "count": 312,
+                    "month": 11,
+                    "year": 2026
+                  }
+                ],
+                "n_photos": 18400,
+                "owner_name": "Sam",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "title": "Sam",
+                "undated": 12
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerLibrary"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "partners",
+          "sentence"
+        ],
+        "title": "SharedPartners",
+        "type": "object"
+      },
+      "SharedPerson": {
+        "additionalProperties": false,
+        "description": "A person named on a photo: the recipient's own name for a linked person, nothing else.",
+        "examples": [
+          {
+            "name": "Mum"
+          }
+        ],
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SharedPerson",
+        "type": "object"
+      },
+      "SharedPhoto": {
+        "additionalProperties": false,
+        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+            "can_remove": false,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "alt",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove"
+        ],
+        "title": "SharedPhoto",
+        "type": "object"
+      },
+      "SharedPhotoDetail": {
+        "additionalProperties": false,
+        "description": "One photo with the details its share's choice allows (INTERFACE section 10). Each optional field\nis filled only when the choice serves it and the photo has it.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+            "camera": "Canon EOS R6",
+            "can_comment": true,
+            "can_download": true,
+            "can_remove": false,
+            "comment_max_length": 2000,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "exposure": "1/250 s, f/8, ISO 100",
+            "file_name": "IMG_0042.JPG",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lens": "RF24-105mm F4 L IS USM",
+            "liked_by_me": false,
+            "people": [
+              {
+                "name": "Mum"
+              }
+            ],
+            "place": "Lisbon, Portugal",
+            "position": [
+              38.72,
+              -9.14
+            ],
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera"
+          },
+          "can_comment": {
+            "title": "Can Comment",
+            "type": "boolean"
+          },
+          "can_download": {
+            "title": "Can Download",
+            "type": "boolean"
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "comment_max_length": {
+            "description": "The longest comment the share takes.",
+            "minimum": 1.0,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "exposure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only under `keep`.",
+            "title": "File Name"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens"
+          },
+          "liked_by_me": {
+            "description": "Whether the signed-in person likes this photo.",
+            "title": "Liked By Me",
+            "type": "boolean"
+          },
+          "people": {
+            "description": "Only for a signed-in recipient: their own names of linked people.",
+            "items": {
+              "$ref": "#/components/schemas/SharedPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`keep` the full name, `coarse` town and above.",
+            "title": "Place"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[latitude, longitude]; `keep` as stored, `coarse` to 2 decimals.",
+            "title": "Position"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "alt",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove",
+          "place",
+          "position",
+          "camera",
+          "lens",
+          "exposure",
+          "file_name",
+          "people",
+          "can_download",
+          "can_comment",
+          "liked_by_me",
+          "comment_max_length"
+        ],
+        "title": "SharedPhotoDetail",
+        "type": "object"
+      },
+      "SharedPhotos": {
+        "additionalProperties": false,
+        "description": "A page of a share's photos in the share's own order; the totals are counted under the share's rule.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "added_by": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+                "can_remove": false,
+                "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+                "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+                "height": 3024,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+                "taken": "2019-06-02T10:15:00",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "width": 4032
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos"
+        ],
+        "title": "SharedPhotos",
         "type": "object"
       },
       "SidecarExportRequest": {
@@ -69229,7 +70805,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -70208,7 +71784,7 @@
                 ],
                 "score": 0.82,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -70349,7 +71925,7 @@
             ],
             "score": 0.82,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -70592,7 +72168,7 @@
               "media_kind": "photo",
               "pick": "none",
               "taken_local": "2019-06-14T18:22:05",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
             },
             "top_source": "auto"
@@ -70695,7 +72271,7 @@
                   "media_kind": "photo",
                   "pick": "none",
                   "taken_local": "2019-06-14T18:22:05",
-                  "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                  "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                   "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
                 },
                 "top_source": "auto"
@@ -72892,7 +74468,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -73189,7 +74765,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
@@ -75077,7 +76653,7 @@
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "trashed_at": "2026-11-01T10:00:00"
               }
@@ -75203,7 +76779,7 @@
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "trashed_at": "2026-11-01T10:00:00"
           }
@@ -75803,6 +77379,44 @@
         "title": "UnmappedModelClass",
         "type": "object"
       },
+      "UnsubscribeView": {
+        "additionalProperties": false,
+        "description": "``GET /curation/notifications/unsubscribe/{token}``: what the confirmation page asks.",
+        "examples": [
+          {
+            "kind": "photos_added",
+            "label": "When photos are added to an album shared with me",
+            "sentence": "Stop emails about photos added to shared albums?"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "sentence"
+        ],
+        "title": "UnsubscribeView",
+        "type": "object"
+      },
       "UsageView": {
         "additionalProperties": false,
         "description": "``GET /account/usage``.",
@@ -75869,6 +77483,169 @@
           "sentence"
         ],
         "title": "UsageView",
+        "type": "object"
+      },
+      "UserGroup": {
+        "additionalProperties": false,
+        "description": "One group of accounts a person made (\"Family\").",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+            "members": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ],
+            "n_members": 2,
+            "name": "Family"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 200,
+            "title": "Members",
+            "type": "array"
+          },
+          "n_members": {
+            "minimum": 0.0,
+            "title": "N Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "name",
+          "n_members",
+          "members",
+          "created_at"
+        ],
+        "title": "UserGroup",
+        "type": "object"
+      },
+      "UserGroups": {
+        "additionalProperties": false,
+        "description": "``GET {U}/groups``: the groups the signed-in person made.",
+        "examples": [
+          {
+            "groups": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+                "members": [
+                  {
+                    "address_hint": "s***@example.org",
+                    "display_name": "Sam",
+                    "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+                  }
+                ],
+                "n_members": 2,
+                "name": "Family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UserGroup"
+            },
+            "maxItems": 500,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "UserGroups",
+        "type": "object"
+      },
+      "UserPick": {
+        "additionalProperties": false,
+        "description": "One active person the share dialog may pick.",
+        "examples": [
+          {
+            "address_hint": "s***@example.org",
+            "display_name": "Sam",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "address_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A masked address (`s***@host`) to tell two people of one name apart; null with none.",
+            "title": "Address Hint"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "address_hint"
+        ],
+        "title": "UserPick",
+        "type": "object"
+      },
+      "UserPicks": {
+        "additionalProperties": false,
+        "description": "``GET {U}/people?q=``: at most 20 people whose name starts with the query.",
+        "examples": [
+          {
+            "picks": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 20,
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "picks"
+        ],
+        "title": "UserPicks",
         "type": "object"
       },
       "UserSelf": {
@@ -81339,6 +83116,211 @@
         ]
       }
     },
+    "/curation/account/groups": {
+      "get": {
+        "description": "The groups the signed-in person made, each with its people. No route lists another person's groups.",
+        "operationId": "list_groups_curation_account_groups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Groups",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "post": {
+        "description": "Make a group and put people in it (active people only, by public id).",
+        "operationId": "create_group_curation_account_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
+    "/curation/account/groups/{group_id}": {
+      "delete": {
+        "description": "Delete a group; the albums shared with it are no longer shared with its people at their next request.",
+        "operationId": "delete_group_curation_account_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "patch": {
+        "description": "Rename a group of the person's (404 for any other).",
+        "operationId": "rename_group_curation_account_groups__group_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
+    "/curation/account/groups/{group_id}/members": {
+      "put": {
+        "description": "Make the group's people exactly this list. A person added later sees every album shared with the\ngroup at the next request.",
+        "operationId": "set_group_members_curation_account_groups__group_id__members_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Group Members",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
     "/curation/account/locked/lock": {
       "post": {
         "description": "Shut the locked folder on this session now.",
@@ -81442,6 +83424,68 @@
         "tags": [
           "Projects",
           "account"
+        ]
+      }
+    },
+    "/curation/account/notifications": {
+      "get": {
+        "description": "Every kind of email with the person's choice (all on until turned off) and whether the server can send.",
+        "operationId": "get_notifications_curation_account_notifications_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Which emails the signed-in person gets",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "put": {
+        "description": "Set the kinds named; a kind not named stays as it is.",
+        "operationId": "put_notifications_curation_account_notifications_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPrefsPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn kinds of email on or off",
+        "tags": [
+          "Sharing: account"
         ]
       }
     },
@@ -81816,6 +83860,50 @@
         "tags": [
           "Projects",
           "account"
+        ]
+      }
+    },
+    "/curation/account/people": {
+      "get": {
+        "description": "Active people whose display name starts with ``q`` (two characters or more; at most 20; a masked\naddress beside each name, never a full one). Limited per person.",
+        "operationId": "find_people_curation_account_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPicks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find People",
+        "tags": [
+          "Sharing: account"
         ]
       }
     },
@@ -82947,7 +85035,7 @@
     },
     "/curation/admin/users/{user_id}/setup_link": {
       "post": {
-        "description": "A new setup link; an earlier unused one stops working. Never for the install owner.",
+        "description": "A new setup link; an earlier unused one stops working. Never for the install owner. ``channel=email``\nemails it to the person instead: the answer says it was queued and never holds the link.",
         "operationId": "new_setup_link_curation_admin_users__user_id__setup_link_post",
         "parameters": [
           {
@@ -82957,6 +85045,20 @@
             "schema": {
               "format": "uuid",
               "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "admin",
+              "enum": [
+                "admin",
+                "email"
+              ],
+              "title": "Channel",
               "type": "string"
             }
           }
@@ -84952,6 +87054,88 @@
         "summary": "Maintenance State",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/curation/notifications/unsubscribe/{token}": {
+      "get": {
+        "description": "The confirmation page's data: the kind the token belongs to. An unknown token is the one 404.",
+        "operationId": "get_unsubscribe_curation_notifications_unsubscribe__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsubscribeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What an unsubscribe link switches off",
+        "tags": [
+          "Sharing: email"
+        ]
+      },
+      "post": {
+        "description": "The one-click unsubscribe of RFC 8058 (form body ``List-Unsubscribe=One-Click``, no cookie read). It never\nredirects, and a token nobody holds answers exactly as a known one does.",
+        "operationId": "post_unsubscribe_curation_notifications_unsubscribe__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch a kind of email off",
+        "tags": [
+          "Sharing: email"
         ]
       }
     },
@@ -111609,6 +113793,205 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/partners": {
+      "get": {
+        "description": "The people this library is shared with as a partner, oldest first.",
+        "operationId": "list_partners_curation_projects__project__library_partners_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShares"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partners",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "post": {
+        "description": "Share the whole library with one person, read-only: every photo shown under the details choice and\nnothing hidden, archived, trashed, unprocessed or kept out. 422 `share_self`, `share_unknown_user` or\n`share_details_refused`; 409 when it is already shared with that person.",
+        "operationId": "create_partner_curation_projects__project__library_partners_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Partner",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/partners/{partner_id}": {
+      "delete": {
+        "description": "Stop sharing the library with this person; their next request is refused.",
+        "operationId": "revoke_partner_curation_projects__project__library_partners__partner_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Partner",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "patch": {
+        "description": "Change the details choice or the download switch of a partner share.",
+        "operationId": "edit_partner_curation_projects__project__library_partners__partner_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Partner",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people": {
       "get": {
         "description": "The people with at least one photo, most photos first (or by name, or most recently changed).\nA person whose faces were all moved away is not listed; its id still answers.",
@@ -112428,6 +114811,293 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/people/{person_id}/links": {
+      "get": {
+        "description": "The links this person may have to a person of a library shared with you: each carries the owner, the\nstate and a picture of a photo that share shows, never a name or score of the other person. `sentence`\nsays why there is nothing to propose.",
+        "operationId": "get_person_links_curation_projects__project__library_people__person_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Person Links",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/find": {
+      "post": {
+        "description": "Queue the search for this person in the libraries shared with you. 409 `job_busy` while it runs.",
+        "operationId": "find_person_links_curation_projects__project__library_people__person_id__links_find_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Person Links",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}": {
+      "delete": {
+        "description": "Undo an accept or a refusal: the link is a proposal again and your name is no longer shown.",
+        "operationId": "undo_person_link_curation_projects__project__library_people__person_id__links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}/accept": {
+      "post": {
+        "description": "Say the person is the same: your name for them is shown in photos of that library shared with you.",
+        "operationId": "accept_person_link_curation_projects__project__library_people__person_id__links__link_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}/refuse": {
+      "post": {
+        "description": "Say the person is not the same: the pair is not proposed again.",
+        "operationId": "refuse_person_link_curation_projects__project__library_people__person_id__links__link_id__refuse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refuse Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people/{person_id}/photos": {
       "get": {
         "description": "The photos that hold a face of the person (a merged person lists the photos of the person it\nwas merged into), newest first, narrowed by any other filter term. `bucket` is empty: it is one\nlist.",
@@ -113069,6 +115739,68 @@
         "tags": [
           "Curation",
           "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/share_optout": {
+      "put": {
+        "description": "Mark a person of this library never-share (or take the mark off): they are never proposed to anyone and\nevery link to them ends at once.",
+        "operationId": "put_share_optout_curation_projects__project__library_people__person_id__share_optout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareOptout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Share Optout",
+        "tags": [
+          "Sharing"
         ]
       }
     },
@@ -114632,7 +117364,7 @@
     },
     "/curation/projects/{project}/library/photos/{image_id}/motion/playback": {
       "get": {
-        "description": "How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url\nis the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.\n404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip.",
+        "description": "How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url\nis the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.\nThe facts of the clip were stored when it became a member, so nothing is read from the file here.\n404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip.",
         "operationId": "get_motion_playback_curation_projects__project__library_photos__image_id__motion_playback_get",
         "parameters": [
           {
@@ -114717,6 +117449,67 @@
           }
         },
         "summary": "Get Motion Playback",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      },
+      "post": {
+        "description": "Start the preparation of a copy of a Live or motion photo's clip (`remux` or `transcode`), or join the\none that is running (a repeat starts nothing new). The copy is served by the video routes under the still's id\nand counts against the cache bound like a video's. A mode the rules refuse answers the `none` plan and starts\nnothing. 404 as for the GET.",
+        "operationId": "post_motion_playback_curation_projects__project__library_photos__image_id__motion_playback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotionPlayback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Motion Playback",
         "tags": [
           "Curation",
           "Library video analysis"
@@ -116434,7 +119227,7 @@
         ]
       },
       "post": {
-        "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed) and `print_source_too_large`.",
+        "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed), `print_too_few_photos` (fewer photos\nthan the profile's `min_pages` can be made of; no document is stored) and `print_source_too_large`.",
         "operationId": "create_print_curation_projects__project__library_prints_post",
         "parameters": [
           {
@@ -141632,7 +144425,7 @@
     },
     "/curation/projects/{project}/test_holdout/freeze": {
       "post": {
-        "description": "Deterministic per-class sample of human-validated crops to ``test_holdout=true``.\n\nCohort: ``class_validated=true AND class_source='human'`` (Appendix C\nDecision 2). Selection: SHA1-of-``crop_id`` deterministic per-class\nsampling with a 5-crop floor via :func:`select_test_holdout` — the\nsingle canonical holdout algorithm shared with\nan offline promotion script (Appendix C\nDecision 1). No seed (a ``seed`` field is a ``422``): the same cohort\nalways freezes the same set. The response names the method in\n``selection`` (``sha1_per_class``).\n\nRefuses to run if a holdout already exists unless ``force=true``.\nRefuses (422) to freeze zero rows — a freeze that freezes nothing is\nnever a success, and silently returning 200 with ``sha256('')`` hid\nthat this endpoint has never actually frozen anything. Persists a\ndurable freeze record (a ``holdout_freezes`` row and a snapshot of the crop-id\nlist) so a bad freeze can be diagnosed and reverted. The row, its operation and\nthe selected set are written first, in one transaction; the items are then held\nout in chunks. A freeze cut short is continued by the next call over the same\nstored set; a call while another one is writing it answers 409.",
+        "description": "Deterministic per-class sample of validated crops to ``test_holdout=true``.\n\nCohort: ``class_validated=true``, whoever validated the class (a person, an import or a\ncombine: a workspace built from an imported dataset has no other).\nSelection: SHA1-of-``crop_id`` deterministic per-class sampling with a 5-crop floor via\n:func:`select_test_holdout` — the single canonical holdout algorithm shared with an offline\npromotion script (Appendix C Decision 1). No seed (a ``seed`` field is a ``422``): the same cohort\nalways freezes the same set. The response names the method in\n``selection`` (``sha1_per_class``).\n\nRefuses to run if a holdout already exists unless ``force=true``.\nRefuses (422) to freeze zero rows — a freeze that freezes nothing is\nnever a success, and silently returning 200 with ``sha256('')`` hid\nthat this endpoint has never actually frozen anything. Persists a\ndurable freeze record (a ``holdout_freezes`` row and a snapshot of the crop-id\nlist) so a bad freeze can be diagnosed and reverted. The row, its operation and\nthe selected set are written first, in one transaction; the items are then held\nout in chunks. A freeze cut short is continued by the next call over the same\nstored set; a call while another one is writing it answers 409.",
         "operationId": "freeze_test_holdout_curation_projects__project__test_holdout_freeze_post",
         "parameters": [
           {
@@ -144971,6 +147764,568 @@
         "tags": [
           "Projects",
           "Serving"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/activity": {
+      "get": {
+        "description": "Newest first, one keyset page. A line about a photo that is not shared now is left out.",
+        "operationId": "get_activity_curation_shared_albums__share_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_after` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_after` of the previous page.",
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The comments, likes and added photos of an album",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
+        ]
+      },
+      "post": {
+        "description": "A comment (`body`, and `image_id` for one photo) or a like (`image_id`). 403 `share_comment_refused`\nwhile comments are off, 422 for text that is not allowed; a photo that is not shared now is the one 404.",
+        "operationId": "post_activity_curation_shared_albums__share_id__activity_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LikeCreate"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The photo was already liked by you: the existing like."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareActivityItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Comment on an album or a photo, or like a photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/activity/{activity_id}": {
+      "delete": {
+        "description": "The author's own line, or any line when you own the library. Anyone else gets the one 404.",
+        "operationId": "delete_activity_curation_shared_albums__share_id__activity__activity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a comment or a like",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
+        ]
+      }
+    },
+    "/curation/shared/partners": {
+      "get": {
+        "description": "The libraries shared whole with the signed-in person, each with its owner, its shared photo count\nand its months. A share that is not live is not listed.",
+        "operationId": "list_partner_libraries_curation_shared_partners_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPartners"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Partner Libraries",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}": {
+      "get": {
+        "description": "One library shared with me: title, the owner's name, how many photos it shows and how many per month.",
+        "operationId": "get_partner_library_curation_shared_partners__partner_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerLibrary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Library",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos": {
+      "get": {
+        "description": "The library's shared photos in the order they were taken (dated, then undated), a page at a time.",
+        "operationId": "list_partner_photos_curation_shared_partners__partner_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partner Photos",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}": {
+      "get": {
+        "description": "One photo with exactly the details the share's choice allows; no favourite, pick, note or person.",
+        "operationId": "get_partner_photo_curation_shared_partners__partner_id__photos__image_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPhotoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/download": {
+      "get": {
+        "description": "The photo as a file, only when the share allows downloads (404 otherwise).",
+        "operationId": "download_partner_photo_curation_shared_partners__partner_id__photos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Partner Photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/full": {
+      "get": {
+        "description": "The whole frame up to 8192 pixels, without details.",
+        "operationId": "get_partner_full_curation_shared_partners__partner_id__photos__image_id__full_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Full",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/preview": {
+      "get": {
+        "description": "The photo at 1600 pixels on its long side, without details.",
+        "operationId": "get_partner_preview_curation_shared_partners__partner_id__photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Preview",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail": {
+      "get": {
+        "description": "The photo at 256 or 512 pixels on its long side, without details.",
+        "operationId": "get_partner_thumbnail_curation_shared_partners__partner_id__photos__image_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 256,
+              "enum": [
+                256,
+                512
+              ],
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Thumbnail",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
         ]
       }
     },

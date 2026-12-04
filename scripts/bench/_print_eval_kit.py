@@ -36,6 +36,17 @@ BOOK_MEMORIES = 3  # per library: the largest memories
 PRINT_LADDER = (1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200, 8192)
 
 
+CURATION_CONTRACT = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi' / 'curation.json'
+
+
+def route_page_limit(path: str) -> int:
+    """The ``limit`` maximum the contract gives ``GET {L}<path>``; a page larger than it is refused with 422."""
+    paths = json.loads(CURATION_CONTRACT.read_text())['paths']
+    operation = paths[f'/curation/projects/{{project}}{path}']['get']
+    limit = next(p for p in operation['parameters'] if p['name'] == 'limit')
+    return int(limit['schema']['maximum'])
+
+
 def _zero(name: str, minimum: int, bound: float = 1.0) -> Bar:
     """A bar of "0 of n": the count must be 0 on at least ``minimum`` items."""
     return Bar(name, 0.0, bound, 'upper', minimum)
@@ -88,7 +99,7 @@ _BARS = (
     # text cut or off the page, unreadable caption, or a missing-glyph box
     _zero(
         'vision_ssim_below_95', 1
-    ),  # slot regions that differ from their crop file (SSIM under 0.95)
+    ),  # placed pictures that differ from the cut the layout asked for (SSIM under 0.95)
 )
 BARS = MappingProxyType({bar.name: bar for bar in _BARS})
 assert len(BARS) == len(_BARS)
@@ -215,25 +226,6 @@ def placed_slots(document: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
     return [(p, s) for p in document['pages'] for s in p['slots'] if s.get('image_id')]
 
 
-def expected_images(
-    document: dict[str, Any], crops: Path | None, print_id: str
-) -> list[rules.ExpectedImage] | None:
-    """The crop file and served ppi of each placed image, or ``None`` when the crop files are not at hand.
-
-    The export forgets the crops it cut, so the bytes of rule 7 can only be compared when the wave keeps them under
-    ``<crops>/<print_id>/<page_id>_<slot_id>.jpg``.
-    """
-    if crops is None:
-        return None
-    found = [
-        rules.ExpectedImage(
-            crops / print_id / f'{page["page_id"]}_{slot["slot_id"]}.jpg', slot['ppi']
-        )
-        for page, slot in placed_slots(document)
-    ]
-    return found if all(e.crop.is_file() for e in found) else None
-
-
 def findings_line(label: str, found: list[rules.Finding]) -> str:
     kinds = sorted({f'rule {f.rule}' for f in found})
     return (
@@ -296,7 +288,6 @@ class Kit:
         self.api = api
         self.project: str = args.project
         self.work: Path = args.work
-        self.crops: Path | None = args.crops
         self.derived: Path | None = args.derived_root
         self.vision: str | None = 'prepare' if args.prepare else 'score' if args.score else None
         self.cases = Cases(self.work, self.project)
@@ -360,7 +351,9 @@ class Kit:
             path,
             standard=profile['standard'],
             bleed=profile['bleed_mm'] > 0,
-            images=expected_images(document, self.crops, document['print_id']),
+            images=[
+                rules.ExpectedImage(None, slot['ppi']) for _page, slot in placed_slots(document)
+            ],
             texts=page_texts(document),
         )
 

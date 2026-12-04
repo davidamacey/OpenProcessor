@@ -24,8 +24,8 @@ from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
+from src.domain.video_codec import facts_of_row
 from src.services.library.video import ffmpeg, storyboard_job as job
-from src.services.library.video.detail import video_facts
 from src.services.library.video.storyboard_files import layout, recorded
 
 
@@ -35,7 +35,7 @@ OUT = Path('/data/store/x/storyboard')
 
 
 def facts_of(**over: Any) -> Any:
-    return video_facts(video_row(**{'duration_s': 245.0, **over}))
+    return facts_of_row(video_row(**{'duration_s': 245.0, **over}))
 
 
 def value(argv: list[str], flag: str) -> str:
@@ -62,6 +62,32 @@ def test_the_key_frames_are_read_before_the_input_and_tiled_ten_by_ten() -> None
     assert argv[argv.index('-start_number') - 2 : argv.index('-start_number')] == ['-f', 'image2']
     assert argv[-1] == f'{OUT}/%d.jpg.part'
     assert '-an' in argv
+
+
+@pytest.mark.parametrize(
+    ('transfer', 'tag'),
+    [
+        ('pq', 'color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc'),
+        ('hlg', 'color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc'),
+    ],
+)
+def test_an_hdr_sheet_is_tagged_then_tone_mapped_on_the_cpu_after_the_scale(
+    transfer: str, tag: str
+) -> None:
+    facts = facts_of(transfer=transfer, bit_depth=10)
+    grid = layout(facts)
+    assert grid is not None
+    chain = value(job.storyboard_argv(facts, grid, SRC, OUT), '-vf').split(',')
+    assert chain[0] == f'setparams={tag}'
+    names = [f.split('=')[0] for f in chain]
+    assert (
+        names.index('scale') < names.index('tonemapx') < names.index('setsar') < names.index('tile')
+    )
+    tone_map = chain[names.index('tonemapx')]
+    assert tone_map.startswith('tonemapx=format=yuv420p:')
+    assert 't=bt709' in tone_map
+    assert 'tonemap=bt2390' in tone_map
+    assert 'tonemap_cuda' not in ','.join(chain)
 
 
 def test_a_long_video_widens_the_interval_in_the_fps_filter() -> None:
@@ -168,7 +194,7 @@ async def test_the_job_commits_every_sheet_and_records_the_grid_and_the_keys(wor
     assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg', '1.jpg']
     ((video_key, stored),) = world.written
     assert video_key == 1
-    grid = layout(video_facts(video_row(duration_s=245.0)))
+    grid = layout(facts_of_row(video_row(duration_s=245.0)))
     assert recorded(stored) == (
         grid,
         [video_keys.storyboard_file(PROJECT_KEY, IMAGE_ID, n) for n in range(2)],
@@ -203,7 +229,7 @@ async def test_a_video_the_library_does_not_hold_or_that_has_its_storyboard_is_s
 ) -> None:
     world.video = None
     assert 'skipped' in await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
-    grid = layout(video_facts(video_row(duration_s=245.0)))
+    grid = layout(facts_of_row(video_row(duration_s=245.0)))
     assert grid is not None
     world.video = video_row(
         duration_s=245.0, storyboard=job.stored_value(grid, ['store/a.jpg', 'store/b.jpg'])

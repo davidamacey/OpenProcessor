@@ -105,6 +105,16 @@ _ms_trt_version() {
     printf 'v%d%02d%02d' "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))"
 }
 
+# _ms_trt_version_now: _ms_trt_version, asked once per process (it starts the export image) and
+# remembered; empty when the version cannot be read.
+_ms_trt_version_now() {
+    if [[ -z "${_MS_TRT_NOW_READ:-}" ]]; then
+        _MS_TRT_NOW="$(_ms_trt_version)"
+        _MS_TRT_NOW_READ=1
+    fi
+    printf '%s' "${_MS_TRT_NOW:-}"
+}
+
 # _ms_onnx_sha256 REL_PATH: sha256 of an ONNX under OP_DIR, empty when absent.
 _ms_onnx_sha256() {
     local f="${OP_DIR:?OP_DIR not set}/$1"
@@ -122,7 +132,11 @@ _ms_record_precision() {
     if [[ -n "$onnx_rel" ]]; then
         trt="$(_ms_trt_version)"
         cc="$(_ms_compute_cap "$model")"
+        # The export runs in a container: an ONNX that is not under OP_DIR gives "-" (as an adopted engine
+        # does, pinned by _ms_pin_adopted_sha once the file is seen) and never an empty field, which every
+        # later run reads as a stamp from before the hash existed and rebuilds.
         sha="${sha_arg:-$(_ms_onnx_sha256 "$onnx_rel")}"
+        sha="${sha:--}"
     fi
     f="$(_ms_precision_file)"
     ( umask 077; mkdir -p "$(dirname "$f")" )
@@ -197,11 +211,12 @@ _ms_flags_stale() {
 
 # model_setup_stamp_stale MODEL ONNX_REL: prints why and returns 0 when the
 # recorded stamp of MODEL no longer describes what this host would build
-# (no stamp, a fallback precision, another GPU architecture or another ONNX);
-# returns 1 when the engine is current. The TensorRT build is covered by the
-# Triton image digest that group_should_skip already compares.
+# (no stamp, a fallback precision, another GPU architecture, another ONNX, another
+# TensorRT build of the export image or other build flags); returns 1 when the engine
+# is current. The stamp alone decides: a new Triton image does not rebuild an engine
+# that Triton still loads (group_should_skip asks for READY).
 model_setup_stamp_stale() {
-    local model="$1" onnx_rel="$2" f row precision cc sha now_cc now_sha want why
+    local model="$1" onnx_rel="$2" f row precision cc sha trt now_trt now_cc now_sha want why
     f="$(_ms_precision_file)"
     row="$(awk -F'\t' -v m="$model" '$1 == m' "$f" 2>/dev/null | tail -n1)"
     if [[ -z "$row" ]]; then echo "no build stamp"; return 0; fi
@@ -216,6 +231,13 @@ model_setup_stamp_stale() {
     fi
     if why="$(_ms_flags_stale "$model" "$(cut -f7 <<< "$row")")"; then echo "$why"; return 0; fi
     if [[ -z "$sha" ]]; then echo "stamp has no ONNX hash"; return 0; fi
+    trt="$(cut -f4 <<< "$row")"
+    if [[ -z "$trt" ]]; then echo "stamp has no TensorRT version"; return 0; fi
+    now_trt="$(_ms_trt_version_now)"
+    if [[ -n "$now_trt" && "$trt" != "$now_trt" ]]; then
+        echo "built with TensorRT ${trt}, now ${now_trt}"
+        return 0
+    fi
     now_cc="$(_ms_compute_cap "$model")"
     if [[ -n "$now_cc" && "$cc" != "$now_cc" ]]; then
         echo "built for compute capability ${cc:-unknown}, GPU is ${now_cc}"

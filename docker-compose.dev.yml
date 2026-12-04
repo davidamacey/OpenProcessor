@@ -43,6 +43,7 @@ services:
         contracts_json: ./contracts/json
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
 
   api-py:
     # The root Dockerfile build, shared by the curation workers below.
@@ -52,6 +53,7 @@ services:
       target: api
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
     environment:
       # Host ports the served resource_links point at (<request host>:<port>,
       # so LAN clients get their own host). A link whose profile is not
@@ -178,7 +180,6 @@ services:
       # The build reads the generated contracts/ts, which sit outside ./frontend.
       additional_contexts:
         contracts: ./contracts
-    image: ${OP_CROPWRIGHT_IMAGE:-openprocessor-cropwright:dev}
 
   curation-detection-worker:
     build: *root-build
@@ -271,6 +272,7 @@ services:
         contracts_json: ./contracts/json
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
 
   # One image for both video engines (video-engine-1 uses the tag this build makes).
   video-engine-0:

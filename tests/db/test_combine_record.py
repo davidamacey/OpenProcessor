@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 
 from src.db.repos import combine_reads as reads
 from src.db.repos.claims import _OF_PHOTOS, combine_origin_claims_statement
-from src.db.repos.near_dup_holdout import _ANY_VALIDATED_COHORT_SQL, _COHORT_SQL, NO_CLASS_STRATUM
+from src.db.repos.near_dup_holdout import _COHORT_SQL, NO_CLASS_STRATUM
 from src.db.repos.photo_provenance import provenance_of_photos_statement
 from src.db.repos.photos import NewPhoto, PhotoIdentity, photos_by_sha256_statement
 from src.db.repos.vector_stream import vector_rows_select_sql
@@ -455,10 +455,8 @@ def test_r7_and_r8_a_photos_rows_are_read_by_the_primary_key(
     _indexed(plan, _leading(big.conn, table, 'photo_key'), table)
 
 
-@pytest.mark.parametrize('human_only', [True, False])
-def test_r9_the_recompute_cohort_walks_the_item_state_key(big: Any, human_only: bool) -> None:
-    sql_text = _COHORT_SQL if human_only else _ANY_VALIDATED_COHORT_SQL
-    statement = sql_text.bindparams(
+def test_r9_the_recompute_cohort_walks_the_item_state_key(big: Any) -> None:
+    statement = _COHORT_SQL.bindparams(
         project=big.a, after=big.item_floor + ROWS // 2, limit=1000, no_class=NO_CLASS_STRATUM
     )
     _indexed(_plan(big.conn, statement), ['pk_item_state'], 'item_state')

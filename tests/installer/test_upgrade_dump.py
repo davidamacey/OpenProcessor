@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from installer_harness import RELEASE
+from test_image_tag_mode import _local_images
 from test_lifecycle import _add_release, _installed_version, install
 
 
@@ -161,11 +162,133 @@ def test_the_dump_of_a_data_dir_install_starts_postgres_with_the_data_dir_overla
 def test_with_the_api_running_the_dump_is_the_direct_tool_not_the_api_with_a_key(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
-    """The installer has no API key (the backup routes are admin routes): `--direct` goes to the services."""
+    """The installer has no API key (the backup routes are admin routes). The server half's `--offline`
+    is the same direct call as `--direct` and is known to every release that has a backup command; `--direct`
+    is not (an older install's tool answers "unrecognized arguments")."""
     shimmed.flag('postgres_container')
     shimmed.flag('api_container')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
     calls = _backups(shimmed)
     assert len(calls) == 1
-    assert 'now --direct --target local' in calls[0]
+    assert 'now --offline --target local' in calls[0]
+    assert '--direct' not in ' '.join(_compose_calls(shimmed))
+
+
+def test_the_dump_never_starts_the_migration(shimmed: Shimmed, tmp_path: Path) -> None:
+    """The restore point is of the data as the running release left it. Starting backup-worker through its
+    `depends_on` would run db-migrate first, so the point would be taken after the schema changed."""
+    shimmed.flag('postgres_stopped_container')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    calls = _compose_calls(shimmed)
+    assert 'db-migrate' not in ' '.join(calls)
+    worker_up = [c for c in calls if c.endswith(' backup-worker') and ' up ' in c]
+    assert worker_up
+    assert all(' --no-deps ' in c for c in worker_up)
+    (dump,) = _backups(shimmed)
+    assert ' run --rm --no-deps ' in dump
+    # its own dependencies are satisfied first: valkey (and postgres) before the worker
+    i_valkey = next(i for i, c in enumerate(calls) if c.endswith(' up -d --wait valkey'))
+    i_worker = next(i for i, c in enumerate(calls) if c in worker_up)
+    assert i_valkey < i_worker < calls.index(dump)
+
+
+def test_what_the_dump_started_is_stopped_again(shimmed: Shimmed, tmp_path: Path) -> None:
+    shimmed.flag('postgres_stopped_container')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    calls = _compose_calls(shimmed)
+    dump = calls.index(_backups(shimmed)[0])
+    stops = [c.rsplit(' ', 1)[-1] for c in calls[dump:] if ' stop ' in c]
+    assert stops[:3] == ['backup-worker', 'valkey', 'postgres']
+
+
+def test_a_running_worker_and_valkey_are_left_running(shimmed: Shimmed, tmp_path: Path) -> None:
+    shimmed.flag('postgres_container')
+    shimmed.flag('valkey_container')
+    shimmed.flag('backup-worker_container')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    calls = _compose_calls(shimmed)
+    assert len(_backups(shimmed)) == 1
+    dump = calls.index(_backups(shimmed)[0])
+    window = calls[: dump + 3]
+    assert not any(
+        (' up ' in c or ' stop ' in c) and ('backup-worker' in c or 'valkey' in c) for c in window
+    )
+
+
+def test_the_dump_uses_the_images_of_the_install_not_the_new_ones(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    """The backup tables are in the database: the new release's code does not know the schema the running
+    release left (its migration has not run), so the old images take the point even when the caller
+    exported the new tag."""
+    shimmed.flag('postgres_container')
+    _local_images(shimmed, 'newrepo', 'newtag')
+    _add_release(shimmed, tmp_path, NEXT)
+    assert install(shimmed).returncode == 0
+    shimmed.log.write_text('')
+    done = install(
+        shimmed,
+        '--version',
+        NEXT,
+        '--yes',
+        OP_IMAGE_TAG='newtag',
+        OP_IMAGE_REPO='newrepo',
+        OP_API_IMAGE='newrepo/openprocessor:newtag',
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    log = (shimmed.state / 'run_env.log').read_text()
+    assert 'run OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in log
+    # the queue consumer started for the dump is the old release's too, not the exported new image
+    ups = (shimmed.state / 'up_env.log').read_text().splitlines()
+    dump_ups = [ln for ln in ups if ' valkey ' in ln or ' backup-worker ' in ln]
+    assert dump_ups, ups
+    assert all(
+        'OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in ln for ln in dump_ups
+    ), dump_ups
+
+
+def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    shimmed.flag('postgres_container')
+    shimmed.flag('backup_no_place')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert not _backups(shimmed)
+    text = done.stderr + done.stdout
+    assert 'no backup place' in text
+    assert 'backup init' in text
+    assert _installed_version(shimmed.root / 'inst') == NEXT
+
+
+def _mark_release_installer(shimmed: Shimmed) -> None:
+    """Make the installer of the release about to be built differ from the one that runs: it says so when it runs."""
+    script = shimmed.release / 'raw' / RELEASE / 'setup-openprocessor.sh'
+    text = script.read_text()
+    assert '    parse_args "$@"\n' in text
+    script.write_text(
+        text.replace(
+            '    parse_args "$@"\n',
+            '    echo "RELEASE-INSTALLER-RAN" >&2\n    parse_args "$@"\n',
+            1,
+        )
+    )
+
+
+def test_an_upgrade_is_run_by_the_release_installer_not_the_installed_copy(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    shimmed.flag('postgres_container')
+    assert install(shimmed).returncode == 0
+    _mark_release_installer(shimmed)
+    _add_release(shimmed, tmp_path, NEXT)
+    done = install(shimmed, '--version', NEXT, '--yes')
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stderr.count('RELEASE-INSTALLER-RAN') == 1
+    assert 'handing the upgrade to the verified' in done.stderr + done.stdout
+    assert _installed_version(shimmed.root / 'inst') == NEXT
+    assert len(_backups(shimmed)) == 1

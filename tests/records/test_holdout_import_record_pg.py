@@ -104,10 +104,11 @@ async def test_undoing_an_import_drops_its_row_and_never_the_current_freeze(sess
     assert [h.id for h in history] == [curated.id]
 
 
-def test_the_curated_cohort_never_samples_imported_labels() -> None:
-    """The statement (its behaviour on rows: tests/db/test_holdout_freeze.py)."""
+def test_the_curated_cohort_samples_every_validated_item_whoever_validated_it() -> None:
+    """The statement (its behaviour on rows: tests/db/test_holdout_freeze.py). A workspace built
+    only from an imported labelled dataset has no human-validated item and must still freeze (C11-8)."""
     sql = str(_COHORT_SQL)
-    assert "class_source = 'human'" in sql
+    assert 'class_source' not in sql
     assert 'class_validated' in sql
 
 

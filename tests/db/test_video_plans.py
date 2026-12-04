@@ -15,7 +15,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _app_plan import APP_ROLE
+from _app_plan import APP_ROLE, app_explain, rows_read
 from _library9_frame import (
     assert_plan,
     explain,
@@ -192,6 +192,20 @@ def _object_tracks(conn: Any, project: uuid.UUID, base: int) -> None:
         "(%(classes)s::text[])[1 + (v + t) %% 10], t, t + 30, t + 10, '{0.1,0.1,0.5,0.6}', 0.9, 30 "
         'FROM generate_series(1, %(n)s) v CROSS JOIN generate_series(1, 3) t ORDER BY v, t',
         {'p': project, 'base': base, 'n': VIDEOS, 'every': VIDEO_EVERY, 'classes': classes},
+    )
+
+
+@seeded('project_classes')
+def _classes(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A registry of 5,000 classes: the ten the tracks name first, then numbered ones; ``dog`` (id 2) has two
+    classes merged into it."""
+    names = ','.join(f"'{n}'" for n in OBJECT_CLASSES)
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key, deprecated, merged_into) '
+        f'SELECT %(p)s, g, n, n, g >= 5000 - 2, CASE WHEN g >= 5000 - 2 THEN 2 END FROM ('  # nosec B608  constant names
+        f"SELECT g, CASE WHEN g < 10 THEN (ARRAY[{names}])[g + 1] ELSE 'class_' || g END AS n "
+        'FROM generate_series(0, 4999) g) c',
+        {'p': project},
     )
 
 
@@ -795,9 +809,12 @@ def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_pr
     assert 'Seq Scan on photo_files' not in found, found
 
 
-def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(world) -> None:
-    """V27: the moments of an object search: ``project_id``, the class names and the keys by
-    ``ix_video_object_tracks_class``, never a scan of the tracks."""
+def test_v27_the_spans_of_named_classes_over_a_key_set_are_read_by_index(world) -> None:
+    """V27: the moments of an object search: the tracks of a given set of videos (a page, at most ``SPANS_MAX``
+    keys), under the project and the class names. The planner probes ``pk_video_object_tracks`` once per key
+    (a few tracks each) and filters the class: the work follows the key set, where the class index
+    (``ix_video_object_tracks_class``) would walk every video of the class in the project to find those keys.
+    Either is an index-led read; a scan of the tracks is not."""
     from src.db.repos import video_object_reads as reads
 
     conn, params = world
@@ -808,9 +825,9 @@ def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(worl
         'keys': params['videos'],
         'cap': reads.SPANS_MAX,
     }
-    assert_plan(
-        conn, bound, named(reads.SPANS_SQL), 'video_object_tracks', 'ix_video_object_tracks_class'
-    )
+    found = explain(conn, named(reads.SPANS_SQL), bound, project=params['p'])
+    _reads_tracks_by_index(found)
+    assert 'photo_key = ANY' in found or 'ix_video_object_tracks_class' in found, found
 
 
 def test_v28_the_tracks_of_a_video_page_are_read_by_the_primary_key(world) -> None:
@@ -924,7 +941,7 @@ def test_statement_3_the_frames_of_a_set_of_hits_are_read_by_the_primary_key(wor
     conn, params = world
     assert_plan(
         conn,
-        {'project': params['p'], 'keys': params['frames']},
+        {**params, 'project': params['p'], 'keys': params['frames']},
         psycopg_style(moment_reads._FRAMES_OF.text),
         'video_frames',
         'pk_video_frames',
@@ -1039,8 +1056,9 @@ def test_the_other_faces_of_a_purged_persons_tracks_are_read_by_the_exemplar_and
 
     conn, params = world
     sql = _own(erasure._TRACK_MATES)
-    assert_plan(conn, params, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
-    assert_plan(conn, params, sql, 'faces', 'ix_faces_video_track')
+    bound = {**params, 'exemplars': params['faces']}
+    assert_plan(conn, bound, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
+    assert_plan(conn, bound, sql, 'faces', 'ix_faces_video_track')
 
 
 def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exemplar_state_by_key(
@@ -1054,6 +1072,7 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
     assert_plan(
         conn, spans, _own(video_people_reads._SPANS), 'video_face_tracks', 'pk_video_face_tracks'
     )
+    assert_plan(conn, spans, _own(video_people_reads._SPANS), 'faces', 'pk_faces')
     track_of = {**params, 'faces': params['faces']}
     assert_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
     assert_plan(
@@ -1112,11 +1131,25 @@ def test_v36_the_files_waiting_for_opentranscribe_walk_the_open_ledger_index(wor
     assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
 
 
+PAGE = 200
+"""The page a sweep reads; a plan that reads more than twice this walks the table."""
+
+
+def _analysed(conn: Any, params: dict[str, Any], statement: str) -> dict[str, Any]:
+    """The top node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of a statement as the application role bound to the
+    frame's project; the statement runs in a transaction that is rolled back."""
+    rows = app_explain(
+        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + statement, params, project=params['p']
+    ).fetchone()
+    assert rows is not None
+    return rows[0][0]['Plan']
+
+
 def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_ledger_by_key(
     world,
 ) -> None:
-    """V37: the analysed videos after a key by ``ix_library_videos_recent``, each transcript ledger row by its
-    primary key (the anti-join), each photo and its state by key."""
+    """V37: the newest ``2 * n`` videos by ``ix_library_videos_recent`` (the page reads no more of the table),
+    each transcript ledger row by its primary key (the anti-join), each photo and its state by key."""
     import datetime as dt
 
     from src.db.repos import video_transcripts as repo
@@ -1125,7 +1158,6 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     bound = {
         **params,
         'project': params['p'],
-        'after': 0,
         'stale': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
         'n': 200,
     }
@@ -1133,11 +1165,36 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     assert_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    # an index scan that filters every video still "uses the index": the page reads a page of videos
+    plan = _analysed(conn, bound, sql)
+    assert int(plan['Actual Rows']) == PAGE
+    assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
+
+
+def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_index(world) -> None:
+    """V37b: the rows waiting for the connection or an interrupted upload through ``ix_analysis_ledger_open``,
+    each video, photo and state by key, none of the 50,000 videos scanned."""
+    import datetime as dt
+
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'stale': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'n': 200,
+    }
+    sql = psycopg_style(repo.TO_RETRY_SQL)
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert rows_read(_analysed(conn, bound, sql), 'library_videos') <= 2 * PAGE
 
 
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
-    """V38: the ``speech`` rows of the project after a ``caption_key`` through ``ix_video_captions_project_id``,
-    each ledger row by its primary key and each photo by ``pk_photos``."""
+    """V38: the ``speech`` rows of the project after a ``caption_key`` through the partial index
+    ``ix_video_captions_speech`` (never the subtitle rows), each ledger row by its primary key and each photo by
+    ``pk_photos``."""
     import datetime as dt
 
     from src.db.repos import video_transcripts as repo
@@ -1147,12 +1204,15 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
         **params,
         'project': params['p'],
         'after': 0,
-        'before': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'before': dt.datetime.now(dt.UTC) + dt.timedelta(days=1),
         'n': 200,
     }
     sql = psycopg_style(repo.TO_REFRESH_SQL)
-    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_project_id')
+    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    plan = _analysed(conn, bound, sql)
+    assert int(plan['Actual Rows']) == PAGE
+    assert rows_read(plan, 'video_captions') <= 2 * PAGE, plan
 
 
 def test_v39_the_speakers_of_a_video_read_its_speech_rows_and_their_cues_by_key(world) -> None:
@@ -1178,7 +1238,59 @@ def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(wo
     assert_plan(
         conn,
         leftovers,
-        psycopg_style(repo.PENDING_ROWS_SQL),
+        psycopg_style(repo.PENDING_ROWS_SQL).replace('%', '%%').replace('%%(', '%('),
         'erasure_jobs',
         'ix_erasure_jobs_project_id',
     )
+
+
+def test_v41_the_videos_waiting_for_faces_walk_the_open_ledger_and_probe_each_photo_by_key(
+    world,
+) -> None:
+    """V41: the open ``face_detector`` rows through ``ix_analysis_ledger_open``, each row's photo by ``pk_photos``
+    for its ``media_kind`` (the people count of a video before its analysis has a grouping row)."""
+    from src.db.repos import library_photo_reads as reads
+
+    conn, params = world
+    sql = psycopg_style(reads.VIDEO_FACES_WAITING_SQL)
+    bound = {**params, 'project': params['p']}
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+
+
+def test_v42_the_ledger_rows_a_reanalysis_forgets_are_deleted_by_the_primary_key(world) -> None:
+    """V42: ``forget_ledger`` deletes ``(photo_key, kind)`` rows of a key set through ``pk_analysis_ledger``."""
+    from src.db.repos import analysers
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'kind': 'face_grouping', 'keys': params['videos']}
+    assert_plan(conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger')
+
+
+def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(world) -> None:
+    """V43: the face by its unique wire id, its photo by ``pk_photos`` and the kept still of its frame by
+    ``pk_video_frames`` (the crop route of a video face)."""
+    from src.db.repos import library_people_reads as reads
+
+    conn, params = world
+    face_id = conn.execute(
+        'SELECT face_id FROM faces WHERE face_key = %s', (params['faces'][0],)
+    ).fetchone()[0]
+    bound = {**params, 'id': face_id}
+    sql = psycopg_style(reads._FACE_FOR_CROP)
+    assert_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
+    assert_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')
+
+
+def test_the_registry_class_of_typed_words_is_read_by_its_active_name_and_its_merged_classes_by_key(
+    world,
+) -> None:
+    """The registry statement of the object moments: the active class of a name by
+    ``uq_project_classes_active_name``, the classes merged into it by the registry's primary key."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'key': 'dog', 'cap': reads.FAMILY_MAX}
+    sql = named(reads.FAMILY_SQL)
+    assert_plan(conn, bound, sql, 'project_classes', 'uq_project_classes_active_name')
+    assert_plan(conn, bound, sql, 'project_classes', 'pk_project_classes')

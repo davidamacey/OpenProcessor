@@ -19,30 +19,32 @@ from scripts.bench._print_eval_kit import (
 )
 
 
-PERSON_PHOTOS = (
-    20  # the planted set: a person with at least this many photos in a memory a book uses
+PERSON_PHOTOS = 20  # the planted set: this many photos of one person placed inside one series
+PERSON_IN_MEMORY_MIN = (
+    3  # the person's photos in the chosen memory: enough slots to go stale and be replaced
 )
 HTTP_GONE = 410
 STALE_EXPORT_CODE = 'print_stale_slots'
-STALE_FILE_CODE = 'print_output_stale'
-LOOKED_AT = 3  # the largest memories searched for the person
+# the earlier file serves nothing: 410 stale while its sweep is queued, or 410 swept once the exclusion's own sweep
+# (which the row waits for) has taken it
+GONE_FILE_CODES = ('print_output_stale', 'print_output_swept')
 
 
 def person_in_memory(kit: Kit) -> tuple[str, str, str] | None:
-    """``(memory id, person id, person's name or id)`` of a person with 20 photos in one of the largest memories."""
-    memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))[
-        :LOOKED_AT
-    ]
-    for memory in memories:
+    """``(memory id, person id, person's name or id)``: the memory that shows one person most often and that person, at
+    least ``PERSON_IN_MEMORY_MIN`` times. A memory holds a curated few photos and spreads its people, so the planted
+    series of ``PERSON_PHOTOS`` reaches a memory only in part; which memory and how many are the product's to decide."""
+    best: tuple[int, str, str] | None = None
+    for memory in mem.memories_with_photos(kit.api):
         counts: Counter[str] = Counter()
         for image_id in memory['photos']:
             counts.update(
                 {f['person_id'] for f in kit.photo(image_id)['faces'] if f.get('person_id')}
             )
         for person_id, n in counts.most_common(1):
-            if n >= PERSON_PHOTOS:
-                return memory['memory_id'], person_id, person_id
-    return None
+            if n >= PERSON_IN_MEMORY_MIN and (best is None or n > best[0]):
+                best = (n, memory['memory_id'], person_id)
+    return None if best is None else (best[1], best[2], best[2])
 
 
 def slots_of(kit: Kit, document: dict[str, Any], person_id: str) -> list[dict[str, Any]]:
@@ -62,7 +64,7 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
     planted = person_in_memory(kit)
     if planted is None:
         refuse(
-            f'no person has {PERSON_PHOTOS} photos in one of the {LOOKED_AT} largest memories: the planted set is missing'
+            f'no person has {PERSON_IN_MEMORY_MIN} photos in one memory: the planted set is missing'
         )
     memory_id, person_id, _name = planted
     body = kit.body('book', {'memory_id': memory_id}, {'captions': True})
@@ -87,7 +89,9 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
         and kit.api.get(f'/library/prints/{print_id}/output')['output_id'] == first['output_id']
     )
     gone = kit.api.request('GET', f'/library/prints/{print_id}/output/file')
-    file_ok = gone.status_code == HTTP_GONE and error_code(gone) == STALE_FILE_CODE
+    file_ok = gone.status_code == HTTP_GONE and error_code(gone) in GONE_FILE_CODES
+    if not file_ok:
+        print(f'eligibility: the earlier file answered {gone.status_code} {error_code(gone)!r}')
     relaid = kit.api.post(f'/library/prints/{print_id}/relayout', {'keep_edited': False})
     wait_job(kit.api, relaid['id'], JOB_TIMEOUT)
     after = kit.api.get(f'/library/prints/{print_id}')

@@ -35,6 +35,8 @@ ErrorCode = Literal[
     'project_is_library',
     'project_busy',
     'slug_taken',
+    # the slug's project is still being deleted; it is retired once the delete finishes
+    'slug_deleting',
     'slug_retired',
     # a repeated create whose project was deleted since: the key is spent, send a new one
     'idempotency_key_spent',

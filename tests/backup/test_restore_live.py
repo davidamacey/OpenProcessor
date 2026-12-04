@@ -88,7 +88,9 @@ def _restore(api: Any) -> set[str]:
     body = {'target_id': target_id, 'run_id': point['run_id'], 'confirm': point['confirm_phrase']}
     resp = api.post('/curation/backup/restore', json=body)
     assert resp.status_code == 202, resp.text
-    job = wait_job(api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation')
+    job = wait_job(
+        api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation', through_maintenance=True
+    )
     assert job['status'] == 'completed', job
     seen: set[str] = set()
     _wait_off(api, seen)
@@ -98,7 +100,9 @@ def _restore(api: Any) -> set[str]:
 def _finish(api: Any, action: str) -> None:
     resp = api.post(f'/curation/backup/restore/{action}')
     assert resp.status_code == 202, resp.text
-    job = wait_job(api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation')
+    job = wait_job(
+        api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation', through_maintenance=True
+    )
     assert job['status'] == 'completed', job
     _wait_off(api, set())
 

@@ -368,11 +368,12 @@ async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:
 
 
 async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
-    """Start the job of up to :data:`SWEEP_BATCH` analysed videos that have no transcript row yet, or wait for
-    the connection, or whose upload was interrupted. Returns the jobs started."""
+    """Start the job of up to :data:`SWEEP_BATCH` analysed videos that have no transcript row yet (looked for among
+    the project's newest videos only, so a tick costs the same in any library size), or wait for the connection,
+    or whose upload was interrupted. Returns the jobs started."""
     stale = now - dt.timedelta(seconds=UPLOAD_STALE_S)
     async with async_session_factory()() as session, project_tx(session, project_id):
-        rows = await repo.to_send(session, project_id, 0, stale, SWEEP_BATCH)
+        rows = await repo.to_send(session, project_id, stale, SWEEP_BATCH)
     started = 0
     for _, image_id in rows:
         key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'

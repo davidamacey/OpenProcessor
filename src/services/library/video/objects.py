@@ -8,10 +8,11 @@ or the locked folder holds is read as no video), so a hidden or locked video has
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from src.db.repos import video_object_reads as reads
 from src.domain import video_words
+from src.domain.video_analysis import shown_span
 from src.schemas.curation.library_video_analysis import (
     MAX_OBJECTS_PER_VIDEO,
     MAX_SPANS_PER_VIDEO,
@@ -28,14 +29,10 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
-MIN_SPAN_S: Final = 0.1
-"""A track seen in one frame starts and ends at the same time; the wire needs a span that ends after it starts."""
-
-
 def _span(track: reads.ObjectTrack) -> VideoObjectSpan:
-    end_s = max(track.end_s, track.start_s + MIN_SPAN_S)
+    start_s, end_s = shown_span(track.start_s, track.end_s)
     return VideoObjectSpan(
-        start_s=track.start_s, end_s=end_s, words=video_words.span_words(track.start_s, end_s)
+        start_s=start_s, end_s=end_s, words=video_words.span_words(start_s, end_s)
     )
 
 

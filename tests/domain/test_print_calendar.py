@@ -5,10 +5,12 @@ from __future__ import annotations
 import calendar
 import random
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import pytest
+from PIL import ImageFont
 
-from src.domain import print_calendar as pc
+from src.domain import print_calendar as pc, print_words
 from src.domain.date_words import month_words, weekday_words
 from src.domain.framing import PhotoSubject, frame_to_aspect
 from src.domain.holidays import holidays_in
@@ -23,6 +25,9 @@ SHOP = _CATALOGUE.profile('shop_bleed')
 A4 = _CATALOGUE.page_size('a4_portrait')
 A4_WIDE = _CATALOGUE.page_size('a4_landscape')
 _WEEKS = 6
+_FONT = Path(__file__).parents[2] / 'native/op_print/assets/fonts/NotoSans-Regular.ttf'
+_ASCENT_PLUS_DESCENT_EM = 1.362
+_LINE_PITCH_EM = 1.25
 _COLUMNS = 7
 
 
@@ -231,12 +236,77 @@ def test_marks_that_fit_are_all_shown_holidays_before_birthdays() -> None:
     ]
 
 
-def test_a_mark_is_shortened_to_the_max_chars_of_its_box() -> None:
-    page = _calendar(marks=[pc.CalendarMark(5, 5, 'holiday', 'W' * 200)]).pages[5]
-    [mark] = _mark_texts(page)
-    assert 1 < mark.max_chars < 200
-    assert len(mark.text) == mark.max_chars
-    assert mark.text.endswith('…')
+def _lines_in_font(text: str, size_pt: float, width_mm: float) -> int:
+    """How many lines the real Noto Sans needs for ``text`` at ``size_pt`` in ``width_mm`` (greedy word wrap)."""
+    font = ImageFont.truetype(str(_FONT), 1000)
+    limit = width_mm / pc.MM_PER_INCH * pc.POINTS_PER_INCH / size_pt * 1000
+    lines, line = 1, ''
+    for word in text.split():
+        trial = f'{line} {word}'.strip()
+        if font.getlength(trial) <= limit:
+            line = trial
+        else:
+            lines += 1
+            line = word
+    return lines
+
+
+def _box_lines(box: Box, size_pt: float) -> int:
+    """Lines the program's block formula puts in ``box`` at ``size_pt`` (``native/op_print/src/pdf/text.rs``)."""
+    height_pt = (box[3] - box[1]) / pc.MM_PER_INCH * pc.POINTS_PER_INCH
+    one = _ASCENT_PLUS_DESCENT_EM * size_pt
+    return 0 if height_pt < one else int((height_pt - one) / (_LINE_PITCH_EM * size_pt)) + 1
+
+
+@pytest.mark.parametrize(
+    'page_size', [A4, A4_WIDE, _CATALOGUE.page_size('a5_portrait')], ids=lambda p: p.page_size_id
+)
+def test_a_long_label_is_wrapped_and_never_cut_with_an_ellipsis_or_set_too_small(
+    page_size: PageSize,
+) -> None:
+    marks = [
+        pc.CalendarMark(1, 18, 'holiday', 'Martin Luther King Jr. Day'),
+        pc.CalendarMark(2, 15, 'holiday', "Washington's Birthday"),
+        pc.CalendarMark(6, 19, 'holiday', 'Juneteenth National Independence Day'),
+        pc.CalendarMark(
+            2, 28, 'birthday', "Anna Kitperson's birthday", shorter=("Anna's birthday", 'Anna')
+        ),
+    ]
+    layout = _calendar(marks=marks, page_size=page_size, profile=SHOP)
+    shown = [t for p in layout.pages for t in _mark_texts(p)]
+    assert len(shown) == 4
+    for t in shown:
+        assert '…' not in t.text, t.text
+        assert t.min_size_pt >= pc.MARK_MIN_PT
+        width = t.box_mm[2] - t.box_mm[0]
+        assert _lines_in_font(t.text, t.min_size_pt, width) <= _box_lines(t.box_mm, t.min_size_pt)
+    # a holiday has no served short form: on the narrow A5 cell its words are cut at a word edge and warned
+    warned = [w for w in layout.warnings if w.code == 'text_shortened']
+    assert len(warned) == (1 if page_size.page_size_id == 'a5_portrait' else 0)
+
+
+def test_a_birthday_that_does_not_fit_takes_its_served_short_form() -> None:
+    long = "Maximiliane-Charlotte Kitperson's birthday"
+    mark = pc.CalendarMark(
+        3,
+        9,
+        'birthday',
+        long,
+        shorter=("Maximiliane-Charlotte's birthday", 'Maximiliane-Charlotte'),
+    )
+    a5 = _CATALOGUE.page_size('a5_portrait')
+    [shown] = _mark_texts(_calendar(marks=[mark], page_size=a5, profile=SHOP).pages[3])
+    assert shown.text in mark.shorter
+    assert '…' not in shown.text
+
+
+def test_a_label_that_fits_no_form_is_cut_without_an_ellipsis_and_warned() -> None:
+    page_marks = [pc.CalendarMark(5, 5, 'holiday', 'W' * 200)]
+    layout = _calendar(marks=page_marks)
+    [mark] = _mark_texts(layout.pages[5])
+    assert 1 < len(mark.text) <= mark.max_chars < 200
+    assert '…' not in mark.text
+    assert [w.code for w in layout.warnings] == ['text_shortened']
 
 
 def test_the_month_photo_is_framed_to_its_slot_by_frame_to_aspect() -> None:
@@ -343,3 +413,17 @@ def test_the_calendar_templates_are_data() -> None:
     assert {p.template_id for p in layout.pages[1:]} == {'calendar_month_portrait'}
     wide = _calendar(page_size=A4_WIDE)
     assert {p.template_id for p in wide.pages[1:]} == {'calendar_month_landscape'}
+
+
+def test_a_cell_too_small_for_a_mark_and_the_count_shows_the_first_mark_and_warns() -> None:
+    marks = [pc.CalendarMark(3, 9, 'birthday', f'Person {i}') for i in range(5)]
+    square = _CATALOGUE.page_size('square_210')
+    layout = _calendar(marks=marks, page_size=square, profile=SHOP)
+    assert [t.text for t in _mark_texts(layout.pages[3])] == ['Person 0']
+    assert [w.code for w in layout.warnings] == ['marks_hidden']
+    assert 'marks_hidden' in WARNING_WORDS
+
+
+def test_a_birthday_has_its_first_name_forms_as_shorter_texts() -> None:
+    assert print_words.birthday_shorter('Anna Kitperson') == ("Anna's birthday", 'Anna')
+    assert print_words.birthday_shorter('Ada') == ('Ada',)

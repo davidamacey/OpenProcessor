@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use op_phone_core::backup::{
     CheckSummary as CoreCheck, DescribeSummary as CoreDescribe, Description,
+    UploadAnswer as CoreUploadAnswer, UploadRequest as CoreUploadRequest,
     VerifySummary as CoreVerify,
 };
 use op_phone_core::client::directory::{
@@ -16,13 +17,17 @@ use op_phone_core::client::directory::{
 use op_phone_core::client::tus::UploadOutcome;
 use op_phone_core::engine::SyncReport;
 use op_phone_core::store::assets::{
-    AssetRow, LocalAsset, ResourceKind as CoreKind, SyncSummary as CoreList, UploadRole as CoreRole,
+    AssetRow, DeletedAsset as CoreDeleted, LocalAsset, ResourceKind as CoreKind,
+    SyncSummary as CoreList, UploadRole as CoreRole,
 };
+use op_phone_core::store::browse::Page;
+use op_phone_core::store::failures::{Failure as CoreFailure, FailureStage as CoreStage};
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
 
 use crate::PhoneError;
+use crate::browse_records::HttpHeader;
 
 /// What the stubbed server does (screens and tests).
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
@@ -277,8 +282,9 @@ pub struct LocalResource {
     pub kind: ResourceKind,
     /// Modification time, milliseconds since the epoch.
     pub modified_ms: i64,
-    /// Size in bytes.
-    pub size: u64,
+    /// Size in bytes, when the platform says (PhotoKit gives none before iOS 27); the size the hash
+    /// read is recorded either way.
+    pub size: Option<u64>,
     /// Creation time, milliseconds since the epoch.
     pub created_ms: i64,
 }
@@ -305,6 +311,182 @@ impl From<AssetRow> for LocalResource {
             modified_ms: row.modified_ms,
             size: row.size,
             created_ms: row.created_ms,
+        }
+    }
+}
+
+/// An original the phone no longer has and the server holds: the shell may offer to remove the
+/// server's copy from the person's library view, or acts on `verified` ones in its own review.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeletedAsset {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// The id the server holds it under.
+    pub image_id: String,
+    /// When the phone was found to have deleted it, milliseconds since the epoch.
+    pub deleted_at_ms: i64,
+    /// Whether the server's copy was verified byte for byte.
+    pub verified: bool,
+}
+
+impl From<CoreDeleted> for DeletedAsset {
+    fn from(asset: CoreDeleted) -> Self {
+        Self {
+            local_ref: asset.local_ref,
+            image_id: asset.image_id,
+            deleted_at_ms: asset.deleted_at_ms,
+            verified: asset.verified,
+        }
+    }
+}
+
+/// A page of deleted assets; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeletedPage {
+    /// The assets, oldest deletion first.
+    pub items: Vec<DeletedAsset>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreDeleted>> for DeletedPage {
+    fn from(page: Page<CoreDeleted>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
+        }
+    }
+}
+
+/// The creation request of the shell's own upload session.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadRequest {
+    /// The upload service's address.
+    pub url: String,
+    /// The HTTP method.
+    pub method: String,
+    /// The headers to send: the upload's fields and the bearer.
+    pub headers: Vec<HttpHeader>,
+}
+
+impl From<CoreUploadRequest> for UploadRequest {
+    fn from(request: CoreUploadRequest) -> Self {
+        Self {
+            url: request.url,
+            method: request.method.to_owned(),
+            headers: request
+                .headers
+                .into_iter()
+                .map(|(name, value)| HttpHeader { name, value })
+                .collect(),
+        }
+    }
+}
+
+/// What the core made of a finished upload's answer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum UploadAnswer {
+    /// The server took the file; it is uploaded under this id.
+    Accepted {
+        /// The id the server filed it under.
+        image_id: String,
+        /// What the server did: `ingested`, `duplicate`, `member` or `orphan`.
+        result: String,
+    },
+    /// The server refused the file.
+    Refused {
+        /// The served error code.
+        code: String,
+        /// The served sentence, when there is one.
+        sentence: Option<String>,
+        /// Seconds since the epoch at which it may be tried again.
+        retry_at: i64,
+    },
+    /// The server failed; try again later.
+    Retry {
+        /// Seconds since the epoch at which it may be tried again.
+        retry_at: i64,
+    },
+}
+
+impl From<CoreUploadAnswer> for UploadAnswer {
+    fn from(answer: CoreUploadAnswer) -> Self {
+        match answer {
+            CoreUploadAnswer::Accepted { image_id, result } => Self::Accepted { image_id, result },
+            CoreUploadAnswer::Refused {
+                code,
+                sentence,
+                retry_at,
+            } => Self::Refused {
+                code,
+                sentence,
+                retry_at,
+            },
+            CoreUploadAnswer::Retry { retry_at } => Self::Retry { retry_at },
+        }
+    }
+}
+
+/// Where a failing resource failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FailureStage {
+    /// The shell could not export the resource to a file.
+    Export,
+    /// The upload failed or was refused.
+    Upload,
+}
+
+/// One resource that keeps failing, with why.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupFailure {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// Which resource of the asset.
+    pub kind: ResourceKind,
+    /// Where it failed.
+    pub stage: FailureStage,
+    /// Why: the shell's own code for an export, `offline`, `server` or the server's refusal code.
+    pub code: String,
+    /// The words to show: the shell's own for an export failure, the server's served message for a
+    /// refusal; `None` for `offline` and `server`, whose words are the shell's chrome.
+    pub sentence: Option<String>,
+    /// How many times it failed.
+    pub attempts: u32,
+    /// Seconds since the epoch before which it is not tried again.
+    pub retry_at: i64,
+}
+
+impl From<CoreFailure> for BackupFailure {
+    fn from(failure: CoreFailure) -> Self {
+        Self {
+            local_ref: failure.local_ref,
+            kind: failure.kind.into(),
+            stage: match failure.stage {
+                CoreStage::Export => FailureStage::Export,
+                CoreStage::Upload => FailureStage::Upload,
+            },
+            code: failure.code,
+            sentence: failure.sentence,
+            attempts: failure.attempts,
+            retry_at: failure.retry_at,
+        }
+    }
+}
+
+/// A page of failures; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FailurePage {
+    /// The failures, by asset reference.
+    pub items: Vec<BackupFailure>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreFailure>> for FailurePage {
+    fn from(page: Page<CoreFailure>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
         }
     }
 }

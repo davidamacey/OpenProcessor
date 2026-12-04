@@ -115,3 +115,6 @@ LIBRARY_VIDEO_DISPATCH = 103
 # OpenTranscribe server, and the daily one that also reads the week-old transcripts again (chapter 14, lane L-OT;
 # the sweep itself is one at a time by its exclusive group).
 LIBRARY_VIDEO_TRANSCRIPT = 104
+# pg_try_advisory_xact_lock(105, 0): the one-minute tick that sends the emails of sharing (chapter 15, lane L-EM); one
+# tick at a time on the whole deployment, so no email is sent twice by two ticks.
+SHARE_NOTIFY = 105

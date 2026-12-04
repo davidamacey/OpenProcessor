@@ -72,10 +72,20 @@ def test_a_face_with_no_score_is_served_as_no_score() -> None:
 def test_the_face_rows_of_the_people_service_keep_a_missing_score() -> None:
     rows = [
         SimpleNamespace(
-            face_key=2, face_id=uuid.UUID(int=2), photo_key=9, det_score=None, side_px=80
+            face_key=2,
+            face_id=uuid.UUID(int=2),
+            photo_key=9,
+            det_score=None,
+            side_px=80,
+            video_frame_key=None,
         ),
         SimpleNamespace(
-            face_key=1, face_id=uuid.UUID(int=1), photo_key=8, det_score=0.9, side_px=80
+            face_key=1,
+            face_id=uuid.UUID(int=1),
+            photo_key=8,
+            det_score=0.9,
+            side_px=80,
+            video_frame_key=None,
         ),
     ]
     got = repo._face_rows(rows)

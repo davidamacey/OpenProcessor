@@ -9,17 +9,23 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::cancel::Cancelled;
-use crate::client::tus::{OnProgress, UploadJob, UploadOutcome};
+use crate::client::tus::{OnProgress, UploadJob, UploadOutcome, upload_fields};
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::content_key::{FileHashes, hash_file};
 use crate::planner::{
     apply_check, apply_verify, check_batch, list_assets, needs_hashing, plan_uploads,
-    record_failure, record_hashes, record_started, record_uploaded, verify_batch,
+    record_changed_under, record_failure, record_hashes, record_started, record_uploaded,
+    verify_batch,
 };
-use crate::store::assets::{AssetKey, AssetRow, LocalAsset, ResourceKind, SyncSummary};
+use crate::store::assets::{
+    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+};
+use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
+use crate::store::failures::{Failure, failures};
 use crate::store::uploads::DueUpload;
 use crate::store::{Store, StoreError};
+use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
 use crate::wire::{
     CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, MAX_IMPORT_ITEMS,
     PhoneConfig, PhoneDevice, VerifyResult,
@@ -45,6 +51,56 @@ pub enum BackupError {
 impl From<Cancelled> for BackupError {
     fn from(_: Cancelled) -> Self {
         Self::Client(ClientError::Cancelled)
+    }
+}
+
+/// What the shell's own upload session has to send for one resource: the creation request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadRequest {
+    /// The upload service's address (the served `upload_base_url`).
+    pub url: String,
+    /// The HTTP method.
+    pub method: &'static str,
+    /// The headers: the upload's fields (the names of the tus metadata) and the bearer.
+    pub headers: Vec<(String, String)>,
+}
+
+/// What the core made of a finished upload's answer, and when it may be tried again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadAnswer {
+    /// The server took the file; it is `uploaded` under this id.
+    Accepted {
+        /// The id the server filed it under.
+        image_id: String,
+        /// What the server did: `ingested`, `duplicate`, `member`, `orphan`.
+        result: String,
+    },
+    /// The server refused the file.
+    Refused {
+        /// The served error code.
+        code: String,
+        /// The served sentence, when there is one.
+        sentence: Option<String>,
+        /// Seconds since the epoch at which it may be tried again (now, for a `digest_mismatch`,
+        /// which sends the resource back to be exported again).
+        retry_at: i64,
+    },
+    /// The server failed; try again later.
+    Retry {
+        /// Seconds since the epoch at which it may be tried again.
+        retry_at: i64,
+    },
+}
+
+/// The code and sentence an upload failure is recorded under.
+fn failure_words(
+    error: &ClientError,
+    refusals: &std::collections::BTreeMap<String, String>,
+) -> (String, Option<String>) {
+    match error {
+        ClientError::Refused { code, message, .. } => refusal_words(code, message, refusals),
+        ClientError::Server { .. } => ("server".to_owned(), None),
+        other => ("offline".to_owned(), Some(other.to_string())),
     }
 }
 
@@ -143,13 +199,31 @@ impl Backup {
         Ok(list_assets(&mut self.store(), listed)?)
     }
 
-    /// Resources the shell must export so the core can read them.
+    /// Resources the shell must export at `now` so the core can read them.
     ///
     /// # Errors
     ///
     /// [`BackupError::Store`].
-    pub fn to_hash(&self, limit: usize) -> Result<Vec<AssetRow>, BackupError> {
-        Ok(needs_hashing(&self.store(), limit)?)
+    pub fn to_hash(&self, now: i64, limit: usize) -> Result<Vec<AssetRow>, BackupError> {
+        Ok(needs_hashing(&self.store(), now, limit)?)
+    }
+
+    /// The shell could not export this resource: records the failure and returns when it may be
+    /// asked again (the back-off of the upload queue).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`], also for a resource that is not waiting for export.
+    pub fn export_failed(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+    ) -> Result<i64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::export_failed(tx, key, now, code, sentence))?)
     }
 
     /// Read an exported file once (SHA-256 and imohash in one pass, off the async threads) and
@@ -231,13 +305,116 @@ impl Backup {
         Ok(record_uploaded(&mut self.store(), key, server_image_id)?)
     }
 
-    /// An attempt failed; returns the time it may start again.
+    /// An attempt failed without an answer of the server (the connection broke); returns the time
+    /// it may start again. `error` is the transport's text, kept for diagnosis, never shown.
     ///
     /// # Errors
     ///
     /// [`BackupError::Store`].
     pub fn failed(&self, key: &AssetKey, now: i64, error: &str) -> Result<i64, BackupError> {
-        Ok(record_failure(&mut self.store(), key, now, error)?)
+        Ok(record_failure(
+            &mut self.store(),
+            key,
+            now,
+            "offline",
+            Some(error),
+        )?)
+    }
+
+    /// The creation request of the shell's own upload session for one due resource. The method is
+    /// `POST`, the address the served `upload_base_url`, the headers the upload's fields (the names
+    /// of the tus metadata, one builder) and the bearer. The draft's own headers are not here: the
+    /// platform's session adds them. The timing of the back-off is the shell's to ask
+    /// ([`Backup::due`]); this answers for any resource waiting in the queue.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::NotDue`] when the resource is not in the queue, or the sign-in problem when
+    /// nobody holds a key.
+    pub fn upload_request(
+        &self,
+        config: &PhoneConfig,
+        key: &AssetKey,
+    ) -> Result<UploadRequest, BackupError> {
+        let due = self
+            .due(i64::MAX, usize::MAX >> 1)?
+            .into_iter()
+            .find(|due| due.key == *key)
+            .ok_or(BackupError::NotDue)?;
+        let mut headers = upload_fields(
+            self.client.library(),
+            self.client.device_id(),
+            due.role,
+            &due.sha256,
+            &key.local_ref,
+            due.of_image_id.as_deref(),
+        );
+        match self.client.credential().get() {
+            Some(secret) => headers.push(("Authorization".to_owned(), format!("Bearer {secret}"))),
+            None if matches!(self.client.transport(), crate::client::Transport::Http(_)) => {
+                return Err(ClientError::Protocol(
+                    "nobody is signed in, so there is no key to send".into(),
+                )
+                .into());
+            }
+            None => {}
+        }
+        Ok(UploadRequest {
+            url: config.upload_base_url.clone(),
+            method: "POST",
+            headers,
+        })
+    }
+
+    /// The shell's session finished: read the answer and record what it means. A `2xx` is
+    /// `uploaded` (under `OP-Image-Id`, else the id the core computed); a `4xx` is recorded with its
+    /// code and sentence (the answer's, else the served `refusals`) and the back-off, except
+    /// `digest_mismatch`, which sends the resource back to `new` (the file changed under it: export
+    /// and hash it again); anything else is recorded as `server` and tried again later.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn upload_answered(
+        &self,
+        refusals: &std::collections::BTreeMap<String, String>,
+        key: &AssetKey,
+        answer: &RawAnswer<'_>,
+        now: i64,
+    ) -> Result<UploadAnswer, BackupError> {
+        match parse(answer, refusals) {
+            Verdict::Accepted { image_id, result } => {
+                let image_id = match image_id {
+                    Some(id) => id,
+                    None => crate::store::assets::get(self.store().conn(), key)?
+                        .and_then(|row| row.image_id)
+                        .ok_or(BackupError::NotDue)?,
+                };
+                self.uploaded(key, &image_id)?;
+                Ok(UploadAnswer::Accepted { image_id, result })
+            }
+            Verdict::Refused { code, sentence } if code == "digest_mismatch" => {
+                record_changed_under(&mut self.store(), key, &code, sentence.as_deref())?;
+                Ok(UploadAnswer::Refused {
+                    code,
+                    sentence,
+                    retry_at: now,
+                })
+            }
+            Verdict::Refused { code, sentence } => {
+                let retry_at =
+                    record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
+                Ok(UploadAnswer::Refused {
+                    code,
+                    sentence,
+                    retry_at,
+                })
+            }
+            Verdict::Retry => {
+                let retry_at = record_failure(&mut self.store(), key, now, "server", None)?;
+                Ok(UploadAnswer::Retry { retry_at })
+            }
+        }
     }
 
     /// Upload one due resource over tus 1.0, from the offset the server holds, and record the
@@ -285,7 +462,8 @@ impl Backup {
                 Err(ClientError::Cancelled.into())
             }
             Err(error) => {
-                self.failed(key, now, &error.to_string())?;
+                let (code, sentence) = failure_words(&error, &config.refusals);
+                record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
                 Err(error.into())
             }
         }
@@ -401,6 +579,66 @@ impl Backup {
             altitude_m: d.altitude_m,
             place_is_estimate: false,
         }
+    }
+
+    /// The phone says these assets were deleted from it; returns how many resources the server holds
+    /// that are now marked (the others are forgotten, with their queued uploads).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn phone_deleted(&self, local_refs: &[String], now_ms: i64) -> Result<u64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::phone_deleted(tx, local_refs, now_ms))?)
+    }
+
+    /// `all_local_refs` is every asset of the phone's whole photo library: the assets the store
+    /// knows that are not in it were deleted from the phone. Only valid with full access to the
+    /// library. Returns how many resources were marked.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn reconcile_present(
+        &self,
+        all_local_refs: &[String],
+        now_ms: i64,
+    ) -> Result<u64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::reconcile_present(tx, all_local_refs, now_ms))?)
+    }
+
+    /// The originals deleted from the phone that the server holds, a page at a time.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn deleted_on_phone(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Page<DeletedAsset>, BackupError> {
+        Ok(assets::deleted_on_phone(self.store().conn(), after, limit)?)
+    }
+
+    /// Forget assets the shell has acted on; returns how many resources.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn forget(&self, local_refs: &[String]) -> Result<u64, BackupError> {
+        Ok(self.store().write(|tx| assets::forget(tx, local_refs))?)
+    }
+
+    /// The resources that failed to export or upload, by reference, a page at a time.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn failures(&self, after: Option<&str>, limit: u32) -> Result<Page<Failure>, BackupError> {
+        Ok(failures(self.store().conn(), after, limit)?)
     }
 
     /// The counts of a device report.

@@ -3556,7 +3556,8 @@
         "description": "``GET /curation/backup``: every target, the kept database, and the maintenance state.",
         "examples": [
           {
-            "add_target_hint": "Run ./openprocessor backup target add on the server to add a place.",
+            "add_target_command": "./openprocessor backup target add NAME --repository URL",
+            "add_target_hint": "To add a place to back up to (another disk, a NAS, a bucket), run this on the server with your own name and place. Passwords are never typed here.",
             "kept_database": null,
             "maintenance": {
               "label": "Restoring your library",
@@ -3629,7 +3630,10 @@
                 "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
                 "tone": "ok",
-                "verify_every_days": 7
+                "verify_every_days": 7,
+                "warnings": [
+                  "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+                ]
               }
             ],
             "time_zones": [
@@ -3639,9 +3643,15 @@
           }
         ],
         "properties": {
+          "add_target_command": {
+            "default": "",
+            "description": "Served command line for adding a target, shown to copy.",
+            "title": "Add Target Command",
+            "type": "string"
+          },
           "add_target_hint": {
             "default": "",
-            "description": "Served command text for adding a target on the server.",
+            "description": "Served sentence that says how a target is added on the server.",
             "title": "Add Target Hint",
             "type": "string"
           },
@@ -3680,6 +3690,7 @@
           "kept_database",
           "maintenance",
           "add_target_hint",
+          "add_target_command",
           "time_zones"
         ],
         "title": "BackupOverview",
@@ -4086,7 +4097,10 @@
             "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
             "tone": "ok",
-            "verify_every_days": 7
+            "verify_every_days": 7,
+            "warnings": [
+              "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+            ]
           }
         ],
         "properties": {
@@ -4207,7 +4221,7 @@
             "title": "Next Due At"
           },
           "not_included": {
-            "description": "Served sentences: what is left out and why.",
+            "description": "Served sentences: what else is left out and why.",
             "items": {
               "type": "string"
             },
@@ -4270,6 +4284,14 @@
             "minimum": 1,
             "title": "Verify Every Days",
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Served sentences the card shows as warnings, first: what a person would be surprised to find missing from this place (the uploaded photos, when it does not copy them). A sentence here is not repeated in `not_included`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -4285,6 +4307,7 @@
           "retention",
           "includes",
           "verify_every_days",
+          "warnings",
           "not_included",
           "last_run",
           "last_success_at",
@@ -7554,8 +7577,8 @@
         ],
         "properties": {
           "body": {
-            "maxLength": 2000,
-            "minLength": 1,
+            "description": "The comment; the service refuses what is not 1 to 2000 characters after NFC.",
+            "maxLength": 8000,
             "title": "Body",
             "type": "string"
           },
@@ -8017,7 +8040,7 @@
             "stack_size": null,
             "suggest": "reject",
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -8277,7 +8300,7 @@
                 "stack_size": null,
                 "suggest": "reject",
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -10434,7 +10457,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -10677,7 +10700,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -12583,7 +12606,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
@@ -12627,7 +12650,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "years_ago": 3
           }
@@ -15725,6 +15748,7 @@
           {
             "created_at": "2026-11-30T04:10:00Z",
             "discard_message": "This frees 21 GB for good; you cannot undo the restore afterwards.",
+            "lost_by_undo": "About 120 photos and 40 decisions you added since the restore.",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "sentence": "Your library from before the restore is kept, using 21 GB.",
             "size_bytes": 21000000000,
@@ -15749,6 +15773,19 @@
             "description": "Served confirm sentence of \"Free the space\".",
             "title": "Discard Message",
             "type": "string"
+          },
+          "lost_by_undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: what undoing the restore throws away, \"about N photos and M decisions you added since the restore\"; null when it cannot be said (a restore from before this was recorded).",
+            "title": "Lost By Undo"
           },
           "run_id": {
             "default": "",
@@ -15780,7 +15817,8 @@
           "size_bytes",
           "sentence",
           "undo_message",
-          "discard_message"
+          "discard_message",
+          "lost_by_undo"
         ],
         "title": "KeptDatabase",
         "type": "object"
@@ -17061,7 +17099,7 @@
                 "score": 0.41,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -18839,7 +18877,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -20208,7 +20246,7 @@
                     "role": "cover",
                     "stack_size": null,
                     "taken_local": "2019-06-14T18:22:05",
-                    "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                    "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                     "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
                   }
                 ],
@@ -20530,7 +20568,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -20772,7 +20810,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ]
@@ -21042,7 +21080,7 @@
                 "role": "cover",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -21278,7 +21316,7 @@
             "role": "cover",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -23178,7 +23216,8 @@
         "examples": [
           {
             "class_name": "car",
-            "count": 2
+            "count": 2,
+            "display_name": "Car"
           }
         ],
         "properties": {
@@ -25944,12 +25983,13 @@
               "Travel/Portugal"
             ],
             "media_kind": "photo",
-            "motion_note": null,
+            "motion": null,
             "near_dup_group_id": null,
             "objects": [
               {
                 "class_name": "car",
-                "count": 2
+                "count": 2,
+                "display_name": "Car"
               }
             ],
             "panorama": null,
@@ -26148,18 +26188,17 @@
             "title": "Media Kind",
             "type": "string"
           },
-          "motion_note": {
+          "motion": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PhotoMotion"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "A sentence saying why the clip of a motion photo was not taken out of the file (a clip that lies outside the file, is not a video, is too large or is in a form not supported yet); null for every other photo.",
-            "title": "Motion Note"
+            "description": "Why the clip of a motion photo was not taken out of the file; null for every other photo."
           },
           "near_dup_group_id": {
             "anyOf": [
@@ -26298,7 +26337,7 @@
           "has_text_lines",
           "panorama",
           "media_kind",
-          "motion_note",
+          "motion",
           "hdr_kind",
           "hdr_label",
           "phone_hints"
@@ -26671,7 +26710,7 @@
               "stack_pick": "none",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "updated": "2026-11-30T09:14:02Z"
             },
             "type": "photo.v1"
@@ -26820,6 +26859,44 @@
           }
         },
         "title": "PhotoMeaningsQuery",
+        "type": "object"
+      },
+      "PhotoMotion": {
+        "additionalProperties": false,
+        "description": "The refusal of a motion photo's clip, served on its detail.",
+        "examples": [
+          {
+            "code": "outside_file",
+            "note": "The motion clip is listed outside the file, so it was not taken out."
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "The check's refusal: a clip that lies outside the file, is not a video, is too large or is in a form not supported yet.",
+            "enum": [
+              "format_not_supported",
+              "bad_directory",
+              "outside_file",
+              "empty",
+              "too_large",
+              "no_ftyp",
+              "image_end",
+              "location_remains"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for `code`.",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "note"
+        ],
+        "title": "PhotoMotion",
         "type": "object"
       },
       "PhotoNeighbours": {
@@ -26991,7 +27068,7 @@
             "stack_pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "taken_utc": "2019-06-14T17:22:05Z",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "updated": "2026-11-30T09:14:02Z"
           }
         ],
@@ -27403,7 +27480,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -27663,7 +27740,7 @@
               "stack_pick": "none",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "updated": "2026-11-30T09:14:02Z"
             },
             "type": "photo.v2"
@@ -29061,7 +29138,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -29311,7 +29388,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -33236,33 +33313,21 @@
         "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
         "examples": [
           {
-            "changes_since": "About 120 photos and 40 decisions more than then.",
             "confirm_phrase": "Monday 30 November 2026, 03:09",
             "estimate_minutes": 25,
             "label": "Monday 30 November 2026, 03:09",
+            "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
             "note": "",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "size_bytes": 48000000000,
             "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
             "taken_at": "2026-11-30T03:09:00Z",
             "verified": true,
-            "verified_at": "2026-11-30T03:41:00Z"
+            "verified_at": "2026-11-30T03:41:00Z",
+            "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
           }
         ],
         "properties": {
-          "changes_since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Served: \"about N photos and M decisions more than then\", from the manifest and the catalog estimate; null when it cannot be said.",
-            "title": "Changes Since"
-          },
           "confirm_phrase": {
             "default": "",
             "description": "The text a person types to confirm; the restore compares it as served.",
@@ -33288,6 +33353,19 @@
             "description": "Served: the point named for a person.",
             "title": "Label",
             "type": "string"
+          },
+          "lost_by_restoring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: what restoring this copy throws away, \"about N photos and M decisions you added since this copy was made\" or \"nothing you added since ...\"; from the manifest and the catalog estimate; null when it cannot be said.",
+            "title": "Lost By Restoring"
           },
           "note": {
             "default": "",
@@ -33340,6 +33418,12 @@
             ],
             "default": null,
             "title": "Verified At"
+          },
+          "while_running": {
+            "default": "",
+            "description": "Served: what the person can and cannot do while the restore runs.",
+            "title": "While Running",
+            "type": "string"
           }
         },
         "required": [
@@ -33351,7 +33435,8 @@
           "verified_at",
           "confirm_phrase",
           "estimate_minutes",
-          "changes_since",
+          "lost_by_restoring",
+          "while_running",
           "summary",
           "note"
         ],
@@ -33366,17 +33451,18 @@
             "next_cursor": null,
             "points": [
               {
-                "changes_since": "About 120 photos and 40 decisions more than then.",
                 "confirm_phrase": "Monday 30 November 2026, 03:09",
                 "estimate_minutes": 25,
                 "label": "Monday 30 November 2026, 03:09",
+                "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
                 "note": "",
                 "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
                 "size_bytes": 48000000000,
                 "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
                 "taken_at": "2026-11-30T03:09:00Z",
                 "verified": true,
-                "verified_at": "2026-11-30T03:41:00Z"
+                "verified_at": "2026-11-30T03:41:00Z",
+                "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
               }
             ],
             "total": 1,
@@ -33942,7 +34028,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ]
@@ -34779,7 +34865,7 @@
             "score": 0.41,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           },
           {
@@ -34810,7 +34896,7 @@
             "score": 0.38,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -35125,7 +35211,8 @@
             "classes": [
               {
                 "class_name": "car",
-                "count": 2
+                "count": 2,
+                "display_name": "Car"
               }
             ],
             "dry_run": true,
@@ -35666,30 +35753,54 @@
         "description": "``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working.",
         "examples": [
           {
+            "queued": false,
             "setup_expires_at": "2026-12-04T09:30:00Z",
             "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
           }
         ],
         "properties": {
+          "queued": {
+            "default": false,
+            "description": "True when the link went into the email outbox: the answer never holds it.",
+            "title": "Queued",
+            "type": "boolean"
+          },
           "setup_expires_at": {
             "title": "Setup Expires At",
             "type": "string"
           },
           "setup_link": {
-            "title": "Setup Link",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The link, shown once; null when it was sent by email (``queued``).",
+            "title": "Setup Link"
           },
           "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
-            "description": "The words that say the link is shown once.",
-            "title": "Warning",
-            "type": "string"
+            "description": "The words that say the link is shown once; null when it was sent by email.",
+            "title": "Warning"
           }
         },
         "required": [
           "setup_link",
           "setup_expires_at",
+          "queued",
           "warning"
         ],
         "title": "SetupLinkAnswer",
@@ -35749,7 +35860,9 @@
         "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
         "examples": [
           {
+            "comment_max_length": 2000,
             "comments_enabled": true,
+            "comments_off_sentence": null,
             "items": [
               {
                 "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
@@ -35763,6 +35876,7 @@
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "kind": "comment",
                 "n_photos": null,
+                "sentence": "Grandma commented",
                 "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -35770,10 +35884,28 @@
           }
         ],
         "properties": {
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
           "comments_enabled": {
             "description": "False: new comments are refused, old ones stay visible.",
             "title": "Comments Enabled",
             "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `comments_enabled` is false.",
+            "title": "Comments Off Sentence"
           },
           "items": {
             "items": {
@@ -35798,7 +35930,9 @@
         "required": [
           "items",
           "next_after",
-          "comments_enabled"
+          "comments_enabled",
+          "comments_off_sentence",
+          "comment_max_length"
         ],
         "title": "ShareActivity",
         "type": "object"
@@ -35819,6 +35953,7 @@
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "kind": "comment",
             "n_photos": null,
+            "sentence": "Grandma commented",
             "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -35890,6 +36025,11 @@
             "description": "For `photos_added`.",
             "title": "N Photos"
           },
+          "sentence": {
+            "description": "The line to show: who did what, in served words.",
+            "title": "Sentence",
+            "type": "string"
+          },
           "thumbnail_url": {
             "anyOf": [
               {
@@ -35911,6 +36051,7 @@
           "image_id",
           "thumbnail_url",
           "n_photos",
+          "sentence",
           "created_at",
           "can_delete"
         ],
@@ -36578,7 +36719,9 @@
             "can_edit": false,
             "can_leave": true,
             "can_remove_any": false,
+            "comment_max_length": 2000,
             "comments_enabled": true,
+            "comments_off_sentence": null,
             "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "description": null,
             "details": "coarse",
@@ -36586,6 +36729,7 @@
             "photo_count": 120,
             "revision": 3,
             "role": "contributor",
+            "role_label": "Contributor",
             "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
             "sort": "position",
             "title": "Portugal 2019"
@@ -36617,9 +36761,27 @@
             "title": "Can Remove Any",
             "type": "boolean"
           },
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
           "comments_enabled": {
             "title": "Comments Enabled",
             "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when the owner turned comments off; old comments stay visible.",
+            "title": "Comments Off Sentence"
           },
           "cover_url": {
             "anyOf": [
@@ -36677,6 +36839,11 @@
             "title": "Role",
             "type": "string"
           },
+          "role_label": {
+            "description": "The served name of `role`.",
+            "title": "Role Label",
+            "type": "string"
+          },
           "share_id": {
             "title": "Share Id",
             "type": "string"
@@ -36701,6 +36868,7 @@
           "description",
           "owner_name",
           "role",
+          "role_label",
           "cover_url",
           "photo_count",
           "sort",
@@ -36712,7 +36880,9 @@
           "can_remove_any",
           "can_edit",
           "can_comment",
-          "can_leave"
+          "can_leave",
+          "comments_off_sentence",
+          "comment_max_length"
         ],
         "title": "SharedAlbum",
         "type": "object"
@@ -36972,7 +37142,7 @@
               "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05Z",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=="
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
             },
             "type": "shared_album_member.v1"
           }
@@ -37017,7 +37187,7 @@
             "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
             "taken_local": "2019-06-14T18:22:05",
             "taken_utc": "2019-06-14T17:22:05Z",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=="
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
           }
         ],
         "properties": {
@@ -37450,6 +37620,7 @@
               "kind": "guest",
               "name": "Grandma"
             },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "can_remove": false,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
             "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
@@ -37472,6 +37643,11 @@
               }
             ],
             "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
           },
           "can_remove": {
             "description": "Whether the signed-in person may remove this photo.",
@@ -37533,6 +37709,7 @@
           "image_id",
           "width",
           "height",
+          "alt",
           "thumbnail_url",
           "preview_url",
           "full_url",
@@ -37553,10 +37730,12 @@
               "kind": "guest",
               "name": "Grandma"
             },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "camera": "Canon EOS R6",
             "can_comment": true,
             "can_download": true,
             "can_remove": false,
+            "comment_max_length": 2000,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
             "exposure": "1/250 s, f/8, ISO 100",
             "file_name": "IMG_0042.JPG",
@@ -37564,6 +37743,7 @@
             "height": 3024,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "lens": "RF24-105mm F4 L IS USM",
+            "liked_by_me": false,
             "people": [
               {
                 "name": "Mum"
@@ -37592,6 +37772,11 @@
             ],
             "description": "Null for a link or a partner share."
           },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
           "camera": {
             "anyOf": [
               {
@@ -37616,6 +37801,12 @@
             "description": "Whether the signed-in person may remove this photo.",
             "title": "Can Remove",
             "type": "boolean"
+          },
+          "comment_max_length": {
+            "description": "The longest comment the share takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
           },
           "download_url": {
             "anyOf": [
@@ -37678,6 +37869,11 @@
             ],
             "default": null,
             "title": "Lens"
+          },
+          "liked_by_me": {
+            "description": "Whether the signed-in person likes this photo.",
+            "title": "Liked By Me",
+            "type": "boolean"
           },
           "people": {
             "description": "Only for a signed-in recipient: their own names of linked people.",
@@ -37748,6 +37944,7 @@
           "image_id",
           "width",
           "height",
+          "alt",
           "thumbnail_url",
           "preview_url",
           "full_url",
@@ -37763,7 +37960,9 @@
           "file_name",
           "people",
           "can_download",
-          "can_comment"
+          "can_comment",
+          "liked_by_me",
+          "comment_max_length"
         ],
         "title": "SharedPhotoDetail",
         "type": "object"
@@ -37780,6 +37979,7 @@
                   "kind": "guest",
                   "name": "Grandma"
                 },
+                "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
                 "can_remove": false,
                 "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
                 "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
@@ -37884,7 +38084,9 @@
                 "can_edit": false,
                 "can_leave": true,
                 "can_remove_any": false,
+                "comment_max_length": 2000,
                 "comments_enabled": true,
+                "comments_off_sentence": null,
                 "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "description": null,
                 "details": "coarse",
@@ -37892,6 +38094,7 @@
                 "photo_count": 120,
                 "revision": 3,
                 "role": "contributor",
+                "role_label": "Contributor",
                 "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
                 "sort": "position",
                 "title": "Portugal 2019"
@@ -38266,7 +38469,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -38885,7 +39088,7 @@
                 "score": 0.82,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -39033,7 +39236,7 @@
             "score": 0.82,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -39290,7 +39493,7 @@
               "preview_url": null,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
-              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
               "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
             },
             "top_source": "auto"
@@ -39401,7 +39604,7 @@
                   "preview_url": null,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
-                  "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                  "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                   "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
                 },
                 "top_source": "auto"
@@ -42219,7 +42422,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -43361,7 +43564,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
@@ -44444,7 +44647,7 @@
                 "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
-                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "trashed_at": "2026-11-01T10:00:00"
               }
@@ -44622,7 +44825,7 @@
             "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
-            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "trashed_at": "2026-11-01T10:00:00"
           }

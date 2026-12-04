@@ -66,7 +66,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         'allow_download', 'created_at',
     ),
     'person_links': (
-        'link_key', 'project_id', 'person_entity_key', 'other_project_id', 'other_person_entity_id',
+        'link_key', 'link_id', 'project_id', 'person_entity_key', 'other_project_id', 'other_person_entity_id',
         'state', 'created_at', 'decided_at',
     ),
     'person_share_optouts': ('project_id', 'person_entity_key'),
@@ -102,7 +102,9 @@ EXPECTED_INDEXES = (
     'ix_share_link_photos_position', 'ix_share_link_sessions_expires', 'uq_share_activity_like',
     'ix_share_activity_share', 'ix_share_activity_photo', 'ix_share_contributions_link',
     'ix_partner_shares_partner', 'ix_person_links_person', 'ix_person_links_other',
-    'ix_notification_outbox_due',
+    'ix_notification_outbox_due', 'ix_users_active_name', 'ix_share_contributions_contributor',
+    'ix_album_shares_created_by', 'ix_share_grants_created_by', 'ix_share_links_created_by',
+    'ix_share_activity_author',
 )  # fmt: skip
 
 
@@ -192,6 +194,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             'CONSTRAINT uq_partner_shares_library UNIQUE (project_id, partner_user_key)',
         ),
         ('partner_shares', 'CONSTRAINT uq_partner_shares_partner_id UNIQUE (partner_id)'),
+        ('person_links', 'CONSTRAINT uq_person_links_link_id UNIQUE (link_id)'),
         ('person_links', "CHECK (state IN ('proposed', 'accepted', 'refused'))"),
         ('user_groups', 'CHECK (char_length(name) BETWEEN 1 AND 80)'),
         (
@@ -307,6 +310,9 @@ def test_the_models_carry_the_same_indexes_as_the_revision() -> None:
     sql = upgrade_sql()
     made = set(re.findall(r'CREATE (?:UNIQUE )?INDEX (\w+) ON ', sql))
     modelled = {i.name for t in COLUMNS for i in Base.metadata.tables[t].indexes}
+    modelled |= {
+        i.name for i in Base.metadata.tables['users'].indexes if i.name == 'ix_users_active_name'
+    }
     assert modelled == made
 
 

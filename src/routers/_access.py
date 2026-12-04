@@ -84,6 +84,14 @@ _USER = {
     ),
     **_routes('user', 'PATCH', PROJECT_PREFIX),
     **_routes('user', 'DELETE', PROJECT_PREFIX),
+    # chapter 15's user groups and people directory (lane L-UG); a key is refused under /curation/account/
+    **_routes('user', 'GET', '/curation/account/groups', '/curation/account/people'),
+    **_routes('user', 'POST', '/curation/account/groups'),
+    **_routes('user', 'PATCH', '/curation/account/groups/{group_id}'),
+    **_routes('user', 'DELETE', '/curation/account/groups/{group_id}'),
+    **_routes('user', 'PUT', '/curation/account/groups/{group_id}/members'),
+    # chapter 15's libraries shared with me as a partner (lane L-PA): the list reads no single share
+    **_routes('user', 'GET', '/curation/shared/partners'),
 }
 
 _ADMIN = {
@@ -196,6 +204,29 @@ _SESSION = {
     **_routes('session', 'GET', '/curation/account/passkeys'),
     **_routes('session', 'PATCH', '/curation/account/passkeys/{passkey_id}'),
     **_routes('session', 'DELETE', '/curation/account/passkeys/{passkey_id}'),
+    # chapter 15's email choices (lane L-EM)
+    **_routes('session', 'GET', '/curation/account/notifications'),
+    **_routes('session', 'PUT', '/curation/account/notifications'),
+}
+
+# chapter 15's share routes: one line per route, each lane appends its own
+_SHARED = {
+    # activity (lane L-AC)
+    **_routes('shared', 'GET', '/curation/shared/albums/{share_id}/activity'),
+    **_routes('shared', 'POST', '/curation/shared/albums/{share_id}/activity'),
+    **_routes('shared', 'DELETE', '/curation/shared/albums/{share_id}/activity/{activity_id}'),
+    # chapter 15's partner library and its pictures (lane L-PA): the guard finds the share live
+    **_routes(
+        'shared',
+        'GET',
+        '/curation/shared/partners/{partner_id}',
+        '/curation/shared/partners/{partner_id}/photos',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/preview',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/full',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/download',
+    ),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
@@ -206,6 +237,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_ADMIN,
     **_ADMIN_USERS,
     **_SESSION,
+    **_SHARED,
     **_INFERENCE,
 }
 """(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""
@@ -254,9 +286,10 @@ def required_scope(klass: RouteClass, method: str, path_template: str) -> str | 
 
     Library routes ask ``library.read`` for GET and HEAD and ``library.write`` otherwise;
     other member and user routes ``curation.read`` and ``curation.write``; the front's upload pair
-    ``upload``; the detection worker's event publish ``events.publish``.
+    ``upload``; the detection worker's event publish ``events.publish``. A ``shared`` route asks the library
+    scope of its method; a ``link`` route takes no key (the visitor's cookie is the credential).
     """
-    if klass in ('public', 'session'):
+    if klass in ('public', 'session', 'link'):
         return None
     if klass == 'admin':
         return 'admin'
@@ -265,6 +298,8 @@ def required_scope(klass: RouteClass, method: str, path_template: str) -> str | 
     if klass == 'internal':
         return 'upload'
     read = method in SAFE_METHODS
+    if klass == 'shared':
+        return 'library.read' if read else 'library.write'
     if klass == 'member':
         if (method, path_template) == EVENT_PUBLISH_ROUTE:
             return 'events.publish'

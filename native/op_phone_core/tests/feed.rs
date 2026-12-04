@@ -193,7 +193,7 @@ fn a_reset_empties_the_synced_tables_and_the_checkpoints_and_keeps_the_rest() {
         &[LocalAsset {
             key: key.clone(),
             modified_ms: 1,
-            size: 2,
+            size: Some(2),
             created_ms: 3,
         }],
     )
@@ -280,7 +280,7 @@ fn a_delete_line_marks_the_local_asset_server_deleted() {
         .map(|key| LocalAsset {
             key: key.clone(),
             modified_ms: 1,
-            size: 2,
+            size: Some(2),
             created_ms: 3,
         })
         .collect();

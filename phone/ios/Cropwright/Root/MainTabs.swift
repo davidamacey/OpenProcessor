@@ -12,9 +12,13 @@ struct MainTabs: View {
           .tabItem { Label("Albums", systemImage: "rectangle.stack") }
 
         NavigationStack {
-          PlaceholderScreen(
-            title: "Backup", symbol: "icloud.and.arrow.up",
-            message: "Back up this iPhone's photos here once backup is switched on.")
+          if let controller = BackupCenter.shared.controller {
+            BackupScreen(controller: controller)
+          } else {
+            PlaceholderScreen(
+              title: "Backup", symbol: "icloud.and.arrow.up",
+              message: "Back up this iPhone's photos here once backup is switched on.")
+          }
         }
         .tabItem { Label("Backup", systemImage: "icloud.and.arrow.up") }
 

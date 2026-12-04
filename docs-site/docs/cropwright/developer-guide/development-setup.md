@@ -18,8 +18,9 @@ there is no local database or mock-data mode.
 ## Building the Docker image from source
 
 `docker-compose.yml` only pulls the published image. To run your own
-build instead, add the build overlay (it tags the result
-`openprocessor-cropwright:dev` unless `OP_CROPWRIGHT_IMAGE` is set, so it never overwrites a pulled image):
+build instead, add the build overlay (it tags the result with the name the base file runs,
+`${OP_IMAGE_REPO}/cropwright:${OP_IMAGE_TAG}`, so an installer finds a local build; set `OP_IMAGE_REPO` and
+`OP_IMAGE_TAG` to keep it apart from a pulled image):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright

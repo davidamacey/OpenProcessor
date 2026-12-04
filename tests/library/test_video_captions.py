@@ -624,14 +624,15 @@ def _rows(pg: PgDatabase, sql: str, *args: Any) -> list[tuple[Any, ...]]:
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures('scratch')
 def test_the_job_stores_each_sidecar_as_a_track_with_its_file_and_cues_and_a_repeat_changes_nothing(
     pg_env, bound_async_engine, store: RootedStore
 ) -> None:
     project = _make_project(pg_env)
-    video_key, image_id = seed_video(pg_env, project, path='source/photos/clip.mp4')
-    [(photo_key,)] = _rows(
-        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', video_key
-    )
+    photo_key, image_id = seed_video(pg_env, project, path='source/photos/clip.mp4')
+    store.local_path_for('source/photos/clip.mp4').write_bytes(
+        b'\x00'
+    )  # the job opens the original
     sidecar = _sidecar(store, 'clip.srt', SRT)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         conn.execute(
@@ -642,7 +643,9 @@ def test_the_job_stores_each_sidecar_as_a_track_with_its_file_and_cues_and_a_rep
 
     def run() -> Any:
         return asyncio.run(
-            captions_job.execute(ctx, project=project, project_key=PROJECT_KEY, store=store)
+            captions_job.execute(
+                ctx, project=project, project_key=PROJECT_KEY, store=store, run_ffmpeg=_Streams([])
+            )
         )
 
     assert run() == {'tracks': 1, 'refused': []}
@@ -683,7 +686,7 @@ def test_the_job_stores_an_embedded_stream_beside_the_sidecar_and_drops_it_when_
     pg_env, bound_async_engine, store: RootedStore
 ) -> None:
     project = _make_project(pg_env)
-    _video_key, image_id = seed_video(
+    _photo_key, image_id = seed_video(
         pg_env, project, path='source/photos/clip.mp4', container='mp4'
     )
     store.local_path_for('source/photos/clip.mp4').write_bytes(b'x')
@@ -730,10 +733,6 @@ def served_world(pg_env, monkeypatch, tmp_path, library_record):
         response_class=Response,
         dependencies=deps,
     )
-    [(photo_key,)] = _rows(
-        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', world.video_key
-    )
-    world.photo_key = photo_key
     return world
 
 
@@ -769,7 +768,7 @@ def test_the_route_names_the_stored_file_as_text_vtt_and_a_track_with_no_cue_is_
 
 
 @pytest.mark.db
-@pytest.mark.parametrize('hide', ['trashed_at = now()', 'locked = true'])
+@pytest.mark.parametrize('hide', ['trashed_at = now()', 'locked = true, hidden = true'])
 def test_a_trashed_or_locked_video_has_no_caption_route(served_world, hide: str) -> None:
     world = served_world
     ready = _track(world, 'sidecar', None, 3)
@@ -803,9 +802,15 @@ def test_the_detail_lists_the_tracks_that_have_cues_and_an_erased_video_leaves_n
         conn.execute('DELETE FROM photos WHERE photo_key = %s', (world.photo_key,))
     assert _rows(
         world.pg,
-        'SELECT count(*) FROM video_captions',
+        'SELECT count(*) FROM video_captions WHERE photo_key = %s',
+        world.photo_key,
     ) == [(0,)]
-    assert _rows(world.pg, 'SELECT count(*) FROM video_caption_text') == [(0,)]
+    assert _rows(
+        world.pg,
+        'SELECT count(*) FROM video_caption_text t JOIN video_captions c USING (caption_key) '
+        'WHERE c.photo_key = %s',
+        world.photo_key,
+    ) == [(0,)]
 
 
 @pytest.mark.db

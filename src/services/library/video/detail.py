@@ -15,7 +15,7 @@ from src.config.video_engine import analysis_enabled
 from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
 from src.domain import video_words
 from src.domain.video_analysis import WINDOW_MAX_S, analysis_state, windows_of
-from src.domain.video_codec import ProbeSpec, VideoFacts, codec_label, display_size, probe_specs
+from src.domain.video_codec import ProbeSpec, codec_label, display_size, facts_of_row, probe_specs
 from src.domain.video_track_time import iso_utc
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
 from src.schemas.curation.library_video_analysis import VideoAnalysis
@@ -31,24 +31,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-
-def video_facts(video: Mapping[str, Any]) -> VideoFacts:
-    """The stream columns of a ``library_videos`` row as the codec rules read them."""
-    return VideoFacts(
-        container=video['container'],
-        codec=video['codec'],
-        codec_string=video['codec_string'],
-        audio_codec=video['audio_codec'],
-        bit_depth=video['bit_depth'],
-        transfer=video['transfer'],
-        width=video['width'],
-        height=video['height'],
-        rotation_deg=video['rotation_deg'],
-        frame_rate=video['frame_rate'],
-        size_bytes=video['size_bytes'],
-        duration_s=video['duration_s'],
-    )
 
 
 def probe_type(spec: ProbeSpec) -> ProbeType:
@@ -109,7 +91,7 @@ async def read_video_detail(
         return None
     policy = (await library_scope(session, project_id)).location_policy or 'store'
     choice = await choose_track(session, project_id, video, policy)
-    facts = video_facts(video)
+    facts = facts_of_row(video)
     size = display_size(facts)
     analysis = await dispatch_reads.analysis_row(session, project_id, image_id)
     transcript = await read_transcript(session, project_id, video['photo_key'])

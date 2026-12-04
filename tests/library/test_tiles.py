@@ -141,7 +141,7 @@ async def test_a_tile_carries_its_preview_url_only_once_the_preview_is_ready(bou
 
 def test_the_tile_statement_joins_the_preview_row_by_the_unique_key_of_its_mode() -> None:
     assert (
-        'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.video_key = lv.video_key'
+        'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.photo_key = s.photo_key'
         in TILES_SQL
     )
     assert "vp.mode = 'preview' AND vp.state = 'ready'" in TILES_SQL

@@ -1185,13 +1185,31 @@ def _cargo_build_runs() -> list[tuple[str, str]]:
     ]
 
 
+_TARGET_MOUNT = re.compile(r'--mount=type=cache,([^\s]*target=/repo/native/target[^\s]*)')
+
+
 def test_a_cargo_build_never_mounts_a_shared_target_cache() -> None:
     # cargo rebuilds by file mtime (cargo fingerprint docs); a COPY keeps the checkout's mtimes, so
-    # a target dir shared across branches let an older checkout reuse newer artifacts and fail.
+    # one target dir shared across checkouts let an older one reuse newer artifacts and fail. The cache
+    # id must carry CARGO_CACHE_SCOPE (BuildKit cache mounts: id, sharing), one value per build line.
     runs = _cargo_build_runs()
     assert runs, 'no cargo build found: the check would pass vacuously'
-    bad = [rel for rel, rest in runs if 'native/target' in rest.split('cargo build')[0]]
-    assert not bad, f'cache-mounted cargo target dir in {bad}'
+    bad = []
+    for rel, rest in runs:
+        mount = _TARGET_MOUNT.search(rest.split('cargo build')[0])
+        opts = mount.group(1) if mount else ''
+        if (
+            not re.search(r'(^|,)id=[^,]*\$\{CARGO_CACHE_SCOPE\}', opts)
+            or 'sharing=locked' not in opts
+        ):
+            bad.append(rel)
+    assert not bad, f'cargo target cache missing, unscoped or not sharing=locked in {bad}'
+
+
+def test_a_scoped_cargo_cache_has_its_scope_arg_declared_with_a_default() -> None:
+    for rel in {rel for rel, _ in _cargo_build_runs()}:
+        args = [rest for kind, rest in _instructions(rel) if kind == 'ARG']
+        assert 'CARGO_CACHE_SCOPE=default' in args, f'{rel} lacks ARG CARGO_CACHE_SCOPE=default'
 
 
 def test_a_cargo_build_mounts_the_registry_cache_locked() -> None:

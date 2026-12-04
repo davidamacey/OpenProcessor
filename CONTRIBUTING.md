@@ -114,6 +114,15 @@ Migrations keep **one Alembic head**. When two branches each add a revision, the
 rebases its migration onto the new head (it changes its `down_revision`) instead of adding a
 merge revision; `alembic heads` must print one line. The `db` tier fails on more than one.
 
+**After the first install, schema changes are new revisions.** An install never runs a revision
+twice, so an edit to a revision it already applied (or to a `schema_00NN` helper such a revision
+imports) reaches fresh databases only and leaves the install behind with no error; wiping and
+re-ingesting is no longer an option. Add a revision after the head instead, and never insert one
+before a revision an install has applied. `src/db/migrations/released_revisions.txt` holds a checksum
+of every released revision, and `tests/storage/test_released_revisions.py` refuses an in-place edit;
+its docstring says how to mark a new revision released. `0040_installed_catchup` repaired the edits
+made before this rule (it changes nothing on a fresh database).
+
 The `families` tests run against the official Ultralytics weights and the original-YOLOv5 ONNX
 exports. Their files live in `~/.cache/op-test-weights` (`$XDG_CACHE_HOME` when set), are never
 committed, and a missing file skips the test locally and fails it under `CI`. The CI job

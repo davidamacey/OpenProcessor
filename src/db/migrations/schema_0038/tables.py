@@ -263,6 +263,7 @@ PERSON_LINKS = Table(
     'person_links',
     (
         f'link_key bigint {IDENTITY}',
+        f'link_id {_WIRE_ID}',
         PROJECT,
         _PERSON,
         'other_project_id uuid NOT NULL',
@@ -271,7 +272,11 @@ PERSON_LINKS = Table(
         f'created_at {_NOW}',
         'decided_at timestamptz NULL',
     ),
-    (pk('link_key'), ck('state', closed_set('state', PERSON_LINK_STATES))),
+    (
+        pk('link_key'),
+        uq('uq_person_links_link_id', 'link_id'),
+        ck('state', closed_set('state', PERSON_LINK_STATES)),
+    ),
 )
 
 PERSON_SHARE_OPTOUTS = Table(

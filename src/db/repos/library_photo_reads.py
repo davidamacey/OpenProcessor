@@ -60,6 +60,14 @@ LEDGER_OPEN_SQL = text(
     "WHERE project_id = :project AND kind = ANY(:kinds) AND state IN ('pending', 'failed') "
     'GROUP BY kind, state'
 )
+VIDEO_FACES_WAITING_SQL = text(
+    'SELECT count(*)::bigint FROM analysis_ledger l '
+    "WHERE l.project_id = :project AND l.kind = 'face_detector' AND l.state = 'pending' "
+    'AND EXISTS (SELECT 1 FROM photos p WHERE p.photo_key = l.photo_key '
+    "AND p.media_kind = 'video')"
+)
+"""The videos whose faces are not detected yet: a video has no ``face_grouping`` row until its analysis
+finishes, so these are the people it still owes (``ix_analysis_ledger_open``, then the photo's primary key)."""
 
 BASE_SQL = text(
     'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
@@ -239,6 +247,15 @@ async def open_ledger_counts(
     of ``ix_analysis_ledger_open``, which holds only the rows that are not done."""
     rows = await session.execute(LEDGER_OPEN_SQL, {'project': project_id, 'kinds': list(kinds)})
     return {(r.kind, r.state): int(r.n) for r in rows}
+
+
+async def videos_waiting_for_faces(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The count of :data:`VIDEO_FACES_WAITING_SQL`, added to the open ``face_grouping`` rows by the
+    people coverage and the people stage so a video counts once: before its analysis by its detector row,
+    after it by its grouping row."""
+    return int(
+        (await session.execute(VIDEO_FACES_WAITING_SQL, {'project': project_id})).scalar_one()
+    )
 
 
 # --- one photo's detail: each statement loads by the photo's key -------------------------------------

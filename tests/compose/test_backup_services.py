@@ -28,6 +28,7 @@ WORKER_MOUNTS: dict[str, tuple[str, bool]] = {
     '/run/secrets/op_pg/app_password': (f'{SECRETS}/postgres/app_password', True),
     '/run/secrets/op_pg/owner_password': (f'{SECRETS}/postgres/owner_password', True),
     '/run/secrets/op_pg/super_password': (f'{SECRETS}/postgres/super_password', True),
+    '/run/secrets/op_pg/vector_password': (f'{SECRETS}/postgres/vector_password', True),
     '/run/secrets/op_valkey/password': (f'{SECRETS}/valkey/password', True),
     '/run/secrets/op_s3': (f'{SECRETS}/storage_s3', True),
     '/run/secrets/op_backup': (f'{SECRETS}/backup', True),
@@ -225,6 +226,7 @@ def test_the_harness_backup_worker_holds_what_the_deploy_one_holds() -> None:
         '/run/secrets/op_pg/app_password',
         '/run/secrets/op_pg/owner_password',
         '/run/secrets/op_pg/super_password',
+        '/run/secrets/op_pg/vector_password',
         '/run/secrets/op_valkey/password',
         '/run/secrets/op_backup',
         '/backup/local',
@@ -234,7 +236,12 @@ def test_the_harness_backup_worker_holds_what_the_deploy_one_holds() -> None:
     env = harness[WORKER]['environment']
     env_keys = set(env) if isinstance(env, dict) else {e.split('=', 1)[0] for e in env}
     deploy_keys = {e.split('=', 1)[0] for e in deploy[WORKER]['environment']}
-    for key in ('OP_DB_OWNER_PASSWORD_FILE', 'OP_DB_SUPER_PASSWORD_FILE', 'OP_DB_DIRECT_HOST'):
+    for key in (
+        'OP_DB_OWNER_PASSWORD_FILE',
+        'OP_DB_SUPER_PASSWORD_FILE',
+        'OP_DB_VECTOR_PASSWORD_FILE',
+        'OP_DB_DIRECT_HOST',
+    ):
         assert key in env_keys
         assert key in deploy_keys
     assert 'backup' in ' '.join(harness[WORKER]['healthcheck']['test'])

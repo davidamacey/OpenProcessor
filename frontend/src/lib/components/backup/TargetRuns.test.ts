@@ -30,6 +30,35 @@ const rows = () => document.querySelectorAll('[data-testid="backup-run"]');
 beforeEach(() => vi.mocked(api.getBackupRuns).mockReset());
 
 describe('TargetRuns', () => {
+  it('marks each run with its served tone and a Checked chip only for a verified one', async () => {
+    vi.mocked(api.getBackupRuns).mockResolvedValue({
+      ...page(3),
+      runs: [
+        testRun({ run_id: 'a', status: 'partial', tone: 'warn', verified_at: null }),
+        testRun({
+          run_id: 'b',
+          status: 'succeeded',
+          tone: 'ok',
+          verified_at: '2026-11-30T03:41:00Z',
+        }),
+        testRun({ run_id: 'c', status: 'failed', tone: 'bad', verified_at: null }),
+      ],
+    } as never);
+    mountUi(TargetRuns, { targetId: TARGET_ID });
+    await settle();
+    const chip = (i: number, id: string) =>
+      rows()[i]!.querySelector<HTMLElement>(`[data-testid="${id}"] .chip`);
+    expect(chip(0, 'run-status')!.className).toContain('chip-warn');
+    expect(chip(0, 'run-status')!.textContent).toContain('Partial');
+    expect(chip(1, 'run-status')!.className).toContain('chip-success');
+    expect(chip(2, 'run-status')!.className).toContain('chip-danger');
+    expect(chip(0, 'run-checked')).toBeNull();
+    expect(chip(2, 'run-checked')).toBeNull();
+    const checked = chip(1, 'run-checked')!;
+    expect(checked.textContent).toMatch(/Checked .*2026/);
+    expect(checked.title).toMatch(/Checked .*2026/);
+  });
+
   it('shows the served message of each run and of its check', async () => {
     vi.mocked(api.getBackupRuns).mockResolvedValue({
       ...page(2),

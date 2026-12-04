@@ -44,6 +44,10 @@ STREAM_OR_FILE = frozenset(
         'GET /library/videos/{image_id}/remux',
         'GET /library/videos/{image_id}/hls/index.m3u8',
         'GET /library/videos/{image_id}/hls/{name}',
+        'GET /library/videos/{image_id}/captions/{caption_id}.vtt',
+        'GET /library/videos/{image_id}/preview',
+        'GET /library/videos/{image_id}/storyboard.vtt',
+        'GET /library/videos/{image_id}/storyboard/{sheet}',
     }
 )
 

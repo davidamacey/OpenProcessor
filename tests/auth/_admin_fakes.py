@@ -58,6 +58,8 @@ class AdminWorld:
     waiting: dict[int, list[str]] = field(default_factory=dict)
     """Names of the libraries a person still owns that are not being deleted."""
     leftovers_deleted: list[int] = field(default_factory=list)
+    forgotten: list[int] = field(default_factory=list)
+    """People whose share rows ``forget_user`` was asked to clear."""
     hidden: set[int] = field(default_factory=set)
 
 
@@ -318,12 +320,17 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     async def owned_project_refs(_s: Any, key: int) -> list[ProjectRef]:
         return list(extra.refs.get(key, []))
 
+    async def forget_user(_s: Any, key: int) -> int:
+        extra.forgotten.append(key)
+        return 0
+
     @asynccontextmanager
     async def tx(_reason: str) -> AsyncIterator[FakeSession]:
         yield FakeSession()
 
     monkeypatch.setattr(account, 'credential_tx', tx)
     monkeypatch.setattr(deletion, 'credential_tx', tx)
+    monkeypatch.setattr(deletion, 'forget_user', forget_user)
     monkeypatch.setattr(account_usage, 'owned_project_refs', owned_project_refs)
     monkeypatch.setattr(admin, 'credential_tx', tx)
     monkeypatch.setattr(account_usage, 'owned_projects', owned_projects)

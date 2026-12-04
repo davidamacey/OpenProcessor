@@ -12,13 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.db.repos import video_moment_reads as reads
+from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import video_moment_reads as reads, video_object_reads as object_reads
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.domain.video_words import MOMENT_WHY_WORDS
 from src.services.library import search
-from src.services.library.video import moments
+from src.services.library.video import moments, objects
 from src.services.library.video.moments import Arm, Span
 
 
@@ -57,7 +58,7 @@ def _floor(minimum: float) -> Any:
 
 def test_frames_at_40_and_41_seconds_are_one_span_from_40_to_41() -> None:
     spans = moments.spans_of_frames([(41.0, 0.30), (40.0, 0.35)], 'picture')
-    assert spans == [Span('picture', 40.0, 40.0, 41.0, 0.35)]
+    assert spans == [Span('picture', 40.0, 40.0, 40.0 + SAMPLE_EVERY_S, 0.35)]
 
 
 def test_frames_further_apart_than_a_missed_sample_are_two_spans_and_a_lone_frame_stands_for_its_sample() -> (
@@ -92,7 +93,7 @@ async def test_the_picture_arm_gives_one_entry_per_video_with_its_span_and_cosin
     monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
     arm = await moments.picture_arm(SESSION, PROJECT, SPACE, '[0.1]', _NoFilter, _keep_all)
     assert arm.keys == [70, 80], 'a video is one entry however many frames match, best video first'
-    assert (arm.spans[70].start_s, arm.spans[70].end_s) == (40.0, 41.0)
+    assert (arm.spans[70].start_s, arm.spans[70].end_s) == (40.0, 40.0 + SAMPLE_EVERY_S)
     assert arm.spans[70].why == 'picture'
     assert arm.cosines == {70: pytest.approx(0.40), 80: pytest.approx(0.33)}
 
@@ -256,6 +257,13 @@ def test_the_filter_probe_and_the_statements_read_the_video_by_its_key_under_the
     assert all(':moment_words' in sql and 'OFFSET' not in sql for sql in (frames, cues))
 
 
+def test_a_caption_cue_with_no_length_is_served_as_a_span_of_one_sample() -> None:
+    arm = moments._arm_of_cues([reads.CueAt(70, 30.0, 30.0, 0.5)], bounded=False)
+    span = arm.spans[70]
+    assert (span.t_s, span.start_s, span.end_s) == (30.0, 30.0, 30.0 + SAMPLE_EVERY_S)
+    assert moments.wire(span).end_s > moments.wire(span).start_s
+
+
 @pytest.mark.asyncio
 async def test_the_moments_of_a_video_are_picture_then_text_then_caption_spans(
     monkeypatch: pytest.MonkeyPatch,
@@ -336,8 +344,13 @@ def _wire_the_route_service(
     monkeypatch.setattr(search, 'project_tx', lambda *a, **k: _Tx())
     monkeypatch.setattr(search.library_video_reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(search, 'visible_photo_keys', visible)
+
+    async def no_family(*args: Any, **kwargs: Any) -> tuple[str, ...]:
+        return ()
+
     monkeypatch.setattr(reads, 'frames_with_words', frames_with_words)
     monkeypatch.setattr(reads, 'cues_with_words', none)
+    monkeypatch.setattr(object_reads, 'family_names_of', no_family)
 
 
 @pytest.mark.asyncio
@@ -396,3 +409,93 @@ def test_the_moments_route_is_registered_with_its_wire_model() -> None:
     )
     assert route.response_model is VideoMoments
     assert route.methods == {'GET'}
+
+
+# --- the object moments ----------------------------------------------------------------------------
+
+
+def _scope_of(**families: tuple[str, ...]) -> LibraryScope:
+    return LibraryScope(project_id=PROJECT, location_policy='store', class_family_names=families)
+
+
+async def _no_family(*args: Any, **kwargs: Any) -> tuple[str, ...]:
+    raise AssertionError('the registry is read for typed words only')
+
+
+@pytest.mark.asyncio
+async def test_a_videos_object_moment_is_its_best_track_opened_at_the_best_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def spans_of_classes(*args: Any, **kwargs: Any) -> list[object_reads.ObjectTrack]:
+        return [
+            object_reads.ObjectTrack(90, 1, 'dog', 10.0, 12.0, 11.0, 0.6),
+            object_reads.ObjectTrack(90, 2, 'puppy', 30.0, 30.0, 30.0, 0.9),
+            object_reads.ObjectTrack(90, 3, 'dog', 50.0, 52.0, 51.0, 0.9),
+            object_reads.ObjectTrack(70, 1, 'dog', 5.0, 9.0, 6.0, 0.4),
+        ]
+
+    monkeypatch.setattr(objects, 'spans_of_classes', spans_of_classes)
+    found = await moments.object_spans(SESSION, PROJECT, [70, 90], ['dog', 'puppy'])
+    assert found[90] == Span('object', 30.0, 30.0, 30.0 + SAMPLE_EVERY_S, 0.9), (
+        'the highest score, the earliest track on a tie, and the one-frame track is widened'
+    )
+    assert found[70] == Span('object', 6.0, 5.0, 9.0, 0.4)
+    assert moments.wire(found[70]).why == 'object'
+
+
+@pytest.mark.asyncio
+async def test_the_class_filter_names_its_own_families_and_never_a_smart_albums_or_a_hide_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(object_reads, 'family_names_of', _no_family)
+    scope = _scope_of(dog=('dog', 'puppy'), cat=('cat',), car=('car',))
+    names = await moments.object_names(SESSION, PROJECT, scope, ['dog'], 'beach')
+    assert names == ('dog', 'puppy'), 'cat and car are named by a smart album or a rule, not asked'
+
+
+@pytest.mark.asyncio
+async def test_typed_words_name_the_class_the_registry_spells_like_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    async def family_names_of(session: Any, project: Any, words: str) -> tuple[str, ...]:
+        asked.append(words)
+        return ('dog', 'puppy')
+
+    monkeypatch.setattr(object_reads, 'family_names_of', family_names_of)
+    assert await moments.object_names(SESSION, PROJECT, _scope_of(), [], 'dog') == ('dog', 'puppy')
+    assert asked == ['dog']
+
+
+@pytest.mark.asyncio
+async def test_a_request_with_no_class_and_no_words_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(object_reads, 'family_names_of', _no_family)
+    assert await moments.object_names(SESSION, PROJECT, _scope_of(), [], None) == ()
+
+
+@pytest.mark.asyncio
+async def test_the_moments_of_a_video_end_with_every_track_of_the_named_classes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def no_frames(*args: Any, **kwargs: Any) -> list:
+        return []
+
+    async def spans_of_classes(
+        session: Any, project: Any, keys: Sequence[int], names: Sequence[str]
+    ) -> list[object_reads.ObjectTrack]:
+        assert (list(keys), list(names)) == ([70], ['dog'])
+        return [
+            object_reads.ObjectTrack(70, 1, 'dog', 10.0, 12.0, 11.0, 0.6),
+            object_reads.ObjectTrack(70, 2, 'dog', 40.0, 44.0, 42.0, 0.8),
+        ]
+
+    monkeypatch.setattr(reads, 'frames_with_words', no_frames)
+    monkeypatch.setattr(reads, 'cues_with_words', no_frames)
+    monkeypatch.setattr(objects, 'spans_of_classes', spans_of_classes)
+    found = await moments.moments_in_video(
+        SESSION, PROJECT, 70, 'dog', vector=None, space=None, floor=_keep_all, object_names=['dog']
+    )
+    assert [(s.why, s.t_s) for s in found] == [('object', 42.0), ('object', 11.0)]

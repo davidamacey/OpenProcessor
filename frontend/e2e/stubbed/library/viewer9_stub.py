@@ -91,8 +91,8 @@ class Viewer9:
     )
     text: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     panorama: set[str] = field(default_factory=set)
-    # The served sentence of a photo whose motion clip was refused, by image id.
-    motion_note: dict[str, str] = field(default_factory=dict)
+    # The served refusal (`code` and `note`) of a photo whose motion clip was refused, by image id.
+    motion: dict[str, dict[str, str]] = field(default_factory=dict)
     # What the engine finds inside a drawn box: False serves "no match data".
     engine_finds_face: bool = True
     drawn: list[dict[str, Any]] = field(default_factory=list)
@@ -241,7 +241,7 @@ def _serve_photo(stub: Any, v: Viewer9) -> None:
             **base,
             'has_text_lines': bool(v.text.get(image_id)),
             'panorama': 'equirectangular' if image_id in v.panorama else None,
-            'motion_note': v.motion_note.get(image_id),
+            'motion': v.motion.get(image_id),
         }
 
     stub.on('GET', r'/library/photos/([^/]+)$', detail)

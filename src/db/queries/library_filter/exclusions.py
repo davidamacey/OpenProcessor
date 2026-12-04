@@ -427,10 +427,12 @@ _OPEN_FACE_WORK: Final = (
     "AND xl.kind IN ('face_detector', 'face_grouping') AND xl.state <> 'done'"
 )
 """The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``). It names every
-photo :data:`_UNPROCESSED` covers because every path that adds a photo to a library writes both
-rows, ``pending``, in the photo's transaction (INTERFACE section 7, the M7 ruling;
-``store_new_photos``, its callers pinned by ``tests/library/test_library_photo_writers.py``), so no
-library photo lacks a row and the hidden set never reads the library for one."""
+photo :data:`_UNPROCESSED` covers because every path that adds a photo to a library writes its
+``face_detector`` row ``pending`` (and a still its ``face_grouping`` row) in the photo's transaction
+(INTERFACE section 7, the M7 ruling as amended for videos; ``store_new_photos``, its callers pinned by
+``tests/library/test_library_photo_writers.py``), so no library photo lacks a detector row and the hidden
+set never reads the library for one. A video's ``face_grouping`` row is written when its analysis finishes,
+and until then its open detector row keeps it hidden."""
 
 
 def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:

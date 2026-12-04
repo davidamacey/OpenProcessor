@@ -117,9 +117,13 @@ AUDIT_OUTCOMES: Final[tuple[str, ...]] = get_args(AuditOutcome)
 
 # --- route classes -------------------------------------------------------------------------
 
-RouteClass = Literal['public', 'session', 'member', 'user', 'inference', 'admin', 'internal']
+RouteClass = Literal[
+    'public', 'session', 'member', 'user', 'inference', 'admin', 'internal', 'link', 'shared'
+]
 ROUTE_CLASSES: Final[tuple[str, ...]] = get_args(RouteClass)
-"""Every route of the app is in exactly one (``ROUTE_ACCESS`` in ``src/routers/_access.py``)."""
+"""Every route of the app is in exactly one (``ROUTE_ACCESS`` in ``src/routers/_access.py``). ``link`` is a
+link visitor's route (the cookie of the path's link, nothing else); ``shared`` is a signed-in person's route
+to an album or a library shared with them (a cookie session, or a key with the library scopes)."""
 
 PROBE_ROUTES: Final[tuple[str, ...]] = ('/live', '/ready', '/health', '/metrics')
 """Public, no credential: the compose healthcheck, ``scripts/lib/api_ready.sh`` and Prometheus call
@@ -148,6 +152,9 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     ('POST', '/curation/auth/passkey/sign_in/verify'),
     ('GET', '/curation/auth/oidc/start'),
     ('GET', '/curation/auth/oidc/callback'),
+    # the unsubscribe of an email (chapter 15, lane L-EM): the token in the address is the credential
+    ('GET', '/curation/notifications/unsubscribe/{token}'),
+    ('POST', '/curation/notifications/unsubscribe/{token}'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 
@@ -162,10 +169,13 @@ CLASS_SCOPES: Final[dict[str, tuple[str, ...]]] = {
     'inference': ('inference',),
     'admin': ('admin',),
     'internal': ('upload',),
+    'link': (),
+    'shared': ('library.read', 'library.write'),
 }
 """The scopes a key needs, per class: a member route needs the one of its kind (library reads
 ``library.read``, library writes ``library.write``, workspaces ``curation.*``, the front's upload
-``upload``); a cookie session has every scope its role allows."""
+``upload``); a cookie session has every scope its role allows. A ``link`` route takes no key at all, and a
+``shared`` route takes a key with the library scope of its method."""
 
 # --- credentials and lifetimes -------------------------------------------------------------
 
@@ -227,6 +237,8 @@ FAILED_KEY_PER_ADDRESS: Final = '60/minute'
 FLOW_CREATE_PER_ADDRESS: Final = '60/minute'
 """The three passkey routes that start a flow and the OIDC ``start`` and ``callback``: a flow row
 is made per call, so an anonymous caller cannot grow ``auth_flows`` without bound."""
+PEOPLE_SEARCH_PER_PERSON: Final = '60/minute'
+"""The people search of the share dialog (chapter 15), per signed-in person."""
 
 RATE_LIMITS: Final[dict[str, str]] = {
     'sign_in_account': SIGN_IN_PER_ACCOUNT,
@@ -238,4 +250,5 @@ RATE_LIMITS: Final[dict[str, str]] = {
     'pin_cumulative': PIN_CUMULATIVE_PER_PERSON,
     'failed_key_address': FAILED_KEY_PER_ADDRESS,
     'flow_create_address': FLOW_CREATE_PER_ADDRESS,
+    'people_search_person': PEOPLE_SEARCH_PER_PERSON,
 }

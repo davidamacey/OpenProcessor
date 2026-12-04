@@ -37,6 +37,7 @@ from src.db.repos import (
     library_search_reads,
     person_faces,
 )
+from src.db.repos.video_face_tracks import PEOPLE_VISIBLE, UNHELD_FACES
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -291,3 +292,54 @@ def test_the_suggestions_and_the_grouping_status_use_their_index(
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
     if case.startswith('faces'):
         assert 'Limit' in plan, f'{case}: the count does not stop at its cap:\n{plan}'
+
+
+def test_the_unheld_faces_are_the_visible_faces_no_person_holds(planner) -> None:
+    """``UNHELD_FACES`` (one left join, so its plan reads no whole table) names the same faces as the visible
+    predicate and ``NOT EXISTS`` of an owning state it replaced: ten faces, a still and a video face in each of
+    the five states of a face (no row, unassigned, suggested, assigned, confirmed). A video face with no
+    ``face_state`` row is not seen by the people service; a still's face with none is unheld."""
+    conn, params = planner
+    states = list(reads.OWNING)
+    with conn.transaction(force_rollback=True):
+        conn.execute('SET LOCAL session_replication_role = replica')
+        first = conn.execute(
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score, '
+            'side_px, video_frame_key) SELECT %(p)s, %(photo)s, gen_random_uuid(), a.analyser_id, '
+            'ARRAY[0.1, 0.1, 0.3 + g / 100.0, 0.3]::real[], array_fill(0.5::real, ARRAY[10]), 0.9, 80, '
+            'CASE WHEN g >= 5 THEN 900000000 + g END FROM generate_series(0, 9) g, '
+            '(SELECT min(analyser_id) AS analyser_id FROM analysers) a ORDER BY g RETURNING face_key',
+            {'p': params['p'], 'photo': params['photos'][0]},
+        ).fetchall()
+        keys = [r[0] for r in first]
+        conn.execute(
+            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+            "SELECT k, %(p)s, CASE WHEN s = 'unassigned' THEN NULL ELSE %(k)s END, s FROM unnest(%(keys)s::bigint[], "
+            '%(kinds)s::text[]) AS t(k, s)',
+            {
+                'p': params['p'],
+                'k': params['k'],
+                'keys': [k for i, k in enumerate(keys) if i % 5],
+                'kinds': [
+                    ['', 'unassigned', 'suggested', 'assigned', 'confirmed'][i % 5]
+                    for i in range(10)
+                    if i % 5
+                ],
+            },
+        )
+        held_before = 'f.face_key = ANY(%(keys)s) AND f.project_id = %(p)s'
+        old = conn.execute(
+            f'SELECT f.face_key FROM faces f WHERE {held_before} AND ({PEOPLE_VISIBLE}) AND NOT EXISTS ('
+            'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(%(states)s)) '
+            'ORDER BY 1',
+            {'keys': keys, 'p': params['p'], 'states': states},
+        ).fetchall()
+        new = conn.execute(
+            _psycopg(
+                f'SELECT f.face_key FROM {UNHELD_FACES} AND f.face_key = ANY(:keys) ORDER BY 1'
+            ),
+            {'keys': keys, 'p': params['p'], 'states': states},
+        ).fetchall()
+    # stills: no row, unassigned, suggested; video faces (index 5 to 9): unassigned and suggested only
+    assert [r[0] for r in new] == [keys[i] for i in (0, 1, 2, 6, 7)]
+    assert new == old

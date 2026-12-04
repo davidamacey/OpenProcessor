@@ -10,6 +10,7 @@ import pytest
 from clients._fake_opentranscribe import VTT
 
 from src.domain import video_transcript as rules, video_words
+from src.domain.webvtt import MAX_BYTES, MAX_CUES, CaptionRefusedError
 from src.schemas.curation.library_video_analysis import TranscriptState
 
 
@@ -119,14 +120,19 @@ def test_a_transcript_kept_after_its_file_was_deleted_in_opentranscribe_says_so(
 def test_the_cues_of_opentranscribes_vtt_have_their_speaker_no_name_label_and_unescaped_words() -> (
     None
 ):
-    cues = rules.speech_cues(VTT)
-    assert [(c.seq, c.start_s, c.end_s) for c in cues] == [
-        (0, 1.0, 3.5),
-        (1, 3.5, 6.0),
-        (2, 6.25, 8.0),
+    track = rules.speech_track(VTT)
+    assert [(c.start_ms, c.end_ms) for c in track.cues] == [
+        (1000, 3500),
+        (3500, 6000),
+        (6250, 8000),
     ]
-    assert [c.speaker for c in cues] == ['Ana Souza', 'Ana Souza', 'Speaker 2']
-    assert [c.text for c in cues] == ['Tom & Jerry say hi', 'and then it rained', 'what a day']
+    assert [c.speaker for c in track.cues] == ['Ana Souza', 'Ana Souza', 'Speaker 2']
+    assert [c.text for c in track.cues] == [
+        'Tom & Jerry say hi',
+        'and then it rained',
+        'what a day',
+    ]
+    assert track.vtt.startswith('WEBVTT')
 
 
 def test_a_name_on_a_line_of_its_own_and_an_ampersand_in_the_name_are_cut_cleanly() -> None:
@@ -134,32 +140,33 @@ def test_a_name_on_a_line_of_its_own_and_an_ampersand_in_the_name_are_cut_cleanl
         'WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\n'
         '<v Ana &amp; Bo><c.speaker>Ana &amp; Bo</c>:\nhello there</v>\n'
     )
-    (cue,) = rules.speech_cues(vtt)
+    (cue,) = rules.speech_track(vtt).cues
     assert cue.speaker == 'Ana & Bo'
     assert cue.text == 'hello there'
 
 
 def test_a_cue_with_no_words_is_dropped_and_the_rest_keep_a_gapless_sequence() -> None:
     vtt = (
-        'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v A>   </v>\n\n'
-        '00:00:01.000 --> 00:00:02.000\n<v A>spoken</v>\n'
+        'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v A>A:</v>\n\n'
+        '00:00:01.000 --> 00:00:02.000\n<v A>   </v>\n\n'
+        '00:00:02.000 --> 00:00:03.000\n<v A>spoken</v>\n'
     )
-    cues = rules.speech_cues(vtt)
-    assert [(c.seq, c.text) for c in cues] == [(0, 'spoken')]
-    assert rules.speech_cues('WEBVTT\n') == ()
+    assert [c.text for c in rules.speech_track(vtt).cues] == ['spoken']
+    assert rules.speech_track('WEBVTT\n').cues == ()
+    assert rules.speech_track('').cues == ()
+    assert rules.speech_track('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v A>A:</v>\n').cues == ()
 
 
 def test_a_vtt_over_the_bounds_or_not_vtt_at_all_is_refused_with_its_reason() -> None:
-    with pytest.raises(rules.SpeechRefusedError) as unreadable:
-        rules.speech_cues('this is not a caption file')
+    with pytest.raises(CaptionRefusedError) as unreadable:
+        rules.speech_track('this is not a caption file')
     assert unreadable.value.reason == 'caption_unreadable'
-    with pytest.raises(rules.SpeechRefusedError) as large:
-        rules.speech_cues('WEBVTT\n\n' + 'x' * (rules.MAX_VTT_BYTES + 1))
+    with pytest.raises(CaptionRefusedError) as large:
+        rules.speech_track('WEBVTT\n\n' + 'x' * (MAX_BYTES + 1))
     assert large.value.reason == 'caption_too_large'
     many = 'WEBVTT\n\n' + ''.join(
-        f'00:00:{i % 60:02d}.000 --> 00:00:{i % 60:02d}.500\nw\n\n'
-        for i in range(rules.MAX_CUES + 1)
+        f'00:00:{i % 60:02d}.000 --> 00:00:{i % 60:02d}.500\nw\n\n' for i in range(MAX_CUES + 1)
     )
-    with pytest.raises(rules.SpeechRefusedError) as cues:
-        rules.speech_cues(many)
+    with pytest.raises(CaptionRefusedError) as cues:
+        rules.speech_track(many)
     assert cues.value.reason == 'caption_too_many_cues'

@@ -20,7 +20,7 @@ export interface RootData {
 }
 
 export const load = async ({ url }: { url: URL }): Promise<RootData> => {
-  // The sign-in and setup pages open with nobody signed in: no session read, no project list
+  // The sign-in, setup and share-link pages open with nobody signed in: no session read, no project list
   // (it would answer 401), nothing else.
   if (isPublicPath(url.pathname)) {
     return { apiBase, projectsError: null, session: null, signedOut: false };

@@ -481,13 +481,22 @@ def timeline_difference(partner_ids: Sequence[str], owner_ids: Sequence[str]) ->
     }  # fmt: skip
 
 
-def comment_problems(sent: str, stored: str | None, status: int) -> list[str]:
-    """A comment is refused above 2,000 characters; below it the stored text is the sent text, plain."""
+def comment_problems(
+    sent: str, stored: str | None, status: int, code: str | None = None
+) -> list[str]:
+    """A comment is refused above 2,000 characters; a bidi override or isolate (Trojan Source, CVE-2021-42574) is
+    refused with ``share_comment_refused`` and never stored; any other text is stored as sent, plain."""
     if len(sent) > w.COMMENT_MAX_CHARACTERS:
         return (
             []
             if status in (400, 413, 422) and stored is None
             else [f'over {w.COMMENT_MAX_CHARACTERS} characters answered {status}']
+        )
+    if any(char in w.COMMENT_BIDI_CONTROLS for char in sent):
+        return (
+            []
+            if status == 422 and code == w.COMMENT_REFUSED_CODE and stored is None
+            else [f'a direction control answered {status} {code}, not 422 {w.COMMENT_REFUSED_CODE}']
         )
     if status not in (200, 201):
         return [f'a plain text comment answered {status}']

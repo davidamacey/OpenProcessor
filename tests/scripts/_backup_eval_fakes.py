@@ -115,6 +115,7 @@ class World:
         self.walk_rc = 0
         self.tamper: Callable[[dict[str, Any]], None] = lambda lib: None
         self.tree_extra: list[str] = []
+        self.tree_links = 1
         self.calls: list[list[str]] = []
         self.on_run: Callable[[str], None] | None = None
         self.db_snapshot = 'dbsnap'
@@ -131,9 +132,11 @@ class World:
     def sql(self, sql: str) -> str:
         lib = self.live
         if sql == snapshot.TABLES_SQL:
-            return '\n'.join(TABLES)
+            return '\n'.join(f'public\t{t}' for t in TABLES)
         if sql.startswith("SELECT 'photos'"):
-            return '\n'.join(f'{t}\t{lib["counts"][t]}' for t in re.findall(r"SELECT '(\w+)'", sql))
+            return '\n'.join(
+                f'{t}\t{lib["counts"][t]}' for t in re.findall(r"SELECT '([\w.]+)'", sql)
+            )
         if 'FROM information_schema.columns' in sql:
             return 'created_at'
         if sql.startswith('SELECT coalesce(md5'):
@@ -222,7 +225,9 @@ class World:
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
         runner = self
         stack = stk.Stack('op-test', tmp_path, tmp_path, runner, FakeClock())
-        return make_ctx(stack, tmp_path, api=self.api(), **options)
+        papi = FakeApi()
+        papi.on('GET', wire.STORAGE_TREE, lambda _p: {'enabled': True, 'n_links': self.tree_links})
+        return make_ctx(stack, tmp_path, api=self.api(), papi=papi, **options)
 
 
 def planted(
@@ -362,6 +367,7 @@ class Rollback(World):
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
         ctx = super().ctx(tmp_path, **options)
         ctx.papi = self.papi()
+        ctx.wapi = ctx.papi
         return ctx
 
 
@@ -453,6 +459,7 @@ class Repo(Rollback):
         self.listing = ''
         self.run_extra: dict[str, Any] = {}
         self.running_polls = 0
+        self.confirmed: list[int] = []
 
     def exec(self, rest: list[str]) -> stk.Result:
         if 'python' in rest:
@@ -489,8 +496,17 @@ class Repo(Rollback):
 
     def papi(self) -> FakeApi:
         api = super().papi()
-        api.on('POST', wire.TRASH_EMPTY, lambda _b: {})
+        api.on('POST', wire.TRASH_EMPTY, self.trash_empty)
         return api
+
+    def trash_empty(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The route's contract: a real call must confirm the count a dry run answers (else 422)."""
+        if body.get('dry_run'):
+            return {'dry_run': True, 'n_photos': 1, 'n_videos': 1, 'n_tracks': 1}
+        if body.get('confirm_count') is None:
+            raise AssertionError('422: confirm_count is required unless dry_run')
+        self.confirmed.append(body['confirm_count'])
+        return {}
 
     def job_status(self, job_id: str) -> str:
         if job_id == 'job1' and self.running_polls:

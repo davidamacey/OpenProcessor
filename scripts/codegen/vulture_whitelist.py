@@ -382,11 +382,6 @@ _.SharedPhotos  # src/schemas/curation/sharing_reads.py: wire model of a chapter
 _.CommentCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.LikeCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.ShareActivity  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
-_.GroupCreate  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupEdit  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupMembers  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserGroups  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserPicks  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
 _.GuestName  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
@@ -405,8 +400,6 @@ _.PartnerCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 r
 _.PartnerEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
 _.PartnerShares  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
 _.SharedPartners  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
-_.PersonLinks  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
-_.ShareOptout  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
 _.RemoteAccess  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EX (chapter 15); entry removed by that lane
 _.SharedCopy  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-CP (chapter 15); entry removed by that lane
 _.DETAILS_WORDS  # src/domain/share_words.py: the details choices' words: first caller lane L-AL (chapter 15); entry removed by that lane
@@ -440,12 +433,26 @@ _.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 r
 _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
-_.spans_of_classes  # src/services/library/video/objects.py: the tracks of named classes over a key set, the moments of an object search: first caller lane L-VSR (chapter 14); entry removed by that lane
 _.NotificationOutbox  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-EM (chapter 15); entry removed by that lane
 _.PersonShareOptout  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SP (chapter 15); entry removed by that lane
 _.ShareContribution  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-GU (chapter 15); entry removed by that lane
-_.ShareGrant  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
 _.ShareGrantExit  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
 _.ShareLinkPhoto  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SL (chapter 15); entry removed by that lane
-_.ShareLinkSession  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SG (chapter 15); entry removed by that lane
-_.UserGroupMember  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-UG (chapter 15); entry removed by that lane
+_.set_link_cookie  # src/core/auth.py: the one builder of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
+_.clear_link_cookie  # src/core/auth.py: the one remover of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
+_.link_by_key  # src/services/sharing/credentials.py: the open route's lookup of a link by its key: first caller lane L-SL (chapter 15); entry removed by that lane
+_.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change and a rotated key end a link's sessions: first caller lane L-SL (chapter 15); entry removed by that lane
+_.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
+_.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
+_.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane
+_.activity_sentence  # src/domain/share_words.py: the line an album's activity shows for a like or photos added: first caller lane L-AC (chapter 15); entry removed by that lane
+_.not_shared  # src/services/sharing/views.py: what an album share leaves out, for the owner's dialog: first caller lane L-AL (chapter 15); entry removed by that lane
+_.partner_months  # src/services/sharing/views.py: a partner's shared photos by month: first caller lane L-PA (chapter 15); entry removed by that lane
+_.shared_album  # src/services/sharing/views.py: an album shared with a person, with its count and cover under the share rule: first caller lane L-AL (chapter 15); entry removed by that lane
+_.send_picture  # src/routers/curation/sharing/_pictures.py: the picture routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
+_.send_download  # src/routers/curation/sharing/_pictures.py: the download routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
+_.set_no_store  # src/routers/curation/sharing/_pictures.py: every share JSON route answers no-store: first caller lane L-AL (chapter 15); entry removed by that lane
+_.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane
+_.enqueue  # src/services/sharing/email/outbox.py: first caller lanes L-AL, L-AC, L-PA, L-GU (chapter 15); entry removed by the first of them
+_.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
+_.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane

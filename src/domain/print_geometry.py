@@ -116,6 +116,13 @@ def ladder_side(px_needed: int, crop_long_side_px: int) -> int:
     return next((rung for rung in LADDER if rung >= target), LADDER[-1])
 
 
+def exact_side(px_needed: int, crop_long_side_px: int) -> int:
+    """The long side to ask of the engine for a print file: exactly what the print needs at 300 ppi
+    (``px_needed``), or all of the crop's own pixels when it holds fewer; at most the engine's cap. A print
+    file's pixels are its size in inches times 300 (the shops' figure), so it is never rounded up to a rung."""
+    return max(1, min(px_needed, crop_long_side_px, LADDER[-1]))
+
+
 class PrintCatalogueError(ValueError):
     """``examples/print/profiles.json`` (or a document read like it) is not valid."""
 
