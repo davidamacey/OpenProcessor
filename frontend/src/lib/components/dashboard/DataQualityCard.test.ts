@@ -24,7 +24,7 @@ const READINESS: DatasetReadiness = {
       message: '2 classes have under 5 test examples.',
       count: 2,
       count_capped: false,
-      link: { section: 'export', query: null },
+      link: { section: 'export', query: null, label: 'Export the dataset' },
       classes: [],
     },
     {

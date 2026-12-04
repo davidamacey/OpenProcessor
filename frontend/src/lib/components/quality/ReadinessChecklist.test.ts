@@ -12,7 +12,7 @@ const check = (over: Partial<ReadinessCheck>): ReadinessCheck => ({
   message: '2 classes have under 5 test examples.',
   count: 2,
   count_capped: false,
-  link: { section: 'export', query: null },
+  link: { section: 'export', query: null, label: 'Freeze the test set' },
   classes: [],
   ...over,
 });
@@ -53,13 +53,21 @@ describe('ReadinessChecklist', () => {
 
   it('opens the served section and query, with no link when none is served', () => {
     const el = render([
-      check({ id: 'w', link: { section: 'workspace', query: 'view=review&queue=x' } }),
+      check({
+        id: 'w',
+        link: {
+          section: 'workspace',
+          query: 'view=review&queue=x',
+          label: 'Check machine labels',
+        },
+      }),
       check({ id: 'n', link: null, severity: 'ok' }),
     ]);
     const rows = el.querySelectorAll('[data-testid="readiness-row"]');
     expect(rows[0]!.querySelector('a')!.getAttribute('href')).toBe(
       '/p/demo/workspace?view=review&queue=x',
     );
+    expect(rows[0]!.querySelector('a')!.textContent!.trim()).toBe('Check machine labels');
     expect(rows[1]!.querySelector('a')).toBeNull();
   });
 });

@@ -23,6 +23,7 @@ class ReadinessLink(BaseModel):
         description='The search string of the page address (for the Workspace: `view`, `queue`, '
         'and the item filter keys it understands); null for none.'
     )
+    label: str = Field(description='The act the link leads to, as the words of its button.')
 
 
 class ReadinessClassRow(BaseModel):

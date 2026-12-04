@@ -58287,6 +58287,11 @@
       "ReadinessLink": {
         "description": "Where the check's work is: a project page and, for the Workspace, its address query.",
         "properties": {
+          "label": {
+            "description": "The act the link leads to, as the words of its button.",
+            "title": "Label",
+            "type": "string"
+          },
           "query": {
             "anyOf": [
               {
@@ -58307,7 +58312,8 @@
         },
         "required": [
           "section",
-          "query"
+          "query",
+          "label"
         ],
         "title": "ReadinessLink",
         "type": "object"
