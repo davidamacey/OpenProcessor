@@ -66,7 +66,13 @@ def test_the_models_are_every_model_of_the_file_and_none_of_organise() -> None:
 
 def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
     pages = [m for m in WIRE_MODELS if issubclass(m, CountedPage)]
-    assert {m.__name__ for m in pages} == {'KeywordTree', 'Tracks', 'Videos', 'LibraryOperations'}
+    assert {m.__name__ for m in pages} == {
+        'KeywordTree',
+        'Tracks',
+        'GpxUpload',
+        'Videos',
+        'LibraryOperations',
+    }
     for model in pages:
         assert {'next_cursor', 'total', 'total_capped', 'total_unknown'} <= set(model.model_fields)
 

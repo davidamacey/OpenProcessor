@@ -362,8 +362,8 @@ def test_a_device_with_the_same_set_reads_on_from_its_horizon_and_any_other_from
 def test_only_the_final_ack_carries_the_fingerprint_so_a_cut_backfill_is_repeated() -> None:
     assert shared.line_ack('shared_album.v1', 50) == 'shared_album.v1:50:0:0'
     assert shared.complete_ack('shared_album.v1', 50, 77) == 'shared_album.v1:50:77:0'
-    done = feed.complete_line(['photo.v1', 'shared_album.v1'], 50, 77)
-    assert done.data.acks == ['photo.v1:50:0:0', 'shared_album.v1:50:77:0']
+    done = feed.complete_line(['photo.v2', 'shared_album.v1'], 50, 77)
+    assert done.data.acks == ['photo.v2:50:0:0', 'shared_album.v1:50:77:0']
 
 
 def _stream_starts(
