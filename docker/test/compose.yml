@@ -593,6 +593,38 @@ services:
     networks:
       - verify_net
 
+  # The `library_scan` queue's consumer: the whole-library scans, the twin of `library-scan-worker` in
+  # docker-compose.yml.
+  library-scan-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the op_vector password: a send into a new target builds the target's
+    # per-space vector tables as that role (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+    environment:
+      <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+    command: celery -A src.tasks.app worker -Q library_scan -c 1 --max-tasks-per-child=1 --hostname library_scan@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library_scan"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
   # The `backup` queue's one consumer, the twin of `backup-worker` in docker-compose.yml: the owner role dumps, the
   # superuser restores, restic is in the image. The deploy mounts are mapped to the harness's: the store, the state
   # and the models are folders of /verify-data (OP_STORAGE_URL, OP_STATE_DIR, OP_TRITON_MODEL_REPO), the default

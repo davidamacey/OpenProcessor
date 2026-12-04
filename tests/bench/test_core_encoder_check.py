@@ -263,7 +263,7 @@ def test_switch_is_refused_then_erases_the_photos_and_restarts_in_order(tmp_path
         'run --rm --no-deps -T db-migrate',
         (
             'up --no-deps --force-recreate --wait --wait-timeout 600 api-py jobs-worker periodic-worker '
-            'library-worker media-analyse-worker'
+            'library-worker library-scan-worker media-analyse-worker'
         ),
     ]
     assert [env['OP_CORE_ENCODER'] for _, env, _ in docker.calls] == ['mobileclip'] * 3
@@ -319,6 +319,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
             'jobs-worker': 'mobileclip',
             'periodic-worker': '',
             'library-worker': 'pe',
+            'library-scan-worker': 'pe',
             'media-analyse-worker': 'pe',
         },
     )
@@ -340,6 +341,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
         'jobs-worker: running (Up 3 minutes), OP_CORE_ENCODER=mobileclip',
         'periodic-worker: running (Up 3 minutes), OP_CORE_ENCODER=unset (pe)',
         'library-worker: running (Up 3 minutes), OP_CORE_ENCODER=pe',
+        'library-scan-worker: running (Up 3 minutes), OP_CORE_ENCODER=pe',
         'media-analyse-worker: running (Up 3 minutes), OP_CORE_ENCODER=pe',
     ]
     ps = [a for a, _, _ in docker.calls if 'ps' in a]

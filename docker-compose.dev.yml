@@ -122,6 +122,12 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
+  library-scan-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
   # The media workers run from the openprocessor-media image; src is mounted for hot reload as in the
   # other workers (ffmpeg stays the image's pinned build).
   media-remux-worker:

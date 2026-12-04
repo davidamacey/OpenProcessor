@@ -33,6 +33,7 @@ CELERY_WORKERS = (
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
+    'library-scan-worker',
 )
 # Python services that run the application image (db-migrate is the one that migrates).
 PYTHON_SERVICES = (
@@ -42,6 +43,7 @@ PYTHON_SERVICES = (
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
+    'library-scan-worker',
     'jobs-beat',
     'flower',
     'curation-detection-worker',
@@ -244,6 +246,7 @@ def _overlay(path: str) -> dict[str, Any]:
 DEV_PYTHON = (
     'cluster-worker',
     'library-worker',
+    'library-scan-worker',
     'db-migrate',
     'jobs-worker',
     'periodic-worker',
@@ -314,6 +317,23 @@ def test_library_worker_consumes_only_library_and_recycles_every_task() -> None:
     assert '-c 1' in cmd
     assert '--max-tasks-per-child=1' in cmd
     assert 'profiles' not in _svc('library-worker')  # core: always up, so a library job never waits
+
+
+def test_library_scan_worker_consumes_only_the_scan_queue_one_scan_at_a_time() -> None:
+    cmd = _command('library-scan-worker')
+    assert '-Q library_scan ' in cmd
+    assert '-c 1' in cmd
+    assert '--max-tasks-per-child=1' in cmd
+    assert 'profiles' not in _svc(
+        'library-scan-worker'
+    )  # core: always up, so a scan never waits for a profile
+
+
+def test_library_scan_worker_is_cpu_only() -> None:
+    svc = _svc('library-scan-worker')
+    assert 'devices' not in str(svc.get('deploy', {}))
+    assert not any('GPU' in e or 'CUDA' in e for e in _env('library-scan-worker'))
+    assert 'runtime' not in svc
 
 
 def test_library_worker_is_cpu_only() -> None:

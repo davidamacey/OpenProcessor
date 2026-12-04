@@ -18,6 +18,7 @@ from src.config.queue import TaskQueues
 
 PAUSABLE_QUEUES: Final[tuple[str, ...]] = (
     TaskQueues.LIBRARY,
+    TaskQueues.LIBRARY_SCAN,
     TaskQueues.MEDIA_REMUX,
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
@@ -32,6 +33,7 @@ EXEMPT_KINDS: Final[frozenset[str]] = frozenset(
 
 QUEUE_LABELS: Final[dict[str, str]] = {
     TaskQueues.LIBRARY: 'Library work',
+    TaskQueues.LIBRARY_SCAN: 'Library scans',
     TaskQueues.MEDIA_REMUX: 'Videos: quick prepare',
     TaskQueues.MEDIA_TRANSCODE: 'Videos: convert',
     TaskQueues.MEDIA_RENDER: 'Movies and music',

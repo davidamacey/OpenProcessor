@@ -76,6 +76,8 @@ services:
     <<: *store-bucket
   library-worker:
     <<: *store-bucket
+  library-scan-worker:
+    <<: *store-bucket
   media-remux-worker:
     <<: *store-bucket
   media-transcode-worker:

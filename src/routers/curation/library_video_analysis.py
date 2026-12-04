@@ -79,7 +79,8 @@ LIBRARY = [Depends(require_library)]
 async def analyse_videos(body: LibrarySelection) -> JobRefWire:
     """Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is
     kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
-    whose analysis is running is left alone; 422 when the selection has no video or more than 1,000."""
+    whose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is
+    already waiting or being analysed (it says how many), or there are more than 1,000."""
     return await reanalyse.start(current_project_id(), body)
 
 

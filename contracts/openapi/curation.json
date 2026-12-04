@@ -132590,7 +132590,7 @@
     },
     "/curation/projects/{project}/library/videos/analyse": {
       "post": {
-        "description": "Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is running is left alone; 422 when the selection has no video or more than 1,000.",
+        "description": "Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is\nalready waiting or being analysed (it says how many), or there are more than 1,000.",
         "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
         "parameters": [
           {

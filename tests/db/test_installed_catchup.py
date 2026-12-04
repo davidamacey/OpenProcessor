@@ -26,6 +26,7 @@ from src.db.migrations.schema_0040 import apply as catch_up
 from src.db.migrations.schema_0041 import apply as motion_clips
 from src.db.migrations.schema_0047 import apply as colour_strengths
 from src.db.migrations.schema_0048 import apply as phone_features
+from src.db.migrations.schema_0049 import apply as library_scan_queue
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0048_phone_features'
+HEAD = '0049_library_scan_queue'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -101,6 +102,7 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        library_scan_queue.downgrade_all()  # 0049 follows 0048
         phone_features.downgrade_all()  # 0048 follows 0047
         colour_strengths.downgrade_all()  # 0047 moves the colours to their own table
         motion_clips.downgrade_all()

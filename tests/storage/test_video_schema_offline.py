@@ -76,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0048_phone_features', (
+    assert code_head() == '0049_library_scan_queue', (
         'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
     )
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
@@ -204,7 +204,8 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         'video_playables': PLAYABLE_MODES,
         'photo_files': FILE_ROLES,
         'orphan_files': FILE_ROLES,
-        'queue_controls': TaskQueues.ALL,
+        # a later revision appends its own queue (0049 ``library_scan``): the list of 0037 is the start of it
+        'queue_controls': TaskQueues.ALL[: len(plan.CLOSED_LISTS[table, name])],
     }
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
@@ -262,8 +263,8 @@ def test_the_boxes_of_an_object_track_hold_four_numbers_and_a_track_number_needs
     assert 'crop_key' not in sql
 
 
-def test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares() -> None:
-    assert changes.QUEUE_NAMES_0037 == TaskQueues.ALL
+def test_the_queue_list_is_frozen_and_is_the_start_of_the_queues_the_build_declares() -> None:
+    assert TaskQueues.ALL[: len(changes.QUEUE_NAMES_0037)] == changes.QUEUE_NAMES_0037
     assert (
         plan.CLOSED_LISTS['queue_controls', 'ck_queue_controls_queue'] == changes.QUEUE_NAMES_0037
     )
@@ -611,7 +612,7 @@ def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
     assert module.down_revision == '0037_library_video'
     assert len(module.revision) <= 32
     assert (
-        code_head() == '0048_phone_features'
+        code_head() == '0049_library_scan_queue'
     )  # chapter 16 chains 0039 after it, then the 0040 catch-up
 
 

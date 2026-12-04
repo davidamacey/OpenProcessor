@@ -247,3 +247,15 @@ def transcripts_left_words(n: int) -> str:
         f'{n:,} {what} still in OpenTranscribe. The videos are erased here; OpenTranscribe is asked to delete '
         'the rest each time it answers.'
     )
+
+
+NO_VIDEO_WORDS: Final = 'The selection holds no video.'
+
+
+def already_analysing_words(n: int) -> str:
+    """The refusal of a re-analysis whose every chosen video has a live analysis job."""
+    return (
+        f'{n} video is already waiting for analysis or being analysed.'
+        if n == 1
+        else f'{n} videos are already waiting for analysis or being analysed.'
+    )

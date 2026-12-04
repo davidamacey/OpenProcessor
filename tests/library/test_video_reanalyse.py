@@ -236,7 +236,38 @@ async def test_no_video_to_analyse_is_a_refusal(started: dict[str, Any]) -> None
     with pytest.raises(RequestRejectedError) as raised:
         await reanalyse.start(PROJECT, _selection())
     assert raised.value.status_code == 422
+    assert raised.value.detail['error'] == 'no_video_to_analyse'
+    assert raised.value.detail['message'] == 'The selection holds no video.'
     assert started['reset'] == []
+
+
+@pytest.mark.asyncio
+async def test_videos_that_all_have_a_live_analysis_say_they_are_already_waiting(
+    started: dict[str, Any],
+) -> None:
+    started['videos'] = [_ref(3), _ref(4)]
+    started['live'] = {to_wire(uuid.UUID(int=3)), to_wire(uuid.UUID(int=4))}
+    with pytest.raises(RequestRejectedError) as raised:
+        await reanalyse.start(PROJECT, _selection())
+    assert raised.value.status_code == 422
+    assert raised.value.detail == {
+        'error': 'videos_already_queued',
+        'message': '2 videos are already waiting for analysis or being analysed.',
+    }
+    assert started['reset'] == []
+
+
+@pytest.mark.asyncio
+async def test_one_video_with_a_live_analysis_is_named_in_the_singular(
+    started: dict[str, Any],
+) -> None:
+    started['videos'] = [_ref(3)]
+    started['live'] = {to_wire(uuid.UUID(int=3))}
+    with pytest.raises(RequestRejectedError) as raised:
+        await reanalyse.start(PROJECT, _selection())
+    assert raised.value.detail['message'] == (
+        '1 video is already waiting for analysis or being analysed.'
+    )
 
 
 @pytest.mark.asyncio

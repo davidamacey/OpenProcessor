@@ -6,5 +6,5 @@ from src.config.queue import TaskQueues
 
 
 ROUTES: dict[str, str] = {
-    'op.library_health.run': TaskQueues.LIBRARY,
+    'op.library_health.run': TaskQueues.LIBRARY_SCAN,
 }
