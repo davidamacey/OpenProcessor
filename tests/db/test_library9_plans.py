@@ -511,6 +511,31 @@ def _count_and_name_people(conn: Any) -> None:
         "WHERE kind = 'person' AND entity_key %% %s = 0",
         (NAMED_EVERY,),
     )
+
+
+NEIGHBOUR_ENTITY_ROWS = 200_000
+"""Rows of the neighbour's in ``entity_state``: a library is a small part of the table, as it is in a deployment."""
+
+
+def _settle_entity_state(conn: Any, project: uuid.UUID) -> None:
+    """Make ``entity_state`` the table a deployment reads: the library's 2,000 people are about one row in a
+    hundred of it, stored in the people list's order, and the statistics describe that.
+
+    The seed's two updates rewrite every person's row, so the library's rows end up scattered through a table
+    of 6,000 rows, where a sequential scan costs about what the index does and the plan the test asserts
+    depends on the statistics of the run (it flipped under ``-n 3``). The neighbour's padding makes the index
+    the cheaper plan by cost, ``CLUSTER`` puts the rows in index order, and ``VACUUM ANALYZE`` writes the
+    statistics and the visibility map the planner reads."""
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+        "SELECT 1000000000 + g, n.project_id, 'person', 'active', 1, now() "
+        'FROM generate_series(1, %s) g CROSS JOIN '
+        '(SELECT DISTINCT project_id FROM entity_state WHERE project_id <> %s LIMIT 1) n',
+        (NEIGHBOUR_ENTITY_ROWS, project),
+    )
+    conn.execute('RESET session_replication_role')
+    conn.execute('CLUSTER entity_state USING ix_entity_state_list')
     conn.execute('VACUUM ANALYZE entity_state')
 
 
@@ -529,6 +554,7 @@ def people_planner(pg):
         )
         conn.execute('ANALYZE person_details')
         _count_and_name_people(conn)
+        _settle_entity_state(conn, people.project)
         yield (
             conn,
             {
