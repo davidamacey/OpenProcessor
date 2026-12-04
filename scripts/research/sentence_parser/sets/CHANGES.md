@@ -5,7 +5,7 @@ A change never uses the tune sets: they were seen while tuning, so they would le
 
 ## 2026-12-04: town keys are GeoNames ids
 
-- **What changed.** 21 of the vocabulary's 24 `locality:<id>` keys became the GeoNames id the product serves, in
+- **What changed.** 21 of the vocabulary's 24 `locality:<id>` keys became the GeoNames id the product serves (the other 3 below), in
   `vocabulary.json` and in every place chip of `sentences_heldout.jsonl`, `sentences_tune.jsonl`,
   `questions_expected_heldout.jsonl` and `questions_expected_tune.jsonl` (112 replacements). Only keys changed; no
   text, chip kind or word. `tests/research_scripts/test_question_model.py` held Rome's old key and follows.
@@ -17,12 +17,17 @@ A change never uses the tune sets: they were seen while tuning, so they would le
   library): the name must be listed once by `GET /library/places?level=locality`, and where
   `GET /library/search/understand` reads the name as a town (chip or alternative) it must give the same key. The ids
   are checked against `tests/research_scripts/fixtures/sentence_set_geonames.json`.
-- **Not changed (3 towns).** The w13 library holds no town named Prague, Tokyo or New York: its photos there sit in
-  neighbourhood towns (Nové Město, Asagaya-minami, "New York City" 5128581), and typed alone the product reads
-  "Prague", "Tokyo" and "New York" as the regions `admin1:CZ.52`, `admin1:JP.40` and `admin1:US.NY` with no town
-  alternative. Their old keys stay until the owner decides what the expected chip is; the guard test lists them.
-  The product also reads Berlin, Kyoto, Lisbon, Oslo, Salzburg, Vienna and Zurich as the region first, with the town
-  as the alternative: those sentences are right only after one pick.
+- **Three towns became regions.** Prague, Tokyo and New York changed key and kind (`locality` to `admin1`; name and
+  photo count stay) in `vocabulary.json` and in every place chip of the set files. The rule: when the library holds no
+  town of exactly that name, the expected chip is the place the product grounds the name to, as long as that is a
+  correct reading that covers the photos. The w13 library's photos of these cities sit in neighbourhood towns (Nové
+  Město and Královské Vinohrady, Asagaya-minami, "New York City" locality:5128581), and typed alone the product serves
+  "Prague", "Tokyo" and "New York" as the regions below, with no town alternative. "New York" is read as the state, a
+  superset of the city. `rekey_places.py --region-fallback` records the rule (without the flag an unresolved name
+  still stops it); `SITE_OF_PLACE` gained the three keys, planting each region's photos at the same city as before.
+- **Not changed.** The product also reads Berlin, Kyoto, Lisbon, Oslo, Salzburg, Vienna and Zurich as the region first,
+  with the town as the alternative. Their expected chips stay the town key; those sentences are right only after one
+  pick. That ranking is a product question, not a set change.
 
 | old key | new key | name |
 |---|---|---|
@@ -47,9 +52,9 @@ A change never uses the tune sets: they were seen while tuning, so they would le
 | locality:3055755 | locality:5391959 | San Francisco |
 | locality:3059182 | locality:3413829 | Reykjavik |
 | locality:3065162 | locality:2964574 | Dublin |
-| locality:2989249 | unchanged | Prague |
-| locality:3006717 | unchanged | New York |
-| locality:3011468 | unchanged | Tokyo |
+| locality:2989249 | admin1:CZ.52 | Prague (Hlavní město Praha) |
+| locality:3006717 | admin1:US.NY | New York (state) |
+| locality:3011468 | admin1:JP.40 | Tokyo (Tokyo-to) |
 
 ## 2026-12-04: Algarve key, and H092's person
 

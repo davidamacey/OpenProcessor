@@ -1,5 +1,5 @@
 {
-  "source": "GeoNames geonameid of each town, read on 2026-12-04 from the c10-und-w13 library (GET /library/places?level=locality, cross-checked against GET /library/search/understand) by scripts/research/sentence_parser/rekey_places.py; the product builds the key as locality:<geonameid> (src/domain/place_keys.py)",
+  "source": "GeoNames geonameid of each town, read on 2026-12-04 from the c10-und-w13 library (GET /library/places?level=locality, cross-checked against GET /library/search/understand) by scripts/research/sentence_parser/rekey_places.py; the product builds the key as locality:<geonameid> (src/domain/place_keys.py); a name the library holds as no town takes the region key the understand route serves for it (rekey_places.py --region-fallback)",
   "towns": {
     "Berlin": 2950159,
     "Paris": 2988507,
@@ -23,9 +23,9 @@
     "Reykjavik": 3413829,
     "Dublin": 2964574
   },
-  "not_in_library": [
-    "New York",
-    "Prague",
-    "Tokyo"
-  ]
+  "regions": {
+    "New York": "admin1:US.NY",
+    "Prague": "admin1:CZ.52",
+    "Tokyo": "admin1:JP.40"
+  }
 }

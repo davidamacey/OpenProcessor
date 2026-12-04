@@ -62,7 +62,7 @@
 {"id": "S062", "text": "vase in Reykjavik last weekend, the Olympus", "chips": [{"kind": "class", "value": "vase"}, {"kind": "place", "value": "locality:3413829"}, {"kind": "date", "value": "2026-07-11..2026-07-12"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": []}
 {"id": "S063", "text": "moody 5 June 2018 Junichiro Koizumi", "chips": [{"kind": "date", "value": "2018-06-05..2018-06-05"}, {"kind": "person", "value": "P038"}], "words": ["moody"]}
 {"id": "S064", "text": "potted plant San Francisco summer 2019", "chips": [{"kind": "class", "value": "potted plant"}, {"kind": "place", "value": "locality:5391959"}, {"kind": "date", "value": "2019-06-01..2019-08-31"}], "words": []}
-{"id": "S065", "text": "New York in July", "chips": [{"kind": "place", "value": "locality:3006717"}, {"kind": "date", "value": "2026-07-01..2026-07-31"}], "words": []}
+{"id": "S065", "text": "New York in July", "chips": [{"kind": "place", "value": "admin1:US.NY"}, {"kind": "date", "value": "2026-07-01..2026-07-31"}], "words": []}
 {"id": "S066", "text": "photos from last week", "chips": [{"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": []}
 {"id": "S067", "text": "Family reunion album with Paris", "chips": [{"kind": "album", "value": "A03"}, {"kind": "person", "value": "P156"}], "words": ["album"]}
 {"id": "S068", "text": "camping Salzburg 2 months ago", "chips": [{"kind": "meaning", "value": "camping"}, {"kind": "place", "value": "locality:2766824"}, {"kind": "date", "value": "2026-05-01..2026-05-31"}], "words": ["camping"]}

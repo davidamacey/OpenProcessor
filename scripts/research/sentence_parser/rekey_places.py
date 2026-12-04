@@ -13,13 +13,16 @@ running stack, with read-only GETs, for the current key of every town in the voc
   name first ("Berlin" is the state, the town is its alternative).
 
 A name that is ambiguous, missing or answered differently by the two routes stops the script (exit 2) before it
-writes; ``--skip-unresolved`` goes on without those names and leaves their keys as they are.
+writes; ``--skip-unresolved`` goes on without those names and leaves their keys as they are. With
+``--region-fallback`` a name that the library holds as no town takes instead the one region or country key the
+understand route serves for it ("Prague" is ``admin1:CZ.52``: the library's photos of the city sit in
+neighbourhood towns); the vocabulary entry's key and kind change to that level.
 
     OP_API_KEY=... rekey_places.py --project c10-und-w13               # print the old -> new table
     OP_API_KEY=... rekey_places.py --project c10-und-w13 --apply       # rewrite the keys in the set files
 
 ``--apply`` rewrites ``locality:<id>`` in the vocabulary and the four sentence and question set files; only the
-key changes. A locality key in those files that the vocabulary does not list stops it (exit 2). The key is read from
+key changes (and, for a region fallback, the vocabulary entry's kind). A locality key in those files that the vocabulary does not list stops it (exit 2). The key is read from
 ``OP_API_KEY`` and never printed. Exit codes: 0 done, 2 a name did not resolve, 3 the stack answered badly.
 """
 
@@ -35,7 +38,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 SETS = Path(__file__).parent / 'sets'
@@ -48,6 +55,7 @@ SET_FILES = (
 )
 _LOCALITY = re.compile(r'locality:\d+')
 _CHIP_PREFIX = 'place:'
+_REGION_LEVELS = ('admin1', 'country')
 _TIMEOUT_SECONDS = 60
 _PAGE = 100
 
@@ -112,18 +120,31 @@ def understood_keys(stack: Stack, name: str) -> set[str]:
     return found
 
 
+def region_key(stack: Stack, name: str) -> str | None:
+    """The one region or country key the understand route serves for the name typed alone, ``None`` when it
+    serves anything else (a town, a person, nothing) or lists another reading."""
+    chips = stack.get('/library/search/understand', q=name)['chips']
+    if len(chips) != 1 or chips[0]['kind'] != 'place' or chips[0]['alternatives']:
+        return None
+    key = chips[0]['chip_id'].removeprefix(_CHIP_PREFIX)
+    return key if key.partition(':')[0] in _REGION_LEVELS else None
+
+
 def fold(name: str) -> str:
     """A name without case and accents, so "Reykjavik" finds "Reykjavík"."""
     decomposed = unicodedata.normalize('NFKD', name)
     return ''.join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
-def resolve(stack: Stack, names: list[str]) -> tuple[dict[str, str], list[str]]:
+def resolve(
+    stack: Stack, names: list[str], *, region_fallback: bool = False
+) -> tuple[dict[str, str], list[str]]:
     """(name -> current key, one line per name that has none).
 
     The library's town list is the source: the name must be listed under exactly one key. The understand route
     is the cross-check: where it reads the name as a town, in the chip or in its alternatives, that key must be
-    the listed one."""
+    the listed one. With ``region_fallback``, a name the library lists under no town takes the one region or
+    country key that the understand route serves for it (a region key tells the caller the name is no town)."""
     held: dict[str, list[str]] = {}
     for listed_name, listed_keys in held_towns(stack).items():
         held.setdefault(fold(listed_name), []).extend(listed_keys)
@@ -132,7 +153,10 @@ def resolve(stack: Stack, names: list[str]) -> tuple[dict[str, str], list[str]]:
     for name in names:
         listed = held.get(fold(name), [])
         asked = understood_keys(stack, name)
-        if len(listed) != 1:
+        regional = region_key(stack, name) if region_fallback and not listed else None
+        if regional:
+            keys[name] = regional
+        elif len(listed) != 1:
             problems.append(
                 f'{name!r}: the library lists it under {len(listed)} keys {listed}; understand: {sorted(asked)}'
             )
@@ -151,9 +175,23 @@ def old_keys(sets: Path) -> dict[str, str]:
     return {p['name']: p['key'] for p in vocabulary['places'] if p['kind'] == 'locality'}
 
 
+def _as_regions(vocabulary: str, new_keys: Iterable[str]) -> str:
+    """The vocabulary text with the ``kind`` of each region or country key (not a town) set to its level."""
+    for key in new_keys:
+        level = key.partition(':')[0]
+        if level != 'locality':
+            vocabulary = re.sub(
+                rf'("key": "{re.escape(key)}",\s*"kind": ")locality(")',
+                rf'\g<1>{level}\g<2>',
+                vocabulary,
+            )
+    return vocabulary
+
+
 def rewrite(sets: Path, mapping: dict[str, str], known: set[str]) -> dict[str, int]:
     """Replace each old key by its new key in the set files, in one pass (so a new key equal to another old key
-    is not rewritten twice); a key in ``known`` but not in ``mapping`` is left as it is. Returns the number of
+    is not rewritten twice); a key in ``known`` but not in ``mapping`` is left as it is. A town the mapping gives
+    a region or country key has its ``kind`` in the vocabulary changed to that level. Returns the number of
     replacements per file."""
     done: dict[str, int] = {}
     for name in SET_FILES:
@@ -164,6 +202,8 @@ def rewrite(sets: Path, mapping: dict[str, str], known: set[str]) -> dict[str, i
             msg = f'{name}: locality keys the vocabulary does not list: {unknown}'
             raise UnknownKeyError(msg)
         changed, count = _LOCALITY.subn(lambda m: mapping.get(m.group(0), m.group(0)), text)
+        if name == 'vocabulary.json':
+            changed = _as_regions(changed, mapping.values())
         if changed != text:
             path.write_text(changed, encoding='utf-8')
         done[name] = count
@@ -188,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
         action='store_true',
         help='go on without the names that did not resolve (their keys stay)',
     )
+    parser.add_argument(
+        '--region-fallback',
+        action='store_true',
+        help='a name with no town of that name in the library takes the one region or country key the '
+        'understand route serves for it (its key and kind change in the sets)',
+    )
     parser.add_argument('--apply', action='store_true', help='rewrite the keys in the set files')
     args = parser.parse_args(argv)
     key = os.environ.get('OP_API_KEY', '')
@@ -196,7 +242,11 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     before = old_keys(args.sets)
     try:
-        current, problems = resolve(Stack(args.base, args.project, key), sorted(before))
+        current, problems = resolve(
+            Stack(args.base, args.project, key),
+            sorted(before),
+            region_fallback=args.region_fallback,
+        )
     except StackError as exc:
         print(str(exc), file=sys.stderr)
         return 3

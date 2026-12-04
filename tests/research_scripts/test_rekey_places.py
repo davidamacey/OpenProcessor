@@ -77,3 +77,46 @@ def test_rewrite_changes_only_the_keys_and_leaves_an_unresolved_town(tmp_path: P
         'b': 'locality:5',
         'c': 'locality:3',
     }
+
+
+def test_a_name_with_no_town_takes_its_region_only_behind_the_flag():
+    stack = FakeStack(
+        {'Rome': ['locality:3169070']},
+        {
+            'Prague': [chip('place:admin1:CZ.52')],
+            'Paris': [chip('place:admin1:FR.11', 'place:locality:1')],
+        },
+    )
+    keys, problems = rk.resolve(stack, ['Prague'])  # type: ignore[arg-type]
+    assert keys == {}
+    assert len(problems) == 1
+    keys, problems = rk.resolve(stack, ['Prague'], region_fallback=True)  # type: ignore[arg-type]
+    assert (keys, problems) == ({'Prague': 'admin1:CZ.52'}, [])
+
+
+def test_the_region_fallback_refuses_a_name_the_product_reads_two_ways_or_not_as_a_place():
+    stack = FakeStack(
+        {},
+        {
+            'Paris': [chip('place:admin1:FR.11', 'place:locality:1')],
+            'Anna': [{'kind': 'person', 'chip_id': 'person:1', 'alternatives': []}],
+        },
+    )
+    keys, problems = rk.resolve(stack, ['Paris', 'Anna', 'Nowhere'], region_fallback=True)  # type: ignore[arg-type]
+    assert keys == {}
+    assert len(problems) == 3
+
+
+def test_rewrite_gives_a_region_key_its_kind(tmp_path: Path):
+    for name in rk.SET_FILES:
+        (tmp_path / name).write_text(
+            '{"key": "locality:1",\n "kind": "locality", "n": "locality:1", "m": "locality:2"}\n'
+        )
+    rk.rewrite(tmp_path, {'locality:1': 'admin1:CZ.52'}, {'locality:1', 'locality:2'})
+    assert json.loads((tmp_path / 'vocabulary.json').read_text()) == {
+        'key': 'admin1:CZ.52',
+        'kind': 'admin1',
+        'n': 'admin1:CZ.52',
+        'm': 'locality:2',
+    }
+    assert json.loads((tmp_path / 'sentences_tune.jsonl').read_text())['kind'] == 'locality'

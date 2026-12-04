@@ -1088,8 +1088,8 @@
    "photos": 324
   },
   {
-   "key": "locality:2989249",
-   "kind": "locality",
+   "key": "admin1:CZ.52",
+   "kind": "admin1",
    "name": "Prague",
    "photos": 671
   },
@@ -1112,14 +1112,14 @@
    "photos": 616
   },
   {
-   "key": "locality:3006717",
-   "kind": "locality",
+   "key": "admin1:US.NY",
+   "kind": "admin1",
    "name": "New York",
    "photos": 514
   },
   {
-   "key": "locality:3011468",
-   "kind": "locality",
+   "key": "admin1:JP.40",
+   "kind": "admin1",
    "name": "Tokyo",
    "photos": 192
   },

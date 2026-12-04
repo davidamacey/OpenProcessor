@@ -34,8 +34,8 @@
 {"id": "H034", "text": "Canon or Nikon at Okinawa", "chips": [{"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "place", "value": "admin1:JP.47"}], "words": []}
 {"id": "H035", "text": "spring 2020 without car", "chips": [{"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "rule", "value": {"match": "none", "parts": [["class", "car"]]}}], "words": []}
 {"id": "H036", "text": "Hokkaido Grandpa golden light", "chips": [{"kind": "place", "value": "admin1:JP.01"}, {"kind": "person", "value": "P158"}], "words": ["golden", "light"]}
-{"id": "H037", "text": "iPhone 14 Tokyo photos from September 2023", "chips": [{"kind": "camera_model", "value": "iphone 14"}, {"kind": "place", "value": "locality:3011468"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}], "words": []}
-{"id": "H038", "text": "carrot in Tokyo Fuji dreamy shot", "chips": [{"kind": "class", "value": "carrot"}, {"kind": "place", "value": "locality:3011468"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["dreamy"]}
+{"id": "H037", "text": "iPhone 14 Tokyo photos from September 2023", "chips": [{"kind": "camera_model", "value": "iphone 14"}, {"kind": "place", "value": "admin1:JP.40"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}], "words": []}
+{"id": "H038", "text": "carrot in Tokyo Fuji dreamy shot", "chips": [{"kind": "class", "value": "carrot"}, {"kind": "place", "value": "admin1:JP.40"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["dreamy"]}
 {"id": "H039", "text": "2 days ago United States the Canon", "chips": [{"kind": "date", "value": "2026-07-13..2026-07-13"}, {"kind": "place", "value": "country:US"}, {"kind": "camera_make", "value": "canon"}], "words": []}
 {"id": "H040", "text": "the X-T3 photos of Anna", "chips": [{"kind": "camera_model", "value": "x t3"}, {"kind": "person", "value": "P151"}], "words": []}
 {"id": "H041", "text": "a quiet morning by the lake", "chips": [], "words": ["quiet", "morning", "lake"]}
@@ -60,7 +60,7 @@
 {"id": "H060", "text": "Venice camping photos", "chips": [{"kind": "place", "value": "locality:3164603"}, {"kind": "meaning", "value": "camping"}], "words": ["camping"]}
 {"id": "H061", "text": "bird Princess Margaret, Countess of Snowdon spring 2020 my Fuji", "chips": [{"kind": "class", "value": "bird"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["princess", "margaret", "countess", "snowdon"]}
 {"id": "H062", "text": "calm Kyoto with Zoran Zaev last year", "chips": [{"kind": "place", "value": "locality:1857910"}, {"kind": "person", "value": "P077"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["calm"]}
-{"id": "H063", "text": "Prague with a Galaxy", "chips": [{"kind": "place", "value": "locality:2989249"}, {"kind": "camera_model", "value": "galaxy"}], "words": []}
+{"id": "H063", "text": "Prague with a Galaxy", "chips": [{"kind": "place", "value": "admin1:CZ.52"}, {"kind": "camera_model", "value": "galaxy"}], "words": []}
 {"id": "H064", "text": "Xiaomi whiteboard last month", "chips": [{"kind": "camera_make", "value": "xiaomi"}, {"kind": "meaning", "value": "whiteboard"}, {"kind": "date", "value": "2026-06-01..2026-06-30"}], "words": ["whiteboard"]}
 {"id": "H065", "text": "Paris my iPhone indoor shot", "chips": [{"kind": "person", "value": "P156"}, {"kind": "camera_model", "value": "iphone"}, {"kind": "meaning", "value": "indoor"}], "words": ["indoor"]}
 {"id": "H066", "text": "a blue cup with Melanie C", "chips": [{"kind": "class", "value": "cup"}, {"kind": "person", "value": "P042"}], "words": ["blue"]}
@@ -92,7 +92,7 @@
 {"id": "H092", "text": "Sydney sandwich with Abiy Ahmed yesterday", "chips": [{"kind": "place", "value": "locality:2147714"}, {"kind": "class", "value": "sandwich"}, {"kind": "person", "value": "P146"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}], "words": []}
 {"id": "H093", "text": "slide with Carrie Lam", "chips": [{"kind": "meaning", "value": "slide"}, {"kind": "person", "value": "P006"}], "words": ["slide"]}
 {"id": "H094", "text": "Bavaria party", "chips": [{"kind": "place", "value": "admin1:DE.02"}, {"kind": "meaning", "value": "party"}], "words": ["party"]}
-{"id": "H095", "text": "Tokyo with Patriarch Alexius II on my iPhone", "chips": [{"kind": "place", "value": "locality:3011468"}, {"kind": "person", "value": "P041"}, {"kind": "camera_model", "value": "iphone"}], "words": []}
+{"id": "H095", "text": "Tokyo with Patriarch Alexius II on my iPhone", "chips": [{"kind": "place", "value": "admin1:JP.40"}, {"kind": "person", "value": "P041"}, {"kind": "camera_model", "value": "iphone"}], "words": []}
 {"id": "H096", "text": "my phone Algarve Summer in Rome Suman Pokhrel", "chips": [{"kind": "place", "value": "admin1:PT.09"}, {"kind": "album", "value": "A02"}, {"kind": "person", "value": "P135"}], "words": ["phone"]}
 {"id": "H097", "text": "gentle book shots", "chips": [{"kind": "class", "value": "book"}], "words": ["gentle", "shots"]}
 {"id": "H098", "text": "in August at Ile-de-France on the Olympus, bright meadow", "chips": [{"kind": "date", "value": "2025-08-01..2025-08-31"}, {"kind": "place", "value": "admin1:FR.11"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": ["bright", "meadow"]}

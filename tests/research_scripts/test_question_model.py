@@ -397,7 +397,7 @@ PH = {
     '[person 1]': ('person', 'P152'),
     '[person 2]': ('person', 'P003'),
     '[place 1]': ('place', 'locality:3169070'),
-    '[place 2]': ('place', 'locality:3006717'),
+    '[place 2]': ('place', 'admin1:US.NY'),
 }
 
 
@@ -499,7 +499,7 @@ def test_two_people_any_is_person_any_and_two_places_any_are_two_place_chips() -
     )
     places = rule(cond('place', 'contains_any', ['[place 1]', '[place 2]']))
     assert sc.keys(sc.final_chips([], places, PH)) == sc.keys(
-        expected(('place', 'locality:3169070'), ('place', 'locality:3006717'))
+        expected(('place', 'locality:3169070'), ('place', 'admin1:US.NY'))
     )
 
 

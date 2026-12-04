@@ -13,9 +13,9 @@
 {"id": "QT013", "chips": [{"kind": "person", "value": "P140"}, {"kind": "text", "value": "goal"}, {"kind": "person", "value": "P153"}]}
 {"id": "QT014", "chips": [{"kind": "favourite", "value": true}, {"kind": "keyword", "value": "snow"}]}
 {"id": "QT015", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P154"}]}
-{"id": "QT016", "chips": [{"kind": "favourite", "value": true}, {"kind": "meaning", "value": "cycling"}, {"kind": "place", "value": "locality:3006717"}]}
+{"id": "QT016", "chips": [{"kind": "favourite", "value": true}, {"kind": "meaning", "value": "cycling"}, {"kind": "place", "value": "admin1:US.NY"}]}
 {"id": "QT017", "chips": [{"kind": "class", "value": "bench"}, {"kind": "text", "value": "open"}]}
-{"id": "QT018", "chips": [{"kind": "place", "value": "locality:3011468"}]}
+{"id": "QT018", "chips": [{"kind": "place", "value": "admin1:JP.40"}]}
 {"id": "QT019", "chips": [{"kind": "favourite", "value": true}, {"kind": "place", "value": "locality:2147714"}]}
 {"id": "QT020", "chips": [{"kind": "date", "value": "2023-09-01..2023-09-30"}]}
 {"id": "QT021", "chips": [{"kind": "place", "value": "admin1:FR.11"}]}
@@ -33,7 +33,7 @@
 {"id": "QT033", "chips": [{"kind": "date", "value": "2026-07-11..2026-07-12"}, {"kind": "class", "value": "bottle"}]}
 {"id": "QT034", "chips": [{"kind": "date", "value": "2021-01-01..2021-12-31"}, {"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}]}
 {"id": "QT035", "chips": [{"kind": "place", "value": "country:BR"}, {"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}]}
-{"id": "QT036", "chips": [{"kind": "album", "value": "A01"}, {"kind": "place", "value": "locality:3011468"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}]}
+{"id": "QT036", "chips": [{"kind": "album", "value": "A01"}, {"kind": "place", "value": "admin1:JP.40"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}]}
 {"id": "QT037", "chips": [{"kind": "favourite", "value": true}, {"kind": "place", "value": "locality:3164603"}, {"kind": "date", "value": "2026-06-22..2026-06-28"}]}
 {"id": "QT038", "chips": [{"kind": "place", "value": "admin1:NL.07"}, {"kind": "camera_model", "value": "galaxy"}]}
 {"id": "QT039", "chips": [{"kind": "place", "value": "locality:2996944"}, {"kind": "date", "value": "2025-08-01..2025-08-31"}, {"kind": "camera_make", "value": "fujifilm"}, {"kind": "meaning", "value": "city"}]}
@@ -68,7 +68,7 @@
 {"id": "QT068", "chips": [{"kind": "keyword", "value": "cat"}, {"kind": "person", "value": "P156"}, {"kind": "camera_model", "value": "x t3"}]}
 {"id": "QT069", "chips": [{"kind": "camera_model", "value": "eos r5"}, {"kind": "date", "value": "2026-06-01..2026-06-30"}]}
 {"id": "QT070", "chips": [{"kind": "person", "value": "P096"}, {"kind": "date", "value": "2019-06-01..2019-08-31"}, {"kind": "album", "value": "A08"}]}
-{"id": "QT071", "chips": [{"kind": "place", "value": "locality:3006717"}, {"kind": "keyword", "value": "street"}]}
+{"id": "QT071", "chips": [{"kind": "place", "value": "admin1:US.NY"}, {"kind": "keyword", "value": "street"}]}
 {"id": "QT072", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P045"}]}
 {"id": "QT073", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P003"}, {"kind": "date", "value": "2021-01-01..2021-12-31"}, {"kind": "album", "value": "A09"}]}
 {"id": "QT074", "chips": [{"kind": "place", "value": "locality:2867714"}, {"kind": "date", "value": "2008-01-01..2008-12-31"}, {"kind": "album", "value": "A04"}]}
@@ -85,13 +85,13 @@
 {"id": "QT085", "chips": [{"kind": "place", "value": "locality:2643743"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}]}
 {"id": "QT086", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "meaning", "value": "festival"}]}
 {"id": "QT087", "chips": [{"kind": "place", "value": "country:DE"}, {"kind": "keyword", "value": "market"}, {"kind": "keyword", "value": "street"}]}
-{"id": "QT088", "chips": [{"kind": "place", "value": "locality:2989249"}, {"kind": "person", "value": "P006"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}, {"kind": "album", "value": "A08"}]}
+{"id": "QT088", "chips": [{"kind": "place", "value": "admin1:CZ.52"}, {"kind": "person", "value": "P006"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}, {"kind": "album", "value": "A08"}]}
 {"id": "QT089", "chips": [{"kind": "meaning", "value": "graduation"}, {"kind": "date", "value": "2024-01-01..2024-12-31"}, {"kind": "keyword", "value": "family"}, {"kind": "album", "value": "A09"}]}
 {"id": "QT090", "chips": [{"kind": "keyword", "value": "architecture"}, {"kind": "date", "value": "2026-07-11..2026-07-12"}, {"kind": "camera_make", "value": "samsung"}]}
 {"id": "QT091", "chips": [{"kind": "camera_model", "value": "pixel"}, {"kind": "text", "value": "hello"}]}
 {"id": "QT092", "chips": [{"kind": "camera_model", "value": "pixel"}]}
 {"id": "QT093", "chips": [{"kind": "meaning", "value": "slide"}, {"kind": "date", "value": "2020-08-12..2020-08-12"}]}
-{"id": "QT094", "chips": [{"kind": "place", "value": "locality:3006717"}, {"kind": "camera_make", "value": "samsung"}, {"kind": "text", "value": "hello"}, {"kind": "keyword", "value": "holiday"}]}
+{"id": "QT094", "chips": [{"kind": "place", "value": "admin1:US.NY"}, {"kind": "camera_make", "value": "samsung"}, {"kind": "text", "value": "hello"}, {"kind": "keyword", "value": "holiday"}]}
 {"id": "QT095", "chips": [{"kind": "class", "value": "bus"}, {"kind": "person", "value": "P015"}, {"kind": "camera_model", "value": "iphone"}]}
 {"id": "QT096", "chips": [{"kind": "place", "value": "locality:2267057"}, {"kind": "camera_make", "value": "canon"}]}
 {"id": "QT097", "chips": [{"kind": "date", "value": "2026-07-11..2026-07-12"}]}
