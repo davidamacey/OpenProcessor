@@ -315,6 +315,23 @@ export class CombineWizard {
     );
   }
 
+  /**
+   * Why Start is disabled, in a sentence, or null when it is not. A refused preview's reason is
+   * the served error; the rest is what the form still lacks.
+   */
+  get startBlockedReason(): string | null {
+    if (this.canStart) return null;
+    if (this.sources.length === 0) return 'Choose at least one project to combine.';
+    if (this.slug.trim() === '' || this.displayName.trim() === '')
+      return 'Give the new project a name and an address.';
+    if (this.previewError) return this.previewError;
+    const first = this.preview?.errors?.[0]?.message;
+    if (this.preview?.ok === false && first) return first;
+    if (this.previewing || this.stale || !this.preview)
+      return 'Waiting for the preview of the changes.';
+    return null;
+  }
+
   // -- preview ------------------------------------------------------------
 
   #changed(): void {

@@ -158,6 +158,7 @@ describe('VlmEndpointCreator', () => {
     const { c, deps } = setup();
     await c.load();
     expect(c.canCreate).toBe(false);
+    expect(c.createBlockedReason).toBe('Enter a name for the endpoint.');
     expect(await c.create()).toBeNull();
     expect(deps.createVlmEndpoint).not.toHaveBeenCalled();
   });

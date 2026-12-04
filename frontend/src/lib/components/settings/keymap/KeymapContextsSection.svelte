@@ -11,7 +11,7 @@
 
 {#each visibleContexts(ctl.matches) as { ctx, rows } (ctx.id)}
   <Disclosure
-    open
+    open={ctl.filter.trim() !== ''}
     id={`context-${ctx.id}`}
     class="mb-3 scroll-mt-20 rounded border border-line"
     summaryClass="px-3 py-2 text-meta font-semibold text-fg-2"

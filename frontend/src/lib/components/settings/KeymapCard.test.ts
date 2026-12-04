@@ -492,4 +492,34 @@ describe('KeymapCard', () => {
       expect(target.querySelector(`details[id="${id}"]`), id).not.toBeNull();
     }
   });
+
+  it('sections start closed so the page is short, open while a search is typed, and a jump link opens its section', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const sections = [...target.querySelectorAll<HTMLDetailsElement>('details[id]')];
+    expect(sections.length).toBeGreaterThan(5);
+    expect(sections.every((d) => !d.open)).toBe(true);
+    const link = target.querySelector<HTMLAnchorElement>(
+      '[data-testid="keymap-jump"] a',
+    )!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    link.click();
+    flushSync();
+    expect(
+      target.querySelector<HTMLDetailsElement>(
+        `details[id="${link.getAttribute('href')!.slice(1)}"]`,
+      )!.open,
+    ).toBe(true);
+    const search = target.querySelector<HTMLInputElement>(
+      'input[placeholder="An action or a key"]',
+    )!;
+    search.value = 'discard';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(
+      [...target.querySelectorAll<HTMLDetailsElement>('details[id]')].every(
+        (d) => d.open,
+      ),
+    ).toBe(true);
+  });
 });

@@ -134,6 +134,18 @@ describe('DataTable', () => {
     );
   });
 
+  it('a table stacks in a narrow container by default, with no flag', () => {
+    const el = mountUi(DataTableHarness, { inherit: true });
+    expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
+    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
+      'Class',
+      'Items',
+      'Note',
+      'Long',
+    ]);
+  });
+
   it('a table with the stack prop stacks and labels every cell, none left bare', () => {
     const el = mountUi(DataTableHarness, { stack: true });
     expect(

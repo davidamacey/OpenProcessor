@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReviewTheseButton from './ReviewTheseButton.svelte';
   /**
    * Gallery: whole images with the boxes, counts and near-duplicate badge the server
    * serves, in the served order. Selecting images acts on their matching items.
@@ -99,15 +100,11 @@
       />
     {/if}
     <span class="grow"></span>
-    <button
-      type="button"
-      class="btn btn-primary"
-      data-testid="gallery-review"
-      title="Review these items one by one"
-      onclick={() => ws.setView('review')}
-    >
-      Review these
-    </button>
+    <ReviewTheseButton
+      total={gallery.total}
+      testid="gallery-review"
+      onreview={() => ws.setView('review')}
+    />
     <ViewMoreMenu {ws} />
   </div>
   <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">

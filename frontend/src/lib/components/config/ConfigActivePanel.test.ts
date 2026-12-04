@@ -113,8 +113,9 @@ describe('ConfigActivePanel (region-profile words)', () => {
       profileActiveFixture({ active: nameless, previous: null, source: 'env' }),
     );
     expect(q('active-ref')?.textContent).toBe(
-      'No region profile is configured (region detection is off)',
+      'Region detection is off. Clone a template below to turn it on.',
     );
+    expect(q('active-source')).toBeNull();
     unmount(instance!);
     instance = undefined;
     target.remove();

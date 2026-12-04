@@ -15,7 +15,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { createBakeoffController } from '$lib/bakeoff/bakeoffController.svelte';
   import { formatInstant } from '$lib/format/date';
-  import { metricLabel } from '$lib/bakeoff/view';
+  import { rankMetricWords } from '$lib/bakeoff/view';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
   import DatasetPicker from '$components/bakeoff/DatasetPicker.svelte';
   import ModelPicker from '$components/bakeoff/ModelPicker.svelte';
@@ -103,13 +103,16 @@
         </select>
       </label>
       {#if activeProfile}
-        <span class="text-meta text-fg-3" data-testid="profile-summary">
+        <span
+          class="text-meta text-fg-3"
+          data-testid="profile-summary"
+          title="A detection counts at confidence {activeProfile.op_conf}; boxes must overlap by {activeProfile.op_iou}; images are resized to {activeProfile.imgsz} px{activeProfile
+            .class_filter.length
+            ? `; classes: ${activeProfile.class_filter.join(', ')}`
+            : ''}."
+        >
           {activeProfile.description}{activeProfile.description ? ' · ' : ''}Ranked by
-          {metricLabel(activeProfile.rank_metric)} · a detection counts at confidence {activeProfile.op_conf}
-          · boxes must overlap by {activeProfile.op_iou} · images resized to {activeProfile.imgsz}
-          px
-          {#if activeProfile.class_filter.length}
-            · classes: {activeProfile.class_filter.join(', ')}{/if}
+          {rankMetricWords(activeProfile.rank_metric)}
         </span>
       {/if}
     </div>

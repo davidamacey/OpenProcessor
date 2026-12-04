@@ -13,6 +13,12 @@
 
   let { ctl }: { ctl: KeymapCardController } = $props();
 
+  // A closed section would leave the link at a bare heading: open it as the page moves there.
+  function openTarget(href: string): void {
+    const el = document.getElementById(href.slice(1));
+    if (el instanceof HTMLDetailsElement) el.open = true;
+  }
+
   const links = $derived([
     ...visibleGroups(ctl.matches).map((g) => ({
       href: `#group-${g}`,
@@ -35,7 +41,11 @@
       {#each links as link (link.href)}
         <li>
           <!-- eslint-disable svelte/no-navigation-without-resolve -- a same-page anchor, not a route -->
-          <a class="chip chip-accent" href={link.href}>
+          <a
+            class="chip chip-accent"
+            href={link.href}
+            onclick={() => openTarget(link.href)}
+          >
             {link.label}
           </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->

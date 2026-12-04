@@ -60,7 +60,9 @@
         description="A bulk label or move from a cluster shows up here, and can be undone from here."
       >
         {#snippet action()}
-          <a class="btn" href={resolve(projectHref('/workspace'))}>Start labelling</a>
+          <a class="btn btn-primary" href={resolve(projectHref('/workspace'))}>
+            Start labelling
+          </a>
         {/snippet}
       </EmptyState>
     </div>

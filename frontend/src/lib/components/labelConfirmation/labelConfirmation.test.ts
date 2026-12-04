@@ -148,6 +148,17 @@ describe('ValidatedRatioNotice', () => {
     expect(root(el).textContent).toContain('Nothing is exportable yet');
   });
 
+  it('uses the warning style, never the success one, when nothing is validated, even in an empty pool', () => {
+    for (const total of [14000, 0]) {
+      const el = render(ValidatedRatioNotice, { validated: 0, total });
+      expect(root(el).className).toContain('bg-warn/10');
+      expect(root(el).className).not.toContain('success');
+      expect(root(el).textContent).toContain('Nothing is exportable yet');
+      unmount(instance!);
+      target.remove();
+    }
+  });
+
   it('is calm when every crop is validated', () => {
     const el = render(ValidatedRatioNotice, { validated: 50, total: 50 });
     expect(root(el).dataset.level).toBe('full');

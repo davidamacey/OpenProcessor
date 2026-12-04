@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '$components/ui/Icon.svelte';
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import { apiErrorText, ApiError } from '$lib/api_errors';
@@ -95,6 +95,7 @@
   });
 
   const activeRows = $derived(filtered.filter((c) => !c.deprecated));
+  const activeClassCount = $derived(allClasses.filter((c) => !c.deprecated).length);
   const deprecatedRows = $derived(filtered.filter((c) => c.deprecated));
 
   // ---- mutations ---------------------------------------------------------
@@ -253,15 +254,21 @@
         type="search"
         aria-label="Filter classes"
         bind:value={query}
-        placeholder="Filter by name, group, id…"
+        placeholder="Filter classes"
         class="input w-64 placeholder:text-fg-3"
       />
-      <button class="btn" type="button" onclick={merge.openMerge} disabled={busy}>
+      <Button
+        onclick={merge.openMerge}
+        disabled={busy || activeClassCount < 2}
+        disabledReason={busy
+          ? undefined
+          : 'Merging needs at least two classes. Add another class first.'}
+      >
         Merge classes
-      </button>
-      <button class="btn btn-primary" type="button" onclick={openAdd} disabled={busy}>
-        <Icon name="plus" size={14} />Add class
-      </button>
+      </Button>
+      <Button variant="primary" icon="plus" onclick={openAdd} disabled={busy}>
+        Add class
+      </Button>
     {/snippet}
   </PageHeader>
 
@@ -295,6 +302,7 @@
     {setHotkey}
     {deprecateClassAction}
     mergeInto={merge.openMergeWithSource}
+    onadd={openAdd}
   />
 
   <DeprecatedClassesTable {deprecatedRows} {busy} {restoreClassAction} />

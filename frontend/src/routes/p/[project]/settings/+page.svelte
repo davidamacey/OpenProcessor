@@ -94,7 +94,9 @@
   </PageHeader>
 
   <div
-    class="rounded border border-line-strong bg-surface-1/60 px-4 py-3 text-body text-fg-2"
+    class="rounded border border-warn-line bg-warn-soft px-4 py-3 text-body text-warn-text"
+    role="note"
+    data-testid="settings-scope-note"
   >
     These apply to every project and every person who uses this installation. There is no
     undo. Everyone gets what you save here.

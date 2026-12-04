@@ -241,12 +241,9 @@
           >
             <div>
               <dt class="text-meta text-fg-3">Type</dt>
-              <dd class="text-fg-1">{m.model_type}</dd>
-            </div>
-            <div>
-              <dt class="text-meta text-fg-3">Endpoint</dt>
-              <dd class="truncate text-meta text-fg-2" title={m.endpoint ?? ''}>
-                <code>{m.endpoint ?? '—'}</code>
+              <dd class="flex items-center gap-1 text-fg-1">
+                {m.model_type}
+                {#if m.endpoint}<CopyId what="Endpoint address" value={m.endpoint} />{/if}
               </dd>
             </div>
             <div>
@@ -367,7 +364,7 @@
             <div class="mt-3 flex justify-end border-t border-line pt-3">
               <span
                 class="rounded border border-line-strong bg-surface-0 px-2 py-1 text-caption text-fg-3"
-                title="Hard-blocked server-side — DELETE 403s unconditionally, no force flow"
+                title="This model is used by the pipeline and cannot be removed."
               >
                 protected: in use by the pipeline
               </span>

@@ -4,6 +4,7 @@
   is shown as served; the served per-class strata of the last draw follow.
 -->
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import type { AuditController } from '$lib/labelConfirmation/auditController.svelte';
 
   interface Props {
@@ -26,7 +27,7 @@
       detector and the VLM. Drawing a sample never changes a class.
     </p>
   </div>
-  <div class="flex flex-wrap items-end gap-3">
+  <div class="flex flex-wrap items-start gap-3">
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Sample size
       <input
@@ -61,15 +62,19 @@
         The fewest crops to draw for any one class.
       </span>
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
-      disabled={audit.starting}
-      onclick={() => void audit.start()}
-      data-testid="audit-start-button"
-    >
-      {audit.starting ? 'Drawing…' : 'Draw sample'}
-    </button>
+    <!-- The hidden line gives the button the height of the labels, so it sits level with the inputs, not their help text. -->
+    <div class="flex flex-col gap-1 max-sm:w-full">
+      <span class="invisible text-meta max-sm:hidden" aria-hidden="true">Draw</span>
+      <Button
+        variant="primary"
+        class="max-sm:w-full"
+        loading={audit.starting}
+        onclick={() => void audit.start()}
+        data-testid="audit-start-button"
+      >
+        {audit.starting ? 'Drawing…' : 'Draw sample'}
+      </Button>
+    </div>
   </div>
 
   {#if audit.startLines.length > 0}

@@ -113,22 +113,30 @@
 
   {#if field.allowed_placeholders.length > 0 || field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
     <div class="flex flex-wrap items-center gap-1 text-caption">
+      {#if field.required_placeholders.length > 0}
+        <span class="text-fg-3" data-testid="placeholder-required-label">
+          Must include:
+        </span>
+      {/if}
       {#each field.required_placeholders as p (p)}
         <code
           class="rounded border border-info/50 bg-info/10 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="true"
-          title="required placeholder"
+          title="The text must contain {`{${p}}`}; it is filled in when the pack runs."
         >
-          {`{${p}}`} required
+          {`{${p}}`}
         </code>
       {/each}
+      {#if optionalPlaceholders.length > 0}
+        <span class="text-fg-3">May include:</span>
+      {/if}
       {#each optionalPlaceholders as p (p)}
         <code
           class="rounded border border-info/30 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="false"
-          title="allowed placeholder"
+          title="The text may contain {`{${p}}`}; it is filled in when the pack runs."
         >
           {`{${p}}`}
         </code>

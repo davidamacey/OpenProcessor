@@ -18,7 +18,7 @@
   {@const canonical = ctl.groupCanonicalKeys(g)}
   {@const help = groupHelp(g)}
   <Disclosure
-    open
+    open={ctl.filter.trim() !== ''}
     id={`group-${g}`}
     data-testid={`group-${g}`}
     class="mb-3 scroll-mt-20 rounded border border-line"

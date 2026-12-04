@@ -243,6 +243,40 @@ describe('served suggestions', () => {
 });
 
 describe('start', () => {
+  it('says why Start is blocked: what is missing first, then the served error, then a stale preview', async () => {
+    const { wizard } = setup(async () =>
+      combinePreview({
+        ok: false,
+        errors: [
+          {
+            code: 'unmapped_class',
+            id: 'unmapped_class:widgets-a',
+            severity: 'error',
+            project: 'widgets-a',
+            message: 'Class "widget" has no mapping.',
+          },
+        ],
+      }),
+    );
+    expect(wizard.startBlockedReason).toMatch(/at least one project/i);
+    wizard.addSource('widgets-a');
+    expect(wizard.startBlockedReason).toMatch(/new project a name/i);
+    wizard.setTarget({ slug: 'merged', displayName: 'Merged' });
+    expect(wizard.startBlockedReason).toMatch(/preview/i);
+    await settle();
+    await settle();
+    expect(wizard.startBlockedReason).toBe('Class "widget" has no mapping.');
+  });
+
+  it('has no blocked reason when Start is allowed', async () => {
+    const { wizard } = setup();
+    fill(wizard);
+    await settle();
+    await settle();
+    expect(wizard.canStart).toBe(true);
+    expect(wizard.startBlockedReason).toBeNull();
+  });
+
   it('is blocked until a fresh, ok preview is on screen', async () => {
     const { wizard } = setup(async () => combinePreview({ ok: false }));
     fill(wizard);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -111,101 +112,107 @@
         data-testid="profiles-table"
       >
         <h2 class="mb-2 text-title font-semibold">Profiles</h2>
-        <DataTable
-          {columns}
-          rows={l.profiles}
-          rowKey={(p) => p.name}
-          rowTestId={() => 'profile-row'}
-          label="Region profiles"
-          maxHeightClass="max-h-none"
-        >
-          {#snippet cell(p, col)}
-            {#if col.id === 'name'}
-              <a
-                class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
-                href={resolve(
-                  projectHref(`/settings/region-profiles/${encodeURIComponent(p.name)}`),
-                )}
-              >
-                {p.profile_display_name}
-              </a>
-              {#if p.active}
-                <span
-                  class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
-                  data-testid="profile-active-chip"
+        {#if l.profiles.length === 0}
+          <div data-testid="profiles-empty">
+            <EmptyState
+              title="No profiles yet"
+              description="Clone a template below to start one."
+            />
+          </div>
+        {:else}
+          <DataTable
+            {columns}
+            rows={l.profiles}
+            rowKey={(p) => p.name}
+            rowTestId={() => 'profile-row'}
+            label="Region profiles"
+            maxHeightClass="max-h-none"
+          >
+            {#snippet cell(p, col)}
+              {#if col.id === 'name'}
+                <a
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
+                  href={resolve(
+                    projectHref(
+                      `/settings/region-profiles/${encodeURIComponent(p.name)}`,
+                    ),
+                  )}
                 >
-                  active{p.active_revision != null ? ` r${p.active_revision}` : ''}
-                </span>
-                {#if p.revision != null && p.active_revision != null && p.revision !== p.active_revision}
+                  {p.profile_display_name}
+                </a>
+                {#if p.active}
                   <span
-                    class="ml-1 block text-caption text-warn-text"
-                    data-testid="profile-saved-vs-active"
+                    class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                    data-testid="profile-active-chip"
                   >
-                    saved r{p.revision}, active r{p.active_revision}
+                    active{p.active_revision != null ? ` r${p.active_revision}` : ''}
                   </span>
+                  {#if p.revision != null && p.active_revision != null && p.revision !== p.active_revision}
+                    <span
+                      class="ml-1 block text-caption text-warn-text"
+                      data-testid="profile-saved-vs-active"
+                    >
+                      saved r{p.revision}, active r{p.active_revision}
+                    </span>
+                  {/if}
                 {/if}
-              {/if}
-            {:else if col.id === 'region'}
-              <span class="text-meta">
-                <span class="text-fg-1">{p.display_name ?? '—'}</span>
-                <span class="block text-fg-3">
-                  {p.reads_text ? 'Reads text' : 'No text'}
-                </span>
-              </span>
-            {:else if col.id === 'source'}
-              <span class="text-meta text-fg-2">
-                {p.source}{p.read_only ? ' · read-only' : ''}
-              </span>
-            {:else if col.id === 'revision'}
-              <span class="text-meta">{p.revision ?? '—'}</span>
-            {:else if col.id === 'finds'}
-              <span class="block min-w-56 whitespace-normal text-meta">
-                <span class="block">Detector: {p.detector_display_name || 'none'}</span>
-                <span class="block">
-                  Segmenter prompt: {p.segmenter_text_prompt || 'none'}
-                </span>
-                {#if p.max_regions_per_item != null}
+              {:else if col.id === 'region'}
+                <span class="text-meta">
+                  <span class="text-fg-1">{p.display_name ?? '—'}</span>
                   <span class="block text-fg-3">
-                    Up to {p.max_regions_per_item} per item
+                    {p.reads_text ? 'Reads text' : 'No text'}
                   </span>
-                {/if}
-              </span>
-            {:else if col.id === 'classes'}
-              <span class="text-meta text-fg-2">
-                {p.parent_classes.length > 0 ? p.parent_classes.join(', ') : '—'}
-              </span>
-            {:else if col.id === 'updated'}
-              <span class="text-meta text-fg-3">
-                {p.updated_at ? formatInstant(p.updated_at) : '—'}
-              </span>
-            {:else if col.id === 'actions'}
-              <div class="flex flex-nowrap justify-end gap-1">
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  aria-label="Clone {p.profile_display_name}"
-                  onclick={() => flow.openClone({ name: p.name, source: null })}
-                >
-                  Clone
-                </button>
-                {#if !p.read_only}
+                </span>
+              {:else if col.id === 'source'}
+                <span class="text-meta text-fg-2">
+                  {p.source}{p.read_only ? ' · read-only' : ''}
+                </span>
+              {:else if col.id === 'revision'}
+                <span class="text-meta">{p.revision ?? '—'}</span>
+              {:else if col.id === 'finds'}
+                <span class="block min-w-56 whitespace-normal text-meta">
+                  <span class="block">Detector: {p.detector_display_name || 'none'}</span>
+                  <span class="block">
+                    Segmenter prompt: {p.segmenter_text_prompt || 'none'}
+                  </span>
+                  {#if p.max_regions_per_item != null}
+                    <span class="block text-fg-3">
+                      Up to {p.max_regions_per_item} per item
+                    </span>
+                  {/if}
+                </span>
+              {:else if col.id === 'classes'}
+                <span class="text-meta text-fg-2">
+                  {p.parent_classes.length > 0 ? p.parent_classes.join(', ') : '—'}
+                </span>
+              {:else if col.id === 'updated'}
+                <span class="text-meta text-fg-3">
+                  {p.updated_at ? formatInstant(p.updated_at) : '—'}
+                </span>
+              {:else if col.id === 'actions'}
+                <div class="flex flex-nowrap justify-end gap-1">
                   <button
                     type="button"
                     class="btn btn-sm"
-                    aria-label="Delete {p.profile_display_name}"
-                    onclick={() => flow.askDelete(p)}
+                    aria-label="Clone {p.profile_display_name}"
+                    onclick={() => flow.openClone({ name: p.name, source: null })}
                   >
-                    Delete
+                    Clone
                   </button>
-                {/if}
-              </div>
-            {/if}
-          {/snippet}
-        </DataTable>
-        {#if l.profiles.length === 0}
-          <p class="mt-2 text-body text-fg-2" data-testid="profiles-empty">
-            No profiles yet. Clone a template below to start one.
-          </p>
+                  {#if !p.read_only}
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      aria-label="Delete {p.profile_display_name}"
+                      onclick={() => flow.askDelete(p)}
+                    >
+                      Delete
+                    </button>
+                  {/if}
+                </div>
+              {/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </section>
 

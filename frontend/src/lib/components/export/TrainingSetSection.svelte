@@ -87,7 +87,7 @@
 
 <Section
   title="Training set"
-  description="Choose which detectors' objects an export uses, and take single objects out or put them back."
+  description="Choose which objects found by which detector an export uses, and take single objects out or put them back."
 >
   <div class="flex flex-col gap-4" data-testid="training-set-section">
     <TrainingSetPanel ctl={ts} onchanged={() => void refresh()} />

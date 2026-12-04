@@ -122,7 +122,10 @@
           {refText(a.active)}
         </code>
       {/if}
-      {#if a.source}<span class="text-meta text-fg-3" data-testid="active-source">
+      {#if a.source && !(a.active.name == null && a.source === 'env')}<span
+          class="text-meta text-fg-3"
+          data-testid="active-source"
+        >
           ({sourceLabels?.[a.source] ?? sourceWords(a.source)})
         </span>{/if}
       {#if a.activated_at}

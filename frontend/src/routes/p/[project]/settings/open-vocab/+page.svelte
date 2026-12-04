@@ -1,5 +1,6 @@
 <script lang="ts">
   import { humanizeId } from '$lib/humanizeId';
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
@@ -118,82 +119,86 @@
             New set
           </button>
         </div>
-        <DataTable
-          {columns}
-          rows={l.sets}
-          rowKey={(s) => s.name}
-          rowTestId={() => 'open-vocab-row'}
-          label="Open-vocabulary sets"
-          maxHeightClass="max-h-none"
-        >
-          {#snippet cell(s, col)}
-            {#if col.id === 'name'}
-              <a
-                class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
-                href={resolve(editorPath(s.name))}
-              >
-                {s.display_name}
-              </a>
-              {#if s.active}
-                <span
-                  class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
-                  data-testid="open-vocab-active-chip"
-                >
-                  active{s.active_revision != null ? ` r${s.active_revision}` : ''}
-                </span>
-                {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
-                  <span class="ml-1 block text-caption text-warn-text">
-                    saved r{s.revision}, active r{s.active_revision}
-                  </span>
-                {/if}
-              {/if}
-            {:else if col.id === 'revision'}
-              <span class="text-meta">
-                {s.revision ?? '—'}{s.read_only ? ' · read-only' : ''}
-              </span>
-            {:else if col.id === 'targets'}
-              <span class="text-meta">{s.n_enabled_targets} of {s.n_targets} on</span>
-            {:else if col.id === 'ingest'}
-              <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
-            {:else if col.id === 'updated'}
-              <span class="text-meta text-fg-3">
-                {s.updated_at ? formatInstant(s.updated_at) : '—'}
-              </span>
-            {:else if col.id === 'actions'}
-              <div class="flex flex-nowrap justify-end gap-1">
+        {#if l.sets.length === 0}
+          <div data-testid="open-vocab-empty">
+            <EmptyState
+              title="No sets yet"
+              description="Create one, or clone a template below."
+            />
+          </div>
+        {:else}
+          <DataTable
+            {columns}
+            rows={l.sets}
+            rowKey={(s) => s.name}
+            rowTestId={() => 'open-vocab-row'}
+            label="Open-vocabulary sets"
+            maxHeightClass="max-h-none"
+          >
+            {#snippet cell(s, col)}
+              {#if col.id === 'name'}
                 <a
-                  class="btn btn-sm"
-                  aria-label="Open {s.display_name}"
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                   href={resolve(editorPath(s.name))}
                 >
-                  Open
+                  {s.display_name}
                 </a>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  aria-label="Clone {s.display_name}"
-                  onclick={() => flow.openClone({ name: s.name, source: null })}
-                >
-                  Clone
-                </button>
-                {#if !s.read_only}
+                {#if s.active}
+                  <span
+                    class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                    data-testid="open-vocab-active-chip"
+                  >
+                    active{s.active_revision != null ? ` r${s.active_revision}` : ''}
+                  </span>
+                  {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
+                    <span class="ml-1 block text-caption text-warn-text">
+                      saved r{s.revision}, active r{s.active_revision}
+                    </span>
+                  {/if}
+                {/if}
+              {:else if col.id === 'revision'}
+                <span class="text-meta">
+                  {s.revision ?? '—'}{s.read_only ? ' · read-only' : ''}
+                </span>
+              {:else if col.id === 'targets'}
+                <span class="text-meta">{s.n_enabled_targets} of {s.n_targets} on</span>
+              {:else if col.id === 'ingest'}
+                <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
+              {:else if col.id === 'updated'}
+                <span class="text-meta text-fg-3">
+                  {s.updated_at ? formatInstant(s.updated_at) : '—'}
+                </span>
+              {:else if col.id === 'actions'}
+                <div class="flex flex-nowrap justify-end gap-1">
+                  <a
+                    class="btn btn-sm"
+                    aria-label="Open {s.display_name}"
+                    href={resolve(editorPath(s.name))}
+                  >
+                    Open
+                  </a>
                   <button
                     type="button"
                     class="btn btn-sm"
-                    aria-label="Delete {s.display_name}"
-                    onclick={() => flow.askDelete(s)}
+                    aria-label="Clone {s.display_name}"
+                    onclick={() => flow.openClone({ name: s.name, source: null })}
                   >
-                    Delete
+                    Clone
                   </button>
-                {/if}
-              </div>
-            {/if}
-          {/snippet}
-        </DataTable>
-        {#if l.sets.length === 0}
-          <p class="mt-2 text-body text-fg-2" data-testid="open-vocab-empty">
-            No sets yet. Create one, or clone a template below.
-          </p>
+                  {#if !s.read_only}
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      aria-label="Delete {s.display_name}"
+                      onclick={() => flow.askDelete(s)}
+                    >
+                      Delete
+                    </button>
+                  {/if}
+                </div>
+              {/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </section>
 
