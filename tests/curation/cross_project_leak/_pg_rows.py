@@ -98,7 +98,7 @@ def _seed_prints(conn: Any, project: uuid.UUID) -> None:
         conn.execute(
             'INSERT INTO print_documents (project_id, kind, title, source_kind, source_body, profile_id, '
             "page_size_id, options, layout, state, n_photos) VALUES (%s, 'book', 'Sweep book', 'album', "
-            "'{}', 'office', 'a4', '{}', '{}', 'draft', 1) RETURNING print_key",
+            "'{}', 'office', 'a4_portrait', '{}', '{}', 'draft', 1) RETURNING print_key",
             (project,),
         )
     )
