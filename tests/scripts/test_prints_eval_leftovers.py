@@ -119,3 +119,31 @@ def test_a_rule_that_leaves_no_planted_person_out_does_not_stop_the_calendar(
     k, api = _calendar_kit(tmp_path)
     person_rule(api, person, level=level, enabled=enabled)
     assert _by(rows_calendar.row_calendar(k))['calendar_grid']['k'] == 0
+
+
+# ------------------------------------------------------------------ the contact sheet says what it counted
+
+
+@needs_font
+def test_the_contact_sheet_line_names_the_photos_it_counted_beside_the_pdf_findings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, api = _kit(tmp_path, sheet_missing=True)
+    row = next(r for r in rows_files.row_sheets(k) if r['bar'] == 'sheets_contact')
+    [document] = [d for d in api.documents.values() if d['kind'] == 'contact_sheet']
+    _album, order = k.album()
+    shown = {s['image_id'] for p in document['pages'] for s in p['slots'] if s.get('image_id')}
+    [missing] = set(order) - shown
+    out = capsys.readouterr().out
+    assert row['k'] == 1
+    assert 'sheets contact: 0 findings' in out
+    assert f'sheets contact: 1 contact problems (missing {missing})' in out
+
+
+@needs_font
+def test_a_clean_contact_sheet_reports_no_contact_problem(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, _api = _kit(tmp_path)
+    rows_files.row_sheets(k)
+    assert 'sheets contact: 0 contact problems' in capsys.readouterr().out

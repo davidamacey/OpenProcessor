@@ -30,6 +30,7 @@ CM_PER_INCH = 2.54
 MM_PER_INCH = 25.4
 DENSITY_TOLERANCE = 0.5
 MM_TOLERANCE = 0.1  # a page cut to a print size, against the size in millimetres
+CONTACT_PROBLEMS_NAMED = 10  # the contact sheet's problems the log line names
 MANIFEST_NAME = 'manifest.json'  # the pack's list of files: name, image_id, size
 EXIF_GROUPS = ('GPS', 'ExifIFD', 'InteropIFD', 'MakerNotes')
 DENSITY_KEYS = ('XResolution', 'YResolution', 'ResolutionUnit')
@@ -199,19 +200,38 @@ def row_prints(kit: Kit) -> list[dict[str, Any]]:
     ]
 
 
-def contact_problems(kit: Kit, document: dict[str, Any], order: list[str]) -> int:
-    """Photos missing, repeated or out of order on the contact sheet, or without their file name and a date beside them."""
+def contact_problems(kit: Kit, document: dict[str, Any], order: list[str]) -> list[str]:
+    """One entry per problem of the contact sheet: a photo missing, repeated or out of order, or shown without its file
+    name and a date beside it (the entry names the photo's id)."""
     slots = placed_slots(document)
     shown = [s['image_id'] for _p, s in slots]
-    problems = len(set(order) - set(shown)) + (len(shown) - len(set(shown)))
+    on_sheet = set(shown)
+    problems = [f'missing {i}' for i in order if i not in on_sheet]
+    seen: set[str] = set()
+    for image_id in shown:
+        if image_id in seen:
+            problems.append(f'repeated {image_id}')
+        seen.add(image_id)
     if [i for i in shown if i in order] != [i for i in order if i in shown]:
-        problems += 1
+        problems.append('out of order')
     for page, slot in slots:
         names = [t['text'] for t in page['texts'] if t['role'] == 'file_name']
         dates = [t['text'] for t in page['texts'] if t['role'] == 'date' and t['text']]
         wanted = kit.photo(slot['image_id'])['file_name']
-        problems += not (any(text_matches(n, wanted) for n in names) and dates)
+        if not (any(text_matches(n, wanted) for n in names) and dates):
+            problems.append(f'no file name or date {slot["image_id"]}')
     return problems
+
+
+def problems_line(label: str, problems: list[str]) -> str:
+    """What the contact sheet's bar counted, next to the PDF findings line: the count and the first problems by name."""
+    named = ', '.join(problems[:CONTACT_PROBLEMS_NAMED])
+    more = ', ...' if len(problems) > CONTACT_PROBLEMS_NAMED else ''
+    return (
+        f'{label}: {len(problems)} contact problems ({named}{more})'
+        if problems
+        else f'{label}: 0 contact problems'
+    )
 
 
 def collage_numbers(kit: Kit, document: dict[str, Any]) -> tuple[float, int, int, int]:
@@ -252,7 +272,9 @@ def row_sheets(kit: Kit) -> list[dict[str, Any]]:
     try:
         document, _o, path = kit.make('sheets', 'contact', sheet_body)
         print(findings_line('sheets contact', kit.check_pdf(document, path, profile)))
-        rows.append(verdict('sheets_contact', contact_problems(kit, document, order), len(order)))
+        problems = contact_problems(kit, document, order)
+        print(problems_line('sheets contact', problems))
+        rows.append(verdict('sheets_contact', len(problems), len(order)))
     except RowError as exc:
         print(f'sheets contact: {exc}')
         rows.append(verdict('sheets_contact', len(order), len(order)))
