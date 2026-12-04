@@ -15059,6 +15059,7 @@
               "share_picture_busy",
               "share_upload_limit",
               "share_comment_refused",
+              "share_role_missing",
               "device_not_found",
               "sync_type_unknown",
               "photo_withheld",

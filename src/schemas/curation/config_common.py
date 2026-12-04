@@ -300,6 +300,7 @@ ErrorCode = Literal[
     'share_picture_busy',
     'share_upload_limit',
     'share_comment_refused',
+    'share_role_missing',
     # the phone app (`upload_too_large` above is also its code; `quota_exceeded` is chapter 13's, reused)
     'device_not_found',
     'sync_type_unknown',

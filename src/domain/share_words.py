@@ -30,6 +30,11 @@ their own sessions. ``Secure``, ``HttpOnly``, ``SameSite=Strict``, ``Path=/``, n
 SHARE_NOT_FOUND_WORDS: Final = 'This link or share is not available.'
 """The one sentence of the one 404 of every share route: it never says which of the causes it was."""
 SHARE_EXPIRED_WORDS: Final = 'This link has expired. Ask the person who sent it for a new one.'
+SHARE_ROLE_MISSING_WORDS: Final = (
+    'Your role in this album does not let you do that. Ask the owner if you need more.'
+)
+"""A person who can see an album but whose role is too weak for the act: they already know the album exists, so
+the refusal says what is missing (403), unlike every other share refusal."""
 
 KEEP: Final = 'keep'
 COARSE: Final = 'coarse'

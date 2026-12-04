@@ -29,7 +29,8 @@ from sqlalchemy.exc import DBAPIError
 from src.config.project_context import bind_project
 from src.db.session import async_session_factory, is_share_not_live, share_actor
 from src.domain.share_roles import PARTNER, VISITOR, ScopeRole, least_role, role_allows
-from src.services.accounts import AccountRefusalError, sessions
+from src.domain.share_words import SHARE_ROLE_MISSING_WORDS
+from src.services.accounts import sessions
 from src.services.library.memories.eligibility import SharedEligibility, shared_eligibility
 from src.services.projects.registry import get_project_registry
 from src.services.rejections import rejection
@@ -109,9 +110,10 @@ class ShareScope:
 
 
 def require_role(scope: ShareScope, least: str) -> None:
-    """403 ``scope_missing`` unless the scope's role holds ``least`` (a viewer may not do a contributor's act)."""
+    """403 ``share_role_missing`` unless the scope's role holds ``least`` (a viewer may not do a contributor's
+    act). The person holds a live role, so the share is no secret from them; ``scope_missing`` is for keys."""
     if not role_allows(scope.role, least):
-        raise AccountRefusalError(403, 'scope_missing')
+        raise rejection(403, 'share_role_missing', SHARE_ROLE_MISSING_WORDS)
 
 
 def enforce_route_role(scope: ShareScope, method: str, path_template: str) -> None:
