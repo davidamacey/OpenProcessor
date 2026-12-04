@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from curation.config_test_stack import ITEM_BOX, profile_body, record_of
+from src.domain.item_geometry import crop_revision
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import region_box_to_wire, serialize_record
@@ -64,6 +65,15 @@ def test_every_candidate_is_reported_with_what_the_selection_did_to_it(stack, ca
     assert [c['selected'] for c in candidates] == [True, True, False]
     assert [c['drop_reason'] for c in candidates] == [None, None, 'nms']
     assert all(c['state'] == 'proposed' and c['box_id'] is None for c in candidates)
+
+
+def test_the_crop_is_served_with_its_thumbnail_and_the_content_cache_key(stack, car) -> None:
+    body = _run(stack).json()
+
+    token = crop_revision(ITEM_BOX)
+    assert body['thumbnail_url'] == (
+        f'/curation/projects/default/crops/car1/thumbnail?v={token}&c=aaaaaaaaaaaa'
+    )
 
 
 def test_a_candidate_is_a_complete_box_wire_element(stack, car) -> None:

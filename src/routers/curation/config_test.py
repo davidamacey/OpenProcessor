@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from src.config import get_curation_config
+from src.config.project_context import project_api_base
 from src.core.exceptions import RequestRejectedError
+from src.domain.item_geometry import crop_revision
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._config_test_models import (
@@ -52,6 +54,7 @@ from src.services.curation.config_test_limits import (
     reserve_slot,
 )
 from src.services.curation.derived_files import DerivedBusyError
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.pack_test_run import (
     CropImageUnavailableError,
     CropInput,
@@ -193,6 +196,13 @@ async def _load_crops(crop_ids: list[str]) -> list[CropInput]:
     ]
 
 
+def _thumbnail_url(crop: CropInput) -> str:
+    """The served thumbnail of a loaded crop: its photo's content cache key and its box's digest."""
+    return crop_thumbnail_url(
+        project_api_base(), crop.crop_id, crop.record.cache_key, crop_revision(crop.bbox)
+    )
+
+
 def _pack_ref(pack: PromptPack, revision: int | None, draft: bool) -> PackTestPackRef:
     return PackTestPackRef(name=None if draft else pack.name, revision=revision, draft=draft)
 
@@ -298,6 +308,7 @@ async def test_prompt_pack(body: PackTestRequest) -> PackTestResponse:
     ) as exc:
         raise _guard_errors(exc) from exc
     result = run.probe
+    thumbnails = {c.crop_id: _thumbnail_url(c) for c in crops}
     return PackTestResponse(
         call=body.call,
         pack=_pack_ref(pack, revision, is_draft),
@@ -311,6 +322,7 @@ async def test_prompt_pack(body: PackTestRequest) -> PackTestResponse:
         results=[
             PackTestCropResult(
                 crop_id=r.crop_id,
+                thumbnail_url=thumbnails[r.crop_id],
                 box_id=r.box_id,
                 parsed=r.parsed,
                 preview_item=r.preview,
@@ -504,6 +516,7 @@ async def test_region_profile(
     )
     return RegionTestResponse(
         crop_id=crop.crop_id,
+        thumbnail_url=_thumbnail_url(crop),
         profile=RegionTestProfileRef(
             name=stamp_name, revision=revision, draft=body.draft is not None
         ),

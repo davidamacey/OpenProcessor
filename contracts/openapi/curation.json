@@ -45928,10 +45928,15 @@
               }
             ],
             "title": "Skipped"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
           }
         },
         "required": [
-          "crop_id"
+          "crop_id",
+          "thumbnail_url"
         ],
         "title": "PackTestCropResult",
         "type": "object"
@@ -61707,6 +61712,10 @@
             "title": "Testable",
             "type": "boolean"
           },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
           "validation": {
             "$ref": "#/components/schemas/ValidationReport"
           },
@@ -61723,6 +61732,7 @@
         },
         "required": [
           "crop_id",
+          "thumbnail_url",
           "profile",
           "item_eligible",
           "testable",
