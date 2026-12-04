@@ -250,12 +250,12 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## GeoNames (place names of the photo library)
 
 ### Repository Information
-- **Data:** https://download.geonames.org/export/dump/ (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, and the country boundaries `shapes_all_low`)
+- **Data:** https://download.geonames.org/export/dump/ (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low`, and the alternate names `alternateNamesV2`)
 - **Website:** https://www.geonames.org/
 - **License:** Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/); the data is provided "as is" without warranty of accuracy, timeliness or completeness
 
 ### Usage in This Project
-- `scripts/library/fetch_geonames.py` downloads the files; `src/services/library/places_load.py` loads them into `geo_places`; the place job names a photo's country, region and town from its position without any network call; a photo far from every town (Antarctica, Greenland's ice, the outback) is named by the country boundary it lies in (`geo_country_shapes`, the `shapes_all_low` file). The English country names in `src/domain/country_names.py` come from `countryInfo.txt`.
+- `scripts/library/fetch_geonames.py` downloads the files; `src/services/library/places_load.py` loads them into `geo_places`; the place job names a photo's country, region and town from its position without any network call; a photo far from every town (Antarctica, Greenland's ice, the outback) is named by the country boundary it lies in (`geo_country_shapes`, the `shapes_all_low` file); the alternate names of the first-level regions (`geo_place_aliases`, the `alternateNamesV2` file, with `examples/place_aliases.json` for names it lacks) let a region be typed by the name people know. The English country names in `src/domain/country_names.py` come from `countryInfo.txt`.
 - Credit: "Place data by GeoNames (https://www.geonames.org), licensed under CC BY 4.0." Shown with the places in the app when the data is used.
 
 ---

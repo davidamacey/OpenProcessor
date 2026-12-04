@@ -1,0 +1,11 @@
+{
+  "about": "Names people type for a first-level region that GeoNames' alternateNamesV2 does not list for it (the places loader keeps GeoNames' own alternate names separately). Each entry is checked at load: the country and admin1 code must be a region of GeoNames' admin1CodesASCII.txt, and the note must say where the claim comes from. Add only a name that means that whole region and no other.",
+  "aliases": [
+    {
+      "country": "PT",
+      "admin1": "09",
+      "name": "Algarve",
+      "note": "GeoNames files the Algarve as an area of its own (geonameid 2271989) and gives the Faro District (PT.09, geonameid 2268337) no such alternate name. The Algarve is the NUTS 2 region PT15 (Eurostat NUTS 2021 classification), made of the 16 municipalities of the Faro District, so the two cover the same ground (https://ec.europa.eu/eurostat/web/nuts/overview, https://en.wikipedia.org/wiki/Algarve)."
+    }
+  ]
+}

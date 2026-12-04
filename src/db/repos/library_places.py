@@ -1,5 +1,5 @@
 """The place job's statements and the loader's: nearest town, country outline, positions,
-``photo_places``, ``geo_places``, ``geo_country_shapes``, and PL1, the nearest landmark of ``geo_points``.
+``photo_places``, ``geo_places``, ``geo_country_shapes``, ``geo_place_aliases``, and PL1, the nearest landmark of ``geo_points``.
 
 The work list is the open ``geocoder`` ledger rows (``ix_analysis_ledger_open``: ``state <> 'done'``
 rows only, ordered by ``photo_key`` inside a project). The nearest town is one statement for a whole
@@ -27,6 +27,7 @@ from sqlalchemy import ARRAY, BigInteger, Float, bindparam, delete, text
 
 from src.db.models.gallery import PhotoPlace
 from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.text_fold import folded_sql
 
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ CANDIDATES = 8
 SEED_CHUNK = 50_000
 GEO_CHUNK = 5_000
 SHAPE_CHUNK = 500
+ALIAS_CHUNK = 5_000
 
 _PENDING = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'geocoder' "
@@ -150,6 +152,15 @@ _INSERT_SHAPES = text(
                 CAST(:rings AS integer[]), CAST(:outlines AS text[]), CAST(:versions AS text[]))
          AS t(id, code, part, ring, outline, version)
     """
+)
+_DELETE_ALIASES = text('DELETE FROM geo_place_aliases')
+_INSERT_ALIASES = text(
+    'INSERT INTO geo_place_aliases (key_name, country_code, admin1_code, name, source) '
+    f'SELECT k.key, k.country, k.admin1, k.name, k.source FROM (SELECT {folded_sql("t.name")} AS key, '  # nosec B608  constant fragment; values are bound
+    't.country, t.admin1, t.name, t.source '
+    'FROM unnest(CAST(:countries AS text[]), CAST(:admin1 AS text[]), CAST(:names AS text[]), '
+    'CAST(:sources AS text[])) AS t(country, admin1, name, source)) k '
+    "WHERE k.key <> '' ON CONFLICT (key_name, country_code, admin1_code) DO NOTHING"
 )
 _SEED = text(
     """
@@ -312,6 +323,22 @@ async def replace_country_shapes(session: AsyncSession, rows: Sequence[Sequence[
                 'outlines': outlines, 'versions': versions,
             },
         )  # fmt: skip
+
+
+async def replace_aliases(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+    """Replace every row of ``geo_place_aliases`` by ``rows`` (country code, admin1 code, name, source), in the
+    caller's transaction (readers see the old set until it commits). The key of a name is built in SQL
+    (:func:`src.db.text_fold.folded_sql`, the parser's own fold); a name that folds to nothing is left out and
+    the first of two spellings that fold alike is kept (the key is the region's name by the parser's rule)."""
+    await session.execute(_DELETE_ALIASES)
+    for start in range(0, len(rows), ALIAS_CHUNK):
+        countries, codes, names, sources = (
+            [r[i] for r in rows[start : start + ALIAS_CHUNK]] for i in range(4)
+        )
+        await session.execute(
+            _INSERT_ALIASES,
+            {'countries': countries, 'admin1': codes, 'names': names, 'sources': sources},
+        )
 
 
 async def write_places(

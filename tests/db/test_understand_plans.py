@@ -32,6 +32,7 @@ ALBUMS = 200
 KEYWORDS = 600
 TOWNS = 500
 GEO_ROWS = 200_000
+ALIAS_ROWS = 30_000
 GEO_BASE = 80_000_000
 CLASSES = 20_000
 NO_ADMIN1_FIRST = 1_000
@@ -141,6 +142,19 @@ def seeded_conn(pg):
             'ON CONFLICT DO NOTHING',
             {'base': GEO_BASE, 'n': GEO_ROWS},
         )
+        conn.execute(  # the region aliases: a table of the size GeoNames gives (about 30,000) and a few known ones
+            'INSERT INTO geo_place_aliases (key_name, country_code, admin1_code, name, source) '
+            "SELECT 'alias ' || g, CASE WHEN g %% 2 = 0 THEN 'IT' ELSE 'FR' END, 'R' || (g %% 20), "
+            "'Alias ' || g, 'geonames' FROM generate_series(1, %(n)s) g",
+            {'n': ALIAS_ROWS},
+        )
+        conn.execute(
+            'INSERT INTO geo_place_aliases (key_name, country_code, admin1_code, name, source) VALUES '
+            "('sunny three', 'FR', 'R3', 'Sunny Three', 'curated'), "
+            "('sunny three', 'FR', 'R5', 'Sunny Three', 'curated'), "
+            "('solo alias', 'FR', 'R3', 'Solo Alias', 'curated'), "
+            "('unheld alias', 'DE', 'X1', 'Unheld Alias', 'curated')"
+        )
         conn.execute(
             'INSERT INTO jobs (kind, queue, status, max_queue_wait, requested_by, finished_at, result) '
             "SELECT 'kind-' || (g %% 8), 'jobs', 'completed', interval '1 hour', 'test', "
@@ -153,7 +167,7 @@ def seeded_conn(pg):
         conn.execute('VACUUM (ANALYZE) jobs')
         analyse(
             conn, 'photo_capture', 'photo_state', 'photo_places', 'geo_places', 'entities',
-            'entity_state', 'project_classes', 'jobs', 'faces', 'face_state',
+            'entity_state', 'project_classes', 'jobs', 'faces', 'face_state', 'geo_place_aliases',
         )  # fmt: skip
         yield conn, project
 
@@ -269,6 +283,44 @@ def test_u3_the_regions_come_from_the_projects_places_to_the_town_table_by_key(s
         ('town', GEO_BASE + NO_ADMIN1_FIRST + 3): NO_ADMIN1_PHOTOS // 7,
         ('region', ('FR', 'R3')): vocabulary.COUNT_CAP,
     }, rows
+
+
+def test_u3_a_region_is_found_by_an_alias_through_the_alias_key_and_only_when_held(
+    seeded_conn,
+) -> None:
+    """Two aliases of one region give two rows with their own keys; an alias of two held regions gives a row for
+    each; an alias of a region the project holds no photo in gives none."""
+    from _app_plan import as_app
+
+    conn, project = seeded_conn
+    binds = {
+        **PLACE_BINDS,
+        'project': project,
+        'names': ['sunny three', 'solo alias', 'unheld alias'],
+    }
+    with as_app(conn, project) as app:
+        rows = app.execute(_psycopg(vocabulary.places_sql(())), binds).fetchall()
+    assert sorted((r[0], r[4], r[5], r[8]) for r in rows) == [
+        ('region', 'FR', 'R3', 'solo alias'),
+        ('region', 'FR', 'R3', 'sunny three'),
+        ('region', 'FR', 'R5', 'sunny three'),
+    ], rows
+
+
+def test_u3_the_alias_lookup_reads_the_alias_table_by_its_key(seeded_conn) -> None:
+    """The names are probed in the table's primary key (it leads with the folded name), never a scan of its
+    30,000 rows; the held regions are read once for both the name and the alias match."""
+    conn, project = seeded_conn
+    binds = {**PLACE_BINDS, 'project': project, 'names': ['sunny three', 'solo alias']}
+    rows = app_explain(
+        conn,
+        'EXPLAIN (ANALYZE, TIMING OFF) ' + _psycopg(vocabulary.places_sql(())),
+        binds,
+        project=project,
+    )
+    found = '\n'.join(r[0] for r in rows.fetchall())
+    assert 'pk_geo_place_aliases' in found, found
+    _no_scan_of(found, 'geo_place_aliases', 'geo_places', 'photo_places')
 
 
 def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_conn) -> None:
