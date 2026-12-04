@@ -70,7 +70,16 @@ PERSONS = 30_000
 PINNED_EVERY = 300
 """One person in 300 is pinned: a library pins a handful of people, not a tenth of them."""
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
+_make_planner = make_planner(SEEDED)
+
+
+@pytest.fixture(scope='module', name='planner')
+def _planner(pg_module_own: Any) -> Any:
+    """The frame in a database of its own: its hand-written keys (1..N and 1,000,001..) cannot meet the keys
+    the people library or ``library_planner`` draw from the sequences in the module's ``pg``."""
+    yield from _make_planner(pg_module_own)
+
+
 library_planner = pytest.fixture(scope='module', name='library_planner')(_library_planner)
 
 
