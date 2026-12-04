@@ -45,9 +45,13 @@ async fn capture_and_fingerprint_of_a_stored_original_answer_as_the_same_bytes_u
             for entry in &got {
                 assert!(entry.get("error").is_none(), "{call}: {entry}");
             }
+            // The key names the file, and `mtime_ns` is the time of the file that was read: for a
+            // stored original on a bucket that is the copy made for this call, not the bytes.
             let without_key = |entry: &Value| {
                 let mut entry = entry.clone();
-                entry.as_object_mut().unwrap().remove("key");
+                let fields = entry.as_object_mut().unwrap();
+                fields.remove("key");
+                fields.remove("mtime_ns");
                 entry
             };
             assert_eq!(without_key(&got[0]), without_key(&got[1]), "{call}");

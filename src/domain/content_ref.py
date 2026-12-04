@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import imohash
 
@@ -34,6 +34,11 @@ class ContentRef:
     """32 hex characters."""
     sha256: str
     """64 hex characters."""
+    mtime_ns: int | None = field(default=None, kw_only=True, compare=False)
+    """Modification time of the file the Rust front hashed, in nanoseconds since the epoch; ``None``
+    when the bytes did not come from a file read by the front. Half of the file version
+    (``"<mtime_ns>:<size>"``). It is a fact about the file, not about the bytes, so two refs of the
+    same bytes are equal whatever it is."""
 
     @classmethod
     def of_bytes(cls, data: bytes) -> ContentRef:
