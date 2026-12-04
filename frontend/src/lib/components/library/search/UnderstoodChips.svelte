@@ -2,7 +2,7 @@
   /**
    * What the search understood of a sentence: one chip per thing it found (a person, a place,
    * dates, a camera, a thing), each with its icon, its served label and a remove button, then
-   * the words left over and the served note. A chip with other readings has a menu of them; a
+   * the words the search uses (`query`) and the served note. A chip with other readings has a menu of them; a
    * chip of the kind `rule` is opened (its label is a button) in the grouped-filter builder.
    * A chip the search only offers (`applied` false: a keyword, an object) is drawn with a dashed
    * outline and its label is a button that applies it as a filter; a meaning has no terms to
@@ -65,7 +65,12 @@
     `Only photos with ${chip.label} — tap to filter`;
 
   const chips = $derived(understood?.chips ?? []);
-  const words = $derived(chips.length > 0 ? (understood?.words ?? null) : null);
+  // The words the search really uses (`query`); nothing to say when none are left or when they are the
+  // sentence the person typed.
+  const words = $derived.by(() => {
+    const query = understood?.query?.trim() ?? '';
+    return query === '' || query === understood?.sentence.trim() ? null : query;
+  });
   const notes = $derived(
     [understood?.note ?? null, note].filter((n): n is string => !!n && n !== ''),
   );

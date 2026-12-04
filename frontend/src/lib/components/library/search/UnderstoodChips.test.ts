@@ -202,22 +202,23 @@ describe('UnderstoodChips', () => {
     ).not.toBeNull();
   });
 
-  it('says what is left over only beside chips, and shows the served note', () => {
-    const withChips = mountUi(UnderstoodChips, {
-      understood: understood(
-        [chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' })],
-        {
-          words: 'pizza',
-        },
-      ),
-      ...handlers,
-    });
-    expect(
-      withChips.querySelector('[data-testid=understood-words]')!.textContent,
-    ).toContain('Also searching for: pizza');
+  it('says the words the search really uses, unless there are none or they are the whole sentence', () => {
+    const italy = chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' });
+    const line = (over: Partial<Understood>) =>
+      mountUi(UnderstoodChips, {
+        understood: understood([italy], { sentence: 'pizza in Italy', ...over }),
+        ...handlers,
+      }).querySelector('[data-testid=understood-words]');
+    // the leftover `words` is not what is searched: `query` is
+    expect(line({ words: null, query: 'pizza' })!.textContent).toContain(
+      'Also searching for: pizza',
+    );
+    expect(line({ words: 'pizza', query: null })).toBeNull();
+    expect(line({ words: 'pizza', query: ' pizza in Italy ' })).toBeNull();
     const unsure = mountUi(UnderstoodChips, {
       understood: understood([], {
-        words: 'xyzzy',
+        sentence: 'xyzzy',
+        query: 'xyzzy',
         unsure: true,
         note: 'Searched as typed.',
       }),
