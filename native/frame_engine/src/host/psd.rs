@@ -1,32 +1,31 @@
-//! Photoshop (PSD) photos on the host route: the merged composite image only, through the `psd`
-//! crate 0.3.5 (MIT; <https://docs.rs/psd/0.3.5/psd/>).
+//! Photoshop (PSD) photos on the host route: the merged composite image only, read from the image
+//! data section by this module (Adobe's Photoshop file format specification, "File header
+//! section" and "Image data section").
 //!
-//! The format keeps the composite in its last section; a file saved without "maximize
-//! compatibility" has none for any reader (Adobe's file format specification, image data section),
-//! and the layers are never drawn here. The crate copies the file's channel bytes into RGBA with
-//! no colour conversion for any mode (read at source, RN9b), so the route takes exactly what it
-//! is right for and refuses the rest by name, from the 26-byte file header and before the crate
-//! parses anything:
+//! The format keeps the composite in its last section, planar, raw (compression 0) or one PackBits
+//! run list per row (compression 1, with a table of each row's byte count before the rows). A file
+//! saved without "maximize compatibility" has no composite for any reader, and the layers are
+//! never drawn here: the colour mode data, image resource and layer and mask sections are skipped
+//! by their lengths, so a layer stored with ZIP compression (ImageMagick writes them for a PNG
+//! source) is never read. No crate is used: `psd` 0.3.5 (the last release, 4 Jan 2024) parses every
+//! layer to reach the composite and panics on ZIP layer data ("Zip compression currently
+//! unsupported"), and `zune-psd` 0.5.1 reads only `width * height / channels` samples of each raw
+//! 8-bit plane (`decoder.rs`, its uncompressed 8-bit branch), so a raw composite decodes wrong with
+//! no error. Every read here is bounds-checked; a damaged file is an `Err`, never a panic.
+//!
+//! What is decoded and what is refused by name, from the 26-byte file header:
 //! - 8-bit RGB and 8-bit grey are decoded; 16-bit, 32-bit and 1-bit depths, and the CMYK, Lab,
 //!   indexed, duotone, bitmap and multichannel modes, are refused;
 //! - version 2 (PSB, the large format) is refused;
-//! - the embedded ICC profile (image resource 1039) is handed to the colour step;
-//! - a file with a slices resource (1050) is refused, because the crate always parses it and sizes
-//!   two collections from a raw 32-bit count in the file: a failed allocation aborts the process
-//!   and `catch_unwind` cannot catch that (B2 of the stage-3 audit); a resource that claims more
-//!   bytes than its section holds is refused for the same reason (the composite needs neither);
-//! - a PackBits composite is refused unless every row expands to exactly one row of samples, which
-//!   a walk without allocation proves before the crate's `rle_decompress` (it has no output cap)
-//!   sees the bytes.
-//!
-//! The crate indexes slices without a guard on a damaged file, so each call runs under
-//! `catch_unwind` and a panic is a `decoder` fault of that photo.
+//! - the colour planes come first; extra channels (alpha, spot colours) are dropped, as
+//!   `convert('RGB')` drops alpha, and a file with fewer channels than its mode has is refused;
+//! - the embedded ICC profile (image resource 1039) is handed to the colour step; a resource that
+//!   claims more bytes than its section holds is refused;
+//! - every row of a PackBits composite must expand to exactly one row of samples, which a walk
+//!   without allocation proves before any pixel is written (a run list can claim 64 times its
+//!   stored size).
 //!
 //! The format is found by content: `8BPS`.
-
-use std::panic::{AssertUnwindSafe, catch_unwind};
-
-use psd::Psd;
 
 use super::Pixels;
 
@@ -35,8 +34,6 @@ const SIGNATURE: &[u8; 4] = b"8BPS";
 const HEADER_LEN: usize = 26;
 /// The ICC profile's image resource ID (Adobe's specification, "Image resource IDs").
 const ICC_RESOURCE: u16 = 1039;
-/// The slices resource ID: the crate parses it whatever the caller wants.
-const SLICES_RESOURCE: u16 = 1050;
 
 /// The colour modes of the file header (Adobe's specification, "Color Mode").
 const GRAYSCALE: u16 = 1;
@@ -104,9 +101,7 @@ fn header(data: &[u8]) -> Result<Header, String> {
         return Err("PSD with no pixels".into());
     }
     for resource in Resources::of(data) {
-        if resource?.0 == SLICES_RESOURCE {
-            return Err("a PSD with a slices resource (1050) is not supported".into());
-        }
+        resource?;
     }
     Ok(Header {
         width,
@@ -132,8 +127,8 @@ fn image_data_at(data: &[u8]) -> Option<usize> {
     Some(at)
 }
 
-/// Whether the composite is all there: the crate copies what it finds and fills the rest, so a
-/// truncated file would decode as a picture with a missing end. Raw data must hold every sample;
+/// Whether the composite is all there, every channel of it, so a truncated file is refused rather
+/// than decoded as a picture with a missing end. Raw data must hold every sample;
 /// RLE data must hold exactly the rows its byte-count table lists, each of which must expand to
 /// one row of `width` samples (PackBits, Adobe's specification, "Image data section").
 fn composite_complete(data: &[u8], header: &Header) -> Option<bool> {
@@ -277,26 +272,84 @@ pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     })
 }
 
-/// The composite image as 8-bit RGB (the alpha channel dropped, as `convert('RGB')` does).
+/// The colour planes of the composite, planar: `colours` planes of `width * height` samples.
+/// `None` when the section is missing, truncated or holds fewer channels than `colours`.
+fn colour_planes(data: &[u8], header: &Header, colours: usize) -> Option<Vec<u8>> {
+    if composite_complete(data, header) != Some(true) {
+        return None;
+    }
+    let at = image_data_at(data)?;
+    let channels = usize::from(be16(data, 12)?);
+    if channels < colours {
+        return None;
+    }
+    let width = header.width as usize;
+    let height = header.height as usize;
+    let samples = colours.checked_mul(width)?.checked_mul(height)?;
+    let body = data.get(at + 2..)?;
+    match be16(data, at)? {
+        0 => Some(body.get(..samples)?.to_vec()),
+        1 => {
+            let table = channels.checked_mul(height)?.checked_mul(2)?;
+            let counts = body.get(..colours.checked_mul(height)?.checked_mul(2)?)?;
+            let mut rest = body.get(table..)?;
+            let mut planes = Vec::with_capacity(samples);
+            for c in counts.as_chunks::<2>().0 {
+                let (row, tail) = rest.split_at_checked(usize::from(u16::from_be_bytes(*c)))?;
+                unpack_row(row, &mut planes)?;
+                rest = tail;
+            }
+            (planes.len() == samples).then_some(planes)
+        }
+        _ => None,
+    }
+}
+
+/// One PackBits row appended to `out` (the walk of `packbits_len`, which has already proved the
+/// row; `None` only for a row it would refuse).
+fn unpack_row(row: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    let mut at = 0usize;
+    while let Some(&control) = row.get(at) {
+        let n = i8::from_be_bytes([control]);
+        at += 1;
+        match n {
+            0.. => {
+                let end = at.checked_add(usize::from(control) + 1)?;
+                out.extend_from_slice(row.get(at..end)?);
+                at = end;
+            }
+            -127..=-1 => {
+                let value = *row.get(at)?;
+                at += 1;
+                out.extend(std::iter::repeat_n(
+                    value,
+                    1 + usize::from(n.unsigned_abs()),
+                ));
+            }
+            -128 => {}
+        }
+    }
+    Some(())
+}
+
+/// The composite image as 8-bit RGB (grey repeated into the three channels).
 pub fn decode(data: &[u8]) -> Result<Pixels, String> {
     let h = header(data)?;
-    if composite_complete(data, &h) != Some(true) {
-        return Err("the PSD composite image is missing or truncated".into());
-    }
-    let rgba = catch_unwind(AssertUnwindSafe(|| {
-        Psd::from_bytes(data).map(|psd| psd.rgba())
-    }))
-    .map_err(|_| "the PSD decoder panicked".to_owned())?
-    .map_err(|e| e.to_string())?;
-    let pixels = h.width as usize * h.height as usize;
-    if rgba.len() != pixels * 4 {
-        return Err(
-            "the PSD composite has no pixels of its own (saved without compatibility)".into(),
-        );
-    }
-    let mut rgb = Vec::with_capacity(pixels * 3);
-    for p in rgba.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&p[..3]);
+    let colours = if h.mode == RGB { 3 } else { 1 };
+    let planes = colour_planes(data, &h, colours)
+        .ok_or_else(|| "the PSD composite image is missing or truncated".to_owned())?;
+    let plane = h.width as usize * h.height as usize;
+    let mut rgb = Vec::with_capacity(plane * 3);
+    if colours == 3 {
+        let (r, rest) = planes.split_at(plane);
+        let (g, b) = rest.split_at(plane);
+        for ((r, g), b) in r.iter().zip(g).zip(b) {
+            rgb.extend_from_slice(&[*r, *g, *b]);
+        }
+    } else {
+        for v in &planes {
+            rgb.extend_from_slice(&[*v, *v, *v]);
+        }
     }
     Ok(Pixels {
         rgb,
@@ -385,19 +438,17 @@ mod tests {
     }
 
     #[test]
-    fn a_slices_resource_is_refused_before_the_crate_sizes_a_collection_from_it() {
-        // Under 100 bytes: a version 7 slices block whose descriptor claims 0xFFFFFFFF items. The
-        // crate would ask for hundreds of GB and abort the process on the failed allocation.
+    fn a_slices_resource_is_skipped_like_every_resource_but_the_profile() {
+        // Photoshop writes a slices resource (1050) into its files; this one claims 0xFFFFFFFF
+        // items, which a reader that parsed it would try to allocate
         let mut body = 7i32.to_be_bytes().to_vec();
         body.extend_from_slice(&[0; 20]);
         body.extend_from_slice(&16i32.to_be_bytes());
         body.extend_from_slice(&[0; 8]);
         body.extend_from_slice(&u32::MAX.to_be_bytes());
-        let crafted = raw_file(&resource(SLICES_RESOURCE, &body));
-        assert!(crafted.len() < 200);
-        for err in [probe(&crafted).unwrap_err(), decode(&crafted).unwrap_err()] {
-            assert!(err.contains("slices"), "{err}");
-        }
+        let crafted = raw_file(&resource(1050, &body));
+        assert_eq!(probe(&crafted), Ok((1, 1, 1)));
+        assert_eq!(decode(&crafted).expect("decodes").rgb, [10, 20, 30]);
     }
 
     #[test]
@@ -423,7 +474,7 @@ mod tests {
         // 3 pixels wide: a literal run of three bytes is a row
         assert!(decode(&packbits_file(3, &[2, 1, 2, 3])).is_ok());
         // one repeat run of 128 bytes (control -127 gives 128) is no 3-pixel row; without the
-        // check the crate would expand to the run's size, at up to 64 times the stored bytes
+        // check the row would expand to the run's size, at up to 64 times the stored bytes
         let long = packbits_file(3, &[0x81, 7]);
         assert!(decode(&long).unwrap_err().contains("truncated"));
         // too short, and a run cut off by the row's end
@@ -445,5 +496,95 @@ mod tests {
             assert!(message.contains(word), "{word}: {message}");
         }
         assert!(probe(b"8BPS").is_err());
+    }
+
+    /// A `width` by 1 RGB file with `channels` channels, the layer and mask section `layers`
+    /// (its body) and the composite `image_data` with its compression word.
+    fn layered_file(channels: u16, width: u32, layers: &[u8], image_data: &[u8]) -> Vec<u8> {
+        let mut v = b"8BPS".to_vec();
+        v.extend_from_slice(&1u16.to_be_bytes());
+        v.extend_from_slice(&[0; 6]);
+        v.extend_from_slice(&channels.to_be_bytes());
+        v.extend_from_slice(&1u32.to_be_bytes());
+        v.extend_from_slice(&width.to_be_bytes());
+        v.extend_from_slice(&8u16.to_be_bytes());
+        v.extend_from_slice(&3u16.to_be_bytes());
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v.extend_from_slice(&u32::try_from(layers.len()).unwrap().to_be_bytes());
+        v.extend_from_slice(layers);
+        v.extend_from_slice(image_data);
+        v
+    }
+
+    /// The layer and mask section of one `width` by 1 layer whose three channels are stored with
+    /// compression 2 (ZIP), as ImageMagick writes a layer made from a PNG; `zipped` is each
+    /// channel's stored bytes.
+    fn zip_layer_section(width: u32, zipped: &[u8]) -> Vec<u8> {
+        let channel_len = u32::try_from(2 + zipped.len()).unwrap();
+        let mut info = 1i16.to_be_bytes().to_vec();
+        for edge in [0i32, 0, 1, i32::try_from(width).unwrap()] {
+            info.extend_from_slice(&edge.to_be_bytes());
+        }
+        info.extend_from_slice(&3u16.to_be_bytes());
+        for id in 0i16..3 {
+            info.extend_from_slice(&id.to_be_bytes());
+            info.extend_from_slice(&channel_len.to_be_bytes());
+        }
+        info.extend_from_slice(b"8BIMnorm");
+        info.extend_from_slice(&[255, 0, 0, 0]);
+        // extra data: no mask, no blending ranges, an empty name padded to 4 bytes
+        info.extend_from_slice(&12u32.to_be_bytes());
+        info.extend_from_slice(&[0; 8]);
+        info.extend_from_slice(&[0; 4]);
+        for _ in 0..3 {
+            info.extend_from_slice(&2u16.to_be_bytes());
+            info.extend_from_slice(zipped);
+        }
+        let mut section = u32::try_from(info.len()).unwrap().to_be_bytes().to_vec();
+        section.extend_from_slice(&info);
+        section.extend_from_slice(&0u32.to_be_bytes());
+        section
+    }
+
+    #[test]
+    fn a_zip_compressed_layer_is_never_read_for_the_composite() {
+        // the layout of an ImageMagick file made from a PNG (the chapter 9 public sample): ZIP
+        // layer channels, then a PackBits composite; the layers are not this route's to draw
+        let rle = [
+            0u8, 1, 0, 4, 0, 4, 0, 2, 2, 10, 11, 12, 2, 20, 21, 22, 0xfe, 30,
+        ];
+        let crafted = layered_file(3, 3, &zip_layer_section(3, &[0x78, 0x9c, 0xde, 0xad]), &rle);
+        let frame = decode(&crafted).expect("the composite decodes");
+        assert_eq!(frame.rgb, [10, 20, 30, 11, 21, 30, 12, 22, 30]);
+    }
+
+    #[test]
+    fn extra_channels_are_dropped_and_a_missing_colour_channel_is_refused() {
+        // RGB plus an alpha plane, raw: the three colour planes are the picture
+        let rgba = layered_file(4, 1, &[], &[0, 0, 10, 20, 30, 99]);
+        assert_eq!(decode(&rgba).expect("decodes").rgb, [10, 20, 30]);
+        let two = layered_file(2, 1, &[], &[0, 0, 10, 20]);
+        assert!(decode(&two).is_err());
+    }
+
+    #[test]
+    fn no_cut_or_flipped_byte_of_a_file_panics() {
+        // Every prefix and every byte replaced by 0xFF of a layered PackBits file answers Ok or
+        // Err; a panic fails the test, since the decoder runs under no catch_unwind
+        let rle = [
+            0u8, 1, 0, 4, 0, 4, 0, 2, 2, 10, 11, 12, 2, 20, 21, 22, 0xfe, 30,
+        ];
+        let good = layered_file(3, 3, &zip_layer_section(3, &[0x78, 0x9c]), &rle);
+        for cut in 0..good.len() {
+            let _ = probe(&good[..cut]);
+            let _ = decode(&good[..cut]);
+        }
+        for at in 0..good.len() {
+            let mut bad = good.clone();
+            bad[at] = 0xff;
+            let _ = probe(&bad);
+            let _ = decode(&bad);
+        }
     }
 }

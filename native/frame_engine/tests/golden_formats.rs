@@ -279,8 +279,9 @@ fn a_header_that_claims_too_many_pixels_is_huge_before_any_decoder_allocates() {
 }
 
 #[test]
-fn the_crafted_photoshop_slices_file_is_a_decoder_fault_not_an_abort() {
-    // 1 by 1 RGB with a version 7 slices resource whose descriptor claims 0xFFFFFFFF items
+fn the_crafted_photoshop_slices_file_decodes_without_reading_the_slices() {
+    // 1 by 1 RGB with a version 7 slices resource whose descriptor claims 0xFFFFFFFF items: the
+    // composite reader skips every resource but the profile, so nothing is sized from the count
     let mut body = 7i32.to_be_bytes().to_vec();
     body.extend_from_slice(&[0; 20]);
     body.extend_from_slice(&16i32.to_be_bytes());
@@ -301,7 +302,7 @@ fn the_crafted_photoshop_slices_file_is_a_decoder_fault_not_an_abort() {
     file.extend_from_slice(&0u32.to_be_bytes());
     file.extend_from_slice(&[0, 0, 10, 20, 30]);
     assert!(file.len() < 200 + body.len());
-    assert_eq!(decoded(&file).map(|f| f.0), Err("decoder"));
+    assert_eq!(decoded(&file).map(|f| f.2), Ok(vec![10, 20, 30]));
 }
 
 #[test]
