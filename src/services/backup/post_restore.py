@@ -14,6 +14,9 @@ fact 4 and section 6, "Restore" step 6):
 - Every restored ``running`` or ``cancelling`` job belongs to a worker of the other moment: its lease ends now and
   the reaper's rule a (``jobs_reaper.lose_expired``) makes it ``interrupted`` (or ``cancelled``), so a late write
   fenced by its lease changes nothing.
+- The GPU cards those jobs held are released in the same transaction (``gpu_arbiter.release_dead_holders``): the
+  periodic arbiter task is opt-in, and a reservation left behind makes the next training run fail with
+  ``CardHeldError``. A reservation of a job that is not running is deleted, so running the step again frees nothing more.
 - The restore's own row (written into the restore database by the prepare) is closed with the database kept from
   before (``detail.kept_database``), the size restored (``detail.size_bytes``, the estimate of the next restore) and
   the catalog's row estimates then (``detail.restored_counts``: undoing the restore says what it would lose).
@@ -27,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import backup_runs as runs_repo, jobs_reaper, share_links
+from src.db.repos import backup_runs as runs_repo, gpu_arbiter, jobs_reaper, share_links
 from src.services.phone.restore import settle_phone_sync
 
 
@@ -77,6 +80,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
         stopped += len(moved)
         if len(moved) < jobs_reaper.BATCH:
             break
+    gpu_arbiter.release_dead_holders(session)
     detail = {
         'kept_database': {
             'name': kept.name,
