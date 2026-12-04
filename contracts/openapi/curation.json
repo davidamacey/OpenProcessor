@@ -80927,6 +80927,108 @@
         "title": "VideoBacklog",
         "type": "object"
       },
+      "VideoClipRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/{image_id}/clip``: save a copy of the trim or of the highlight.",
+        "examples": [
+          {
+            "source": "highlight"
+          }
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "trim",
+              "highlight"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "VideoClipRequest",
+        "type": "object"
+      },
+      "VideoClipState": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/clip``: the saved copy, or its job.",
+        "examples": [
+          {
+            "duration_s": 8.0,
+            "file_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/clip/file",
+            "source": "highlight",
+            "state": "done",
+            "words": "The copy is saved."
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved copy; null until `state` is `done`.",
+            "title": "File Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "trim",
+                  "highlight"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no copy was asked for.",
+            "title": "Source"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "waiting",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "source",
+          "file_url",
+          "duration_s",
+          "words"
+        ],
+        "title": "VideoClipState",
+        "type": "object"
+      },
       "VideoDetail": {
         "additionalProperties": false,
         "examples": [
@@ -131077,6 +131179,169 @@
           }
         },
         "summary": "Get Caption Track",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/clip": {
+      "get": {
+        "description": "Where the video's saved copy stands: none asked for, waiting, running, done (with the `file_url` to\ndownload) or failed, in served words. 404 for a video this library does not show.",
+        "operationId": "get_video_clip_curation_projects__project__library_videos__image_id__clip_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoClipState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Clip",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      },
+      "post": {
+        "description": "Save a copy of the video's trim or of its highlight as a new file; the original is never changed. The\nanswer is the job. 404 for a video this library does not show; 409 `clip_no_trim` or `clip_no_highlight`\nwhen there is nothing to copy, and `job_busy` while a copy of this video is being made.",
+        "operationId": "post_video_clip_curation_projects__project__library_videos__image_id__clip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoClipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Video Clip",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/clip/file": {
+      "get": {
+        "description": "The saved copy as an MP4 download. 404 for a video this library does not show and for one whose copy is\nnot done.",
+        "operationId": "get_video_clip_file_curation_projects__project__library_videos__image_id__clip_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/mp4": {}
+            },
+            "description": "The saved copy, as a download."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Clip File",
         "tags": [
           "Curation",
           "Library video analysis"

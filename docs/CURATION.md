@@ -998,6 +998,15 @@ middle of a word. A highlight is a created output: a video a person rule leaves 
 highlight, and one it had is dropped the next time the job runs; the page shows it only while the rules keep the
 video.
 
+A saved copy is a new file, never a change to the original. `POST /curation/projects/{project}/library/videos/{image_id}/clip`
+with `{"source": "trim"}` or `{"source": "highlight"}` starts a job (`library_video_clip`) that cuts the part the person
+kept, or the highlight, frame-accurately into H.264 and AAC with the index first (HDR is tone-mapped to SDR), from the
+graphics card's encoder when the worker proved one and with `libx264` on the CPU otherwise. The answer is the job; 409
+`clip_no_trim` or `clip_no_highlight` when there is nothing to copy. `GET .../clip` says where the copy stands (`none`,
+`waiting`, `running`, `done` with its `file_url`, or `failed`, in words) and `GET .../clip/file` downloads it. The copies
+are kept in the store's exports area, one per source: a new copy of the trim replaces the earlier one, and a copy
+counts as the video's only while the trim (or the highlight) is the span it was cut from.
+
 Every 10 minutes a job makes ahead of any request what the app is about to show: for the videos of today's featured
 pick and the best-scored highlights it makes the one version every browser plays (a remux, or an H.264 transcode with
 HDR tone-mapped to SDR; none for a file that already plays everywhere), the hover preview and the storyboard, and it

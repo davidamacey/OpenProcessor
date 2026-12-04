@@ -498,6 +498,23 @@ def test_a_highlight_is_written_and_dropped_by_the_primary_key(world) -> None:
     )
 
 
+def test_the_state_of_a_saved_copy_reads_the_newest_clip_job_of_the_video_by_the_recent_jobs_index(
+    world,
+) -> None:
+    """The statement the clip state and download run (``video_clip_reads.latest_job``), among a busy table of jobs."""
+    from src.db.repos import video_clip_reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'kind': 'library_video_clip',
+        'scope': 'a' * 32,
+        'window': video_clip_reads.WINDOW_S,
+    }
+    assert_plan(conn, bound, _own(video_clip_reads.LATEST_SQL), 'jobs', 'ix_jobs_project_recent')
+
+
 def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(world) -> None:
     """The statement the video page runs for the folded trim (``video_trim_reads.trim_of``)."""
     from src.db.repos import video_trim_reads

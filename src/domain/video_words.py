@@ -68,6 +68,14 @@ CLIP_SOURCE_WORDS: Final[dict[str, str]] = {
     'highlight': 'The highlight',
 }
 
+CLIP_NOTHING_WORDS: Final[dict[str, str]] = {
+    'trim': 'There is no trim to save a copy of. Trim the video first.',
+    'highlight': 'This video has no highlight yet.',
+}
+
+CLIP_FILE_WORDS: Final[dict[str, str]] = {'trim': 'trimmed', 'highlight': 'highlight'}
+"""The word in the name of a downloaded copy: ``IMG_0042 (highlight).mp4``."""
+
 CLIP_STATE_WORDS: Final[dict[str, str]] = {
     'none': 'No copy saved.',
     'waiting': 'Waiting to save the copy.',

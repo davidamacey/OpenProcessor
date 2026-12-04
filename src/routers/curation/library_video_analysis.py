@@ -11,6 +11,7 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 - ``DELETE {L}/videos/{image_id}/trim``       ``VideoDetail`` out: the video plays whole again
 - ``POST {L}/videos/{image_id}/clip``         ``VideoClipRequest`` in, ``JobRefWire`` out (202)
 - ``GET  {L}/videos/{image_id}/clip``         ``VideoClipState``
+- ``GET  {L}/videos/{image_id}/clip/file``    the saved copy, as a download
 - ``GET  {L}/photos/{image_id}/motion/playback``  ``MotionPlayback``: how to play a Live or motion photo's clip
 - ``POST {L}/photos/{image_id}/motion/playback``  ``PlaybackRequest`` in, ``MotionPlayback`` out: start its copy
 
@@ -24,7 +25,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query, Request, Response
 
-from src.config.project_context import current_project_id
+from src.config.project_context import current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
 from src.core.store_response import store_response
 from src.db.session import async_session_factory, project_tx
@@ -43,10 +44,23 @@ from src.schemas.curation.library_video import (
     PlaybackRequest,
     VideoDetail,
 )
-from src.schemas.curation.library_video_analysis import VideoMoments, VideoPeople, VideoTrimEdit
+from src.schemas.curation.library_video_analysis import (
+    VideoClipRequest,
+    VideoClipState,
+    VideoMoments,
+    VideoPeople,
+    VideoTrimEdit,
+)
 from src.services.library import search
 from src.services.library.scope import require_library
-from src.services.library.video import captions, motion_play, reanalyse, transcript_link, trims
+from src.services.library.video import (
+    captions,
+    clip_job,
+    motion_play,
+    reanalyse,
+    transcript_link,
+    trims,
+)
 from src.services.library.video.detail import read_detail_for_route
 from src.services.library.video.people import read_video_people
 
@@ -225,3 +239,57 @@ async def delete_video_trim(image_id: str, session: DbSessionDep) -> VideoDetail
     if not await trims.clear_trim(current_project_id(), wire_uuid('video', image_id)):
         raise missing('video', image_id)
     return await _detail_or_missing(session, image_id)
+
+
+@router.post(
+    '/library/videos/{image_id}/clip',
+    response_model=JobRefWire,
+    status_code=202,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def post_video_clip(image_id: str, body: VideoClipRequest) -> JobRefWire:
+    """Save a copy of the video's trim or of its highlight as a new file; the original is never changed. The
+    answer is the job. 404 for a video this library does not show; 409 `clip_no_trim` or `clip_no_highlight`
+    when there is nothing to copy, and `job_busy` while a copy of this video is being made."""
+    started = await clip_job.request_copy(current_project_id(), wire_uuid('video', image_id), body)
+    if started is None:
+        raise missing('video', image_id)
+    return started
+
+
+@router.get(
+    '/library/videos/{image_id}/clip',
+    response_model=VideoClipState,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_clip(image_id: str) -> VideoClipState:
+    """Where the video's saved copy stands: none asked for, waiting, running, done (with the `file_url` to
+    download) or failed, in served words. 404 for a video this library does not show."""
+    found = await clip_job.copy_state(
+        current_project_id(),
+        wire_uuid('video', image_id),
+        f'{project_api_base()}/library/videos/{image_id}/clip/file',
+    )
+    if found is None:
+        raise missing('video', image_id)
+    return found
+
+
+@router.get(
+    '/library/videos/{image_id}/clip/file',
+    response_class=Response,
+    responses={
+        200: {'content': {'video/mp4': {}}, 'description': 'The saved copy, as a download.'}
+    },
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_clip_file(image_id: str) -> Response:
+    """The saved copy as an MP4 download. 404 for a video this library does not show and for one whose copy is
+    not done."""
+    stored = await clip_job.copy_file(current_project_id(), wire_uuid('video', image_id))
+    if stored is None:
+        raise missing('video', image_id)
+    return store_response(stored)
