@@ -351,7 +351,9 @@ def test_check_names_reads_the_models_file_beside_the_routes_file() -> None:
         json.loads((root / 'curation.json').read_text()),
         json.loads((root / 'library_models.json').read_text()),
     )
-    owed_fields = {'VideoAnalysis.poster_t_s', 'PhotoDetail.motion'}  # no wire model has them yet
+    owed_fields = {
+        'VideoAnalysis.poster_t_s'
+    }  # no wire model has it yet (PhotoDetail.motion is on the wire now)
     assert {m for m in missing if not m.startswith('/')} == owed_fields
 
 
