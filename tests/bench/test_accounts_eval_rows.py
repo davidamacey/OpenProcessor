@@ -25,7 +25,8 @@ from scripts.bench import (
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_http import Client
+from scripts.bench._accounts_http import Client, Reply
+from scripts.bench._accounts_rows_creds import retry_after_s, wait_out_limit
 from scripts.bench._accounts_stack import Stack, StackError
 
 
@@ -1084,3 +1085,46 @@ def test_the_file_route_is_the_one_with_only_project_and_image_placeholders(tmp_
     ]
     assert _file_status(ctx, front(handler), 'img-1') == 200
     assert paths == ['/curation/projects/lib-a/library/photos/img-1/original']
+
+
+# --- the limiter after the timing row ----------------------------------------------------------------------
+
+
+def _reply(status: int, retry_after: str | None = None) -> Reply:
+    headers = httpx.Headers({'retry-after': retry_after} if retry_after else {})
+    return Reply(status, headers, '')
+
+
+def test_the_wait_after_the_timing_row_honours_each_retry_after_and_stops_at_a_free_answer() -> (
+    None
+):
+    answers = iter([_reply(429, '4'), _reply(429, '2'), _reply(200)])
+    waits: list[float] = []
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock['now'] += seconds
+
+    waited = wait_out_limit(lambda: next(answers), sleep=sleep, clock=lambda: clock['now'])
+    assert waits == [4.0, 2.0]
+    assert waited == 6.0
+
+
+def test_the_wait_is_bounded_and_a_missing_retry_after_is_one_second() -> None:
+    assert retry_after_s(_reply(429)) == 1.0
+    assert retry_after_s(_reply(429, 'Wed, 21 Oct 2026 07:28:00 GMT')) == 1.0
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock['now'] += seconds
+
+    calls: list[int] = []
+
+    def always_limited() -> Reply:
+        calls.append(1)
+        return _reply(429, '30')
+
+    wait_out_limit(always_limited, bound_s=70, sleep=sleep, clock=lambda: clock['now'])
+    assert clock['now'] == 60.0
+    assert len(calls) == 3
