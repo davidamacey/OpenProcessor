@@ -7,6 +7,7 @@
    * photo has one) the card says why.
    */
   import { untrack } from 'svelte';
+  import { goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
@@ -20,11 +21,11 @@
   import { plural } from '$lib/format/plural';
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
+  import { positionOf, withPosition, type MapPosition } from '$lib/map/viewUrl';
   import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { photoHref } from '$lib/library/viewerContext';
   import type { GeoBox, MapCellCollection, MapViewQuery } from '$lib/types_map';
-  import { goto } from '$app/navigation';
 
   const mapMeta = new MapMetaStore();
   const meta = $derived(mapMeta.meta);
@@ -48,6 +49,14 @@
     });
     return `${libraryHref('/library')}?${query}`;
   });
+
+  // The map opens where the address says (Back from a cell or a pin lands here), and writes
+  // where it stops into the address, replacing the entry so panning adds no history.
+  const initial = untrack(() => positionOf(page.url.searchParams));
+  const onmoved = (position: MapPosition): void => {
+    const next = withPosition(new URL(page.url.href), position);
+    void replaceState(resolve(`${next.pathname}${next.search}` as '/'), page.state);
+  };
 
   async function onview(next: MapViewQuery): Promise<void> {
     view = next;
@@ -149,6 +158,14 @@
     <p class="mb-2 text-body text-danger-text" role="status">{cellsError}</p>
   {/if}
   <div class="flex h-[60vh] min-h-80 flex-col" data-testid="places-map">
-    <MapView {meta} {cells} onview={(v) => void onview(v)} {oncell} {onpin} />
+    <MapView
+      {meta}
+      {cells}
+      {initial}
+      {onmoved}
+      onview={(v) => void onview(v)}
+      {oncell}
+      {onpin}
+    />
   </div>
 {/if}
