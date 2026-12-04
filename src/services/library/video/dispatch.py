@@ -62,13 +62,19 @@ class _Walk:
     key: int = 1 << 62
     backlog_done: bool = False
     page: list[tuple[reads.Waiting, str]] = field(default_factory=list)
+    offered: set[int] = field(default_factory=set)
 
     async def next(self, now: dt.datetime) -> tuple[reads.Waiting, str] | None:
-        """The next video to queue and its priority, or ``None`` when the project has no more."""
-        while not self.page:
-            if not await self._fill(now):
-                return None
-        return self.page.pop(0)
+        """The next video to queue and its priority, or ``None`` when the project has no more. A video added
+        today is fresh and, with a capture date, in the backlog too: it is offered once, as fresh."""
+        while True:
+            while not self.page:
+                if not await self._fill(now):
+                    return None
+            waiting, priority = self.page.pop(0)
+            if waiting.photo_key not in self.offered:
+                self.offered.add(waiting.photo_key)
+                return waiting, priority
 
     async def _fill(self, now: dt.datetime) -> bool:
         """Read the next page into ``page``; ``False`` when the project has nothing more to offer."""
@@ -129,7 +135,12 @@ async def _start(project: uuid.UUID, waiting: reads.Waiting, priority: str, slot
                 requested_by=REQUESTER,
             )
         except RequestRejectedError as exc:
-            if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
+            # job_busy: its job is live. idempotency_key_reused: this slot already queued it, under the other
+            # priority; either way it is queued, and one video never stops the tick for the rest.
+            if isinstance(exc.detail, dict) and exc.detail.get('error') in (
+                'job_busy',
+                'idempotency_key_reused',
+            ):
                 return False
             raise
     return True

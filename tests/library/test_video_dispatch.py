@@ -99,11 +99,19 @@ def started(monkeypatch: pytest.MonkeyPatch) -> Harness:
     async def live_images(_s: Any, project_id: uuid.UUID) -> set[str]:
         return set(libraries[project_id].live)
 
+    keys: dict[str, dict[str, str]] = {}
+
     async def start_job(_s: Any, kind: str, project_id: uuid.UUID, **kw: Any) -> None:
         assert kind == 'library_video_analyse'
         if kw['params']['image_id'] in libraries[project_id].live:
             raise RequestRejectedError(409, {'error': 'job_busy'})
-        jobs.append((project_id, kw['params']))
+        # The job service's idempotency rule: a key used again answers its job when the parameters agree and
+        # is refused when they differ.
+        seen = keys.setdefault(kw['idempotency_key'], kw['params'])
+        if seen != kw['params']:
+            raise RequestRejectedError(422, {'error': 'idempotency_key_reused'})
+        if seen is kw['params']:
+            jobs.append((project_id, kw['params']))
 
     monkeypatch.setattr(dispatch, 'async_session_factory', lambda: Factory())
     monkeypatch.setattr(dispatch, 'project_tx', project_tx)
@@ -152,6 +160,44 @@ async def test_a_fresh_video_goes_before_a_thousand_backlog_videos(started: Harn
     first = started.jobs[0][1]
     assert (first['image_id'], first['priority']) == (to_wire(uuid.UUID(int=5000)), 'fresh')
     assert all(job[1]['priority'] == 'backlog' for job in started.jobs[1:])
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_video_that_is_also_in_the_dated_backlog_is_queued_once(
+    started: Harness,
+) -> None:
+    """A video added today is fresh and, having a capture date, in the backlog too; the tick offered it twice and
+    the second start reused its key with another priority, which the job service refuses (found live on w17: every
+    tick failed with 422 idempotency_key_reused and no video was analysed)."""
+    p = project('holiday')
+    today = waiting(5000, age_h=1, taken=local(2026, 6, 1))
+    started.libraries[p.id] = Library(fresh=[today], backlog=[today, *backlog_of(3, first_key=1)])
+    await dispatch.dispatch([ready(8)], [p], now=NOW, clock=0.0)
+    images = [job[1]['image_id'] for job in started.jobs]
+    assert images.count(to_wire(uuid.UUID(int=5000))) == 1
+    assert len(images) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_reused_key_is_a_video_already_queued_and_never_stops_the_tick(
+    started: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = project('holiday')
+    started.libraries[p.id] = Library(backlog=backlog_of(3, first_key=1))
+    real = dispatch.start_job
+
+    async def refuse_the_first(*args: Any, **kw: Any) -> None:
+        if kw['params']['image_id'] == to_wire(uuid.UUID(int=3)):
+            raise RequestRejectedError(422, {'error': 'idempotency_key_reused'})
+        await real(*args, **kw)
+
+    monkeypatch.setattr(dispatch, 'start_job', refuse_the_first)
+    queued = await dispatch.dispatch([ready(8)], [p], now=NOW, clock=0.0)
+    assert [job[1]['image_id'] for job in started.jobs] == [
+        to_wire(uuid.UUID(int=2)),
+        to_wire(uuid.UUID(int=1)),
+    ]
+    assert queued == {'holiday': 2}
 
 
 @pytest.mark.asyncio
