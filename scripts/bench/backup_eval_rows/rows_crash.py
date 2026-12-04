@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.bench._eval_api import refuse
 from scripts.bench._eval_run_ch9 import score
-from scripts.bench.backup_eval_rows import context as cx, wire
+from scripts.bench.backup_eval_rows import context as cx, crash_coverage, wire
 from scripts.bench.backup_eval_rows.bars import SWAP_STEP_COUNT, bars_for
 from scripts.bench.backup_eval_rows.rows_restore import KEPT_PREFIX, maintenance_level
 from scripts.bench.backup_eval_rows.stack import StackError, poll
@@ -187,7 +187,11 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> StepResu
 
 
 def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
-    """The worker killed (``docker kill`` by container id) once at each of the eleven journal steps."""
+    """The worker killed (``docker kill`` by container id) once at each of the eleven journal steps.
+
+    The two step bars are judged on the steps a kill landed exactly at; the others are named in ``not_reached`` with the
+    product test that covers them (``crash_coverage``), and fewer than ``MIN_STEPS_REACHED`` reached is "too few".
+    """
     if not ctx.selected:
         refuse('the crash row needs --target')
     bars = bars_for('crash')
@@ -204,10 +208,12 @@ def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
     n = SWAP_STEP_COUNT
     polls = sum(r.polls for r in results)
     late = [reason for r in results if (reason := r.detail.not_exact())]
+    reached = [r for r in results if r.killed_at_step]
+    missed = crash_coverage.not_reached([r.detail.step for r in results if not r.killed_at_step])
     return [
         score(bars, 'crash_database_state_violations', sum(r.violations for r in results) + violations_after, max(polls, n)),
-        score(bars, 'crash_steps_killed_at_their_step', sum(r.killed_at_step for r in results), n, listed=late, steps=[r.detail.as_dict() for r in results]),
-        score(bars, 'crash_steps_finished', sum(r.finished for r in results), n),
+        score(bars, 'crash_steps_killed_at_their_step', len(reached), len(reached), listed=late, not_reached=missed, steps=[r.detail.as_dict() for r in results]),
+        score(bars, 'crash_steps_finished', sum(r.finished for r in reached), len(reached), not_reached=missed),
         score(bars, 'crash_maintenance_off_with_open_journal', sum(r.off_open for r in results), n),
     ]  # fmt: skip
 

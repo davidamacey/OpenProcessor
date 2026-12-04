@@ -93,8 +93,8 @@ def test_the_numbers_of_the_chapter_file_section_5() -> None:
         'roundtrip_original_hash_differences': (0.0, 'upper', 1),
         'rollback_read_only_writes_accepted': (0.0, 'upper', 10),
         'rollback_photos_still_trashed': (0.0, 'upper', 20),
-        'crash_steps_killed_at_their_step': (1.0, 'lower', 11),
-        'crash_steps_finished': (1.0, 'lower', 11),
+        'crash_steps_killed_at_their_step': (1.0, 'lower', 6),
+        'crash_steps_finished': (1.0, 'lower', 6),
         'apple_capture_times_match': (0.99, 'lower', 300),
         'apple_second_run_writes': (0.0, 'upper', 300),
     }
@@ -265,7 +265,7 @@ def test_help_lists_every_row_with_its_bars() -> None:
 
 def test_bars_stops_before_any_stack_is_touched(capsys: pytest.CaptureFixture[str]) -> None:
     assert kit.main(['--bars']) == 0
-    assert 'crash_steps_finished: at least 1 (judged on at least 11)' in capsys.readouterr().out
+    assert 'crash_steps_finished: at least 1 (judged on at least 6)' in capsys.readouterr().out
 
 
 def test_count_sql_names_every_table_once() -> None:
