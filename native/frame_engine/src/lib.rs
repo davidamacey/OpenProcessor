@@ -23,6 +23,7 @@ pub mod photo;
 pub mod pipeline;
 pub mod proto;
 pub mod pyfmt;
+pub mod scale;
 pub mod self_check;
 pub mod settings;
 pub mod stub;
