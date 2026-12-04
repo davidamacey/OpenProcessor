@@ -11,6 +11,7 @@
 
 pub(crate) mod clock;
 mod document;
+mod hdr;
 mod location;
 mod regions;
 mod sidecar_read;
@@ -23,12 +24,13 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 use crate::pytext::{float_repr, is_printable, strip};
 
 pub use document::capture_document;
+pub use hdr::{HDR_TAGS, hdr_kind, merge_second_image, needs_second_image};
 pub use location::{LocationPolicy, UnknownLocationPolicy, apply_location_policy, coarse_location};
 pub use regions::{FaceRegion, REGION_FLAG_TAGS, REGION_TAGS, RegionSource};
 pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_candidates};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
-pub const PARSER_VERSION: &str = "capture@5";
+pub const PARSER_VERSION: &str = "capture@6";
 
 /// The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 /// specification calls BodySerialNumber; ExifTool names it `SerialNumber`, see
@@ -136,13 +138,19 @@ pub const EXIFTOOL_TAGS: [&str; 60] = [
 /// Set by ExifTool when it reports an error for the file itself (unreadable or corrupt).
 pub const FILE_ERROR_KEY: &str = "ExifTool:Error";
 
-/// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const READ_TAGS: [&str; 61] = {
-    let mut tags = [FILE_ERROR_KEY; 61];
+/// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`], [`HDR_TAGS`] and [`FILE_ERROR_KEY`], in
+/// that order.
+pub const READ_TAGS: [&str; 68] = {
+    let mut tags = [FILE_ERROR_KEY; 68];
     let mut i = 0;
     while i < EXIFTOOL_TAGS.len() {
         tags[i] = EXIFTOOL_TAGS[i];
         i += 1;
+    }
+    let mut j = 0;
+    while j < HDR_TAGS.len() {
+        tags[i + j] = HDR_TAGS[j];
+        j += 1;
     }
     tags
 };
@@ -309,6 +317,8 @@ pub struct CaptureMetadata {
     pub projection: Option<&'static str>,
     /// Apple's `ContentIdentifier` (a Live Photo's still and clip share it), else `None`.
     pub content_identifier: Option<String>,
+    /// `none`, `gain_map`, `pq` or `hlg`; `None` when the read printed no tag table.
+    pub hdr_kind: Option<&'static str>,
 }
 
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
@@ -348,6 +358,7 @@ fn empty(exif_status: ExifStatus) -> CaptureMetadata {
         face_regions: Vec::new(),
         projection: None,
         content_identifier: None,
+        hdr_kind: None,
     }
 }
 
@@ -447,11 +458,14 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
     let any_wanted = EXIFTOOL_TAGS.iter().any(|key| tags.contains_key(*key));
     let unreadable = tags.contains_key(FILE_ERROR_KEY);
     if !any_wanted {
-        return empty(if unreadable {
-            ExifStatus::Malformed
-        } else {
-            ExifStatus::Absent
-        });
+        return CaptureMetadata {
+            hdr_kind: hdr::hdr_kind(tags),
+            ..empty(if unreadable {
+                ExifStatus::Malformed
+            } else {
+                ExifStatus::Absent
+            })
+        };
     }
     let make = first_text(tags, &MAKE_TAGS, TEXT_MAX, false);
     let when = clock::parse_time(tags, make.as_deref());
@@ -484,6 +498,7 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
         face_regions: regions::parse_regions(tags),
         projection: projection(tags.get(PROJECTION_TAG)),
         content_identifier: first_text(tags, &CONTENT_ID_TAGS, TEXT_MAX, false),
+        hdr_kind: hdr::hdr_kind(tags),
         ..empty(ExifStatus::Ok)
     }
 }
@@ -514,6 +529,7 @@ pub async fn read_capture_file(
     }
     let mut tags = pool.read(path, &READ_TAGS).await?;
     regions::merge_structured(pool, path, &mut tags).await?;
+    hdr::read_second_image(pool, path, &mut tags).await?;
     Ok(Some(parse_capture(&tags)))
 }
 
@@ -561,6 +577,15 @@ mod tests {
                 "{tag} is parsed but not requested"
             );
         }
-        assert_eq!(READ_TAGS[EXIFTOOL_TAGS.len()], FILE_ERROR_KEY);
+        assert_eq!(READ_TAGS[..EXIFTOOL_TAGS.len()], EXIFTOOL_TAGS);
+        assert_eq!(
+            READ_TAGS[EXIFTOOL_TAGS.len()..EXIFTOOL_TAGS.len() + HDR_TAGS.len()],
+            HDR_TAGS
+        );
+        assert_eq!(
+            READ_TAGS[EXIFTOOL_TAGS.len() + HDR_TAGS.len()],
+            FILE_ERROR_KEY
+        );
+        assert_eq!(READ_TAGS.len(), EXIFTOOL_TAGS.len() + HDR_TAGS.len() + 1);
     }
 }

@@ -199,9 +199,9 @@ def test_a_file_exiftool_reports_an_error_for_is_malformed() -> None:
 # ---------------------------------------------------------------- version 2 (capture@2)
 
 
-def test_the_parser_stamp_is_version_five_and_keys_are_family_one() -> None:
-    # capture@3 added the named face regions, capture@4 the 360 projection, capture@5 the content identifier
-    assert PARSER_VERSION == 'capture@5'
+def test_the_parser_stamp_is_version_six_and_keys_are_family_one() -> None:
+    # capture@3 added the named face regions, capture@4 the 360 projection, capture@5 the content identifier, capture@6 the HDR kind
+    assert PARSER_VERSION == 'capture@6'
     assert all(':' in key for key in EXIFTOOL_TAGS)
     assert not any(key.startswith('EXIF:') for key in EXIFTOOL_TAGS)
 
