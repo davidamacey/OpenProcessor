@@ -36,13 +36,17 @@ def chapter_titles(kit: Kit, memory_id: str) -> tuple[str, list[str]]:
 
 
 def titles_present(document: dict[str, Any], title: str, chapters: list[str]) -> bool:
-    """The title page holds the memory's title and a chapter page holds each chapter title."""
+    """The title page holds the memory's title and a chapter page holds each chapter title; a chapter titled as the
+    book (a one-day memory) has no divider of its own, the title page already shows it (the layout's dedupe)."""
 
     def shown(role: str) -> list[str]:
         return [t['text'] for p in document['pages'] if p['role'] == role for t in p['texts']]
 
-    return any(text_matches(t, title) for t in shown('title')) and all(
-        any(text_matches(t, c) for t in shown('chapter')) for c in chapters
+    on_title = shown('title')
+    return any(text_matches(t, title) for t in on_title) and all(
+        any(text_matches(t, c) for t in shown('chapter'))
+        or (text_matches(c, title) and any(text_matches(t, c) for t in on_title))
+        for c in chapters
     )
 
 
