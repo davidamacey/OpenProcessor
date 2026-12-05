@@ -71,8 +71,9 @@ GROUP_MEMBERS_SQL = text(
 
 # the identity and the name of each entity of a set
 ENTITY_LABELS_SQL = text(
-    'SELECT en.entity_key, en.entity_id, en.kind, COALESCE(es.name, en.machine_name) AS name '
+    'SELECT en.entity_key, en.entity_id, en.kind, COALESCE(es.name, en.machine_name) AS name, pd.place_key '
     'FROM entities en LEFT JOIN entity_state es ON es.entity_key = en.entity_key '
+    'LEFT JOIN place_details pd ON pd.entity_key = en.entity_key '
     'WHERE en.project_id = :p AND en.entity_key = ANY(:keys)'
 ).bindparams(_P, bindparam('keys', type_=_KEYS))
 
@@ -101,6 +102,8 @@ class EntityLabel(NamedTuple):
     entity_id: uuid.UUID
     kind: str
     name: str | None
+    place_key: str | None
+    """The library place key (``locality:<id>``) of a gazetteer place; null for any other entity."""
 
 
 def _bounded(keys: Collection[int], what: str) -> list[int]:
@@ -159,7 +162,7 @@ async def group_members(
 async def entity_labels(
     session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
 ) -> list[EntityLabel]:
-    """The wire id, kind and name of each of the entities (a person's name, else the name a machine gave); a key that
+    """The wire id, kind, name and (for a gazetteer place) place key of each of the entities (a person's name, else the name a machine gave); a key that
     is not an entity of the project is absent.
 
     Raises:
@@ -169,4 +172,4 @@ async def entity_labels(
     if not keys:
         return []
     rows = await session.execute(ENTITY_LABELS_SQL, {'p': project, 'keys': keys})
-    return [EntityLabel(int(r.entity_key), r.entity_id, r.kind, r.name) for r in rows]
+    return [EntityLabel(int(r.entity_key), r.entity_id, r.kind, r.name, r.place_key) for r in rows]

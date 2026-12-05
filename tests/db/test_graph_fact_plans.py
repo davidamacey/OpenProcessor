@@ -123,4 +123,5 @@ def test_the_labels_of_a_set_of_entities_are_primary_key_probes(seeded) -> None:
     keys = mine.persons[:12]
     plan = _plan(conn, mine.project, reads.ENTITY_LABELS_SQL, p=mine.project, keys=keys)
     assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'entities')), plan
+    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'place_details')), plan
     assert rows_read(plan, 'entities') <= 2 * len(keys), plan

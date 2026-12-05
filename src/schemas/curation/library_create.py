@@ -514,12 +514,22 @@ class MemoryPhoto(PhotoTile):
 class MemoryAboutFact(LibraryResponse):
     """One thing a memory is about: a person, a group, an event or a trip, a holiday or a place."""
 
-    model_config = example(kind='person', id='1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22', label='Ana')
+    model_config = example(
+        kind='place',
+        id='1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22',
+        label='Lisbon',
+        place='locality:2267057',
+    )
 
     kind: AboutKind
     id: str = Field(description='The wire id of the person, group, event, trip, holiday or place.')
     label: str = Field(
         description='The name to show: a person by name, a group by its named members.'
+    )
+    place: str | None = Field(
+        default=None,
+        description='The key of a place the library lists (`locality:<id>`, `admin1:..`, `country:..`), the '
+        'value the `place` filter takes; null for any other subject and for a frequent place.',
     )
 
 

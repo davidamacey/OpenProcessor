@@ -41360,8 +41360,9 @@
             "about": [
               {
                 "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
-                "kind": "person",
-                "label": "Ana"
+                "kind": "place",
+                "label": "Lisbon",
+                "place": "locality:2267057"
               }
             ],
             "chapters": [
@@ -41715,8 +41716,9 @@
         "examples": [
           {
             "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
-            "kind": "person",
-            "label": "Ana"
+            "kind": "place",
+            "label": "Lisbon",
+            "place": "locality:2267057"
           }
         ],
         "properties": {
@@ -41741,12 +41743,25 @@
             "description": "The name to show: a person by name, a group by its named members.",
             "title": "Label",
             "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key of a place the library lists (`locality:<id>`, `admin1:..`, `country:..`), the value the `place` filter takes; null for any other subject and for a frequent place.",
+            "title": "Place"
           }
         },
         "required": [
           "kind",
           "id",
-          "label"
+          "label",
+          "place"
         ],
         "title": "MemoryAboutFact",
         "type": "object"

@@ -5,11 +5,12 @@ import MemoryWhy from './MemoryWhy.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 
-const about = (kind: string, id: string, label: string): MemoryAboutFact => ({
-  kind,
-  id,
-  label,
-});
+const about = (
+  kind: string,
+  id: string,
+  label: string,
+  place: string | null = null,
+): MemoryAboutFact => ({ kind, id, label, place });
 const q = (el: HTMLElement, id: string) =>
   el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
@@ -71,5 +72,26 @@ describe('why a memory was made', () => {
     expect(hrefs[0]).toContain('/library/people/p%2F1');
     expect(hrefs[1]).toContain('/library/events/e1');
     expect(hrefs[2]).toContain('/library/events/t1');
+  });
+});
+
+describe('a place subject', () => {
+  it('opens the photos of the place the server keyed, and is text without a key', () => {
+    const el = mountUi(MemoryWhy, {
+      why: [],
+      about: [
+        about('place', 'pl1', 'Lisbon', 'locality:2267057'),
+        about('place', 'pl2', 'Home'),
+      ],
+      reasons: [],
+    });
+    const chips = [...q(el, 'memory-about')!.querySelectorAll('li > *')];
+    expect(chips.map((c) => [c.tagName, c.textContent!.trim()])).toEqual([
+      ['A', 'Lisbon'],
+      ['SPAN', 'Home'],
+    ]);
+    const href = chips[0]!.getAttribute('href')!;
+    expect(href).toContain('/library/search');
+    expect(new URL(href, 'http://x').searchParams.get('place')).toBe('locality:2267057');
   });
 });
