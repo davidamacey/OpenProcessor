@@ -6,8 +6,8 @@
 //! (`Track<n>:`) the visual sample description (`CompressorID`, `SourceImageWidth`,
 //! `SourceImageHeight`, `VideoFrameRate`, `AVCConfiguration`, `ColorRepresentation`'s
 //! `TransferCharacteristics`) and the audio sample description (`AudioFormat`). ExifTool 12.76
-//! does not decode the `hvcC` and `esds` boxes of a track, so they are read as the bytes of
-//! `Unknown_hvcC` and `Unknown_esds` (`-u -b`).
+//! does not decode the `hvcC`, `av1C` and `esds` boxes of a track, so they are read as the bytes of
+//! `Unknown_hvcC`, `Unknown_av1C` and `Unknown_esds` (`-u -b`).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -17,7 +17,7 @@ use super::codec::{audio_codec_string, video_bit_depth, video_codec_string};
 use crate::exiftool::Tags;
 
 /// The tags of the first pass.
-pub(super) const FIRST_PASS_TAGS: [&str; 19] = [
+pub(super) const FIRST_PASS_TAGS: [&str; 20] = [
     "QuickTime:MajorBrand",
     "QuickTime:Duration",
     "Rotation",
@@ -27,6 +27,7 @@ pub(super) const FIRST_PASS_TAGS: [&str; 19] = [
     "VideoFrameRate",
     "AVCConfiguration",
     "Unknown_hvcC",
+    "Unknown_av1C",
     "TransferCharacteristics",
     "AudioFormat",
     "Unknown_esds",
@@ -243,11 +244,17 @@ fn video_of(tags: &Tags, track: u32) -> Option<VideoStream> {
     let fourcc = of_track(tags, track, "CompressorID").and_then(text)?;
     let avcc = of_track(tags, track, "AVCConfiguration").and_then(bytes_of);
     let hvcc = of_track(tags, track, "Unknown_hvcC").and_then(bytes_of);
+    let av1c = of_track(tags, track, "Unknown_av1C").and_then(bytes_of);
     let transfer = number(of_track(tags, track, "TransferCharacteristics"))
         .map(|v| Transfer::from_characteristics(v.round() as i64));
     Some(VideoStream {
-        codec_string: video_codec_string(&fourcc, avcc.as_deref(), hvcc.as_deref()),
-        bit_depth: video_bit_depth(&fourcc, avcc.as_deref(), hvcc.as_deref()),
+        codec_string: video_codec_string(
+            &fourcc,
+            avcc.as_deref(),
+            hvcc.as_deref(),
+            av1c.as_deref(),
+        ),
+        bit_depth: video_bit_depth(&fourcc, avcc.as_deref(), hvcc.as_deref(), av1c.as_deref()),
         transfer,
         fourcc,
     })
@@ -426,6 +433,21 @@ mod tests {
         assert!(hints.timed_metadata && !hints.gopro);
         assert_eq!(hints.device.as_deref(), Some("Apple iPhone 15"));
         assert_eq!(hints.content_identifier.as_deref(), Some("ABC-1"));
+    }
+
+    /// The tags of `exiftool -j -G1 -n -u -b` on an AV1 clip made by libsvtav1: `Unknown_av1C` is the box as base64.
+    #[test]
+    fn an_av1_clip_gives_its_codecs_value_from_the_av1c_box() {
+        let t = tags(&json!({
+            "QuickTime:MajorBrand": "isom",
+            "Track1:CompressorID": "av01",
+            "Track1:SourceImageWidth": 1920,
+            "Track1:SourceImageHeight": 1080,
+            "Track1:Unknown_av1C": "base64:gQgMAAoPAgAAQpVd/huAXwIEBAII"
+        }));
+        let video = read_streams(&t).0.video.unwrap();
+        assert_eq!(video.codec_string.as_deref(), Some("av01.0.08M.08"));
+        assert_eq!(video.bit_depth, Some(8));
     }
 
     #[test]
