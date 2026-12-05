@@ -83,9 +83,9 @@ WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
 TWIN: Final = 'twin'
-DULL: Final = 'dull'
-"""An event or trip has too few distinct moments (look-alikes thinned) to be a memory."""
 """A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
+DULL: Final = 'dull'
+"""Too few distinct moments (look-alikes and bursts thinned) to be a memory, or none that can be its cover."""
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 MEANING_KINDS = ('event_kind', 'theme')
@@ -374,7 +374,20 @@ async def _plan(
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
     featured = await shots.featured_photos(session, ctx.project, c, ctx.eligibility)
-    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile, featured)
+    cut = curate(
+        pool.shots,
+        int(c.facts.get('days', 1)),
+        profile,
+        featured,
+        routine=_routine(c),
+    )
+    if cut.unembedded:
+        _LOG.warning(
+            'memories %s %s: %d photos have no frame vector; only the clock judges them',
+            c.kind,
+            c.subject,
+            cut.unembedded,
+        )
     if cut.dull:
         return DULL
     chosen = clips.limit_clips(
@@ -403,6 +416,12 @@ async def _plan(
     return Draft(
         c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms, subjects
     )
+
+
+def _routine(c: Candidate) -> bool:
+    """An event of one day that nothing but its many photos makes stand out: not away from home and with no
+    first visit, reunion, group or occasion behind it."""
+    return c.kind == 'event' and not c.away_from_home and (c.graph is None or not c.graph.terms())
 
 
 def _twin(

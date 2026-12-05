@@ -163,8 +163,9 @@ async def shots_of(
 ) -> Pool:
     """One :class:`Shot` per photo of ``keys``: its quality (sharpness against the culling profile's blur
     limit, how much its faces show, heart and pick), its weight (less under a show-less rule), its people,
-    face boxes and frame vector. Vectors are used only when every photo has one; with a ``look`` model each
-    shot also carries its zero-shot look score, and the score is part of its quality."""
+    face boxes and frame vector (``None`` for a photo with none: the memory's choice leaves it out). With a
+    ``look`` model each shot that has a vector also carries its zero-shot look score, and the score is
+    part of its quality."""
     if not keys:
         return Pool((), {})
     blur = await culling_profile.blur_limit(session, project)
@@ -184,8 +185,7 @@ async def shots_of(
         by_photo.setdefault(row.photo_key, []).append(row)
         people[row.person_key] = row
     vectors = await _vectors(session, project, keys)
-    complete = all(k in vectors for k in keys if k in facts)
-    looks = _looks(vectors, look) if complete else {}
+    looks = _looks(vectors, look)
     shots: list[Shot] = []
     for key in keys:
         f = facts.get(key)
@@ -212,7 +212,7 @@ async def shots_of(
                 frozenset(p.person_key for p in here),
                 bool(f.width and f.height and f.width > f.height),
                 _faces(here),
-                vectors.get(key) if complete else None,
+                vectors.get(key),
                 sharp,
                 looks.get(key),
             )

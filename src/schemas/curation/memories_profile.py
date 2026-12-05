@@ -39,8 +39,16 @@ class CandidateMinimums(_Strict):
     event_moments: int = Field(
         default=8,
         ge=1,
-        description='An event or trip memory needs at least this many distinct moments (photos left '
-        'after look-alikes are thinned); the Events list shows no event or trip of fewer photos.',
+        description='A memory of any kind needs at least this many distinct moments (photos left after '
+        'look-alikes and bursts are thinned), else it is not made; the Events list shows no event or trip '
+        'of fewer photos.',
+    )
+    day_moments: int = Field(
+        default=24,
+        ge=1,
+        description='An event of one day with nothing about it but its many photos (not away from home, no '
+        'first visit, reunion, group or occasion) needs at least this many distinct moments: the '
+        'standard length of a memory. A start value, not measured.',
     )
     event_photos: int = Field(
         default=30, ge=1, description='An event is a candidate only with at least this many photos.'
@@ -70,10 +78,10 @@ class CandidateMinimums(_Strict):
         description='Days between the first and the last gathering of a group that makes a memory.',
     )
     last_seen: int = Field(
-        default=4,
+        default=8,
         ge=1,
         description='Photos of a last-time-with memory: the photos with the person at the last event they '
-        'were at.',
+        'were at (under `event_moments` distinct moments it is not made).',
     )
 
 
@@ -103,6 +111,13 @@ class SelectionNumbers(_Strict):
         le=1,
         description='Two photos of one memory never have a frame cosine this high (0: no thinning). Not '
         'the stack cut (0.98): photos 3 s apart have a median cosine of 0.94.',
+    )
+    burst_seconds: float = Field(
+        default=10.0,
+        ge=0,
+        description='Two photos of one memory are never taken this many seconds or less apart (a burst is '
+        'one moment, whatever its frames look like; 0: no such rule). Photos 3 s apart have a median frame '
+        'cosine of 0.94.',
     )
     period_rest_share: float = Field(
         default=0.25,

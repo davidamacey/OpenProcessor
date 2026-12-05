@@ -303,3 +303,13 @@ def test_a_memory_stores_the_graph_terms_that_fired_beside_its_reasons() -> None
 
 def test_the_generator_version_names_the_graph_titles_and_the_about_rows() -> None:
     assert builder.GENERATOR_VERSION == 'memories/4'
+
+
+def test_only_an_event_with_nothing_but_its_photos_behind_it_is_routine() -> None:
+    assert builder._routine(candidate('event'))
+    assert builder._routine(replace(candidate('event'), graph=GraphFacts()))
+    assert not builder._routine(replace(candidate('event'), away_from_home=True))
+    assert not builder._routine(replace(candidate('event'), graph=GraphFacts(reunion=1.0)))
+    assert not builder._routine(replace(candidate('event'), graph=GraphFacts(occasion=1.0)))
+    assert not builder._routine(candidate('trip'))
+    assert not builder._routine(candidate('person'))
