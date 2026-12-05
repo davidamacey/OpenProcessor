@@ -115,3 +115,14 @@ def test_a_face_under_the_judged_minimum_makes_no_appearance_eligible(tmp_path: 
         face['size_px'] = 39.9
     (ctx.truth / 'people_faces.json').write_text(json.dumps(doc))
     assert _rows(ctx)[ve_bars.PEOPLE_APPEARANCES.name]['n'] == 0
+
+
+def test_a_diagnostic_row_prints_its_counts_not_a_value_it_does_not_have(tmp_path: Path) -> None:
+    from scripts.bench import library_eval_video as kit
+
+    rows = [_row(4.0, 8.0), _row(20.0, 24.0, 'B', face=False)]
+    shown = _rows(_ctx(tmp_path, rows, [(4.0, 8.0)]))[ve_bars.PEOPLE_ANY_PERSON_FOUND]
+    assert kit.check_line(shown) == 'judged_persons_with_a_face_track: info (1 of 2)'
+    assert kit.check_line(
+        {'bar': 'x', 'verdict': 'pass', 'value': 1.0, 'op': '>=', 'threshold': 0.9}
+    ) == ('x: pass (value 1.0, bar >= 0.9)')
