@@ -6,8 +6,15 @@ import datetime as dt
 import itertools
 
 import numpy as np
+import pytest
 
-from src.domain.memory_selection import Shot, memory_length, thin_lookalikes
+from src.domain.memory_selection import (
+    LookalikeCutMissingError,
+    Shot,
+    lookalike_cosine,
+    memory_length,
+    thin_lookalikes,
+)
 
 
 T0 = dt.datetime(2026, 6, 13, 10, 0, tzinfo=dt.UTC)
@@ -112,3 +119,33 @@ def test_a_stay_of_several_days_holds_one_more_photo_a_day_up_to_the_cap() -> No
     assert memory_length(24, 1, 30, moments=90, days=3) == 26
     assert memory_length(24, 1, 30, moments=90, days=20) == 30
     assert memory_length(24, 1, 30, moments=12, days=3) == 12
+
+
+PE = 'pe_core_l14_336_v1'
+MOBILECLIP = 'mobileclip2_s2_v2'
+
+
+def test_the_cut_is_the_measured_one_of_the_frame_space() -> None:
+    assert lookalike_cosine(PE, None) == 0.72
+    assert lookalike_cosine(MOBILECLIP, None) == 0.765
+
+
+def test_a_cut_the_user_set_wins_over_the_measured_one() -> None:
+    assert lookalike_cosine(PE, 0.9) == 0.9
+    assert lookalike_cosine('a_space_nobody_measured', 0.9) == 0.9
+
+
+def test_a_library_with_no_frame_space_has_no_cosine_to_cut_by() -> None:
+    assert lookalike_cosine(None, None) == 0.0
+
+
+def test_a_frame_space_nobody_measured_refuses() -> None:
+    with pytest.raises(LookalikeCutMissingError):
+        lookalike_cosine('a_space_nobody_measured', None)
+
+
+def test_two_photos_of_one_place_at_a_cosine_of_0_75_are_look_alikes_in_the_pe_space() -> None:
+    near = _unit(0.75, 0.6614378, 0, 0)  # cosine 0.75 with SCENE_A
+    pool = [_shot(1, 0, SCENE_A, 0.9), _shot(2, 3600, near, 0.5)]
+    assert _keys(thin_lookalikes(pool, lookalike_cosine(PE, None))) == [1]
+    assert _keys(thin_lookalikes(pool, lookalike_cosine(MOBILECLIP, None))) == [1, 2]

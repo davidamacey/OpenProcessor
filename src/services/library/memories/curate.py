@@ -20,6 +20,7 @@ from src.domain.memory_selection import (
     Shot,
     can_cover,
     drop_weak,
+    lookalike_cosine,
     memory_length,
     standout_pool,
     thin_lookalikes,
@@ -52,19 +53,23 @@ def curate(
     profile: MemoriesProfileBody,
     featured: frozenset[int] | None = None,
     *,
+    frame_space: str | None,
     routine: bool = False,
 ) -> Curation:
     """The moments of ``pool`` and the length of the memory over ``days`` calendar days. A
     ``featured`` set (the photos of a month's standout events; empty for a month with none) narrows the pool
     to those and the best of the rest first, so the same floor and thinning apply to the picks of the
     events and not to every photo of the month. ``routine``: nothing but its photo count makes the event
-    stand out; a single such day needs ``minimums.day_moments`` distinct moments."""
+    stand out; a single such day needs ``minimums.day_moments`` distinct moments. ``frame_space`` is the key of the
+    space the shots' vectors are from (``None`` when the library has none): it sets the look-alike cosine."""
     n = profile.selection
     unembedded = sum(1 for s in pool if s.vector is None)
     if featured is not None:
         pool = standout_pool(pool, featured, n.period_rest_share)
     moments = thin_lookalikes(
-        drop_weak(pool, n.look_floor, n.look_floor_face), n.lookalike_cosine, n.burst_seconds
+        drop_weak(pool, n.look_floor, n.look_floor_face),
+        lookalike_cosine(frame_space, n.lookalike_cosine),
+        n.burst_seconds,
     )
     floor = (
         profile.minimums.day_moments if routine and days <= 1 else profile.minimums.event_moments

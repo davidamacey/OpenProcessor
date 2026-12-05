@@ -94,7 +94,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/7'
+GENERATOR_VERSION = 'memories/8'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -421,6 +421,7 @@ async def _plan(
         int(c.facts.get('days', 1)),
         profile,
         featured,
+        frame_space=pool.frame_space,
         routine=_routine(c),
     )
     if cut.unembedded:
