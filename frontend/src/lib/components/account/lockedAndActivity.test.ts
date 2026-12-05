@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { toastStore } from '$stores/toast.svelte';
 import {
   account,
@@ -25,6 +26,8 @@ vi.mock('$lib/api_account', async (orig) => ({
 import ActivityTab from './ActivityTab.svelte';
 import LockedFolderTab from './LockedFolderTab.svelte';
 import { stepUp } from './stepUp.svelte';
+
+const sentinels = stubSentinels();
 
 beforeEach(() => {
   for (const f of Object.values(api)) f.mockReset();
@@ -162,7 +165,7 @@ describe('ActivityTab', () => {
     await vi.waitFor(() => expect(q(el, 'activity-e1')).not.toBeNull());
     expect(q(el, 'activity-e2')!.textContent).toContain('A sign-in was refused.');
     expect(q(el, 'activity-e2')!.textContent).toContain('Refused');
-    q(el, 'list-more')!.click();
+    sentinels.enter();
     await vi.waitFor(() => expect(q(el, 'activity-e3')).not.toBeNull());
     expect(api.listActivity.mock.calls[1]![0]).toBe('c2');
     expect(q(el, 'list-more')).toBeNull();

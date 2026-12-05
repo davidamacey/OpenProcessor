@@ -88,6 +88,7 @@
   {/snippet}
   <PagedFrame
     {list}
+    noun="sessions"
     emptyTitle="No sessions"
     emptyDescription="Sessions you sign in on will be listed here."
   >

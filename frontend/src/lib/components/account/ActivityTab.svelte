@@ -20,6 +20,7 @@
 <Section title="Activity" description="Recent sign-ins and changes to your account.">
   <PagedFrame
     {list}
+    noun="events"
     emptyTitle="No activity yet"
     emptyDescription="Sign-ins and changes to your account will be listed here."
   >

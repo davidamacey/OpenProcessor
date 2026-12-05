@@ -68,6 +68,7 @@
   </div>
   <PagedFrame
     {list}
+    noun="sessions"
     emptyTitle="Not signed in"
     emptyDescription="This user has no sessions."
     emptyIcon="lock"

@@ -122,6 +122,7 @@
 
 <PagedFrame
   {list}
+  noun="events"
   emptyIcon="audit"
   emptyTitle={filtered ? 'No events match' : 'No events yet'}
   emptyDescription={filtered

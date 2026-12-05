@@ -127,6 +127,7 @@
   </PageHeader>
   <PagedFrame
     {list}
+    noun="users"
     emptyTitle="No users yet"
     emptyDescription="Add the first user to give them a link to set up their account."
     emptyIcon="users"
