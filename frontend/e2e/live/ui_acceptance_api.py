@@ -321,15 +321,20 @@ def cluster_refresh_wait_s(environ: Any = None) -> float:
 
 
 def ensure_clusters(
-    api: Any, prefix: str, *, refresh_wait_s: float | None = None
-) -> dict[str, Any]:
-    """The served cluster list once it has clusters.
+    api: Any,
+    prefix: str,
+    *,
+    refresh_wait_s: float | None = None,
+    say: Callable[[str], None] = print,
+) -> tuple[dict[str, Any], str]:
+    """The served cluster list once it has clusters, and who served it: `product` or `harness`.
 
-    The periodic refresh makes a partition; when none serves within `refresh_wait_s` (default
-    :func:`cluster_refresh_wait_s`), one run is queued (`POST /clusters/runs`) and followed to its
-    end. A workspace's cluster profile defaults
-    to `activation: human`, so the run's partition is then activated (`PUT /clusters/activation`,
-    a first activation) as the cluster screen's first load does.
+    The product serves a project's first partition by itself (a key with nothing serving takes
+    the first completed one whatever the profile's activation mode), so the run waits for that
+    first, `refresh_wait_s` (default :func:`cluster_refresh_wait_s`). Only when nothing serves
+    after the wait does the harness queue its own run (`POST /clusters/runs`), follow it and,
+    when a person's activation is still due, activate its partition (`PUT /clusters/activation`);
+    it says so and returns `harness`, so a report never credits the product for it.
     """
     with_clusters = poll(
         'the periodic refresh to serve clusters',
@@ -338,7 +343,11 @@ def ensure_clusters(
         or_none=True,
     )
     if with_clusters is not None:
-        return with_clusters
+        return with_clusters, 'product'
+    say(
+        'ensure_clusters: no served partition after the wait; the harness queues its own cluster '
+        'run (served_by: harness)'
+    )
     queued = _json(api.post(f'{prefix}/clusters/runs', data={'target': 'item'}), 'cluster run', 202)
     result = wait_job(api, prefix, queued['job_id'])['result']
     if not result['serving']:
@@ -351,9 +360,10 @@ def ensure_clusters(
             202,
         )
         wait_job(api, prefix, accepted['job_id'])
-    return poll(
+    served = poll(
         'the served partition to have clusters', lambda: _with_items(_clusters(api, prefix))
     )
+    return served, 'harness'
 
 
 def largest_clusters(listed: dict[str, Any], limit: int = MAX_SHEETS) -> list[dict[str, Any]]:

@@ -166,7 +166,7 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
             boxes = wait_ingested(api, prefix, len(files) - uploaded['duplicates'])
         with clock('cluster'):
             seed_and_auto_label(api, prefix)
-            listed = ensure_clusters(api, prefix)
+            listed, clusters_served_by = ensure_clusters(api, prefix)
         clusters = largest_clusters(listed, MAX_SHEETS)
         assert len(listed['items']) >= MIN_CLUSTERS, (
             f'{len(listed["items"])} clusters: fewer than {MIN_CLUSTERS}; '
@@ -186,6 +186,7 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
                     'duplicates': uploaded['duplicates'],
                     'boxes': boxes,
                     'clusters': len(listed['items']),
+                    'clusters_served_by': clusters_served_by,
                     'sheets': len(sheets),
                     'seconds': clock.seconds,
                 },
