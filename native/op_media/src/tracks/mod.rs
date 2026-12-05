@@ -44,8 +44,9 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// no receiver could have reached from its neighbours are dropped; `tracks@5`: a QuickTime movie with no
 /// `ftyp` brand and a video track is a `mov`, not an unknown container; `tracks@6`: an AV1 video gets its
 /// `av01.P.LLT.DD` codecs value and bit depth from the `av1C` box, and the `hvcC` and `colr` of an Apple movie's
-/// video entry are read from the file's own boxes, ExifTool giving none of them there), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
-pub const READER_VERSION: &str = "tracks@6";
+/// video entry are read from the file's own boxes, ExifTool giving none of them there; `tracks@7`: the length is what the video and audio tracks play, not the movie
+/// header, which a longer data or subtitle track stretches), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@7";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.

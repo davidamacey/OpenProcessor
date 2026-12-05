@@ -169,7 +169,7 @@ pub struct AudioStream {
 /// What the first pass reads of a file's streams.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Streams {
-    /// The movie header's duration in seconds.
+    /// The seconds the file plays: its longest video or audio track, else the movie header's duration.
     pub duration_s: Option<f64>,
     /// The coded width of the video.
     pub width: Option<u32>,
@@ -330,6 +330,24 @@ fn hints_of(tags: &Tags) -> Hints {
     hints
 }
 
+/// The seconds a file plays. The movie header holds the length of the longest track of any kind, so a data or
+/// subtitle track longer than the picture stretches it (a clip that plays 30 s can say 770 s), and the storyboard,
+/// the analysis windows and the scrub bar would be laid out over time the video does not have. The length is the
+/// longest `TrackDuration` of a video or an audio track (it follows the track's edit list); a file with none of
+/// them gives the movie header's.
+fn playing_duration(tags: &Tags) -> Option<f64> {
+    let longest = tags
+        .keys()
+        .filter_map(|k| track_key(k))
+        .filter(|(_, name)| matches!(*name, "CompressorID" | "AudioFormat"))
+        .filter_map(|(n, _)| number(of_track(tags, n, "TrackDuration")))
+        .filter(|d| *d > 0.0)
+        .fold(None, |best: Option<f64>, d| {
+            Some(best.map_or(d, |b| b.max(d)))
+        });
+    longest.or_else(|| number(tags.get("QuickTime:Duration")).filter(|d| *d >= 0.0))
+}
+
 /// The streams and hints of one first-pass answer.
 pub(super) fn read_streams(tags: &Tags) -> (Streams, Hints) {
     let video_track = first_track_with(tags, "CompressorID");
@@ -343,7 +361,7 @@ pub(super) fn read_streams(tags: &Tags) -> (Streams, Hints) {
         None => None,
     };
     let streams = Streams {
-        duration_s: number(tags.get("QuickTime:Duration")).filter(|d| *d >= 0.0),
+        duration_s: playing_duration(tags),
         width: video_track.and_then(|t| dimension(of_track(tags, t, "SourceImageWidth"))),
         height: video_track.and_then(|t| dimension(of_track(tags, t, "SourceImageHeight"))),
         frame_rate: video_track
@@ -416,6 +434,49 @@ mod tests {
         assert_eq!(read_streams(&clip).0.container, Some(Container::Mov));
         let no_video = tags(&json!({"QuickTime:Duration": 1.6, "Track2:AudioFormat": "lpcm"}));
         assert_eq!(read_streams(&no_video).0.container, None);
+    }
+
+    /// `exiftool -j -G1 -n -u` on a 30 s clip that carries a data track 770 s long: the movie header says 770 s, but
+    /// the clip plays 30 s (the video and audio tracks), and every grid made from the length (previews, windows) must
+    /// follow what plays.
+    #[test]
+    fn the_length_is_what_the_video_and_audio_tracks_play_not_the_movie_header() {
+        let t = tags(&json!({
+            "QuickTime:MajorBrand": "isom",
+            "QuickTime:Duration": 770.032,
+            "Track1:CompressorID": "avc1",
+            "Track1:TrackDuration": 30,
+            "Track2:AudioFormat": "mp4a",
+            "Track2:TrackDuration": 30,
+            "Track3:HandlerType": "sbtl",
+            "Track3:TrackDuration": 27,
+            "Track4:HandlerType": "meta",
+            "Track4:TrackDuration": 770.032
+        }));
+        assert_eq!(read_streams(&t).0.duration_s, Some(30.0));
+        let audio_longer = tags(&json!({
+            "QuickTime:Duration": 12.0,
+            "Track1:CompressorID": "avc1",
+            "Track1:TrackDuration": 10.0,
+            "Track2:AudioFormat": "mp4a",
+            "Track2:TrackDuration": 12.0
+        }));
+        assert_eq!(read_streams(&audio_longer).0.duration_s, Some(12.0));
+    }
+
+    #[test]
+    fn with_no_track_length_the_length_is_the_movie_headers() {
+        let t = tags(&json!({
+            "QuickTime:Duration": 1.6,
+            "Track1:CompressorID": "hvc1"
+        }));
+        assert_eq!(read_streams(&t).0.duration_s, Some(1.6));
+        let all_zero = tags(&json!({
+            "QuickTime:Duration": 4.0,
+            "Track1:CompressorID": "hvc1",
+            "Track1:TrackDuration": 0
+        }));
+        assert_eq!(read_streams(&all_zero).0.duration_s, Some(4.0));
     }
 
     #[test]
