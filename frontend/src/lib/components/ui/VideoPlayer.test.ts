@@ -57,6 +57,24 @@ afterEach(() => {
 });
 
 describe('VideoPlayer', () => {
+  it('pauses and releases the video when the player is destroyed', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = mount(VideoPlayer, {
+      target,
+      props: { src: '/f', media: 'video', label: 'Clip' },
+    });
+    const video = target.querySelector('video')!;
+    const pause = vi.spyOn(video, 'pause').mockImplementation(() => undefined);
+    const load = vi.spyOn(video, 'load').mockImplementation(() => undefined);
+    await vi.waitFor(() => expect(video.getAttribute('src')).toBe('/f'));
+    await unmount(instance);
+    target.remove();
+    expect(pause).toHaveBeenCalled();
+    expect(video.hasAttribute('src')).toBe(false);
+    expect(load).toHaveBeenCalled();
+  });
+
   it('names the player group with the label', async () => {
     const { skin } = await mountPlayer({});
     const group = skin.shadowRoot!.querySelector('media-container')!;

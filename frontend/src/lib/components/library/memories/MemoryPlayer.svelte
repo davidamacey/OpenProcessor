@@ -13,6 +13,7 @@
   import Button from '$components/ui/Button.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import { formatDuration } from '$lib/format/duration';
   import { clipAt, clipVideoIds } from './clipPlayback';
   import { clipSources } from './clipSources';
@@ -82,11 +83,19 @@
     }
   }
 
+  // The playhead rests at the end of the edit: the track fades out there instead of cutting.
+  const atEnd = $derived(length > 0 && player.time >= length);
+
   /** Sets the track to the playhead: its own time is the playhead less where it starts, and it
-   *  is silent before that. */
+   *  is silent before that; at the end of the edit it fades out and stops. */
   function syncAudio(): void {
     if (!audio || !music) return;
     const at = player.time - music.start_s;
+    if (!player.playing && atEnd && !audio.paused) {
+      const track = audio;
+      duck.fadeOut(track.volume, () => track.pause());
+      return;
+    }
     if (!player.playing || at < 0) {
       audio.pause();
       if (at >= 0) audio.currentTime = at;
@@ -125,6 +134,7 @@
     if (!audio) return;
     const ducked = !!moment?.withSound && clipSrc !== null && player.playing;
     const base = musicVolume;
+    if (atEnd && !player.playing) return;
     untrack(() => duck.set(ducked, base));
   });
 
@@ -142,6 +152,7 @@
   {#if music}
     <audio
       bind:this={audio}
+      use:releasesMedia
       src={musicAudioUrl(music.track_id)}
       preload="auto"
       data-testid="player-audio"

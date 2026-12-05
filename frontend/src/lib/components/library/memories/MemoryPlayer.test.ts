@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { tick } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import MemoryPlayer from './MemoryPlayer.svelte';
 import { cropTransform } from './timelineFrames';
@@ -304,5 +304,150 @@ describe('MemoryPlayer with a served motion plan', () => {
     );
     await seekTo(el, 3);
     expect(el.querySelector('[data-testid="stage-chapter-card"]')).toBeNull();
+  });
+});
+
+describe('MemoryPlayer leaves nothing playing', () => {
+  const live = new WeakSet<HTMLMediaElement>();
+  const loads: HTMLMediaElement[] = [];
+  const endTimeline = {
+    ...timeline,
+    music: { track_id: 't1', start_s: 0, gain_db: -6, fade_in_s: 0, fade_out_s: 0 },
+    items: [
+      {
+        ...timeline.items[0]!,
+        image_id: 'v1',
+        start_s: 0,
+        duration_s: 4,
+        clip: { image_id: 'v1', start_s: 10, end_s: 14, with_sound: false },
+      },
+    ],
+  };
+  const props = {
+    timeline: endTimeline,
+    previewUrls: {},
+    aspects: new Map(),
+    alts: new Map(),
+    musicLabel: 'Dawn',
+  };
+
+  beforeEach(() => {
+    loads.length = 0;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      live.add(this);
+      return Promise.resolve();
+    };
+    HTMLMediaElement.prototype.pause = function (this: HTMLMediaElement) {
+      live.delete(this);
+    };
+    HTMLMediaElement.prototype.load = function (this: HTMLMediaElement) {
+      loads.push(this);
+    };
+    Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return !live.has(this);
+      },
+    });
+  });
+
+  const toggle = async (el: HTMLElement) => {
+    el.querySelector<HTMLButtonElement>('[data-testid="player-toggle"]')!.click();
+    await tick();
+  };
+
+  it('pauses the music and the clip when the edit ends, and fades the music out', async () => {
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+    });
+    try {
+      const el = mountUi(MemoryPlayer, props);
+      await tick();
+      await Promise.resolve();
+      const music = el.querySelector<HTMLAudioElement>('[data-testid="player-audio"]')!;
+      const slider = el.querySelector<HTMLInputElement>(
+        '[data-testid="player-position"]',
+      )!;
+      slider.value = '3.9';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      await toggle(el);
+      const clip = el.querySelector<HTMLVideoElement>('[data-testid="stage-clip"]')!;
+      expect(music.paused).toBe(false);
+      expect(clip.paused).toBe(false);
+      vi.advanceTimersByTime(150);
+      await tick();
+      vi.advanceTimersByTime(250);
+      await tick();
+      expect(el.querySelector('[data-testid="player-time"]')!.textContent).toContain(
+        '4s / 4s',
+      );
+      expect(clip.paused).toBe(true);
+      expect(music.volume).toBeLessThan(10 ** (-6 / 20));
+      vi.advanceTimersByTime(1500);
+      await tick();
+      expect(music.paused).toBe(true);
+      expect(music.volume).toBeCloseTo(0, 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('plays the music at its own volume again when the edit is played anew', async () => {
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+    });
+    try {
+      const el = mountUi(MemoryPlayer, props);
+      await tick();
+      const music = el.querySelector<HTMLAudioElement>('[data-testid="player-audio"]')!;
+      const slider = el.querySelector<HTMLInputElement>(
+        '[data-testid="player-position"]',
+      )!;
+      slider.value = '3.9';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      await toggle(el);
+      vi.advanceTimersByTime(150);
+      await tick();
+      vi.advanceTimersByTime(1500);
+      await tick();
+      expect(music.paused).toBe(true);
+      await toggle(el);
+      vi.advanceTimersByTime(1000);
+      await tick();
+      expect(music.paused).toBe(false);
+      expect(music.volume).toBeCloseTo(10 ** (-6 / 20), 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses and releases the music and the clip when the player is destroyed', async () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const instance = mount(MemoryPlayer, { target, props });
+    flushSync();
+    await tick();
+    await Promise.resolve();
+    const music = target.querySelector<HTMLAudioElement>('[data-testid="player-audio"]')!;
+    const slider = target.querySelector<HTMLInputElement>(
+      '[data-testid="player-position"]',
+    )!;
+    slider.value = '1';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    await toggle(target);
+    const clip = target.querySelector<HTMLVideoElement>('[data-testid="stage-clip"]')!;
+    expect(music.paused).toBe(false);
+    expect(clip.paused).toBe(false);
+    await unmount(instance);
+    target.remove();
+    expect(music.paused).toBe(true);
+    expect(clip.paused).toBe(true);
+    expect(music.hasAttribute('src')).toBe(false);
+    expect(clip.hasAttribute('src')).toBe(false);
+    expect(loads).toContain(music);
+    expect(loads).toContain(clip);
   });
 });

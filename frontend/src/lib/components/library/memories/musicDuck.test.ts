@@ -3,6 +3,7 @@ import {
   DUCK_ATTACK_MS,
   DUCK_GAIN,
   DUCK_RELEASE_MS,
+  END_FADE_MS,
   MusicDuck,
   duckStep,
 } from './musicDuck';
@@ -45,6 +46,36 @@ describe('the music volume under a clip', () => {
     duck.set(false, 0.5);
     vi.advanceTimersByTime(DUCK_RELEASE_MS + 40);
     expect(seen.at(-1)).toBeCloseTo(0.5);
+    duck.dispose();
+  });
+
+  it('fades to silence at the end, calls done once, and a later set ramps up from there', () => {
+    const seen: number[] = [];
+    const done = vi.fn();
+    const duck = new MusicDuck((v) => seen.push(v));
+    duck.set(false, 0.5);
+    duck.fadeOut(0.5, done);
+    vi.advanceTimersByTime(END_FADE_MS / 2);
+    expect(seen.at(-1)).toBeCloseTo(0.25, 1);
+    expect(done).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(END_FADE_MS);
+    expect(seen.at(-1)).toBe(0);
+    expect(done).toHaveBeenCalledOnce();
+    duck.set(false, 0.5);
+    vi.advanceTimersByTime(DUCK_RELEASE_MS * 2);
+    expect(seen.at(-1)).toBeCloseTo(0.5);
+    duck.dispose();
+  });
+
+  it('a set during the fade cancels it, so done never runs', () => {
+    const done = vi.fn();
+    const duck = new MusicDuck(() => undefined);
+    duck.set(false, 0.5);
+    duck.fadeOut(0.5, done);
+    vi.advanceTimersByTime(END_FADE_MS / 4);
+    duck.set(false, 0.5);
+    vi.advanceTimersByTime(END_FADE_MS * 2);
+    expect(done).not.toHaveBeenCalled();
     duck.dispose();
   });
 });

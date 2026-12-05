@@ -17,6 +17,7 @@
    * The tracks are added once the player has attached, as the source is. `clampTo` holds
    * playback and seeks at the part a transcode has prepared.
    */
+  import { onDestroy } from 'svelte';
   import '@videojs/html/video/player';
   import '@videojs/html/video/skin';
   import '@videojs/html/media/hlsjs-video';
@@ -24,6 +25,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { CaptionTrack } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
+  import { releaseMedia } from '$lib/library/mediaRelease';
 
   /** What both media elements give: `<hlsjs-video>` is not an `HTMLMediaElement` but offers these. */
   type MediaEl = HTMLElement & {
@@ -185,6 +187,18 @@
   $effect(() => {
     const group = skin?.shadowRoot?.querySelector('media-container');
     group?.setAttribute('aria-label', label);
+  });
+
+  // Leaving the page stops the picture and the sound and lets go of the stream: the element is
+  // paused and its source removed, which also ends an HLS element's segment requests.
+  onDestroy(() => {
+    const el = mediaEl;
+    if (el instanceof HTMLMediaElement) {
+      releaseMedia(el);
+    } else if (el) {
+      (el as MediaEl & { pause?: () => void }).pause?.();
+      el.removeAttribute('src');
+    }
   });
 
   const ratio = $derived(

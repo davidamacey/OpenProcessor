@@ -11,6 +11,7 @@
    */
   import Icon from '$components/ui/Icon.svelte';
   import { resolveApiUrl } from '$lib/api';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
   import { motionFile } from '$components/library/bundles/bundleView';
   import { livePlayback } from '$lib/library/livePlayback.svelte';
@@ -100,6 +101,7 @@
   >
     {#if active}
       <video
+        use:releasesMedia
         src={resolveApiUrl(motion.path)}
         class="absolute inset-0 size-full bg-surface-2 object-contain transition-opacity duration-150 {playing
           ? 'opacity-100'

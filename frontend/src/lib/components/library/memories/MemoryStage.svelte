@@ -11,6 +11,7 @@
    */
   import { resolveApiUrl } from '$lib/api';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { cropTransform, isWholePhoto, type Frame } from './timelineFrames';
@@ -178,6 +179,7 @@
     <!-- The element is the player's: it sets the time, the sound and play and pause. -->
     <video
       bind:this={video}
+      use:releasesMedia
       src={clipSrc}
       class="absolute inset-0 size-full bg-black object-contain"
       playsinline
