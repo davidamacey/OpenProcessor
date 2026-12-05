@@ -98,10 +98,11 @@ def test_words_search_the_library_and_the_count_and_echo_are_the_servers(stub, p
     assert query['q'] == ['beach'] and query['limit'] == ['100'] and 'cursor' not in query
 
 
-def test_show_more_reads_the_next_page_with_the_served_cursor(stub, page, app_url):
+def test_scrolling_to_the_foot_reads_the_next_page_with_the_served_cursor(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=beach')
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 photos')
+    expect(page.get_by_role('button', name=re.compile('more', re.I))).to_have_count(0)
     with expect_handled(page, lambda r: '/library/search' in r.url and 'cursor=100' in r.url):
         page.get_by_test_id('search-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 200 of 250 photos')
@@ -176,20 +177,22 @@ def test_words_with_no_suggestion_say_so_and_still_search(stub, page, app_url):
     )
 
 
-def test_a_field_with_many_values_shows_a_few_and_opens_to_the_rest_with_its_total(
+def test_a_field_with_many_values_lists_all_of_them_in_a_scrolling_box_with_its_total(
     stub, page, app_url
 ):
     _open(stub, page, app_url, '?q=beach', many_keywords=True)
     values = page.locator('[data-testid=facet-value][data-field=keyword]')
-    expect(values).to_have_count(5)
-    more = page.get_by_test_id('facet-more')
-    expect(more).to_have_count(1)
-    expect(more).to_have_text('Show 7 more')
-    more.click()
     expect(values).to_have_count(12)
+    expect(page.get_by_test_id('facet-more')).to_have_count(0)
     expect(page.get_by_test_id('facet-cut')).to_have_text('The 12 most common of 36')
-    more.click()
-    expect(values).to_have_count(5)
+    region = page.get_by_role('region', name='Keyword values')
+    expect(region).to_be_visible()
+    assert region.evaluate('el => el.scrollHeight > el.clientHeight')
+    box = page.locator('[data-testid=facet-filter][data-field=keyword]')
+    box.fill('1')
+    expect(values).not_to_have_count(12)
+    box.fill('')
+    expect(values).to_have_count(12)
 
 
 def test_facets_narrow_the_search_and_a_second_press_takes_them_out(stub, page, app_url):
