@@ -320,6 +320,19 @@ def test_prepare_erases_the_probe_before_it_trashes_the_ten(
     assert trash[0] < empty < trash[1]
 
 
+def test_prepare_schedules_the_deletion_of_the_owner_deleting_person_after_their_library_stands(
+    prepared: tuple[sw.World, FakeFront, Path],
+) -> None:
+    """P15-9: the ``owner_deleting`` caller was an active person, so the authz row judged an active person's 200s."""
+    world, fake, _ = prepared
+    scheduled = [i for i, (m, p) in enumerate(fake.calls) if m == 'DELETE' and '/admin/users/' in p]
+    library = [i for i, (_, p) in enumerate(fake.calls) if '/projects/ek15-doomed/' in p]
+    assert len(scheduled) == 1
+    assert library
+    assert scheduled[0] > max(library)
+    assert 'doomed' in world.ids['cookies']
+
+
 def test_prepare_uploads_the_unprocessed_five_last_and_keeps_the_key_in_the_world(
     prepared: tuple[sw.World, FakeFront, Path],
 ) -> None:

@@ -36,6 +36,7 @@ class FakeFront:
             ('POST', r'/auth/setup/', self.setup),
             ('POST', r'/admin/users$', self.create_user),
             ('PATCH', r'/admin/users/', lambda *_: self.json({})),
+            ('DELETE', r'/admin/users/', lambda *_: self.json({})),
             (
                 'GET',
                 r'^/curation/projects$',
