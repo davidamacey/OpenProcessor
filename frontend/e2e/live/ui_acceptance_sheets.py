@@ -27,7 +27,8 @@ if TYPE_CHECKING:
 from PIL import Image, ImageDraw, ImageFont
 
 
-LEVEL = 'car make and model'
+DEFAULT_LEVEL = 'object type'
+DEFAULT_SUBJECT = 'object'
 THUMB_PX = 192
 COLUMNS = 6
 MAX_CELLS = 24
@@ -73,7 +74,11 @@ def _thumb(crop_id: str, data: bytes) -> Image.Image:
             img = src.convert('RGB')
     except OSError as exc:
         raise ValueError(f'crop {crop_id}: the bytes are not an image ({exc})') from exc
-    img.thumbnail((THUMB_PX, THUMB_PX))
+    # A crop of a few dozen pixels is enlarged to fill its cell so the judge can read it.
+    scale = THUMB_PX / max(img.size)
+    img = img.resize(
+        (max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS
+    )
     cell = Image.new('RGB', (THUMB_PX, THUMB_PX), _BACKGROUND)
     cell.paste(img, ((THUMB_PX - img.width) // 2, (THUMB_PX - img.height) // 2))
     return cell
@@ -84,22 +89,31 @@ def _number(draw: ImageDraw.ImageDraw, font: Any, n: int, x: int, y: int) -> Non
     draw.text((x + 4, y + 2), str(n), fill=(255, 255, 255), font=font)
 
 
-def _prompt(n: int, cols: int, rows: int) -> str:
+def _prompt(n: int, cols: int, rows: int, level: str, subject: str) -> str:
     return (
         f'This image is a contact sheet of {n} numbered cells ({cols} x {rows}). Each cell is a '
-        f'crop of one vehicle. Name the make and model that most cells show, list the outliers '
+        f'crop of one {subject}. Name the {level} that most cells show, list the outliers '
         f'(the cells that do not show it), and say whether the cluster splits into more than one '
-        f'make and model. Judge only what is visible. Reply with only this JSON object and '
-        f'nothing else: {{"class_name": "Make Model", "outliers": [cell numbers], '
-        f'"split": true | false}}. outliers is [] when every cell shows the same {LEVEL}; when '
-        f'split is true, outliers lists every cell that does not show the model you named.'
+        f'{level}. Judge only what is visible. Reply with only this JSON object and '
+        f'nothing else: {{"class_name": "<{level}>", "outliers": [cell numbers], '
+        f'"split": true | false}}. outliers is [] when every cell shows the same {level}; when '
+        f'split is true, outliers lists every cell that does not show the {level} you named.'
     )
 
 
 def build_sheet(
-    sheet_id: str, crops: Sequence[tuple[str, bytes]], meta: Mapping[str, Any] | None = None
+    sheet_id: str,
+    crops: Sequence[tuple[str, bytes]],
+    meta: Mapping[str, Any] | None = None,
+    *,
+    level: str = DEFAULT_LEVEL,
+    subject: str = DEFAULT_SUBJECT,
 ) -> Sheet:
-    """A numbered grid of the crops (`(crop_id, image bytes)`, cell 1 first) and its prompt."""
+    """A numbered grid of the crops (`(crop_id, image bytes)`, cell 1 first) and its prompt.
+
+    `level` is what the judge names (a noun phrase such as "species") and `subject` what one
+    crop shows; the defaults name no image domain.
+    """
     if not crops:
         raise ValueError(f'sheet {sheet_id}: no crops')
     if len(crops) > MAX_CELLS:
@@ -120,7 +134,9 @@ def build_sheet(
         'grid': [cols, rows],
         'cells': [{'cell': i + 1, 'crop_id': cid} for i, (cid, _) in enumerate(crops)],
     }
-    return Sheet(sheet_id, out.getvalue(), _prompt(len(crops), cols, rows), manifest)
+    return Sheet(
+        sheet_id, out.getvalue(), _prompt(len(crops), cols, rows, level, subject), manifest
+    )
 
 
 def write_sheet(run_dir: Path, sheet: Sheet) -> None:

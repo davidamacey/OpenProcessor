@@ -63,11 +63,36 @@ def test_sheet_has_one_cell_per_crop_and_a_prompt_that_asks_the_three_questions(
     assert [c['crop_id'] for c in sheet.manifest['cells']] == [f'crop-{i}' for i in range(1, 9)]
     assert sheet.manifest['sheet_id'] == 'c01-abcd'
     assert sheet.manifest['cluster_uid'] == 'cl-1'
-    for ask in ('make and model', 'outliers', 'split'):
+    for ask in ('object type', 'outliers', 'split'):
         assert ask in sheet.prompt
     assert '8 numbered cells' in sheet.prompt
     for key in ('"class_name"', '"outliers"', '"split"'):
         assert key in sheet.prompt
+
+
+def test_the_default_prompt_names_no_image_domain_and_the_configured_level_replaces_it():
+    default = sheets.build_sheet('c01-abcd', _crops(2)).prompt
+    for word in ('vehicle', 'car', 'make', 'model'):
+        assert word not in default.lower()
+
+    custom = sheets.build_sheet('c01-abcd', _crops(2), level='species', subject='animal').prompt
+    assert 'crop of one animal' in custom
+    assert 'species' in custom
+    assert 'object type' not in custom
+
+
+def test_a_small_crop_is_enlarged_to_fill_its_cell_and_a_large_one_is_reduced():
+    small = sheets._thumb('s', _png((200, 10, 10), (20, 40)))
+    # the cell is square; the enlarged crop is pasted in the middle, so its coloured area is the
+    # part that is not the background
+    box = small.point(lambda v: 255 if v else 0).convert('L').getbbox()
+    assert box is not None
+    width, height = box[2] - box[0], box[3] - box[1]
+    assert height >= sheets.THUMB_PX - 2
+    assert width >= 96
+
+    large = sheets._thumb('l', _png((10, 200, 10), (900, 600)))
+    assert large.size == (sheets.THUMB_PX, sheets.THUMB_PX)
 
 
 @pytest.mark.parametrize('n', [1, 5, 6, 7, 24])
