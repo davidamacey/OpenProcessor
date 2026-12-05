@@ -42,7 +42,7 @@ from src.services.face_identity.grouping import (
 )
 from src.services.jobs.bound import bound_job_project
 from src.services.library.exclusion_sweep import inherit_candidates
-from src.services.library.people import face_switch
+from src.services.library.people import face_switch, face_thumbs
 
 
 if TYPE_CHECKING:
@@ -189,4 +189,6 @@ async def run_assign_job(ctx: JobContext) -> dict[str, int]:
             for name in ('photos', 'faces', 'accepted', 'questioned'):
                 totals[name] += getattr(outcome, name)
             await ctx.progress(totals['photos'], None, 'assign', totals)
+        if totals['accepted'] + totals['questioned']:
+            await face_thumbs.start_after_job(project, ctx.job_id)
     return totals

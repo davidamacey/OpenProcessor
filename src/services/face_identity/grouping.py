@@ -46,6 +46,7 @@ from src.domain.job_failure import JobFailedError
 from src.services.face_identity import graph
 from src.services.face_identity.graph import face_edges, reference_hits, within_face_bound
 from src.services.jobs.bound import bound_job_project
+from src.services.library.people import face_thumbs
 
 
 if TYPE_CHECKING:
@@ -568,4 +569,6 @@ async def run_group_job(ctx: JobContext) -> dict[str, int]:
     """``library_people_group``: group every face of the bound library project. A resumed job runs
     again from the start: each written chunk is a previous membership the next run keeps."""
     async with bound_job_project(ctx) as project:
-        return await run_grouping(ctx, project, current_project_key())
+        counts = await run_grouping(ctx, project, current_project_key())
+        await face_thumbs.start_after_job(project, ctx.job_id)
+        return counts

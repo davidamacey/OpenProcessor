@@ -754,7 +754,8 @@ _PHOTO_COLUMNS = (
 )
 
 
-def _photo_source(row: Any) -> PhotoSource:
+def photo_source_of(row: Any) -> PhotoSource:
+    """The :class:`PhotoSource` of a row that selected the photo columns (``locked`` included)."""
     sha = row['content_sha256']
     return PhotoSource(
         photo_key=row['photo_key'],
@@ -782,7 +783,7 @@ async def photo_source(
         .mappings()
         .first()
     )
-    return None if row is None else _photo_source(row)
+    return None if row is None else photo_source_of(row)
 
 
 _CROP_SOURCES_SQL = text(
@@ -807,7 +808,7 @@ async def crop_sources(
     for row in result.mappings():
         x1, y1, x2, y2 = row['bbox']
         found[to_wire(row['crop_id'])] = CropSource(
-            _photo_source(row),
+            photo_source_of(row),
             row['item_key'],
             (x1, y1, x2, y2),
             row['detector_class_name'],

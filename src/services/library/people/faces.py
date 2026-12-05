@@ -3,8 +3,9 @@
 ``list_person_faces`` serves the faces ``face_state`` gives the person (``assigned``, ``confirmed``, or
 one state asked for); ``list_suggestions`` serves the review band, the faces the grouping thinks may be
 the person, closest first. The crop is the engine's derived file of the face's stored box, written once
-under a key of the box and size (:func:`src.services.curation.derived_files.crop_store_key`); no face
-crop is written at ingest.
+under a key of the box and size (:func:`face_cut`); the face thumbnail job
+(:mod:`src.services.library.people.face_thumbs`) writes the crops of the faces the screens show, and a face it has
+not reached is cut on its first request.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from src.domain.derived_keys import cache_key
 from src.domain.list_totals import Total
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import FaceCard, Faces, FacesQuery
-from src.services.curation.derived_files import crop_store_key
+from src.services.curation.derived_files import CropCut, crop_store_key
 from src.services.curation.image_facts import face_thumbnail_url
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library.exclusion_filters import people_filter
@@ -29,7 +30,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,17 @@ if TYPE_CHECKING:
 
 FACE_CROP_PAD = 0.25
 """The margin a face crop keeps around the detector's box, a fraction of the box (head and hair)."""
+FACE_THUMBNAIL_SIDE = 160
+"""The long side of a face tile: the default ``size`` of the thumbnail route, the one size the face
+thumbnail job writes and the tiles ask for."""
+
+
+def face_cut(box: Sequence[float], size: int = FACE_THUMBNAIL_SIDE) -> CropCut:
+    """The crop of a face's box at ``size`` pixels with the face margin: the one cut the thumbnail
+    route, the face thumbnail job and the stored-thumbnail reads all name, so they share a store key."""
+    return CropCut(
+        (float(box[0]), float(box[1]), float(box[2]), float(box[3])), FACE_CROP_PAD, 0, size
+    )
 
 
 def _card(row: Mapping[str, Any]) -> FaceCard:

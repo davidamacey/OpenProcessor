@@ -239,7 +239,7 @@ def test_the_thumbnail_key_is_the_one_the_library_face_route_stores_under(
         library_faces.crop_key(
             photo,
             library_reads.FaceForCrop(1, BOX, uuid.UUID(hex=IMAGE), 100, 100),
-            core_face_thumbs.FACE_THUMBNAIL_SIDE,
+            library_faces.FACE_THUMBNAIL_SIDE,
         )
     )
     assert asked == [route_key]
