@@ -39,8 +39,11 @@ CRAFTED: Final = (
 )  # fmt: skip
 
 
-def settle(run: Run) -> None:
-    sw.wait_processed(run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest))
+def settle(run: Run, extra: int = 0) -> None:
+    """Wait until the planted photos and ``extra`` photos added since have every signal."""
+    sw.wait_processed(
+        run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest) + extra
+    )
 
 
 def shared_with_me(person: Caller) -> set[str]:
@@ -68,10 +71,23 @@ def roles(run: Run) -> RowResult:
         run.person('contributor'),
         run.person('editor'),
     )
-    attempts = {
+    stranger = run.person('stranger')
+    role_missing = {
         'viewer_cannot_edit': viewer.send('PATCH', base, json={'title': 'x'}),
         'viewer_cannot_reorder': viewer.send('PUT', f'{base}/order', json={'image_ids': owner_ids}),
         'viewer_cannot_remove': viewer.send(
+            'DELETE', f'{base}/photos', json={'image_ids': [first]}
+        ),
+    }
+    for name, a in role_missing.items():
+        # The viewer sees the album, so a refused write names the missing role (INTERFACE, decision on deviation 7).
+        res.add(name, f'a write the role may not do answers 403 {w.ROLE_MISSING_CODE}', (a.status, a.code), a.status == w.HTTP_FORBIDDEN and a.code == w.ROLE_MISSING_CODE)  # fmt: skip
+    outsiders = {
+        'outsider_cannot_edit': stranger.send('PATCH', base, json={'title': 'x'}),
+        'outsider_cannot_reorder': stranger.send(
+            'PUT', f'{base}/order', json={'image_ids': owner_ids}
+        ),
+        'outsider_cannot_remove': stranger.send(
             'DELETE', f'{base}/photos', json={'image_ids': [first]}
         ),
         'editor_cannot_share': editor.send(
@@ -79,9 +95,12 @@ def roles(run: Run) -> RowResult:
         ),
         'editor_cannot_delete': editor.send('DELETE', f'{lib}/albums/{album}/share'),
     }
-    for name, a in attempts.items():
+    for name, a in outsiders.items():
         res.add(
-            name, 'a write the role may not do answers 404', a.status, a.status == w.HTTP_NOT_FOUND
+            name,
+            'a write by a person who may not even see it answers the one 404',
+            a.status,
+            a.status == w.HTTP_NOT_FOUND,
         )
     contributor.send('DELETE', f'{base}/photos', json={'image_ids': [first]})
     res.add('contributor_removes_only_own', 'a contributor cannot remove a photo they did not add', len(album_ids(viewer, share)), first in album_ids(viewer, share))  # fmt: skip
@@ -211,6 +230,20 @@ def share_upload(caller: Caller, path: str, files: list[tuple[str, bytes]]) -> A
     )
 
 
+def link_uploads(run: Run, link: dict[str, Any]) -> dict[str, Any]:
+    return (
+        run.person('owner')
+        .send('GET', f'{run.world.lib()}/shares/links/{link["link_id"]}/uploads')
+        .json()
+        or {}
+    )
+
+
+def link_image_ids(guest: Caller, link: dict[str, Any]) -> set[str]:
+    body = guest.send('GET', f'{w.V}/{link["link_id"]}/photos?limit=200').json() or {}
+    return {str(p['image_id']) for p in body.get('photos', [])}
+
+
 def outcomes(a: Answer) -> list[str]:
     return [str(r.get('status')) for r in (a.json() or {}).get('results', [])]
 
@@ -226,19 +259,19 @@ def upload(run: Run) -> RowResult:
     res.add('guest_name_bound', f'a guest name over {w.GUEST_NAME_MAX} characters is refused', long_name.status, long_name.status in (400, 422))  # fmt: skip
     path = f'{w.V}/{link["link_id"]}/upload'
     sent = [new_jpeg(run, n) for n in range(2)]
+    before = link_image_ids(guest, link)
     ok = share_upload(guest, path, sent)
-    settle(run)
-    detail = guest.send('GET', f'{w.V}/{link["link_id"]}/photos?limit=200').json() or {}
-    named = [p for p in detail.get('photos', []) if (p.get('added_by') or {}).get('name') == GUEST]
-    res.add('guest_upload_shows_sender', 'guest uploads appear after processing with who sent them', (ok.status, len(named)), ok.status == w.HTTP_OK and len(named) == len(sent))  # fmt: skip
+    settle(run, len(sent))
+    added = link_image_ids(guest, link) - before
+    res.add('guest_upload_shows_sender', 'guest uploads appear after processing and the owner sees who sent them', (ok.status, len(added), link_uploads(run, link).get('guests')), ok.status == w.HTTP_OK and len(added) == len(sent) and judge.guest_counted(link_uploads(run, link), GUEST, len(sent)))  # fmt: skip
     over = share_upload(
         guest, path, [new_jpeg(run, 100 + n) for n in range(link['upload_max_files'] + 1)]
     )
     res.add('over_the_limit', 'over the count limit is refused with its sentence and no file kept', (over.status, over.code), over.status == 413 and over.code == 'share_upload_limit')  # fmt: skip
     bad = share_upload(guest, path, [('ek15.exe', b'MZ not a photo')])
-    res.add('format_refused', 'a format the ingest refuses is refused', (bad.status, outcomes(bad)), bad.status >= 400 or outcomes(bad) == ['refused'])  # fmt: skip
+    res.add('format_refused', 'a format the ingest refuses is refused', (bad.status, outcomes(bad)), judge.upload_refused(bad.status, outcomes(bad)))  # fmt: skip
     res.checks += dedupe_probe(run, guest, path)
-    res.checks += remove_link_uploads(run, link)
+    res.checks += remove_link_uploads(run, link, added)
     res.checks += contributor_copy(run)
     return res
 
@@ -251,25 +284,23 @@ def dedupe_probe(run: Run, guest: Caller, path: str) -> list[judge.Check]:
     ]
     got = {name: outcomes(share_upload(guest, path, [(name, data)])) for name, data in probes}
     fresh = outcomes(share_upload(guest, path, [new_jpeg(run, 200)]))
-    same = all(v == fresh for v in got.values())
     return [
         judge.Check(
             'dedupe_probe',
             'a hidden, trashed or erased duplicate gets the same answer as a new file',
             {'new': fresh, **got},
-            same and set(fresh) <= {'accepted', 'refused'},
+            judge.upload_answers_alike(fresh, got),
         )
     ]
 
 
-def remove_link_uploads(run: Run, link: dict[str, Any]) -> list[judge.Check]:
+def remove_link_uploads(run: Run, link: dict[str, Any], uploaded: set[str]) -> list[judge.Check]:
+    """``uploaded`` are the photos this row's guest sent; removing the link's uploads puts them in the trash."""
     owner, lib = run.person('owner'), run.world.lib()
-    mine = (owner.send('GET', f'{lib}/shares/links/{link["link_id"]}/uploads').json() or {}).get(
-        'image_ids', []
-    )
     ref = owner.send('DELETE', f'{lib}/shares/links/{link["link_id"]}/uploads')
-    if ref.pick('id'):
-        sw.wait_job(owner, str(ref.pick('id')), library=lib)
+    job = ref.pick('job_id')
+    if job:
+        sw.wait_job(owner, str(job), library=lib)
     trash = {
         str(p['image_id'])
         for p in (owner.send('GET', f'{lib}/trash?limit=200').json() or {}).get('photos', [])
@@ -278,8 +309,8 @@ def remove_link_uploads(run: Run, link: dict[str, Any]) -> list[judge.Check]:
         judge.Check(
             'remove_uploads',
             "remove this link's uploads moves exactly those photos to the trash",
-            (len(mine), len(trash & set(mine))),
-            bool(mine) and set(mine) <= trash,
+            (len(uploaded), len(trash & uploaded), ref.pick('n_photos')),
+            bool(uploaded) and uploaded <= trash and (ref.pick('n_photos') or 0) >= len(uploaded),
         )
     ]
 
@@ -301,13 +332,14 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         images[:1],
         {'set': {'hidden': True}},
     )
-    ref = family.send('POST', f'{w.R}/albums/{fx["share_id"]}/copy', json={'image_ids': images})
+    ref = family.send(
+        'POST',
+        f'{w.R}/albums/{fx["share_id"]}/copy',
+        json={'from_project': run.world.projects['faces_b'], 'image_ids': images},
+    )
     result: dict[str, Any] = {}
     if ref.pick('id'):
-        sw.wait_job(family, str(ref.pick('id')))
-        result = (family.send('GET', f'{w.API}/jobs/{ref.pick("id")}').json() or {}).get(
-            'result', {}
-        )
+        result = wait_copy(family, fx['share_id'], str(ref.pick('id')))
     sw.act(
         family,
         run.world.lib('faces_b'),
@@ -315,7 +347,28 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         images[:1],
         {'set': {'hidden': False}},
     )
-    return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", result, result.get('photos_not_added') == 1 and result.get('photos_added') == 1)]  # fmt: skip
+    return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", result, judge.copy_refusal_counted(result))]  # fmt: skip
+
+
+def wait_copy(
+    person: Caller, share_id: str, job_id: str, timeout: float = WAIT_S
+) -> dict[str, Any]:
+    """The result of a copy the person started, read from the recipient's own copy route (a bounded poll): the global
+    job route does not show a share job to the contributor."""
+    deadline = time.monotonic() + timeout
+    body: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        body = person.send('GET', f'{w.R}/albums/{share_id}/copy/{job_id}').json() or {}
+        if body.get('status') in (
+            'completed',
+            'completed_with_errors',
+            'failed',
+            'cancelled',
+            'interrupted',
+        ):
+            break
+        time.sleep(POLL_S)
+    return dict(body.get('result') or {})
 
 
 # ------------------------------------------------------------------ comments
@@ -568,7 +621,7 @@ def people(run: Run) -> RowResult:
     correct = sum(
         1
         for p in proposals
-        if p['own_identity'] and p['own_identity'] == identity_of_other(owner, la, p, truth_a)
+        if p['own_identity'] and p['own_identity'] == judge.proposal_identity(p, truth_a)
     )
     verdict = bar_judge(
         w.PEOPLE_PRECISION, correct, len(proposals), len({p['own_identity'] for p in proposals})
@@ -585,7 +638,7 @@ def people(run: Run) -> RowResult:
     named = [
         p
         for p in proposals
-        if identity_of_other(owner, la, p, truth_a) in never | {unshared_identity(run)}
+        if judge.proposal_identity(p, truth_a) in never | {unshared_identity(run)}
     ]
     res.add(
         'never_share_and_unseen_not_proposed',
@@ -601,13 +654,6 @@ def unshared_identity(run: Run) -> str:
     return str(
         next(v['identity'] for v in run.world.ids['faces_a_images'].values() if v['unshared'])
     )
-
-
-def identity_of_other(
-    owner: Caller, library: str, proposal: dict[str, Any], truth: dict[str, str]
-) -> str | None:
-    other = proposal.get('other_person_id')
-    return identity_of_person(owner, library, str(other), truth) if other else None
 
 
 def accept_undo(
@@ -635,11 +681,7 @@ def accept_undo(
     family.send('POST', f'{lb}/people/{p["person_id"]}/links/{p["link_id"]}/accept')
     share = run.world.ids['faces_a_share_id']
     photo = next(
-        (
-            i
-            for i, who in truth_a.items()
-            if who == identity_of_other(run.person('owner'), run.world.lib('faces_a'), p, truth_a)
-        ),
+        (i for i, who in truth_a.items() if who == judge.proposal_identity(p, truth_a)),
         None,
     )
     shown = (

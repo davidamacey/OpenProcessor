@@ -87,6 +87,18 @@ const STRUCTURE: &[Rule] = &[
         ],
     ),
     only("Composite", &["ImageSize", "Megapixels"]),
+    // The JPEG's Adobe APP14 segment survives `-all=`: four read-only decoding hints (ExifTool lists the
+    // tags as not writable, <https://exiftool.org/TagNames/JPEG.html#Adobe>), the colour transform among them
+    // (0 none, 1 YCbCr, 2 YCCK) that a decoder needs. It holds no name, place or time.
+    only(
+        "Adobe",
+        &[
+            "DCTEncodeVersion",
+            "APP14Flags0",
+            "APP14Flags1",
+            "ColorTransform",
+        ],
+    ),
     only(
         "IFD0",
         &[
@@ -461,6 +473,15 @@ mod tests {
                 "XMP-mwg-rs:RegionName"
             ]
         );
+    }
+
+    #[test]
+    fn the_jpeg_adobe_decoding_hints_are_structure_and_nothing_else_of_that_group_is() {
+        let held = tags(
+            r#"{"Adobe:DCTEncodeVersion": 100, "Adobe:APP14Flags0": "[14]", "Adobe:APP14Flags1": "(none)",
+                "Adobe:ColorTransform": "YCbCr", "Adobe:Comment": "x"}"#,
+        );
+        assert_eq!(leftovers(&held, Served::Nothing), ["Adobe:Comment"]);
     }
 
     #[test]

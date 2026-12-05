@@ -187,7 +187,7 @@ async def test_a_rewritten_zip_holds_the_copies_and_never_the_original_bytes(
 
 @pytest.mark.asyncio
 async def test_a_photo_whose_copy_failed_is_left_out_and_named_never_packed_unchanged(
-    world: SimpleNamespace,
+    world: SimpleNamespace, caplog: pytest.LogCaptureFixture
 ) -> None:
     world.front.fail = {world.files[1].storage_key}
     ctx = Ctx({'location': 'drop', 'sidecars': False})
@@ -199,6 +199,7 @@ async def test_a_photo_whose_copy_failed_is_left_out_and_named_never_packed_unch
     assert all(SOURCE_BYTES[1] not in z.read(n) for n in z.namelist())
     left = manifest_of(z)['left_out']
     assert left == [{'image_id': str(world.files[1].image_id), 'reason': 'location_not_rewritten'}]
+    assert 'failed: unavailable' in caplog.text  # the front's own reason reaches the log
 
 
 @pytest.mark.asyncio

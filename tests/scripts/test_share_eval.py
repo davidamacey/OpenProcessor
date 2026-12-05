@@ -1273,3 +1273,140 @@ def test_the_wait_after_a_password_lock_follows_retry_after() -> None:
     locked = SimpleNamespace(headers={'retry-after': '840'})
     assert access.lock_wait_s(locked) == 842.0
     assert access.lock_wait_s(SimpleNamespace(headers={})) == access.LOCK_WAIT_MAX_S
+
+
+def test_the_matrix_runs_destructive_routes_last_and_keeps_every_route() -> None:
+    routes = (*w.ROUTES, *w.FRONT_ROUTES)
+    ordered = access.in_matrix_order(routes)
+    assert sorted(r.key for r in ordered) == sorted(r.key for r in routes)
+    flags = [r.destructive for r in ordered]
+    assert flags == sorted(flags)  # every non-destructive route first
+    assert any(flags)
+
+
+def test_a_write_the_tables_refuse_never_reaches_a_standing_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A faulty server may let a refused caller delete or change a fixture; the matrix then damages a spare, not
+    the group, partner share, album or link that later cells and the other rows use (P15 authz, 36 cells)."""
+    run, _ = make_run(tmp_path)
+    standing = {
+        'album': ('album_id', 'share_id'),
+        'link': ('link_id',),
+        'group': ('group_id',),
+        'partner': ('partner_id',),
+    }
+    link_ids = {link['link_id'] for link in run.world.links.values()}
+    own = {
+        'album_id': 'album-1',
+        'share_id': 'share-1',
+        'group_id': 'group-1',
+        'partner_id': 'partner-1',
+    }
+    touched: list[tuple[str, str, str]] = []
+    real = access.send_cell
+
+    def watch(caller: Any, route: w.Route, ids: dict[str, str]) -> Any:
+        if (
+            route.method != 'GET'
+            and route.cls in ('member', 'shared', 'user')
+            and route.fixture in standing
+        ):
+            touched.extend(
+                (route.key, name, ids[name])
+                for name in standing[route.fixture]
+                if ids[name] == own.get(name) or (name == 'link_id' and ids[name] in link_ids)
+            )
+        return real(caller, route, ids)
+
+    monkeypatch.setattr(access, 'send_cell', watch)
+    access.authz(run)
+    assert touched == []
+
+
+def test_the_spare_guard_is_what_keeps_the_fixtures_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _ = make_run(tmp_path)
+    monkeypatch.setattr(access, 'DAMAGEABLE_FIXTURES', frozenset())
+    seen: list[str] = []
+    real = access.send_cell
+
+    def watch(caller: Any, route: w.Route, ids: dict[str, str]) -> Any:
+        seen.append(ids['group_id'])
+        return real(caller, route, ids)
+
+    monkeypatch.setattr(access, 'send_cell', watch)
+    access.authz(run)
+    assert (
+        'group-1' in seen
+    )  # without the spare a refused caller's write is aimed at the standing group
+
+
+def test_a_row_waits_out_a_lock_an_earlier_run_left_on_the_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(access, 'sleeper', lambda: waits.append)
+    answers = iter(
+        [
+            SimpleNamespace(status=429, headers={'retry-after': '600'}),
+            SimpleNamespace(status=200, headers={}),
+        ]
+    )
+    probe = SimpleNamespace(send=lambda *_a, **_k: next(answers))
+    run = SimpleNamespace(open_gate=lambda _link: probe)
+    link = {'link_id': 'l1', 'password': 'pw'}
+    assert access.wait_out_lock(run, link) is True  # type: ignore[arg-type]
+    assert waits == [602.0]
+    assert access.wait_out_lock(run, link) is False  # type: ignore[arg-type]
+    assert waits == [602.0]
+
+
+def test_the_upload_words_are_the_wire_words_and_no_oracle() -> None:
+    assert judge.upload_refused(200, ['failed'])
+    assert judge.upload_refused(413, [])
+    assert not judge.upload_refused(200, ['success'])
+    assert not judge.upload_refused(200, [])
+    same = {'dup.jpg': ['success'], 'gone.jpg': ['success']}
+    assert judge.upload_answers_alike(['success'], same)
+    assert not judge.upload_answers_alike(['success'], {'dup.jpg': ['failed']})
+    assert not judge.upload_answers_alike(
+        ['duplicate'], {'dup.jpg': ['duplicate']}
+    )  # a third word is an oracle
+
+
+def test_the_owner_sees_the_guest_in_the_uploads_list_not_in_the_tiles() -> None:
+    body = {'guests': [{'guest_name': 'Ek15 Guest', 'n_photos': 2, 'last_at': 'x'}]}
+    assert judge.guest_counted(body, 'Ek15 Guest', 2)
+    assert not judge.guest_counted(body, 'Ek15 Guest', 3)
+    assert not judge.guest_counted(body, 'Someone', 1)
+    assert not judge.guest_counted({}, 'Ek15 Guest', 1)
+
+
+def test_a_copy_is_judged_by_the_recipient_result_names() -> None:
+    assert judge.copy_refusal_counted(
+        {'added': 1, 'not_added': 1, 'left_out_by_rules': 1, 'cancelled': False}
+    )
+    assert not judge.copy_refusal_counted({'photos_added': 1, 'photos_not_added': 1})
+    assert not judge.copy_refusal_counted({})
+
+
+def test_a_proposal_is_judged_by_the_photo_of_its_crop() -> None:
+    truth = {'img-1': 'Person 3'}
+    crop = {'crop_url': '/curation/s/x/photos/img-1/thumbnail'}
+    assert judge.proposal_identity(crop, truth) == 'Person 3'
+    assert (
+        judge.proposal_identity({'crop_url': '/curation/s/x/photos/img-9/thumbnail'}, truth) is None
+    )
+    assert judge.proposal_identity({}, truth) is None
+
+
+def test_a_referrer_policy_set_by_two_layers_is_judged_by_its_last_token() -> None:
+    ok = {'Referrer-Policy': 'strict-origin-when-cross-origin, no-referrer', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 'no-store'}  # fmt: skip
+    assert judge.header_problems(ok, 'json') == []
+    wrong = {**ok, 'Referrer-Policy': 'no-referrer, strict-origin-when-cross-origin'}
+    assert judge.header_problems(wrong, 'json') == [
+        "referrer-policy: 'no-referrer, strict-origin-when-cross-origin'"
+    ]
+    assert judge.header_problems({**ok, 'Referrer-Policy': ''}, 'json')

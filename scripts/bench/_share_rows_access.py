@@ -18,7 +18,7 @@ from scripts.bench._share_judge import RowResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from scripts.bench._share_http import Answer, Caller
     from scripts.bench._share_run import Run
@@ -136,23 +136,42 @@ def caller_table(run: Run) -> dict[str, tuple[Caller | None, dict[str, Any], dic
     return out
 
 
+DAMAGEABLE_FIXTURES: Final = frozenset({'album', 'link', 'group', 'partner'})
+
+
+def in_matrix_order(routes: Iterable[w.Route]) -> list[w.Route]:
+    """The matrix's routes with the destructive ones last (stable): a delete or rotate that a faulty server lets
+    through damages a fixture only after every other cell has used it."""
+    return sorted(routes, key=lambda r: r.destructive)
+
+
 def authz(run: Run) -> RowResult:
     res = RowResult('authz')
     callers = caller_table(run)
     cells: list[dict[str, Any]] = []
     skipped = sorted(k for k, (c, _, _) in callers.items() if c is None)
-    for route in (*w.ROUTES, *w.FRONT_ROUTES):
+    for route in in_matrix_order((*w.ROUTES, *w.FRONT_ROUTES)):
+        spare: dict[str, str] | None = None
         for kind, (caller, opts, ids) in callers.items():
             if caller is None:
                 continue
             base_kind = 'link' if kind.startswith('link:') else kind
             expect = judge.expectation(route, base_kind, opts)
-            fresh = (
-                route.method != 'GET'
-                and route.cls in ('member', 'shared', 'user')
-                and expect.statuses & judge.ALLOWED_STATUSES
-            )
-            a = send_cell(caller, route, run.fresh_fixture(route, ids) if fresh else ids)
+            writes = route.method != 'GET' and route.cls in ('member', 'shared', 'user')
+            fresh = writes and expect.statuses & judge.ALLOWED_STATUSES
+            damageable = writes and route.fixture in DAMAGEABLE_FIXTURES
+            if fresh:
+                cell_ids = run.fresh_fixture(route, ids)
+            elif damageable:
+                # A caller the tables refuse may still be let through by a faulty server: it then writes to a spare,
+                # never to the world's own group, partner share or link that later cells and rows use.
+                spare = spare or run.fresh_fixture(route, ids)
+                cell_ids = spare
+            else:
+                cell_ids = ids
+            a = send_cell(caller, route, cell_ids)
+            if damageable and not fresh and a.status in HTTP_OK_RANGE:
+                spare = None
             cells.append(
                 {
                     'route': route.key,
@@ -395,9 +414,24 @@ def valkey_down_checks(run: Run) -> list[judge.Check]:
     ]
 
 
+def wait_out_lock(run: Run, link: dict[str, Any]) -> bool:
+    """Wait, bounded, while an earlier run's ten wrong passwords still lock the link for this address: a row that
+    starts locked writes no audit row for its first failures (the lock answers before the check) and would read
+    that as a missing row. The right password is the probe; it also clears the address's count. ``True`` when a lock
+    was waited out."""
+    path = f'{w.V}/{link["link_id"]}/password'
+    answer = run.open_gate(link).send('POST', path, json={'password': link['password']})
+    if answer.status != w.HTTP_TOO_MANY:
+        return False
+    sleeper()(min(lock_wait_s(answer), LOCK_WAIT_MAX_S))
+    return True
+
+
 def password(run: Run) -> RowResult:
     res = RowResult('password')
     link = run.world.links['password']
+    if wait_out_lock(run, link):
+        res.detail['waited_out_an_earlier_lock'] = True
     c = run.anonymous()
     gate = sw.need(c.send('POST', f'{w.V}/open', json={'key': link['key']}), 'open password link')
     path = f'{w.V}/{gate.pick("link_id")}/password'

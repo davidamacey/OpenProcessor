@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.core.share_paths import is_share_path
+
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -22,13 +24,11 @@ UNKEYED_PRIVATE: Final = 'private, max-age=3600'
 # A refusal on a share route is kept out of every cache, like the share's own answers: a 404 is
 # cacheable by default (RFC 9111 section 4.2.2), and a stored "no such link" must not outlive the link.
 NO_STORE: Final = 'no-store'
-SHARE_ROUTE_PREFIXES: Final = ('/curation/s/', '/curation/shared/')
 
 
 def keep_share_refusal_out_of_caches(request: Request, response: JSONResponse) -> JSONResponse:
     """``Cache-Control: no-store`` on a refusal answered under the share routes (a link visitor's
     ``/curation/s/...`` or a recipient's ``/curation/shared...``), unless the answer already has one."""
-    path = request.url.path
-    if path == '/curation/shared' or path.startswith(SHARE_ROUTE_PREFIXES):
+    if is_share_path(request.url.path):
         response.headers.setdefault('Cache-Control', NO_STORE)
     return response

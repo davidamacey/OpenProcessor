@@ -30,6 +30,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
 from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
+from src.core.share_paths import is_share_path
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
@@ -142,9 +143,9 @@ def create_app() -> FastAPI:
         # Calculate timing
         duration_ms = (time.time() - start_time) * 1000
 
-        # Timing header: only for a signed-in person or key. An answer to a stranger (a share link's
-        # 404, a sign-in) must not vary with the work behind it: the time tells whether a link exists.
-        timed = _signed_in(request)
+        # Timing header: only for a signed-in person or key, and never on a share route. An answer to a stranger
+        # or a share visitor must not vary with the work behind it: the time tells whether a link exists.
+        timed = _signed_in(request) and not is_share_path(request.url.path)
         if timed:
             response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
