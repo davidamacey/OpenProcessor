@@ -43,7 +43,7 @@ def _copy(
     )
 
 
-def _manifest(tmp_path: Path) -> Path:
+def _manifest(tmp_path: Path, planted: list[dict[str, Any]] | None = None) -> Path:
     """cv_a: two copies and a copy of a copy; cv_b: two copies that share a file name; cv_gone: none;
     film: a cut at 30 s and one at 85 s."""
     entries = [
@@ -59,6 +59,14 @@ def _manifest(tmp_path: Path) -> Path:
         _copy('film_0', 'film_00.mp4', ['film'], 'av1_1080p', 30.0, duration_s=20.0),
         _copy('film_1', 'film_01.mp4', ['film'], 'av1_1080p', 85.0, duration_s=20.0),
     ]
+    for e in entries:  # the planting manifest names the burned-in strings of a file
+        spans = [
+            {'text': r['string'], 'start_s': r['start_s'], 'end_s': r['end_s']}
+            for r in planted or []
+            if r['video'] == e['path'].rsplit('/', 1)[-1]
+        ]
+        if spans:
+            e['text_spans'] = spans
     path = tmp_path / 'video_set_v.json'
     path.write_text(json.dumps({'schema': 1, 'set': 'video_set_v', 'tools': {}, 'files': entries}))
     return path
@@ -181,16 +189,29 @@ def test_the_moment_of_a_cut_copy_is_moved_to_the_originals_time(tmp_path: Path)
     assert outside[ve_bars.MOMENT_IN_SPAN.name]['k'] == 0
 
 
-def _text_ctx(tmp_path: Path, rows: list[dict[str, Any]], hit: dict[str, Any]) -> ve_ctx.Ctx:
-    set_v = vin.load_set_v(_manifest(tmp_path))
+def _text_ctx(
+    tmp_path: Path,
+    planted: list[dict[str, Any]],
+    hit: dict[str, Any],
+    natural: list[dict[str, Any]] | None = None,
+) -> ve_ctx.Ctx:
+    set_v = vin.load_set_v(_manifest(tmp_path, planted))
     api = _library(tmp_path, COPIES)
     api.gets['/library/search'] = fx.search_answer([hit])
     ctx = fx.make_ctx(api, set_v, tmp_path)
-    ctx.truth = fx.write_truth(tmp_path, 'text', rows)
+    ctx.truth = fx.write_truth(
+        tmp_path,
+        'text',
+        natural or [{'video': 'cv_b.ogv', 'string': 'ZZ', 'start_s': 0.0, 'end_s': 1.0}],
+    )
     return ctx
 
 
-def test_text_row_scores_a_judged_string_on_any_copy_and_lists_a_missing_copy(
+def _text_rows(ctx: ve_ctx.Ctx) -> dict[str, dict[str, Any]]:
+    return {r['bar']: r for r in ve_rows_search.row_text(ctx)}
+
+
+def test_text_row_scores_a_planted_string_on_any_copy_and_lists_a_missing_copy(
     tmp_path: Path,
 ) -> None:
     rows = [
@@ -198,17 +219,35 @@ def test_text_row_scores_a_judged_string_on_any_copy_and_lists_a_missing_copy(
         {'video': 'cv_gone.ogv', 'string': 'STOP', 'start_s': 1.0, 'end_s': 2.0},
     ]
     ctx = _text_ctx(tmp_path, rows, {'image_id': 'ia', 'moment': {'t_s': 11.0}})
-    (row,) = ve_rows_search.row_text(ctx)
+    row = _text_rows(ctx)[ve_bars.TEXT_FOUND_AT_MOMENT.name]
     assert (row['k'], row['n']) == (1, 1)
     assert row['not_measurable'] == ['cv_gone.ogv: not measurable: no derived copy']
 
 
 def test_text_row_moves_a_cut_copys_moment_to_the_film_time(tmp_path: Path) -> None:
     rows = [{'video': 'film.mkv', 'string': 'EXIT', 'start_s': 40.0, 'end_s': 44.0}]
+    bar = ve_bars.TEXT_FOUND_AT_MOMENT.name
     ctx = _text_ctx(tmp_path, rows, {'image_id': 'if0', 'moment': {'t_s': 11.0}})  # 41 s
-    assert ve_rows_search.row_text(ctx)[0]['k'] == 1
+    assert _text_rows(ctx)[bar]['k'] == 1
     ctx = _text_ctx(tmp_path, rows, {'image_id': 'if0', 'moment': {'t_s': 1.0}})  # 31 s
-    assert ve_rows_search.row_text(ctx)[0]['k'] == 0
+    assert _text_rows(ctx)[bar]['k'] == 0
+
+
+def test_natural_text_is_reported_beside_the_planted_bar_and_never_judged_by_it(
+    tmp_path: Path,
+) -> None:
+    planted = [{'video': 'cv_a.ogv', 'string': 'EXIT', 'start_s': 10.0, 'end_s': 14.0}]
+    natural = [
+        {'video': 'cv_a.ogv', 'string': 'BAKERY', 'start_s': 30.0, 'end_s': 32.0},
+        {'video': 'cv_a.ogv', 'string': 'OPEN', 'start_s': 20.0, 'end_s': 22.0},
+    ]
+    ctx = _text_ctx(tmp_path, planted, {'image_id': 'ia', 'moment': {'t_s': 11.0}}, natural)
+    rows = _text_rows(ctx)
+    bar = rows[ve_bars.TEXT_FOUND_AT_MOMENT.name]
+    assert (bar['k'], bar['n'], bar['verdict']) == (1, 1, 'pass')
+    info = rows['natural_text_found_within_2s']
+    assert (info['verdict'], info['n'], info['k'], info['found_any_moment']) == ('info', 2, 0, 2)
+    assert 'threshold' not in info
 
 
 def _span(s: float, e: float) -> dict[str, float]:

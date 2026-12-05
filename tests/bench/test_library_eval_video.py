@@ -577,13 +577,14 @@ def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_p
 
 
 def test_text_row_needs_the_moment_within_two_seconds(tmp_path: Path) -> None:
-    truth = fx.write_truth(
-        tmp_path, 'text', [{'video': 'a.mp4', 'string': 'EXIT 42', 'start_s': 10.0, 'end_s': 14.0}]
-    )
+    planted = fx.file_entry('a', text_spans=[{'text': 'EXIT 42', 'start_s': 10.0, 'end_s': 14.0}])
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [planted]))
     gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
     gets['/library/search'] = fx.search_answer([{'image_id': 'i1', 'moment': {'t_s': 15.5}}])
-    ctx = fx.make_ctx(fx.FakeApi(gets), None, tmp_path)
-    ctx.truth = truth
+    ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path)
+    ctx.truth = fx.write_truth(
+        tmp_path, 'text', [{'video': 'a.mp4', 'string': 'x', 'start_s': 0.0, 'end_s': 1.0}]
+    )
     assert ve_rows_search.row_text(ctx)[0]['verdict'] == 'pass'
     gets['/library/search'] = fx.search_answer([{'image_id': 'i1', 'moment': {'t_s': 17.0}}])
     row = ve_rows_search.row_text(ctx)[0]

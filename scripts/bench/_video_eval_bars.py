@@ -189,6 +189,11 @@ TEXT_FOUND_AT_MOMENT = Threshold(
 )
 
 
+NATURAL_TEXT_FOUND = (
+    'natural_text_found_within_2s'  # diagnostic row: no bar, the judged signs and credits
+)
+
+
 # People
 PEOPLE_PURITY = Threshold('track_purity', '>=', 0.99, f'{_SRC}, row People in video', 1)
 
