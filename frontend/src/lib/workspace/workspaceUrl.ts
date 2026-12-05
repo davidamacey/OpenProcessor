@@ -19,12 +19,10 @@ export type ViewId = (typeof VIEW_IDS)[number];
 const SCOPE_KINDS = ['cluster', 'near_dup', 'image'] as const;
 const FOCUS_KINDS = ['item', 'image', 'cluster', 'cell'] as const;
 const TABLE_ROWS = ['detections', 'images'] as const;
-const THUMB_SIZES = ['s', 'm', 'l'] as const;
 
 export type ScopeRef = { kind: (typeof SCOPE_KINDS)[number]; id: string };
 export type FocusRef = { kind: (typeof FOCUS_KINDS)[number]; id: string };
 export type TableRows = (typeof TABLE_ROWS)[number];
-type ThumbSize = (typeof THUMB_SIZES)[number];
 type MapPosition = { zoom: number; lat: number; lon: number };
 
 export interface WorkspaceUrlState {
@@ -35,7 +33,6 @@ export interface WorkspaceUrlState {
   sort: Partial<Record<ViewId, string>>;
   rows: TableRows;
   columns: string[] | null;
-  thumb: ThumbSize;
   q: string | null;
   similarTo: string | null;
   /** The Gallery's near-duplicate role (a link from the quality pages opens it collapsed). */
@@ -54,7 +51,6 @@ export const WORKSPACE_URL_KEYS: readonly string[] = [
   ...VIEW_IDS.map(sortKey),
   'rows',
   'columns',
-  'thumb',
   'q',
   'similar_to',
   'near_dup',
@@ -101,7 +97,6 @@ export function parseWorkspaceUrl(
     sort,
     rows: oneOf(TABLE_ROWS, params.get('rows')) ?? 'detections',
     columns: columns ? columns.split(',').filter(Boolean) : null,
-    thumb: oneOf(THUMB_SIZES, params.get('thumb')) ?? 'm',
     q: params.get('q') || null,
     similarTo: params.get('similar_to') || null,
     nearDup: oneOf(NEAR_DUP_FILTERS, params.get('near_dup')),
@@ -123,7 +118,7 @@ const refText = (r: { kind: string; id: string } | null | undefined): string | n
   r ? `${r.kind}:${r.id}` : null;
 
 /** One entry per single-valued state field: its URL key and its spelling. The
- *  defaults (`rows=detections`, `thumb=m`) spell as null, so they are never written. */
+ *  defaults (`rows=detections`) spell as null, so they are never written. */
 const FIELDS: {
   [K in Exclude<keyof WorkspaceUrlState, 'sort'>]: {
     key: string;
@@ -136,7 +131,6 @@ const FIELDS: {
   focus: { key: 'focus', spell: refText },
   rows: { key: 'rows', spell: (v) => (v === 'images' ? 'images' : null) },
   columns: { key: 'columns', spell: (v) => v?.join(',') ?? null },
-  thumb: { key: 'thumb', spell: (v) => (v !== 'm' ? v : null) },
   q: { key: 'q', spell: (v) => v },
   similarTo: { key: 'similar_to', spell: (v) => v },
   nearDup: { key: 'near_dup', spell: (v) => v },

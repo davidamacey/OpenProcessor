@@ -19,7 +19,9 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import TrashMediaList from './TrashMediaList.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { gridPack } from '$lib/virtual/pack';
   import type {
     TrashEmptyResponse,
@@ -37,7 +39,9 @@
   import { toastStore } from '$stores/toast.svelte';
 
   /** Tiles at least this wide, as many to a row as the pane holds. */
-  const TRASH_PACK = gridPack<TrashTile>({ min: 150, gap: 8 });
+  const TRASH_PACK = $derived(
+    gridPack<TrashTile>({ min: tileSizeStore.px('collections', 150), gap: 8 }),
+  );
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -367,6 +371,7 @@
         busy={loadingMore}
       />
     {:else}
+      <TileSizeBar family="collections" />
       <VirtualList
         items={photos}
         itemKey={(p) => p.image_id}

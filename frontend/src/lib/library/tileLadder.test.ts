@@ -15,8 +15,9 @@ import {
 interface RungSchema {
   properties: Record<string, { exclusiveMaximum: number; minimum: number }>;
 }
-const rungs = (library as { components: { schemas: Record<string, RungSchema> } })
-  .components.schemas.TileSizeRungs!;
+const rungs = (
+  library as unknown as { components: { schemas: Record<string, RungSchema> } }
+).components.schemas.TileSizeRungs!;
 
 describe('the tile ladder', () => {
   it('has the families and the number of rungs the wire has', () => {

@@ -23,8 +23,13 @@
   import CropCard from '$components/CropCard.svelte';
   import ScoreChip from '$components/ScoreChip.svelte';
   import { captureDragSelection } from '$lib/dragSelection';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { isPlainClick, type Selection } from '$lib/selection.svelte';
   import type { Crop } from '$lib/types';
+
+  /** The narrowest a card may be at the middle rung (9rem), before the tile-size slider moves it. */
+  const CARD_WIDTH = 144;
+  const cardWidth = $derived(tileSizeStore.px('workspace', CARD_WIDTH));
 
   interface Props {
     items: Crop[];
@@ -107,7 +112,8 @@
 </script>
 
 <div
-  class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3"
+  class="tile-grid gap-3"
+  style:--tile-size="{cardWidth}px"
   use:dndzone={{
     items: renderItems,
     type: 'crop-card',

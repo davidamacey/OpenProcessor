@@ -115,7 +115,6 @@
     >
       <ImageGrid
         cards={gallery.cards}
-        thumb={ws.url.thumb}
         isSelected={gallery.isSelected}
         {focusedId}
         hasMore={gallery.hasMore}

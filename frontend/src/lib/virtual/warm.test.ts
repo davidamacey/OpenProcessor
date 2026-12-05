@@ -3,22 +3,25 @@ import { PictureWarmer, limitsFor, picturesAhead, whenIdle } from './warm';
 
 class FakeImage {
   static made: FakeImage[] = [];
-  attrs = new Map<string, string>();
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+  fetchPriority = '';
   decoding = '';
   sizes = '';
   srcset = '';
   src = '';
+  #settle: { ok: () => void; fail: () => void } = { ok: () => {}, fail: () => {} };
   constructor() {
     FakeImage.made.push(this);
   }
-  setAttribute(k: string, v: string) {
-    this.attrs.set(k, v);
+  decode(): Promise<void> {
+    return new Promise(
+      (ok, fail) => (this.#settle = { ok, fail: () => fail(new Error('x')) }),
+    );
   }
-  removeAttribute(k: string) {
-    if (k === 'src') this.src = '';
-    if (k === 'srcset') this.srcset = '';
+  load(): void {
+    this.#settle.ok();
+  }
+  fail(): void {
+    this.#settle.fail();
   }
 }
 
@@ -55,11 +58,14 @@ describe('PictureWarmer', () => {
     await idle();
     expect(FakeImage.made).toHaveLength(2);
     expect(warmer.loading).toBe(2);
-    FakeImage.made[0]!.onload!();
+    FakeImage.made[0]!.load();
+    await idle();
     expect(FakeImage.made).toHaveLength(3);
-    FakeImage.made[1]!.onerror!();
-    FakeImage.made[2]!.onload!();
-    FakeImage.made[3]!.onload!();
+    FakeImage.made[1]!.fail();
+    FakeImage.made[2]!.load();
+    await idle();
+    FakeImage.made[3]!.load();
+    await idle();
     expect(warmer.loading).toBe(0);
     expect(FakeImage.made.map((i) => i.src)).toEqual(['/p/1', '/p/2', '/p/3', '/p/4']);
   });
@@ -71,7 +77,7 @@ describe('PictureWarmer', () => {
     const img = FakeImage.made[0]!;
     expect(img.srcset).toBe('/p/1 360w');
     expect(img.sizes).toBe('200px');
-    expect(img.attrs.get('fetchpriority')).toBe('low');
+    expect(img.fetchPriority).toBe('low');
     expect(img.decoding).toBe('async');
   });
 
@@ -90,7 +96,7 @@ describe('PictureWarmer', () => {
     warmer.cancel();
     expect(first.src).toBe('');
     expect(warmer.loading).toBe(0);
-    first.onload?.();
+    first.load();
     await idle();
     expect(FakeImage.made).toHaveLength(1);
   });
@@ -101,6 +107,14 @@ describe('PictureWarmer', () => {
     warmer.warm([pic(9)]);
     await idle();
     expect(FakeImage.made.map((i) => i.src)).toEqual(['/p/9']);
+  });
+
+  it('starts at once, and loads a picture once, when it is not to wait for idle time', () => {
+    const warmer = new PictureWarmer(() => ({ inFlight: 2, pictures: 10 }), {
+      idle: false,
+    });
+    warmer.warm([{ src: '/a' }, { src: '/b' }, { src: '/a' }, { src: '/c' }]);
+    expect(FakeImage.made.map((i) => i.src)).toEqual(['/a', '/b']);
   });
 
   it('does nothing on Save-Data', async () => {

@@ -8,12 +8,17 @@
    * same amount, so what is on screen never jumps (`overflow-anchor: none` keeps the browser's
    * own anchoring from adding a second move). The arrow keys (`library.move_*`) move the focus
    * from photo to photo and keep it on screen; with Shift (`library.extend_*`) they also extend
-   * the selection (`onextend`).
+   * the selection (`onextend`). The row height is the width's own scaled by the person's tile
+   * size (the `timeline` family); when it changes, every month is laid out again in place and the
+   * photo that was at the top of the screen is put back at the top.
    */
-  import { untrack, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { restoreScroll } from '$lib/actions/restoreScroll';
   import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
   import type { PhotoRef } from '$lib/library/librarySelection.svelte';
+  import { pictureSet } from '$lib/library/thumbnailSet';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
+  import { PictureWarmer, whenIdle, type WarmPicture } from '$lib/virtual/warm';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import type { TimelineSection } from '$lib/library/timelineStore.svelte';
@@ -25,6 +30,7 @@
     boxRange,
     createLayoutCache,
     estimateBodyHeight,
+    estimateBox,
     estimateBoxes,
     indexAt,
     offsetsOf,
@@ -94,10 +100,11 @@
   // The same side margin as the page title above the grid (the PageShell gutter: `px-4 md:px-gutter`).
   const sidePad = $derived(width < 768 ? 16 : 24);
   const inner = $derived(Math.max(0, width - 2 * sidePad));
-  const rowHeight = $derived(rowHeightFor(inner));
+  const rowHeight = $derived(tileSizeStore.px('timeline', rowHeightFor(inner)));
 
   const layoutCache = createLayoutCache();
-  const geometry = (key: string, photos: Tile[]) => layoutCache(key, photos, inner);
+  const geometry = (key: string, photos: Tile[]) =>
+    layoutCache(key, photos, inner, rowHeight);
 
   const bodies = $derived(
     store.buckets.map((b) => {
@@ -159,6 +166,45 @@
     }
   });
 
+  // At rest, the pictures of the screen after the next (the months within a screen and a half
+  // are already drawn with lazy pictures) are loaded into the browser's cache while it is idle;
+  // a scroll drops them (`PictureWarmer`).
+  const warmer = new PictureWarmer();
+  let stopIdle: (() => void) | null = null;
+  function ahead(from: number, to: number): WarmPicture[] {
+    const out: WarmPicture[] = [];
+    for (const i of range(from, to)) {
+      const bucket = store.buckets[i]!;
+      const section = store.sections[bucket.key];
+      if (section?.status !== 'ready') continue;
+      const geo = geometry(bucket.key, section.photos);
+      const [first, last] = boxRange(
+        geo.boxes,
+        from - laidOut[i]! - SECTION_HEADER,
+        to - laidOut[i]! - SECTION_HEADER,
+      );
+      for (let k = first; k < last; k++) {
+        const photo = section.photos[k]!;
+        out.push(pictureSet(photo.thumbnail_url, photo.aspect, geo.boxes[k]!.width));
+      }
+    }
+    return out;
+  }
+  $effect(() => {
+    const top = scrollTop;
+    const screen = viewport;
+    warmer.cancel();
+    stopIdle?.();
+    if (screen === 0) return;
+    stopIdle = whenIdle(() =>
+      untrack(() => warmer.warm(ahead(top + screen * 1.5, top + screen * 2.5))),
+    );
+  });
+  onDestroy(() => {
+    stopIdle?.();
+    warmer.cancel();
+  });
+
   let previous: number[] = [];
   $effect(() => {
     const next = laidOut;
@@ -168,6 +214,54 @@
       scroller.scrollTop += shift;
       scrollTop = scroller.scrollTop;
     }
+  });
+
+  // The photo at the top of the screen, kept as the person scrolls, so a new tile size (or width)
+  // can put it back there. `tileHeight` is the row height it was recorded at.
+  let topPhoto: { month: string; index: number; offset: number } | null = null;
+  let tileHeight = untrack(() => rowHeight);
+  $effect(() => {
+    const height = rowHeight;
+    const shown = views;
+    const el = scroller;
+    if (height === tileHeight) {
+      topPhoto = null;
+      for (const view of shown) {
+        const first = view.boxes.find(
+          ({ box }) => view.top + SECTION_HEADER + box.top + box.height > scrollTop,
+        );
+        if (first) {
+          topPhoto = {
+            month: view.bucket.key,
+            index: first.index,
+            offset: view.top + SECTION_HEADER + first.box.top - scrollTop,
+          };
+          break;
+        }
+      }
+      return;
+    }
+    tileHeight = height;
+    const target = topPhoto;
+    if (!el || !target) return;
+    untrack(() => {
+      const i = store.buckets.findIndex((b) => b.key === target.month);
+      if (i < 0) return;
+      const section = store.sections[target.month];
+      const box =
+        section?.status === 'ready'
+          ? geometry(target.month, section.photos).boxes[target.index]
+          : estimateBox(store.buckets[i]!.count, inner, height, target.index);
+      if (!box) return;
+      el.scrollTop = anchorScrollTop(
+        laidOut[i]!,
+        box,
+        viewport,
+        total + endSpace,
+        target.offset,
+      );
+      scrollTop = el.scrollTop;
+    });
   });
 
   // Restoring: first jump to the photo's month, which asks for its photos; once they are in,

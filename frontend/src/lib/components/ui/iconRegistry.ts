@@ -32,6 +32,7 @@ import Eye from '@lucide/svelte/icons/eye';
 import EyeOff from '@lucide/svelte/icons/eye-off';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
 import Funnel from '@lucide/svelte/icons/funnel';
+import Grid2x2 from '@lucide/svelte/icons/grid-2x2';
 import Group from '@lucide/svelte/icons/group';
 import Hand from '@lucide/svelte/icons/hand';
 import Info from '@lucide/svelte/icons/info';
@@ -176,6 +177,7 @@ export const ICONS = {
   maximize: Maximize,
   menu: Menu,
   minus: Minus,
+  'grid-2x2': Grid2x2,
   'image-minus': ImageMinus,
   'mouse-pointer-2': MousePointer2,
   pencil: Pencil,

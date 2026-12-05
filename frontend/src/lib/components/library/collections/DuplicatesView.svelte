@@ -3,7 +3,9 @@
    * Duplicates: the groups of photos that are the same picture, largest first, each opening
    * the near-duplicate group dialog: a gallery to compare the members, choose the one to keep and
    * trash the rest, and the "same" or "different" decisions. The open group is the `group` query
-   * parameter, so Back from a photo opened large returns to the group.
+   * parameter, so Back from a photo opened large returns to the group. The pictures lie in
+   * columns at least `--tile-size` wide, set on the page (the group dialog inside it reads it too)
+   * from the person's tile-size slider (the `duplicates` family).
    */
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
@@ -13,14 +15,20 @@
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
-  import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
+  import { pictureSet } from '$lib/library/thumbnailSet';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+
+  /** The narrowest a group's picture may be at the middle rung, before the slider moves it. */
+  const GROUP_WIDTH = 220;
+  const tile = $derived(tileSizeStore.px('duplicates', GROUP_WIDTH));
 
   const ctl = createNearDupPageController();
   const openId = $derived(page.url.searchParams.get('group'));
@@ -54,7 +62,7 @@
   }
 </script>
 
-<PageShell width="full" data-testid="duplicates-page">
+<PageShell width="full" data-testid="duplicates-page" style="--tile-size:{tile}px">
   <PageHeader
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
@@ -120,12 +128,11 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="@container">
-      <ul
-        class="grid grid-cols-2 gap-4 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5"
-        data-testid="duplicate-groups"
-      >
+    <TileSizeBar family="duplicates" />
+    <div>
+      <ul class="tile-grid gap-4" data-testid="duplicate-groups">
         {#each ctl.groups as g (g.group_id)}
+          {@const picture = pictureSet(g.representative_thumbnail_url, 1, tile)}
           <li>
             <button
               type="button"
@@ -136,9 +143,12 @@
               onclick={() => showGroup(g.group_id)}
             >
               <img
-                src={resolveApiUrl(g.representative_thumbnail_url)}
+                src={picture.src}
+                srcset={picture.srcset}
+                sizes={picture.sizes}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
               />
               <span class="text-body text-fg-1 tabular-nums">
@@ -162,21 +172,20 @@
       />
     {/if}
   {/if}
+  {#if open}
+    {#key open.group_id}
+      <NearDupGroupModal
+        level="image"
+        group={open}
+        onclose={() => showGroup(null)}
+        ondecided={() => void ctl.showGroups('image', 'dedup')}
+        keep={{
+          onkept: () => {
+            showGroup(null);
+            void ctl.showGroups('image', 'dedup');
+          },
+        }}
+      />
+    {/key}
+  {/if}
 </PageShell>
-
-{#if open}
-  {#key open.group_id}
-    <NearDupGroupModal
-      level="image"
-      group={open}
-      onclose={() => showGroup(null)}
-      ondecided={() => void ctl.showGroups('image', 'dedup')}
-      keep={{
-        onkept: () => {
-          showGroup(null);
-          void ctl.showGroups('image', 'dedup');
-        },
-      }}
-    />
-  {/key}
-{/if}

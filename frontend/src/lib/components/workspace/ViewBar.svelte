@@ -6,6 +6,7 @@
    * the queues and classes rail and the filters are icon buttons in the same row.
    */
   import Icon from '$components/ui/Icon.svelte';
+  import TileSizeSlider from '$components/ui/TileSizeSlider.svelte';
   import VlmMenu from '$components/workspace/VlmMenu.svelte';
   import { availableViews, viewEntry } from '$lib/workspace/viewRegistry';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
@@ -14,6 +15,8 @@
   import { strategiesStore } from '$stores/strategies.svelte';
 
   let { ws }: { ws: WorkspaceController } = $props();
+  /** The views that draw a grid of cards, which the tile-size slider resizes. */
+  const GRID_VIEWS: readonly ViewId[] = ['clusters', 'gallery', 'detections'];
   const current = $derived(viewEntry(ws.view).id);
   const views = $derived(availableViews(ws));
   // The Embedding tab waits on `/methods`; if the first read failed, a view switch reads it again.
@@ -89,6 +92,9 @@
     <Icon name="funnel" size={16} />
   </button>
   <div class="ml-auto flex items-center gap-2">
+    {#if GRID_VIEWS.includes(current)}
+      <TileSizeSlider family="workspace" />
+    {/if}
     <VlmMenu {ws} />
     <button
       type="button"

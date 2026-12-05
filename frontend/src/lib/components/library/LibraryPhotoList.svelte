@@ -19,6 +19,7 @@
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import TimelineScrubber from '$components/library/TimelineScrubber.svelte';
   import ZoomControl from '$components/library/ZoomControl.svelte';
+  import TileSizeSlider from '$components/ui/TileSizeSlider.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -273,6 +274,7 @@
 {#snippet headerActions()}
   {@render actions?.()}
   {#if store.status !== 'ready' || store.buckets.length > 0}
+    <TileSizeSlider family="timeline" />
     <ZoomControl {zoom} onchange={setZoom} />
   {/if}
 {/snippet}

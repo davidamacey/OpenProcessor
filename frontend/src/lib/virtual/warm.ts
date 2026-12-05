@@ -10,7 +10,11 @@
  * The browser picks the file of a picture from its `srcset` and `sizes` exactly as it does for the
  * tile that will show it, so the warmed file is the one the tile asks for. Idle time comes from
  * `requestIdleCallback`, with a short timer where Safari has none
- * (https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback).
+ * (https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback). A picture is done
+ * when `HTMLImageElement.decode()` settles, so the browser has also decoded it off the main thread
+ * before it is needed (https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode).
+ * The memory player warms the pictures of the shots ahead of the playhead with the same class
+ * (`idle: false`: they are needed within seconds, so loading starts at once).
  */
 
 /** A picture as an `<img>` takes it. */
@@ -83,13 +87,16 @@ export class PictureWarmer {
   #queue: WarmPicture[] = [];
   #active = new Set<HTMLImageElement>();
   #limits: () => WarmLimits;
+  #idle: boolean;
   #stopIdle: (() => void) | null = null;
 
   constructor(
     limits: () => WarmLimits = () =>
       limitsFor((navigator as Navigator & { connection?: Connection }).connection),
+    { idle = true }: { idle?: boolean } = {},
   ) {
     this.#limits = limits;
+    this.#idle = idle;
   }
 
   /** Replaces what is queued with `pictures` and starts loading them when the browser is idle. */
@@ -97,8 +104,15 @@ export class PictureWarmer {
     this.cancel();
     const limits = this.#limits();
     if (limits.inFlight === 0) return;
-    this.#queue = pictures.slice(0, limits.pictures);
-    this.#stopIdle = whenIdle(() => this.#pump());
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, consumed within this call
+    const seen = new Set<string>();
+    this.#queue = pictures
+      .filter(
+        (p) => !seen.has(p.src + (p.srcset ?? '')) && seen.add(p.src + (p.srcset ?? '')),
+      )
+      .slice(0, limits.pictures);
+    if (this.#idle) this.#stopIdle = whenIdle(() => this.#pump());
+    else this.#pump();
   }
 
   /** Drops the queue and aborts the pictures still loading. */
@@ -106,12 +120,12 @@ export class PictureWarmer {
     this.#stopIdle?.();
     this.#stopIdle = null;
     this.#queue = [];
-    for (const img of this.#active) {
-      img.onload = img.onerror = null;
-      img.removeAttribute('srcset');
-      img.removeAttribute('src');
-    }
+    const aborted = [...this.#active];
     this.#active.clear();
+    for (const img of aborted) {
+      img.srcset = '';
+      img.src = '';
+    }
   }
 
   get loading(): number {
@@ -128,18 +142,18 @@ export class PictureWarmer {
   #start(picture: WarmPicture): void {
     const img = new Image();
     img.decoding = 'async';
-    img.setAttribute('fetchpriority', 'low');
-    const settled = (): void => {
-      this.#active.delete(img);
-      this.#pump();
-    };
-    img.onload = settled;
-    img.onerror = settled;
+    img.fetchPriority = 'low';
     this.#active.add(img);
     if (picture.srcset) {
       img.sizes = picture.sizes ?? '';
       img.srcset = picture.srcset;
     }
     img.src = picture.src;
+    // A picture that fails here fails again where it is shown, which says so; nothing to do now.
+    const settled = (): void => {
+      if (!this.#active.delete(img)) return;
+      this.#pump();
+    };
+    img.decode().then(settled, settled);
   }
 }

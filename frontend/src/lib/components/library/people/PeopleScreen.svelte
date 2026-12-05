@@ -12,7 +12,9 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import type { PersonCard } from '$contracts/ts/libraryWire';
   import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
   import { apiErrorText } from '$lib/api_errors';
@@ -44,7 +46,9 @@
   import { toastStore } from '$stores/toast.svelte';
 
   /** Round faces at least this wide, as many to a row as the pane holds. */
-  const PEOPLE_PACK = gridPack<PersonCard>({ min: 160, gap: 16 });
+  const PEOPLE_PACK = $derived(
+    gridPack<PersonCard>({ min: tileSizeStore.px('people', 160), gap: 16 }),
+  );
 
   let filter = $state<PeopleFilter>(DEFAULT_PEOPLE_FILTER);
   const list = new CursorList<PersonCard>(
@@ -288,6 +292,7 @@
     </EmptyState>
   {:else}
     <div style:padding-bottom={selecting ? clearPadding('0px') : undefined}>
+      <TileSizeBar family="people" />
       <VirtualList
         items={list.items}
         itemKey={(p) => p.person_id}

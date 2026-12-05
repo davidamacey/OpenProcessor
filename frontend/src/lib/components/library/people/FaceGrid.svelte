@@ -11,7 +11,9 @@
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import type { FaceCard } from '$contracts/ts/libraryWire';
   import type { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import type { FaceSelection } from '$lib/components/library/people/faceSelection.svelte';
@@ -34,7 +36,9 @@
   let { list, selection, onopen, empty, failedTitle, label }: Props = $props();
 
   /** Square faces at least this wide, as many to a row as the pane holds. */
-  const FACE_PACK = gridPack<FaceCard>({ min: 120, gap: 8 });
+  const FACE_PACK = $derived(
+    gridPack<FaceCard>({ min: tileSizeStore.px('people', 120), gap: 8 }),
+  );
   /** The faces a first screen holds (a pane of 6 to 8 columns shows 3 to 4 rows): their pictures
    *  are fetched at once and first, the rest when they scroll near. */
   const FIRST_SCREEN_FACES = 24;
@@ -65,6 +69,7 @@
 {:else if list.items.length === 0}
   {@render empty()}
 {:else}
+  <TileSizeBar family="people" />
   <VirtualList
     bind:this={grid}
     items={list.items}

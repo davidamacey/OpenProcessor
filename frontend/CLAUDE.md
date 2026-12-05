@@ -226,29 +226,29 @@ per-entry `settable` flag on `/methods`. An empty queue shows the served reason.
 
 ### Domain neutrality
 
-`src/lib/domainNeutral.scan.test.ts` fails on any plate noun, `LPR`/`lpr_` or vehicle-domain
-word anywhere under `src/` (code, strings, comments, tests). Fix the file; do not widen the
-allow-list. Tests use the neutral widget domain (`WIDGET_TAG_PROFILE`, `widgetTagSlot` in
-`src/lib/test/fixtures/regionSlot.ts`; `installServedRegionProfile(...)` /
-`resetDeploymentSlots()` for the live registry). `exampleProfile.test.ts` parses every
-`examples/annotation-profiles/*.json`. the e2e stub (`e2e/harness/stub.py`) serves the widget profile on `/health`.
+`src/lib/domainNeutral.scan.test.ts` fails on any plate noun, `LPR`/`lpr_` or vehicle-domain word
+under `src/`; fix the file, never widen the allow-list. Tests use the neutral widget domain
+(`WIDGET_TAG_PROFILE`, `widgetTagSlot` in `src/lib/test/fixtures/regionSlot.ts`; `installServedRegionProfile`,
+`resetDeploymentSlots`); `exampleProfile.test.ts` parses `examples/annotation-profiles/*.json`.
 
 ### Shared helpers (one home each)
 
 - Formatters: `src/lib/format/` (`duration.ts`, `bytes.ts`, `count.ts`, `date.ts`, `latency.ts`, `time.ts`).
   `format.scan.test.ts` fails on a second definition of `formatDuration|fmtBytes|formatTime|fmtEta`.
-- Dialogs: `lib/components/Modal.svelte` (role `dialog`, `aria-modal`, Escape closes, focus
-  trap and restore, backdrop click). No page hand-rolls a backdrop; `modal.scan.test.ts`
-  fails on `svelte-ignore a11y_click_events_have_key_events` outside `Modal.svelte`.
+- Dialogs: `lib/components/Modal.svelte` only; `modal.scan.test.ts` fails on a hand-rolled backdrop.
 - Server streams: `openStream()` in `src/lib/sse.ts`.
-- Long lists: nothing is pressed to read more, and only the rows near the screen are in the page.
-  A list ends in `InfiniteFooter` (count, spinner, served error with Retry), which reads the next
-  page a screen early (`$lib/actions/infiniteScroll`). A list that can pass a few hundred rows
-  draws through `$components/ui/VirtualList.svelte` (virtua on the screen's scroller; `pack`:
-  `listPack`, `gridPack`, `justifiedPack`; `VirtualRows`, `CollectionGrid items`): a WAI-ARIA feed,
-  Page Down and Up by `global.feed_*_item`. `createPager` and `CursorList` keep rows for Back in
-  `$lib/listCache` (`cacheKey`, `restore`; `VirtualList kept={pager}` adds sizes and scroll),
-  never `localStorage`. Tests: `stubSentinels()`, `laidOut()` (`$lib/test/`).
+- Long lists: only the rows near the screen are in the page; nothing is pressed to read more.
+  `InfiniteFooter` reads the next page a screen early (`$lib/actions/infiniteScroll`). A list that
+  can pass a few hundred rows draws through `$components/ui/VirtualList.svelte` (virtua; `pack`:
+  `listPack`, `gridPack`, `justifiedPack`): a WAI-ARIA feed, Page Down and Up by `global.feed_*_item`.
+  `createPager` and `CursorList` keep rows for Back in `$lib/listCache`, never `localStorage`. Idle:
+  the next screen's thumbnails warm (`warm`, bounded, off on Save-Data) and `pager.prefetch()`
+  reads the next page. Tests: `stubSentinels()`, `laidOut()`.
+- Tile size: each family of grids (`$lib/library/tileLadder`) has one `TileSizeSlider` (keys
+  `global.tile_*`); the rung is the person's served preference (`uiPreferencesStore`,
+  `/account/ui_preferences`; never `localStorage`). A screen gets pixels from `tileSizeStore.px()` in
+  a `$derived` pack (a new pack repacks in place, top item kept) or `--tile-size` on `.tile-grid`; a
+  photo `<img>` takes `pictureSet()` (`srcset`, `sizes`), never the original.
 - Counts that may be `null` (an artifact written before the field existed) render through
   `formatCount()` as an em dash, never 0.
 
@@ -268,7 +268,7 @@ kit renders. Page and nav labels come from the one table in `$lib/projectPaths`.
 `back={backTo('/library/albums')}` on a PageHeader, or `BackButton` where there is none;
 `backLinks.scan.test.ts` fails on a hand-made one. A default rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
 utility. Never fetch full-resolution images in grids; use
-`{prefix}/crops/{id}/thumbnail`. The API serves all images. The one exception is library video bytes:
+`{prefix}/crops/{id}/thumbnail` or `pictureSet()`. The API serves all images. The one exception is library video bytes:
 the API answers those with `X-Accel-Redirect` and nginx sends the file from the read-only `/data/store` and
 `/data/source` mounts (`nginx.conf`, `nginx-accel-file.conf`); the frontend code is unaware of it.
 

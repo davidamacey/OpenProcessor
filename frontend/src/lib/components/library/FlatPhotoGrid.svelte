@@ -4,13 +4,18 @@
    * `FlatPhotoList`. Search results and the photos of a thing, an event or the locked folder are
    * all drawn by it: the timeline's justified rows (`timelineLayout.ts`), best match or newest
    * first, of which only the rows near the screen are in the page (`VirtualList`). Every tile is
-   * the timeline's own, with its selection and badges.
+   * the timeline's own, with its selection and badges. The row height follows the person's
+   * tile-size slider (the `search` family) and the next screen's pictures are warmed while idle.
    */
   import PhotoTile from '$components/library/PhotoTile.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { justifiedPack } from '$lib/library/justifiedPack';
   import type { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
+  import { pictureSet } from '$lib/library/thumbnailSet';
+  import { scaledPx } from '$lib/library/tileLadder';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { TILE_GAP } from '$lib/library/timelineLayout';
   import type { Pager } from '$lib/pager.svelte';
 
@@ -22,7 +27,14 @@
   }
   let { pager, list, label = 'Photos' }: Props = $props();
 
-  const pack = justifiedPack<Tile>((p) => p.aspect);
+  // A new pack for each rung, so the list repacks and keeps the photo at the top of the screen.
+  const pack = $derived.by(() => {
+    const rung = tileSizeStore.rung('search');
+    return justifiedPack<Tile>(
+      (p) => p.aspect,
+      (base) => scaledPx(base, rung),
+    );
+  });
   let grid = $state<VirtualList<Tile>>();
 
   /** Scrolls so that the photo `imageId` is on screen, mounting its row. */
@@ -32,6 +44,7 @@
   }
 </script>
 
+<TileSizeBar family="search" />
 <VirtualList
   bind:this={grid}
   items={pager.items}
@@ -39,6 +52,7 @@
   {pack}
   rowGap={TILE_GAP}
   {label}
+  warm={(p, box) => (box ? pictureSet(p.thumbnail_url, p.aspect, box.width) : null)}
   total={pager.total}
   capped={pager.totalCapped}
   unknown={pager.totalUnknown}

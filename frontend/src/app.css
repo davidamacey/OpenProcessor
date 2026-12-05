@@ -673,6 +673,18 @@ button {
     justify-content: start;
   }
 
+  /* A grid of tiles at least `--tile-size` wide (set by the screen from the person's tile-size
+     slider), as many to a row as fit, the leftover shared between them. The size is one variable
+     so every grid of a family can follow the same slider.
+     https://developer.mozilla.org/en-US/docs/Web/CSS/repeat#auto-fill */
+  .tile-grid {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, var(--tile-size, 11rem)), 1fr)
+    );
+  }
+
   kbd {
     display: inline-block;
     padding: 0.125rem 0.375rem;
