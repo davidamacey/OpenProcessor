@@ -64,6 +64,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A zip with a rewritten place (`coarse`, `drop`, `strip`), the share zip of a `strip` link first, holds its photos.** The job asked for its copies under one key and read them under another, so every copy was found missing and the zip held 0 of 230 photos (`completed_with_errors`, a manifest of counts only). A copy the front refuses is logged with the front's own reason. A JPEG with an Adobe APP14 segment (decoding hints only: ExifTool's `-all=` keeps it) is no longer refused by the read-back of a share copy.
+- **The one 404 of a share is never kept by a cache and carries no server timing.** Answers under `/curation/s/` and `/curation/shared` left out `X-Process-Time` (it differed between two refusals of the same kind) and a share refusal now carries `Cache-Control: no-store`.
 - **The video engine's models mount follows `OP_MODEL_CACHE_DIR`.** It was bound from `./pytorch_models/video` while the export wrote under the model cache folder.
 - **A video can be in a memory while meanings are on.** The utility rule asked for a meanings ledger row that no video has, so no video was eligible; the test is skipped for a video.
 - **No video counts as a photo still to be processed.** `GET {L}` `coverage` (`faces`, `people`) gave `pending` equal to the number of videos waiting for their analysis, which never fell on a server with no video engine, and counted the videos among the photos. The open ledger rows it counts are now the photos' only, and the stored total is the photos' (the registered videos are taken off it); the videos' analysis is the jobs page's `video_backlog`.

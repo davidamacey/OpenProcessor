@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from fastapi.responses import JSONResponse
 
 from src.core.logging import get_logger, get_request_id
+from src.core.share_paths import NO_STORE_HEADERS, is_share_path
 
 
 if TYPE_CHECKING:
@@ -153,10 +154,13 @@ async def upstream_unavailable_response(request: Request, exc: UpstreamError) ->
     )
 
 
-async def request_rejected_response(_request: Request, exc: RequestRejectedError) -> JSONResponse:
+async def request_rejected_response(request: Request, exc: RequestRejectedError) -> JSONResponse:
     """A service refused the request -> the status and ``{"detail": ...}`` body it
     carries, the same response an ``HTTPException`` with that status and detail gives."""
-    return JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+    headers = NO_STORE_HEADERS if is_share_path(request.url.path) else None
+    return JSONResponse(
+        status_code=exc.status_code, content={'detail': exc.detail}, headers=headers
+    )
 
 
 async def wire_id_not_found_response(_request: Request, exc: WireIdError) -> JSONResponse:

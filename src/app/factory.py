@@ -30,6 +30,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
 from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
+from src.core.share_paths import is_share_path
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
@@ -136,8 +137,10 @@ def create_app() -> FastAPI:
         # Calculate timing
         duration_ms = (time.time() - start_time) * 1000
 
-        # Add timing header (always)
-        response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
+        # Add timing header (never on a share route: a visitor learns nothing of the server's time, and the
+        # one 404 of a share must read the same whatever its cause)
+        if not is_share_path(request.url.path):
+            response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
         # Inject timing into JSON response body for core inference endpoints. Curation
         # has its own serializer and wire names, and no /v1 twin.

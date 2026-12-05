@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
+from src.core.exceptions import RequestRejectedError
 
 
 @pytest.fixture
@@ -16,6 +17,22 @@ def client() -> TestClient:
     @application.get('/curation/probe/ingest')
     async def _curation() -> dict[str, int]:
         return {'a': 1}
+
+    @application.get('/curation/s/probe')
+    async def _visitor() -> dict[str, int]:
+        return {'a': 1}
+
+    @application.get('/curation/shared/probe')
+    async def _recipient() -> dict[str, int]:
+        return {'a': 1}
+
+    @application.get('/curation/s/gone')
+    async def _visitor_refused() -> None:
+        raise RequestRejectedError(404, {'error': 'share_not_found'})
+
+    @application.get('/curation/shares-not/gone')
+    async def _other_refused() -> None:
+        raise RequestRejectedError(404, {'error': 'not_found'})
 
     @application.get('/detect/probe')
     async def _core() -> dict[str, int]:
@@ -42,3 +59,32 @@ def test_core_inference_body_keeps_timing_keys(client: TestClient, path: str) ->
     assert body['a'] == 1
     assert 'total_time_ms' in body
     assert 'request_id' in body
+
+
+@pytest.mark.parametrize('path', ['/curation/s/probe', '/curation/shared/probe'])
+def test_a_share_answer_carries_no_server_timing(client: TestClient, path: str) -> None:
+    """P15-10: the header varied between two share 404s (13 ms against 28 ms); a visitor has no use for it."""
+    assert 'X-Process-Time' not in client.get(path).headers
+
+
+def test_a_share_refusal_is_never_kept_by_a_cache_and_another_refusal_is_unchanged(
+    client: TestClient,
+) -> None:
+    """P15-11: the one 404 of a share had no Cache-Control."""
+    refused = client.get('/curation/s/gone')
+    assert refused.status_code == 404
+    assert refused.headers['Cache-Control'] == 'no-store'
+    other = client.get('/curation/shares-not/gone')
+    assert other.status_code == 404
+    assert 'Cache-Control' not in other.headers
+
+
+def test_which_paths_are_share_paths() -> None:
+    from src.core.share_paths import is_share_path
+
+    assert is_share_path('/curation/s/abc/photos')
+    assert is_share_path('/curation/shared')
+    assert is_share_path('/curation/shared/albums/x')
+    assert not is_share_path('/curation/shares-not/x')
+    assert not is_share_path('/curation/sharedx')
+    assert not is_share_path('/curation/projects/p/library')
