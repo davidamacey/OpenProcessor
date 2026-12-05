@@ -1491,6 +1491,12 @@ switched off, an entry you linked to a person (that is the birthday memory) and 
 as a birthday that is not linked yet make none; a yearly all-day entry of several days is a tradition. A tradition is
 titled by the entry's own words, or "Year after year" when the entry is private.
 
+The graph (`library_graph_build`) is built every night at local hour 2, before the memories at hour 3, and straight after
+any events build that changed the photos of an event or trip, whether its scope was `full` or `incremental`
+(`POST {L}/events/rebuild`; the graph job is its child). An `incremental` events build that finds nothing new to
+regroup changes nothing, so it starts no graph build: the nightly one picks up whatever changed in the graph's own
+rules after an upgrade.
+
 Two kinds come from the graph of who is with whom (built nightly, see the memories knowledge graph). A **group**
 memory ("..., over the years") is made for a group of people who gathered on at least five days (`minimums.group_days`)
 spanning at least 180 days (`minimums.group_span_days`), from the photos of those gatherings that show at least two
