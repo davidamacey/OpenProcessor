@@ -11,7 +11,6 @@ cover photo as expressions of it, and a document is read whole by its wire id on
   read as a lateral subquery (P5, the statement of ``print_outputs``).
 * P2 ``LOAD_SQL``, ``HEAD_SQL``: ``uq_print_documents_print_id``.
 * P3 ``MEMBERS_SQL``: the primary key of ``print_members``.
-* P4 ``HOLDING_SQL``: ``ix_print_members_photo``.
 * ``CANDIDATES_SQL``: the primary key of ``photo_state`` (the photos of a source by key).
 
 A document is edited against its revision: ``UPDATE ... WHERE revision = :expected`` and the caller tells
@@ -142,12 +141,6 @@ MEMBERS_SQL = text(
     'WHERE project_id = :project AND print_key = ANY(CAST(:keys AS bigint[]))'
 )
 """P3, the members of a set of documents: the primary key of ``print_members``."""
-
-HOLDING_SQL = text(
-    'SELECT DISTINCT print_key FROM print_members '
-    'WHERE project_id = :project AND photo_key = ANY(CAST(:photos AS bigint[]))'
-)
-"""P4, the documents that hold any of a set of photos: ``ix_print_members_photo``."""
 
 _DROP_MEMBERS_SQL = text('DELETE FROM print_members WHERE print_key = :key')
 _ADD_MEMBERS_SQL = text(
@@ -315,18 +308,6 @@ async def members_of(
     for r in rows:
         found.setdefault(r.print_key, set()).add(r.photo_key)
     return found
-
-
-async def documents_holding(
-    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
-) -> list[int]:
-    """P4: the ``print_key`` of every document that holds any of the photos."""
-    if not photo_keys:
-        return []
-    rows = await session.execute(
-        HOLDING_SQL, {'project': project, 'photos': sorted(set(photo_keys))}
-    )
-    return sorted(r.print_key for r in rows)
 
 
 async def replace_members(

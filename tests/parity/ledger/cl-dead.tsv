@@ -1,0 +1,3 @@
+# Lane cl-dead (code cleanup L1): production symbols with no caller are deleted with the tests that only pinned them.
+tests/db/test_prints_plans.py::test_p4_the_documents_that_hold_a_set_of_photos_use_the_photo_index	gone: documents_holding and HOLDING_SQL had no caller and are deleted; ix_print_members_photo stays as the index of the erased photo's rows
+tests/curation/test_mismatch_reason.py::test_mismatch_reason_rules	gone: mismatch_reason was called only by the deleted disagreement_reason and by this test; nothing serves a per-item reason on a mismatches tab

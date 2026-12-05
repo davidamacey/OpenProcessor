@@ -41,7 +41,7 @@ PARTIAL_INDEXES = {
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_print_documents_recent',  # P1, the list of documents, newest first
-    'ix_print_members_photo',  # P4, the documents that hold any of a set of photos
+    'ix_print_members_photo',  # the rows of an erased photo
     'ix_print_outputs_document',  # P5, the newest output of a document
     'ix_print_members_project_id',  # the project column of the table whose key is the document
 }  # fmt: skip

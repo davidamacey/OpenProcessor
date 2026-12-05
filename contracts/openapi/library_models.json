@@ -23004,36 +23004,6 @@
         "title": "MemoryTimelineWrite",
         "type": "object"
       },
-      "MetadataErrorDetail": {
-        "additionalProperties": false,
-        "description": "The ``detail`` of the 409 answers of this phase.",
-        "examples": [
-          {
-            "error": "keyword_has_children",
-            "message": "The keyword has children."
-          }
-        ],
-        "properties": {
-          "error": {
-            "enum": [
-              "keyword_has_children",
-              "sidecars_beside_disabled"
-            ],
-            "title": "Error",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "error",
-          "message"
-        ],
-        "title": "MetadataErrorDetail",
-        "type": "object"
-      },
       "MetadataOpResponse": {
         "additionalProperties": false,
         "description": "The answer of an edit: what a dry run would change, or the recorded operation.",

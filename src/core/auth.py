@@ -4,7 +4,7 @@
 runs in a thread and a context variable it sets never reaches the endpoint (the same rule as
 ``bind_path_project``). It finds the route's class in ``ROUTE_ACCESS``; a public route proceeds; any
 other route needs a credential, and with none it answers 401 ``not_signed_in``. The helper
-dependencies (``require_admin``, ``require_scope``, ``require_session``, ``require_reauth``) read
+dependencies (``require_admin``, ``require_session``, ``require_reauth``) read
 the principal it set on ``request.state``.
 
 FastAPI runs an app-level dependency before the router and route dependencies, and it does not run
@@ -160,13 +160,6 @@ def set_link_cookie(
         secure=True,
         httponly=True,
         samesite='strict',
-    )
-
-
-def clear_link_cookie(response: Response, link_id: uuid.UUID) -> None:
-    """Delete a link's cookie with the attributes it was set with (a browser matches on them)."""
-    response.delete_cookie(
-        link_cookie_name(str(link_id)), path='/', secure=True, httponly=True, samesite='strict'
     )
 
 
@@ -500,14 +493,3 @@ def require_reauth(principal: PrincipalDep) -> Principal:
     if not principal.reauth_fresh:
         raise AccountRefusalError(403, 'reauth_required')
     return principal
-
-
-def require_scope(scope: str) -> Callable[[Principal], Principal]:
-    """A dependency that refuses (403 ``scope_missing``) a principal without ``scope``."""
-
-    def check(principal: PrincipalDep) -> Principal:
-        if scope not in principal.scopes:
-            raise AccountRefusalError(403, 'scope_missing')
-        return principal
-
-    return check

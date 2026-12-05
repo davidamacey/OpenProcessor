@@ -176,16 +176,6 @@ def test_p3_the_members_of_a_set_of_documents_use_the_primary_key(planner) -> No
     assert 'Seq Scan on print_members' not in found, found
 
 
-def test_p4_the_documents_that_hold_a_set_of_photos_use_the_photo_index(planner) -> None:
-    conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents.HOLDING_SQL,
-        {'project': params['p'], 'photos': [101, 202, 303]},
-    )  # fmt: skip
-    assert 'ix_print_members_photo' in found, found
-    assert 'Seq Scan on print_members' not in found, found
-
-
 def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> None:
     conn, params = planner
     found = _plan(

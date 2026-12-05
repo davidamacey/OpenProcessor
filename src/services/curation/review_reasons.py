@@ -1,11 +1,8 @@
-"""Per-item review reasons: why an item sits in the ``disagreements`` and ``regions`` queues.
-
-The queue-level reason is :func:`queue_reason`; these refine it per item.
-"""
+"""Review reasons: why an item sits in a queue (:func:`queue_reason`), refined per item on the ``regions`` tab."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.config.region_rejection import compose_rejection_reason
 from src.config.region_state import RegionStatus
@@ -38,41 +35,8 @@ def queue_reason(tab: str, region_status: str | None) -> str:
     return QUEUE_REASONS[tab]
 
 
-def disagreement_reason(src: dict[str, Any], registry_names: frozenset[str]) -> str:
-    """Per-item reason in the ``disagreements`` queue: which of its three sources holds the item.
-
-    A validated item is there because the new model disagrees with its label; a VLM reply that
-    matched no class is a mismatch; the rest are VLM classes that differ from the detector's.
-    """
-    if src.get('class_validated'):
-        return 'new model disagrees with the validated label'
-    if src.get('class_source') == 'vlm_unmatched':
-        return mismatch_reason(src, registry_names, "VLM's reply did not match any registry class")
-    return "VLM's class differs from the detector's class"
-
-
-def mismatch_reason(src: dict[str, Any], registry_names: frozenset[str], default: str) -> str:
-    """Per-item reason on the ``mismatches`` tab.
-
-    ``vlm_unmatched`` covers more than "the VLM named something outside
-    the registry": a low-confidence answer that *is* a registry class is
-    routed here unapplied, and legacy rows carry no answer at all. The
-    tab's generic reason was false for both. ``registry_names`` are the
-    normalized active class names.
-    """
-    from src.services.curation.new_class_terms import normalize_term
-
-    raw = str(src.get('vlm_raw_class') or src.get('vlm_raw_label') or '').strip()
-    if not raw:
-        return 'VLM gave no class answer'
-    if normalize_term(raw) in registry_names:
-        confidence = src.get('vlm_confidence') or 'unknown'
-        return f'VLM named registry class {raw!r} at {confidence} confidence; not applied'
-    return default
-
-
 def region_reason(record: ItemRecord, default: str) -> str:
-    """Per-item reason on the ``regions`` tab (mirrors :func:`mismatch_reason`).
+    """Per-item reason on the ``regions`` tab.
 
     A verifier-rejected candidate needs a different reason than an accepted-but-unreviewed box:
     the reviewer is confirming or reversing a rejection. :func:`compose_rejection_reason` words

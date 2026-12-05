@@ -2510,11 +2510,6 @@ export interface MemoryTimelineWrite {
   expected_revision: number;
 }
 
-export interface MetadataErrorDetail {
-  error: string;
-  message: string;
-}
-
 export interface MetadataOpResponse {
   dry_run: boolean;
   n_media: number;

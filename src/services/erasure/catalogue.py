@@ -234,16 +234,6 @@ FILES = (
 # chapter 4; later chapters append their own tables and nothing else.
 IDENTITY_TEXT_TABLES: tuple[Entry, ...] = ()
 
-# Deliberately kept (plan 15 section 13, open for the owner): a model trained on an erased photo keeps what it learned.
-NOT_ERASED = ('models', 'model_engines', 'run checkpoints')
-
-# Rows that name wire ids inside a document, never scanned by key column: label_operations.params of
-# a person's operations (person_edit, person_merge, person_split, face_confirm) go with the person;
-# a library photo operation's params hold keys and counts, no names, and stay; events.payload has
-# no index on the payload and leaves within EVENTS_MAX_AGE (24 hours); jobs.params of an erasure
-# job hold keys and ids only.
-DOCUMENT_REFERENCES = ('events.payload', 'jobs.params', 'label_operations.params')
-
 
 def tables() -> frozenset[str]:
     return frozenset(e.table for e in CATALOGUE)
