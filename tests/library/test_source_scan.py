@@ -196,6 +196,7 @@ def test_content_no_gone_photo_holds_is_not_a_move() -> None:
 async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
     monkeypatch: pytest.MonkeyPatch, library_record: Any, workspace_record: Any
 ) -> None:
+    from src.services.library.metadata import motion_photos
     from src.services.periodic import library_source_scan as tick
 
     started: list[tuple[Any, ...]] = []
@@ -211,6 +212,7 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
 
     monkeypatch.setattr(tick, 'start_job_or_busy', start)
     monkeypatch.setattr(chain, 'start_job_or_busy', start)
+    monkeypatch.setattr(motion_photos, 'start_job_or_busy', start)
     monkeypatch.setattr(chain, 'list_sources', listed)
     library = cast(
         'Any', type('P', (), {'id': uuid.uuid4(), 'slug': 'memories', 'record': library_record})
@@ -219,15 +221,25 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
         'Any', type('P', (), {'id': uuid.uuid4(), 'slug': 'cats', 'record': workspace_record})
     )
 
-    assert not await tick.scan_one(library, 7), 'no source: no job'
-    sources.append(IngestSource(name='s3', backend='s3'))
-    assert not await tick.scan_one(library, 7), 'an object store is not a folder'
-    sources.append(IngestSource(name='photos', backend='folder', path='/x'))
     assert not await tick.scan_one(workspace, 7), 'a workspace project has no library scan'
+    assert started == []
     assert await tick.scan_one(library, 7)
+    assert started == [('library_motion_photos', 'library_motion_photos:memories:7')], (
+        'no folder source: no scan, but the motion photos of an upgraded library are read on the tick'
+    )
+    started.clear()
+    sources.append(IngestSource(name='s3', backend='s3'))
+    await tick.scan_one(library, 8)
+    assert [kind for kind, _ in started] == ['library_motion_photos'], (
+        'an object store is not a folder'
+    )
+    started.clear()
+    sources.append(IngestSource(name='photos', backend='folder', path='/x'))
+    assert await tick.scan_one(library, 9)
     assert started == [
-        ('library_source_scan', 'library_source_scan:memories:7'),
-        ('library_metadata_scan', 'library_metadata_scan:memories:7'),
+        ('library_motion_photos', 'library_motion_photos:memories:9'),
+        ('library_source_scan', 'library_source_scan:memories:9'),
+        ('library_metadata_scan', 'library_metadata_scan:memories:9'),
     ], 'the media of the folders are read on the same tick'
 
 
