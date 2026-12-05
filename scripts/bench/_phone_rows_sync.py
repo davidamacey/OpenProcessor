@@ -315,10 +315,17 @@ def _exclusion_bars(
         kit.wait(rule['sweep_job_id'])
     targets = (ruled | set(faces) | set(hidden) | set(trashed)) & set(before)
     run = sync_once(http, store, device)
+    view = compare_store(http, store)
     out = [
         score(bars, 'exclusion_held_after_rule', len(targets & set(store.photos())), len(targets)),
         score(bars, 'exclusion_delete_lines_missing', len(targets - run.deleted), len(targets)),
-        score(bars, 'exclusion_view_differences', *_differences(http, store)),
+        score(
+            bars,
+            'exclusion_view_differences',
+            view.differences,
+            view.compared,
+            **named_differences(view),
+        ),
         score(bars, 'exclusion_media_not_withheld', *withheld_misses(http, sorted(targets))),
     ]
     http.send('DELETE', f'/exclusions/{rule["rule"]["rule_id"]}').raise_for_status()
@@ -357,11 +364,6 @@ def read_until_back(
         if back <= set(held) or time.monotonic() >= deadline:
             return held
         time.sleep(RETURN_POLL_S)
-
-
-def _differences(http: PhoneHttp, store: PhoneStore) -> tuple[int, int]:
-    comparison = compare_store(http, store)
-    return comparison.differences, comparison.compared
 
 
 def withheld_misses(http: PhoneHttp, image_ids: Sequence[str]) -> tuple[int, int]:

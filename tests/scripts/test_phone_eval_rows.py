@@ -230,6 +230,22 @@ def test_the_exclusion_row_passes_when_every_covered_photo_is_withheld_and_comes
     assert next(v for v in verdicts if v['bar'] == 'exclusion_stayed_out')['n'] == 20
 
 
+def test_a_red_exclusion_view_comparison_names_the_photos_that_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sync_rows.compare_store
+
+    def one_extra(http: Any, store: Any) -> Any:
+        found = real(http, store)
+        return replace(found, photos=found.photos._replace(extra=['img_planted_extra']))
+
+    monkeypatch.setattr(sync_rows, 'compare_store', one_extra)
+    verdicts = sync_rows.row_exclusion(make_kit(library(), tmp_path), relaxed('exclusion'))
+    row = next(v for v in verdicts if v['bar'] == 'exclusion_view_differences')
+    assert row['verdict'] == 'fail'
+    assert row['photos_extra'] == ['img_planted_extra']
+
+
 def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
