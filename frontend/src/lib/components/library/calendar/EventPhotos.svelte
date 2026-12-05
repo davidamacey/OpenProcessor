@@ -5,9 +5,9 @@
    * arrows stay inside the event. Selecting brings up the bulk bar every list has.
    */
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
-  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import type { LibraryFilter, PhotoTile } from '$contracts/ts/libraryWire';
@@ -70,7 +70,7 @@
   />
   {#if photos.loading}
     <div data-testid="event-photos-loading"><PhotoGridSkeleton /></div>
-  {:else if photos.error}
+  {:else if photos.error && photos.items.length === 0}
     <ErrorState
       title="The photos did not load"
       message={photos.error}
@@ -85,15 +85,17 @@
   {:else}
     <FlatPhotoGrid photos={photos.items} {list} />
     {#if photos.hasMore}
-      <div class="flex justify-center py-4">
-        <Button
-          loading={photos.loadingMore}
-          data-testid="event-photos-more"
-          onclick={() => void photos.loadMore()}
-        >
-          Show more photos
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={photos.items.length}
+        total={photos.total}
+        capped={photos.totalCapped}
+        unknown={photos.totalUnknown}
+        noun="photos"
+        loading={photos.loadingMore}
+        error={photos.error}
+        testid="event-photos-more"
+        onmore={() => photos.loadMore()}
+      />
     {/if}
   {/if}
 </div>

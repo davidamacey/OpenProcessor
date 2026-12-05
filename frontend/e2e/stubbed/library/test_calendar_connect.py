@@ -352,7 +352,7 @@ def test_more_matches_are_read_by_cursor_and_each_links_to_its_event(stub, page,
     expect(rows.first.get_by_role('link')).to_have_attribute(
         'href', f'{LIBRARY_URL}/events/{data.matches["suggested"][0]["library_event"]["event_id"]}'
     )
-    page.get_by_test_id('matches-more').click()
+    page.get_by_test_id('matches-more').scroll_into_view_if_needed()
     expect(rows).to_have_count(60, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('matches-more')).to_have_count(0)
 

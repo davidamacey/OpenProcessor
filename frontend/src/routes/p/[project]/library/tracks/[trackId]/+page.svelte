@@ -10,8 +10,8 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import TrackMap from '$components/library/places/TrackMap.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import TrackTimeSlider from '$components/library/places/TrackTimeSlider.svelte';
-  import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -259,7 +259,7 @@
               </h2>
               {#if videos.loading}
                 <Skeleton lines={2} />
-              {:else if videos.error}
+              {:else if videos.error && videos.items.length === 0}
                 <ErrorState
                   title="The videos along this track did not load"
                   message={videos.error}
@@ -296,16 +296,18 @@
                   {/each}
                 </ul>
                 {#if videos.hasMore}
-                  <div class="flex justify-center py-2">
-                    <Button
-                      loading={videos.loadingMore}
-                      class="touch:min-h-11"
-                      data-testid="videos-more"
-                      onclick={() => void videos.loadMore()}
-                    >
-                      Show more videos
-                    </Button>
-                  </div>
+                  <InfiniteFooter
+                    compact
+                    shown={videos.items.length}
+                    total={videos.total}
+                    capped={videos.totalCapped}
+                    unknown={videos.totalUnknown}
+                    noun="videos"
+                    loading={videos.loadingMore}
+                    error={videos.error}
+                    testid="videos-more"
+                    onmore={() => videos.loadMore()}
+                  />
                 {/if}
               {/if}
             </section>

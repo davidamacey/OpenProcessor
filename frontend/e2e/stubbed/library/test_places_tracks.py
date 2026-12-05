@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import wait_for_paint
+from harness.waits import scroll_to_end, wait_for_paint
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
 from stub_places_search import (
@@ -161,12 +161,11 @@ def test_a_place_with_no_landmarks_says_so_and_goes_back_to_its_areas(stub, page
     expect(_cards(page).filter(has_text='Madrid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
-def test_more_places_load_on_request(stub, page, app_url):
+def test_more_places_load_by_scrolling(stub, page, app_url):
     seen = _places(stub, page, app_url, page_size=2, countries=5)
-    expect(_cards(page)).to_have_count(2)
-    page.get_by_test_id('places-more').click()
-    expect(_cards(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
-    assert seen[-1]['cursor'] == ['2']
+    scroll_to_end(page, 'places-more')
+    expect(_cards(page)).to_have_count(5, timeout=ACTION_TIMEOUT_MS)
+    assert [q['cursor'] for q in seen if 'cursor' in q] == [['2'], ['4']]
 
 
 def test_no_places_says_why_and_offers_the_photos(stub, page, app_url):

@@ -8,6 +8,7 @@ import re
 
 from browse_stub import NOT_YET, SENTENCE, TIMELINE_NOTE, serve_browse
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import scroll_to_end
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import SERVER_FAILURE, hold
@@ -95,12 +96,10 @@ def test_a_folder_the_server_does_not_filter_by_yet_says_so_in_the_servers_words
     stub.assert_fail_closed()
 
 
-def test_more_folders_load_behind_a_button(stub, page, app_url):
+def test_more_folders_load_by_scrolling(stub, page, app_url):
     _open(stub, page, app_url, page_size=3)
-    expect(_rows(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('folders-more').click()
-    expect(_rows(page)).to_have_count(4)
-    expect(page.get_by_test_id('folders-more')).to_have_count(0)
+    scroll_to_end(page, 'folders-more')
+    expect(_rows(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     stub.assert_fail_closed()
 
 

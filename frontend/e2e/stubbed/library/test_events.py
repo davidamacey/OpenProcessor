@@ -73,7 +73,7 @@ def test_more_events_are_read_by_cursor(stub, page, app_url):
     _open(page, app_url)
     cards = page.get_by_test_id('event-card')
     expect(cards).to_have_count(48)
-    page.get_by_test_id('events-more').click()
+    page.get_by_test_id('events-more').scroll_into_view_if_needed()
     expect(cards).to_have_count(80, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('events-more')).to_have_count(0)
 

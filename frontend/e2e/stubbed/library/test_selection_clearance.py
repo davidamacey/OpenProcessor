@@ -1,10 +1,11 @@
 """Below md a selection bar is fixed to the bottom of the screen, so the scroll area under it is
-padded by the bar's measured height: the end of the list (the last tile, "Show more") can be
+padded by the bar's measured height: the end of the list (the last tile) can be
 scrolled clear of it (UX rule 7.1, 7.4). The faces bar stays one row."""
 
 from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import scroll_to_end
 from people_stub import serve_people
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
@@ -45,7 +46,9 @@ def test_search_results_end_above_the_selection_bar(stub, page, app_url):
     page.get_by_test_id('photo-check').first.click()
     bar = page.get_by_test_id('library-bulk-bar')
     expect(bar).to_be_visible()
-    _end_clears_bar(page, bar, page.get_by_test_id('search-more'))
+    # The next pages are read as the end nears; the last tile of the last page is what must clear.
+    scroll_to_end(page, 'search-more')
+    _end_clears_bar(page, bar, page.get_by_test_id('photo-tile').last)
 
 
 def test_the_people_grid_ends_above_the_selection_bar(stub, page, app_url):

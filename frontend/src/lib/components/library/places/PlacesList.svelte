@@ -12,10 +12,10 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import PlaceCard from '$components/library/places/PlaceCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -147,7 +147,7 @@
       <Skeleton block class="aspect-[4/3]" />
     {/each}
   </div>
-{:else if pager.error}
+{:else if pager.error && pager.items.length === 0}
   <ErrorState
     title="Your places did not load"
     message={pager.error}
@@ -201,14 +201,16 @@
     {/each}
   </ul>
   {#if pager.hasMore}
-    <div class="flex justify-center py-4">
-      <Button
-        loading={pager.loadingMore}
-        data-testid="places-more"
-        onclick={() => void pager.loadMore()}
-      >
-        Show more places
-      </Button>
-    </div>
+    <InfiniteFooter
+      shown={pager.items.length}
+      total={pager.total}
+      capped={pager.totalCapped}
+      unknown={pager.totalUnknown}
+      noun="places"
+      loading={pager.loadingMore}
+      error={pager.error}
+      testid="places-more"
+      onmore={() => pager.loadMore()}
+    />
   {/if}
 {/if}

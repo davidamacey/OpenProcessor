@@ -241,6 +241,12 @@ allow-list. Tests use the neutral widget domain (`WIDGET_TAG_PROFILE`, `widgetTa
   trap and restore, backdrop click). No page hand-rolls a backdrop; `modal.scan.test.ts`
   fails on `svelte-ignore a11y_click_events_have_key_events` outside `Modal.svelte`.
 - Server streams: `openStream()` in `src/lib/sse.ts`.
+- Long lists: nothing is pressed to read more. A list ends in `$components/ui/InfiniteFooter.svelte`
+  (the count, a spinner, the served error with a Retry); it reads the next page when the foot comes
+  within a screen (`$lib/actions/infiniteScroll`, one read at a time, waits after a failed one).
+  `createPager` keeps a list's rows for Back through `$lib/listCache` (`cacheKey`,
+  `loadFirst({ restore: true })`, `remember()`, the `restoreScroll` action); never `localStorage`.
+  A test drives the foot with `stubSentinels()` (`$lib/test/sentinel`).
 - Counts that may be `null` (an artifact written before the field existed) render through
   `formatCount()` as an em dash, never 0.
 

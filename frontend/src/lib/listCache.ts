@@ -36,7 +36,7 @@ export function listKey(
     .filter(([, v]) => v !== null && v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}=${String(v)}`);
-  return `${scoped()}|${route}|${parts.join('&')}`;
+  return [scoped(), route, parts.join('&')].join('|');
 }
 
 /** An LRU of a few entries, each with a weight (its rows), and the scroll position it was left at. */

@@ -8,6 +8,7 @@ import { API_PREFIX, setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import { testProject } from '$lib/test/fixtures/projects';
 import { mountUi, snip } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { projectsStore } from '$stores/projects.svelte';
 import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
 import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
@@ -17,6 +18,7 @@ import type {
   IdentityTextPolicy,
 } from '$contracts/ts/libraryWire';
 
+const sentinels = stubSentinels();
 const api = vi.hoisted(() => ({
   getIdentityTextWords: vi.fn(),
   getIdentityTextPolicy: vi.fn(),
@@ -283,7 +285,7 @@ describe('the groups', () => {
     expect(el.querySelector('[data-testid=groups-more]')).not.toBeNull();
   });
 
-  it('adds the next page when Show more groups is pressed, once, and drops a repeated group', async () => {
+  it('adds the next page when the end of the list nears, once, and drops a repeated group', async () => {
     const second = { ...GROUP, text: 'ZX9988QWE123' };
     second.representative = { ...GROUP.representative, same_text_as: 'c7:b2' };
     api.listIdentityTextGroups
@@ -295,7 +297,7 @@ describe('the groups', () => {
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid=groups-more]')).not.toBeNull(),
     );
-    el.querySelector<HTMLButtonElement>('[data-testid=groups-more]')!.click();
+    sentinels.enter();
     await vi.waitFor(() =>
       expect(el.querySelectorAll('[data-testid=group-card]')).toHaveLength(2),
     );
@@ -420,7 +422,7 @@ describe('the photos of a text', () => {
     );
     expect(words(tiles[1]!)).toContain('No class yet');
     expect(words(el.querySelector('[data-testid=photos-total]')!)).toBe('3 photos');
-    el.querySelector<HTMLButtonElement>('[data-testid=photos-more]')!.click();
+    sentinels.enter();
     await vi.waitFor(() =>
       expect(el.querySelectorAll('[data-testid=photo-tile]')).toHaveLength(3),
     );

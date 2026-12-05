@@ -7,6 +7,7 @@
    */
   import { onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -128,15 +129,16 @@
       </ul>
     </div>
     {#if ctl.hasMore}
-      <div class="mt-4 flex justify-center">
-        <Button
-          loading={ctl.groupsLoading}
-          onclick={() => void ctl.loadGroups(true)}
-          data-testid="load-more"
-        >
-          Show more groups
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={ctl.groups.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="groups"
+        loading={ctl.groupsLoading}
+        testid="load-more"
+        onmore={() => ctl.loadGroups(true)}
+      />
     {/if}
   {/if}
 </PageShell>

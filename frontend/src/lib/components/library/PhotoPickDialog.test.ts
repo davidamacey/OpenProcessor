@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import PhotoPickDialog from './PhotoPickDialog.svelte';
 
+const sentinels = stubSentinels();
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -50,7 +52,7 @@ describe('PhotoPickDialog', () => {
     expect(document.body.textContent).toContain('The lead.');
     expect(ids()).toEqual(['p1', 'p2']);
     expect(read.mock.calls[0]![0]).toBeNull();
-    press('add-photos-more');
+    sentinels.enter();
     await settle();
     expect(read.mock.calls[1]![0]).toBe('c2');
     expect(ids()).toEqual(['p1', 'p2', 'p3']);
@@ -68,7 +70,7 @@ describe('PhotoPickDialog', () => {
     await settle();
     document.querySelector<HTMLInputElement>('[data-image-id="p1"]')!.click();
     flushSync();
-    press('add-photos-more');
+    sentinels.enter();
     await settle();
     document.querySelector<HTMLInputElement>('[data-image-id="p2"]')!.click();
     flushSync();

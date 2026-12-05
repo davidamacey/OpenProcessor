@@ -8,7 +8,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -17,7 +17,6 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { StackSummary } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { apiErrorText } from '$lib/api_errors';
   import { STACKS_PAGE_LIMIT, listStacks } from '$lib/api_libraryStacks';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import FindNearCopies from '$lib/components/library/stacks/FindNearCopies.svelte';
@@ -131,20 +130,17 @@
       </ul>
     </div>
     {#if list.nextCursor}
-      <div class="mt-4 flex justify-center">
-        <Button
-          loading={list.moreBusy}
-          onclick={() => void list.more()}
-          data-testid="load-more"
-        >
-          Show more stacks
-        </Button>
-      </div>
-      {#if list.moreError}
-        <p class="mt-2 text-center text-meta text-danger-text" role="alert">
-          {apiErrorText(list.moreError)}
-        </p>
-      {/if}
+      <InfiniteFooter
+        shown={list.items.length}
+        total={list.total}
+        capped={list.totalCapped}
+        unknown={list.totalUnknown}
+        noun="stacks"
+        loading={list.moreBusy}
+        error={list.moreError}
+        testid="load-more"
+        onmore={() => list.more()}
+      />
     {/if}
   {/if}
 </PageShell>

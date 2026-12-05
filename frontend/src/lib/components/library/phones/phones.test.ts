@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { toastStore } from '$stores/toast.svelte';
 import type { PhoneDevice, PhoneScreenWords } from '$contracts/ts/libraryWire';
 
@@ -23,6 +24,8 @@ import ConnectPhoneDialog from './ConnectPhoneDialog.svelte';
 import ForgetPhoneDialog from './ForgetPhoneDialog.svelte';
 import PhoneRow from './PhoneRow.svelte';
 import PhonesPage from '../../../../routes/p/[project]/library/phones/+page.svelte';
+
+const sentinels = stubSentinels();
 
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
@@ -160,7 +163,7 @@ describe('the Phones page', () => {
     getPhoneDevices.mockResolvedValueOnce(
       devices([device({ device_id: 'dev-2', name: 'Two' })]),
     );
-    click(root.querySelector('[data-testid="phones-more"]'));
+    sentinels.enter();
     await settle();
     expect(getPhoneDevices).toHaveBeenLastCalledWith('c2', expect.anything());
     expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(2);

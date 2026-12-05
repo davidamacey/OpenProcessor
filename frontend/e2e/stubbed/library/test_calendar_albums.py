@@ -10,6 +10,7 @@ import re
 from calendar_stub import ALBUM_ID, SENTENCE_NO_PHOTOS, SENTENCE_STALE_EVENT, serve_calendar
 from fixtures.wire import library_model
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import scroll_to_end
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import hold
@@ -65,10 +66,8 @@ def test_show_more_reads_the_next_page_by_cursor(stub, page, app_url):
     serve_calendar(stub, n_albums=14)
     _open(page, app_url, ready='suggestion-row')
     rows = page.get_by_test_id('suggestion-row')
-    expect(rows).to_have_count(12)
-    page.get_by_test_id('suggestions-more').click()
+    scroll_to_end(page, 'suggestions-more')
     expect(rows).to_have_count(14, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('suggestions-more')).to_have_count(0)
 
 
 def test_no_suggestions_says_why_and_a_failed_read_can_be_tried_again(stub, page, app_url):
@@ -243,11 +242,9 @@ def test_add_photos_lists_the_candidates_pages_them_adds_the_chosen_and_undoes(s
     _open(page, app_url, ALBUM, 'add-to-album')
     page.get_by_test_id('add-to-album').click()
     checks = page.get_by_test_id('add-photo-check')
-    expect(checks).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('add-photo-mark')).to_have_text('You took it out')
-    page.get_by_test_id('add-photos-more').click()
+    scroll_to_end(page, 'add-photos-more')
     expect(checks).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('add-photos-more')).to_have_count(0)
     checks.first.check()
     page.get_by_test_id('add-photos-submit').click()
     expect(page.get_by_text('1 photo added to the album')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

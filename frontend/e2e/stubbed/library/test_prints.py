@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import scroll_to_end
 from playwright.sync_api import expect
 from prints_stub import PRINTS_URL, STALE, default_prints, serve_prints
 from stub_places_search import hold
@@ -65,10 +66,9 @@ def test_a_long_list_pages_by_the_served_cursor(stub, page, app_url):
     data.page_size = 5
     serve_prints(stub, data)
     _open(page, app_url)
-    expect(page.get_by_test_id('print-card')).to_have_count(5)
-    page.get_by_test_id('more-prints').click()
-    expect(page.get_by_test_id('print-card')).to_have_count(10)
-    assert data.list_requests[1]['after'] == ['5']
+    scroll_to_end(page, 'more-prints')
+    expect(page.get_by_test_id('print-card')).to_have_count(12, timeout=ACTION_TIMEOUT_MS)
+    assert [q['after'] for q in data.list_requests if 'after' in q][:2] == [['5'], ['10']]
 
 
 def test_a_book_is_made_from_a_memory_and_opens_in_the_editor(stub, page, app_url):

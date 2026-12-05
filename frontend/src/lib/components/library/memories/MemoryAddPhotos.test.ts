@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import MemoryAddPhotos from './MemoryAddPhotos.svelte';
+
+const sentinels = stubSentinels();
 
 const getMemoryCandidates = vi.fn();
 const addMemoryPhotos = vi.fn();
@@ -80,9 +83,7 @@ describe('Add photos to a memory', () => {
     render();
     await settle();
     expect(getMemoryCandidates).toHaveBeenNthCalledWith(1, 'm1', null, expect.anything());
-    [...document.querySelectorAll('button')]
-      .find((b) => b.textContent!.toLowerCase().includes('more'))!
-      .click();
+    sentinels.enter();
     await settle();
     expect(getMemoryCandidates).toHaveBeenNthCalledWith(2, 'm1', 'c2', expect.anything());
     expect(checks()).toHaveLength(2);

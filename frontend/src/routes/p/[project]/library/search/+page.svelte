@@ -12,6 +12,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ClassChip from '$components/library/ClassChip.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import FilterBar from '$components/library/FilterBar.svelte';
   import FilterChip from '$components/library/FilterChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
@@ -193,6 +194,8 @@
     void goto(resolve(photoHref(photo.image_id, viewerContextFor(asked)) as '/'));
   }
 
+  // The first read failed; a page read later that failed is shown at the foot of the list instead.
+  const failedFirst = $derived(results.error !== null && results.items.length === 0);
   const list = new FlatPhotoList(
     SEARCH_SCOPE,
     () => asked.filter,
@@ -521,7 +524,7 @@
       style:padding-bottom={clearPadding()}
       data-testid="search-results"
     >
-      {#if searching && !results.loading && !results.error}
+      {#if searching && !results.loading && !failedFirst}
         <CollectionHits hits={collections} />
       {/if}
       {#if !searching}
@@ -538,12 +541,12 @@
         />
       {:else if effective === null || results.loading}
         <div data-testid="search-loading"><PhotoGridSkeleton /></div>
-      {:else if results.error && mismatch}
+      {:else if failedFirst && mismatch}
         <EncoderMismatchNotice title="The search did not finish" message={mismatch} />
-      {:else if results.error}
+      {:else if failedFirst}
         <ErrorState
           title="The search did not finish"
-          message={results.error}
+          message={results.error ?? undefined}
           onretry={() => void results.loadFirst()}
         />
       {:else if results.items.length === 0}
@@ -570,15 +573,17 @@
         {/if}
         <FlatPhotoGrid photos={results.items} {list} />
         {#if results.hasMore}
-          <div class="flex justify-center py-4">
-            <Button
-              loading={results.loadingMore}
-              data-testid="search-more"
-              onclick={() => void results.loadMore()}
-            >
-              Show more photos
-            </Button>
-          </div>
+          <InfiniteFooter
+            shown={results.items.length}
+            total={results.total}
+            capped={results.totalCapped}
+            unknown={results.totalUnknown}
+            noun="photos"
+            loading={results.loadingMore}
+            error={results.error}
+            testid="search-more"
+            onmore={() => results.loadMore()}
+          />
         {/if}
       {/if}
     </div>
