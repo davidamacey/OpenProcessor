@@ -255,6 +255,10 @@ def test_bucket_labels_and_the_revision() -> None:
     assert timeline.bucket_label('2019-06') == 'June 2019'
     assert timeline.bucket_label('2019-06-04') == 'June 4, 2019'
     assert timeline.bucket_label('undated') == 'No date'
+    assert timeline.bucket_short_label('2019') == '2019'
+    assert timeline.bucket_short_label('2019-06') == 'Jun'
+    assert timeline.bucket_short_label('2019-06-04') == 'Jun 4'
+    assert timeline.bucket_short_label('undated') == 'No date'
     served = [('2020-06', 3), ('undated', 2)]
     assert timeline.buckets_revision(served) == timeline.buckets_revision(list(served))
     assert timeline.buckets_revision(served) != timeline.buckets_revision(

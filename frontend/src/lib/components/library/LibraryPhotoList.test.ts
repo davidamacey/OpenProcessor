@@ -22,6 +22,7 @@ vi.mock('$lib/api_library', async () => {
         {
           key: '2024-05',
           label: 'May 2024',
+          short_label: 'May',
           count: 3,
           first_taken_local: null,
           last_taken_local: null,

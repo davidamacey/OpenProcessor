@@ -24,6 +24,8 @@
     type SendCounts,
     type SendTarget,
   } from '$lib/library/sendToProject';
+  import { listProjectPages } from '$lib/projects/projectPages';
+  import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import SendDone from './SendDone.svelte';
 
@@ -36,12 +38,23 @@
 
   type Target = 'existing' | 'new';
   let target = $state<Target>('existing');
-  // The project list says which are labelling workspaces; only the active write targets.
+  // The project list says which are labelling workspaces; only the active write targets. The
+  // store's list is one served page, so the targets are paged in (the served list has no kind
+  // filter).
+  let projects = $state<ProjectSummary[]>([]);
   const workspaces = $derived(
-    projectsStore.list.filter(
+    projects.filter(
       (p) => (p as { kind?: unknown }).kind !== 'library' && p.writable && p.selectable,
     ),
   );
+  $effect(() => {
+    const ctrl = new AbortController();
+    void listProjectPages({ selectable: true }, ctrl.signal).then(
+      (rows) => (projects = rows),
+      () => {},
+    );
+    return () => ctrl.abort();
+  });
   let slug = $state('');
   let newName = $state('');
   let newSlug = $state('');

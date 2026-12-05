@@ -61,6 +61,9 @@
       shownDoc?.sends_images_externally ??
       false,
   );
+  $effect(() => {
+    for (const slug of shownDoc?.active_in ?? []) void projectsStore.ensure(slug);
+  });
   const projectName = (slug: string): string =>
     projectsStore.list.find((p) => p.slug === slug)?.display_name ?? slug;
   const activeHere = $derived(ed.active.active?.active.name === endpointName);

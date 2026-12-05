@@ -11,6 +11,7 @@ import { TimelineStore } from '$lib/library/timelineStore.svelte';
 const bucket = {
   key: '2024-06',
   label: 'June 2024',
+  short_label: 'Jun',
   count: 1,
   first_taken_local: null,
   last_taken_local: null,

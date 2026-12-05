@@ -56,6 +56,33 @@ describe('load', () => {
   });
 });
 
+describe('ensure', () => {
+  it('reads a project past the served first page by its slug and lists it once', async () => {
+    projectsStore.list = Array.from({ length: 50 }, (_, i) =>
+      testProject({ slug: `p-${String(i + 1).padStart(2, '0')}` }),
+    );
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(String(url)).toMatch(/\/projects\/p-52$/);
+      return json({ ...testProject({ slug: 'p-52' }), resources: {} });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await projectsStore.ensure('p-52'))?.slug).toBe('p-52');
+    expect(projectsStore.list.find((p) => p.slug === 'p-52')?.display_name).toBe(
+      'Project p-52',
+    );
+    await projectsStore.ensure('p-52');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers null for a slug the server does not know', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ detail: { code: 'project_not_found' } }, 404)),
+    );
+    expect(await projectsStore.ensure('nope')).toBeNull();
+  });
+});
+
 describe('resolve', () => {
   it('finds a listed, selectable project without a request', async () => {
     const fetchMock = vi.fn();

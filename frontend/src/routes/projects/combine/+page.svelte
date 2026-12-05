@@ -20,27 +20,37 @@
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
   import { kindOf } from '$lib/projects/projectKind';
+  import { listProjectPages } from '$lib/projects/projectPages';
+  import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
 
+  // The store's list is one served page: the sources are every selectable project, paged in.
+  let all = $state<ProjectSummary[]>([]);
   const wizard = createCombineWizard({
-    projectOf: (slug) => projectsStore.list.find((p) => p.slug === slug) ?? null,
+    projectOf: (slug) => all.find((p) => p.slug === slug) ?? null,
   });
 
   let confirmOpen = $state(false);
 
   onMount(() => {
-    return () => wizard.destroy();
+    const ctrl = new AbortController();
+    void listProjectPages({ selectable: true }, ctrl.signal).then(
+      (rows) => (all = rows),
+      () => {},
+    );
+    return () => {
+      ctrl.abort();
+      wizard.destroy();
+    };
   });
 
   // A library is never a combine source (`source_is_library`): its photos leave by send to project.
   const candidates = $derived(
-    projectsStore.list.filter(
-      (p) => p.selectable && p.status === 'active' && kindOf(p) !== 'library',
-    ),
+    all.filter((p) => p.selectable && p.status === 'active' && kindOf(p) !== 'library'),
   );
   const preview = $derived(wizard.preview);
 

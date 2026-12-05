@@ -48,6 +48,13 @@
     sharingName ? (models.find((m) => m.name === sharingName) ?? null) : null,
   );
 
+  // A model promoted elsewhere names its project by slug; the store's list is one page, so read
+  // the ones it lacks.
+  $effect(() => {
+    for (const slug of new Set(models.map((m) => m.project).filter(Boolean)))
+      void projectsStore.ensure(slug!);
+  });
+
   function projectName(slug: string): string {
     return projectsStore.list.find((p) => p.slug === slug)?.display_name ?? slug;
   }
