@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from src.domain.memory_selection import (
     Shot,
+    can_cover,
     drop_weak,
     memory_length,
     standout_pool,
@@ -38,8 +39,8 @@ class Curation:
     moments: list[Shot]
     total: int
     dull: bool
-    """Too few distinct moments (``minimums.event_moments``, or ``minimums.day_moments`` for a routine day):
-    not a memory."""
+    """Too few distinct moments (``minimums.event_moments``, or ``minimums.day_moments`` for a routine day),
+    or none that can be a cover: not a memory."""
     unembedded: int = 0
     """Photos of the pool with no frame vector: nothing says they are distinct beyond the clock, so the build
     logs the count (a library whose embeddings are still being made)."""
@@ -68,6 +69,6 @@ def curate(
     floor = (
         profile.minimums.day_moments if routine and days <= 1 else profile.minimums.event_moments
     )
-    dull = len(moments) < floor
+    dull = len(moments) < floor or not any(can_cover(s) for s in moments)
     total = memory_length(n.photos, n.photos_per_extra_day, n.photos_max, len(moments), days)
     return Curation(moments, total, dull, unembedded)

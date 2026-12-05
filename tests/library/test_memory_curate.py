@@ -110,3 +110,10 @@ def test_a_single_routine_day_needs_the_moments_of_a_full_memory() -> None:
 
 def test_a_routine_stay_of_several_days_needs_only_the_event_floor() -> None:
     assert not curate(_pool(scenes=20, per_scene=3), 3, PROFILE, routine=True).dull
+
+
+def test_a_pool_with_no_photo_that_can_cover_it_is_dull() -> None:
+    hazy = [replace(s, look=0.1 + i / 100) for i, s in enumerate(_pool(scenes=12, per_scene=1))]
+    assert curate(hazy, 1, PROFILE).dull
+    faced = [*hazy[:-1], replace(hazy[-1], faces=((0.3, 0.3, 0.6, 0.6),))]
+    assert not curate(faced, 1, PROFILE).dull

@@ -120,6 +120,33 @@ def test_the_cover_prefers_a_favourite_then_landscape() -> None:
     assert cover_of([tall, wide]) is wide
 
 
+def test_a_hazy_frame_with_nobody_in_it_is_never_the_cover() -> None:
+    hazy = shot(1, 0, 0.95, look=0.2)
+    clear = shot(2, 10, 0.4, look=0.7)
+    assert cover_of([hazy, clear]) is clear
+    person = shot(3, 20, 0.3, look=0.2, faces=((0.4, 0.3, 0.6, 0.6),))
+    assert cover_of([hazy, person]) is person
+    loved = shot(4, 30, 0.1, look=0.2, favourite=True)
+    assert cover_of([hazy, loved]) is loved
+
+
+def test_a_cover_another_memory_has_is_passed_over_while_a_clear_frame_is_left() -> None:
+    best = shot(1, 0, 0.9, look=0.8)
+    other = shot(2, 10, 0.5, look=0.7)
+    assert cover_of([best, other], avoid={1}) is other
+    assert cover_of([best], avoid={1}) is best, 'a memory with one clear frame keeps it'
+    hazy = shot(3, 20, 0.99, look=0.2)
+    assert cover_of([best, hazy], avoid={1}) is best, 'clear beats exclusive'
+
+
+def test_select_passes_the_covers_of_other_memories_to_the_cover_choice() -> None:
+    pool = [shot(i, i * 400, 0.9 - i / 50, look=0.8) for i in range(8)]
+    plain = select(pool, total=6, diversity=0.3, max_chapters=2)
+    taken = plain.cover.shot.photo_key
+    again = select(pool, total=6, diversity=0.3, max_chapters=2, avoid_covers={taken})
+    assert again.cover.shot.photo_key != taken
+
+
 def test_a_selection_is_chronological_with_one_cover_and_reasons() -> None:
     pool = [shot(i, (i % 8) * 5 + (i // 8) * 1500, 0.1 + 0.05 * (i % 8)) for i in range(16)]
     chosen = select(pool, total=8, diversity=0.5, max_chapters=4)

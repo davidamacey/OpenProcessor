@@ -401,6 +401,7 @@ async def _plan(
             diversity=n.diversity,
             max_chapters=n.max_chapters,
             important=important,
+            avoid_covers=frozenset(h.photo_key for h in held if h.cover),
         ),
         spans,
     )

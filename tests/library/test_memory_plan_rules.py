@@ -148,6 +148,15 @@ def test_a_memory_does_not_yield_to_its_own_stored_picks(monkeypatch: pytest.Mon
     assert _keys(draft) & set(range(30))
 
 
+def test_the_cover_is_not_a_cover_another_memory_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = _plan(monkeypatch, _candidate('event'), POOL)
+    taken = first.chosen.cover.shot.photo_key
+    again = _plan(
+        monkeypatch, _candidate('event'), POOL, _held('event', range(taken, taken + 1), cover=taken)
+    )
+    assert again.chosen.cover.shot.photo_key != taken
+
+
 def test_a_routine_single_day_needs_a_full_memory_of_moments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
