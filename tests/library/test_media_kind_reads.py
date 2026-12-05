@@ -885,6 +885,22 @@ _put(
     'day_counts',
 )
 _put(
+    _repo('graph_reads'),
+    'both',
+    'the knowledge graph reads the events and the shown, located photos of the library, a video poster included: '
+    'the visibility rule is the only filter',
+    'PRESENCE_SQL',
+    'CELLS_SQL',
+    'NEIGHBOURS_SQL',
+    'EVENT_PLACES_SQL',
+)
+_put(
+    _repo('face_cut_reads'),
+    'both',
+    'a face tile is cut from its photo, or from the kept still of the video frame it was found in',
+    '_FACES_TO_CUT',
+)
+_put(
     _repo('library_events'),
     'both',
     'the event builder groups every dated row by time and place',
