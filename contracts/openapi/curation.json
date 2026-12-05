@@ -90537,7 +90537,7 @@
     },
     "/curation/auth/login": {
       "post": {
-        "description": "Sign in with an email and password: a new session in the cookie.",
+        "description": "Sign in with an email and password: a new session in the cookie; the session the request\npresented, if any, ends.",
         "operationId": "login_curation_auth_login_post",
         "requestBody": {
           "content": {

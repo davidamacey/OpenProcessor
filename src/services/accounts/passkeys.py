@@ -497,12 +497,17 @@ async def sign_in_options(origin: str | None, context: audit.AuditContext) -> Ce
 
 
 async def sign_in(
-    flow_id: str, credential: dict[str, Any], origin: str | None, context: audit.AuditContext
+    flow_id: str,
+    credential: dict[str, Any],
+    origin: str | None,
+    context: audit.AuditContext,
+    replaces: SessionRecord | None = None,
 ) -> SignedIn:
     """Verify a discoverable-credential assertion and sign the person in with a new session.
 
     Every refusal is one answer (401 ``passkey_failed``); its reason is in the ``sign_in_failed``
-    audit row, and a count that went back shows in the person's activity."""
+    audit row, and a count that went back shows in the person's activity. The session the request
+    presented (``replaces``) ends with the sign-in."""
     party = relying_party(origin)
     await rate_limits.count(
         'passkey_verify_address', rate_limits.address_key(context.ip), context=context
@@ -524,6 +529,7 @@ async def sign_in(
                 now=now,
                 ip=context.ip,
                 user_agent=context.user_agent,
+                replaces=replaces,
             )
             await audit.record_in(
                 session,

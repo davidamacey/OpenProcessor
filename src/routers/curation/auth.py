@@ -206,9 +206,10 @@ async def auth_status(request: Request) -> AuthStatus:
 async def login(
     body: LoginRequest, request: Request, response: Response, _secure: SecureTransport
 ) -> SessionInfo:
-    """Sign in with an email and password: a new session in the cookie."""
+    """Sign in with an email and password: a new session in the cookie; the session the request
+    presented, if any, ends."""
     signed = await sign_in.sign_in_with_password(
-        body.email, body.password, request_context(request)
+        body.email, body.password, request_context(request), request.state.session_record
     )
     set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
     return _info_from_issued(signed.user, signed.passkeys, signed.issued, 'password')
@@ -354,7 +355,11 @@ async def passkey_sign_in_verify(
 ) -> SessionInfo:
     """Verify the passkey's answer: a new session in the cookie."""
     signed = await passkeys.sign_in(
-        body.flow_id, body.credential, request.headers.get('origin'), request_context(request)
+        body.flow_id,
+        body.credential,
+        request.headers.get('origin'),
+        request_context(request),
+        request.state.session_record,
     )
     set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
     return _info_from_issued(signed.user, signed.passkeys, signed.issued, 'passkey')
@@ -462,6 +467,7 @@ async def oidc_callback(
             provider_error=error,
             browser_secret=request.cookies.get(oidc.FLOW_COOKIE),
             request_origin=_request_origin(request),
+            replaces=request.state.session_record,
         )
     except AccountRefusalError as exc:
         return _login_error(exc)

@@ -5,7 +5,8 @@ least 64 bits of entropy from a CSPRNG); the cookie holds it and ``user_sessions
 SHA-256, so a copy of the database holds no usable session. A session ends at the first of: a revoke,
 ``idle_expires_at`` (14 days after the last use, moved forward at most every 5 minutes), the absolute
 ``expires_at`` (90 days from the sign-in) and the person leaving state ``active``. A step-up (password
-confirmation) and a change of role issue a new token and revoke the old session in the same transaction.
+confirmation), a change of role and a sign-in made with a session cookie issue a new token and revoke
+the old session in the same transaction.
 """
 
 from __future__ import annotations
@@ -91,8 +92,12 @@ async def issue(
     now: dt.datetime,
     ip: str | None,
     user_agent: str,
+    replaces: SessionRecord | None = None,
 ) -> IssuedSession:
-    """A new session for a person who just proved who they are (the sign-in is itself a confirmation)."""
+    """A new session for a person who just proved who they are (the sign-in is itself a confirmation).
+    ``replaces`` is the session the request presented: it is revoked in the same transaction, so a
+    sign-in renews the session and the old token is refused on every replica (OWASP Session Management
+    Cheat Sheet, "Renew the Session ID after any privilege level change"; ASVS 7.2.4)."""
     token = new_token()
     expires_at = now + SESSION_ABSOLUTE
     idle = idle_deadline(now, expires_at)
@@ -107,6 +112,8 @@ async def issue(
         ip=ip,
         user_agent=user_agent,
     )
+    if replaces is not None:
+        await accounts.revoke_session(session, replaces.session_key, 'revoked', now)
     return IssuedSession(token, session_key, session_id, expires_at, idle, now, None)
 
 

@@ -231,9 +231,11 @@ async def callback(
     provider_error: str | None,
     browser_secret: str | None,
     request_origin: str | None,
+    replaces: SessionRecord | None = None,
 ) -> Finished:
     """The provider sent the browser back. Every refusal is 4xx ``oidc_failed`` (or a code the sign-in
-    page words): the reason is audited, never shown."""
+    page words): the reason is audited, never shown. A sign-in ends the session the request presented
+    (``replaces``)."""
     settings = account_settings()
     config = _config(settings)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
@@ -277,7 +279,7 @@ async def callback(
         if flow.kind == 'oidc_reauth':
             issued = await _confirm(config, flow, claims, context, now)
         else:
-            issued = await _sign_in(config, settings, claims, context, now)
+            issued = await _sign_in(config, settings, claims, context, now, replaces)
     except AccountRefusalError as refusal:
         await _refuse(context, refusal.code, kind=kind, actor=flow.user_key)
         raise
@@ -359,11 +361,13 @@ async def _first_sign_in(
 
 def _claimed_role(settings: AccountSettings, claims: dict[str, Any]) -> str | None:
     """``admin`` when the role claim lists the administrator group, ``user`` when it lists anything else
-    or nothing, ``None`` when no claim is configured or the token has none."""
+    or nothing, ``None`` when no claim is configured. A token without the claim is an empty list: a
+    provider (Dex) omits ``groups`` for a person in none, and that person must lose the role (fail
+    closed). A claim that is present but neither a string nor a list is malformed and changes nothing."""
     name = settings.oidc_role_claim
-    if name is None or name not in claims:
+    if name is None:
         return None
-    value = claims[name]
+    value = claims.get(name, [])
     groups = [value] if isinstance(value, str) else value
     if not isinstance(groups, list):
         return None
@@ -416,6 +420,7 @@ async def _sign_in(
     claims: dict[str, Any],
     context: audit.AuditContext,
     now: dt.datetime,
+    replaces: SessionRecord | None,
 ) -> IssuedSession:
     async with credential_tx('oidc sign-in') as session:
         user = await accounts.user_by_oidc(session, config.issuer, str(claims['sub']))
@@ -435,6 +440,7 @@ async def _sign_in(
             now=now,
             ip=context.ip,
             user_agent=context.user_agent,
+            replaces=replaces,
         )
         await oidc_flows.set_session_issuer(session, issued.session_key, config.issuer)
         await audit.record_in(
