@@ -434,7 +434,7 @@ def object_truth(folder: Path | None, set_v: SetV) -> ObjectTruth:
 
 
 def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[str, Any]]:
-    """The rows of one truth kind (``frames``, ``moments``, ``text``, ``people``) from DV14's truth folder."""
+    """The rows of one truth kind (``frames``, ``moments``, ``planted_text``, ``natural_text``, ``people``) from DV14's truth folder."""
     if folder is None or set_v is None:
         refuse(f'the {name} truth needs --truth (the truth folder of video set V) and --set-v')
     if name == 'frames':
@@ -448,8 +448,10 @@ def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[
             for f in doc['frames']
             if f['status'] != 'open'
         ]
-    if name == 'text':
-        return [*_spans(folder, set_v, 'text_spans', 'string'), *set_v.planted_text]
+    if name == 'planted_text':
+        return list(set_v.planted_text)
+    if name == 'natural_text':
+        return _spans(folder, set_v, 'text_spans', 'string')
     if name == 'people':
         return _spans(folder, set_v, 'people_spans', 'label')
     raise ValueError(f'unknown truth kind {name}')

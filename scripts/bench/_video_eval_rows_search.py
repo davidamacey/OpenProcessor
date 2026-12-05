@@ -18,6 +18,7 @@ from scripts.bench._video_eval_bars import (
     JOB_TIMEOUT_S,
     MOMENT_IN_SPAN,
     MOMENT_RECALL_RATIO,
+    NATURAL_TEXT_FOUND,
     PEOPLE_APPEARANCES,
     PEOPLE_COUNT_MISMATCH,
     PEOPLE_JOIN,
@@ -300,14 +301,36 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
 
 
 def row_text(ctx: Ctx) -> list[dict[str, Any]]:
-    """Planted strings found by text search: the video in the first 10 with its moment within 2 s. A judged
-    text span names an original: any derived copy that holds it counts (its moment moved to the original's
-    time); a planted string names the one clip that carries it."""
+    """Planted strings found by text search: the video in the first 10 with its moment within 2 s. A planted
+    string names the one clip that carries it (the planting manifest); any derived copy that holds it counts
+    (its moment moved to the original's time). The judged text of the truth folder is natural text (signs,
+    credits): it is reported beside the bar as a diagnostic and never judged by it."""
     set_v = ctx.need_set_v()
-    planted = truth_rows(ctx.truth, set_v, 'text')
     units = video_units(library_items(ctx.api, library_tiles(ctx.api), set_v), set_v)
+    planted = truth_rows(ctx.truth, set_v, 'planted_text')
+    natural = truth_rows(ctx.truth, set_v, 'natural_text')
+    found, anywhere, measured = _text_found(ctx, set_v, units, planted)
+    found_n, anywhere_n, measured_n = _text_found(ctx, set_v, units, natural)
+    lost = not_measurable(set_v, {r['video'] for r in planted})
+    return [
+        judge_rate(TEXT_FOUND_AT_MOMENT, found, measured, found_any_moment=anywhere, **lost),
+        {
+            'bar': NATURAL_TEXT_FOUND,
+            'verdict': 'info',
+            'n': measured_n,
+            'k': found_n,
+            'found_any_moment': anywhere_n,
+            **not_measurable(set_v, {r['video'] for r in natural}),
+        },
+    ]
+
+
+def _text_found(
+    ctx: Ctx, set_v: SetV, units: dict[str, Any], rows: list[dict[str, Any]]
+) -> tuple[int, int, int]:
+    """(rows found at their moment, rows found anywhere, rows measured) of text rows searched by their string."""
     found = anywhere = measured = 0
-    for row in planted:
+    for row in rows:
         want = row['video']
         if want in set_v.copies:
             holders = {c.key for c in set_v.covering(want, row['start_s'], row['end_s'])}
@@ -332,8 +355,7 @@ def row_text(ctx: Ctx) -> list[dict[str, Any]]:
             )
             for t in hits
         )
-    lost = not_measurable(set_v, {r['video'] for r in planted})
-    return [judge_rate(TEXT_FOUND_AT_MOMENT, found, measured, found_any_moment=anywhere, **lost)]
+    return found, anywhere, measured
 
 
 def served_spans(api: Any, image_id: str) -> list[tuple[str, float, float]]:

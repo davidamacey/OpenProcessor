@@ -1,0 +1,2 @@
+# Lane c14-kit10 (chapter 14): the text row scores the planted strings of the manifest; judged text is natural and only reported.
+tests/bench/test_library_eval_video_copies.py::test_text_row_scores_a_judged_string_on_any_copy_and_lists_a_missing_copy	gone: replaced by test_text_row_scores_a_planted_string_on_any_copy_and_lists_a_missing_copy
