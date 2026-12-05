@@ -70,14 +70,17 @@ def per_class_sql() -> str:
 # the frozen test set. An export cuts splits by photo and puts a photo that holds any frozen item in
 # test, so a photo with a held-out item of any class does not count. The rows are read through
 # ``ix_item_state_class_updated`` like ``_PER_CLASS`` and each distinct photo's held-out lookup is
-# ``ix_item_state_photo_rank``; the read stops at ``:limit`` rows.
+# ``ix_item_state_photo_rank``; the read stops at ``:limit`` rows. The lookup is a subquery with ``OFFSET 0``
+# so the planner cannot turn the ``NOT EXISTS`` into an anti join that reads the project's held-out items once
+# per class (O(project), whatever the held-out count the statistics show): the lookup stays by photo.
 _PHOTOS_PER_CLASS = (
     'SELECT k.class_id, t.n FROM unnest(CAST(:class_ids AS integer[])) AS k(class_id) '
     'CROSS JOIN LATERAL (SELECT count(DISTINCT q.photo_key) AS n FROM ('
     'SELECT s.photo_key FROM item_state s '
     'WHERE s.project_id = :project AND s.class_id = k.class_id AND {exportable} '
-    'AND {in_choice} AND NOT s.holdout AND NOT EXISTS (SELECT 1 FROM item_state h '
-    'WHERE h.photo_key = s.photo_key AND h.project_id = :project AND h.holdout) '
+    'AND {in_choice} AND NOT s.holdout AND NOT EXISTS (SELECT 1 FROM (SELECT h.holdout '
+    'FROM item_state h WHERE h.photo_key = s.photo_key AND h.project_id = :project OFFSET 0) f '
+    'WHERE f.holdout) '
     'LIMIT :limit) q) t'
 )
 

@@ -74,6 +74,12 @@ def planned(pg):
                 'class_validated = false WHERE project_id = %s AND item_key %% 100 = 0',
                 (project,),
             )
+            # a frozen test set of one item in a hundred (a project that exports holds one): without it the
+            # planner reads the held-out side as one row and its choice of lookup turns on page costs
+            conn.execute(
+                'UPDATE item_state SET holdout = true WHERE project_id = %s AND item_key %% 100 = 50',
+                (project,),
+            )
             # enough analysers that the identity index is the right read of the lookup
             conn.execute(
                 "INSERT INTO analysers (kind, name, version, config_sha256) SELECT 'detector', "
