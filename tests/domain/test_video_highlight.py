@@ -192,6 +192,109 @@ def test_a_video_with_no_sound_is_scored_on_its_pictures_alone() -> None:
     assert 'sound' not in span.reasons
 
 
+# --- natural boundaries ------------------------------------------------------------------------
+
+
+def _inside_a_cue(t_s: float, cues: list[tuple[float, float]]) -> bool:
+    return any(start < t_s < end for start, end in cues)
+
+
+def test_a_span_never_begins_or_ends_inside_a_caption_cue() -> None:
+    cues = [(15.0, 21.5), (22.0, 28.0), (29.0, 31.5), (32.0, 40.0)]
+    span = choose_span(video(60, range(20, 31)), 60.0, cues=cues)
+    assert span is not None
+    assert not _inside_a_cue(span.start_s, cues)
+    assert not _inside_a_cue(span.end_s, cues)
+    assert MIN_SPAN_S <= span.end_s - span.start_s <= MAX_SPAN_S
+
+
+def test_a_cue_gap_is_preferred_to_the_nearest_frame_when_both_ends_would_cut_a_cue() -> None:
+    cues = [(10.0, 20.4), (21.0, 30.4), (31.0, 45.0)]
+    span = choose_span(video(60, range(20, 31)), 60.0, cues=cues)
+    assert span is not None
+    assert 20.4 <= span.start_s <= 21.0
+    assert 30.4 <= span.end_s <= 31.0
+
+
+def test_a_video_that_never_falls_quiet_ends_its_highlight_at_the_end_of_the_video() -> None:
+    sound = curve(9.6, level=-25.0)
+    span = choose_span(video(9, range(9)), 9.6, sound)
+    assert span is not None
+    assert (span.start_s, span.end_s) == (0.0, 9.6)
+
+
+def test_natural_ends_beat_a_slightly_better_stretch_cut_in_the_middle_of_the_sound() -> None:
+    frames = [
+        frame(
+            float(t),
+            quality=10.0 if 10 <= t <= 20 else 9.0 if 40 <= t <= 50 else 1.0,
+            face=0.2,
+            eyes=1.0,
+        )
+        for t in range(60)
+    ]
+    sound = [
+        (t / 10, SILENCE_LUFS if 38.0 <= t / 10 <= 39.5 or 50.5 <= t / 10 <= 52.0 else -25.0)
+        for t in range(600)
+    ]
+    span = choose_span(frames, 60.0, sound)
+    assert span is not None
+    assert span.start_s >= 38.0
+    assert span.end_s <= 52.0
+    assert dict(sound)[span.start_s] <= SPEECH_MIN_LUFS
+    assert dict(sound)[span.end_s] <= SPEECH_MIN_LUFS
+
+
+def test_the_first_frame_of_a_shot_is_a_natural_start_in_sound_that_never_stops() -> None:
+    frames = video(60, range(25, 40), segments={25: 1})
+    sound = curve(60, level=-25.0)
+    span = choose_span(frames, 60.0, sound)
+    assert span is not None
+    assert span.start_s == 25.0
+
+
+# --- sharp enough, with a subject --------------------------------------------------------------
+
+
+def _two_stretches(first_quality: float, second_quality: float, second_face: float) -> list[Frame]:
+    """Sharp, large-faced frames at 10 to 20 s and a second stretch at 40 to 50 s, over blurred empty frames."""
+    frames = []
+    for t in range(60):
+        if 10 <= t <= 20:
+            frames.append(frame(float(t), quality=first_quality, face=0.2, eyes=1.0))
+        elif 40 <= t <= 50:
+            frames.append(frame(float(t), quality=second_quality, face=second_face, eyes=1.0))
+        else:
+            frames.append(frame(float(t), quality=1.0))
+    return frames
+
+
+def test_a_window_softer_than_the_blur_limit_is_rejected_for_a_sharp_one() -> None:
+    frames = _two_stretches(20.0, 25.0, 0.02)
+    ungated = choose_span(frames, 60.0)
+    gated = choose_span(frames, 60.0, blur_limit=22.0)
+    assert ungated is not None
+    assert gated is not None
+    assert ungated.start_s < 20.0  # the larger face wins when blur is not asked about
+    assert gated.start_s >= 40.0
+
+
+def test_a_window_with_no_subject_is_rejected_for_one_with_a_face() -> None:
+    frames = _two_stretches(10.0, 5.0, 0.2)
+    frames = [frame(f.t_s, quality=10.0, motion=0.35) if 10 <= f.t_s <= 20 else f for f in frames]
+    span = choose_span(frames, 60.0)
+    assert span is not None
+    assert span.start_s >= 40.0
+    assert 'faces' in span.reasons
+
+
+def test_when_no_window_passes_the_best_one_is_still_the_highlight() -> None:
+    frames = [frame(float(t), quality=5.0 if 10 <= t <= 20 else 1.0) for t in range(40)]
+    span = choose_span(frames, 40.0, blur_limit=100.0)
+    assert span is not None
+    assert (span.start_s, span.end_s) == (10.0, 20.0)
+
+
 # --- the reasons -------------------------------------------------------------------------------
 
 

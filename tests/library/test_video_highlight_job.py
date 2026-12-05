@@ -102,6 +102,8 @@ class Wired:
             FrameRow(i, float(i), 0, 10.0 if 20 <= i <= 30 else 1.0, 0.0) for i in range(60)
         ]
         self.faces = {i: FaceStats(0.2, 1.0) for i in range(20, 31)}
+        self.cues: list[tuple[float, float]] = []
+        self.blur_limit: float | None = None
         self.eligible = True
         self.saved: list[dict[str, Any]] = []
         self.dropped = 0
@@ -129,6 +131,12 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Wired:
     async def tracks_of_video(*_a: Any) -> list[ObjectTrack]:
         return []
 
+    async def cues_of(*_a: Any) -> list[tuple[float, float]]:
+        return w.cues
+
+    async def blur_limit(*_a: Any) -> float | None:
+        return w.blur_limit
+
     async def save(_s: Any, _p: Any, photo_key: int, **kwargs: Any) -> None:
         w.saved.append({'photo_key': photo_key, **kwargs})
 
@@ -153,6 +161,8 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Wired:
     monkeypatch.setattr(highlights.video_signal_reads, 'frames_of', frames_of)
     monkeypatch.setattr(highlights.video_signal_reads, 'faces_by_frame', faces_by_frame)
     monkeypatch.setattr(highlights.video_object_reads, 'tracks_of_video', tracks_of_video)
+    monkeypatch.setattr(highlights.video_signal_reads, 'cues_of', cues_of)
+    monkeypatch.setattr(highlights.culling_profile, 'blur_limit', blur_limit)
     monkeypatch.setattr(highlights.writer, 'save', save)
     monkeypatch.setattr(highlights.writer, 'drop', drop)
     monkeypatch.setattr(highlights, '_eligible', eligible)
@@ -182,11 +192,34 @@ async def test_the_highlight_is_the_planted_stretch_and_the_sound_was_measured(
     (saved,) = wired.saved
     assert saved['photo_key'] == 501
     assert (saved['start_s'], saved['end_s']) == (20.0, 30.0)
-    assert saved['method'] == 'rubric_v1'
+    assert saved['method'] == 'rubric_v2'
     assert 'faces' in saved['reasons']
     assert done['sound'] is True
     assert len(wired.argvs) == 1
     assert wired.ledger == [('done', None)]
+
+
+@pytest.mark.asyncio
+async def test_the_highlight_is_not_cut_inside_a_caption_cue(wired: Wired) -> None:
+    wired.cues = [(15.0, 20.5), (21.5, 30.5), (31.5, 40.0)]
+    await _run(wired)
+    (saved,) = wired.saved
+    for edge in (saved['start_s'], saved['end_s']):
+        assert not any(start < edge < end for start, end in wired.cues)
+
+
+@pytest.mark.asyncio
+async def test_the_blur_limit_of_the_library_rejects_a_softer_window(wired: Wired) -> None:
+    wired.rows = [
+        FrameRow(i, float(i), 0, 8.0 if 20 <= i <= 30 else 30.0 if 40 <= i <= 50 else 1.0, 0.0)
+        for i in range(60)
+    ]
+    wired.faces = {i: FaceStats(0.2, 1.0) for i in range(20, 31)} | {
+        i: FaceStats(0.2, 1.0) for i in range(40, 51)
+    }
+    wired.blur_limit = 20.0
+    await _run(wired)
+    assert wired.saved[0]['start_s'] >= 38.0
 
 
 @pytest.mark.asyncio

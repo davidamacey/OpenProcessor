@@ -3,9 +3,9 @@
 The job (kind ``library_video_highlight``, queued after a video's analysis) reads what the analysis stored (the
 sampled frames, the faces in them, the object tracks), measures the loudness of the sound with one ffmpeg child
 (``ebur128=metadata=1`` into ``ametadata=mode=print:file=``: ffmpeg's runner keeps only a 64 KiB stderr tail and
-its stdout is the progress pipe, so the values leave through a file in the job's scratch folder) and gives them to
-:func:`src.domain.video_highlight.choose_span`. A highlight is a created output: no highlight is chosen for a video
-a created rule leaves out (a person excluded at ``block`` or ``hide`` level, an unprocessed video while a person
+its stdout is the progress pipe, so the values leave through a file in the job's scratch folder) and gives them,
+with the caption cues and the library's blur limit, to :func:`src.domain.video_highlight.choose_span`. A highlight
+is a created output: no highlight is chosen for a video a created rule leaves out (a person excluded at ``block`` or ``hide`` level, an unprocessed video while a person
 rule exists, the locked folder), and one chosen earlier is dropped when the job runs again after such a rule. The
 video page serves the highlight only while the rules keep the video.
 """
@@ -31,7 +31,7 @@ from src.domain.job_failure import JobFailedError
 from src.domain.video_words import HIGHLIGHT_REASON_WORDS, highlight_words
 from src.schemas.curation.library_video_analysis import MAX_HIGHLIGHT_REASONS, VideoHighlight
 from src.services.jobs.bound import bound_job_project
-from src.services.library import query
+from src.services.library import culling_profile, query
 from src.services.library.exclusion_filters import created_photo_keys
 from src.services.library.job_scratch import STORE_ERRORS, scratch_folder
 from src.services.library.video import ffmpeg, job_common
@@ -224,6 +224,8 @@ async def execute(
         rows = await video_signal_reads.frames_of(session, project, photo_key)
         faces = await video_signal_reads.faces_by_frame(session, project, photo_key)
         tracks = await video_object_reads.tracks_of_video(session, project, photo_key)
+        cues = await video_signal_reads.cues_of(session, project, photo_key)
+        blur_limit = await culling_profile.blur_limit(session, project)
     if not rows:
         await _ledger(ctx, project, photo_key, 'failed', 'no_frames')
         return {'skipped': 'the video has no analyzed frame yet'}
@@ -245,7 +247,11 @@ async def execute(
         logger.warning('video_store_unavailable job_id=%s error=%s', ctx.job_id, type(exc).__name__)
         raise job_common.failure('store_unavailable') from None
     span = video_highlight.choose_span(
-        build_frames(rows, faces, tracks), video['duration_s'] or rows[-1].t_s, curve
+        build_frames(rows, faces, tracks),
+        video['duration_s'] or rows[-1].t_s,
+        curve,
+        cues,
+        blur_limit,
     )
     if span is None:
         return {'skipped': 'the video has no analyzed frame yet'}

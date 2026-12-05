@@ -5,9 +5,12 @@ Every function takes a session inside ``project_tx``. Statements and the index e
 
 * ``frames_of``: ``uq_video_frames_time`` (``photo_key``, ``t_s``), one range of the video's frames in time order;
 * ``faces_by_frame``: ``ix_faces_photo_key`` (the foreign key index of ``faces.photo_key``), the video's faces
-  grouped by their frame in one statement.
+  grouped by their frame in one statement;
+* ``cues_of``: ``uq_video_captions_track`` (leading ``photo_key``) for the video's tracks, then ``pk_video_caption_text``
+  for each track's cues: the times of every caption cue, so a highlight is not cut inside one.
 
-Both are bounded: a video is at most :data:`FRAMES_MAX` frames, and a frame is one row of the second statement.
+Both frame reads are bounded: a video is at most :data:`FRAMES_MAX` frames, and a frame is one row of the second
+statement. The cues are bounded by :data:`CUES_MAX`.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ if TYPE_CHECKING:
 
 FRAMES_MAX: Final = 50_000
 """The most frames one video's highlight reads (a frame a second is 14 hours)."""
+CUES_MAX: Final = 50_000
+"""The most caption cues one video's highlight reads (up to 20 tracks of a long film's cues)."""
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,11 @@ FACES_SQL = text(
     'FROM faces WHERE photo_key = :photo AND project_id = :project AND video_frame_key IS NOT NULL '
     'GROUP BY video_frame_key'
 )
+CUES_SQL = text(
+    'SELECT t.start_s, t.end_s FROM video_captions c '
+    'JOIN video_caption_text t ON t.caption_key = c.caption_key '
+    'WHERE c.photo_key = :photo AND c.project_id = :project ORDER BY t.start_s LIMIT :cap'
+)
 
 
 async def frames_of(session: AsyncSession, project: uuid.UUID, photo_key: int) -> list[FrameRow]:
@@ -78,3 +88,14 @@ async def faces_by_frame(
         )
         for r in rows
     }
+
+
+async def cues_of(
+    session: AsyncSession, project: uuid.UUID, photo_key: int
+) -> list[tuple[float, float]]:
+    """``(start_s, end_s)`` of every caption cue of every track of the video, in time order, at most
+    :data:`CUES_MAX`."""
+    rows = await session.execute(
+        CUES_SQL, {'photo': photo_key, 'project': project, 'cap': CUES_MAX}
+    )
+    return [(float(r.start_s), float(r.end_s)) for r in rows]

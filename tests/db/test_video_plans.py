@@ -509,6 +509,21 @@ def test_the_highlight_job_reads_a_videos_faces_by_the_photo_key_index(world) ->
     )
 
 
+def test_the_highlight_job_reads_a_videos_caption_cues_through_the_track_index(world) -> None:
+    """The statement the highlight job runs (``video_signal_reads.cues_of``): the video's tracks by the unique
+    track index, their cues by the primary key."""
+    from src.db.repos import video_signal_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo': params['video'], 'cap': 50_000},
+        _own(video_signal_reads.CUES_SQL),
+        'video_captions',
+        'uq_video_captions_track',
+    )
+
+
 def test_a_highlight_is_written_and_dropped_by_the_primary_key(world) -> None:
     """The writer's two statements (``video_highlights.SAVE_SQL`` arbitrates on the primary key; ``DROP_SQL`` is a
     primary-key delete)."""
