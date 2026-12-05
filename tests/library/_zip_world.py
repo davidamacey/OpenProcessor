@@ -32,6 +32,9 @@ class Store:
         self.root = root
 
     def _path(self, key: str) -> Path:
+        # The real store names every key under its ``store/`` root; a key without it is a missing file.
+        if not key.startswith('store/'):
+            raise FileNotFoundError(key)
         return self.root / key
 
     def open_read(self, key: str) -> Any:
@@ -82,6 +85,9 @@ class Front:
         out: list[Any] = []
         for i in items:
             self.asked.append(i)
+            assert i.destination.startswith('store/projects/'), (
+                i.destination
+            )  # LocationCopyItem's contract
             if i.key in self.fail:
                 out.append(PhotoPathError(i.key, 'failed', 'unavailable'))
                 continue

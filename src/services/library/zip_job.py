@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 import datetime as dt
 import itertools
+import logging
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
 
+_LOG = logging.getLogger(__name__)
 POLICY_OF_CHOICE: Final = {
     words.KEEP: 'store',
     words.COARSE: 'store_coarse',
@@ -147,6 +149,9 @@ async def _copies(
     made: dict[int, str] = {}
     for plan, item, result in zip(plans, items, results, strict=True):
         if isinstance(result, PhotoPathError):
+            _LOG.warning(
+                'zip copy refused: photo %s, %s: %s', plan.photo_key, result.kind, result.detail
+            )
             tally.left_out.append(
                 {'image_id': str(plan.file.image_id), 'reason': 'location_not_rewritten'}
             )
@@ -321,7 +326,6 @@ async def _write_zip(
         zip_export.zip_key(project_key, ctx.job_id),
     )
     work_dir = zip_export.work_prefix(project_key, ctx.job_id)
-    work = work_dir.removeprefix('store/')
     names, tally = UniqueNames([MANIFEST_NAME]), _Tally()
     path = await asyncio.to_thread(store.reserve_path, part)
     writer = await asyncio.to_thread(ZipWriter, path)
@@ -338,10 +342,12 @@ async def _write_zip(
             async with ctx.session() as session:
                 files = await repo.photo_files(session, project, keys)
             plans = _plan_slice(keys, files, names, numbers)
-            copies = await _copies(client, project_key, work, plans, choice, tally, share=share)
+            copies = await _copies(client, project_key, work_dir, plans, choice, tally, share=share)
             kept = [p for p in plans if choice == words.KEEP or p.photo_key in copies]
             side = (
-                await _sidecars(ctx, client, project, str(project), project_key, work, kept, choice)
+                await _sidecars(
+                    ctx, client, project, str(project), project_key, work_dir, kept, choice
+                )
                 if sidecars
                 else {}
             )
