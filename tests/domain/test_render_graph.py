@@ -33,7 +33,7 @@ def _shot(
         start_s=start_s,
         duration_s=duration_s,
         transition=transition,  # type: ignore[arg-type]
-        transition_s=0.5 if transition == 'dissolve' else 0.0,
+        transition_s=0.5 if transition != 'cut' else 0.0,
         from_=from_,
         to=to,
         photo_aspect=photo_aspect,
@@ -79,6 +79,15 @@ def test_a_cut_joins_by_concat_and_a_dissolve_by_xfade_at_the_next_start() -> No
     assert graph.count('xfade=transition=fade') == 2
     assert 'xfade=transition=fade:duration=0.5:offset=3[' in graph  # title -> a at 3.0 s
     assert 'xfade=transition=fade:duration=0.5:offset=7.8[' in graph  # b -> c at 7.8 s
+
+
+def test_a_slide_is_an_xfade_that_slides_the_next_shot_in() -> None:
+    timeline = _timeline()
+    shots = list(timeline['shots'])  # type: ignore[call-overload]
+    shots[2] = _shot('c', 7.8, 3.0, 'slide', photo_aspect=FOUR_THREE, from_=CROP_43, to=CROP_43)
+    graph = g.build_graph(**{**timeline, 'shots': shots}).filter_complex
+    assert 'xfade=transition=slideleft:duration=0.5:offset=7.8[' in graph  # b -> c
+    assert graph.count('xfade=transition=fade') == 1  # title -> a
 
 
 def test_a_clip_lasts_until_the_next_start_plus_the_next_dissolve() -> None:

@@ -4743,6 +4743,7 @@ export interface TimelineLocateQuery {
 export interface TimelineMotion {
   from: number[];
   to: number[];
+  kind: string | null;
 }
 
 export interface TimelineMusic {
@@ -4806,8 +4807,15 @@ export interface TimelineShot {
   transition_s: number;
   motion: TimelineMotion;
   chapter_title: string | null;
+  chapter_card_s: number | null;
   caption: string | null;
+  split: TimelineSplit | null;
   clip: TimelineClip | null;
+}
+
+export interface TimelineSplit {
+  slot: number;
+  of: number;
 }
 
 export interface TimelineTitleCard {

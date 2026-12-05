@@ -49,7 +49,12 @@ def test_a_person_box_is_recognised_by_the_class_name_not_an_index() -> None:
 def test_the_service_holds_no_sql_the_repository_does() -> None:
     assert not {n for n in dir(ms) if n.endswith('_SQL')}
     assert 'text(' not in Path(ms.__file__).read_text()
-    assert {n for n in dir(reads) if n.endswith('_SQL')} == {'SIZES_SQL', 'FACES_SQL', 'BOXES_SQL'}
+    assert {n for n in dir(reads) if n.endswith('_SQL')} == {
+        'SIZES_SQL',
+        'FACES_SQL',
+        'BOXES_SQL',
+        'CAPTURE_SQL',
+    }
 
 
 def test_every_animal_class_of_the_detector_is_an_animal_box_by_name() -> None:
@@ -62,3 +67,14 @@ def test_every_animal_class_of_the_detector_is_an_animal_box_by_name() -> None:
     )
     assert len(subjects[1].animals) == len(names)
     assert subjects[1].objects == ((0.5, 0.5, 0.9, 0.9),)
+
+
+def test_the_capture_time_and_burst_id_of_a_photo_ride_on_its_subject() -> None:
+    subjects = ms.subjects_from_rows(
+        sizes=[(1, 100, 100), (2, 100, 100)],
+        faces=[],
+        boxes=[],
+        captures=[(1, 1000.5, 'burst-a'), (9, 5.0, None)],
+    )
+    assert (subjects[1].taken_s, subjects[1].burst_id) == (1000.5, 'burst-a')
+    assert (subjects[2].taken_s, subjects[2].burst_id) == (None, None)

@@ -42557,6 +42557,7 @@
                       1.0,
                       0.95
                     ],
+                    "kind": "push_in",
                     "to": [
                       0.08,
                       0.1,
@@ -42646,6 +42647,7 @@
                       1.0,
                       0.95
                     ],
+                    "kind": "push_in",
                     "to": [
                       0.08,
                       0.1,
@@ -77803,6 +77805,7 @@
                     1.0,
                     0.95
                   ],
+                  "kind": "push_in",
                   "to": [
                     0.08,
                     0.1,
@@ -77972,6 +77975,7 @@
               1.0,
               0.95
             ],
+            "kind": "push_in",
             "to": [
               0.08,
               0.1,
@@ -77989,6 +77993,24 @@
             "minItems": 4,
             "title": "From",
             "type": "array"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "still",
+                  "pan",
+                  "push_in",
+                  "pull_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the move is: `still`, `pan` (a window of one size slides), `push_in` or `pull_out`. Read from the rectangles by the server; a value sent is checked against them.",
+            "title": "Kind"
           },
           "to": {
             "items": {
@@ -78146,6 +78168,7 @@
                 1.0,
                 0.95
               ],
+              "kind": "push_in",
               "to": [
                 0.08,
                 0.1,
@@ -78169,6 +78192,19 @@
               }
             ],
             "title": "Caption"
+          },
+          "chapter_card_s": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a chapter's first shot: seconds its title stands over the picture.",
+            "title": "Chapter Card S"
           },
           "chapter_title": {
             "anyOf": [
@@ -78204,6 +78240,17 @@
           "motion": {
             "$ref": "#/components/schemas/TimelineMotion"
           },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineSplit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the shot is one cell of a frame that holds two or three photos at once; the cells are consecutive shots, numbered from 0, and the frame plays from the first cell's start to the last cell's end."
+          },
           "start_s": {
             "minimum": 0.0,
             "title": "Start S",
@@ -78212,7 +78259,8 @@
           "transition": {
             "enum": [
               "cut",
-              "dissolve"
+              "dissolve",
+              "slide"
             ],
             "title": "Transition",
             "type": "string"
@@ -78234,6 +78282,36 @@
           "caption"
         ],
         "title": "TimelineShot",
+        "type": "object"
+      },
+      "TimelineSplit": {
+        "additionalProperties": false,
+        "description": "A shot that shares its frame with the shots next to it: cell `slot` of `of` photos.",
+        "examples": [
+          {
+            "of": 2,
+            "slot": 0
+          }
+        ],
+        "properties": {
+          "of": {
+            "maximum": 3.0,
+            "minimum": 2.0,
+            "title": "Of",
+            "type": "integer"
+          },
+          "slot": {
+            "exclusiveMaximum": 3.0,
+            "minimum": 0.0,
+            "title": "Slot",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot",
+          "of"
+        ],
+        "title": "TimelineSplit",
         "type": "object"
       },
       "TimelineTitleCard": {

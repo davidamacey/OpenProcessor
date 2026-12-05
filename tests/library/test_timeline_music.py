@@ -16,6 +16,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import memory_timeline_reads as reads, music_tracks as tracks
 from src.db.repos.photo_reads import PictureRef
+from src.domain.motion_style import style_of
 from src.services.library import timelines
 from src.services.library.memories import clips
 from src.services.library.render import music
@@ -173,7 +174,8 @@ def test_no_analysed_track_leaves_the_cuts_by_duration_and_no_beats(world: World
     served = _served()
     assert served.timeline.music is None
     assert served.beats == []
-    assert {s.duration_s for s in served.timeline.items} == {2.4}
+    held = [s.duration_s for s in served.timeline.items]
+    assert set(held[1:-1]) == {style_of('calm').hold_s}
 
 
 def test_a_stored_edit_keeps_the_persons_cuts_and_track(world: World) -> None:

@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from scripts.bench import library_eval_framing as ev
-from src.domain import framing
-from src.domain.framing import PhotoSubject, frame_timeline, grow_face, subject_box
+from src.domain import framing, motion_plan
+from src.domain.framing import PhotoSubject, grow_face, subject_box
 from src.domain.memory_timeline import (
     FULL_FRAME,
     Motion,
@@ -25,9 +25,19 @@ from src.domain.memory_timeline import (
     build_timeline,
     drop_shots,
 )
+from src.domain.motion_plan import frame_timeline
+from src.domain.motion_style import DEFAULT_STYLE
 
 
 PRESETS = tuple(framing.PRESET_ASPECT)
+ZOOMS = replace(
+    DEFAULT_STYLE,
+    weights={'push_in': 1.0, 'pull_out': 1.0},
+    within_every=0,
+    split_odds=0.0,
+    zoom_min_area=0.0,
+)
+"""The zooms the framing was first evaluated with: a push and a pull in turn, every join inside a chapter a cut, no shared frames."""
 # a photo of each common shape: 3:2 landscape, 2:3 portrait, 4:3, 1:1, 16:9
 SIZES = ((6000, 4000), (4000, 6000), (4000, 3000), (3000, 3000), (3840, 2160))
 
@@ -103,7 +113,7 @@ def test_every_crop_and_pan_keeps_every_grown_face_or_the_photo_goes_whole(prese
     whole = crops = 0
     for i in range(400):
         subject = _subject(rng, rng.randint(1, 4))
-        framed = framing.frame_shot(subject, preset, zoom_in=i % 2 == 0)
+        framed = framing.frame_shot(subject, preset, move='push_in' if i % 2 == 0 else 'pull_out')
         grown = [list(grow_face(f)) for f in subject.faces]
         a_from, a_to = list(framed.motion.from_), list(framed.motion.to)
         if framed.crop is None:
@@ -126,7 +136,7 @@ def test_every_crop_and_pan_keeps_every_grown_face_or_the_photo_goes_whole(prese
 
 def test_faces_that_no_crop_of_the_aspect_can_hold_put_the_whole_photo_on_a_blurred_fill() -> None:
     wide = PhotoSubject(6000, 4000, faces=((0.05, 0.3, 0.2, 0.5), (0.8, 0.3, 0.95, 0.5)))
-    framed = framing.frame_shot(wide, 'portrait_1080p', zoom_in=True)
+    framed = framing.frame_shot(wide, 'portrait_1080p', move='push_in')
     assert framed.crop is None
     assert framed.motion.from_ == framed.motion.to == FULL_FRAME
     assert not framing.fits_preset(FULL_FRAME, 6000 / 4000, 'portrait_1080p')
@@ -139,15 +149,15 @@ def test_a_photo_of_the_presets_aspect_is_not_a_fill_and_may_be_the_whole_frame(
 
 def test_the_zoom_goes_in_on_one_shot_and_out_on_the_next() -> None:
     subject = PhotoSubject(6000, 4000, faces=((0.45, 0.3, 0.5, 0.4),))
-    zin = framing.frame_shot(subject, 'landscape_1080p', zoom_in=True)
-    zout = framing.frame_shot(subject, 'landscape_1080p', zoom_in=False)
+    zin = framing.frame_shot(subject, 'landscape_1080p', move='push_in')
+    zout = framing.frame_shot(subject, 'landscape_1080p', move='pull_out')
     assert zin.motion.from_ == zout.motion.to
     assert zin.motion.to == zout.motion.from_
     assert zin.motion.to != zin.motion.from_
 
 
 def test_a_photo_with_no_face_or_object_still_gets_a_crop_of_the_aspect() -> None:
-    framed = framing.frame_shot(PhotoSubject(6000, 4000), 'square_1080p', zoom_in=True)
+    framed = framing.frame_shot(PhotoSubject(6000, 4000), 'square_1080p', move='push_in')
     assert framed.crop is not None
     assert framing.fits_preset(framed.crop, 1.5, 'square_1080p')
 
@@ -171,7 +181,7 @@ def _chapter(
         for i in range(n)
     }
     seeds = [ShotSeed(f'p{i}', 'Day 1' if i == 0 else None) for i in range(n)]
-    return build_timeline(seeds, preset=preset, title='t'), subjects  # type: ignore[arg-type]
+    return build_timeline(seeds, preset=preset, title='t', style=ZOOMS), subjects  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize('preset', PRESETS)
@@ -180,7 +190,7 @@ def test_every_cut_between_two_face_shots_of_one_chapter_is_a_matched_cut(preset
     judged = demoted = 0
     for _ in range(40):
         timeline, subjects = _chapter(rng, 12, preset, sides=(0.10, 0.12), near=True)
-        framed = frame_timeline(timeline, subjects)
+        framed = frame_timeline(timeline, subjects, ZOOMS)
         items = framed.items
         for prev, nxt in pairwise(items):
             if nxt.chapter_title is not None:
@@ -202,7 +212,7 @@ def test_no_grown_face_is_cut_by_any_frame_of_a_framed_timeline() -> None:
     rng = random.Random(5)
     for preset in PRESETS:
         timeline, subjects = _chapter(rng, 20, preset)
-        framed = frame_timeline(timeline, subjects)
+        framed = frame_timeline(timeline, subjects, ZOOMS)
         for item in framed.items:
             boxes = [list(f) for f in subjects[item.image_id].faces]
             motion = {'from': list(item.motion.from_), 'to': list(item.motion.to)}
@@ -215,7 +225,7 @@ def test_a_join_that_cannot_align_becomes_a_dissolve_and_keeps_its_start() -> No
     small = PhotoSubject(6000, 4000, faces=((0.45, 0.4, 0.5, 0.48),))
     seeds = [ShotSeed('a', 'c'), ShotSeed('b')]
     timeline = build_timeline(seeds, preset='landscape_1080p', title=None, music=MusicSeed('t'))
-    framed = frame_timeline(timeline, {'a': big, 'b': small})
+    framed = frame_timeline(timeline, {'a': big, 'b': small}, ZOOMS)
     assert framed.items[1].transition == 'dissolve'
     assert framed.items[1].start_s == timeline.items[1].start_s
 
@@ -224,7 +234,7 @@ def test_a_photo_without_a_known_subject_is_left_whole_and_its_cut_stays() -> No
     timeline = build_timeline(
         [ShotSeed('a', 'c'), ShotSeed('b')], preset='landscape_1080p', title=None
     )
-    framed = frame_timeline(timeline, {})
+    framed = frame_timeline(timeline, {}, ZOOMS)
     assert [i.motion.from_ for i in framed.items] == [FULL_FRAME, FULL_FRAME]
     assert framed.items[1].transition == timeline.items[1].transition
 
@@ -232,8 +242,8 @@ def test_a_photo_without_a_known_subject_is_left_whole_and_its_cut_stays() -> No
 def test_framing_twice_changes_nothing() -> None:
     rng = random.Random(3)
     timeline, subjects = _chapter(rng, 10, 'landscape_1080p')
-    once = frame_timeline(timeline, subjects)
-    assert frame_timeline(once, subjects) == once
+    once = frame_timeline(timeline, subjects, ZOOMS)
+    assert frame_timeline(once, subjects, ZOOMS) == once
 
 
 def _without(timeline: Timeline, *dropped: int) -> list[bool]:
@@ -243,10 +253,10 @@ def _without(timeline: Timeline, *dropped: int) -> list[bool]:
 def test_dropping_shots_of_an_unedited_timeline_frames_the_rest_as_a_fresh_timeline() -> None:
     rng = random.Random(21)
     timeline, subjects = _chapter(rng, 12, 'landscape_1080p', sides=(0.10, 0.12), near=True)
-    stored = frame_timeline(timeline, subjects)
+    stored = frame_timeline(timeline, subjects, ZOOMS)
     keep = _without(stored, 3, 7)
-    out = framing.reframe_after_drop(stored, keep, subjects)
-    assert out == frame_timeline(drop_shots(stored, keep), subjects)
+    out = motion_plan.reframe_after_drop(stored, keep, subjects, ZOOMS)
+    assert out == frame_timeline(drop_shots(stored, keep), subjects, ZOOMS)
     judged = 0
     for prev, nxt in pairwise(out.items):
         if nxt.chapter_title is None and nxt.transition == 'cut':
@@ -268,16 +278,16 @@ def test_dropping_shots_of_an_unedited_timeline_frames_the_rest_as_a_fresh_timel
 def test_a_motion_the_person_set_survives_dropping_other_shots() -> None:
     rng = random.Random(22)
     timeline, subjects = _chapter(rng, 10, 'landscape_1080p', sides=(0.10, 0.12), near=True)
-    stored = frame_timeline(timeline, subjects)
+    stored = frame_timeline(timeline, subjects, ZOOMS)
     edited = Motion((0.0, 0.0, 0.9, 0.9), (0.05, 0.05, 0.95, 0.95))
     assert stored.items[5].motion != edited
     items = list(stored.items)
     items[5] = replace(items[5], motion=edited)
     stored = replace(stored, items=tuple(items))
-    out = framing.reframe_after_drop(stored, _without(stored, 2), subjects)
+    out = motion_plan.reframe_after_drop(stored, _without(stored, 2), subjects, ZOOMS)
     assert [i.image_id for i in out.items][4] == 'p5'
     assert out.items[4].motion == edited
-    fresh = frame_timeline(drop_shots(stored, _without(stored, 2)), subjects)
+    fresh = frame_timeline(drop_shots(stored, _without(stored, 2)), subjects, ZOOMS)
     others = [(a, b) for a, b in zip(out.items, fresh.items, strict=True) if a.image_id != 'p5']
     assert all(a.motion == b.motion for a, b in others if a.transition == b.transition)
 
@@ -294,7 +304,7 @@ def test_the_join_a_drop_creates_between_shots_that_cannot_align_becomes_a_disso
     items[1] = replace(items[1], transition='cut')
     items[2] = replace(items[2], transition='cut')
     stored = replace(stored, items=tuple(items))
-    out = framing.reframe_after_drop(stored, [True, False, True], subjects)
+    out = motion_plan.reframe_after_drop(stored, [True, False, True], subjects, ZOOMS)
     assert [i.image_id for i in out.items] == ['a', 'c']
     assert out.items[0].motion == mine
     assert out.items[1].transition == 'dissolve'
@@ -303,7 +313,7 @@ def test_the_join_a_drop_creates_between_shots_that_cannot_align_becomes_a_disso
 
 def test_the_framing_modules_read_no_picture() -> None:
     root = Path(__file__).resolve().parents[2] / 'src' / 'domain'
-    for name in ('framing.py', 'memory_timeline.py'):
+    for name in ('framing.py', 'memory_timeline.py', 'motion_plan.py', 'motion_style.py'):
         text = (root / name).read_text()
         for needle in ('PIL', 'Image.open', 'imread', 'cv2', 'numpy'):
             assert needle not in text, (name, needle)

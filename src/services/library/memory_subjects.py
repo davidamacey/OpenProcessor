@@ -39,9 +39,11 @@ def subjects_from_rows(
     sizes: Iterable[tuple[int, int, int]],
     faces: Iterable[tuple[int, Sequence[float]]],
     boxes: Iterable[tuple[int, Sequence[float], str | None]],
+    captures: Iterable[tuple[int, float | None, str | None]] = (),
 ) -> dict[int, PhotoSubject]:
-    """``photo key -> subject`` from the rows of the three statements; a photo with no row of its
-    own has no boxes of that kind."""
+    """``photo key -> subject`` from the rows of the statements; a photo with no row of its
+    own has no boxes of that kind (and no capture time or burst id)."""
+    taken = {key: (when, burst) for key, when, burst in captures}
     face_of: dict[int, list[Rect]] = defaultdict(list)
     for key, bbox in faces:
         face_of[key].append(_rect(bbox))
@@ -63,14 +65,21 @@ def subjects_from_rows(
             persons=tuple(person_of[key]),
             objects=tuple(object_of[key]),
             animals=tuple(animal_of[key]),
+            taken_s=taken.get(key, (None, None))[0],
+            burst_id=taken.get(key, (None, None))[1],
         )
         for key, width, height in sizes
     }
 
 
 async def photo_subjects(
-    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    *,
+    with_capture: bool = False,
 ) -> Mapping[int, PhotoSubject]:
-    """The subject of each photo among ``photo_keys`` that exists in the project."""
-    rows = await subject_rows(session, project_id, photo_keys)
-    return subjects_from_rows(rows.sizes, rows.faces, rows.boxes)
+    """The subject of each photo among ``photo_keys`` that exists in the project; ``with_capture`` adds
+    when it was taken and its burst id (a slideshow's shared frames read them; the prints do not)."""
+    rows = await subject_rows(session, project_id, photo_keys, with_capture=with_capture)
+    return subjects_from_rows(rows.sizes, rows.faces, rows.boxes, rows.captures)
