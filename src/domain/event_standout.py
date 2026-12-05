@@ -118,22 +118,22 @@ def event_runs(
     events: Sequence[EventFacts], found: Mapping[int, Standout], bar: StandoutBar
 ) -> list[tuple[int, ...]]:
     """The memories the events make: runs of events, each a tuple of keys in time order. Events (not trips)
-    on the same or on consecutive calendar days join while each reaches ``run_member_share`` of the bar's
-    threshold; a run is kept when one of its events is notable. With ``run_member_share`` 0 every notable
-    event is a run of its own. A library with no GPS has no trips, so a stay of several days is found here."""
+    that reach ``run_member_share`` of the bar's threshold join into one run while they lie on the same or on
+    consecutive calendar days; a small event between two of them (a few photos of the evening of a big day) is
+    not a member and breaks nothing. A run is kept when one of its events is notable. With ``run_member_share``
+    0 every notable event is a run of its own. A library with no GPS has no trips, so a stay of several days is
+    found here."""
     member = bar.run_member_share * bar.threshold
     ordered = sorted((e for e in events if e.kind != TRIP), key=lambda e: (e.start_local, e.key))
     runs: list[list[EventFacts]] = []
     for e in ordered:
-        score = found[e.key].score
-        joins = (
+        if bar.run_member_share > 0 and found[e.key].score < member:
+            continue
+        if (
             bar.run_member_share > 0
             and runs
-            and score >= member
-            and found[runs[-1][-1].key].score >= member
             and (e.start_local.date() - max(x.end_local.date() for x in runs[-1])).days <= 1
-        )
-        if joins:
+        ):
             runs[-1].append(e)
         else:
             runs.append([e])
