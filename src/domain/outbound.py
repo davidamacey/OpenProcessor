@@ -128,14 +128,6 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'Settings, Search: set translation to "local" or "off".',
     ),
     OutboundSpec(
-        'hosted_questions',
-        'Typed questions put to a hosted model',
-        'A typed question, as text only with names and places replaced, to {where}. No picture.',
-        'library',
-        'questions',
-        'Settings, Search: set questions to "local" or "off".',
-    ),
-    OutboundSpec(
         'calendar_google',
         'Google Calendar',
         'A sign-in and a request for the entries of the calendars you switched on, to {where}.',

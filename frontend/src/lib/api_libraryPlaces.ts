@@ -114,7 +114,7 @@ export function understand(
   );
 }
 
-/** `POST {L}/search/ask`: starts the job that reads a question with the model. */
+/** `POST {L}/search/ask`: starts the job that reads a question by rules (no model). */
 export function ask(question: string, signal?: AbortSignal): Promise<JobRefWire> {
   const body: AskRequest = { question };
   return apiFetch<JobRefWire>(

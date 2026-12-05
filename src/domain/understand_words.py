@@ -29,6 +29,20 @@ WORDS: dict[str, dict[str, object]] = {
             'meaning': 'meaning',
             'rule': 'advanced rule',
         },
+        'question': {
+            'favourite': 'Favorites',
+            'text': 'Text "{text}"',
+            'media': {'video': 'Videos'},
+        },
+        'ask': {
+            'job_label': 'Reading the question',
+            'done': (
+                'Read from the words of the question and what the library holds; no model was asked.'
+            ),
+            'off': 'Questions are off in the library settings, under Search.',
+            'busy': 'Busy, try again.',
+            'failed': 'The question could not be read. Try again.',
+        },
         'to': ' to ',
         'lookup': {
             'job_label': 'Looking at this photo',

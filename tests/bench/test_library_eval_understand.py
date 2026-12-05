@@ -123,6 +123,24 @@ def test_chips_compare_in_any_order() -> None:
     assert same(EXPECTED, answer([JUNE, ANNA, ITALY], 'pizza'))
 
 
+def test_a_question_truth_lists_chips_only_and_reads_favourite_and_text_chips() -> None:
+    # RQ2's questions hold no `words`: the chips are compared, the leftover words of a question are not
+    expected = {
+        'id': 'Q1',
+        'chips': [
+            {'kind': 'favourite', 'value': True},
+            {'kind': 'text', 'value': 'open late'},
+            {'kind': 'place', 'value': 'country:IT'},
+        ],
+    }
+    favourite = chip('favourite', 'Favorites', 'favourite', {'favourite': True}, 'favourite:true')
+    text = chip('text', 'Text "open late"', 'open late', {'text': '"open late"'}, 'text:open late')
+    assert same(expected, answer([favourite, text, ITALY], 'show me'))
+    assert not same(expected, answer([text, ITALY]))
+    other = chip('text', 'Text "open"', 'open', {'text': '"open"'}, 'text:open')
+    assert not same(expected, answer([favourite, other, ITALY]))
+
+
 def test_a_chip_of_another_kind_or_value_is_wrong() -> None:
     other_kind = chip('keyword', 'Italy', 'in Italy', {'keyword': ['Italy']})
     assert not same(EXPECTED, answer([ANNA, other_kind, JUNE], 'pizza'))
@@ -556,6 +574,33 @@ def test_privacy_is_not_measured_after_only_one_request_of_each_kind() -> None:
     )
 
 
+def score_rows(slices: Any, answers: Any) -> dict[str, dict[str, Any]]:
+    rows = lu.score_privacy(lu.bars_by_name('privacy'), FULL_NEEDLES, slices, answers)
+    return {r['bar']: r for r in rows}
+
+
+def test_questions_no_model_read_send_nothing_and_pass_over_every_question_asked() -> None:
+    done = [{'state': 'done', 'model_label': None}] * lu.PRIVACY_QUESTIONS
+    rows = score_rows(slices_of(0, lu.PRIVACY_LOOKUPS), done)
+    assert {r['verdict'] for r in rows.values()} == {'pass'}
+    assert rows['privacy_question_requests_with_a_picture']['n'] == lu.PRIVACY_QUESTIONS
+    assert rows['privacy_question_requests_with_a_picture']['model_read'] == 0
+
+
+def test_questions_are_not_measured_when_one_did_not_finish_or_a_model_read_one_unrecorded() -> (
+    None
+):
+    done = [{'state': 'done', 'model_label': None}] * (lu.PRIVACY_QUESTIONS - 1)
+    unfinished = [{'state': 'failed', 'model_label': None}, *done]
+    rows = score_rows(slices_of(0, lu.PRIVACY_LOOKUPS), unfinished)
+    assert rows['privacy_private_text_in_requests']['verdict'] == 'not_measured'
+    assert 'did not finish' in rows['privacy_private_text_in_requests']['reason']
+    read = [{'state': 'done', 'model_label': 'Qwen/Test'}, *done]
+    rows = score_rows(slices_of(0, lu.PRIVACY_LOOKUPS), read)
+    assert rows['privacy_private_text_in_requests']['verdict'] == 'not_measured'
+    assert 'recorded 0 of 1 question' in rows['privacy_private_text_in_requests']['reason']
+
+
 def answer_404(*_: Any) -> Any:
     request = httpx.Request('POST', 'http://api/library/search/ask')
     raise httpx.HTTPStatusError(
@@ -616,7 +661,8 @@ def test_privacy_records_only_the_lookups_and_leaves_the_questions_setting_while
 ) -> None:
     api, ctx = recording_api(tmp_path, answer_404)
     (tmp_path / 'rec.jsonl').touch()
-    slices = lu._privacy_actions(ctx)
+    slices, answers = lu._privacy_actions(ctx)
+    assert answers is None
     assert list(slices) == ['lookups']
     assert len(slices['lookups']) == lu.PRIVACY_LOOKUPS
     assert all(path != lu.SETTINGS for path, _ in api.calls)
@@ -627,7 +673,9 @@ def test_privacy_asks_the_control_and_the_questions_when_the_ask_route_exists(
 ) -> None:
     _api, ctx = recording_api(tmp_path, None)
     (tmp_path / 'rec.jsonl').touch()
-    slices = lu._privacy_actions(ctx)
+    slices, answers = lu._privacy_actions(ctx)
+    assert answers is not None
+    assert len(answers) == lu.PRIVACY_QUESTIONS
     assert list(slices) == ['control', 'questions', 'lookups']
     assert len(slices['questions']) == lu.PRIVACY_QUESTIONS
     assert len(slices['lookups']) == lu.PRIVACY_LOOKUPS

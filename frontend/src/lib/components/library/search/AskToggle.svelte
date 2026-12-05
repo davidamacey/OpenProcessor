@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * "Ask in your own words": a switch that sends the box as a question to the model instead of a
-   * sentence to the rules. It is offered only when the library's served `questions` setting is
+   * "Ask in your own words": a switch that sends the box as a question (`POST {L}/search/ask`) instead
+   * of a sentence. The server reads it by rules (favorites, a quoted phrase, videos, a color, then the
+   * sentence); no model is asked. It is offered only when the library's served `questions` setting is
    * not `off`; with it off, or unread, nothing is drawn.
    */
   interface Props {

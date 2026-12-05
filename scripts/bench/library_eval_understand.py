@@ -256,6 +256,10 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
             keys.append(('camera_model', tuple(sorted(fold(m) for m in f['camera_model'] or []))))
         elif kind == 'rule':
             keys.append(rule_key(json.loads(f['rule']), names))
+        elif kind == 'favourite':
+            keys.append(('favourite', True))
+        elif kind == 'text':
+            keys.append(('text', fold(f['text'].strip('"'))))
         else:
             keys.append((kind, chip['chip_id']))
     if members:
@@ -279,6 +283,8 @@ def expected_key(kind: str, value: Any, vocab: Mapping[str, Any]) -> Key:
     if kind == 'rule':
         parts = sorted((expected_key(k, v, vocab) for k, v in value['parts']), key=repr)
         return ('rule', value['match'], tuple(parts))
+    if kind == 'favourite':
+        return ('favourite', bool(value))
     return (kind, fold(value) if kind != 'date' else value)
 
 
@@ -326,10 +332,13 @@ def same_parse(
     vocab: Mapping[str, Any],
     names: Matcher,
 ) -> bool:
-    """Whether the answer shows the expected chips (any order) and the expected leftover words (any order)."""
+    """Whether the answer shows the expected chips (any order) and the expected leftover words (any order).
+    An expected parse with no ``words`` (RQ2's questions, whose truth lists chips only) compares the chips."""
     want = [expected_key(c['kind'], c['value'], vocab) for c in expected['chips']]
     if not _multiset_equal(want, served_keys(understood, names), names):
         return False
+    if 'words' not in expected:
+        return True
     return sorted(fold(' '.join(expected['words'])).split()) == sorted(
         fold(understood['words'] or '').split()
     )
@@ -709,7 +718,7 @@ def row_privacy(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         'calendar': calendar_texts(ctx.work),
     }
     try:
-        slices = _privacy_actions(ctx)
+        slices, answers = _privacy_actions(ctx)
     except fake.RecordingError as exc:
         return [
             not_measured(
@@ -717,7 +726,7 @@ def row_privacy(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
             )
         ]
     return [
-        *score_privacy(bars, needles, slices),
+        *score_privacy(bars, needles, slices, answers),
         *_privacy_translation(ctx, bars),
     ]
 
@@ -726,10 +735,13 @@ def score_privacy(
     bars: Mapping[str, Bar],
     needles: dict[str, list[str]],
     slices: Mapping[str, list[fake.Recorded]],
+    answers: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan the recorded requests for the needles. An empty needle list proves nothing, and a part
     that recorded fewer requests than were sent means some never reached the endpoint: both are
-    "not measured", never a pass."""
+    "not measured", never a pass. ``answers`` are the question answers: a question a model did not read
+    (``model_label`` null) sends no request, so only the ones a model read are expected at the endpoint,
+    and a question that did not finish is "not measured" (without ``answers`` every question is expected)."""
     empty = sorted(kind for kind, names in needles.items() if not names)
     if empty:
         return [
@@ -742,6 +754,20 @@ def score_privacy(
     asked = 'questions' in slices
     questions = slices['questions'] if asked else []
     control = [r.body for r in slices['control']] if asked else []
+    unfinished = sum(1 for a in answers or () if a.get('state') != 'done')
+    if asked and unfinished:
+        return [
+            not_measured(
+                bars,
+                'privacy_private_text_in_requests',
+                f'{unfinished} of {len(answers or ())} questions did not finish',
+            )
+        ]
+    sent = (
+        PRIVACY_QUESTIONS
+        if answers is None
+        else sum(1 for a in answers if a.get('model_label') is not None)
+    )
     innocent = {
         kind: {
             n
@@ -759,12 +785,12 @@ def score_privacy(
         if len(fake.image_urls(r.body)) != 1 or not fake.has_jpeg(r.body)
     )
     picture_in_question = sum(1 for r in questions if fake.image_urls(r.body))
-    if (asked and len(questions) < PRIVACY_QUESTIONS) or len(slices['lookups']) < PRIVACY_LOOKUPS:
+    if (asked and len(questions) < sent) or len(slices['lookups']) < PRIVACY_LOOKUPS:
         return [
             not_measured(
                 bars,
                 'privacy_private_text_in_requests',
-                f'the endpoint recorded {len(questions)} of {PRIVACY_QUESTIONS} question '
+                f'the endpoint recorded {len(questions)} of {sent} question '
                 f'and {len(slices["lookups"])} of {PRIVACY_LOOKUPS} look-up requests: is it the '
                 'active endpoint?',
             )
@@ -787,20 +813,25 @@ def score_privacy(
             bars,
             'privacy_question_requests_with_a_picture',
             picture_in_question,
-            len(questions),
+            max(len(questions), len(answers or ())),
+            model_read=sent,
         )
         if asked
         else not_measured(bars, 'privacy_question_requests_with_a_picture', NOT_BUILT_QUESTIONS),
     ]
 
 
-def _privacy_actions(ctx: Ctx) -> dict[str, list[fake.Recorded]]:
-    """Run the control question, the questions and the look-ups; the recorded requests of each part.
+def _privacy_actions(
+    ctx: Ctx,
+) -> tuple[dict[str, list[fake.Recorded]], list[dict[str, Any]] | None]:
+    """Run the control question, the questions and the look-ups; the recorded requests of each part and
+    the answers of the questions (``None`` when none was asked).
 
     While the ask route answers 404 the question parts are left out (no key in the result), and the
     questions setting is not touched: the look-ups are all that can be recorded."""
     assert ctx.recording is not None
     out: dict[str, list[fake.Recorded]] = {}
+    answers: list[dict[str, Any]] = []
     parts: list[tuple[str, Callable[[], object]]] = [
         (
             'lookups',
@@ -813,7 +844,9 @@ def _privacy_actions(ctx: Ctx) -> dict[str, list[fake.Recorded]]:
             ('control', lambda: ask(ctx.api, CONTROL_QUESTION)),
             (
                 'questions',
-                lambda: [ask(ctx.api, r['text']) for r in ctx.sets.questions[:PRIVACY_QUESTIONS]],
+                lambda: answers.extend(
+                    ask(ctx.api, r['text'])[0] for r in ctx.sets.questions[:PRIVACY_QUESTIONS]
+                ),
             ),
         ]
         set_questions(ctx.api, 'local')
@@ -825,7 +858,7 @@ def _privacy_actions(ctx: Ctx) -> dict[str, list[fake.Recorded]]:
     finally:
         if built:
             set_questions(ctx.api, 'off')
-    return out
+    return out, (answers if built else None)
 
 
 def _fill_photos(ctx: Ctx) -> list[dict[str, Any]]:

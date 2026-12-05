@@ -174,7 +174,8 @@ def without_spans(text: str, tokens: Sequence[Token], spans: Iterable[tuple[int,
         if segment.strip():
             if cut_before:
                 out = _trim(out, _is_opening, front=False)
-            out += segment
+            # the words on both sides of a cut stay apart (no space between two ideographs)
+            out = join_words([out, segment]) if out else segment
             dangling = False
         elif cut_before:
             dangling = True

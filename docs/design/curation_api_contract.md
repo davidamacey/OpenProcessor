@@ -3034,6 +3034,14 @@ the merged `filter` of the applied chips (person, class and keyword are all-of; 
 a date or an album one value; rule chips ANDed), `unsure` and a served `note`. Person, place, date, camera and album chips are applied;
 keyword and class chips, an any-of rule of those only, and a meaning are offered (`applied` false, no term in `filter`) until `apply` names them; a negation (a `none` rule) is always applied.
 Rules and reads only: no model, no job. The photos are `GET {L}/search` with the served `query` as `q` and the served `filter`. See [Search in a sentence](../CURATION.md#search-in-a-sentence).
+`POST {L}/search/ask` (`AskRequest`: `question` of 1 to 300 characters) starts the job `library_search_ask` (queue
+`interactive`, `max_queue_wait_s` 60, soft 30 s, hard 45 s) and answers a `JobRefWire`; `GET {L}/search/ask/{job_id}` answers
+`AskAnswer` (`state` `running`, `done`, `off` or `failed`; `understood`, an `Understood`, when done; a served `note`;
+`model_label`, always null). The question is read by rules, never by a model: the question words file
+(`examples/understand/question_words/en.json`) gives the chips of kind `favourite`, `text` (a quoted phrase, `filter.text`
+exact), `media` (`media_kind`) and `colour`, then the sentence parser reads the rest. With the library setting `questions`
+`off` the state is `off`. The result is cleared by the reaper after an hour (`retention.SHORT_RESULT_KINDS`). See
+[Questions in your own words](../CURATION.md#questions-in-your-own-words).
 `POST {L}/photos/{image_id}/lookup` starts the job `library_lookup` (queue `interactive`, `max_queue_wait_s` 60, soft 120 s, hard
 150 s, one active look-up per `image_id`) and answers a `JobRefWire`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers
 `LookUpAnswer` (`state`, `answer` of at most 400 characters or null, a served `caveat`, `model_label`). The picture goes only to

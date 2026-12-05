@@ -29,4 +29,5 @@ def test_the_interactive_queue_has_a_core_consumer_and_only_label_ops() -> None:
         'op.jobs_a.label_undo',
         'op.library_lookup.run',
         'op.library_print.layout',
+        'op.library_search_ask.run',
     ]

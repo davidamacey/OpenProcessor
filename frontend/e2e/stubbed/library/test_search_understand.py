@@ -18,8 +18,6 @@ from stub_understand import (
     ASK_NOTE,
     FAILED_NOTE,
     FAILURE,
-    MODEL_LABEL,
-    REFUSED_NOTE,
     UNSURE_NOTE,
     serve_understand,
 )
@@ -204,36 +202,29 @@ def test_the_question_switch_is_absent_while_questions_are_off(stub, page, app_u
     expect(page.get_by_test_id('ask-toggle')).to_have_count(0)
 
 
-def test_a_question_shows_a_busy_state_and_then_chips_with_the_model_marked(stub, page, app_url):
+def test_a_question_shows_a_busy_state_and_then_its_chips_with_no_model_mark(stub, page, app_url):
     _, seen = _open(stub, page, app_url, questions='local', running_polls=2)
     toggle = page.get_by_test_id('ask-toggle')
     expect(toggle).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     toggle.check()
-    _search(page, 'What did we eat in Italy 2019')
+    _search(page, 'My favourite pizza in Italy 2019')
     expect(page).to_have_url(re.compile(r'ask=1'))
-    expect(page.get_by_test_id('understood-busy')).to_contain_text('Asking the model')
-    expect(_chips(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
-    model = page.locator('[data-testid=understood-chip][data-source=model]')
-    expect(model).to_have_count(1)
-    expect(model.get_by_test_id('chip-model-mark')).to_contain_text(MODEL_LABEL)
+    expect(page.get_by_test_id('understood-busy')).to_contain_text('Reading the question')
+    expect(_chips(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
+    expect(page.locator('[data-testid=understood-chip][data-kind=favourite]')).to_have_count(1)
+    expect(page.locator('[data-testid=understood-chip][data-source=model]')).to_have_count(0)
     expect(page.get_by_test_id('understood-note')).to_have_text(ASK_NOTE)
-    assert seen['ask'] == [{'question': 'What did we eat in Italy 2019'}]
+    assert seen['ask'] == [{'question': 'My favourite pizza in Italy 2019'}]
     assert len(set(seen['ask_reads'])) == 1 and len(seen['ask_reads']) >= 3
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
-def test_a_refused_or_failed_question_says_the_served_note_and_searches_as_typed(
-    stub, page, app_url
-):
-    _open(stub, page, app_url, '?q=Refuse+me&ask=1', questions='local', running_polls=0)
-    expect(page.get_by_test_id('understood-note')).to_have_text(
-        REFUSED_NOTE, timeout=ACTION_TIMEOUT_MS
-    )
-    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    page.goto(f'{page.url.split("?")[0]}?q=Fail+me&ask=1')
+def test_a_failed_question_says_the_served_note_and_searches_as_typed(stub, page, app_url):
+    _open(stub, page, app_url, '?q=Fail+me&ask=1', questions='local', running_polls=0)
     expect(page.get_by_test_id('understood-note')).to_have_text(
         FAILED_NOTE, timeout=ACTION_TIMEOUT_MS
     )
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_question_that_errors_shows_the_error_and_no_results_until_the_switch_is_turned_off(
@@ -256,9 +247,9 @@ def test_the_question_switch_follows_the_address_and_resets_when_ask_leaves_it(s
     toggle = page.get_by_test_id('ask-toggle')
     expect(toggle).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     toggle.check()
-    _search(page, 'What did we eat in Italy 2019')
+    _search(page, 'My favourite pizza in Italy 2019')
     expect(page).to_have_url(re.compile(r'ask=1'))
-    expect(_chips(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(_chips(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     page.go_back()
     expect(page).not_to_have_url(re.compile(r'ask=1'))
     expect(toggle).not_to_be_checked()

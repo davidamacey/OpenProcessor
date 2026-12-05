@@ -2056,6 +2056,44 @@ as `q` and that `filter`.
   the language file `examples/understand/<language>.json`.
 - The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
 
+## Questions in your own words
+
+With the library setting `questions` on (`local` or `hosted_text_only`), the search box offers "Ask in your own
+words". A question ("show me my favourite pictures of snow in Florence with the text "open" on them") is read by
+rules against what the library already holds, never by a model: no request leaves the server, whichever of the two
+values is set, and no model has to run.
+
+- **The routes.** `POST /curation/projects/{project}/library/search/ask` (`question`, 1 to 300 characters) answers a
+  job reference (`library_search_ask`, on the `interactive` queue, at most 60 s in the queue; the reading itself
+  takes well under a second). `GET /curation/projects/{project}/library/search/ask/{job_id}` answers `AskAnswer`:
+  `state` (`running`, `done`, `off` or `failed`), `understood` when done, a served `note` and `model_label`, which
+  is always null. With `questions` set to `off` the state is `off` and nothing is read.
+- **What is read first.** The question's own words, from `examples/understand/question_words/en.json`: a favorite
+  word ("favourite", "favorite", "starred", "loved") is one `favourite` chip; a phrase in quotes is a `text` chip
+  whose filter is that exact phrase read in the photo (`filter.text`), with its cue words ("the text", "written on
+  it"); "videos" is a `media` chip (`media_kind` `video`), but "only videos or only screenshots" is no chip (no filter
+  holds an any-of of a kind of file and something else) and its words stay words; a color right before "photos",
+  "pictures" or "tint" is a `colour` chip (the color of a thing, "a red umbrella", stays in the words for the meaning
+  search); a street address ("on Hallowby Street") stays words, as the library holds towns, not streets.
+- **Then the sentence.** The rest is read as in [Search in a sentence](#search-in-a-sentence): people, places,
+  dates, cameras, albums, keywords, objects, meanings, "or", "not" and "without", with the same hide rules.
+- **The answer.** `understood` is an `Understood` like a sentence's. The question's own chips are applied; the
+  parser's chips are applied or offered as for a sentence. `query` is what the question is about: the words no
+  applied chip took, without the words that only frame a question ("can you show me", "the ones I"). The photos are
+  `GET .../library/search` with `query` as `q` and the `filter`. Every chip holds words of the question and a served
+  filter term.
+- **Kept briefly.** The answer holds names of the library: it is the job's `result`, cleared by the reaper within
+  the hour. The question is in no log line.
+- **Measured.** On the 100 held-out questions of the chapter 10 question set
+  (`scripts/research/sentence_parser/sets/questions_heldout.jsonl`), read offline against the set's vocabulary, 95
+  have exactly the expected chips (the sentence parser alone: 48). Three of the five misses are a `media` or `colour`
+  chip that the set's expected parses do not have (the set's brief has no such chip kinds); the other two
+  are "only screenshots" read as the screenshot meaning and "without fireworks" (a meaning cannot be excluded).
+- **Limits.** Only English has a question words file, so favorites, quoted text, videos and colors are read in
+  English questions only (the rest is still read in the question's language). Removing one chip of a question
+  reads the sentence again by the sentence rules, so the question's own chips go with it. A text chip is the exact
+  phrase. A number ("how many photos") is not answered as a count: the result list shows how many photos match.
+
 ## Search in other languages
 
 A person can type a search in Spanish, French, German, Portuguese or Chinese and the chips, the words and the

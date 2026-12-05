@@ -284,9 +284,9 @@ class LibrarySettings(LibraryResponse):
     vlm_titles: VlmTitles
     questions: QuestionsSetting = Field(
         default='off',
-        description='Whether a typed question may be put to the model: `off`; `local` (a model on this '
-        'host only); `hosted_text_only` (text only, with names and places replaced, to the active model '
-        'wherever it is). Words the parser did not recognize are sent as typed.',
+        description='Whether the search takes typed questions (`POST .../library/search/ask`): `off`, or '
+        '`local` and `hosted_text_only`, which both turn them on and read them the same way: by rules '
+        'against what the library holds. No question is sent to a model, whichever value is set.',
     )
     search_languages: list[str] = Field(
         default_factory=list,
