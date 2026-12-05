@@ -39,6 +39,7 @@ from src.db.repos.gallery_state import recount_persons
 from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
 from src.db.repos.upserts import any_of
 from src.domain.photo_refresh import CLEAR_CONDITION, CLEARED_TABLES
+from src.domain.storage_keys import motion_clip_key
 
 
 if TYPE_CHECKING:
@@ -258,6 +259,36 @@ async def clear_refreshed(
                 )
         else:
             await session.execute(statement, {'keys': table_keys})
+
+
+CLEAR_MOTION_FILES_SQL = text(
+    'DELETE FROM photo_files pf USING unnest(CAST(:keys AS bigint[]), CAST(:clips AS text[])) '
+    "AS v(photo_key, storage_key) WHERE pf.photo_key = v.photo_key AND pf.role = 'motion' "
+    'AND pf.storage_key = v.storage_key'
+)
+CLEAR_MOTION_CLIPS_SQL = text(
+    'DELETE FROM motion_clips mc USING unnest(CAST(:keys AS bigint[]), CAST(:clips AS text[])) '
+    'AS v(photo_key, storage_key) WHERE mc.photo_key = v.photo_key AND mc.storage_key = v.storage_key'
+)
+
+
+async def clear_derived_motion(
+    session: AsyncSession,
+    photos: Mapping[int, str],
+    *,
+    project_key: int,
+) -> None:
+    """Delete the ``motion`` member row and the clip facts of the clip the front derived from each photo
+    (``photos`` is ``photo_key`` to wire ``image_id``): the file went with the photo's derived folder, and the clip was
+    cut from the old file, which may be no motion photo now. The motion job asks again (the ledger row is cleared) and
+    writes both back when the new file still is one. Only the derived key matches, exactly: an Apple Live Photo's clip
+    is a member file with its own key and stays."""
+    if not photos:
+        return
+    keys = sorted(photos)
+    clips = [motion_clip_key(project_key, photos[k]) for k in keys]
+    for statement in (CLEAR_MOTION_FILES_SQL, CLEAR_MOTION_CLIPS_SQL):
+        await session.execute(statement, {'keys': keys, 'clips': clips})
 
 
 FACES_OF_PHOTOS_SQL = text(

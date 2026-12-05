@@ -11,6 +11,7 @@ section and read no table of a library by a sequential scan:
 * ``folder_files_page`` (the backfill's page of the ingest queue): ``pk_ingest_source_files`` in key order.
 
 * ``reread_for_refresh`` and ``update_photo_contents`` (the refresh of a group): the photo's primary key;
+* ``clear_derived_motion``'s two deletes: ``pk_photo_files`` and ``pk_motion_clips``, one probe per photo;
 * each delete of ``clear_refreshed``: ``ix_detections_photo_key``, ``ix_text_lines_photo_key``, ``pk_photo_places``,
   ``pk_meaning_keep_out``, ``ix_exclusion_candidates_photo``, ``ix_entity_edges_subject``, ``pk_analysis_ledger``;
 * ``forget_gaps``: ``pk_vector_gaps``; ``forget_box_gaps``: ``uq_region_boxes_item_box`` then ``pk_vector_gaps``;
@@ -42,6 +43,8 @@ from src.db.repos.photo_refresh import (
     CLEAR_EDGES_SQL,
     CLEAR_KEEP_OUT_SQL,
     CLEAR_LEDGER_SQL,
+    CLEAR_MOTION_CLIPS_SQL,
+    CLEAR_MOTION_FILES_SQL,
     CLEAR_PHOTO_TEXT_SQL,
     CLEAR_PLACES_SQL,
     DELETE_FACES_SQL,
@@ -78,6 +81,8 @@ LARGE = (
     'face_state',
     'items',
     'region_boxes',
+    'photo_files',
+    'motion_clips',
 )
 """The tables that hold a row per photo or per queued file."""
 FILES = 20_000
@@ -150,6 +155,18 @@ def _seed_derived(conn: Any, project: uuid.UUID) -> None:
         'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
         "SELECT %s, project_id, photo_key, 'failed' FROM photos WHERE project_id = %s",
         (space, project),
+    )
+    conn.execute(
+        'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+        "SELECT photo_key, project_id, 'motion', 'store/clip/' || photo_key || '.mp4', 900 FROM photos "
+        'WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO motion_clips (project_id, photo_key, storage_key, tracks_reader, size_bytes) '
+        "SELECT project_id, photo_key, 'store/clip/' || photo_key || '.mp4', '3', 900 FROM photos "
+        'WHERE project_id = %s',
+        (project,),
     )
     boxes(conn, project, det)
     box_space = make_space(conn, project, version, 'pe_box_v1', target='box')
@@ -312,6 +329,22 @@ def test_each_delete_of_a_refresh_reaches_its_rows_through_an_index_on_the_photo
     plan = _plan(conn, project, statement, {'keys': KEYS})
 
     _assert_indexed(plan, *indexes)
+
+
+@pytest.mark.parametrize(
+    ('statement', 'index'),
+    [(CLEAR_MOTION_FILES_SQL, 'pk_photo_files'), (CLEAR_MOTION_CLIPS_SQL, 'pk_motion_clips')],
+    ids=['member_files', 'clip_facts'],
+)
+def test_the_derived_motion_clips_of_a_group_are_deleted_by_their_primary_key(
+    planner, statement, index
+) -> None:
+    conn, project, _source = planner
+    clips = [f'store/clip/{k}.mp4' for k in KEYS]
+
+    plan = _plan(conn, project, statement, {'keys': KEYS, 'clips': clips})
+
+    _assert_indexed(plan, index)
 
 
 def test_the_pixel_edges_of_a_group_are_found_by_the_subject_index(planner) -> None:

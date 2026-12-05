@@ -93,6 +93,19 @@ def raw_preview_key(project_key: int, sha256: str) -> str:
     )
 
 
+def motion_clip_key(project_key: int, image_id: str) -> str:
+    """The key of the clip the front takes out of an Android motion photo:
+    ``store/projects/<key>/derived/thumbs/<image id>/motion.mp4`` (``native/op_api/src/photo_path/motion_photo.rs``
+    keeps it there). An Apple Live Photo's clip is a member file of its own, never under this name."""
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(project_key).split('/'),
+        derived_keys.THUMBS,
+        derived_keys.check_image_id(image_id),
+        'motion.mp4',
+    )
+
+
 # The kinds of derived file Python may write and delete in the store (the engine's ``DerivedKind``
 # names ``exports``, ``training``, ``snapshots`` and ``video`` in ``native/op_storage/src/keys.rs``).
 STORE_WRITABLE_KINDS = frozenset({'exports', 'training', 'snapshots', 'video'})

@@ -380,3 +380,35 @@ def test_a_refresh_reopens_every_ledger_kind_not_a_list_of_them() -> None:
     sql = ' '.join(str(repo.CLEAR_LEDGER_SQL).lower().split())
 
     assert sql == 'delete from analysis_ledger where photo_key = any(:keys)'
+
+
+@pytest.mark.asyncio
+async def test_a_refreshed_photos_derived_motion_clip_leaves_its_rows_and_no_other_member() -> None:
+    session = _Session()
+
+    await repo.clear_derived_motion(_db(session), {9: 'b' * 32, 7: 'a' * 32}, project_key=12)
+
+    assert [stmt for stmt, _ in session.calls] == [
+        repo.CLEAR_MOTION_FILES_SQL,
+        repo.CLEAR_MOTION_CLIPS_SQL,
+    ]
+    for _, params in session.calls:
+        assert params['keys'] == [7, 9], 'one row-lock order for every group'
+        assert params['clips'] == [
+            f'store/projects/12/derived/thumbs/{"a" * 32}/motion.mp4',
+            f'store/projects/12/derived/thumbs/{"b" * 32}/motion.mp4',
+        ], 'only the clip the front derived: an Apple Live Photo member has another key'
+    files = str(repo.CLEAR_MOTION_FILES_SQL)
+    assert "role = 'motion'" in files
+    assert 'pf.storage_key = v.storage_key' in files, (
+        'the key is matched exactly, never by a prefix'
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_photos_clear_no_motion_rows() -> None:
+    session = _Session()
+
+    await repo.clear_derived_motion(_db(session), {}, project_key=12)
+
+    assert session.calls == []

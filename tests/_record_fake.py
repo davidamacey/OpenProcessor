@@ -282,6 +282,11 @@ class Record:
         gone = set(keys)
         self.ledger = [e for e in self.ledger if e.photo_key not in gone]
 
+    async def clear_derived_motion(
+        self, _s: Any, photos: Mapping[int, str], *, project_key: int
+    ) -> None:
+        self.calls.append(('clear_derived_motion', dict(photos)))
+
     async def update_photo_contents(
         self, _s: Any, _p: Any, rows: Sequence[tuple[int, Any]]
     ) -> None:
@@ -596,6 +601,7 @@ class Record:
             'lock_photos',
             'reread_for_refresh',
             'clear_refreshed',
+            'clear_derived_motion',
             'update_photo_contents',
             'resolve_for_photos',
             'mark_checked',
