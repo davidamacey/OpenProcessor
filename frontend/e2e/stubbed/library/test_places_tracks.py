@@ -370,6 +370,10 @@ def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url
     _track(stub, page, app_url)
     links = page.get_by_test_id('photo-along')
     expect(links).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    # Each entry shows its picture, so a person can tell the photos apart without opening one.
+    expect(links.first.locator('img')).to_have_attribute(
+        'src', re.compile(r'/library/photos/along-1/thumbnail')
+    )
     _viewer_reads_fail(stub)
     links.nth(2).click()
     expect(page).to_have_url(re.compile(rf'/photo/along-4{IN_TRACK}'))

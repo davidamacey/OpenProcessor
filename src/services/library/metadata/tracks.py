@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.project_context import project_api_base
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.erased_originals import clear as clear_tombstones
 from src.db.repos.library_track_reads import (
@@ -43,6 +44,7 @@ from src.db.repos.library_tracks import (
 from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
 from src.domain.date_words import day_words
+from src.domain.derived_keys import cache_key
 from src.domain.gps_track import (
     GpxRefusedError,
     TrackFix,
@@ -65,6 +67,7 @@ from src.schemas.curation.library_metadata import (
     VideoRow,
     Videos,
 )
+from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import (
     cursor_carry,
     decode_cursor,
@@ -354,6 +357,7 @@ async def track_detail(
         )
     page = points[: query.limit]
     more = len(points) > query.limit
+    prefix = project_api_base()
     return Track(
         **track_card(row).model_dump(),
         line=TrackLine(**row['simplified']),
@@ -370,15 +374,20 @@ async def track_detail(
         next_points_cursor=(
             encode_cursor(POINTS_CURSOR_SORT, [page[-1]['seq']]) if more and page else None
         ),
-        photos_along=[
-            PhotoAlong(
-                image_id=to_wire(r['image_id']),
-                taken_utc=_iso_z(as_utc(r['taken_utc'])),
-                lat=r['lat'],
-                lon=r['lon'],
-            )
-            for r in along
-        ],
+        photos_along=[_photo_along(r, prefix) for r in along],
+    )
+
+
+def _photo_along(row: Mapping[str, Any], prefix: str) -> PhotoAlong:
+    image_id = to_wire(row['image_id'])
+    return PhotoAlong(
+        image_id=image_id,
+        thumbnail_url=thumbnail_url(
+            prefix, image_id, cache_key(row['content_sha256'], row['imohash'])
+        ),
+        taken_utc=_iso_z(as_utc(row['taken_utc'])),
+        lat=row['lat'],
+        lon=row['lon'],
     )
 
 

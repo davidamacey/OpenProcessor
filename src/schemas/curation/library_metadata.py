@@ -445,10 +445,15 @@ class TrackPoint(LibraryResponse):
 
 class PhotoAlong(LibraryResponse):
     model_config = example(
-        image_id=MEDIA_ID, taken_utc='2019-06-14T09:12:00Z', lat=38.72, lon=-9.14
+        image_id=MEDIA_ID,
+        thumbnail_url=f'/curation/projects/holiday/images/{MEDIA_ID}/thumbnail?c=0123456789ab',
+        taken_utc='2019-06-14T09:12:00Z',
+        lat=38.72,
+        lon=-9.14,
     )
 
     image_id: str
+    thumbnail_url: str
     taken_utc: str
     lat: float
     lon: float

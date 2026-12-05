@@ -238,6 +238,7 @@ def track_detail(*, photos: bool = True, points: bool = True) -> dict[str, Any]:
         [
             {
                 'image_id': f'along-{i}',
+                'thumbnail_url': thumbnail(f'along-{i}'),
                 'taken_utc': every[i]['t_utc'],
                 'lat': every[i]['lat'],
                 'lon': every[i]['lon'],
@@ -283,6 +284,11 @@ def serve_tracks(
 
     # The track page of a GPX track also asks for the videos recorded along it (none here).
     stub.on('GET', r'/library/tracks/([^/]+)/videos$', _counted([], None, videos=[]))
+    stub.on(
+        'GET',
+        r'/library/photos/along-[^/]+/thumbnail$',
+        lambda request, _m: (200, cover_picture(urlparse(request.url).path), 'image/svg+xml'),
+    )
     stub.on('GET', r'/library/tracks$', tracks)
     stub.on('GET', r'/library/tracks/([^/]+)$', one)
     return cursors

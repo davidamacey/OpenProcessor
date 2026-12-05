@@ -74,3 +74,28 @@ describe('track page header chips', () => {
     ).toEqual(['GPX file']);
   });
 });
+
+describe('photos along the track', () => {
+  it('shows each photo as its picture with the time it was taken', async () => {
+    getTrack.mockResolvedValue(
+      track({
+        photos_along: [
+          {
+            image_id: 'p1',
+            thumbnail_url: '/served/images/p1/thumbnail?c=ab',
+            taken_utc: '2024-06-14T08:30:00Z',
+            lat: 1,
+            lon: 2,
+          },
+        ],
+      }),
+    );
+    const el = mountUi(TrackPage);
+    await settle();
+    const entry = el.querySelector('[data-testid="photo-along"]')!;
+    expect(entry.querySelector('img')!.getAttribute('src')).toContain(
+      '/served/images/p1/thumbnail?c=ab',
+    );
+    expect(entry.textContent).toContain('Photo taken');
+  });
+});
