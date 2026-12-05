@@ -84,3 +84,28 @@ def library(
     )
     present_at(conn, seeded, degree)
     return seeded
+
+
+def event_details(conn: Any, seeded: Seeded) -> None:
+    """One ``event_details`` row per event: a one-hour span, the event ``i`` hours before now (the holidays chunk
+    reads the spans; the seed of the presence plan reads the events by key)."""
+    conn.execute(
+        'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
+        'away_from_home, segmenter_version, analyser_id) '
+        "SELECT k, %(p)s, now()::timestamp - (i || ' hours')::interval, "
+        "now()::timestamp - (i || ' hours')::interval + interval '1 hour', 5, false, '3', %(a)s "
+        'FROM unnest(%(events)s::bigint[]) WITH ORDINALITY AS e(k, i)',
+        {'p': seeded.project, 'a': seeded.analyser, 'events': seeded.events},
+    )
+
+
+def holiday_entities(conn: Any, seeded: Seeded, n: int) -> None:
+    """``n`` holiday entities with their ``holiday_details`` rows, keys ``holiday:PT:holiday <i>``."""
+    conn.execute(
+        'WITH h AS (INSERT INTO entities (project_id, kind, analyser_id, machine_name) '
+        "SELECT %(p)s, 'holiday', %(a)s, 'Holiday ' || g FROM generate_series(1, %(n)s) g "
+        'RETURNING entity_key, machine_name) '
+        'INSERT INTO holiday_details (entity_key, project_id, analyser_id, holiday_key, country_code, '
+        "subdivision) SELECT entity_key, %(p)s, %(a)s, 'holiday:PT:' || lower(machine_name), 'PT', NULL FROM h",
+        {'p': seeded.project, 'a': seeded.analyser, 'n': n},
+    )

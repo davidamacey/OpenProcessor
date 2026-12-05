@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
+from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.library_graph import HolidayDetail
 from src.db.repos.gallery_state import create_machine_entities
@@ -24,13 +25,15 @@ if TYPE_CHECKING:
 HOLIDAY: Final = 'holiday'
 
 
+HOLIDAY_ENTITIES = select(HolidayDetail.holiday_key, HolidayDetail.entity_key).where(
+    HolidayDetail.project_id == bindparam('p', type_=UUID(as_uuid=True))
+)
+"""The holiday key and entity key of every holiday the project holds (G17; ``uq_holiday_details_key``)."""
+
+
 async def holiday_entities(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
-    """Holiday key to entity key for every holiday the project holds (G17, ``uq_holiday_details_key``)."""
-    rows = await session.execute(
-        select(HolidayDetail.holiday_key, HolidayDetail.entity_key).where(
-            HolidayDetail.project_id == project
-        )
-    )
+    """Holiday key to entity key for every holiday the project holds."""
+    rows = await session.execute(HOLIDAY_ENTITIES, {'p': project})
     return {r.holiday_key: r.entity_key for r in rows}
 
 
