@@ -3192,8 +3192,8 @@ services:
 
   loki:
     # Runs as the image's builtin non-root user (uid 10001). Existing
-    # root-owned loki_data volumes need a one-time chown — see
-    # docs/MIGRATION_TRITON_26.md.
+    # root-owned loki_data volumes need a one-time chown:
+    # chown -R 10001:10001 on the loki_data volume.
     image: ${LOKI_IMAGE:-grafana/loki:3.7.11}
     logging: *default-logging
     mem_reservation: 512m

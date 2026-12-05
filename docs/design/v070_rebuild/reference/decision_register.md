@@ -444,7 +444,7 @@ permanent docs.
 | B0 | - | - | - | - | - | (jitter already) | the plan set, `docs/design/README.md` | entries present; frontend #440 present |
 | B1 | leases, registry | `job_busy` window, `registry_not_migrated`, migrate command | lease and registry docs, mapping | upgrade, downgrade note | BA-2, BA-5, new error codes | - | `CLAUDE.md` lock rule; ATTRIBUTION (cachetools) | root (breaking), frontend |
 | B2 | the control plane (data ownership, Postgres, jobs, events), services, queues | job states, `queued`, `cancelling`, `paused` | two roles per project; the removed indexes | Postgres, Valkey, secrets, backup and restore, upgrade and downgrade | `queued`, 202 routes, job listing routes, removed error codes | live-run numbers | `CLAUDE.md`, `SECURITY.md`, `CONTRIBUTING.md` (test tiers), docs-site, ATTRIBUTION (SQLAlchemy, Alembic, psycopg, Celery, kombu, billiard, redis-py, Flower, Valkey, PostgreSQL) | root (breaking), frontend |
-| B3 | supported model families | - | - | engine rebuild | export formats | U-6.2 results | README, MIGRATION_TRITON_26, image_size_audit, export/README, docs-site | root (breaking) |
+| B3 | supported model families | - | - | engine rebuild | export formats | U-6.2 results | README, export/README, docs-site | root (breaking) |
 | B4 | workers | - | - | `API_WORKERS` | `conflicts`, `building` on create, VLM batch 202 | retaken baseline, knob | engineering_standards (J7 exemption) | root, frontend |
 | R-final | - | - | - | release upgrade notes | - | - | `docs/releases/v0.7.0.md`, `RELEASE_CHECKLIST.md`, `docs/design/README.md` | consolidated, then `[0.7.0]` |
 | B5 | GPU pipeline | - | - | - | per sub-batch | all gates | `docs/research/` | root |

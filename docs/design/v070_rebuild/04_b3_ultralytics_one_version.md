@@ -362,9 +362,8 @@ in the same commit as any wire change; lane checks only (section 9).
 
 **B3-W1 Docs for the stage that ships.** Size S.
 - Files: `README.md` (the "YOLO11 exports through the EfficientNMS end2end toolchain" line and the
-  licence paragraph), `docs/MIGRATION_TRITON_26.md` section 4 (still describes the venv re-exec)
-  plus the GPU-18 entry (EfficientNMS_TRT deprecated since TensorRT 10.12, ONNX variant removed in
-  10.16, replacement `INMSLayer`), `docs/image_size_audit.md` (venv layer gone),
+  licence paragraph), the GPU-18 entry (EfficientNMS_TRT deprecated since TensorRT 10.12, ONNX variant removed in
+  10.16, replacement `INMSLayer`; `docs/MIGRATION_TRITON_26.md` and `docs/image_size_audit.md` were deleted in the 5 Dec cleanup),
   `export/README.md`, `docs-site/docs/operations/training-and-promote.mdx` (the note that a
   promoted engine does not fit the ingest detector contract), `docs-site/docs/configuration/advanced.mdx`
   (secondary detector: original-YOLOv5 ONNX only, the official export command), a "Supported model
@@ -566,8 +565,7 @@ v0.7.0 release.
    pattern). The source plan assumed a shared import.
 10. The audit's GPU-14 final ("carry the box format as a Triton model parameter") is superseded by
     per-adapter frames (B3-G1); no Triton parameter is added.
-11. `docs/MIGRATION_TRITON_26.md` section 4 still tells users the export re-execs into
-    `/opt/venv-y11`.
+11. (Done: `docs/MIGRATION_TRITON_26.md`, which still described the venv re-exec, was deleted.)
 12. `model_family_versions_plan.md` header still says "Branch read: `fix/411-r2-round` at
     `4103656b`"; former master plan 7 asked for that line to be corrected when committed. Not yet done.
 13. `requirements-export.txt`'s `onnx-graphsurgeon` comment ("Required for End2End TensorRT NMS")
