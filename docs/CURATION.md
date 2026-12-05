@@ -1407,7 +1407,10 @@ picks, cover and title follow the rules in force; each memory stores the version
 (`memory_details.generator_version`, `memories/<n>`). When a rebuild of a memory made under older rules is not
 written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
 eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
-made. A memory you saved, edited or rendered is never changed or removed by a change of the rules.
+made. The same holds for a suggested memory made under older rules that the rules in force do not make at all (an
+ordinary day that is no standout event any more, say): no build would rebuild it, so it is removed at the end of
+the build rather than waiting `stale_days` with its old picks. A memory you saved, edited or rendered is never
+changed or removed by a change of the rules.
 
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
@@ -1420,7 +1423,7 @@ never taken over or removed: a new trip or event that holds more than `surfacing
 made, as with the memories of an earlier kind.
 
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
-result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
+result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was made under older rules or last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a
