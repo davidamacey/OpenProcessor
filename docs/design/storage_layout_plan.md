@@ -632,16 +632,30 @@ on an unlisted folder or a missing path).
   Clean them with a filtered, listed removal only: no `prune --volumes`. A separate owner decision.
 - **Home-folder caches** (root disk, shared with other projects): unchanged.
 
-## 6. Owner decisions (summary)
+## 6. Owner decisions (answered 5 Dec 2026)
 
-1. Where the shared install lives (2.1). Recommended: `<repo>/artifacts_local/deploy/op-combined`.
-2. The one dataset home (2.2). Recommended: `<repo>/artifacts_local/datasets`, with engine lists made
+1. **Where the shared install lives (2.1): option A**, `<repo>/artifacts_local/deploy/op-combined`. The move
+   happens in the w27 install window (step 8), with the installer flags pointing at the new paths.
+2. **The one dataset home (2.2): option A**, `<repo>/artifacts_local/datasets`. The engine lists are made
    relative.
-3. The 5.3 GB only in `stack_assets` (step 6). Recommended: archive to `<nas>`, then delete.
-4. Four unreferenced Docker tags (step 4).
-5. Work folders: delete `gate_c10_work` and the other `*_work` sets once their gates are closed (step 9).
-6. NAS copies of NAS-less sets, and a NAS private folder for private derived sets (step 9).
-7. Cold storage of large hot sets after the NAS copy is verified (step 9).
-8. A NAS backup target for the install (section 5).
-9. Add `OP_MODEL_CACHE_DIR=<repo>/artifacts_local/models/model-cache` to `<repo>/.env` for the dev stack.
-   Agents do not edit `.env`.
+3. **NAS archive approved** under `<nas>/ai/` (its existing `datasets`, `models` and `cache` folders).
+   - What goes there: cold sets, finished research captures (for example the raw steps of
+     `artifacts_local/native_engine/n1`), old screen-review screenshot rounds and older baselines.
+   - Each archived item is documented so it can be used later, in two places:
+     - an index on the NAS side;
+     - a row in `artifacts_local/datasets/INDEX.md` with the NAS path and how to bring it back.
+   - The NVMe copy is removed only after both of these:
+     - the NAS copy is verified: size, plus sha256 of a sample or a full manifest;
+     - the results and evidence are saved.
+   - Hot test sets that every wave or benchmark uses stay on the NVMe.
+   - NAS copies of the NAS-less public sets (step 9) are approved.
+4. **The owner's private photos never go to `<nas>/ai`.** `private_lib_sample_v1` stays where it is.
+   The other private sets stay on the NVMe too, so no NAS private folder is made.
+5. **The 5.3 GB only in `stack_assets` (step 6):** copy to the NAS model archive, verify, then delete.
+6. **Docker tags (step 4):** keep `ffmpeg-base:8.1.3-2-nofdk`. Remove the `s-trial-triton:*` tags.
+   `s-w2-triton-fixed:libxml2` was not named in the answer, so keep it until the owner says.
+7. **Work folders** (`gate_c10_work` and the other `*_work` and `gate_*` sets): delete each one once its
+   chapter is tagged (step 9).
+8. **NAS backup target for the install (section 5): yes.**
+9. **Still open:** `OP_MODEL_CACHE_DIR=<repo>/artifacts_local/models/model-cache` in `<repo>/.env` for the
+   dev stack. Agents do not edit `.env`, so the owner adds this line himself.
