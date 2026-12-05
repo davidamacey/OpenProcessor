@@ -77,7 +77,9 @@ field `file`):
 curl -s -X POST "$API/curation/projects/cars/datasets/uploads" -F 'file=@my_dataset.zip'
 ```
 
-The 201 answer has `upload_id`, `dataset_path`, `files`, `bytes`; use `dataset_path` as
+The answer is 202 with `upload_id`, `job_id` and `status` (`queued`): the archive is stored
+and its extraction runs as a job. Poll `GET /curation/projects/{project}/jobs/{job_id}`; when it
+completes, `result` has `upload_id`, `dataset_path`, `files` and `bytes`. Use `dataset_path` as
 `source.path`. Extraction accepts only regular files and directories (a symlink or device
 fails the archive) and caps member count, bytes and compression ratio.
 `OP_DATASET_UPLOAD_MAX_BYTES` (default 2 GiB), `OP_DATASET_UPLOAD_MAX_FILES` and
@@ -85,6 +87,10 @@ fails the archive) and caps member count, bytes and compression ratio.
 `upload_limits`.
 
 ## Preview
+
+The `import_key` covers the dataset and the mapping, so preview with the mapping you will
+start with. A first preview with `"mapping": []` is for reading the suggestions; send the final
+`mapping` (and `accept_suggestions`) in a second preview and take the key from that one.
 
 ```bash
 curl -s -X POST "$API/curation/projects/cars/datasets/preview" \
@@ -134,7 +140,7 @@ curl -s -X POST "$API/curation/projects/cars/datasets/imports" \
 ```
 
 `expected_import_key` makes the call 409 `dataset_changed` if the dataset or mapping changed
-since the preview. The answer is 202 with the job; a repeat of a completed import is 200 with
+since the preview, which includes a key taken from a preview made with a different mapping. The answer is 202 with the job; a repeat of a completed import is 200 with
 `reused: true`.
 
 ## Follow and control
@@ -187,6 +193,10 @@ Blocking issues refuse the import with 422 `import_blocked`; `force` bypasses on
 | `class_unmapped`, `class_mapping_conflict`, `class_name_exists`, `class_mapped_to_deprecated` | Mapping problems |
 | `region_profile_required` | A `region` mapping with no active region profile |
 | `names_mismatch`, `manifest_unreadable` | An export that does not match its registry |
+
+Informational issues never block. `no_train_split` says the dataset files its frames under
+splits but none is `train`: an export keeps those splits, so it would hold no training images
+and the training preflight would refuse it.
 
 Common warnings: `label_file_missing`, `label_row_malformed`, `label_class_out_of_range`,
 `label_coords_out_of_range`, `label_box_degenerate`, `image_unreadable`,

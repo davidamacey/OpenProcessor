@@ -2094,7 +2094,7 @@ planning and writing wins.
 | Method | Path | Body | Response | Errors |
 |---|---|---|---|---|
 | GET | `/datasets/formats` | | `DatasetFormatsResponse`: `formats[]`, `issues[]` (the issue catalog), `mapping_actions[]`, `match_kinds[]`, `parents_modes[]`, `processing_modes[]`, `trust_levels[]`, `status_labels`, `upload_limits` | |
-| POST | `/datasets/uploads` | multipart `file` (zip or tar) | `201 {upload_id, dataset_path, bytes, files}` | `413 upload_too_large`, `422 archive_invalid` |
+| POST | `/datasets/uploads` | multipart `file` (zip or tar) | `202 {upload_id, job_id, status}`; the job's `result` has `{upload_id, dataset_path, bytes, files}` | `413 upload_too_large`, `422 archive_invalid` |
 | POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` (`totals.images_already_indexed` = images whose bytes a stored photo already holds, by content) | `422 dataset_path_not_allowed`, `422 export_not_found`, `422 format_undetected`, `503` when the photo front is down |
 | POST | `/datasets/imports` | `DatasetImportRequest` | `202 DatasetImportJob` (`200` with `reused: true` for a completed repeat) | `422 class_mapping_incomplete`, `422 class_mapping_invalid`, `422 import_blocked`, `409 import_busy`, `409 import_resumable`, `409 dataset_changed` |
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
