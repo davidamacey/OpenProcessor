@@ -76,6 +76,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **`./openprocessor restart <service>` applies the current configuration.** It ran `docker compose restart`, which keeps the old container, so a key added to `.env` or a changed mount was silently ignored. It now recreates that one service (`up -d --force-recreate --no-deps <service>`). `restart` with no service is still the plain restart of every service.
 - **One library's face tiles no longer hold up every other library's jobs.** The `library_face_thumbs` job opened and closed an image-engine pool for every photo and ran a whole library in one go on the single library worker, so other projects' library jobs (people, places, keywords, events, memories) waited behind it for an hour or more. It now keeps one engine pool for the run, reads the store once per page to find the photos that still need a tile (and asks the photo front once per page for those whose row holds no content), and is pausable and sliced: after 600 seconds it saves its place and goes to the back of the queue.
 
 - **A video the engine refused still gets its captions.** The captions job (the subtitle streams inside a video and the `.srt` and `.vtt` files beside it) was queued only after a finished analysis, so a video the engine refused (six `mov_text` clips refused `video_codec`) never had its embedded tracks read although it plays. A refusal now queues the captions job. Videos refused before stay as they are until they are analysed again.

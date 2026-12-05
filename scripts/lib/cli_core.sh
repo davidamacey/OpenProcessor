@@ -532,7 +532,7 @@ Service Commands:
                       is ready (bound: OP_READY_TIMEOUT seconds, default 3600; exit 2 when
                       they are still loading, the services keep going)
   stop                Stop all services
-  restart [service]   Restart service(s)
+  restart [service]   Recreate a service from the current config (all: plain restart)
   logs [service] [-f] View logs (optionally follow)
   status              Show service status and health
   health              Check API health endpoint

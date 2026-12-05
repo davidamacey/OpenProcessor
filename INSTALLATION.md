@@ -610,7 +610,7 @@ directory created. Run `./openprocessor help` for the list.
 | Command | What it does |
 |---|---|
 | `start` / `stop` | `docker compose up -d` / `down` for this install. `start` then waits until the Triton models are loaded and `/ready` answers 200, printing `models READY n of m` while it waits. The wait is bounded by `OP_READY_TIMEOUT` seconds (default 3600); when the models are still loading at the bound it says so and exits 2 (the services keep loading; `./openprocessor status` shows them), and a model that cannot load (missing engine, failed load) exits 1 naming it |
-| `restart [service]` | restart one service or all |
+| `restart [service]` | with a service: recreate it from the current compose files and `.env` (`up -d --force-recreate --no-deps <service>`), so a changed `.env` key or mount takes effect; its dependencies are left running. Without one: `docker compose restart` of every service, which keeps the old containers and does **not** apply configuration changes (use `start` for that) |
 | `logs [service] [-f]` | last 100 lines of a service (50 of all), or follow with `-f` |
 | `status` | containers, then API, Triton and Grafana health on this install's ports, then GPU memory |
 | `health` | print the API `/health` JSON |
