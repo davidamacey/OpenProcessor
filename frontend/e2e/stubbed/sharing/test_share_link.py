@@ -56,7 +56,7 @@ def test_a_gone_cookie_shows_the_served_sentence(stub, page, app_url):
 
 
 def test_an_expired_link_shows_its_served_sentence(stub, page, app_url):
-    sentence = 'This link ended on 31 December 2026. Ask Sam for a new one.'
+    sentence = 'This link ended on December 31, 2026. Ask Sam for a new one.'
     serve_link(stub).open_refusal = (410, sentence)
     _open(page, app_url, '/s/portugal-2019', 'link-refusal')
     expect(page.get_by_role('heading', level=1)).to_have_text('This link has expired')

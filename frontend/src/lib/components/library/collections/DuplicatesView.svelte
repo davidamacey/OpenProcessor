@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
-   * Duplicates: the groups of photos that are the same picture, largest first, each opening
+   * Duplicates: the groups of photos that look alike, largest first, each opening
    * the near-duplicate group dialog: a gallery to compare the members, choose the one to keep and
    * trash the rest, and the "same" or "different" decisions. The open group is the `group` query
    * parameter, so Back from a photo opened large returns to the group. The pictures lie in
    * columns at least `--tile-size` wide, set on the page (the group dialog inside it reads it too)
    * from the person's tile-size slider (the `duplicates` family).
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -20,6 +20,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
+  import { focusNear } from '$lib/actions/focusNear';
   import { plural } from '$lib/format/plural';
   import { pictureSet } from '$lib/library/thumbnailSet';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
@@ -64,6 +65,18 @@
     void ctl.showGroups('image', 'dedup');
     return () => ctl.dispose();
   });
+
+  let grid = $state<HTMLElement>();
+
+  /** The group that was kept is gone from the list, and so is the tile that opened its dialog:
+   *  focus goes to the tile that took its place. */
+  async function groupKept(groupId: string): Promise<void> {
+    const at = ctl.groups.findIndex((g) => g.group_id === groupId);
+    showGroup(null);
+    await ctl.showGroups('image', 'dedup');
+    await tick();
+    if (grid) focusNear(grid, '[data-testid="duplicate-group"]', Math.max(at, 0));
+  }
 
   async function findDuplicates(): Promise<void> {
     await ctl.startRun('image', 'full', 'status');
@@ -126,7 +139,7 @@
       icon="duplicates"
       title={ctl.emptyTitle ?? 'No duplicates found'}
       description={ctl.emptyReason ??
-        'Photos that are the same picture are grouped here so you can keep one.'}
+        'Photos that look alike are grouped here so you can keep one.'}
     >
       {#snippet action()}
         <Button
@@ -142,7 +155,12 @@
   {:else}
     <TileSizeBar family="duplicates" />
     <div>
-      <ul class="tile-grid gap-4" data-testid="duplicate-groups">
+      <ul
+        class="tile-grid gap-4"
+        tabindex="-1"
+        bind:this={grid}
+        data-testid="duplicate-groups"
+      >
         {#each ctl.groups as g (g.group_id)}
           {@const picture = pictureSet(g.representative_thumbnail_url, 1, tile)}
           <li>
@@ -186,16 +204,14 @@
   {/if}
   {#if open}
     {#key open.group_id}
+      {@const groupId = open.group_id}
       <NearDupGroupModal
         level="image"
         group={open}
         onclose={() => showGroup(null)}
         ondecided={() => void ctl.showGroups('image', 'dedup')}
         keep={{
-          onkept: () => {
-            showGroup(null);
-            void ctl.showGroups('image', 'dedup');
-          },
+          onkept: () => void groupKept(groupId),
         }}
       />
     {/key}

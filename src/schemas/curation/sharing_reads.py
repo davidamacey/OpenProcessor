@@ -66,7 +66,7 @@ class LinkView(LibraryResponse):
         guest_name=None,
         upload_files_left=188,
         upload_bytes_left=2_000_000_000,
-        sentence='Shared by Sam. This link works until 31 December 2026.',
+        sentence='Shared by Sam. This link works until December 31, 2026.',
     )
 
     link_id: str

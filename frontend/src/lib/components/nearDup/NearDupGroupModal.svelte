@@ -7,7 +7,7 @@
   served count. The tile size follows `--tile-size` of any ancestor.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -61,6 +61,16 @@
     };
   });
 
+  let keepBar = $state<HTMLElement>();
+
+  /** The question is a dialog over this one; the keep button was disabled while it was read, so
+   *  it never held focus for the dialog to hand back. */
+  async function cancelAsking(): Promise<void> {
+    resolver?.cancel();
+    await tick();
+    keepBar?.querySelector<HTMLElement>('[data-testid="near-dup-keep"]')?.focus();
+  }
+
   const rep = $derived(ctl.detail?.members.find((m) => m.is_representative) ?? null);
   const members = $derived(ctl.detail?.members ?? []);
   /** The title counts the cards below it once they are loaded, so it never promises more than it shows. */
@@ -105,7 +115,7 @@
         ),
       )}
     >
-      Open in Workspace
+      Open in workspace
     </a>
     <button type="button" class="btn-sm" onclick={onclose}>Close</button>
   </header>
@@ -172,6 +182,7 @@
     {#if resolver && resolver.choice !== null}
       <div
         class="sticky bottom-0 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-surface-0 px-4 py-3 md:-mx-5 md:px-5"
+        bind:this={keepBar}
         data-testid="near-dup-keep-bar"
       >
         <Button
@@ -211,7 +222,7 @@
     danger
     busy={resolver.busy}
     onconfirm={() => void resolver.confirm()}
-    oncancel={() => resolver.cancel()}
+    oncancel={() => void cancelAsking()}
   >
     <p class="text-body text-fg-1" data-testid="near-dup-keep-confirm">
       The photo you chose stays in the library. The other

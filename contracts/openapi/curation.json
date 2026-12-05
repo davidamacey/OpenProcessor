@@ -6577,10 +6577,11 @@
           },
           "primary_act": {
             "default": "run",
-            "description": "Served: the act the state asks for first, `run` (back up now) or `check` (restore a copy to test it); the screen makes that one button its main one.",
+            "description": "Served: the act the state asks for first, `run` (back up now), `check` (restore a copy to test it) or `runs` (open the recent backups, where a failed one says why); the screen makes that one button its main one.",
             "enum": [
               "run",
-              "check"
+              "check",
+              "runs"
             ],
             "title": "Primary Act",
             "type": "string"
@@ -37864,7 +37865,7 @@
             "expires_at": "2026-12-31T09:30:00Z",
             "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
             "n_photos": 120,
-            "sentence": "Shared by Sam. This link works until 31 December 2026.",
+            "sentence": "Shared by Sam. This link works until December 31, 2026.",
             "shared_by": "Sam",
             "title": "Portugal 2019",
             "upload_bytes_left": 2000000000,

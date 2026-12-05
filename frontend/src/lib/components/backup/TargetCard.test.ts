@@ -258,6 +258,22 @@ describe('TargetCard', () => {
     expect(acts.filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
   });
 
+  it('makes the recent backups the filled button when the server asks for them, and keeps Back up now enabled', () => {
+    open({
+      target: testTarget({
+        primary_act: 'runs',
+        see_runs_label: 'See the recent backups',
+      }),
+    });
+    expect(byId('target-see-runs').className).toContain('btn-primary');
+    expect(byId('target-run').className).not.toContain('btn-primary');
+    expect(byId('target-run').hasAttribute('disabled')).toBe(false);
+    const acts = ['target-run', 'target-check', 'target-read', 'target-see-runs'].map(
+      (id) => byId(id),
+    );
+    expect(acts.filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
+  });
+
   it('offers the runs beside a state that went wrong, by the served label, and opens them', async () => {
     open({ target: testTarget({ see_runs_label: 'See the recent backups' }) });
     const link = byId('target-see-runs');

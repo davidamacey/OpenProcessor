@@ -14,8 +14,11 @@ counts as doing something, and the console error the app prints about the refusa
 
     e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--widths 360,1440] [--app-url URL] [--live]
 
-Writes `OUT_DIR/presses.json` and the pictures `collect_controls.py` takes, at each width of
-`--widths` (default: the seven of `collect_controls.WIDTHS`; each costs a full pass of presses).
+Writes `OUT_DIR/presses.json` at each width of `--widths` (default: the seven of
+`collect_controls.WIDTHS`; each costs a full pass of presses). It takes no pictures: `collect_controls.py`
+takes them, and a second set from here only cost time and raced the first for the same files.
+`--resume` keeps the states a stopped run of the same build already finished (`--jobs N` shares the
+views among N browsers).
 """
 
 from __future__ import annotations
@@ -36,6 +39,9 @@ collect_controls = importlib.import_module('collect_controls')
 CHANGE_WAIT_MS = 1000
 ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
+# A cover that is not a dialog is a strip or list still loading in; it goes away in a moment or it
+# is not going to, so a control under one is skipped after this long, not after a destination wait.
+COVER_WAIT_MS = 1500
 READ_WAIT_MS = 1000
 MAX_CONTROLS = 80
 # One view state gets this long. A press costs up to three seconds on a busy host, so an
@@ -50,7 +56,9 @@ SAMPLED_PREFIX = 'sampled: same kind as '
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 # A landmark or grouping role names a part of the page, not an act: MapLibre's canvas is
 # role=region (maplibre-gl 6.20 `Map` constructor: aria-label "Map", tabindex 0) and is panned
-# and zoomed, which a press does not do. WAI-ARIA 1.2, landmark roles
+# and zoomed, which a press does not do. A `list` and its `listitem`s are the containers of the controls that
+# are pressed (a drag-and-drop zone makes both tab stops, and pressing the middle of one presses the
+# control that lies there). WAI-ARIA 1.2, landmark roles
 # (w3.org/TR/wai-aria-1.2/#landmark_roles) and `group`/`toolbar`.
 LANDMARK_ROLES = frozenset(
     {
@@ -64,6 +72,8 @@ LANDMARK_ROLES = frozenset(
         'search',
         'group',
         'toolbar',
+        'list',
+        'listitem',
     }
 )
 
@@ -271,7 +281,7 @@ def _skip_reason(page: Any, target: Any, control: dict[str, Any]) -> str:
             page.wait_for_function(
                 f'([el]) => !({COVERED_JS.strip()})(el)',
                 arg=[target.element_handle()],
-                timeout=DESTINATION_WAIT_MS,
+                timeout=COVER_WAIT_MS,
             )
         cover = target.evaluate(COVERED_JS)
     if cover:
@@ -621,6 +631,7 @@ def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
         argv,
         fail_on_log=False,
         views=views,
+        pictures=False,
     )
 
 

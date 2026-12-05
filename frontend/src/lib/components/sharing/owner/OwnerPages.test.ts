@@ -85,6 +85,18 @@ describe('PartnersPage', () => {
     await vi.waitFor(() => expect(api.revokePartner).toHaveBeenCalledWith('p1'));
   });
 
+  it('says in words what the details choice is for, beside the choice', async () => {
+    vi.mocked(api.listPartners).mockResolvedValue({ partners: [partner()] });
+    vi.mocked(api.getShareChoices).mockResolvedValue(shareChoices());
+    mountUi(PartnersPage);
+    await vi.waitFor(() => expect(q('partner-details')).not.toBeNull());
+    const select = q('partner-details') as HTMLSelectElement;
+    const label = select.closest('label');
+    expect(label?.textContent).toContain('What Alex sees about each photo');
+    expect(label?.querySelector('[data-testid=partner-details-label]')).not.toBeNull();
+    expect(select.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('changes what a partner sees at once', async () => {
     vi.mocked(api.listPartners).mockResolvedValue({ partners: [partner()] });
     vi.mocked(api.getShareChoices).mockResolvedValue(shareChoices());

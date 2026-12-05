@@ -376,8 +376,11 @@ def copies_unavailable(state: str) -> str | None:
 
 
 def primary_act(state: str) -> str:
-    """The act a state asks for first: checking a copy when none was checked lately, else backing up."""
-    return 'check' if state == 'not_verified' else 'run'
+    """The act a state asks for first: checking a copy when none was checked lately, the recent backups
+    when the last one failed (the served sentence sends the person there), else backing up."""
+    if state == 'not_verified':
+        return 'check'
+    return 'runs' if state == 'failing' else 'run'
 
 
 def see_runs_label(tone: str) -> str | None:

@@ -129,7 +129,7 @@
   {#if !named}
     <form class="space-y-3" onsubmit={saveName} data-testid="guest-name-form">
       <div>
-        <label class="mb-1 block text-control text-fg-1" for="guest-name">
+        <label class="mb-1 block min-h-6 text-control text-fg-1" for="guest-name">
           Your name
         </label>
         <input

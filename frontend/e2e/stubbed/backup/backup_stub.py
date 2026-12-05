@@ -115,7 +115,7 @@ def make_target(state: str = 'ok', **over: Any) -> dict[str, Any]:
         'tone': TONES[state],
         'copies_unavailable': COPIES_UNAVAILABLE.get(state),
         'see_runs_label': SEE_RUNS if TONES[state] == 'bad' else None,
-        'primary_act': 'check' if state == 'not_verified' else 'run',
+        'primary_act': {'not_verified': 'check', 'failing': 'runs'}.get(state, 'run'),
     }
     if state == 'never_run':
         fields.update(last_run=None, last_success_at=None, last_verified_at=None, bytes_total=None)

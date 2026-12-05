@@ -64,6 +64,31 @@ def test_a_region_canvas_is_not_a_control_to_press_by_its_role(page):
     assert records['Zoom in']['skipped'] == ''
 
 
+FOCUSABLE_LIST_PAGE = """
+<main>
+  <div role="list" aria-label="Results" tabindex="0" style="display:grid;width:300px">
+    <div role="listitem" tabindex="0" aria-label="Card" style="width:100px;height:60px">
+      <button aria-pressed="false" style="width:100px;height:60px"
+        onclick="this.setAttribute('aria-pressed', 'true')">Select one</button>
+    </div>
+  </div>
+</main>
+"""
+
+
+def test_a_focusable_list_and_its_items_are_containers_whose_controls_are_pressed(page):
+    # A drag-and-drop zone makes its list a tab stop. Pressing the middle of it presses whichever
+    # item lies there, then the item's own turn finds nothing left to change.
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(FOCUSABLE_LIST_PAGE)
+    records = press_controls.press_all(page, collect_controls.PageLog(page))
+    by_role = {r['role']: r for r in records}
+    for container in ('list', 'listitem'):
+        assert 'landmark' in by_role[container]['skipped']
+        assert press_controls.press_failures(by_role[container]) == []
+    assert by_role['button']['changed'] is True
+
+
 def _controls(*kinds: tuple[str, str, int]) -> list[dict]:
     out: list[dict] = []
     for element, role, count in kinds:

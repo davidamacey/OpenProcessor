@@ -5,6 +5,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { writeWorkspaceUrl } from '$lib/workspace/workspaceUrl';
@@ -14,7 +15,7 @@
   let { ctl }: { ctl: NearDupPageController } = $props();
 
   const columns: Column<NearDupGroupSummary>[] = [
-    { id: 'group', label: 'Group', value: (g) => g.group_id },
+    { id: 'group', label: 'Group' },
     { id: 'size', label: 'Members', value: (g) => g.size, numeric: true },
     {
       id: 'cos',
@@ -64,7 +65,8 @@
     >
       {#snippet cell(g, col)}
         {#if col.id === 'group'}
-          <code>{g.group_id}</code>
+          Group of {g.size}
+          <CopyId what="Group id" value={g.group_id} />
         {:else if col.id === 'size'}
           {g.size}
         {:else if col.id === 'cos'}
@@ -73,7 +75,7 @@
           {g.has_holdout ? 'Yes' : 'No'}
         {:else}
           <a
-            class="text-accent-text hover:underline"
+            class="btn-sm"
             data-testid="near-dup-group-workspace"
             href={resolve(href(g.group_id) as '/')}
           >

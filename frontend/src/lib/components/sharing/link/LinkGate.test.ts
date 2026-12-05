@@ -61,7 +61,7 @@ describe('LinkGate', () => {
     expect(onopened).toHaveBeenCalledWith('l1');
     expect(el.querySelector('h1')!.textContent).toBe('Portugal 2019');
     expect(el.textContent).toContain(
-      'Shared by Sam. This link works until 31 December 2026.',
+      'Shared by Sam. This link works until December 31, 2026.',
     );
     await vi.waitFor(() =>
       expect(el.querySelectorAll('[data-testid=link-photo]').length).toBe(2),
@@ -76,6 +76,18 @@ describe('LinkGate', () => {
       '/served/l1/photos/p1/thumbnail',
       '/served/l1/photos/p2/thumbnail',
     ]);
+  });
+
+  it('gives each photo tile a tooltip with the words of its name', async () => {
+    openGate();
+    const el = mountUi(LinkGate, { entry: { kind: 'key', key: 'k' }, onopened: vi.fn() });
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid=link-photo]').length).toBe(2),
+    );
+    for (const tile of el.querySelectorAll('[data-testid=link-photo]')) {
+      expect(tile.getAttribute('title')).toBe(tile.getAttribute('aria-label'));
+      expect(tile.getAttribute('title')).toMatch(/^Photo taken /);
+    }
   });
 
   it('has no app chrome: no navigation, no sidebar, no link out of the page', async () => {

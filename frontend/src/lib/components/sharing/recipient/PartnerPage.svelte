@@ -109,7 +109,7 @@
   {:else}
     <PageHeader title={library.title} back={backTo('/shared')}>
       {#snippet meta()}
-        <Chip>{library!.owner_name}</Chip>
+        <Chip>Shared by {library!.owner_name}</Chip>
         <Chip>{plural(library!.n_photos, 'photo')}</Chip>
       {/snippet}
     </PageHeader>

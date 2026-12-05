@@ -121,6 +121,12 @@ describe('the compare gallery', () => {
     expect(document.body.textContent).not.toContain('Cosine to representative');
   });
 
+  it('says "Open in workspace" in sentence case', async () => {
+    open({ onkept: () => {} });
+    await settle(() => expect(q('near-dup-open-workspace')).not.toBeNull());
+    expect(q('near-dup-open-workspace')!.textContent?.trim()).toBe('Open in workspace');
+  });
+
   it('marks only the served best as the suggested keep', async () => {
     open({ onkept: () => {} });
     await settle(() => expect(qa('near-dup-member')).toHaveLength(3));
@@ -174,6 +180,24 @@ describe('the compare gallery', () => {
       dry_run: false,
       image_id: 'c',
     });
+  });
+
+  it('returns focus to the keep button when the question is cancelled', async () => {
+    vi.mocked(stacks.keepStackTop).mockResolvedValueOnce(
+      op({ dry_run: true, op_id: null }),
+    );
+    open({ onkept: () => {} });
+    await settle(() => expect(qa('near-dup-keep-radio')).toHaveLength(3));
+    (qa('near-dup-keep-radio')[2] as HTMLInputElement).click();
+    await settle(() => expect(q('near-dup-keep')).not.toBeNull());
+    (q('near-dup-keep') as HTMLButtonElement).click();
+    await settle(() => expect(q('near-dup-keep-confirm')).not.toBeNull());
+    const cancel = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Cancel',
+    )!;
+    cancel.click();
+    await settle(() => expect(q('near-dup-keep-confirm')).toBeNull());
+    await settle(() => expect(document.activeElement).toBe(q('near-dup-keep')));
   });
 
   it('offers no choice or keep button where the group cannot be resolved', async () => {

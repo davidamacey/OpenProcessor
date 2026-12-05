@@ -247,6 +247,14 @@
   const rankClarityLabel = $derived(
     [crop.rank_label, crop.clarity_label].filter(Boolean).join(' · ') || null,
   );
+
+  /** A dialog returns focus to the button that opened it. The grid's drag zone keeps a pressed
+   *  button from taking focus, so the button takes it before the dialog opens. */
+  function opening(e: MouseEvent, open: () => void): void {
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).focus();
+    open();
+  }
 </script>
 
 <!-- The card is a container, not a button: its actions are real buttons and
@@ -370,10 +378,7 @@
         <button
           type="button"
           class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
-          onclick={(e) => {
-            e.stopPropagation();
-            ondetail?.(crop);
-          }}
+          onclick={(e) => opening(e, () => ondetail?.(crop))}
           aria-label="Show crop details"
           title="Details (provenance + metadata)"
         >
@@ -405,10 +410,7 @@
         <button
           type="button"
           class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
-          onclick={(e) => {
-            e.stopPropagation();
-            editorOpen = true;
-          }}
+          onclick={(e) => opening(e, () => (editorOpen = true))}
           aria-label="Edit {activeSlot.label.singular}"
           title="Edit {activeSlot.label.singular}"
         >
@@ -419,10 +421,7 @@
       <button
         type="button"
         class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
-        onclick={(e) => {
-          e.stopPropagation();
-          expanded = true;
-        }}
+        onclick={(e) => opening(e, () => (expanded = true))}
         aria-label="Expand"
       >
         view

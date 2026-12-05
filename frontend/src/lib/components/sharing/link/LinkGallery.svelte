@@ -159,6 +159,7 @@
             style:width="{box.width}px"
             style:height="{box.height}px"
             aria-label={label(photo, i)}
+            title={label(photo, i)}
             onclick={() => (opened = i)}
             data-testid="link-photo"
             data-image-id={photo.image_id}

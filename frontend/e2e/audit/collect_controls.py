@@ -35,8 +35,9 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+import urllib.request
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -691,7 +692,43 @@ def parse_args(description: str, argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         '--jobs', type=int, default=1, help='browsers working at once, each on its share of views'
     )
+    parser.add_argument(
+        '--resume',
+        action='store_true',
+        help='keep the states a run of this same build already finished in OUT (a run that was '
+        'stopped), and open only the others',
+    )
     return parser.parse_args(argv)
+
+
+def build_of(app_url: str) -> str:
+    """Which build of the app answers at `app_url` ('' when it cannot be told): the version SvelteKit
+    writes beside every build (`kit.version`, `_app/version.json`), so a finished state is only
+    ever reused by a run of the very same build."""
+    try:
+        with urllib.request.urlopen(f'{app_url}/_app/version.json', timeout=10) as answer:
+            return str(json.load(answer).get('version', ''))
+    except (OSError, ValueError):
+        return ''
+
+
+def finished_states(out: Path, name: str, build: str) -> dict[tuple[str, str, int], dict[str, Any]]:
+    """The states of an earlier run of `build` that finished (opened, so a result beyond a failure
+    to open), read from `<name>.json` and the `<name>.share-*.json` it left when it was stopped."""
+    if not build:
+        return {}
+    kept: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for part in [out / f'{name}.json', *sorted(out.glob(f'{name}.share-*.json'))]:
+        try:
+            data = json.loads(part.read_text())
+        except (OSError, ValueError):
+            continue
+        if data.get('build') != build:
+            continue
+        for entry in data.get('results', []):
+            if not any(f.startswith('could not open') for f in entry.get('failures', [])):
+                kept[(entry['view'], entry['state'], entry['width'])] = entry
+    return kept
 
 
 def split_work(views: list[Any], jobs: int) -> list[list[int]]:
@@ -720,6 +757,11 @@ class Plan:
     route: tuple[str, ...] | None
     live_routes: tuple[Any, ...] | None = None  # the resolved routes of a live run; None: stub
     report: str = ''  # the name of the run's JSON file: `<out>/<report>.json`
+    pictures: bool = (
+        True  # False: the run only reads the page; `collect_controls` takes the pictures
+    )
+    build: str = ''  # which build of the app the run is of (`build_of`)
+    finished: Mapping[tuple[str, str, int], dict[str, Any]] = field(default_factory=dict)
 
     @property
     def live(self) -> bool:
@@ -748,6 +790,17 @@ def audit_views(
     results per view. `checkpoint` gets the results so far after every state, so a run that is
     killed (a timeout) has kept the states it finished."""
     per_view: list[list[dict[str, Any]]] = []
+    todo = [
+        (view.id, state.name, width)
+        for view in views
+        for state in view.states
+        for width in plan.widths
+    ]
+    if all(key in plan.finished for key in todo):
+        return [
+            [plan.finished[(view.id, s.name, w)] for s in view.states for w in plan.widths]
+            for view in views
+        ]
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-gl=angle', '--use-angle=gl-egl'])
         for view in views:
@@ -755,6 +808,10 @@ def audit_views(
             per_view.append(results)
             for state in view.states:
                 for width in plan.widths:
+                    kept = plan.finished.get((view.id, state.name, width))
+                    if kept is not None:
+                        results.append(kept)
+                        continue
                     shot = Shot(
                         width,
                         focus=plan.focus and width == plan.widths[0] and state is view.states[0],
@@ -770,6 +827,7 @@ def audit_views(
                             analyse,
                             plan.fail_on_log,
                             live=plan.live,
+                            pictures=plan.pictures,
                         )
                     )
                 if checkpoint is not None:
@@ -793,7 +851,8 @@ def _audit_share(plan: Plan, indices: list[int]) -> list[list[dict[str, Any]]]:
         plan,
         _analyse_of(plan),
         lambda per_view: write_json_atomically(
-            _share_path(plan, indices), {'results': _flatten(per_view), 'uncovered_routes': []}
+            _share_path(plan, indices),
+            {'results': _flatten(per_view), 'uncovered_routes': [], 'build': plan.build},
         ),
     )
 
@@ -810,6 +869,7 @@ def run_audit(
     fail_on_log: bool = True,
     views: list[Any] | None = None,
     focus: bool = False,
+    pictures: bool = True,
 ) -> int:
     """Open every selected view state at every width, picture it, run `analyse`, write `<name>.json`.
 
@@ -831,6 +891,8 @@ def run_audit(
         uncovered = [] if args.route else states.uncovered_routes(all_selected)
     selected = states.select(all_selected, args.route)
     with serve_app(args.app_url) as app_url:
+        build = build_of(app_url)
+        finished = finished_states(args.out, name, build) if args.resume else {}
         plan = Plan(
             app_url,
             args.out,
@@ -842,6 +904,9 @@ def run_audit(
             tuple(args.route) if args.route else None,
             live_routes,
             name,
+            pictures,
+            build,
+            finished,
         )
         shares = split_work(selected, args.jobs) if views is None else [list(range(len(selected)))]
         per_view = (
@@ -851,7 +916,11 @@ def run_audit(
                 analyse,
                 lambda so_far: write_json_atomically(
                     args.out / f'{name}.json',
-                    {'results': _flatten(so_far), 'uncovered_routes': uncovered},
+                    {
+                        'results': _flatten(so_far),
+                        'uncovered_routes': uncovered,
+                        'build': plan.build,
+                    },
                 ),
             )
             if len(shares) <= 1
@@ -861,7 +930,11 @@ def run_audit(
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
     sampled = sum(r.get('sampled', 0) for r in results)
-    report: dict[str, Any] = {'results': results, 'uncovered_routes': uncovered}
+    report: dict[str, Any] = {
+        'results': results,
+        'uncovered_routes': uncovered,
+        'build': plan.build,
+    }
     if live_routes is not None:
         report['unresolved_routes'] = [
             {'route': r.pattern, 'required': r.required, 'reason': r.reason}
@@ -1006,6 +1079,7 @@ def _audit_one(
     fail_on_log: bool,
     *,
     live: bool = False,
+    pictures: bool = True,
 ) -> dict[str, Any]:
     width = shot.width
     entry: dict[str, Any] = {
@@ -1020,10 +1094,11 @@ def _audit_one(
         session.reopen()
         folder = out / view.id
         folder.mkdir(parents=True, exist_ok=True)
-        picture = folder / f'{state.name}-{width}.png'
-        crops = capture_whole(session.page, picture)
-        entry['picture'] = str(picture.relative_to(out))
-        entry['crops'] = [str(c.relative_to(out)) for c in crops]
+        if pictures:
+            picture = folder / f'{state.name}-{width}.png'
+            crops = capture_whole(session.page, picture)
+            entry['picture'] = str(picture.relative_to(out))
+            entry['crops'] = [str(c.relative_to(out)) for c in crops]
         if analyse is not None:
             entry.update(analyse(session))
         if fail_on_log and not state.quiet:

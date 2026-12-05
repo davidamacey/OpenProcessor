@@ -220,7 +220,7 @@
             class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"
             data-testid="partner-row"
           >
-            <span class="min-w-0 flex-1">
+            <span class="min-w-0 basis-full sm:flex-1 sm:basis-0">
               <span class="block truncate text-body text-fg-1" title={p.display_name}>
                 {p.display_name}
               </span>
@@ -228,24 +228,28 @@
                 Since {formatDay(p.created_at)}
               </span>
             </span>
-            <select
-              class="select"
-              aria-label={`What ${p.display_name} sees about each photo`}
-              value={p.details}
-              disabled={busy}
-              data-testid="partner-details"
-              onchange={(e) => void change(p, { details: e.currentTarget.value })}
-            >
-              {#each c.details as d (d.value)}
-                <option
-                  value={d.value}
-                  disabled={!d.allowed}
-                  title={d.reason ?? undefined}
-                >
-                  {d.label}
-                </option>
-              {/each}
-            </select>
+            <label class="flex flex-col gap-1">
+              <span class="text-meta text-fg-2" data-testid="partner-details-label">
+                What {p.display_name} sees about each photo
+              </span>
+              <select
+                class="select"
+                value={p.details}
+                disabled={busy}
+                data-testid="partner-details"
+                onchange={(e) => void change(p, { details: e.currentTarget.value })}
+              >
+                {#each c.details as d (d.value)}
+                  <option
+                    value={d.value}
+                    disabled={!d.allowed}
+                    title={d.reason ?? undefined}
+                  >
+                    {d.label}
+                  </option>
+                {/each}
+              </select>
+            </label>
             <label class="flex items-center gap-2 text-body text-fg-1 touch:min-h-11">
               <input
                 type="checkbox"

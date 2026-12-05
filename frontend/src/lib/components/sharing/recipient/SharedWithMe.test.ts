@@ -50,6 +50,20 @@ describe('SharedWithMe', () => {
     expect(q('shared-album')[0]!.getAttribute('href')).toBe('/shared/albums/s1');
     await vi.waitFor(() => expect(q('shared-partner').length).toBe(1));
     expect(q('shared-partner')[0]!.getAttribute('href')).toBe('/shared/partners/p1');
+    // The library is titled with its owner's name: the second line says only what is new.
+    expect(q('shared-partner')[0]!.textContent).not.toContain('Sam, ');
+    expect(q('shared-partner')[0]!.textContent).toContain('3 photos');
+  });
+
+  it('names a library by its title and its owner when they differ', async () => {
+    vi.mocked(getSharedWithMe).mockResolvedValue({ albums: [], sentence: null });
+    vi.mocked(getSharedPartners).mockResolvedValue({
+      partners: [partnerLibrary({ title: 'Family', owner_name: 'Sam' })],
+      sentence: null,
+    });
+    mountUi(SharedWithMe);
+    await vi.waitFor(() => expect(q('shared-partner').length).toBe(1));
+    expect(q('shared-partner')[0]!.textContent).toContain('Sam, 3 photos');
   });
 
   it('says nothing is shared, with the served sentence, and keeps the other list when one fails', async () => {
