@@ -21,6 +21,7 @@
   function onselect(cls: RegistryClass | null): void {
     ws.filter.classNames = cls ? [cls.name] : [];
     ws.applyFilter();
+    ws.closeRail();
   }
 
   function ondrop(cls: RegistryClass, droppedIds: string[]): void {

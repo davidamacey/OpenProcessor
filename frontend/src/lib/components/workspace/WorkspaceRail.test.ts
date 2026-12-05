@@ -19,6 +19,7 @@ import { getReviewTabs, type ReviewTabVocabularyEntry } from '$lib/api_review';
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | null = null;
 const setQueue = vi.fn();
+const closeRail = vi.fn();
 const prevClasses = classesStore.classes;
 
 function tab(id: string, label: string, count: number): ReviewTabVocabularyEntry {
@@ -49,6 +50,7 @@ beforeEach(() => {
   reviewTabsVocabularyStore.resetForProjectChange();
   vi.mocked(getReviewTabs).mockReset();
   setQueue.mockReset();
+  closeRail.mockReset();
   vi.mocked(getReviewTabs).mockResolvedValue({
     tabs: TABS,
     empty_state: EMPTY_STATE,
@@ -76,6 +78,7 @@ beforeEach(() => {
     filter: { classNames: [] },
     setQueue,
     toggleRail: vi.fn(),
+    closeRail,
     applyFilter: vi.fn(),
   };
   instance = mount(WorkspaceRail, { target, props: { ws } as never });
@@ -92,6 +95,34 @@ afterEach(() => {
 describe('WorkspaceRail', () => {
   it('asks for the counts under the filter, not under the queue it shows', () => {
     expect(vi.mocked(getReviewTabs)).toHaveBeenCalledWith({ class_name: ['widget'] });
+  });
+
+  it('picking a queue closes the drawer so the result is not hidden behind it', () => {
+    target.querySelector<HTMLElement>('[data-testid="queue-all"]')!.click();
+    expect(setQueue).toHaveBeenCalledWith('all');
+    expect(closeRail).toHaveBeenCalledTimes(1);
+  });
+
+  it('picking a class closes the drawer too', () => {
+    const row = [
+      ...target.querySelectorAll('section[aria-label="Classes"] li button'),
+    ].find((b) => b.textContent?.includes('Widget')) as HTMLElement;
+    row.click();
+    expect(closeRail).toHaveBeenCalledTimes(1);
+  });
+
+  it('picking a queue that cannot be read yet leaves the drawer open', () => {
+    reviewTabsVocabularyStore.list = [
+      ...TABS,
+      {
+        ...tab('outliers', 'Outliers', 0),
+        available: false,
+        unavailable_reason: 'Not yet.',
+      },
+    ];
+    flushSync();
+    target.querySelector<HTMLElement>('[data-testid="queue-outliers"]')!.click();
+    expect(closeRail).not.toHaveBeenCalled();
   });
 
   it('queue counts are the served count', () => {

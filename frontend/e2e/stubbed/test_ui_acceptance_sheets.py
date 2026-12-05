@@ -492,3 +492,86 @@ def test_a_harness_run_whose_partition_is_not_served_is_activated_and_still_cred
     )
     assert served_by == 'harness'
     assert cluster_api.puts == ['/p/clusters/activation']
+
+
+class _HoldoutApi:
+    """The routes of holdout and export: a freeze makes every near-duplicate level stale again and
+    the export refuses (409 `near_dup_stale`) until a run makes them current."""
+
+    def __init__(self) -> None:
+        self.stale = False
+        self.calls: list[str] = []
+
+    def get(self, url: str) -> _Resp:
+        if url.endswith('/near_duplicates/status'):
+            reasons = ['holdout_changed'] if self.stale else []
+            return _Resp(
+                200,
+                {
+                    'levels': [
+                        {'level': lv, 'stale_reasons': reasons, 'current_run': 'r1'}
+                        for lv in ('image', 'item')
+                    ]
+                },
+            )
+        return _Resp(200, {'status': 'completed'})
+
+    def post(self, url: str, data: dict | None = None) -> _Resp:
+        self.calls.append(url.rsplit('/p/', 1)[-1])
+        if '/test_holdout/freeze' in url:
+            self.stale = True
+            return _Resp(200, {'frozen': 15})
+        if url.endswith('/near_duplicates/runs'):
+            self.stale = False
+            return _Resp(202, {'job_id': 'j1'})
+        if url.endswith('/export/yolo'):
+            if self.stale:
+                return _Resp(409, {'detail': {'error': 'near_dup_stale'}})
+            return _Resp(200, {})
+        raise AssertionError(url)
+
+
+def test_the_export_after_a_holdout_freeze_waits_for_current_near_duplicates():
+    holdout_api = _HoldoutApi()
+    api.freeze_holdout(holdout_api, '/p')
+    api.export_yolo(holdout_api, '/p')
+    assert holdout_api.calls[0].startswith('test_holdout/freeze')
+    assert 'near_duplicates/runs' in holdout_api.calls[1:]
+
+
+class _ScrollerPage:
+    """A page whose content scrolls inside the shell's `main`: `overflow_px` is what lies below
+    the first screen. The screenshot shows only as much as the viewport is tall."""
+
+    def __init__(self, overflow_px: int, width: int = 430, height: int = 900) -> None:
+        self.overflow_px = overflow_px
+        self.viewport_size = {'width': width, 'height': height}
+        self.shot_heights: list[int] = []
+
+    def evaluate(self, _script: str) -> int:
+        return self.overflow_px
+
+    def set_viewport_size(self, size: dict) -> None:
+        self.viewport_size = dict(size)
+
+    def screenshot(self, path: str, full_page: bool = False) -> None:
+        self.shot_heights.append(self.viewport_size['height'])
+
+
+def test_a_shot_of_a_page_that_scrolls_inside_main_covers_all_of_it_and_restores_the_viewport():
+    page = _ScrollerPage(overflow_px=1300)
+    api.shoot_whole_page(page, 'out.png')
+    assert page.shot_heights == [2200]
+    assert page.viewport_size == {'width': 430, 'height': 900}
+
+
+def test_a_page_that_fits_is_shot_at_the_viewport_it_has():
+    page = _ScrollerPage(overflow_px=0)
+    api.shoot_whole_page(page, 'out.png')
+    assert page.shot_heights == [900]
+
+
+def test_a_very_long_page_is_shot_up_to_the_bound_not_beyond():
+    page = _ScrollerPage(overflow_px=100_000)
+    api.shoot_whole_page(page, 'out.png')
+    assert page.shot_heights == [api.MAX_SHOT_HEIGHT_PX]

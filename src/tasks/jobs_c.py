@@ -22,6 +22,7 @@ from src.tasks.runtime.register import register_job
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
+    from src.services.projects.lifecycle_checks import JobRef
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -47,6 +48,11 @@ async def project_delete(ctx: JobContext) -> dict[str, Any]:
 
     slug = str(ctx.params['slug'])
 
+    async def waiting_for(jobs: list[JobRef]) -> None:
+        await ctx.progress(
+            0, None, 'waiting_for_jobs', {'jobs': [{'kind': j.kind, 'id': j.id} for j in jobs]}
+        )
+
     async def rows_deleted(table: str, deleted: int) -> None:
         await ctx.checkpoint({'table': table, 'deleted': deleted})
         await ctx.progress(0, None, 'rows', {'table': table, 'deleted': deleted})
@@ -56,7 +62,12 @@ async def project_delete(ctx: JobContext) -> dict[str, Any]:
     # would be refused (not_a_member) and the row would stay 'deleting'. The finish of an
     # authorised delete is the system's, as is the sweep's resume of a stranded one.
     with system_actor(f'project delete finish {slug}'):
-        finished = await delete_project_finish(slug=slug, on_rows_deleted=rows_deleted)
+        finished = await delete_project_finish(
+            slug=slug,
+            force=bool(ctx.params.get('force')),
+            on_rows_deleted=rows_deleted,
+            on_waiting=waiting_for,
+        )
     cleanup = finished.mlflow_cleanup.to_wire()
     await apublish_global_event(
         'project.deleted',

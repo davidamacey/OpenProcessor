@@ -62,6 +62,7 @@ if TYPE_CHECKING:
 
     from src.config.projects import ProjectRecord
     from src.services.jobs.service import StartResult
+    from src.services.projects.lifecycle_checks import JobRef
 
 RowsDeleted = Callable[[str, int], Awaitable[None]]
 """Told after each committed batch: the table and the rows deleted from it so far."""
@@ -69,9 +70,14 @@ RowsDeleted = Callable[[str, int], Awaitable[None]]
 
 logger = get_logger(__name__)
 
-# How long delete waits for the detection worker's per-project inflight
-# count to drain before giving up and rolling back (plan §4 step 3).
+# How long an unforced delete waits for the project's jobs and the detection worker's
+# per-project inflight count to drain before giving up and rolling back (plan §4 step 3).
 _DELETE_DRAIN_TIMEOUT_SECONDS = 60.0
+# A forced delete never rolls back for a slow job: a cancelled job stops at its next boundary, and
+# a worker that died is ended by the reaper when its lease expires (``OP_JOB_LEASE_TTL_S``, 120 s,
+# checked every 30 s). This window is how long one finish waits and reports; past it the finish
+# ends with a served "waiting for" refusal and the project stays ``deleting`` for the sweep.
+_FORCED_DRAIN_TIMEOUT_SECONDS = 20 * 60.0
 _DELETE_DRAIN_POLL_SECONDS = 1.0
 
 _DELETABLE_STATUSES = frozenset({'active', 'archived', 'failed'})
@@ -172,23 +178,31 @@ async def dry_run_delete(*, slug: str) -> dict[str, Any]:
     }
 
 
-async def _wait_for_drain(record: ProjectRecord) -> bool:
+async def _wait_for_drain(
+    record: ProjectRecord,
+    *,
+    timeout_s: float,
+    on_waiting: Callable[[list[JobRef]], Awaitable[None]] | None = None,
+) -> list[JobRef]:
     """Cancel the project's active jobs and wait until none is left (plan §4 step 3, trap T-27).
 
     The project was already flipped to ``deleting``, so the binder refuses any *new* write; this
     cancels the jobs that were already running (a ``cancelling`` job stops at its next boundary)
-    and waits out the detection worker's last batch. Gives up after
-    ``_DELETE_DRAIN_TIMEOUT_SECONDS``; the caller then rolls the delete back."""
+    and waits out the detection worker's last batch. Returns ``[]`` once nothing is busy, else the
+    jobs still busy after ``timeout_s``; ``on_waiting`` is told the busy jobs each time they are
+    polled so the finish can serve what it waits for."""
     from src.services.projects.lifecycle_checks import running_jobs
 
-    deadline = asyncio.get_running_loop().time() + _DELETE_DRAIN_TIMEOUT_SECONDS
+    deadline = asyncio.get_running_loop().time() + timeout_s
     while True:
         busy_now = await running_jobs(record)
         if not busy_now:
-            return True
+            return []
         await _cancel_jobs(record, [j.id for j in busy_now if j.kind != 'detection_worker'])
+        if on_waiting is not None:
+            await on_waiting(busy_now)
         if asyncio.get_running_loop().time() >= deadline:
-            return False
+            return busy_now
         await asyncio.sleep(_DELETE_DRAIN_POLL_SECONDS)
 
 
@@ -536,7 +550,11 @@ async def _forget_in_store(record: ProjectRecord) -> None:
 
 
 async def delete_project_finish(
-    *, slug: str, on_rows_deleted: RowsDeleted | None = None
+    *,
+    slug: str,
+    force: bool = False,
+    on_rows_deleted: RowsDeleted | None = None,
+    on_waiting: Callable[[list[JobRef]], Awaitable[None]] | None = None,
 ) -> DeleteFinished:
     """Steps 3-9 of the guarded delete (§4): validate every dir path, drain the project's jobs,
     unload its own promoted models, remove the kept originals and the
@@ -544,6 +562,12 @@ async def delete_project_finish(
     MLflow experiment over REST (outcome reported in :class:`DeleteFinished`), delete the control
     rows table by table (:func:`purge_project_rows`), then in one transaction retire the slug and
     delete the row.
+
+    A forced delete (``force``; also a delete the sweep resumes, which a person already confirmed)
+    asks every job of the project to stop, waits for each to reach a terminal state and never rolls
+    the record back for a slow job: a job still running past ``_FORCED_DRAIN_TIMEOUT_SECONDS`` ends
+    this finish with a 409 ``project_busy`` naming it, and the project stays ``deleting`` until the
+    sweep starts the finish again. An unforced delete rolls back when the jobs do not drain.
 
     Path validation runs FIRST, before any irreversible step. After a successful drain, and still
     before any irreversible step, this claims the finish with a revision-guarded UPDATE of the
@@ -568,8 +592,22 @@ async def delete_project_finish(
     # Validate every dir BEFORE any irreversible step runs.
     _validate_delete_paths(record)
 
-    drained = await _wait_for_drain(record)
-    if not drained:
+    still_busy = await _wait_for_drain(
+        record,
+        timeout_s=_FORCED_DRAIN_TIMEOUT_SECONDS if force else _DELETE_DRAIN_TIMEOUT_SECONDS,
+        on_waiting=on_waiting,
+    )
+    if still_busy and force:
+        named = ', '.join(f'{j.kind_label} {j.id}' for j in still_busy[:5])
+        raise rejection(
+            409,
+            'project_busy',
+            f"delete of '{slug}' is waiting for {named} to stop; the project stays deleting and "
+            'the delete continues when it has',
+            project=slug,
+            jobs=[j.to_wire() for j in still_busy],
+        )
+    if still_busy:
         # Roll back to the status delete found. `from_states=('deleting',)` refuses the
         # rollback if some other writer already resolved this row.
         await run_repo('roll back a delete', repo.rollback_delete, slug)
@@ -626,11 +664,16 @@ async def delete_project_finish(
     return DeleteFinished(replace(record, status='deleted'), mlflow_cleanup)
 
 
-async def start_project_delete(session: AsyncSession, slug: str) -> StartResult:
+async def start_project_delete(
+    session: AsyncSession, slug: str, *, force: bool = False
+) -> StartResult:
     """Queue the ``project_delete`` job of ``slug`` (deployment-level, exclusive per slug).
 
+    ``force`` rides in the job's params: the finish then never rolls back for a slow job.
     Raises the 409 ``job_busy`` refusal when a finish is already queued or running."""
-    return await start_job(session, 'project_delete', None, params={'slug': slug}, scope=slug)
+    return await start_job(
+        session, 'project_delete', None, params={'slug': slug, 'force': force}, scope=slug
+    )
 
 
 __all__ = [

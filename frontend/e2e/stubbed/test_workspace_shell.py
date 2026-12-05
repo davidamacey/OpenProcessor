@@ -288,6 +288,18 @@ def test_rail_and_details_are_drawers_at_430(stub, page, app_url):
     expect(page.get_by_test_id('details-panel')).to_be_visible()
 
 
+def test_picking_a_queue_in_the_rail_drawer_closes_it_at_430(stub, page, app_url):
+    serve(stub)
+    page.set_viewport_size({'width': 430, 'height': 900})
+    page.goto(f'{app_url}/p/default/workspace?view=detections')
+    page.get_by_test_id('view-bar').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('rail-toggle').click()
+    rail = page.get_by_test_id('workspace-rail')
+    expect(rail).to_be_visible()
+    rail.locator('button[data-testid^="queue-"]:not([aria-disabled])').first.click()
+    expect(rail).to_be_hidden()
+
+
 def test_the_workspace_title_is_visible_at_360(stub, page, app_url):
     serve(stub)
     page.set_viewport_size({'width': 360, 'height': 800})

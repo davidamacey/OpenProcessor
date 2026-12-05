@@ -133,12 +133,10 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
     drains: list[int] = []
     real_drain = delete_mod._wait_for_drain
 
-    async def _drain(record):
-        monkeypatch.setattr(
-            delete_mod, '_DELETE_DRAIN_TIMEOUT_SECONDS', 0.4 if not drains else 10.0
-        )
+    async def _drain(record, *, timeout_s, on_waiting=None):
+        window = 0.4 if not drains else 10.0
         drains.append(1)
-        return await real_drain(record)
+        return await real_drain(record, timeout_s=window, on_waiting=on_waiting)
 
     monkeypatch.setattr(delete_mod, '_wait_for_drain', _drain)
     monkeypatch.setattr(delete_mod, '_DELETE_DRAIN_POLL_SECONDS', 0.02)

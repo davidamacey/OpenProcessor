@@ -388,7 +388,7 @@ async def delete_project(
     # Starting is idempotent on the project row: a re-DELETE of a `deleting` project (the retry
     # path) answers 202 and leaves the finish that is already queued or running to finish.
     try:
-        started = await delete_mod.start_project_delete(session, project)
+        started = await delete_mod.start_project_delete(session, project, force=force)
         job_id: str | None = str(started.job.id)
     except RequestRejectedError as exc:
         if exc.detail.get('error') != 'job_busy':
