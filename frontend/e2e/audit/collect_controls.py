@@ -169,7 +169,9 @@ INSPECT_JS = """
     const cs = getComputedStyle(el);
     return ['auto', 'scroll'].includes(cs.overflowX) || ['auto', 'scroll'].includes(cs.overflowY);
   };
-  const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
+  // An `inert` branch (the page under a dialog overlay) cannot be reached or pressed.
+  const controls = [...document.querySelectorAll(SELECTOR)]
+    .filter((el) => visible(el) && !el.closest('[inert]')).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
     // Pressing needs only what it acts on; the measurements below (boxes, styles, the pixel scan of
     // a stretched target) cost more the more controls a page has and are the look audit's.
