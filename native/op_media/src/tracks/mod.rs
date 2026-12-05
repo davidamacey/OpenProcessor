@@ -15,6 +15,7 @@
 
 mod codec;
 mod embedded;
+mod entry;
 mod streams;
 mod time;
 
@@ -42,7 +43,8 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// ExifTool version's unit; `tracks@4`: a GoPro sample with a dilution of precision above 5 and a fix
 /// no receiver could have reached from its neighbours are dropped; `tracks@5`: a QuickTime movie with no
 /// `ftyp` brand and a video track is a `mov`, not an unknown container; `tracks@6`: an AV1 video gets its
-/// `av01.P.LLT.DD` codecs value and bit depth from the `av1C` box), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+/// `av01.P.LLT.DD` codecs value and bit depth from the `av1C` box, and the `hvcC` and `colr` of an Apple movie's
+/// video entry are read from the file's own boxes, ExifTool giving none of them there), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
 pub const READER_VERSION: &str = "tracks@6";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
@@ -109,7 +111,8 @@ pub async fn read_tracks(
     bound: Duration,
 ) -> Result<FileTracks, TracksError> {
     let first = pool.read_binary(path, &FIRST_PASS_TAGS, bound).await?;
-    let (streams, hints) = read_streams(&first);
+    let (mut streams, hints) = read_streams(&first);
+    add_entry_facts(&mut streams, path).await;
     let mut points = Vec::new();
     if hints.timed_metadata {
         let unit = if hints.gopro {
@@ -129,6 +132,17 @@ pub async fn read_tracks(
         streams,
         segments,
     })
+}
+
+/// The facts of the video's sample entry that ExifTool left out (an Apple movie's `hvcC` and `colr`), read from
+/// the file's own boxes. A file the walk cannot read keeps the facts it has.
+async fn add_entry_facts(streams: &mut Streams, path: &Path) {
+    let Some(video) = streams.video.as_mut().filter(|v| v.lacks_entry_facts()) else {
+        return;
+    };
+    if let Ok(Some(entry)) = entry::read_entry_boxes(path).await {
+        video.fill_from(&entry);
+    }
 }
 
 fn segments_of(points: Vec<Point>) -> Result<Vec<Vec<Point>>, TracksError> {
