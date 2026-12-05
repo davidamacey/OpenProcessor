@@ -2,8 +2,10 @@
   /**
    * Where a new document's photos come from when the person has not chosen yet: one of their
    * memories, one of their albums, or a stretch of dates. The lists are the library's own, paged
-   * by the served cursor as the picker scrolls; the document is made from what the server finds for the choice.
+   * by the served cursor as the picker scrolls and filtered by the server as the person types
+   * (`q`); the document is made from what the server finds for the choice.
    */
+  import { untrack } from 'svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PagedCombobox from '$components/ui/PagedCombobox.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
@@ -30,11 +32,14 @@
   let paging = $state(false);
   let pageError = $state<unknown>(null);
   let ctrl = new AbortController();
+  /** The words the list is filtered by now. */
+  let words = $state('');
 
   async function read(mode: SourceMode, after: string | null): Promise<void> {
+    const typed = words;
     const mine = ctrl;
     if (mode === 'album') {
-      const page = await listAlbums(after, mine.signal);
+      const page = await listAlbums(after, mine.signal, typed);
       if (mine.signal.aborted) return;
       choices = [
         ...(after ? choices : []),
@@ -46,7 +51,14 @@
       cursor = page.next_cursor;
     } else {
       const page = await listMemories(
-        { state: null, kind: null, stage: null, cursor: after, mark_seen: false },
+        {
+          state: null,
+          kind: null,
+          stage: null,
+          cursor: after,
+          mark_seen: false,
+          q: typed,
+        },
         mine.signal,
       );
       if (mine.signal.aborted) return;
@@ -70,6 +82,7 @@
       return;
     }
     status = 'loading';
+    words = '';
     choices = [];
     cursor = null;
     pageError = null;
@@ -80,6 +93,25 @@
       if (mine.signal.aborted) return;
       error = e;
       status = 'failed';
+    }
+  }
+
+  /** The person typed: read the first page of what matches, keeping the box where it is. */
+  async function search(typed: string): Promise<void> {
+    if (form.sourceMode === 'range') return;
+    ctrl.abort();
+    ctrl = new AbortController();
+    const mine = ctrl;
+    words = typed;
+    cursor = null;
+    pageError = null;
+    paging = true;
+    try {
+      await read(form.sourceMode, null);
+    } catch (e) {
+      if (!mine.signal.aborted) pageError = e;
+    } finally {
+      if (!mine.signal.aborted) paging = false;
     }
   }
 
@@ -97,7 +129,8 @@
   }
 
   $effect(() => {
-    void load(form.sourceMode);
+    const mode = form.sourceMode;
+    untrack(() => void load(mode));
     return () => ctrl.abort();
   });
 
@@ -155,7 +188,7 @@
       {error}
       onretry={() => void load(form.sourceMode)}
     />
-  {:else if choices.length === 0}
+  {:else if choices.length === 0 && words === ''}
     <p class="text-body text-fg-2" data-testid="print-source-empty">
       {form.sourceMode === 'album'
         ? 'You have no albums yet. Make one from Albums, or choose another source.'
@@ -172,6 +205,7 @@
       loading={paging}
       error={pageError}
       onmore={more}
+      onquery={(typed) => void search(typed)}
       onchange={choose}
       testid="print-source-choice"
     />

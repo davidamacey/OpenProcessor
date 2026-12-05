@@ -32,10 +32,15 @@ import type {
 
 const id = encodeURIComponent;
 
-/** `GET {L}/albums`: the albums, the served Favourites album among them. */
-export function listAlbums(cursor: string | null, signal?: AbortSignal): Promise<Albums> {
+/** `GET {L}/albums`: the albums, the served Favourites album among them; `q` keeps the albums whose
+ *  title has a word beginning with each typed word. */
+export function listAlbums(
+  cursor: string | null,
+  signal?: AbortSignal,
+  q?: string,
+): Promise<Albums> {
   return apiFetch<Albums>(
-    `${scoped()}/library/albums${qs({ cursor, limit: 200 })}`,
+    `${scoped()}/library/albums${qs({ cursor, q: q || null, limit: 200 })}`,
     {},
     signal,
   );
