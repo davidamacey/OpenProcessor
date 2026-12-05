@@ -578,7 +578,11 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
         face_analyser
     }
     grouping = record_rows.analysers[('face_grouping', 'face_grouping', 'arcface_w600k_r50')]
-    assert record_rows.analyser_params[grouping] == {'auto_cosine': 0.45, 'review_cosine': 0.30}
+    assert record_rows.analyser_params[grouping] == {
+        'auto_cosine': 0.45,
+        'review_cosine': 0.30,
+        'person_merge_cosine': 0.50,
+    }
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_grouping'} == {grouping}
     # a failed branch stores no face of that photo
     assert {f['photo_key'] for f in writes.faces} == {k['d']}
