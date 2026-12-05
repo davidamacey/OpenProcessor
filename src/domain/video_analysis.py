@@ -56,7 +56,8 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: ``library_videos.analysis_version`` keeps. The analysis lane raises it when what it writes for a video changes;
 #: the nightly health check then opens every video analysed by an older one again (``recheck.requeue_outdated``).
 #: ``2``: a poster is never a dark or near-uniform frame.
-ANALYSIS_VERSION: Final = '2'
+#: ``3``: nor a mostly black one (the black colour share), and a re-picked poster replaces the stored one.
+ANALYSIS_VERSION: Final = '3'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value
