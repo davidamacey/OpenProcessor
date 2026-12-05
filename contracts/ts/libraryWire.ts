@@ -1636,6 +1636,7 @@ export interface HealthFinding {
   sentence: string;
   image_id: string | null;
   path: string | null;
+  refusal: string | null;
   found_at: string;
   closed_at: string | null;
 }

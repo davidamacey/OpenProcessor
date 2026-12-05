@@ -66,6 +66,7 @@ class HealthFinding(LibraryResponse):
         sentence='The original of IMG_0042.JPG is not on your folder any more.',
         image_id=IMAGE_ID,
         path='Trips/2019/IMG_0042.JPG',
+        refusal=None,
         found_at='2026-11-27T02:10:00Z',
         closed_at=None,
     )
@@ -79,6 +80,9 @@ class HealthFinding(LibraryResponse):
     sentence: str
     image_id: str | None = Field(description='The photo concerned; null for a file with none.')
     path: str | None
+    refusal: str | None = Field(
+        description='The refusal word of a video the library could not take in (`video_unreadable`); null for any other finding.'
+    )
     found_at: str
     closed_at: str | None = Field(description='When it was dismissed or resolved.')
 

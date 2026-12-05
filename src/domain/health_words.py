@@ -71,6 +71,12 @@ def _unknown_sentence(name: str, detail: Mapping[str, Any]) -> str:
     return f'{name} is in your folder but not in your library.'
 
 
+def refusal_of(detail: Mapping[str, Any]) -> str | None:
+    """The refusal word the check stored for a video it could not take in (a word ``REFUSAL_WORDS`` has)."""
+    word = detail.get(DETAIL_REFUSED)
+    return str(word) if word in REFUSAL_WORDS else None
+
+
 def sentence_of(kind: str, path: str | None, detail: Mapping[str, Any]) -> str:
     """The sentence of one finding, from what the check stored."""
     name = _name(path, detail)

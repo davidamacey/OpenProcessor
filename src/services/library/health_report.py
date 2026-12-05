@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
-from src.clients.photo_path_keys import file_key
+from src.clients.photo_path_keys import UnservablePathError, file_key
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
@@ -60,11 +60,14 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
 from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
+from src.services.curation.bulk_ingest.limits import VIDEO_EXTENSIONS
 from src.services.curation.bulk_ingest.sources import list_sources
+from src.services.curation.bulk_ingest.walk import iter_image_paths
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.library import settings
 from src.services.library.metadata.scan import read_videos
+from src.services.library.video.recheck import requeue_refusable
 from src.services.library.video.register import UNREADABLE
 from src.services.library.video.uploads import is_video
 from src.services.rejections import rejection
@@ -213,6 +216,45 @@ async def video_refusals(
     }
 
 
+def _list_videos(root_path: Path, should_stop: Callable[[], bool]) -> set[str]:
+    """The keys of the video files under ``root_path`` (blocking): the source scan lists photos only, so a video the
+    library refused is found by this walk."""
+    keys: set[str] = set()
+    for path in iter_image_paths(root_path, frozenset(VIDEO_EXTENSIONS), should_stop=should_stop):
+        try:
+            keys.add(file_key(str(path)))
+        except UnservablePathError:
+            continue
+    return keys
+
+
+async def _refused_videos(
+    ctx: JobContext, project: uuid.UUID, root: RootReading, skip: set[str]
+) -> list[UnknownFile]:
+    """The video files of ``root`` no photo holds and the library cannot read as a video (registration refuses
+    them, ``video_unreadable``), whatever extensions the folder source lists and whether or not the ingest queue
+    has a record of them. A video that reads is not listed: the media scan registers it. ``skip``: keys already
+    found unknown."""
+    listing = await asyncio.to_thread(_list_videos, root.path, ctx.cancelled)
+    candidates = sorted(k for k in listing if not _in_quarantine(k) and k not in skip)
+    out: list[UnknownFile] = []
+    now = time.time()
+    for start in range(0, len(candidates), BATCH):
+        chunk = candidates[start : start + BATCH]
+        async with ctx.session() as session:
+            held = await keys_still_held(session, project, chunk)
+        chunk = [k for k in chunk if k not in held]
+        stats = await asyncio.to_thread(_stat_versions, [_abs_path(root, k) for k in chunk])
+        settled = [
+            (k, int(found[0].rsplit(':', 1)[1]))
+            for k in chunk
+            if (found := stats.get(_abs_path(root, k))) and found[1] <= now - SETTLE_S
+        ]
+        refused = await video_refusals(get_photo_path_client(), settled) if settled else {}
+        out.extend(UnknownFile(k, False, word) for k, word in refused.items())
+    return out
+
+
 def _name_of(key: str) -> dict[str, Any]:
     return {health_words.DETAIL_NAME: health_words.file_name(key)}
 
@@ -251,6 +293,7 @@ async def record_scan_findings(
     """
     for root in readings:
         unknown = await _unknown_files(ctx, project, root)
+        unknown += await _refused_videos(ctx, project, root, {f.key for f in unknown})
         await _upsert_all(
             ctx,
             project,
@@ -511,6 +554,7 @@ async def check_library(
     tally = Tally()
     await _check_uploaded(ctx, client, project, project_key, deadline, tally)
     await _check_derived(ctx, store, project, project_key, deadline, tally)
+    await requeue_refusable(ctx, project, should_stop=lambda: deadline.reached() or ctx.cancelled())
     await _check_content(ctx, client, project, share, deadline, tally, unmounted)
     if ctx.cancelled():
         return JobResult({'cancelled': True})
@@ -585,6 +629,7 @@ def _wire(row: repo.FindingRow) -> HealthFinding:
         sentence=health_words.sentence_of(row.kind, row.path, row.detail),
         image_id=None if row.image_id is None else to_wire(row.image_id),
         path=row.path,
+        refusal=health_words.refusal_of(row.detail),
         found_at=_iso(row.found_at),
         closed_at=None if closed is None else _iso(closed),
     )

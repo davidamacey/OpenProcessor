@@ -54,8 +54,12 @@ def world(*scripts: Script, video: FakeDb | None = None, slots_free: int = 3) ->
     return World(FakeEngine(scripts, slots_free=slots_free), video or FakeDb())
 
 
-async def run(w: World, ctx: FakeCtx | None = None, priority: str = 'backlog') -> object:
-    return await analyse_job.analyse(ctx or FakeCtx(), w.ports(), priority=priority)
+async def run(
+    w: World, ctx: FakeCtx | None = None, priority: str = 'backlog', *, copy_failed: bool = False
+) -> object:
+    return await analyse_job.analyse(
+        ctx or FakeCtx(), w.ports(), priority=priority, copy_failed=copy_failed
+    )
 
 
 @pytest.mark.asyncio
@@ -355,6 +359,35 @@ async def test_video_codec_with_a_failed_copy_refuses_the_video_instead_of_waiti
     assert isinstance(result, JobResult)
     assert (result.result or {}).get('refused') == 'video_codec'
     assert db.ledger == ('failed', 'video_codec')
+
+
+@pytest.mark.parametrize(
+    ('engine_code', 'word'),
+    [(pb.VIDEO_UNREADABLE, 'video_unreadable'), (pb.VIDEO_CODEC, 'video_codec')],
+)
+@pytest.mark.asyncio
+async def test_after_a_failed_copy_the_video_is_refused_by_the_engines_own_word(
+    engine_code: Any, word: str
+) -> None:
+    """The copy job started this run because it could not make the copy; a damaged file the engine called
+    unreadable is refused unreadable (not asked for a copy again, not called a codec matter)."""
+    refusal = pb.AnalyseEvent(
+        refusal=pb.Refusal(code=engine_code, detail='qtdemux: file is invalid')
+    )
+    db = FakeDb()
+    w = world(Script([refusal]), video=db)
+    result = await run(w, copy_failed=True)
+    assert isinstance(result, JobResult)
+    assert (result.result or {}).get('refused') == word
+    assert db.copy_requests == 0
+    assert db.ledger == ('failed', word)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_copy_does_not_stop_a_video_the_engine_now_reads() -> None:
+    w = world(Script(THREE_WINDOWS))
+    await run(w, copy_failed=True)
+    assert w.db.ledger == ('done', None)
 
 
 @pytest.mark.asyncio

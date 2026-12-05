@@ -31,10 +31,9 @@ from src.core.logging import get_logger
 from src.domain.decode_route import VIDEO_GPU, VIDEO_PREPARED
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import (
-    MAX_DURATION_S,
-    MAX_FRAME_SIDE_PX,
     MAX_FRAMES_PER_VIDEO,
     SAMPLE_EVERY_S,
+    refusal_from_facts,
     window_wait_bound_s,
 )
 from src.domain.video_track_join import TrackedFace
@@ -169,6 +168,8 @@ class State:
     """Events of the current stream (not kept): whether the engine had the video in flight when it failed."""
     takeovers: int = 0
     """Stale engine calls cancelled in this delivery (not kept)."""
+    copy_failed: bool = False
+    """The copy job started this run because it could not make the analysis copy (a parameter of the job, not kept)."""
 
     def wire(self) -> dict[str, Any]:
         return {
@@ -213,15 +214,8 @@ Stop = JobResult | Paused | Yield
 
 
 def pre_check(facts: VideoJobFacts) -> str | None:
-    """The refusal the stored facts already decide (no call to the engine): no duration (nothing to sample, so
-    unreadable), too long, or a frame too large."""
-    if (facts.duration_s or 0.0) <= 0.0:
-        return 'video_unreadable'
-    if (facts.duration_s or 0.0) > MAX_DURATION_S:
-        return 'video_too_long'
-    if max(facts.width, facts.height) > MAX_FRAME_SIDE_PX:
-        return 'video_too_large'
-    return None
+    """The refusal the stored facts already decide (no call to the engine)."""
+    return refusal_from_facts(facts.duration_s, facts.width, facts.height)
 
 
 def pick_replica(statuses: Sequence[engine_client.ReplicaStatus]) -> tuple[str, pb.EngineStatus]:
@@ -486,12 +480,13 @@ async def _conclude(
     outcome: Stop | Finished | Refused,
 ) -> Stop | None:
     """What a finished stream means: the end of the video, a refusal (``None``: the analysis copy is ready,
-    read it) or a stop at a boundary."""
+    read it) or a stop at a boundary. A refusal the copy could cure is refused as it is when the copy job has
+    just failed to make the copy: it started this run to say so, and the engine's word is the cause."""
     if isinstance(outcome, Finished):
         return await _finish(ports, facts, state)
     if not isinstance(outcome, Refused):
         return outcome
-    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU:
+    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU and not state.copy_failed:
         copy = await ports.db.request_analysis_copy()
         if copy == 'ready':
             state.route = VIDEO_PREPARED
@@ -504,9 +499,12 @@ async def _conclude(
     return await _refuse(ports, facts, outcome.code)
 
 
-async def analyse(ctx: JobContext, ports: Ports, *, priority: str) -> Stop:
+async def analyse(
+    ctx: JobContext, ports: Ports, *, priority: str, copy_failed: bool = False
+) -> Stop:
     """Analyse one video until it is done, refused, paused or the slice ends."""
     state = State.load(ctx.resume_from)
+    state.copy_failed = copy_failed
     if await ports.db.analysis_copy_ready():
         state.route = VIDEO_PREPARED
     while True:
