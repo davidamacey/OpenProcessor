@@ -631,7 +631,10 @@ def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ve_ctx.Ctx:
     gets['/library/videos/i1/face_tracks'] = _tracks_of(persons)
     gets['/library/people'] = {'people': [{'person_id': 'p1'}], 'next_cursor': None}
     gets['/library/people/p1/photos'] = {
-        'photos': [{'image_id': 'ph1', 'media_kind': 'photo'}],
+        'photos': [
+            {'image_id': 'ph1', 'media_kind': 'photo'},
+            {'image_id': 'i1', 'media_kind': 'video'},
+        ],
         'next_cursor': None,
     }
     gets['/library/people/p1'] = {'face_count': 2}
@@ -672,6 +675,22 @@ def test_people_row_a_face_count_not_stills_plus_exemplars_fails(tmp_path: Path)
         rows[ve_bars.PEOPLE_COUNT_MISMATCH.name]['verdict'],
         rows[ve_bars.PEOPLE_COUNT_MISMATCH.name]['value'],
     ) == ('fail', 1)
+
+
+def test_people_row_counts_the_exemplars_in_every_video_the_person_is_in(tmp_path: Path) -> None:
+    # a Live Photo or motion clip is a video of the library that is no copy of a judged original; its
+    # exemplar of the person is a face the person holds all the same
+    clean = [{'person_id': 'p1', 'spans': [_span(0, 10)]}]
+    ctx = _people_ctx(tmp_path, clean)
+    ctx.api.gets['/library/people/p1/photos']['photos'].append(
+        {'image_id': 'clip1', 'media_kind': 'video'}
+    )
+    ctx.api.gets['/library/videos/clip1/people'] = {
+        'people': [{'person_id': 'p1', 'spans': [_span(0, 2), _span(4, 6)]}]
+    }
+    ctx.api.gets['/library/people/p1'] = {'face_count': 4}  # 1 still + 1 + 2 exemplars
+    rows = {r['bar']: r for r in ve_rows_search.row_people(ctx)}
+    assert rows[ve_bars.PEOPLE_COUNT_MISMATCH.name]['verdict'] == 'pass'
 
 
 def test_people_row_a_missed_appearance_fails_the_rate(tmp_path: Path) -> None:

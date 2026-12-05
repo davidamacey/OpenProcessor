@@ -7,7 +7,8 @@ actor's stills and no exclusion rule had a person. ``--prepare`` cuts them from 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 from scripts.bench import (
     _video_eval_bars as ve_bars,
@@ -17,10 +18,6 @@ from scripts.bench import (
 )
 from tests.bench import _video_eval_fakes as fx
 from tests.bench.test_library_eval_video_copy_shapes import _set_v
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _frame(video: str, t_s: float, *people: str) -> dict[str, Any]:
@@ -97,6 +94,23 @@ def test_prepare_cuts_four_stills_of_a_clean_person_and_scans_then_groups(tmp_pa
     ]
     made = next(body for m, p, body in ctx.api.calls if (m, p) == ('POST', '/ingest/sources'))
     assert made['folder'] == '/data/truth/people_stills'
+
+
+def test_prepare_writes_the_stills_where_the_api_reads_them(tmp_path: Path) -> None:
+    # the API sees /data/source/lib, not the truth folder: the stills go to that folder's host path, and
+    # the folder the scan names is the same one
+    rows = [{'video': 'cv_a.ogv', 'label': 'A', 'start_s': 0.0, 'end_s': 12.0, 'live_action': True}]
+    ctx, cuts = _prepare_ctx(tmp_path, rows)
+    host = tmp_path / 'source'
+    (host / 'people_stills').mkdir(parents=True)
+    ctx.ingest_host_root, ctx.ingest_root = host, '/data/source/lib'
+    ctx.run_ffmpeg = cuts.append
+    stills.prepare_people_stills(ctx)
+    assert cuts
+    assert {Path(argv[-1]).parent for argv in cuts} == {host / 'people_stills'}
+    assert (tmp_path / 'people_stills.json').is_file()
+    made = next(body for m, p, body in ctx.api.calls if (m, p) == ('POST', '/ingest/sources'))
+    assert made['folder'] == '/data/source/lib/people_stills'
 
 
 def test_the_truth_rows_of_a_person_carry_the_stills_and_a_label_of_their_own_clip(
