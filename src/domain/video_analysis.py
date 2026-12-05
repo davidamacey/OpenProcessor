@@ -52,9 +52,11 @@ COPY_FAILED: Final = 'failed'
 FACE_CROPS_PER_FRAME: Final = 8
 FACE_CROP_WIDTH_PX: Final = 160
 
-#: The version of the analysis method: the analyser the ``video_analysis`` ledger rows name. The analysis lane
-#: raises it when what it writes for a video changes, and every stored video is then analysed again.
-ANALYSIS_VERSION: Final = '1'
+#: The version of the analysis method: the analyser the ``video_analysis`` ledger rows name, and the value
+#: ``library_videos.analysis_version`` keeps. The analysis lane raises it when what it writes for a video changes;
+#: the nightly health check then opens every video analysed by an older one again (``recheck.requeue_outdated``).
+#: ``2``: a poster is never a dark or near-uniform frame.
+ANALYSIS_VERSION: Final = '2'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value

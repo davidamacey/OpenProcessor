@@ -2999,6 +2999,7 @@ export interface PhotoAnnotations {
   pick: string;
   archived: boolean;
   hidden: boolean;
+  locked: boolean;
   trashed_at: string | null;
 }
 

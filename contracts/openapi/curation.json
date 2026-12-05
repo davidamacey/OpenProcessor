@@ -49819,6 +49819,7 @@
             "archived": false,
             "favourite": false,
             "hidden": false,
+            "locked": false,
             "pick": "none"
           }
         ],
@@ -49833,6 +49834,11 @@
           },
           "hidden": {
             "title": "Hidden",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "The photo or video is in the locked folder. Only a session that unlocked the folder is answered a locked item at all.",
+            "title": "Locked",
             "type": "boolean"
           },
           "pick": {
@@ -49861,6 +49867,7 @@
           "pick",
           "archived",
           "hidden",
+          "locked",
           "trashed_at"
         ],
         "title": "PhotoAnnotations",
@@ -49881,6 +49888,7 @@
               "archived": false,
               "favourite": false,
               "hidden": false,
+              "locked": false,
               "pick": "none"
             },
             "capture": {

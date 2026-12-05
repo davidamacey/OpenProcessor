@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-TRACKS_READER_VERSION: Final = 'tracks@6'
+TRACKS_READER_VERSION: Final = 'tracks@7'
 """The version of the front's ``tracks`` reader, stored with every video it read
 (``library_videos.tracks_reader``). The media scan reads a file again whose stored version is not this
 one, so a change of what the reader gives for a file (which fixes it keeps, which stream facts it
@@ -32,7 +32,8 @@ speed in the unit the ExifTool version prints it in, ``tracks@4`` drops a GoPro 
 precision is above 5 and a fix no receiver could have reached from its neighbours (515 m/s), ``tracks@5`` calls
 a QuickTime movie with no ``ftyp`` brand and a video track a ``mov`` (it had no container, so no storyboard),
 ``tracks@6`` gives an AV1 video its ``av01.P.LLT.DD`` codecs value from the ``av1C`` box (it had none, so a browser that
-plays AV1 was sent a transcode); a video stored before the versions has none
+plays AV1 was sent a transcode), ``tracks@7`` gives a video the length its video and audio tracks play, not the movie header's
+(a longer data track made a 30 s clip 770 s long, so its storyboard was laid out over time it does not have); a video stored before the versions has none
 (``NULL``)."""
 
 

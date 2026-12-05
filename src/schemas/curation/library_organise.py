@@ -415,13 +415,16 @@ class AlbumRef(LibraryResponse):
 
 class PhotoAnnotations(LibraryResponse):
     model_config = example(
-        favourite=False, pick='none', archived=False, hidden=False, trashed_at=None
+        favourite=False, pick='none', archived=False, hidden=False, locked=False, trashed_at=None
     )
 
     favourite: bool
     pick: Pick
     archived: bool
     hidden: bool
+    locked: bool = Field(
+        description='The photo or video is in the locked folder. Only a session that unlocked the folder is answered a locked item at all.'
+    )
     trashed_at: str | None
 
 

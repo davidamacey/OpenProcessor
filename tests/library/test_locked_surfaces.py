@@ -42,6 +42,7 @@ from src.services.library import (
     annotations as photo_acts,
     exclusion_filters,
     locked,
+    photo_detail,
     query,
     timeline,
 )
@@ -302,6 +303,22 @@ async def test_the_file_routes_answer_404_without_the_folder_open_and_serve_it_w
     other = _ids(world, 4)[0]
     async with async_session_factory()() as session:
         assert (await image_serving.find_photo(session, world['project'], other)).locked is False
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_detail_of_a_photo_serves_whether_it_is_locked(world: dict[str, Any]) -> None:
+    await _lock(world, 3)
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        locked_detail = await photo_detail.read_photo_detail(
+            session, world['project'], 'store', world['keys'][3]
+        )
+        other = await photo_detail.read_photo_detail(
+            session, world['project'], 'store', world['keys'][4]
+        )
+    assert locked_detail is not None
+    assert other is not None
+    assert (locked_detail.annotations.locked, other.annotations.locked) == (True, False)
 
 
 @pytest.mark.db

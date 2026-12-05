@@ -18,6 +18,7 @@ from src.services.library import photo_detail
 from src.services.library.photo_detail import (
     _files,
     _people_and_faces,
+    annotations_of,
     effective_capture,
     stored_folder,
 )
@@ -234,3 +235,11 @@ def test_a_photo_is_held_under_an_id_only_while_the_id_names_its_bytes() -> None
         assert (
             'OR p.image_id = CAST(substr(encode(sha256(convert_to(encode(p.content_sha256,' in sql
         )
+
+
+def test_the_annotations_serve_whether_the_photo_is_in_the_locked_folder() -> None:
+    """A viewer that opens a photo from the folder must know to offer the move out; the kit reads it for a video."""
+    row = {'favourite': False, 'pick': None, 'archived': False, 'hidden': True, 'trashed_at': None}
+    assert annotations_of({**row, 'locked': True}).locked is True
+    assert annotations_of({**row, 'locked': False}).locked is False
+    assert 's.locked' in reads.BASE_SQL.text, 'the detail statement reads the state the wire serves'

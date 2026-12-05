@@ -1,7 +1,7 @@
 """What the video dispatcher reads: the videos waiting to be analysed (fresh ones newest first, then the backlog
 by capture time), the jobs of the kind already live, and the counts and rate the jobs page shows.
 
-Every statement names its index (plan tests V21 to V24, ``tests/db/test_video_plans.py``): the fresh list walks
+Every statement names its index (plan tests V21 to V24 and V44, ``tests/db/test_video_plans.py``): the fresh list walks
 ``ix_analysis_ledger_open`` backwards and reads each photo and its state by primary key; the backlog list walks
 ``ix_photo_state_videos`` and reads each ledger row by primary key. A list is a keyset page (``photo_key`` or
 ``(taken_local, photo_key)`` after the last row), never ``OFFSET``. A ledger row is ``pending`` until the video is
@@ -230,6 +230,28 @@ VIDEOS_AMONG_SQL = text(
 class VideoRef:
     photo_key: int
     image_id: uuid.UUID
+
+
+OUTDATED_SQL = text(
+    'SELECT ph.photo_key, ph.image_id FROM library_videos v '
+    'JOIN photos ph ON ph.photo_key = v.photo_key '
+    'JOIN photo_state s ON s.photo_key = v.photo_key AND s.trashed_at IS NULL '
+    'WHERE v.project_id = :project AND v.photo_key > :after AND v.analysed_at IS NOT NULL '
+    'AND v.analysis_version IS DISTINCT FROM :version ORDER BY v.photo_key LIMIT :n'
+)
+
+
+async def outdated_videos(
+    session: AsyncSession, project: uuid.UUID, version: str, after: int, limit: int
+) -> list[VideoRef]:
+    """Up to ``limit`` analysed videos not in the trash, after ``after`` (``photo_key``), whose analysis was made
+    by a method other than ``version``: the project's videos by their unique ``photo_key`` with the version
+    filter on each row, each photo and state by primary key. A refused video has no ``analysed_at``, so it is
+    never listed."""
+    rows = await session.execute(
+        OUTDATED_SQL, {'project': project, 'version': version, 'after': after, 'n': limit}
+    )
+    return [VideoRef(r.photo_key, r.image_id) for r in rows]
 
 
 async def videos_among(

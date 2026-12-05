@@ -7,6 +7,9 @@ analysis writes the frame again in place), their resume point is cleared, their 
 so a person rule never passes a video whose new faces are not placed).
 The dispatcher then queues them in its order; the answer is the job of the first of them, so the person sees it
 start. A video whose analysis job is running is left alone (it is being analysed now).
+
+The same reset (:func:`reset_to_pending`) opens the videos an older analysis method made again after an upgrade: the
+nightly health check calls it (``recheck.requeue_outdated``) and the dispatcher queues them like any other.
 """
 
 from __future__ import annotations
@@ -31,6 +34,9 @@ from src.services.library.video.register import ANALYSER_KIND, video_analyser
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.schemas.curation.library_organise import LibrarySelection
 
@@ -38,6 +44,37 @@ KIND: Final = 'library_video_analyse'
 LABEL: Final = 'Video analysis'
 MAX_VIDEOS: Final = 1_000
 """At most this many videos per request; a larger selection is refused (422) rather than queued whole."""
+
+
+async def reset_to_pending(
+    session: AsyncSession, project: uuid.UUID, lock_key: int, videos: Sequence[reads.VideoRef]
+) -> None:
+    """Send ``videos`` back to the start of their analysis and set their ledger rows ``pending`` (inside
+    ``project_tx``)."""
+    spaces = await primary_spaces(session, project)
+    await reset_for_analysis(
+        session,
+        lock_key,
+        [v.photo_key for v in videos],
+        WindowSpaces(spaces[Target.VIDEO_FRAME], spaces.get(Target.FACE)),
+    )
+    analyser = await video_analyser(session)
+    detector = await face_detector_analyser(
+        session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+    )
+    await record_ledger(
+        session,
+        project,
+        [
+            entry
+            for v in videos
+            for entry in (
+                LedgerEntry(v.photo_key, ANALYSER_KIND, analyser, 'pending'),
+                LedgerEntry(v.photo_key, 'face_detector', detector, 'pending'),
+            )
+        ],
+    )
+    await forget_ledger(session, project, [v.photo_key for v in videos], 'face_grouping')
 
 
 async def start(project: uuid.UUID, selection: LibrarySelection) -> JobRefWire:
@@ -71,30 +108,7 @@ async def start(project: uuid.UUID, selection: LibrarySelection) -> JobRefWire:
             )
         if len(videos) > MAX_VIDEOS:
             raise RequestRejectedError(422, {'error': 'too_many_videos', 'limit': MAX_VIDEOS})
-        spaces = await primary_spaces(session, project)
-        await reset_for_analysis(
-            session,
-            current_project().record.lock_key or 0,
-            [v.photo_key for v in videos],
-            WindowSpaces(spaces[Target.VIDEO_FRAME], spaces.get(Target.FACE)),
-        )
-        analyser = await video_analyser(session)
-        detector = await face_detector_analyser(
-            session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
-        )
-        await record_ledger(
-            session,
-            project,
-            [
-                entry
-                for v in videos
-                for entry in (
-                    LedgerEntry(v.photo_key, ANALYSER_KIND, analyser, 'pending'),
-                    LedgerEntry(v.photo_key, 'face_detector', detector, 'pending'),
-                )
-            ],
-        )
-        await forget_ledger(session, project, [v.photo_key for v in videos], 'face_grouping')
+        await reset_to_pending(session, project, current_project().record.lock_key or 0, videos)
     first = videos[0]
     async with async_session_factory()() as session:
         started = await start_job(
