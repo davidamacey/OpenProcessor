@@ -275,8 +275,13 @@ def make_keys(world: sw.World, viewer: Caller) -> None:
         ),
         'read key',
     )
+    options = (
+        sw.need(viewer.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
+        or []
+    )  # the project list carries no wire id; the key page names each library the person may limit a key to
+    main = next(o['value'] for o in options if o.get('label') == world.projects['main'])
     limited = sw.need(
-        viewer.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': world.ids.get('main_project_id')}),
+        viewer.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': main}),
         'limited key',
     )  # fmt: skip
     world.ids['keys'] = {
@@ -318,15 +323,6 @@ def run_prepare(
     }
     m = planted.plan_main(src, seed)
     prepare_main(world, owner, m, work)
-    world.ids['main_project_id'] = str(
-        next(
-            p.get('project_id') or p.get('id')
-            for p in sw.need(owner.send('GET', f'{sw.PROJECTS}?limit=200'), 'projects').json()[
-                'projects'
-            ]
-            if p['slug'] == world.projects['main']
-        )
-    )
     prepare_shares(world, owner, m, callers)
     prepare_small(world, callers['doomed'], 'doomed', src, work, link=True)
     prepare_small(world, callers['other'], 'other', src, work, link=False)
