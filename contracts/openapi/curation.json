@@ -27136,6 +27136,18 @@
             ],
             "title": "Path"
           },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The refusal word of a video the library could not take in (`video_unreadable`); null for any other finding.",
+            "title": "Refusal"
+          },
           "sentence": {
             "title": "Sentence",
             "type": "string"
@@ -27159,6 +27171,7 @@
           "sentence",
           "image_id",
           "path",
+          "refusal",
           "found_at",
           "closed_at"
         ],

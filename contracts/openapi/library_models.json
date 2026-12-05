@@ -14733,6 +14733,7 @@
             "kind": "missing_original",
             "kind_label": "Originals that are missing",
             "path": "Trips/2019/IMG_0042.JPG",
+            "refusal": null,
             "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
             "state": "open"
           }
@@ -14798,6 +14799,18 @@
             ],
             "title": "Path"
           },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The refusal word of a video the library could not take in (`video_unreadable`); null for any other finding.",
+            "title": "Refusal"
+          },
           "sentence": {
             "title": "Sentence",
             "type": "string"
@@ -14821,6 +14834,7 @@
           "sentence",
           "image_id",
           "path",
+          "refusal",
           "found_at",
           "closed_at"
         ],
@@ -14883,6 +14897,7 @@
                 "kind": "missing_original",
                 "kind_label": "Originals that are missing",
                 "path": "Trips/2019/IMG_0042.JPG",
+                "refusal": null,
                 "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
                 "state": "open"
               }
