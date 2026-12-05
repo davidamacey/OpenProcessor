@@ -12,6 +12,7 @@ row. The statement and the index each uses:
   (two bounded probes of the same index).
 * G7 :func:`event_places_chunk`: per event of a keyset chunk, its located photos per gazetteer place (the primary keys of
   ``membership_state`` and ``photo_places``).
+* G19 :func:`trip_places`: per trip, the gazetteer places its events are at and how many (the title place of a trip).
 """
 
 from __future__ import annotations
@@ -19,13 +20,14 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import ARRAY, BigInteger, DateTime, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, DateTime, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_memory_person_reads import OWNING
 from src.domain.graph_people import PresenceRow
 from src.domain.graph_places import (
+    GAZETTEER_KINDS,
     NIGHT_FROM_HOUR,
     NIGHT_TO_HOUR,
     Cell,
@@ -35,6 +37,7 @@ from src.domain.graph_places import (
     PlaceCount,
     PlaceIds,
 )
+from src.domain.graph_trips import TripPlace
 
 
 if TYPE_CHECKING:
@@ -327,3 +330,49 @@ async def event_places_chunk(
         )
         for key, head in heads.items()
     ]
+
+
+# G19: per trip of the set, the gazetteer places its events are at and how many events are at each: the events of the
+# trips by ``ix_event_details_parent_trip_key``, their ``at`` rows by the primary key of ``entity_relations``, each
+# place by the primary keys of ``place_details`` and ``entities`` and its parent place through the ``within`` row of
+# the same primary key. An event is at one gazetteer place at most, so the counts add up to the trip's events with a
+# place fact.
+TRIP_PLACES_SQL = text(
+    'SELECT d.parent_trip_key AS trip_key, pd.place_key, en.machine_name AS name, up.place_key AS parent_key, '  # nosec B608  constant fragments; values are bound
+    'count(DISTINCT d.entity_key) AS events '
+    'FROM event_details d '
+    "JOIN entity_relations r ON r.project_id = :p AND r.relation = 'at' AND r.src_key = d.entity_key "
+    'JOIN place_details pd ON pd.entity_key = r.dst_key AND pd.place_kind = ANY(:kinds) '
+    'JOIN entities en ON en.entity_key = pd.entity_key '
+    "LEFT JOIN entity_relations w ON w.project_id = :p AND w.relation = 'within' AND w.src_key = pd.entity_key "
+    'LEFT JOIN place_details up ON up.entity_key = w.dst_key '
+    'WHERE d.project_id = :p AND d.parent_trip_key = ANY(:trips) '
+    'GROUP BY d.parent_trip_key, pd.place_key, en.machine_name, up.place_key '
+    'ORDER BY d.parent_trip_key, pd.place_key'
+).bindparams(bindparam('trips', type_=_KEYS), bindparam('kinds', type_=ARRAY(Text())))
+
+
+async def trip_places(
+    session: AsyncSession, project: uuid.UUID, trip_keys: Sequence[int]
+) -> dict[int, list[TripPlace]]:
+    """G19: the gazetteer places the events of each trip are at, in one statement; a trip none of whose events is at
+    a place is absent.
+
+    Raises:
+        ValueError: more than :data:`MAX_EVENTS` trips.
+    """
+    if not trip_keys:
+        return {}
+    if len(trip_keys) > MAX_EVENTS:
+        msg = f'at most {MAX_EVENTS} trips at a time, not {len(trip_keys)}'
+        raise ValueError(msg)
+    rows = await session.execute(
+        TRIP_PLACES_SQL,
+        {'p': project, 'trips': sorted(set(trip_keys)), 'kinds': list(GAZETTEER_KINDS)},
+    )
+    found: dict[int, list[TripPlace]] = {}
+    for r in rows:
+        found.setdefault(int(r.trip_key), []).append(
+            TripPlace(r.place_key, r.name, r.parent_key, int(r.events))
+        )
+    return found

@@ -160,3 +160,52 @@ def places_library(
     )
     vacuum(conn, 'membership_state', 'event_details', 'photo_state', 'photo_places')
     return project, events
+
+
+def trip_places(conn: Any, seeded: Seeded, trips: int, places: int, per_trip: int) -> list[int]:
+    """The trip title read (G19): ``trips`` trip entities with ``per_trip`` events each (``parent_trip_key`` of
+    their ``event_details``), ``places`` gazetteer places (town ``locality:<i>`` with a ``within`` row to a region)
+    and one ``at`` relation from each event to a town. Returns the trip keys."""
+    a = seeded.analyser
+    trip_keys = entities(conn, seeded.project, 'trip', trips, a)
+    town_keys = entities(conn, seeded.project, 'place', places, a)
+    region = entities(conn, seeded.project, 'place', 1, a)[0]
+    conn.execute(
+        'INSERT INTO place_details (entity_key, project_id, analyser_id, place_kind, place_key, source) '
+        "SELECT k, %(p)s, %(a)s, 'locality', 'locality:' || i, 'gazetteer' "
+        'FROM unnest(%(towns)s::bigint[]) WITH ORDINALITY AS t(k, i)',
+        {'p': seeded.project, 'a': a, 'towns': town_keys},
+    )
+    conn.execute(
+        'INSERT INTO place_details (entity_key, project_id, analyser_id, place_kind, place_key, source) '
+        "VALUES (%s, %s, %s, 'admin1', 'admin1:PT.02', 'gazetteer')",
+        (region, seeded.project, a),
+    )
+    conn.execute(
+        'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, n_events, n_days, '
+        'n_photos, support, analyser_id, built_on) '
+        "SELECT %(p)s, k, 'within', %(r)s, 1, 0, 0, 0, '{}', %(a)s, current_date "
+        'FROM unnest(%(towns)s::bigint[]) AS t(k)',
+        {'p': seeded.project, 'a': a, 'r': region, 'towns': town_keys},
+    )
+    conn.execute(
+        'UPDATE event_details d SET parent_trip_key = t.k FROM '
+        '(SELECT e.k AS ev, tr.k FROM unnest(%(events)s::bigint[]) WITH ORDINALITY AS e(k, i) '
+        'JOIN unnest(%(trips)s::bigint[]) WITH ORDINALITY AS tr(k, j) ON tr.j = (e.i - 1) / %(n)s + 1) t '
+        'WHERE d.entity_key = t.ev',
+        {'events': seeded.events[: trips * per_trip], 'trips': trip_keys, 'n': per_trip},
+    )
+    conn.execute(
+        'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, n_events, n_days, '
+        'n_photos, basis, support, analyser_id, built_on) '
+        "SELECT %(p)s, e.k, 'at', (%(towns)s::bigint[])[1 + (e.i %% %(m)s)], 1, 1, 1, 1, 'located', ARRAY[e.k], "
+        '%(a)s, current_date FROM unnest(%(events)s::bigint[]) WITH ORDINALITY AS e(k, i)',
+        {
+            'p': seeded.project,
+            'a': a,
+            'towns': town_keys,
+            'm': places,
+            'events': seeded.events[: trips * per_trip],
+        },
+    )
+    return trip_keys
