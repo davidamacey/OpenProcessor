@@ -32,6 +32,7 @@ from src.domain.video_track_time import (
     stride_for,
     thin,
 )
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import (
     TrackVideos,
     TrackVideosQuery,
@@ -305,7 +306,7 @@ async def read_track_videos(
     return TrackVideos(
         videos=[
             VideoAlong(
-                image_id=str(r['image_id']),
+                image_id=to_wire(r['image_id']),
                 file_name=PurePosixPath(r['path']).name,
                 start_utc=iso_utc(r['start_utc']),
                 duration_s=r['duration_s'],
