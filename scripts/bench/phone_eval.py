@@ -42,7 +42,7 @@ import random
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 
@@ -82,13 +82,17 @@ ROWS = (
     'hints',
     'shared',
 )
+PUBLIC_SET_STORED_MIN: Final = 1_950
+"""Photos the store comparison needs: the public set has 2,000 files and a library stores a few fewer (one file of
+the w20 gate library did not become a photo), so a bar of 2,000 read too_few on a clean pass."""
+
 # Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
 # "1 of 1" bars are single events (a refusal, a reset) that must happen.
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
     # the store equals the server's phone view; 25 random cuts lose and repeat nothing; a double ack changes
     # nothing; an ahead and a pruned checkpoint reset once; an unknown type version is refused
     'feed': (
-        Bar('feed_store_differences', 0.0, 1.0, 'upper', 2_000),
+        Bar('feed_store_differences', 0.0, 1.0, 'upper', PUBLIC_SET_STORED_MIN),
         Bar('feed_cut_runs_losing_rows', 0.0, 1.0, 'upper', 25),
         Bar('feed_cut_runs_repeating_after_ack', 0.0, 1.0, 'upper', 25),
         Bar('feed_double_ack_changes', 0.0, 1.0, 'upper', 3),

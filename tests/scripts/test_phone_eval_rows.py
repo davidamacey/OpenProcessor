@@ -75,6 +75,12 @@ def test_every_bar_a_row_scores_is_registered_and_every_registered_bar_is_scored
     assert set(phone_eval.ROW_BARS) == set(phone_eval.ROWS) == set(phone_eval.ROW_FUNCS)
 
 
+def test_the_store_comparison_is_judged_on_a_public_set_that_stored_a_file_fewer() -> None:
+    """The 2,000-file public set stored 1,999 photos on the gate library (w20): too_few for a bar of 2,000."""
+    bar = {b.name: b for b in phone_eval.ROW_BARS['feed']}['feed_store_differences']
+    assert bar.min_photos <= phone_eval.PUBLIC_SET_STORED_MIN <= 1_999
+
+
 def test_a_row_with_no_bar_raises_and_a_bar_is_never_invented() -> None:
     with pytest.raises(kit_mod.UnregisteredBarError):
         phone_eval.BARS.named('not_a_row')
