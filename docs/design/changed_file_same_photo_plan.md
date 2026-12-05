@@ -688,3 +688,16 @@ derived folder name. The refresh already erased the folder through the front's `
 (`storage_keys.motion_clip_key`), so an Apple Live Photo's member `.mov` is never touched. The refresh also clears the
 analysis ledger, so `library_motion_photos` reads the photo again and writes both rows back when the edited file is
 still a motion photo.
+
+**Edits on a source nobody runs.** A source with the watch and the schedule off never saw an edit in place: the health
+check only flags `checksum_mismatch`, and the version comparison above ran only inside an ingest run (found on the
+combined library, source `ek14-set-v`, photo `069382...`). The hourly `library_source_scan` and the health run share
+`scan_sources`, which already lists every file of each folder source. After its own work it now reads each listed
+present photo's file version (one `stat`), applies `has_edit_evidence` against the stored `source_version` and `created_at`
+(so bit rot that keeps the old time is still no edit), and puts the edited files in the source's queue as the watcher
+does (`src/services/library/source_edits.py`). It then starts the source's one runner with `start_source_run(scan=False)`
+while rows are pending. The refresh itself is the ingest's (`decide_path_identity`, `refresh_rows`, `clear_refreshed`):
+no new pipeline. Bounds: at most 1,000 new queue rows per scan; a file changed in the last 5 seconds waits for the next
+scan; the queue row is idempotent by path and version, so a refused edit is not queued again and starts no run; a run
+that cannot start because another holds the project is tried again by the next scan while rows are pending. The result of the
+job gains `edited`, `edits_queued` and `edit_runs`.
