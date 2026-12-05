@@ -230,9 +230,8 @@ def test_an_object_class_facet_is_a_chip_that_names_its_kind_and_can_be_removed(
     chip = page.get_by_test_id('class-chip')
     expect(chip).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(chip).to_contain_text('Object: car')
-    # The object chip is a menu once the Exclude entry fills `class.chip.menu` (lane L-BF1).
-    chip.click()
-    page.get_by_role('menuitem', name='Remove filter').click()
+    # Like every filter chip it has its own remove button; the Exclude entry is a menu beside it.
+    chip.get_by_test_id('filter-chip-remove').click()
     expect(page).to_have_url(re.compile(r'search\?q=beach$'))
     expect(chip).to_have_count(0)
 

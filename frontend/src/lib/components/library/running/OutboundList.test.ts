@@ -60,6 +60,13 @@ describe('OutboundList', () => {
     expect(rows[0]).not.toContain('This whole server');
   });
 
+  it('says the served sentence once when there is no place to list', async () => {
+    getOutbound.mockResolvedValue({ entries: [], sentence: 'Nothing is sent away.' });
+    const el = mountUi(OutboundList);
+    await settle();
+    expect(el.textContent!.match(/Nothing is sent away\./g)).toHaveLength(1);
+  });
+
   it('shows the served failure', async () => {
     getOutbound.mockRejectedValue(new Error('The list could not be read.'));
     const el = mountUi(OutboundList);

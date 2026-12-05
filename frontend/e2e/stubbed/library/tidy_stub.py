@@ -33,6 +33,14 @@ SENTENCE_READ_ONLY = (
     'install, then try again.'
 )
 SENTENCE_RULE_OFF = 'This rule is off; turn it on before you run it.'
+SENTENCE_IMPORTS_LIST = (
+    'Imports run from the command line, outside this page. Run an import again to bring in '
+    'changes: what is already in stays as it is, and what you changed here is kept.'
+)
+SENTENCE_IMPORTS_EMPTY = (
+    'Bring in a Google Takeout or an Immich library from the command line; the guide shows '
+    'the steps.'
+)
 SENTENCE_RUN_BUSY = "A run of this library's rules is going on. Try again when it is done."
 SENTENCE_NO_RULE = 'The library holds no such rule.'
 SENTENCE_MERGE_REFUSED = 'The merge could not start: another operation holds these stacks.'
@@ -446,7 +454,17 @@ def serve_tidy(
         ),
     }
 
-    def estimate(_request: Any, _m: Any) -> Any:
+    def selected(parts: list[dict[str, Any]]) -> int:
+        """How many photos the selection holds: named photos, or the photos of its month buckets."""
+        n = 0
+        for part in parts:
+            n += len(part.get('image_ids') or [])
+            for key in part.get('buckets') or []:
+                n += d.lib.month(key).count
+        return n
+
+    def estimate(request: Any, _m: Any) -> Any:
+        n_photos = selected(request.post_data_json['parts'])
         return model(
             'ZipEstimate',
             choices=[
@@ -462,11 +480,11 @@ def serve_tidy(
                 )
                 for v in ('keep', 'coarse', 'drop', 'strip')
             ],
-            n_photos=120,
+            n_photos=n_photos,
             n_photos_capped=False,
-            size_bytes=504 * MB,
+            size_bytes=n_photos * 4_200_000,
             refusal=None,
-            sentence='The zip will hold 120 photos, about 504 MB. It is kept for 72 hours.',
+            sentence=f'The zip will hold {n_photos} photos, about {n_photos * 4.2:.0f} MB. It is kept for 72 hours.',
         )
 
     stub.on('POST', r'/library/exports/zip/estimate$', estimate)
@@ -486,21 +504,23 @@ def serve_tidy(
         row['reads'] += 1
         done = row['reads'] > 1
         body = row['body']
+        n_photos = selected(body['parts'])
+        size_mb = f'{n_photos * 4.2:.0f} MB'
         return model(
             'ZipExport',
             export_id=export_id,
             state='completed' if done else 'running',
             state_label='Ready' if done else 'Writing the zip',
-            n_photos=120,
-            progress_photos=120 if done else 40,
+            n_photos=n_photos,
+            progress_photos=n_photos if done else n_photos // 2,
             location=body['location'],
             sidecars=body['sidecars'],
-            size_bytes=504 * MB if done else None,
+            size_bytes=n_photos * 4_200_000 if done else None,
             file_url=f'{LIBRARY_PREFIX}/library/exports/{export_id}/file' if done else None,
             expires_at='2026-11-30T10:00:00Z' if done else None,
-            sentence='The zip is ready (504 MB). It is kept for 72 hours.'
+            sentence=f'The zip is ready ({size_mb}). It is kept for 72 hours.'
             if done
-            else 'Writing 40 of 120 photos.',
+            else f'Writing {n_photos // 2} of {n_photos} photos.',
         )
 
     stub.on('GET', r'/library/exports/([^/]+)$', read_export)
@@ -541,7 +561,7 @@ def serve_tidy(
             d.imports,
             _query(r),
             'imports',
-            sentence='Run the import script again to bring in changes.',
+            sentence=SENTENCE_IMPORTS_LIST if d.imports else SENTENCE_IMPORTS_EMPTY,
         ),
     )
 

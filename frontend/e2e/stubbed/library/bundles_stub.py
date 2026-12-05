@@ -32,15 +32,17 @@ BADGES: dict[int, list[str]] = {
 }
 
 
-def _file(role: str, name: str, image_id: str) -> dict[str, str]:
+def _file(role: str, name: str, image_id: str) -> dict[str, Any]:
     return {
         'role': role,
         'display_name': name,
+        'size_bytes': 4_200_000,
+        'format': name.rsplit('.', 1)[-1].upper(),
         'path': f'{LIBRARY_PREFIX}/library/files/{image_id}/{role}',
     }
 
 
-def files_of(image_id: str) -> list[dict[str, str]]:
+def files_of(image_id: str) -> list[dict[str, Any]]:
     _, i = split_id(image_id)
     stem = f'IMG_{i:04d}'
     return {

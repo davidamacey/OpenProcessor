@@ -6,7 +6,7 @@
    * emptied sit below. Nothing is removed here: a list opens in Photos, where photos go to the
    * trash and can be restored. The category cards, titles and sentences are the server's.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { resolve } from '$app/paths';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -26,6 +26,7 @@
   let cleanup = $state.raw<Cleanup | null>(null);
   let merging = $state(false);
   let filesOpen = $state(false);
+  let filesBox = $state<HTMLElement | null>(null);
   let ctrl = new AbortController();
 
   async function load(quiet = false): Promise<void> {
@@ -41,6 +42,12 @@
       error = e;
       status = 'failed';
     }
+  }
+  /** The list opens below the cards, out of sight on a wide screen: bring it into view. */
+  async function showFiles(): Promise<void> {
+    filesOpen = true;
+    await tick();
+    filesBox?.scrollIntoView?.({ block: 'start' });
   }
   onMount(() => {
     void load();
@@ -85,13 +92,15 @@
       {#each cleanup.categories as category (category.kind)}
         <CleanupCategory
           {category}
-          onfiles={() => (filesOpen = true)}
+          onfiles={() => void showFiles()}
           onmerge={() => (merging = true)}
         />
       {/each}
     </div>
     {#if filesOpen}
-      <div class="mt-8"><DuplicateFilesList onclose={() => (filesOpen = false)} /></div>
+      <div class="mt-8" bind:this={filesBox}>
+        <DuplicateFilesList onclose={() => (filesOpen = false)} />
+      </div>
     {/if}
   {/if}
 

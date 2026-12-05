@@ -45,11 +45,15 @@ def test_the_more_menu_offers_the_zip_only_with_a_selection(stub, page, app_url)
 
 
 def test_a_library_that_keeps_everything_offers_all_four_location_choices(stub, page, app_url):
-    _open(stub, page, app_url)
+    data = _open(stub, page, app_url)
     dialog = _open_dialog(page)
+    first = data.lib.months[0].count
     group = dialog.get_by_role('radiogroup', name='Location in the copies')
     expect(group.get_by_role('radio')).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
-    expect(dialog.get_by_test_id('zip-estimate')).to_contain_text('about 504 MB')
+    # The estimate counts the selection that was made, not a fixed number.
+    expect(dialog.get_by_test_id('zip-estimate')).to_contain_text(
+        f'The zip will hold {first} photos, about {first * 4.2:.0f} MB'
+    )
     expect(group.get_by_role('radio', name='Keep the place')).to_be_checked()
 
 
@@ -79,11 +83,16 @@ def test_start_sends_the_selection_choice_and_sidecars_then_follows_to_a_downloa
     dialog.get_by_test_id('zip-sidecars').check()
     dialog.get_by_test_id('zip-start').click()
     status = dialog.get_by_test_id('zip-status')
-    expect(status).to_contain_text('Writing 40 of 120 photos.', timeout=ACTION_TIMEOUT_MS)
+    first = data.lib.months[0].count
+    expect(status).to_contain_text(
+        f'Writing {first // 2} of {first} photos.', timeout=ACTION_TIMEOUT_MS
+    )
     link = dialog.get_by_test_id('zip-download')
     expect(link).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(link).to_have_attribute('href', re.compile(r'/library/exports/[^/]+/file$'))
-    expect(status).to_contain_text('The zip is ready (504 MB). It is kept for 72 hours.')
+    expect(status).to_contain_text(
+        f'The zip is ready ({first * 4.2:.0f} MB). It is kept for 72 hours.'
+    )
     body = data.zips[0]
     assert body['location'] == 'coarse' and body['sidecars'] is True
     assert body['parts'][0]['buckets'] == [data.lib.months[0].key]

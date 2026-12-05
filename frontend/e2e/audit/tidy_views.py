@@ -127,7 +127,12 @@ def build() -> list[Any]:
         out = [
             State('full', served(), ready),
             State('loading', served(hold=reads), None),
-            State('failed', served(hold=reads, fail=True), None, expects_failures=True),
+            State(
+                'failed',
+                served(hold=reads, fail=True),
+                '[data-testid=error-state]',
+                expects_failures=True,
+            ),
         ]
         if empty:
             out.insert(1, State('empty', served(**empty), '[data-testid=empty-state]'))

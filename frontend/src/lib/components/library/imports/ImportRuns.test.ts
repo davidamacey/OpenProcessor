@@ -14,13 +14,16 @@ const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
 };
+const LIST =
+  'Imports run from the command line, outside this page. Run an import again to bring in changes.';
+const EMPTY = 'Bring in a Google Takeout or an Immich library from the command line.';
 const page = (rows: unknown[]) => ({
   next_cursor: null,
   total: rows.length,
   total_capped: false,
   total_unknown: false,
   imports: rows,
-  sentence: 'Run the import script again to bring in changes.',
+  sentence: rows.length ? LIST : EMPTY,
 });
 
 beforeEach(() => {
@@ -49,9 +52,7 @@ describe('ImportRuns', () => {
     );
     const el = mountUi(ImportRuns, {});
     await settle();
-    expect(el.querySelector('[data-testid="imports-sentence"]')!.textContent).toBe(
-      'Run the import script again to bring in changes.',
-    );
+    expect(el.querySelector('[data-testid="imports-sentence"]')!.textContent).toBe(LIST);
     const row = el.querySelector('[data-testid="import-row"]')!.textContent!;
     expect(row).toContain('Google Photos/Trip');
     expect(row).toContain('Google Takeout');
@@ -62,9 +63,7 @@ describe('ImportRuns', () => {
     getImports.mockResolvedValue(page([]));
     const el = mountUi(ImportRuns, {});
     await settle();
-    expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(
-      'Run the import script again to bring in changes.',
-    );
+    expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(EMPTY);
     expect(
       el
         .querySelector<HTMLAnchorElement>('[data-testid="imports-guide"]')!

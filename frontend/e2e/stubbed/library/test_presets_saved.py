@@ -206,7 +206,7 @@ def test_a_size_that_is_not_a_number_is_not_sent(stub, page, app_url):
 
 def test_a_size_the_server_cannot_filter_by_yet_says_so(stub, page, app_url):
     _search(stub, page, app_url, query='?q=dog&size_min=1000000')
-    expect(page.get_by_text(NOT_YET.format(family='size')).first).to_be_visible(
+    expect(page.get_by_text(NOT_YET.format(family='file size')).first).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
 
@@ -238,7 +238,7 @@ def test_a_grouped_filter_the_server_cannot_apply_yet_says_so(stub, page, app_ur
         {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
     )
     _search(stub, page, app_url, query=f'?q=dog&rule={rule}')
-    expect(page.get_by_text(NOT_YET.format(family='rule_groups')).first).to_be_visible(
+    expect(page.get_by_text(NOT_YET.format(family='rule')).first).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('filter-chip')).to_have_text('Grouped filter')

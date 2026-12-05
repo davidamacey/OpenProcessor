@@ -29238,7 +29238,7 @@
                 "subject_label": "Photo"
               }
             ],
-            "sentence": "Run the import script again to bring in changes.",
+            "sentence": "Imports run from the command line, outside this page. Run an import again to bring in changes: what is already in stays as it is, and what you changed here is kept.",
             "total": 1,
             "total_capped": false,
             "total_unknown": false
