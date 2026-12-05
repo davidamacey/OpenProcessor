@@ -337,7 +337,7 @@ describe('backTo', () => {
   });
 
   it('names a page outside a project and leaves its address as it is', () => {
-    expect(backTo('/')).toEqual({ label: 'Cropwright', href: '/' });
+    expect(backTo('/')).toEqual({ label: 'Home', href: '/' });
     expect(backTo('/projects/combine')).toEqual({
       label: 'Combine projects',
       href: '/projects/combine',

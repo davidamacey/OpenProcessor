@@ -321,7 +321,7 @@ export interface BackTarget {
 
 /** The pages outside a project a back button can name. */
 const APP_BACK_LABELS = {
-  '/': 'Cropwright',
+  '/': 'Home',
   '/projects': 'Projects',
   '/projects/combine': 'Combine projects',
   '/shared': 'Shared with me',

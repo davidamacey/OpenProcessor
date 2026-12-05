@@ -325,7 +325,7 @@
             title={ACT_HELP.save}
             data-testid="memory-save"
           >
-            Save memory
+            Keep this memory
           </Button>
         {/if}
         {#if memory.state === 'dismissed'}
