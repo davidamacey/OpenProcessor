@@ -37,6 +37,7 @@ final class BackupScreenshotTests: CropwrightUITestCase {
       Shot(name: "backup-albums", arguments: full) { test, app in
         let scope = test.element(app, "backup.scope")
         _ = scope.waitForExistence(timeout: 30)
+        test.reveal(scope, in: app)
         scope.tap()
         _ = test.element(app, "album.row.stub-album-trips").waitForExistence(timeout: 10)
       },
