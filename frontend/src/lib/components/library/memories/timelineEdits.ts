@@ -2,7 +2,9 @@
  * The two edits the editor makes to a slideshow timeline: the order of its photos and the track
  * under it. A shot's time slot (start, length, transition, chapter title) stays where the server
  * put it, because cuts were placed on the music's beats; the photo, its framing and its caption
- * move between slots. The server answers a save with the timeline it keeps.
+ * move between slots. A frame that held two or three photos side by side is not kept: its cells
+ * were cropped for the photos that stood there, so every photo is shown alone after a move. The
+ * server answers a save with the timeline it keeps.
  */
 import type { TimelineDocument, TimelineMusic } from '$contracts/ts/libraryWire';
 
@@ -38,7 +40,10 @@ export function moveShot(
   }));
   const [moved] = content.splice(from, 1);
   content.splice(to, 0, moved!);
-  return { ...doc, items: doc.items.map((slot, i) => ({ ...slot, ...content[i]! })) };
+  return {
+    ...doc,
+    items: doc.items.map((slot, i) => ({ ...slot, ...content[i]!, split: null })),
+  };
 }
 
 /** The same timeline under another track (or none); a track already chosen keeps its mix. */

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import MemoryPlayer from './MemoryPlayer.svelte';
+import { cropTransform } from './timelineFrames';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./clipSources', () => ({
@@ -151,5 +152,157 @@ describe('MemoryPlayer with a clip shot', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('MemoryPlayer with a served motion plan', () => {
+  const WIDE = 16 / 9;
+  const item = (n: number, start: number, over: Record<string, unknown> = {}) => ({
+    image_id: `p${n}`,
+    start_s: start,
+    duration_s: 4,
+    transition: 'cut',
+    transition_s: 0,
+    motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
+    chapter_title: null,
+    chapter_card_s: null,
+    caption: null,
+    split: null,
+    ...over,
+  });
+  const plan = (items: ReturnType<typeof item>[]) => ({
+    ...timeline,
+    title_card: null,
+    items,
+  });
+  const propsFor = (tl: ReturnType<typeof plan>, aspects?: [string, number][]) => ({
+    timeline: tl,
+    previewUrls: Object.fromEntries(
+      tl.items.map((i) => [i.image_id, `/${i.image_id}.jpg`]),
+    ),
+    aspects: new Map(
+      aspects ?? tl.items.map((i) => [i.image_id, WIDE] as [string, number]),
+    ),
+    alts: new Map(),
+    musicLabel: null,
+  });
+  const seekTo = async (el: HTMLElement, seconds: number) => {
+    const slider = el.querySelector<HTMLInputElement>('[data-testid="player-position"]')!;
+    slider.value = String(seconds);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+  };
+  // The way the DOM reads back a transform (it drops a repeated scale argument).
+  const asRead = (transform: string) => {
+    const probe = document.createElement('div');
+    probe.style.transform = transform;
+    return probe.style.transform;
+  };
+  const crop = (el: HTMLElement) =>
+    el.querySelector<HTMLImageElement>('img[data-fit="crop"]')!;
+
+  const MOTIONS = {
+    still: { from: [0.1, 0.1, 0.9, 0.9], to: [0.1, 0.1, 0.9, 0.9] },
+    push_in: { from: [0, 0, 1, 1], to: [0.25, 0.25, 0.75, 0.75] },
+    pull_out: { from: [0.25, 0.25, 0.75, 0.75], to: [0, 0, 1, 1] },
+    pan: { from: [0, 0, 0.5, 0.5], to: [0.5, 0.5, 1, 1] },
+  } as const;
+
+  for (const [kind, rects] of Object.entries(MOTIONS)) {
+    it(`draws a served ${kind} as the transform of its rectangles at the playhead`, async () => {
+      const tl = plan([item(1, 0, { motion: { ...rects, kind } })]);
+      const el = mountUi(MemoryPlayer, propsFor(tl));
+      await tick();
+      expect(crop(el).dataset.motion).toBe(kind);
+      const at = (progress: number) =>
+        asRead(cropTransform(tl.items[0]!.motion, progress));
+      expect(crop(el).style.transform).toBe(at(0));
+      await seekTo(el, 2);
+      expect(crop(el).style.transform).toBe(at(0.5));
+      await seekTo(el, 4);
+      expect(crop(el).style.transform).toBe(at(1));
+    });
+  }
+
+  it('holds every motion still under reduced motion', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    try {
+      const tl = plan([item(1, 0, { motion: { ...MOTIONS.push_in, kind: 'push_in' } })]);
+      const el = mountUi(MemoryPlayer, propsFor(tl));
+      await tick();
+      const first = crop(el).style.transform;
+      await seekTo(el, 2);
+      expect(crop(el).style.transform).toBe(first);
+      expect(first).toBe(asRead(cropTransform(tl.items[0]!.motion, 0)));
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('crossfades instead of sliding under reduced motion', async () => {
+    const original = window.matchMedia;
+    const items = [item(1, 0), item(2, 4, { transition: 'slide', transition_s: 1 })];
+    try {
+      const sliding = mountUi(MemoryPlayer, propsFor(plan(items)));
+      await tick();
+      await seekTo(sliding, 4.5);
+      const moved = [...sliding.querySelectorAll<HTMLElement>('[data-layer="shot"]')].map(
+        (l) => l.style.transform,
+      );
+      expect(moved).toEqual(['translateX(-50%)', 'translateX(50%)']);
+      window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+      const calm = mountUi(MemoryPlayer, propsFor(plan(items)));
+      await tick();
+      await seekTo(calm, 4.5);
+      const layers = [...calm.querySelectorAll<HTMLElement>('[data-layer="shot"]')];
+      expect(layers.map((l) => l.style.transform)).toEqual(['', '']);
+      expect(layers[1]!.style.opacity).toBe('0.5');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('draws a shot that shares its frame as one cell for each photo, side by side', async () => {
+    const items = [
+      item(1, 0, {
+        split: { slot: 0, of: 2 },
+        motion: { from: [0, 0.2, 0.5, 0.8], to: [0, 0.2, 0.5, 0.8], kind: 'still' },
+      }),
+      item(2, 4, {
+        split: { slot: 1, of: 2 },
+        motion: { from: [0, 0.2, 0.5, 0.8], to: [0, 0.2, 0.5, 0.8], kind: 'still' },
+      }),
+    ];
+    const el = mountUi(
+      MemoryPlayer,
+      propsFor(plan(items), [
+        ['p1', 0.75],
+        ['p2', 0.75],
+      ]),
+    );
+    await tick();
+    await seekTo(el, 6);
+    expect(el.querySelectorAll('[data-testid="stage-cell"]')).toHaveLength(2);
+    const srcs = [...el.querySelectorAll('[data-testid="stage-cell"] img')].map((i) =>
+      i.getAttribute('src'),
+    );
+    expect(srcs.some((s) => s?.includes('p1.jpg'))).toBe(true);
+    expect(srcs.some((s) => s?.includes('p2.jpg'))).toBe(true);
+  });
+
+  it('stands the chapter title over the first shot of the chapter, as served', async () => {
+    const tl = plan([
+      item(1, 0, { chapter_title: 'Day 1', chapter_card_s: 2 }),
+      item(2, 4),
+    ]);
+    const el = mountUi(MemoryPlayer, propsFor(tl));
+    await tick();
+    await seekTo(el, 1);
+    expect(el.querySelector('[data-testid="stage-chapter-card"]')?.textContent).toContain(
+      'Day 1',
+    );
+    await seekTo(el, 3);
+    expect(el.querySelector('[data-testid="stage-chapter-card"]')).toBeNull();
   });
 });

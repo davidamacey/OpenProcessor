@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineDocument, TimelineShot } from '$contracts/ts/libraryWire';
 import {
-  cropPlacement,
+  cropTransform,
   frameAt,
   isWholePhoto,
   totalDuration,
   type Layer,
 } from './timelineFrames';
 
-const RECT_A = { from: [0, 0, 1, 1], to: [0.1, 0.1, 0.9, 0.9] };
+const RECT_A = { from: [0, 0, 1, 1], to: [0.1, 0.1, 0.9, 0.9], kind: 'push_in' };
 
 function shot(
   i: number,
@@ -24,7 +24,9 @@ function shot(
     transition_s: 0,
     motion: RECT_A,
     chapter_title: null,
+    chapter_card_s: null,
     caption: null,
+    split: null,
     ...over,
   } as TimelineShot;
 }
@@ -112,21 +114,33 @@ describe('a photo whose motion does not match the output shape', () => {
 
   it('is shown whole when a rectangle has another shape than the preset', () => {
     // a 4:3 photo cut by the full-frame rectangle is 4:3, not 16:9
-    expect(isWholePhoto({ from: [0, 0, 1, 1], to: [0, 0, 1, 1] }, landscape, 4 / 3)).toBe(
-      true,
-    );
+    expect(
+      isWholePhoto(
+        { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
+        landscape,
+        4 / 3,
+      ),
+    ).toBe(true);
   });
 
   it('is cropped when both rectangles have the shape of the preset', () => {
     // a 16:9 photo: any rectangle of equal width and height shares are 16:9
     expect(
-      isWholePhoto({ from: [0, 0, 1, 1], to: [0.1, 0.1, 0.9, 0.9] }, landscape, 16 / 9),
+      isWholePhoto(
+        { from: [0, 0, 1, 1], to: [0.1, 0.1, 0.9, 0.9], kind: 'push_in' },
+        landscape,
+        16 / 9,
+      ),
     ).toBe(false);
   });
 
   it('is shown whole when one of the two rectangles differs', () => {
     expect(
-      isWholePhoto({ from: [0, 0, 1, 1], to: [0, 0, 0.5, 1] }, landscape, 16 / 9),
+      isWholePhoto(
+        { from: [0, 0, 1, 1], to: [0, 0, 0.5, 1], kind: 'push_in' },
+        landscape,
+        16 / 9,
+      ),
     ).toBe(true);
   });
 
@@ -135,22 +149,125 @@ describe('a photo whose motion does not match the output shape', () => {
   });
 });
 
-describe('where the picture sits so the rectangle fills the frame', () => {
-  it('fills the frame with the whole picture for the full rectangle', () => {
-    expect(cropPlacement({ from: [0, 0, 1, 1], to: [0, 0, 1, 1] }, 0.5)).toEqual({
-      left: 0,
-      top: 0,
-      width: 100,
-      height: 100,
-    });
+const motion = (from: number[], to: number[]) =>
+  ({ from, to, kind: 'push_in' }) as TimelineShot['motion'];
+
+describe('the transform that puts the rectangle over the frame', () => {
+  it('is the identity for the full rectangle', () => {
+    expect(cropTransform(motion([0, 0, 1, 1], [0, 0, 1, 1]), 0.5)).toBe(
+      'translate(0%, 0%) scale(1, 1)',
+    );
   });
 
-  it('moves from the start rectangle to the end rectangle with progress', () => {
-    const m = { from: [0, 0, 1, 1], to: [0.5, 0.5, 1, 1] } as TimelineShot['motion'];
-    const end = cropPlacement(m, 1);
-    expect(end).toEqual({ left: -100, top: -100, width: 200, height: 200 });
-    const mid = cropPlacement(m, 0.5);
-    expect(mid.width).toBeCloseTo(100 / 0.75);
-    expect(mid.left).toBeCloseTo(-100 * (0.25 / 0.75));
+  it('scales by the rectangle and moves its corner to the frame corner, at the end', () => {
+    expect(cropTransform(motion([0, 0, 1, 1], [0.5, 0.5, 1, 1]), 1)).toBe(
+      'translate(-100%, -100%) scale(2, 2)',
+    );
+  });
+
+  it('is halfway between the two rectangles at half the progress', () => {
+    // the rectangle [0.25, 0.25, 1, 1] is 0.75 wide: scale 1/0.75, corner at -0.25/0.75
+    expect(cropTransform(motion([0, 0, 1, 1], [0.5, 0.5, 1, 1]), 0.5)).toBe(
+      'translate(-33.33333%, -33.33333%) scale(1.33333, 1.33333)',
+    );
+  });
+
+  it('follows a pan: the same size window sliding across the photo', () => {
+    const pan = motion([0, 0, 0.5, 1], [0.5, 0, 1, 1]);
+    expect(cropTransform(pan, 0)).toBe('translate(0%, 0%) scale(2, 1)');
+    expect(cropTransform(pan, 1)).toBe('translate(-100%, 0%) scale(2, 1)');
+  });
+});
+
+describe('a slide and a crossfade between two shots', () => {
+  const two = (transition: string) =>
+    doc([shot(0, 3, 2), shot(1, 5, 2, { transition, transition_s: 1 })], {
+      title_card: null,
+    });
+
+  it('moves the shot before out to the left while the next comes in from the right', () => {
+    const f = frameAt(two('slide'), 5.25);
+    expect(f.layers).toHaveLength(2);
+    expect(f.layers.map((l) => ('offset' in l ? l.offset : null))).toEqual([-25, 75]);
+    expect(f.layers.map((l) => l.opacity)).toEqual([1, 1]);
+  });
+
+  it('is a crossfade under reduced motion, with nothing moved sideways', () => {
+    const f = frameAt(two('slide'), 5.25, true);
+    expect(f.layers.map((l) => ('offset' in l ? l.offset : null))).toEqual([0, 0]);
+    expect(f.layers[1]!.opacity).toBeCloseTo(0.25);
+  });
+
+  it('keeps a crossfade a crossfade', () => {
+    const f = frameAt(two('dissolve'), 5.5);
+    expect(f.layers.map((l) => ('offset' in l ? l.offset : null))).toEqual([0, 0]);
+    expect(f.layers[1]!.opacity).toBeCloseTo(0.5);
+  });
+});
+
+describe('shots that share a frame', () => {
+  const cells = (): TimelineShot[] => [
+    shot(0, 3, 2, { split: { slot: 0, of: 2 } }),
+    shot(1, 5, 2, { split: { slot: 1, of: 2 } }),
+    shot(2, 7, 2),
+  ];
+
+  it('are one layer from the first cell start to the last cell end', () => {
+    const d2 = doc(cells(), { end_card: null });
+    for (const t of [3.5, 5.5, 6.9]) {
+      const layers = frameAt(d2, t).layers;
+      expect(layers).toHaveLength(1);
+      expect(layers[0]).toMatchObject({ kind: 'split', indexes: [0, 1] });
+    }
+    expect(frameAt(d2, 7.5).layers[0]).toMatchObject({ kind: 'shot', index: 2 });
+  });
+
+  it('play their motion over the whole span of the frame', () => {
+    const d2 = doc(cells(), { end_card: null });
+    expect((frameAt(d2, 5).layers[0] as { progress: number }).progress).toBeCloseTo(0.5);
+  });
+
+  it('are crossfaded in whole from the shot before and out whole into the shot after', () => {
+    const d3 = doc(
+      [
+        shot(0, 3, 2),
+        shot(1, 5, 2, {
+          split: { slot: 0, of: 2 },
+          transition: 'dissolve',
+          transition_s: 1,
+        }),
+        shot(2, 7, 2, { split: { slot: 1, of: 2 } }),
+        shot(3, 9, 2, { transition: 'dissolve', transition_s: 1 }),
+      ],
+      { title_card: null, end_card: null },
+    );
+    const into = frameAt(d3, 5.5).layers;
+    expect(into[0]).toMatchObject({ kind: 'shot', index: 0, progress: 1 });
+    expect(into[1]).toMatchObject({ kind: 'split', indexes: [1, 2] });
+    const out = frameAt(d3, 9.5).layers;
+    expect(out[0]).toMatchObject({ kind: 'split', indexes: [1, 2], progress: 1 });
+    expect(out[1]).toMatchObject({ kind: 'shot', index: 3 });
+  });
+});
+
+describe('the chapter title card', () => {
+  const chapter = doc(
+    [shot(0, 3, 4, { chapter_title: 'Day 1', chapter_card_s: 1.5 }), shot(1, 7, 2)],
+    { end_card: null },
+  );
+
+  it('fades in, stands, and fades out over the first shot of the chapter', () => {
+    expect(frameAt(chapter, 3.0).chapterCard).toMatchObject({
+      title: 'Day 1',
+      opacity: 0,
+    });
+    expect(frameAt(chapter, 3.15).chapterCard!.opacity).toBeCloseTo(0.5);
+    expect(frameAt(chapter, 3.75).chapterCard!.opacity).toBe(1);
+    expect(frameAt(chapter, 4.35).chapterCard!.opacity).toBeCloseTo(0.5);
+  });
+
+  it('is gone after the served seconds and never on a shot that starts no chapter', () => {
+    expect(frameAt(chapter, 4.6).chapterCard).toBeNull();
+    expect(frameAt(chapter, 8).chapterCard).toBeNull();
   });
 });
