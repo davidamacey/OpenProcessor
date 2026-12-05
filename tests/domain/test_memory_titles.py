@@ -261,3 +261,20 @@ def test_every_memory_kind_says_what_it_is_made_from() -> None:
 
 def test_a_day_is_written_in_the_tables_own_date_style() -> None:
     assert day_line(dt.date(2020, 12, 13), EN) == 'December 13, 2020'
+
+
+def test_the_graph_kinds_are_titled_by_the_group_and_by_the_last_time_with_a_person() -> None:
+    names = ['Ana', 'Ben', 'Kai', 'Lia', 'Max']
+    assert fill_title('group', None, 'group', {**ALWAYS, 'people': names}, EN, 'en') == (
+        'Ana, Ben and 3 more, over the years'
+    )
+    assert fill_title('group', None, 'plain', ALWAYS, EN, 'en') == 'Together over the years'
+    assert fill_title('last_seen', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en') == (
+        'The last time with Ana'
+    )
+
+
+def test_a_group_with_no_named_member_falls_to_the_plain_title_never_to_a_guess() -> None:
+    assert fill_title('group', None, 'group', {**ALWAYS, 'people': []}, EN, 'en') == (
+        'Together over the years'
+    )

@@ -223,17 +223,22 @@ def title_facts(
 ) -> TitleFacts:
     shares = shots.named_shares(pool, {p.shot.photo_key for p in chosen.picks})
     facts = dict(c.facts)
+    often = [name for name, share in shares.items() if share >= GROUP_SHARE]
     if c.kind == 'period':
         variant = str(c.facts['unit'])
     elif c.kind == 'person' and c.facts.get('person'):
         variant = 'person'
     elif c.kind == 'birthday' and c.facts.get('age') is not None:
         variant = 'age'
+    elif c.kind == 'last_seen':
+        variant = 'person'
+    elif c.kind == 'group':
+        often = shots.member_names(pool, c.members, {p.shot.photo_key for p in chosen.picks})
+        variant = 'group' if often else PLAIN
     else:
         variant = choose_variant(shares, str(c.facts['place']) if c.facts.get('place') else None)
         if c.kind == 'rediscover' and variant == PLAIN and 'last_year' in c.facts:
             variant = 'year'
-    often = [name for name, share in shares.items() if share >= GROUP_SHARE]
     if often:
         facts['people'] = often
     top = [name for name, share in shares.items() if share >= PERSON_SHARE]

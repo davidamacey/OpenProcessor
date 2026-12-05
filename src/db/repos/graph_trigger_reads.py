@@ -8,6 +8,8 @@ are by set, never one statement per row. The statement and the index each uses:
 * G9 :func:`reunions`: per ``present_at`` or ``gathered_at`` row of the events (``ix_entity_relations_dst``) one probe
   of the same source's previous row (``ix_entity_relations_src``, newest end first, ``LIMIT 1``).
 * G23 :func:`gap_medians`: the days of the given sources by ``ix_entity_relations_src``, the median gap between them.
+* G12 :func:`last_seen_candidates`: one probe per person of the latest ``present_at`` row (``ix_entity_relations_src``).
+* G25 :func:`group_candidates`: ``ix_group_details_list`` by days, the ``member`` rows of each group (the primary key).
 * G10 :func:`groups_at`: the ``gathered_at`` rows of the events (``ix_entity_relations_dst``) with the primary key of
   ``group_details``; a group with an excluded member is dropped by a probe of the primary key.
 * G11 :func:`occasions_at`: the ``celebrates`` and ``birthday_of`` rows of the events (the primary key, source first).
@@ -15,6 +17,7 @@ are by set, never one statement per row. The statement and the index each uses:
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
@@ -24,7 +27,6 @@ from src.domain.graph_triggers import PlaceSight
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import Collection, Sequence
 
@@ -109,6 +111,33 @@ OCCASIONS_AT_SQL = text(
 )
 
 
+# G12: for each given person (live, visible) the latest ``present_at`` row, kept when it ended at least ``:long_ago``
+# days before ``:today``
+LAST_SEEN_SQL = text(
+    'SELECT es.entity_key AS person_key, last.dst_key AS event_key, last.first_at, last.last_at '
+    'FROM unnest(:persons) AS u(k) '
+    'JOIN entity_state es ON es.entity_key = u.k AND es.merged_into IS NULL AND NOT es.hidden '
+    'JOIN LATERAL (SELECT x.dst_key, x.first_at, x.last_at FROM entity_relations x WHERE x.project_id = :p '
+    "AND x.relation = 'present_at' AND x.src_key = es.entity_key ORDER BY x.last_at DESC LIMIT 1) last ON true "
+    'WHERE last.last_at <= CAST(:today AS timestamp) - make_interval(days => :long_ago) '
+    'AND es.entity_key <> ALL(:excluded) ORDER BY es.entity_key'
+).bindparams(_P, bindparam('persons', type_=_KEYS), bindparam('excluded', type_=_KEYS))
+
+# G25: the groups that gathered on enough days over a long enough span, with their members, never one with an excluded
+# member and never one with fewer than two members
+GROUP_CANDIDATES_SQL = text(
+    'SELECT d.entity_key AS group_key, d.n_days, d.first_at, d.last_at, '
+    'array_agg(m.dst_key ORDER BY m.dst_key) AS members '
+    'FROM group_details d '
+    "JOIN entity_relations m ON m.project_id = :p AND m.relation = 'member' AND m.src_key = d.entity_key "
+    'WHERE d.project_id = :p AND d.n_days >= :min_days AND d.last_at - d.first_at >= :span '
+    "AND NOT EXISTS (SELECT 1 FROM entity_relations x WHERE x.project_id = :p AND x.relation = 'member' "
+    'AND x.src_key = d.entity_key AND x.dst_key = ANY(:excluded)) '
+    'GROUP BY d.entity_key, d.n_days, d.first_at, d.last_at HAVING count(*) >= 2 '
+    'ORDER BY d.n_days DESC, d.entity_key DESC'
+).bindparams(_P, bindparam('excluded', type_=_KEYS))
+
+
 class EventPlace(NamedTuple):
     """One place above or at which an event is: ``depth`` 0 is the place the event is ``at`` (``at_key``, with the
     ``weight`` of the share of the event's evidence there); 1 and 2 are the places above it."""
@@ -119,6 +148,14 @@ class EventPlace(NamedTuple):
     weight: float
     place_entity: int
     sight: PlaceSight
+
+
+class GroupSummary(NamedTuple):
+    group_key: int
+    n_days: int
+    first_at: dt.date | None
+    last_at: dt.date | None
+    members: tuple[int, ...]
 
 
 class GroupAt(NamedTuple):
@@ -268,3 +305,55 @@ async def occasions_at(
     for r in rows:
         found.setdefault(int(r.event_key), []).append((r.relation, float(r.weight)))
     return found
+
+
+async def last_seen_candidates(
+    session: AsyncSession,
+    project: uuid.UUID,
+    persons: Sequence[int],
+    excluded: Collection[int],
+    today: dt.date,
+    long_ago_days: int,
+) -> list[tuple[int, int, dt.datetime, dt.datetime]]:
+    """G12: ``(person_key, event_key, first_at, last_at)`` of each given person's latest presence when it ended at
+    least ``long_ago_days`` before ``today``; one index probe per person.
+
+    Raises:
+        ValueError: more than :data:`MAX_KEYS` persons.
+    """
+    keys = _bounded(persons, 'persons')
+    if not keys:
+        return []
+    rows = await session.execute(
+        LAST_SEEN_SQL,
+        {
+            'p': project,
+            'persons': keys,
+            'excluded': sorted(excluded),
+            'today': dt.datetime.combine(today, dt.time.min),
+            'long_ago': long_ago_days,
+        },
+    )
+    return [(int(r.person_key), int(r.event_key), r.first_at, r.last_at) for r in rows]
+
+
+async def group_candidates(
+    session: AsyncSession,
+    project: uuid.UUID,
+    excluded: Collection[int],
+    *,
+    min_days: int,
+    min_span_days: int,
+) -> list[GroupSummary]:
+    """G25: the groups with at least ``min_days`` gathering days spanning at least ``min_span_days``, most days
+    first, with their members; none with an excluded member."""
+    rows = await session.execute(
+        GROUP_CANDIDATES_SQL,
+        {'p': project, 'excluded': sorted(excluded), 'min_days': min_days, 'span': min_span_days},
+    )
+    return [
+        GroupSummary(
+            int(r.group_key), int(r.n_days), r.first_at, r.last_at, tuple(int(m) for m in r.members)
+        )
+        for r in rows
+    ]

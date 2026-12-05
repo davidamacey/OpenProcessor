@@ -83,6 +83,12 @@ class Candidate:
     """A month memory's standout events (empty for a month with none): its photos are what the month is chosen
     from, with the best of the rest. ``None``: no such narrowing (every other kind, and a year)."""
     person_key: int | None = None
+    group_key: int | None = None
+    """The social group a ``group`` memory is made of."""
+    members: tuple[int, ...] = ()
+    """The persons of that group: the named ones title the memory."""
+    about_event: int | None = None
+    """The event a ``last_seen`` memory is about (its photos are the person's at that event)."""
     scope: Scope | None = None
     away_from_home: bool = False
     occasion: float = 0.0

@@ -7,10 +7,13 @@ sections 8.1 and 8.2). Pure: facts the graph holds in, a term or a yes/no out.
 * *Reunion* (``reunion``): a person or group is together again after at least ``max(floor, 3 * usual gap)`` days.
 * *Group* (``group``): members present at the event over three, at most one.
 * *Occasion* (``occasion``): 1.0 for a holiday or a present person's birthday, 0.5 for an eve.
+* *Last seen*: today is within a week of the anniversary of the last event a person was at.
 """
 
 from __future__ import annotations
 
+import calendar
+import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -20,7 +23,6 @@ from src.domain.place_keys import parse_place_key
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     from collections.abc import Sequence
 
     from src.domain.graph_model import HomeModel
@@ -31,6 +33,10 @@ KNOWN_BASES: Final = ('located', 'estimated')
 """The ways a position is known that a place name may stand on."""
 USUAL_GAPS: Final = 3
 """A reunion needs this many usual gaps between a person's days together."""
+LAST_SEEN_LONG_AGO_DAYS: Final = 365
+LAST_SEEN_WINDOW_DAYS: Final = 7
+"""A last-time-with memory needs the person's last event to be at least a year back, and is offered within a week of
+its anniversary (the numbers of Ente's ``LastTimeYouSawThem``, ``rust/crates/photos/src/memories/people.rs``)."""
 GROUP_FULL: Final = 3
 """The group term is full at this many members at the event."""
 
@@ -110,4 +116,19 @@ def occasion_term(rows: Sequence[tuple[str, float]]) -> float:
     """The strongest of ``(relation, weight)`` rows of an event: a birthday is a full term, a holiday its weight."""
     return max(
         (1.0 if relation == 'birthday_of' else weight for relation, weight in rows), default=0.0
+    )
+
+
+def _mark(day: dt.date, year: int) -> dt.date:
+    if (day.month, day.day) == (2, 29):
+        return dt.date(year, 2, 29 if calendar.isleap(year) else 28)
+    return day.replace(year=year)
+
+
+def near_anniversary(last: dt.date, today: dt.date, window_days: int) -> bool:
+    """Whether ``today`` is within ``window_days`` of an anniversary of ``last`` (the year before, of and after
+    today's, never the year of ``last`` itself)."""
+    return any(
+        year > last.year and abs((today - _mark(last, year)).days) <= window_days
+        for year in (today.year - 1, today.year, today.year + 1)
     )

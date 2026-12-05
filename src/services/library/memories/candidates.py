@@ -22,7 +22,14 @@ from src.domain.graph_trips import title_place
 from src.services.config_store import research_kinds
 from src.services.library import event_standout
 from src.services.library.meanings import document
-from src.services.library.memories import kinds_more, periods, rediscover, themes, traditions
+from src.services.library.memories import (
+    kinds_graph,
+    kinds_more,
+    periods,
+    rediscover,
+    themes,
+    traditions,
+)
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
     BuildContext,
@@ -306,6 +313,8 @@ PRODUCERS: tuple[tuple[str, Producer], ...] = (
     ('event', events),
     ('on_this_day', on_this_day),
     ('person', people),
+    ('group', kinds_graph.groups),
+    ('last_seen', kinds_graph.last_seen),
     ('theme', themes.theme_candidates),
     ('rediscover', rediscover.rediscover),
     ('tradition', traditions.traditions),

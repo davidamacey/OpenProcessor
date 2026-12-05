@@ -9,7 +9,14 @@ import datetime as dt
 import pytest
 
 from src.domain.graph_model import HomeModel, Residence
-from src.domain.graph_triggers import PlaceSight, first_place, group_term, occasion_term, reunited
+from src.domain.graph_triggers import (
+    PlaceSight,
+    first_place,
+    group_term,
+    near_anniversary,
+    occasion_term,
+    reunited,
+)
 
 
 DAY = dt.date(2024, 5, 10)
@@ -111,3 +118,19 @@ def test_the_occasion_term_is_one_for_the_day_and_half_for_an_eve() -> None:
     assert occasion_term([('celebrates', 0.5)]) == 0.5
     assert occasion_term([('celebrates', 0.5), ('birthday_of', 1.0)]) == 1.0
     assert occasion_term([]) == 0.0
+
+
+@pytest.mark.parametrize(
+    ('last', 'today', 'expected'),
+    [
+        (dt.date(2023, 6, 10), dt.date(2025, 6, 14), True),
+        (dt.date(2023, 6, 10), dt.date(2025, 6, 18), False),  # eight days past
+        (dt.date(2023, 6, 10), dt.date(2025, 6, 3), True),  # seven days before
+        (dt.date(2023, 12, 30), dt.date(2025, 1, 2), True),  # across the new year
+        (dt.date(2024, 2, 29), dt.date(2025, 3, 2), True),  # a leap day keeps its place
+    ],
+)
+def test_today_is_near_the_anniversary_of_the_last_event(
+    last: dt.date, today: dt.date, expected: bool
+) -> None:
+    assert near_anniversary(last, today, 7) is expected

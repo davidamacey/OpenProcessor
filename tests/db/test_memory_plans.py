@@ -345,6 +345,28 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             await step(
+                'person photos at an event',
+                'ix_faces_photo_key',
+                person_reads.person_photos_at(
+                    session, project, important[0].person_key, events[0], where, params, 5_000
+                ),
+            )
+            # the fixture holds no gathering, so no index is named: the statement is held to scanning no
+            # large table (the gathered_at rows of a group, then the faces of their photos by photo)
+            await step(
+                'group photos',
+                None,
+                person_reads.group_photos(
+                    session,
+                    project,
+                    events[0],
+                    [important[0].person_key, important[0].person_key + 1],
+                    where,
+                    params,
+                    5_000,
+                ),
+            )
+            await step(
                 'events spanned',
                 'ix_membership_state_subject',
                 person_reads.events_spanned(session, project, photos),

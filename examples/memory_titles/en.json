@@ -24,7 +24,9 @@
     "prompt": "Made from the words you wrote.",
     "period": "Made from all the photos of one month or year.",
     "rediscover": "Made from good photos you have not looked at in a long time.",
-    "tradition": "Made from the photos of a calendar entry that repeats every year."
+    "tradition": "Made from the photos of a calendar entry that repeats every year.",
+    "group": "Made from the photos of people who often get together, over the years.",
+    "last_seen": "Made from the last time you were with someone, a year or more ago."
   },
   "years": {
     "list": "Photos from {years}",
@@ -247,6 +249,18 @@
         "year": "Worth another look, {first_year} to {last_year}",
         "person": "{person}, from years ago",
         "group": "{people}, from years ago"
+      }
+    },
+    "group": {
+      "-": {
+        "plain": "Together over the years",
+        "group": "{people}, over the years"
+      }
+    },
+    "last_seen": {
+      "-": {
+        "plain": "The last time together, {month} {year}",
+        "person": "The last time with {person}"
       }
     },
     "tradition": {

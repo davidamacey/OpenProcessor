@@ -224,3 +224,21 @@ def test_the_facts_of_a_span_name_the_day_it_starts_so_two_events_of_a_month_dif
     assert (first['day'], first['month'], first['year'], first['days']) == (6, 4, 2021, 3)
     assert fill_title('event', None, 'plain', first, TEMPLATES, 'en') == 'April 6, 2021'
     assert fill_title('event', None, 'plain', second, TEMPLATES, 'en') == 'April 21, 2021'
+
+
+def test_a_group_memory_is_titled_by_its_named_members_and_a_last_seen_one_by_the_person() -> None:
+    chosen = Selection((pick(shot(1, 1, people=frozenset({1, 2})), 0),), 1)
+    pool = shots.Pool(
+        (shot(1, 1, people=frozenset({1, 2, 3})),),
+        pool_of((1, 'Ana', 9), (2, 'Ben', 9), (3, 'Kai', 9)).people,
+    )
+    group = replace(candidate('group'), members=(1, 2), entity_key=None)
+    found = builder.title_facts(group, pool, chosen, None, TEMPLATES, 'en')
+    assert found.variant == 'group'
+    assert sorted(found.facts['people']) == ['Ana', 'Ben'], 'Kai is no member of the group'
+    nobody = {1: reads.PersonInPhoto(0, 1, None, 9, 0.1, 0.0, 0.0, 0.1, 0.1)}
+    nameless = shots.Pool(pool.shots, nobody)
+    unnamed = builder.title_facts(group, nameless, chosen, None, TEMPLATES, 'en')
+    assert unnamed.variant == 'plain'
+    last = replace(candidate('last_seen', person='Ana'), entity_key=None)
+    assert builder.title_facts(last, pool, chosen, None, TEMPLATES, 'en').variant == 'person'

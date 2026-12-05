@@ -1,4 +1,4 @@
-"""Plans of the reads of the graph's triggers (G8 to G11, G23; pending the wave run: needs PostgreSQL 18).
+"""Plans of the reads of the graph's triggers (G8 to G12, G23, G25; pending the wave run: needs PostgreSQL 18).
 
 Explained as the application role under row-level security (``_app_plan``), against two projects of the same shape
 (300 persons, 3,000 events, 18,000 ``present_at`` rows each, 40 groups of 6 with 30 gatherings, trips with ``at`` rows
@@ -8,6 +8,7 @@ shows up in the rows it reads. None may carry a JIT section (``app_explain`` ref
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from typing import Any
 
@@ -50,9 +51,15 @@ def seeded(pg):
                 'WHERE e.k %% 10 = 0',
                 {'p': library.project, 'a': library.analyser, 'events': library.events},
             )
+            conn.execute(
+                'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+                "SELECT k, %s, 'person', 'active', 1, now() FROM unnest(%s::bigint[]) AS k",
+                (library.project, library.persons),
+            )
         conn.execute('ANALYZE entity_relations')
         conn.execute('ANALYZE place_details')
         conn.execute('ANALYZE group_details')
+        conn.execute('ANALYZE entity_state')
         yield conn, mine, theirs
 
 
@@ -162,4 +169,37 @@ def test_g11_the_occasions_of_a_set_of_events_are_the_primary_key_prefix(seeded)
     )
     assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
     assert rows_read(plan, 'entity_relations') <= 4 * len(events), plan
+    assert 'JIT' not in json.dumps(plan)
+
+
+def test_g12_the_last_presence_is_one_probe_per_person(seeded) -> None:
+    conn, mine, _theirs = seeded
+    persons = mine.persons[:50]
+    plan = _plan(
+        conn,
+        mine.project,
+        reads.LAST_SEEN_SQL,
+        p=mine.project,
+        persons=persons,
+        excluded=[mine.persons[250]],
+        today=dt.datetime.now(dt.UTC).replace(tzinfo=None),
+        long_ago=365,
+    )
+    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
+    assert rows_read(plan, 'entity_relations') <= len(persons) * 3, plan
+
+
+def test_g25_the_group_candidates_read_the_days_index_and_the_members_by_key(seeded) -> None:
+    conn, mine, _theirs = seeded
+    plan = _plan(
+        conn,
+        mine.project,
+        reads.GROUP_CANDIDATES_SQL,
+        p=mine.project,
+        excluded=[mine.persons[250]],
+        min_days=5,
+        span=180,
+    )
+    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
+    assert rows_read(plan, 'entity_relations') <= 4 * GROUPS * SIZE, plan
     assert 'JIT' not in json.dumps(plan)

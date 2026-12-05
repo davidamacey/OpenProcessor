@@ -132,6 +132,8 @@ KIND_LABELS: dict[str, dict[str, str]] = {
         'prompt': 'Your own',
         'rediscover': 'Rediscovered',
         'tradition': 'Traditions',
+        'group': 'Groups',
+        'last_seen': 'Last time together',
     },
 }
 """The served label of each memory kind in the library's language (the languages of
