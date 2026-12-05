@@ -1420,7 +1420,7 @@ never taken over or removed: a new trip or event that holds more than `surfacing
 made, as with the memories of an earlier kind.
 
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
-result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
+result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a

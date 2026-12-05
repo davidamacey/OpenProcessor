@@ -30,7 +30,7 @@ from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.config_store import research_kinds
 from src.services.library.meanings import document as meaning_document
-from src.services.library.memories import builder, detail, edits, job, shots
+from src.services.library.memories import builder, cleanup, detail, edits, job, shots
 from src.services.library.memories.candidate_types import span_facts
 from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
@@ -543,9 +543,11 @@ def _job_world(
 
     async def clean(
         project: Any, kinds: Any, present: Any, *, retired: Any, now: dt.datetime
-    ) -> dict[str, int]:
+    ) -> cleanup.Cleaned:
         cleaned.append((project, list(kinds), sorted(present), dict(retired)))
-        return {'trip': 2}
+        return cleanup.Cleaned(
+            {'trip': 2}, [cleanup.Removed(uuid.UUID(int=7), 'trip', catalogue.DUPLICATE)]
+        )
 
     monkeypatch.setattr(job, 'memories_enabled', enabled)
     monkeypatch.setattr(job, 'async_session_factory', lambda: _Session)
@@ -582,6 +584,9 @@ def test_the_job_cleans_the_kinds_it_ran_with_tonights_subjects(
     totals = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
     assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'], {})]
     assert totals['cleaned'] == {'trip': 2}
+    assert totals['removed'] == [
+        {'memory_id': str(uuid.UUID(int=7)), 'kind': 'trip', 'reason': catalogue.DUPLICATE}
+    ]
 
 
 def test_the_job_hands_the_clean_up_what_every_slice_retired(
@@ -597,6 +602,24 @@ def test_the_job_hands_the_clean_up_what_every_slice_retired(
     asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
     ((_project, _kinds, _present, retired),) = cleaned
     assert retired == {4: catalogue.TOO_FEW_MOMENTS, 9: catalogue.DUPLICATE}
+
+
+def test_the_job_lists_at_most_the_bound_of_removed_memories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _job_world(monkeypatch, {'trip': _result('trip', 'trip:1')})
+
+    async def many(*_a: Any, **_k: Any) -> cleanup.Cleaned:
+        gone = [
+            cleanup.Removed(uuid.UUID(int=i), 'trip', catalogue.NOT_MADE_ANY_MORE)
+            for i in range(job.MAX_REMOVED_LISTED + 5)
+        ]
+        return cleanup.Cleaned({'trip': len(gone)}, gone)
+
+    monkeypatch.setattr(job, 'clean_memories', many)
+    totals = asyncio.run(job.run_memories_job(_job_ctx(['trip'], lambda: False)))
+    assert len(totals['removed']) == job.MAX_REMOVED_LISTED
+    assert totals['cleaned'] == {'trip': job.MAX_REMOVED_LISTED + 5}  # the counts stay exact
 
 
 def test_a_stopped_or_unfinished_build_cleans_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

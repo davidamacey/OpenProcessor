@@ -30,7 +30,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory, project_tx
-from src.domain.memory_catalogue import DUPLICATE, TOO_FEW_MOMENTS
+from src.domain.memory_catalogue import DUPLICATE, NOT_MADE_ANY_MORE, TOO_FEW_MOMENTS
 from src.schemas.curation.library_create import (
     MemoryPatch,
     MemoryPhotosRemoveRequest,
@@ -72,7 +72,7 @@ def world(pg: Any, bound_async_engine: Any, monkeypatch: pytest.MonkeyPatch) -> 
     return make_world(pg)
 
 
-async def night(world: dict[str, Any], day: dt.date) -> dict[str, int]:
+async def night(world: dict[str, Any], day: dt.date) -> cleanup.Cleaned:
     """One night: the "on this day" slice, then the clean-up with that slice's candidates."""
     from src.services.library.memories import builder
 
@@ -236,7 +236,7 @@ async def test_a_claim_written_after_the_build_read_its_candidates_keeps_the_mem
         cleaned = await cleanup.clean_memories(
             world['project'], ['on_this_day'], [], now=at(dt.date(2020, 7, 4))
         )
-    assert cleaned == {}
+    assert cleaned.counts == {}
     assert subject in stored(world)
 
 
@@ -266,7 +266,8 @@ async def test_a_person_write_waits_while_the_batch_holds_the_memory(
             world['project'], ['on_this_day'], [], now=at(dt.date(2020, 7, 4))
         )
     assert held == ['waited']
-    assert cleaned == {'on_this_day': 1}
+    assert cleaned.counts == {'on_this_day': 1}
+    assert [r.reason for r in cleaned.removed] == [NOT_MADE_ANY_MORE]
     assert stored(world) == {}
 
 
@@ -305,6 +306,9 @@ async def test_the_job_cleans_after_its_slices_and_a_cancelled_job_cleans_nothin
     assert len(stored(world)) == 1
     done = await job.run_memories_job(_job_ctx(world, lambda: False))
     assert done['cleaned'] == {'on_this_day': 1}
+    assert [(r['kind'], r['reason']) for r in done['removed']] == [
+        ('on_this_day', NOT_MADE_ANY_MORE)
+    ]
     assert stored(world) == {}
 
 
@@ -347,11 +351,15 @@ async def test_the_delete_decides_again_on_the_keys_it_is_handed(world: dict[str
             built_before=now - dt.timedelta(days=STALE),
             surfaced_after=now.date() - dt.timedelta(days=STALE),
         )
-        gone: dict[int, list[tuple[int, str]]] = {}
+        gone: dict[int, list[writes.GoneMemory]] = {}
         for key in (claimed, rendered, free):
             async with async_session_factory()() as session, project_tx(session, world['project']):
                 gone[key] = await writes.delete_cleanable(session, world['project'], terms, [key])
-    assert gone == {claimed: [], rendered: [], free: [(free, 'on_this_day')]}
+    assert {k: [(g.entity_key, g.kind) for g in v] for k, v in gone.items()} == {
+        claimed: [],
+        rendered: [],
+        free: [(free, 'on_this_day')],
+    }
     assert {k for k, _id in stored(world).values()} == {claimed, rendered}
 
 
@@ -429,7 +437,7 @@ async def test_a_memory_the_person_finished_stays_and_one_the_generator_finished
         cleaned = await cleanup.clean_memories(
             world['project'], ['on_this_day'], [], now=at(dt.date(2020, 7, 4))
         )
-    assert cleaned == {'on_this_day': 1}
+    assert cleaned.counts == {'on_this_day': 1}
     assert {k for k, _id in stored(world).values()} == {finished[0]}
     assert built[0] not in {k for k, _id in stored(world).values()}
 

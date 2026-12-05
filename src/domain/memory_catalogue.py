@@ -81,6 +81,8 @@ NO_PHOTOS: Final = 'no_photos'
 """The rebuild found no eligible photo left for the memory."""
 DUPLICATE: Final = 'duplicate'
 """The memory is the twin of one that stays (:func:`supersession`)."""
+NOT_MADE_ANY_MORE: Final = 'not_made_any_more'
+"""No candidate of the build has the memory's subject, and it was last built more than ``stale_days`` ago."""
 
 
 def rules_are_older(stored: str, current: str) -> bool:

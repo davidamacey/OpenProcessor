@@ -256,7 +256,7 @@ async def test_a_memory_that_was_shown_survives_the_clean_up_that_deletes_the_ot
     at = dt.datetime.combine(day, dt.time(3), tzinfo=dt.UTC)
     async with bound(world):
         control = await cleanup.clean_memories(world['project'], kinds, [], now=at)
-        assert sum(control.values()) == 5  # with nothing shown, every one of them is cleaned
+        assert sum(control.counts.values()) == 5  # with nothing shown, every one of them is cleaned
     for i, kind in enumerate(kinds):
         seed_memory(world, kind, SIM_START, SIM_START, trio(world, i), terms=terms(i))
     async with bound(world):
@@ -264,5 +264,5 @@ async def test_a_memory_that_was_shown_survives_the_clean_up_that_deletes_the_ot
         shown = {r[1] for r in surfaced_rows(world)}
         assert len(shown) == MAX_NEW
         gone = await cleanup.clean_memories(world['project'], kinds, [], now=at)
-    assert sum(gone.values()) == 5 - MAX_NEW
+    assert sum(gone.counts.values()) == 5 - MAX_NEW
     assert set(kinds_of(world)) == shown
