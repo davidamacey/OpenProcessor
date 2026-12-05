@@ -42,6 +42,7 @@ from src.domain.derived_keys import SHA256, box_id, raw_preview_path
 from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
 from src.domain.storage_keys import is_quarantinable, original_sha
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.services.library import quarantine
 
 
@@ -120,7 +121,7 @@ def chunk_entries(
     photo row of the deployment still names that file (a kept combine copy, a second library on the
     same root), so it stays in place. ``transcripts`` are the OpenTranscribe file ids of the chunk's ``speech``
     rows, read before the rows go; each becomes a ``transcript:`` entry after every local one."""
-    entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
+    entries = [f'{DERIVED}:{to_wire(i)}' for i in image_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
@@ -136,7 +137,7 @@ def chunk_entries(
 
 def face_entries(faces: Iterable[tuple[uuid.UUID, Sequence[float]]]) -> list[str]:
     """The pending entries of a person's erased faces, given as (image id, normalised box)."""
-    return list(dict.fromkeys(f'{FACE}:{image.hex}/{box_id(box)}' for image, box in faces))
+    return list(dict.fromkeys(f'{FACE}:{to_wire(image)}/{box_id(box)}' for image, box in faces))
 
 
 GROUP = 512
@@ -174,11 +175,7 @@ def _quarantine_entry(value: str) -> tuple[str, str] | None:
 
 
 def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
+    return parse_dashed(value) is not None
 
 
 def transcript_entries_of(entries: Iterable[str]) -> list[str]:

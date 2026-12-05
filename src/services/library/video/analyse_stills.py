@@ -23,6 +23,7 @@ from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
 from src.domain import colours, frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.domain.wire_ids import to_wire
 from src.services import engine_inference
 from src.services.curation.ingest_gpu_decode import GRID_RENDITION, EngineFailure, call_engine
 from src.services.curation.ingest_library import (
@@ -105,7 +106,7 @@ def black_share(values: QualityValues) -> float:
 def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:
     """A 32-hex id for one frame of a video, derived from the video's id and the frame's time, so the face
     ids built from it (``ingest_library.face_id_of``) are the same on a repeated window and differ per frame."""
-    return uuid.uuid5(video_image_id, f'frame:{round(frame_time(t_s) * 1000)}').hex
+    return to_wire(uuid.uuid5(video_image_id, f'frame:{round(frame_time(t_s) * 1000)}'))
 
 
 @dataclass(frozen=True)
@@ -215,11 +216,11 @@ async def poster(
     forgotten first, through the front, or a re-analysis would keep the first poster."""
     derived = wire.DerivedSpec(
         project_key=project_key,
-        image_id=image_id.hex,
+        image_id=to_wire(image_id),
         renditions=tuple(r.name for r in RENDITIONS),
     )
     plan = engine_inference.engine_plan(['embed_frame', 'signals'])
-    await get_photo_path_client().forget_derived(project_key, [image_id.hex])
+    await get_photo_path_client().forget_derived(project_key, [to_wire(image_id)])
     answer = await call_engine(
         pool,
         jpeg,

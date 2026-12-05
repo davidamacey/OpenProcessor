@@ -141,9 +141,10 @@ def test_a_stored_action_of_each_kind_loads() -> None:
 
 
 def test_an_album_id_is_a_uuid() -> None:
-    assert album_uuid(ALBUM.upper()) == ALBUM
-    with pytest.raises(AutomationError):
-        album_uuid('not an id')
+    assert album_uuid(ALBUM) == ALBUM
+    for bad in (ALBUM.upper(), ALBUM.replace('-', ''), 'not an id'):
+        with pytest.raises(AutomationError):
+            album_uuid(bad)
 
 
 def test_the_words_are_served_for_every_trigger_and_action() -> None:

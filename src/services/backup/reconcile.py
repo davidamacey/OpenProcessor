@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.db.repos import backup_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -63,10 +64,7 @@ class Reconciled:
 def _run_id(snapshot: Snapshot) -> uuid.UUID | None:
     for tag in snapshot.tags:
         if tag.startswith(RUN_TAG):
-            try:
-                return uuid.UUID(tag.removeprefix(RUN_TAG))
-            except ValueError:
-                return None
+            return parse_dashed(tag.removeprefix(RUN_TAG))
     return None
 
 

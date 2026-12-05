@@ -11,6 +11,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
+from src.domain.wire_ids import parse_dashed
 from src.services.jobs import service as jobs, status as job_status
 from src.services.jobs.service import rejection
 
@@ -106,10 +107,9 @@ async def current(session: AsyncSession) -> dict[str, Any]:
 
 
 async def by_id(session: AsyncSession, job_id: str) -> dict[str, Any]:
-    try:
-        parsed = uuid.UUID(job_id)
-    except ValueError:
-        raise rejection(404, 'job_not_found', f'unknown auto_label job {job_id!r}') from None
+    parsed = parse_dashed(job_id)
+    if parsed is None:
+        raise rejection(404, 'job_not_found', f'unknown auto_label job {job_id!r}')
     view = await job_status.get_job(session, parsed, project=current_project_id())
     if view.kind != KIND:
         raise rejection(404, 'job_not_found', f'unknown auto_label job {job_id!r}')

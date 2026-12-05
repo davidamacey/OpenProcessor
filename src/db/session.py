@@ -48,6 +48,7 @@ from src.db.scope_allowlist import (
     REBIND_PROJECT_MODULES,
     SYSTEM_ACTOR_MODULES,
 )
+from src.domain.wire_ids import parse_dashed, to_dashed
 
 
 if TYPE_CHECKING:
@@ -255,11 +256,11 @@ def is_share_not_live(exc: BaseException) -> bool:
 
 
 def _project_id(project: uuid.UUID | str) -> str:
-    try:
-        return str(uuid.UUID(str(project)))
-    except ValueError:
+    parsed = parse_dashed(str(project))
+    if parsed is None:
         msg = f'not a project id: {project!r}'
-        raise ScopeError(msg) from None
+        raise ScopeError(msg)
+    return to_dashed(parsed)
 
 
 @asynccontextmanager

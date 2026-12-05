@@ -36,6 +36,7 @@ from src.domain.automations import (
 )
 from src.domain.library_rules import RuleError, holds_meaning
 from src.domain.list_totals import TOTAL_CAP
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import (
     MAX_AUTOMATION_ACTIONS,
@@ -79,10 +80,10 @@ def options() -> dict[str, Any]:
 
 
 def _rule_id(rule_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(rule_id)
-    except ValueError as exc:
-        raise rejection(404, 'not_found', words.NO_RULE) from exc
+    parsed = parse_dashed(rule_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', words.NO_RULE)
+    return parsed
 
 
 def _wire(doc: repo.ConfigDoc) -> Automation:

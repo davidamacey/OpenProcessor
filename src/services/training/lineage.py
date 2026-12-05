@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from src.core.logging import get_logger
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.export_support import _code_sha, frozen_test_sha_of, label_content_sha
 
 
@@ -59,11 +60,11 @@ def _manifest_export_id(manifest: dict[str, Any]) -> uuid.UUID | None:
     raw = manifest.get('dataset_export_id')
     if not raw:
         return None
-    try:
-        return uuid.UUID(str(raw))
-    except ValueError:
+    parsed = parse_dashed(str(raw))
+    if parsed is None:
         logger.warning('lineage_manifest_export_id_invalid', value=str(raw))
         return None
+    return parsed
 
 
 def read_export_id(export_dir: str | Path) -> uuid.UUID | None:

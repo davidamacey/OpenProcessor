@@ -29,6 +29,7 @@ from src.db.repos.photos import photo_added_since
 from src.db.repos.vector_search import count_filtered
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import parse_dashed
 from src.services.clustering.job import load_profile, start_run
 from src.services.clustering.partitions import list_partitions
 from src.services.clustering.refresh_schedule import (
@@ -120,9 +121,8 @@ async def _loop_live() -> bool:
 async def _tracked_status(project: uuid.UUID, job_id: str | None) -> str | None:
     if job_id is None:
         return None
-    try:
-        job = uuid.UUID(job_id)  # a clock carried over from 0.6.0 names a job that no longer exists
-    except ValueError:
+    job = parse_dashed(job_id)
+    if job is None:
         return 'lost'
     async with async_session_factory()() as session:
         try:

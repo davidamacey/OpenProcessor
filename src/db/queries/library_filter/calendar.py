@@ -29,6 +29,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.calendar_albums import DURING
 from src.domain.holidays import parse_holiday_token
 from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -69,11 +70,12 @@ def _holiday(value: Any, b: Binder) -> str:
 
 
 def _entry_ids(value: Any) -> list[uuid.UUID]:
-    try:
-        return sorted({uuid.UUID(v) for v in _values('calendar_event', value)})
-    except ValueError as exc:
-        msg = f'calendar_event: {exc}'
-        raise ValueError(msg) from exc
+    parsed = [parse_dashed(v) for v in _values('calendar_event', value)]
+    found = {p for p in parsed if p is not None}
+    if len(found) < len(set(parsed) - {None}) or None in parsed:
+        msg = 'calendar_event: give calendar entry ids'
+        raise ValueError(msg)
+    return sorted(found)
 
 
 def _accepted_events(op: str, value: Any, scope: FilterScope, b: Binder) -> str:

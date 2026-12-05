@@ -35,7 +35,7 @@ from src.domain.claim_builders_entity import (
 from src.domain.claim_builders_face import face_confirmed, face_rejected
 from src.domain.claim_builders_library_advanced import person_birth_date_set, person_pinned_set
 from src.domain.person_age import birthday_in
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_wire, to_wire
 from src.schemas.curation.library_people import (
     FaceActRequest,
     FaceMoveRequest,
@@ -132,10 +132,9 @@ async def _cover(
     project: uuid.UUID, person: reads.PersonRow, face_id: str
 ) -> tuple[int, uuid.UUID]:
     """The photo of ``face_id`` when it is one of the person's faces: its key and wire id."""
-    try:
-        wanted = uuid.UUID(face_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no face {face_id!r} in this library') from None
+    wanted = parse_wire(face_id)
+    if wanted is None:
+        raise rejection(404, 'not_found', f'no face {face_id!r} in this library')
     async with async_session_factory()() as session, project_tx(session, project):
         found = await reads.owned_face_photo(session, project, person.entity_key, wanted)
     if found is None:

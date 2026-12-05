@@ -25,6 +25,7 @@ from src.db.repos.entities import lock_entities
 from src.db.session import async_session_factory, project_tx
 from src.domain.memory_timeline import Timeline, music_credit
 from src.domain.music_pick import LENGTH_S, with_credit, with_default_music
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import Render, RenderRequest, RenderStarted
 from src.services.jobs.service import start_job
 from src.services.library import music_tracks as music_service, timelines
@@ -48,10 +49,10 @@ STALE_MESSAGE: Final = 'A photo of this render is no longer eligible.'
 
 
 def _render_uuid(render_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(render_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no render {render_id!r} in this library') from None
+    parsed = parse_dashed(render_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'no render {render_id!r} in this library')
+    return parsed
 
 
 async def _track_of(
@@ -63,9 +64,8 @@ async def _track_of(
 ) -> music_tracks.TrackRow | None:
     """The track of the render: the one the timeline names, else the default pick (``None``: silent)."""
     if timeline.music is not None:
-        try:
-            wanted = uuid.UUID(timeline.music.track_id)
-        except ValueError:
+        wanted = parse_dashed(timeline.music.track_id)
+        if wanted is None:
             return None
         async with project_tx(session, project):
             return await music_tracks.get(session, project, wanted)

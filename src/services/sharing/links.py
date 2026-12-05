@@ -50,7 +50,7 @@ from src.domain.share_words import (
     UPLOAD_BYTES_DEFAULT,
     UPLOAD_FILES_DEFAULT,
 )
-from src.domain.wire_ids import WireIdError
+from src.domain.wire_ids import WireIdError, parse_dashed
 from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.sharing import (
     MAX_LINK_PHOTOS,
@@ -209,10 +209,10 @@ def _not_found() -> Exception:
 
 
 def _parse(link_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(link_id)
-    except ValueError:
-        raise _not_found() from None
+    parsed = parse_dashed(link_id)
+    if parsed is None:
+        raise _not_found()
+    return parsed
 
 
 async def _live_link(session: AsyncSession, project: uuid.UUID, link_id: str) -> repo.LinkRow:
@@ -253,10 +253,9 @@ async def list_links(
     async with project_tx(session, project):
         share_key = None
         if share_id is not None:
-            try:
-                wanted = uuid.UUID(share_id)
-            except ValueError:
-                raise _not_found() from None
+            wanted = parse_dashed(share_id)
+            if wanted is None:
+                raise _not_found()
             share_key = await repo.share_key_by_id(session, project, wanted)
             if share_key is None:
                 raise _not_found()

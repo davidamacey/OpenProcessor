@@ -56,7 +56,7 @@ from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
 from src.domain.video_words import MOMENTS_NONE_WORDS
-from src.domain.wire_ids import WireIdError, to_uuid, to_wire
+from src.domain.wire_ids import WireIdError, parse_dashed, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     DEFAULT_PAGE,
     LibraryFilter,
@@ -362,10 +362,9 @@ async def _stored_rule(
     session: AsyncSession, project_id: uuid.UUID, smart_album_id: str
 ) -> dict[str, Any] | None:
     """The stored rule of the smart album ``smart_album_id`` (``None``: none such, or not an id)."""
-    try:
-        wanted = str(uuid.UUID(smart_album_id))
-    except ValueError:
+    if parse_dashed(smart_album_id) is None:
         return None
+    wanted = smart_album_id
     found = await smart_album_repo.stored_rules(session, project_id, [wanted])
     return dict(found[0].rule) if found else None
 

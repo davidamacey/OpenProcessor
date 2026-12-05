@@ -15,6 +15,7 @@ from src.db.repos.item_reads import resolve_scope
 from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
 from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
+from src.domain.wire_ids import parse_wire
 from src.services.curation.identity_text_mode import (
     marks_identity_text,
     project_mode,
@@ -42,10 +43,7 @@ async def same_text_key(session: AsyncSession, project_id: uuid.UUID, ref: str) 
         msg = 'same_text_as must be <item_id>:<box_id>'
         raise ValueError(msg)
     found = None
-    try:
-        crop_id = uuid.UUID(item_id)
-    except ValueError:
-        crop_id = None
+    crop_id = parse_wire(item_id)
     if crop_id is not None:
         async with project_tx(session, project_id):
             found = await box_text_fold(session, crop_id, box_id)

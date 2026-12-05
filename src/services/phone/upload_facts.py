@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.wire_ids import parse_dashed, parse_wire, to_wire
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
 
@@ -76,10 +77,10 @@ def _lookup(name: str, headers: Mapping[str, Sequence[str]], metadata: Mapping[s
 
 def _image_id(text: str) -> str:
     """``OP-Of`` as a wire id (32 lowercase hex digits; the hyphenated form is accepted)."""
-    try:
-        return uuid.UUID(text).hex
-    except ValueError:
-        raise UploadRefusedError('upload_original_unknown') from None
+    parsed = parse_wire(text) or parse_dashed(text)
+    if parsed is None:
+        raise UploadRefusedError('upload_original_unknown')
+    return to_wire(parsed)
 
 
 def read_facts(headers: Mapping[str, Sequence[str]], metadata: Mapping[str, str]) -> UploadFacts:
@@ -92,10 +93,10 @@ def read_facts(headers: Mapping[str, Sequence[str]], metadata: Mapping[str, str]
     library = _lookup(LIBRARY, headers, metadata)
     if not library or len(library) > MAX_LIBRARY_CHARS:
         raise invalid_request(LIBRARY)
-    try:
-        device_id = uuid.UUID(_lookup(DEVICE, headers, metadata))
-    except ValueError:
-        raise invalid_request(DEVICE) from None
+    given = _lookup(DEVICE, headers, metadata)
+    device_id = parse_wire(given) or parse_dashed(given)
+    if device_id is None:
+        raise invalid_request(DEVICE)
     role = _lookup(ROLE, headers, metadata)
     if role not in ROLES:
         raise UploadRefusedError('upload_role_invalid')

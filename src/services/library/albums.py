@@ -70,10 +70,7 @@ def favourites_album_id(project: uuid.UUID) -> str:
 
 
 def is_favourites(project: uuid.UUID, album_id: str) -> bool:
-    try:
-        return uuid.UUID(album_id) == uuid.UUID(favourites_album_id(project))
-    except ValueError:
-        return False
+    return album_id == favourites_album_id(project)
 
 
 def read_only_album() -> Exception:

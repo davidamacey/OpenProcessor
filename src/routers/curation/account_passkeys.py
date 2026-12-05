@@ -16,6 +16,7 @@ from src.core.auth import Principal, request_context, require_reauth, require_se
 from src.domain.access import MAX_PAGE
 from src.domain.account_words import PASSKEY_WORDS
 from src.domain.video_track_time import iso_utc
+from src.domain.wire_ids import parse_dashed
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.projects import global_router
@@ -89,10 +90,10 @@ async def passkey_register(
 
 
 def _passkey_id(raw: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise _not_found() from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise _not_found()
+    return parsed
 
 
 def _not_found() -> HTTPException:

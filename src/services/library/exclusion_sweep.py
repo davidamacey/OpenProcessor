@@ -47,6 +47,7 @@ from src.domain.exclusion_thresholds import (
 from src.domain.fold_face import chain_end
 from src.domain.job_failure import JobFailedError
 from src.domain.person_identity import passes_gate
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.face_identity.grouping import face_vectors, read_decisions, refusals
@@ -99,10 +100,9 @@ async def start_sweep(session: AsyncSession, project: uuid.UUID, rule_id: str) -
     Raises:
         RequestRejectedError: 404 for an unknown rule, 422 for a rule that is not a person rule, 409
             ``job_busy`` while a sweep of the rule runs."""
-    try:
-        wanted = uuid.UUID(rule_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no exclusion rule {rule_id} in this library') from None
+    wanted = parse_dashed(rule_id)
+    if wanted is None:
+        raise rejection(404, 'not_found', f'no exclusion rule {rule_id} in this library')
     async with project_tx(session, project):
         found = await review.rule_ref(session, project, wanted)
     if found is None:

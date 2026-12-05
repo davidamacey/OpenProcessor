@@ -23,6 +23,7 @@ from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo
 from src.db.repos.library_calendar import Counts
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_calendar import (
     CalendarAccount,
     CalendarAccounts,
@@ -80,10 +81,10 @@ def not_found(account_id: str) -> Exception:
 
 def account_uuid(account_id: str) -> uuid.UUID:
     """The uuid of a wire account id; a 404 when it is not one."""
-    try:
-        return uuid.UUID(account_id)
-    except ValueError:
-        raise not_found(account_id) from None
+    parsed = parse_dashed(account_id)
+    if parsed is None:
+        raise not_found(account_id)
+    return parsed
 
 
 async def list_accounts(session: AsyncSession, project: uuid.UUID) -> CalendarAccounts:

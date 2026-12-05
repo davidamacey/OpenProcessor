@@ -10,10 +10,10 @@ InitPlan, evaluated once). A keyword path matches the keyword and every keyword 
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
+from src.domain.wire_ids import parse_dashed, parse_dashed_set
 
 
 if TYPE_CHECKING:
@@ -66,11 +66,10 @@ def _project(scope: FilterScope, b: Binder) -> str:
 
 def in_album(album_id: str, scope: FilterScope, b: Binder) -> str:
     """The photos of the album ``album_id`` (an unknown id matches nothing)."""
-    try:
-        wanted = uuid.UUID(album_id)
-    except ValueError as exc:
+    wanted = parse_dashed(album_id)
+    if wanted is None:
         msg = f'album: {album_id!r} is not an album id'
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
     project, entity = _project(scope, b), b.bind(wanted, cast='uuid')
     key = f"(SELECT entity_key FROM entities WHERE project_id = {project} AND entity_id = {entity} AND kind = 'album')"  # nosec B608  constant fragments; values are bound
     return _exists(f'm.entity_key = {key}')
@@ -81,13 +80,12 @@ def _in_albums(value: Any, scope: FilterScope, b: Binder) -> str:
     if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
         msg = 'album: give a list of album ids'
         raise ValueError(msg)
-    try:
-        wanted = sorted({uuid.UUID(v) for v in value})
-    except ValueError as exc:
-        msg = f'album: {exc}'
-        raise ValueError(msg) from exc
+    found = parse_dashed_set(value)
+    if found is None:
+        msg = 'album: give a list of album ids'
+        raise ValueError(msg)
     project = _project(scope, b)
-    ids = ', '.join(b.bind(i, cast='uuid') for i in wanted)
+    ids = ', '.join(b.bind(i, cast='uuid') for i in sorted(found))
     keys = (
         'ARRAY(SELECT entity_key FROM entities '  # nosec B608  constant fragments; values are bound
         f"WHERE project_id = {project} AND kind = 'album' AND entity_id IN ({ids}))"

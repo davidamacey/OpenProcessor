@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models import ErasureJob
 from src.domain.library_operations import PERSON_OPERATION_KINDS
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -68,7 +69,7 @@ class ChunkRows:
     @property
     def wire_ids(self) -> tuple[str, ...]:
         """The image and crop ids as the text columns store them (32 hex digits)."""
-        return tuple(i.hex for i in (*self.image_ids, *self.crop_ids))
+        return tuple(to_wire(i) for i in (*self.image_ids, *self.crop_ids))
 
 
 def _job_row(r: Any) -> JobRow:

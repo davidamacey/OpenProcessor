@@ -54,6 +54,7 @@ from src.db.repos import (
 from src.db.session import deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.backup import BackupVerifyRequest, BackupVerifyResult
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, targets
@@ -494,10 +495,9 @@ async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
     raw = ctx.params.get('run_id')
     async with ctx.session() as session:
         if raw:
-            try:
-                wire_id = uuid.UUID(str(raw))
-            except ValueError:
-                raise JobFailedError('not_found', f'There is no backup {raw}.') from None
+            wire_id = parse_dashed(str(raw))
+            if wire_id is None:
+                raise JobFailedError('not_found', f'There is no backup {raw}.')
             run = await runs_repo.run_by_id(session, target.target_key, wire_id)
             if not _holds_a_copy(run):
                 raise JobFailedError('not_found', f'There is no backup {raw} of this place.')
@@ -636,10 +636,10 @@ async def _finish(
 
 
 def _wire_id(raw: str, what: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise rejection(404, 'not_found', f'There is no {what} {raw}.') from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'There is no {what} {raw}.')
+    return parsed
 
 
 async def start_verify(

@@ -28,6 +28,7 @@ from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.date_words import day_words
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.wire_ids import parse_dashed
 from src.services.library import albums
 from src.services.library.memories.candidate_types import midnight
 from src.services.library.memories.detail import not_found
@@ -94,10 +95,9 @@ async def _head(
     """The source's own title, subtitle, period and chapter captions (the session is inside ``project_tx``)."""
     first, last = _span(picks)
     if source.memory_id is not None:
-        try:
-            wanted = uuid.UUID(source.memory_id)
-        except ValueError as exc:
-            raise not_found(source.memory_id) from exc
+        wanted = parse_dashed(source.memory_id)
+        if wanted is None:
+            raise not_found(source.memory_id)
         memory = await views.memory_row(session, project, wanted, excluded)
         if memory is None:
             raise not_found(source.memory_id)

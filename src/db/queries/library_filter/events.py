@@ -12,6 +12,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.wire_ids import parse_dashed_set
 
 
 if TYPE_CHECKING:
@@ -29,11 +30,11 @@ def _ids(field: str, value: Any) -> list[uuid.UUID]:
     if not isinstance(value, list | tuple) or not value:
         msg = f'{field}: give a list of {field} ids'
         raise ValueError(msg)
-    try:
-        return sorted({uuid.UUID(str(v)) for v in value})
-    except ValueError as exc:
-        msg = f'{field}: {exc}'
-        raise ValueError(msg) from exc
+    found = parse_dashed_set(value)
+    if found is None:
+        msg = f'{field}: give a list of {field} ids'
+        raise ValueError(msg)
+    return sorted(found)
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:

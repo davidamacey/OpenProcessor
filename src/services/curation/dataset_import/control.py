@@ -16,6 +16,7 @@ from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import jobs as job_repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.dataset_import import rows
 from src.services.curation.dataset_import.actions import resume_blocker, undo_blocker
 from src.services.curation.dataset_import.paths import source_label
@@ -91,9 +92,8 @@ async def list_views() -> list[ImportView]:
 
 async def view_of(import_id: str) -> ImportView | None:
     """The import, or ``None`` when the id is malformed or names none in this project."""
-    try:
-        wanted = uuid.UUID(import_id)
-    except ValueError:
+    wanted = parse_dashed(import_id)
+    if wanted is None:
         return None
     return next((v for v in await list_views() if v.record.id == wanted), None)
 

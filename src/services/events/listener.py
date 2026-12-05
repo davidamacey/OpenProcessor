@@ -26,6 +26,7 @@ from src.config.queue import QueueSettings
 from src.core.logging import get_logger
 from src.db.repos import events as repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.events.cursor import Cursor
 from src.tasks.runtime.event_wakeup import (
     CHANNEL_PREFIX,
@@ -254,10 +255,10 @@ class EventListener:
         if channel == GLOBAL_CHANNEL:
             self._dirty.add(None)
         elif channel.startswith(CHANNEL_PREFIX):
-            try:
-                self._dirty.add(uuid.UUID(channel.removeprefix(CHANNEL_PREFIX)))
-            except ValueError:
+            project = parse_dashed(channel.removeprefix(CHANNEL_PREFIX))
+            if project is None:
                 return
+            self._dirty.add(project)
         self._wake.set()
 
     async def _sync_channels(self, pubsub: PubSub, subscribed: set[str]) -> None:

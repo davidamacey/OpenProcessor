@@ -43,6 +43,7 @@ from src.domain.calendar_words import (
 )
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import SMART_ALBUM_TAKE_OUT
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_today import (
     CalendarAlbumCard,
     CalendarAlbums,
@@ -220,10 +221,10 @@ def _no_entry(entry_id: str) -> Exception:
 
 
 def _album_id(album_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(album_id)
-    except ValueError:
-        raise _not_found(album_id) from None
+    parsed = parse_dashed(album_id)
+    if parsed is None:
+        raise _not_found(album_id)
+    return parsed
 
 
 async def _calendar_album(
@@ -253,10 +254,9 @@ async def make_album(
         RequestRejectedError: ``404 not_found`` for an entry the library does not hold, ``422`` for an entry
             with no start.
     """
-    try:
-        entry_id = uuid.UUID(body.calendar_event_id)
-    except ValueError:
-        raise _no_entry(body.calendar_event_id) from None
+    entry_id = parse_dashed(body.calendar_event_id)
+    if entry_id is None:
+        raise _no_entry(body.calendar_event_id)
     async with project_tx(session, project):
         await repo.lock(session, project)
         entry = await repo.entry_by_id(session, project, entry_id)

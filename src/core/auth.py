@@ -41,6 +41,7 @@ from src.db.session import bind_user_actor, system_actor
 from src.domain.access import ADMIN_SCOPE, DATABASE_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.share_words import link_cookie_name
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import error_body
 from src.services.accounts import (
     AccountRefusalError,
@@ -334,10 +335,9 @@ async def _resolve_link(request: Request) -> tuple[Principal, LinkSessionRecord]
     """The visitor of a ``link`` route: the cookie of the path's link, read before anything else. No cookie,
     or one that names no session of this link, is the one 404; the session is judged (revoked, at the gate,
     expired) by the guard."""
-    try:
-        link_id = uuid.UUID(str(request.path_params.get('link_id')))
-    except ValueError:
-        raise refusals.not_found('malformed_id') from None
+    link_id = parse_dashed(str(request.path_params.get('link_id')))
+    if link_id is None:
+        raise refusals.not_found('malformed_id')
     token = request.cookies.get(link_cookie_name(str(link_id)))
     if token is None:
         raise refusals.not_found('no_cookie')

@@ -76,7 +76,7 @@ from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import parse_point_key
-from src.domain.wire_ids import WireIdError, to_uuid
+from src.domain.wire_ids import WireIdError, parse_dashed, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
     cursor_carry,
@@ -329,19 +329,14 @@ async def _stored_rules(
     wanted = sorted(set(smart_albums))
     if not wanted:
         return {}, {}
-    ids = {}
-    for given in wanted:
-        try:
-            ids[str(uuid.UUID(given))] = given
-        except ValueError:
-            continue
+    ids = [given for given in wanted if parse_dashed(given) is not None]
     found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
     calendar: dict[str, tuple[int, Mapping[str, Any]]] = {}
     if ids:
-        for stored in await smart_album_repo.stored_rules(session, project_id, sorted(ids)):
-            found[ids[str(stored.smart_album_id)]] = stored.rule
+        for stored in await smart_album_repo.stored_rules(session, project_id, ids):
+            found[str(stored.smart_album_id)] = stored.rule
             if stored.kind == 'calendar_album':
-                calendar[ids[str(stored.smart_album_id)]] = (
+                calendar[str(stored.smart_album_id)] = (
                     int(stored.smart_album_key),
                     stored.rule,
                 )

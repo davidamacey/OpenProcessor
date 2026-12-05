@@ -48,6 +48,7 @@ from src.domain.share_words import (
     TICK_BATCH,
     TICK_BUDGET_SECONDS,
 )
+from src.domain.wire_ids import parse_dashed
 from src.services.accounts import sessions
 from src.services.library.memories.eligibility import shared_eligibility
 from src.services.periodic.runner import read_tick_projects, tick_lock
@@ -117,10 +118,7 @@ def retry_at(now: dt.datetime, attempts_before: int) -> dt.datetime | None:
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
-        return None
+    return parse_dashed(str(value))
 
 
 @dataclass

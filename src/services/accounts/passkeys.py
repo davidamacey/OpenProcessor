@@ -62,6 +62,7 @@ from src.config.accounts import account_settings
 from src.db.repos import accounts
 from src.domain.access import FLOW_TTL, MAX_PAGE
 from src.domain.account_words import PASSKEY_WORDS
+from src.domain.wire_ids import parse_dashed
 from src.services.accounts import AccountRefusalError, audit, rate_limits, sessions, setup_links
 from src.services.accounts.credentials import credential_tx
 from src.services.accounts.sign_in import SignedIn
@@ -158,10 +159,10 @@ def _descriptors(rows: list[tuple[bytes, list[str]]]) -> list[PublicKeyCredentia
 
 
 def _flow_id(raw: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise _failed() from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise _failed()
+    return parsed
 
 
 async def _consume(flow_id: str, kind: str, now: dt.datetime, *, status: int = 400) -> FlowRecord:
@@ -254,9 +255,11 @@ async def _verify_registration(
                 require_user_verification=True,
             )
         )
-        aaguid = uuid.UUID(verified.aaguid)
-    except (WebAuthnException, ValueError):
+        aaguid = parse_dashed(verified.aaguid)
+    except WebAuthnException:
         raise _failed() from None
+    if aaguid is None:
+        raise _failed()
     return _Verified(
         credential_id=verified.credential_id,
         public_key=verified.credential_public_key,

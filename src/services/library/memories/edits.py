@@ -27,7 +27,7 @@ from src.domain.claim_builders_entity import (
     member_removed,
 )
 from src.domain.claim_builders_library_advanced import memory_state_set
-from src.domain.wire_ids import WireIdError
+from src.domain.wire_ids import WireIdError, parse_dashed
 from src.services.library import notes
 from src.services.library.memories.detail import get_memory, not_found
 from src.services.library.memories.served_row import served_row
@@ -56,10 +56,8 @@ def _not_found(memory_id: str) -> Exception:
 
 async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> views.MemoryRow:
     """The memory by its id (``session`` not inside ``project_tx``): 404 for one the library does not serve."""
-    try:
-        found = await served_row(session, project, uuid.UUID(memory_id))
-    except ValueError:
-        found = None
+    wanted = parse_dashed(memory_id)
+    found = None if wanted is None else await served_row(session, project, wanted)
     if found is None:
         raise _not_found(memory_id)
     return found

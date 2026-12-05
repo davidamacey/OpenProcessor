@@ -13,6 +13,8 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.wire_ids import parse_dashed
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -93,11 +95,10 @@ def album_uuid(album_id: str) -> str:
     Raises:
         AutomationError: not a UUID.
     """
-    try:
-        return str(uuid.UUID(album_id))
-    except ValueError as exc:
+    if parse_dashed(album_id) is None:
         msg = f'{album_id!r} is not an album id'
-        raise AutomationError(msg) from exc
+        raise AutomationError(msg)
+    return album_id
 
 
 def assign_action_ids(

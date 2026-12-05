@@ -24,6 +24,7 @@ from src.db.repos import (
 from src.db.session import project_tx
 from src.domain.memory_stage import DRAFT
 from src.domain.memory_words import SURFACED_LABEL, birthday_label, reason_sentence
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import ReasonItem
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_today import MAX_TODAY_ALBUMS, Today, TodayBirthday, TodayMemory
@@ -144,10 +145,9 @@ async def mark_opened(session: AsyncSession, project: uuid.UUID, memory_id: str)
     Raises:
         RequestRejectedError: 404 ``not_found`` for an id that is not a memory id.
     """
-    try:
-        wanted = uuid.UUID(memory_id)
-    except ValueError as exc:
-        raise detail.not_found(memory_id) from exc
+    wanted = parse_dashed(memory_id)
+    if wanted is None:
+        raise detail.not_found(memory_id)
     day = await library_settings.local_today(session, project)
     async with project_tx(session, project):
         await repo.mark_opened(session, project, wanted, day, dt.datetime.now(dt.UTC))

@@ -35,4 +35,4 @@ async def test_explicit_ids_are_deduplicated_and_keep_order() -> None:
 
 def test_only_uuids_name_an_item_and_repeats_collapse() -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
-    assert parse_crop_ids([str(b), 'not-an-id', str(a), str(b)]) == [b, a]
+    assert parse_crop_ids([b.hex, 'not-an-id', str(a), a.hex, b.hex]) == [b, a]

@@ -17,6 +17,7 @@ from src.config import phone as settings
 from src.db.repos import library_memory_views as views, phone_hints as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_words
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.phone_titles import (
     MAX_TITLE_REQUESTS,
@@ -89,10 +90,7 @@ async def requests(
 
 
 def _uuid(memory_id: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(memory_id)
-    except ValueError:
-        return None
+    return parse_dashed(memory_id)
 
 
 async def store(

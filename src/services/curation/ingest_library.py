@@ -34,7 +34,7 @@ from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.quality_signals import QualityValues, photo_quality
-from src.domain.wire_ids import to_uuid
+from src.domain.wire_ids import to_uuid, to_wire
 from src.services.engine_inference import (
     FACE_CONFIDENCE,
     Engine,
@@ -372,14 +372,14 @@ async def store_library(
         [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
     )
     await replace_colours(session, project, rows.colours)
-    keys = await face_keys_by_id(session, project, [face_id.hex for face_id in rows.vectors])
+    keys = await face_keys_by_id(session, project, [to_wire(face_id) for face_id in rows.vectors])
     write_face_vectors = replace_vectors if replacing else insert_vectors
     await write_face_vectors(
         session,
         project,
         lock_key,
         face_space,
-        [VectorRow(keys[face_id.hex], vector) for face_id, vector in rows.vectors.items()],
+        [VectorRow(keys[to_wire(face_id)], vector) for face_id, vector in rows.vectors.items()],
     )
     face_keys = sorted(keys.values())
     await lock_faces(session, face_keys)

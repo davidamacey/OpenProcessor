@@ -11,6 +11,7 @@ from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows,
 from src.db.session import project_tx
 from src.domain.assist_loop_control import control_flags
 from src.domain.loop_tree import parse_path, path_level
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.assist_loop import (
     AssistLoopControl,
     AssistLoopRequest,
@@ -61,10 +62,10 @@ its own wording."""
 
 
 def parse_loop_id(loop_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(loop_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no auto-label loop {loop_id}') from None
+    parsed = parse_dashed(loop_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'no auto-label loop {loop_id}')
+    return parsed
 
 
 def _unit(by_unit: dict[str, budget_repo.BudgetRow], unit: str) -> LoopUnitBudget | None:

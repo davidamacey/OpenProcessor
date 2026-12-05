@@ -7,10 +7,11 @@ was accepted. ``extra='forbid'`` everywhere: a misspelt option is a 422, never i
 
 from __future__ import annotations
 
-import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from src.domain.wire_ids import parse_dashed_set
 
 
 class LoopScope(BaseModel):
@@ -39,11 +40,10 @@ class LoopScope(BaseModel):
         """Canonical lower-case uuid text, so the stored request matches the index's keywords."""
         if uids is None:
             return None
-        try:
-            return [str(uuid.UUID(u)) for u in uids]
-        except ValueError as exc:
-            msg = f'cluster_uids must be cluster uuids: {exc}'
-            raise ValueError(msg) from exc
+        if parse_dashed_set(uids) is None:
+            msg = 'cluster_uids must be cluster uuids in the dashed lower-case form'
+            raise ValueError(msg)
+        return uids
 
 
 class LoopGate(BaseModel):

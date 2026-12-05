@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import ingest_sources as repo
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.bulk_ingest.s3_listing import LAST_SCAN_META, SCAN_META
 from src.services.curation.bulk_ingest.schedule import Cron
 from src.services.curation.bulk_ingest.source_queue import path_of, version_of
@@ -113,9 +114,8 @@ async def last_run(
     run_id = state.get('last_run_id')
     parsed = None
     if isinstance(run_id, str):
-        try:
-            parsed = uuid.UUID(run_id)
-        except ValueError:
+        parsed = parse_dashed(run_id)
+        if parsed is None:
             parsed = None
     if parsed is None:
         return None

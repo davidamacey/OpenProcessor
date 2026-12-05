@@ -29,6 +29,7 @@ from src.db.session import project_tx
 from src.domain import export_words as words, job_states
 from src.domain.storage_keys import store_kind_key
 from src.domain.stored_file import StoredFile
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import (
     ZipChoice,
@@ -219,10 +220,9 @@ def _iso(moment: dt.datetime) -> str:
 
 
 async def _job(session: AsyncSession, project: uuid.UUID, export_id: str) -> jobs_repo.JobRow:
-    try:
-        wanted = uuid.UUID(export_id)
-    except ValueError:
-        raise rejection(404, 'export_not_found', 'There is no such zip.') from None
+    wanted = parse_dashed(export_id)
+    if wanted is None:
+        raise rejection(404, 'export_not_found', 'There is no such zip.')
     async with project_tx(session, project):
         row = await session.run_sync(lambda sync: jobs_repo.get(sync, wanted, project))
     if row is None or row.kind != JOB_KIND:

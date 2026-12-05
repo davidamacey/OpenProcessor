@@ -30,7 +30,7 @@ from src.db.repos.item_reads import ids_to_item_keys, resolve_scope
 from src.db.repos.item_records import ItemRecord, load_item_records
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP, Total
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_wire
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.region_rows import as_row
 from src.services.curation.region_text_search import resolve_box_text, scope_with_box_text
@@ -247,10 +247,8 @@ async def rows_for_pairs(
     row."""
     parsed: list[tuple[str, str | None, dict[str, Any]]] = []
     for crop_id, box_id, row_keys in pairs:
-        try:
-            parsed.append((to_wire(uuid.UUID(crop_id)), box_id, row_keys))
-        except ValueError:
-            continue
+        if parse_wire(crop_id) is not None:
+            parsed.append((crop_id, box_id, row_keys))
     if not parsed:
         return []
     async with project_tx(session, project_id):

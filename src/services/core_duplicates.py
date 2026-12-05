@@ -18,7 +18,7 @@ from src.config.project_context import current_project_id
 from src.db.repos import core_reads as photo_reads, near_dup as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
-from src.domain.wire_ids import public_image_id
+from src.domain.wire_ids import parse_dashed, public_image_id
 from src.services.core_paging import keyset_page
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
@@ -131,9 +131,8 @@ async def groups(session: AsyncSession, page: int, size: int, min_size: int) -> 
 async def group_members(session: AsyncSession, group_id: str) -> list[MemberView] | None:
     """Every member of one group, the primary first then by similarity to it; ``None`` for a group
     the current run does not hold (a malformed id is no group)."""
-    try:
-        lineage = uuid.UUID(group_id)
-    except ValueError:
+    lineage = parse_dashed(group_id)
+    if lineage is None:
         return None
     project = current_project_id()
     async with project_tx(session, project):

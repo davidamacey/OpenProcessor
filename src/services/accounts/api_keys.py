@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 from src.db.repos import api_keys as repo
 from src.domain.api_key_records import KeyRow
 from src.domain.api_key_secrets import new_secret
+from src.domain.wire_ids import parse_dashed
 from src.services.accounts import audit
 from src.services.accounts.credentials import person_tx
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, split_rows
@@ -78,10 +79,10 @@ def _expiry(raw: str | None, now: dt.datetime) -> dt.datetime | None:
 def _project(raw: str | None) -> uuid.UUID | None:
     if raw is None:
         return None
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise KeyRequestError('library_not_found') from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise KeyRequestError('library_not_found')
+    return parsed
 
 
 async def list_keys(user_key: int, *, cursor: str | None, limit: int) -> KeyPage:

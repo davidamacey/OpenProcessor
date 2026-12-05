@@ -20,6 +20,7 @@ from src.db.repos import library_memory_writes as writes
 from src.db.repos.entities import lock_entities
 from src.db.session import async_session_factory
 from src.domain.claim_builders_library_advanced import memory_ready_set
+from src.domain.wire_ids import parse_dashed
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library.meanings import document
@@ -50,10 +51,9 @@ async def finish_now(session: AsyncSession, project: uuid.UUID, memory_id: str) 
     Raises:
         RequestRejectedError: 404 ``not_found`` for an unknown id or another library's.
     """
-    try:
-        wanted = uuid.UUID(memory_id)
-    except ValueError as exc:
-        raise detail.not_found(memory_id) from exc
+    wanted = parse_dashed(memory_id)
+    if wanted is None:
+        raise detail.not_found(memory_id)
     row = await served_row(session, project, wanted)
     if row is None:
         raise detail.not_found(memory_id)
@@ -85,10 +85,9 @@ async def start(session: AsyncSession, project: uuid.UUID, memory_id: str) -> st
             makes it any more (a memory made from a person's words has none); 409 ``job_busy`` while a
             build or another refresh runs.
     """
-    try:
-        wanted = uuid.UUID(memory_id)
-    except ValueError as exc:
-        raise detail.not_found(memory_id) from exc
+    wanted = parse_dashed(memory_id)
+    if wanted is None:
+        raise detail.not_found(memory_id)
     row = await served_row(session, project, wanted)
     if row is None:
         raise detail.not_found(memory_id)

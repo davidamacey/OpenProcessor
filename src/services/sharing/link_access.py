@@ -32,6 +32,7 @@ from src.db.repos.project_members import owner_key_of
 from src.db.repos.share_directory import LinkSessionRecord
 from src.domain.date_words import day_words
 from src.domain.share_words import LINK_VIEW_SENTENCE, LINK_VIEW_SENTENCE_ANON
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.sharing import LinkGate
 from src.schemas.curation.sharing_reads import LinkView
 from src.services.accounts import AccountRefusalError, audit, passwords, rate_limits, sessions
@@ -159,10 +160,9 @@ async def _failed(link: LinkRecord, address: str, context: audit.AuditContext) -
 
 
 def _gate_session(found: LinkSessionRecord | None, link_id: str) -> LinkSessionRecord:
-    try:
-        wanted = uuid.UUID(link_id)
-    except ValueError:
-        raise not_found('malformed_id') from None
+    wanted = parse_dashed(link_id)
+    if wanted is None:
+        raise not_found('malformed_id')
     if found is None or found.link.link_id != wanted:
         raise not_found('no_session')
     return found

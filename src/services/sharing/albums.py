@@ -54,7 +54,7 @@ from src.domain.share_words import (
     expiry_label,
 )
 from src.domain.video_track_time import iso_utc
-from src.domain.wire_ids import to_uuid
+from src.domain.wire_ids import parse_dashed, to_uuid
 from src.schemas.curation.library_browse import AlbumPatch
 from src.schemas.curation.library_organise import LibrarySelection, TrashRequest
 from src.schemas.curation.sharing import (
@@ -292,10 +292,9 @@ async def _grantee_keys(
 ) -> tuple[int | None, int | None, list[int]]:
     """``(user key, group key, the people who will be told)`` of a grant's grantee, or the 422."""
     if body.user_id is not None:
-        try:
-            wanted = uuid.UUID(body.user_id)
-        except ValueError:
-            raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_USER_WORDS) from None
+        wanted = parse_dashed(body.user_id)
+        if wanted is None:
+            raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_USER_WORDS)
         found = (await directory.active_keys([wanted])).get(wanted)
         if found is None:
             raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_USER_WORDS)
@@ -303,10 +302,9 @@ async def _grantee_keys(
             raise rejection(422, 'share_self', SHARE_SELF_WORDS)
         return found, None, [found]
     assert body.group_id is not None  # the model names exactly one
-    try:
-        group_id = uuid.UUID(body.group_id)
-    except ValueError:
-        raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_GROUP_WORDS) from None
+    group_id = parse_dashed(body.group_id)
+    if group_id is None:
+        raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_GROUP_WORDS)
     group = await user_groups.owned_group(session, owner, group_id)
     if group is None:
         raise rejection(422, 'share_unknown_user', SHARE_UNKNOWN_GROUP_WORDS)

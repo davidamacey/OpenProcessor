@@ -52,7 +52,7 @@ from src.domain.claim_payloads import EntityDescribed, EntityNamed
 from src.domain.library_operations import LIBRARY_IMPORT
 from src.domain.list_totals import TOTAL_CAP
 from src.domain.location_policy import LOCATION_POLICIES
-from src.domain.wire_ids import WireIdError, to_uuid
+from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_tidy import (
     ImportBatchResult,
     ImportedItem,
@@ -256,7 +256,7 @@ async def _accept_photos(
         if key[0] != _PHOTO or key in tally.refusals:
             continue
         try:
-            wanted[key] = to_uuid(item.image_id or '').hex
+            wanted[key] = to_wire(to_uuid(item.image_id or ''))
         except WireIdError:
             tally.refusals[key] = words.NOT_IN_LIBRARY
             continue

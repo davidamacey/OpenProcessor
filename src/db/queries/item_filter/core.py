@@ -7,7 +7,6 @@ Every clause reads the alias ``s`` (``item_state``). A field that needs another 
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING
 
 from src.db.queries.item_filter.scope import name_spellings
@@ -15,6 +14,7 @@ from src.domain.ingest_class_sources import (
     classifier_class_sources,
     unlabeled_proposal_class_sources,
 )
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -181,11 +181,10 @@ def _state_clauses(f: ItemFilter, b: Binder) -> list[str]:
     if f.review_status:
         out.append('(' + ' OR '.join(_review_clause(s) for s in f.review_status) + ')')
     if f.import_id:
-        try:
-            wanted = uuid.UUID(f.import_id)
-        except ValueError as exc:
+        wanted = parse_dashed(f.import_id)
+        if wanted is None:
             msg = f'import_id {f.import_id!r} is not an import id'
-            raise ValueError(msg) from exc
+            raise ValueError(msg)
         out.append(f's.import_ids @> ARRAY[{b.bind(wanted, cast="uuid")}]')
     if f.needs_new_class is not None:
         out.append(_flag('needs_new_class', f.needs_new_class))

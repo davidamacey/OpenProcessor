@@ -13,12 +13,12 @@ that holds a face: a person with no face never appears.
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -55,11 +55,10 @@ FACETS = {
 
 def canonical_person_id(person_id: str) -> str:
     """The hyphenated wire form of a person id. Raises ``ValueError`` for anything else."""
-    try:
-        return str(uuid.UUID(person_id))
-    except ValueError as exc:
+    if parse_dashed(person_id) is None:
         msg = f'person: {person_id!r} is not a person id'
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
+    return person_id
 
 
 def _ends(value: Any, scope: FilterScope) -> list[int | None]:

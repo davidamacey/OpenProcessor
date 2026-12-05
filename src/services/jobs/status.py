@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from src.db.repos import jobs_listing as listing
 from src.db.session import deployment_tx, project_tx
+from src.domain.wire_ids import parse_dashed
 from src.schemas.jobs import JobPage, JobView
 from src.services.jobs.service import rejection
 
@@ -71,11 +72,12 @@ def decode_cursor(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     try:
         padded = cursor + '=' * (-len(cursor) % 4)
         stamp, ident = json.loads(base64.urlsafe_b64decode(padded))
-        return dt.datetime.fromisoformat(stamp), uuid.UUID(ident)
+        found = dt.datetime.fromisoformat(stamp), parse_dashed(ident)
     except (ValueError, TypeError):
-        raise rejection(
-            422, 'invalid_cursor', 'the cursor is not one this route returned'
-        ) from None
+        found = None
+    if found is None or found[1] is None:
+        raise rejection(422, 'invalid_cursor', 'the cursor is not one this route returned')
+    return found[0], found[1]
 
 
 def _transaction(

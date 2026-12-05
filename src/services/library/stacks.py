@@ -35,7 +35,7 @@ from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.near_dup import DEFAULT_MAX_GROUP_SIZE
 from src.domain.stack_pick import PICKED_LABEL, rank
 from src.domain.stack_words import ORIGINAL_LABEL, reason_label
-from src.domain.wire_ids import WireIdError
+from src.domain.wire_ids import WireIdError, parse_dashed
 from src.schemas.curation.library_curate import (
     Stack,
     StackKeepTopRequest,
@@ -90,10 +90,10 @@ def _not_found(group_id: str) -> Exception:
 
 
 def _lineage(group_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(group_id)
-    except ValueError as exc:
-        raise _not_found(group_id) from exc
+    parsed = parse_dashed(group_id)
+    if parsed is None:
+        raise _not_found(group_id)
+    return parsed
 
 
 def _after(cursor: str | None) -> tuple[int, uuid.UUID] | None:
@@ -101,10 +101,14 @@ def _after(cursor: str | None) -> tuple[int, uuid.UUID] | None:
         return None
     values = decode_cursor(cursor, sort_id=SORT_ID)
     try:
-        return int(values[0]), uuid.UUID(values[1])
+        size, lineage = int(values[0]), parse_dashed(values[1])
     except (IndexError, TypeError, ValueError) as exc:
         msg = 'cursor is not one the stacks list served'
         raise CursorError(msg) from exc
+    if lineage is None:
+        msg = 'cursor is not one the stacks list served'
+        raise CursorError(msg)
+    return size, lineage
 
 
 def _reason(value: str) -> StackReason:

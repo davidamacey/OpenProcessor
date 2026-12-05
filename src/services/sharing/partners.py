@@ -30,6 +30,7 @@ from src.domain.share_words import (
     PARTNER_REFUSAL_WORDS,
 )
 from src.domain.video_track_time import iso_utc
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.sharing import PartnerCreate, PartnerEdit, PartnerShare, PartnerShares
 from src.schemas.curation.sharing_reads import PartnerLibrary, SharedPartners
 from src.services.accounts import audit
@@ -81,10 +82,10 @@ async def _require_owner(session: AsyncSession, project: uuid.UUID, user_key: in
 
 
 def _wire_id(raw: str, code: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise _refused(code) from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise _refused(code)
+    return parsed
 
 
 async def _refuse_details(details: str) -> None:

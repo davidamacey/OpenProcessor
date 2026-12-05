@@ -57,7 +57,7 @@ from src.domain.cleanup_words import (
     undo_changed_sentence,
 )
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.library_tidy import (
     MAX_SKIPPED_LISTED,
     CleanupMergeRequest,
@@ -281,13 +281,7 @@ class _Tally:
 
 def _lineages(stack_ids: Sequence[str]) -> list[uuid.UUID]:
     """The stacks' lineage ids; an id that is not one names no stack and is left out."""
-    found = []
-    for wire in stack_ids:
-        try:
-            found.append(uuid.UUID(wire))
-        except ValueError:
-            continue
-    return sorted(set(found))
+    return sorted({parsed for wire in stack_ids if (parsed := parse_dashed(wire)) is not None})
 
 
 async def _pages(

@@ -26,7 +26,7 @@ from src.domain.claim_builders_library_advanced import exclusion_forced, exclusi
 from src.domain.fold_face import chain_end
 from src.domain.library_operations import EXCLUSION_DECIDE
 from src.domain.list_totals import Total
-from src.domain.wire_ids import WireIdError
+from src.domain.wire_ids import WireIdError, parse_dashed
 from src.schemas.curation.library_curate import (
     CandidateEvidence,
     ExclusionCandidatePhoto,
@@ -52,10 +52,10 @@ if TYPE_CHECKING:
 
 
 def _rule_uuid(rule_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(rule_id)
-    except ValueError:
-        raise RuleNotFoundError(rule_id) from None
+    parsed = parse_dashed(rule_id)
+    if parsed is None:
+        raise RuleNotFoundError(rule_id)
+    return parsed
 
 
 async def _rule(session: AsyncSession, project: uuid.UUID, rule_id: uuid.UUID) -> review.RuleRef:

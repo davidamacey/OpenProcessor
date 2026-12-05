@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.region_text import count_runs, list_runs
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_identity_text import RegionTextRun as RunWire, RegionTextRuns
 from src.services.curation.list_cursor import (
@@ -110,10 +111,14 @@ def _after(cursor: str | None) -> tuple[dt.datetime, uuid.UUID] | None:
         return None
     after = decode_cursor(cursor, sort_id=SORT_ID)
     try:
-        return dt.datetime.fromisoformat(after[0]), uuid.UUID(after[1])
+        stamp, ident = dt.datetime.fromisoformat(after[0]), parse_dashed(after[1])
     except (IndexError, TypeError, ValueError) as exc:
         msg = 'cursor is not one this route served'
         raise CursorError(msg) from exc
+    if ident is None:
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg)
+    return stamp, ident
 
 
 def _wire(run: Any) -> RunWire:

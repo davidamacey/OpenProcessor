@@ -29,6 +29,7 @@ from src.db.session import deployment_tx
 from src.domain import backup_words as words
 from src.domain.library_day import zone_names
 from src.domain.list_totals import TOTAL_CAP
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.backup import (
     BackupIncludes,
     BackupOverview,
@@ -302,20 +303,18 @@ def checked_patch(
 def _source_ids(ids: list[str]) -> list[uuid.UUID]:
     found = []
     for raw in ids:
-        try:
-            found.append(uuid.UUID(raw))
-        except ValueError:
-            raise rejection(
-                422, 'invalid_request', f'include_sources: {raw!r} is not a source id'
-            ) from None
+        parsed = parse_dashed(raw)
+        if parsed is None:
+            raise rejection(422, 'invalid_request', f'include_sources: {raw!r} is not a source id')
+        found.append(parsed)
     return found
 
 
 def _target_id(raw: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise rejection(404, 'not_found', f'There is no backup place {raw}.') from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'There is no backup place {raw}.')
+    return parsed
 
 
 async def overview(
