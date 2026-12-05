@@ -187,12 +187,17 @@
 
 <div class="min-w-0">
   <div class="@container relative min-w-0">
+    <!-- A scroller with no control inside it cannot be scrolled by keyboard: it is a named, focusable region (axe scrollable-region-focusable). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       bind:this={frame}
       class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
         ? st.free
         : ''}"
       data-testid="data-table"
+      role="region"
+      tabindex="0"
+      aria-label="{label}, scrollable"
       onscroll={measure}
     >
       <table
