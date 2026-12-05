@@ -12337,19 +12337,53 @@
           }
         ],
         "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Count"
+          },
           "face_ids": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 5000,
-            "minItems": 1,
-            "title": "Face Ids",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Ids"
+          },
+          "select": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaceSelect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
-        "required": [
-          "face_ids"
-        ],
         "title": "FaceActRequest",
         "type": "object"
       },
@@ -12421,6 +12455,131 @@
           "quality"
         ],
         "title": "FaceCard",
+        "type": "object"
+      },
+      "FaceMoveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/faces/move``: faces the person holds go to `into_person_id`.",
+        "examples": [
+          {
+            "face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ],
+            "into_person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Count"
+          },
+          "face_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Ids"
+          },
+          "into_person_id": {
+            "title": "Into Person Id",
+            "type": "string"
+          },
+          "select": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaceSelect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "into_person_id"
+        ],
+        "title": "FaceMoveRequest",
+        "type": "object"
+      },
+      "FaceSelect": {
+        "additionalProperties": false,
+        "description": "Every face of a list the person sees, chosen by the list instead of by id (\"Select all 4,200\"),\nless the faces the person turned off. The server reads the faces itself, so no id travels.",
+        "examples": [
+          {
+            "except_face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ],
+            "source": "suggestions",
+            "state": null
+          }
+        ],
+        "properties": {
+          "except_face_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Except Face Ids",
+            "type": "array"
+          },
+          "source": {
+            "description": "`faces`: the person's faces (`state` narrows them); `suggestions`: the review band.",
+            "enum": [
+              "faces",
+              "suggestions"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unassigned",
+                  "suggested",
+                  "assigned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The state asked of `faces`; refused with `suggestions`.",
+            "title": "State"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "FaceSelect",
         "type": "object"
       },
       "FaceThumbnailQuery": {
@@ -25250,28 +25409,57 @@
         "additionalProperties": false,
         "examples": [
           {
+            "dry_run": false,
             "n_faces": 3,
+            "n_photos": 3,
+            "n_skipped": 0,
             "op_id": "op-9",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
           }
         ],
         "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "n_faces": {
+            "description": "The faces the act changes (a dry run: would change).",
             "title": "N Faces",
             "type": "integer"
           },
+          "n_photos": {
+            "description": "The photos those faces are in.",
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_skipped": {
+            "description": "Faces named and left as they are: already so, so no claim is written for them.",
+            "title": "N Skipped",
+            "type": "integer"
+          },
           "op_id": {
-            "description": "The recorded operation (undo it by id).",
-            "title": "Op Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null for a dry run.",
+            "title": "Op Id"
           },
           "person_id": {
+            "description": "The person acted on: the one the faces are confirmed to, refused by or, for a move, taken to.",
             "title": "Person Id",
             "type": "string"
           }
         },
         "required": [
           "n_faces",
+          "n_photos",
+          "n_skipped",
+          "dry_run",
           "person_id",
           "op_id"
         ],

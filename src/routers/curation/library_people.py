@@ -3,7 +3,7 @@
 ``GET {L}/people`` lists the people with a photo, ``GET {L}/people/{person_id}`` is one person's page,
 ``.../faces`` and ``.../suggestions`` list its faces and the faces waiting for a yes or a no, and
 ``GET {L}/faces/{face_id}/thumbnail`` serves a face crop. ``PATCH`` a person names, hides and sets its
-cover, ``POST .../merge``, ``.../split``, ``.../faces/confirm`` and ``.../faces/reject`` change who is
+cover, ``POST .../merge``, ``.../split``, ``.../faces/confirm``, ``.../faces/reject`` and ``.../faces/move`` change who is
 who; each is one operation the library's undo takes back. ``POST .../forget`` counts and starts the
 erasure job of a person. ``POST .../people/import_regions`` reads the names photo files gave their faces. Thin adapters over
 :mod:`src.services.library.people`; every route needs a library project (409 ``project_not_library``).
@@ -28,6 +28,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import TimelinePhotos
 from src.schemas.curation.library_people import (
     FaceActRequest,
+    FaceMoveRequest,
     Faces,
     FacesQuery,
     FaceThumbnailQuery,
@@ -186,7 +187,10 @@ async def import_face_regions(session: DbSessionDep) -> JobRefWire:
     dependencies=FACES_ON,
 )
 async def confirm_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
-    """Say these faces are this person: a later grouping run keeps them there."""
+    """Say these faces are this person: a later grouping run keeps them there. The faces are `face_ids` or
+    a whole list (`select`, less `except_face_ids`, at most 5,000; the write sends the `n_faces` its
+    `dry_run` answered as `expected_count`, 409 `confirm_mismatch` when the list changed). A `dry_run`
+    writes nothing and answers the counts; a face the person already confirmed is left (`n_skipped`)."""
     return await edits.decide_faces(current_project_id(), person_id, body, confirm=True)
 
 
@@ -197,8 +201,22 @@ async def confirm_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResp
     dependencies=FACES_ON,
 )
 async def reject_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
-    """Say these faces are not this person: no grouping run puts them back."""
+    """Say these faces are not this person: no grouping run puts them back. The faces and the `dry_run`
+    are those of the confirm."""
     return await edits.decide_faces(current_project_id(), person_id, body, confirm=False)
+
+
+@router.post(
+    '/library/people/{person_id}/faces/move',
+    response_model=PeopleWriteResponse,
+    tags=[TAG],
+    dependencies=FACES_ON,
+)
+async def move_faces(person_id: str, body: FaceMoveRequest) -> PeopleWriteResponse:
+    """Move faces the person holds (or is suggested) to `into_person_id`: they leave the person for good
+    and are confirmed there, in one operation the undo takes back. The faces and the `dry_run` are those
+    of the confirm; 422 for a face the person does not hold or the same person twice."""
+    return await edits.move_faces(current_project_id(), person_id, body)
 
 
 @router.post(

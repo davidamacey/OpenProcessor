@@ -182,20 +182,82 @@ class FaceThumbnailQuery(LibraryWire):
     )
 
 
-class FaceActRequest(LibraryWire):
+FaceSource = Literal['faces', 'suggestions']
+
+
+class FaceSelect(LibraryWire):
+    """Every face of a list the person sees, chosen by the list instead of by id ("Select all 4,200"),
+    less the faces the person turned off. The server reads the faces itself, so no id travels."""
+
+    model_config = example(source='suggestions', state=None, except_face_ids=[FACE_ID])
+
+    source: FaceSource = Field(
+        description="`faces`: the person's faces (`state` narrows them); `suggestions`: the review band."
+    )
+    state: FaceState | None = Field(
+        default=None, description='The state asked of `faces`; refused with `suggestions`.'
+    )
+    except_face_ids: list[str] = Field(default_factory=list, max_length=MAX_SELECTION_IDS)
+
+    @model_validator(mode='after')
+    def _state_belongs_to_faces(self) -> Self:
+        if self.source == 'suggestions' and self.state is not None:
+            raise ValueError('state narrows the faces of a person, not its suggestions')
+        return self
+
+
+class FaceBatch(LibraryWire):
+    """The faces of a bulk act on a person's faces: by id, or by `select` (the whole list). A `dry_run`
+    writes nothing and answers the counts the act would have; the write that follows a `select` sends
+    the `n_faces` seen as `expected_count` (409 `confirm_mismatch` when the list changed)."""
+
+    face_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTION_IDS)
+    select: FaceSelect | None = None
+    dry_run: bool = False
+    expected_count: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode='after')
+    def _one_way_to_name_the_faces(self) -> Self:
+        if (self.face_ids is None) == (self.select is None):
+            raise ValueError('give face_ids or select, one of the two')
+        if self.select is None and self.expected_count is not None:
+            raise ValueError('expected_count belongs to select')
+        if self.select is not None and not self.dry_run and self.expected_count is None:
+            raise ValueError('expected_count is required with select unless dry_run')
+        return self
+
+
+class FaceActRequest(FaceBatch):
     """``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``."""
 
     model_config = example(face_ids=[FACE_ID])
 
-    face_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
+
+class FaceMoveRequest(FaceBatch):
+    """``POST {L}/people/{person_id}/faces/move``: faces the person holds go to `into_person_id`."""
+
+    model_config = example(face_ids=[FACE_ID], into_person_id=OTHER_PERSON_ID)
+
+    into_person_id: str
 
 
 class PeopleWriteResponse(LibraryResponse):
-    model_config = example(n_faces=3, person_id=PERSON_ID, op_id=OP_ID)
+    model_config = example(
+        n_faces=3, n_photos=3, n_skipped=0, dry_run=False, person_id=PERSON_ID, op_id=OP_ID
+    )
 
-    n_faces: int
-    person_id: str
-    op_id: str = Field(description='The recorded operation (undo it by id).')
+    n_faces: int = Field(description='The faces the act changes (a dry run: would change).')
+    n_photos: int = Field(description='The photos those faces are in.')
+    n_skipped: int = Field(
+        description='Faces named and left as they are: already so, so no claim is written for them.'
+    )
+    dry_run: bool
+    person_id: str = Field(
+        description='The person acted on: the one the faces are confirmed to, refused by or, for a move, taken to.'
+    )
+    op_id: str | None = Field(
+        description='The recorded operation (undo it by id); null for a dry run.'
+    )
 
 
 class PeopleMergeRequest(LibraryWire):
@@ -467,4 +529,4 @@ class SendToProjectJobResult(LibraryResponse):
     n_left_out_by_rules: int
 
 
-WIRE_MODELS = collect_wire_models(__name__, globals())
+WIRE_MODELS = collect_wire_models(__name__, globals(), frozenset({FaceBatch}))

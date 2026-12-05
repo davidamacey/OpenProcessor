@@ -28,6 +28,8 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import (
     FaceActRequest,
+    FaceMoveRequest,
+    FaceSelect,
     PeopleMergeRequest,
     PersonPatch,
     SplitRequest,
@@ -40,7 +42,7 @@ from src.services.face_identity.grouping import (
     read_world,
     write_chunk,
 )
-from src.services.library.people import edits
+from src.services.library.people import edits, face_choice
 from src.services.record.human import undo_gallery_operation
 
 
@@ -459,3 +461,227 @@ def test_a_merge_and_grouping_chunks_on_one_person_both_finish_with_consistent_c
     assert w.state(extra)[0] in ends
     _counts_are_group_by(w, [ada, bea])
     assert w.sql('SELECT merged_into FROM entity_state WHERE entity_key = %s', ada)[0][0] == bea
+
+
+# --- bulk faces: a whole list, a dry run, a move ----------------------------------------------
+
+
+def _suggested_of_ada(w: PeopleWorld, n: int = 4) -> tuple[int, int, list[int]]:
+    """Ada holds one face; ``n`` more are suggested to her (the review band); Bea holds two."""
+    ada, bea, _of_ada, _of_bea = _two_people(w)
+    near = put_faces(w, [(look(2), 10 + i) for i in range(n)])
+    for face in near:
+        w.assign(face, ada, state='suggested')
+    return ada, bea, near
+
+
+def _operations(w: PeopleWorld) -> int:
+    return w.sql('SELECT count(*) FROM label_operations WHERE project_id = %s', w.project)[0][0]
+
+
+@pytest.mark.db
+def test_a_dry_run_counts_the_faces_and_writes_nothing(world: PeopleWorld) -> None:
+    w = world
+    ada, _bea, near = _suggested_of_ada(w)
+    before = _operations(w)
+    seen = _call(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(select=FaceSelect(source='suggestions'), dry_run=True),
+            confirm=True,
+        ),
+    )
+    assert (seen.n_faces, seen.n_photos, seen.n_skipped, seen.dry_run, seen.op_id) == (
+        4, 4, 0, True, None,
+    )  # fmt: skip
+    assert [w.state(f) for f in near] == [(ada, 'suggested')] * 4
+    assert _operations(w) == before
+
+
+@pytest.mark.db
+def test_a_whole_list_is_confirmed_in_one_operation_less_the_faces_turned_off(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, _bea, near = _suggested_of_ada(w)
+    off = _face_wire(w, near[0])
+    done = _call(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(
+                select=FaceSelect(source='suggestions', except_face_ids=[off]), expected_count=3
+            ),
+            confirm=True,
+        ),
+    )
+    assert (done.n_faces, done.dry_run) == (3, False)
+    assert [w.state(f) for f in near[1:]] == [(ada, 'confirmed')] * 3
+    assert w.state(near[0]) == (ada, 'suggested')
+    ops = w.sql(
+        "SELECT params FROM label_operations WHERE project_id = %s AND kind = 'face_confirm'",
+        w.project,
+    )
+    assert len(ops) == 1  # one operation for the whole list
+    assert (ops[0][0]['decision'], ops[0][0]['n_faces'], ops[0][0]['by']) == (
+        'confirmed',
+        3,
+        'list',
+    )
+    _undo(w, done.op_id)
+    assert [w.state(f) for f in near] == [(ada, 'suggested')] * 4
+
+
+@pytest.mark.db
+def test_a_list_that_changed_since_the_dry_run_is_409_and_writes_nothing(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, _bea, near = _suggested_of_ada(w)
+    before = _operations(w)
+    stale = _refused(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(select=FaceSelect(source='suggestions'), expected_count=5),
+            confirm=True,
+        ),
+    )
+    assert stale.status_code == 409
+    assert _operations(w) == before
+    assert [w.state(f) for f in near] == [(ada, 'suggested')] * 4
+
+
+@pytest.mark.db
+def test_a_list_over_the_bound_is_refused_not_cut(
+    world: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    ada, _bea, near = _suggested_of_ada(w)
+    monkeypatch.setattr(face_choice, 'MAX_FACES', 3)
+    refused = _refused(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(select=FaceSelect(source='suggestions'), dry_run=True),
+            confirm=True,
+        ),
+    )
+    assert refused.status_code == 422
+    assert [w.state(f) for f in near] == [(ada, 'suggested')] * 4
+
+
+@pytest.mark.db
+def test_a_list_never_holds_a_face_another_person_confirmed_or_a_locked_photo(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, bea, near = _suggested_of_ada(w)
+    w.claim(near[0], bea, 'face_confirmed')  # Bea's own now: no longer one of Ada's suggestions
+    w.sql('UPDATE photo_state SET locked = true WHERE photo_key = %s', w.photo(11))
+    seen = _call(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(select=FaceSelect(source='suggestions'), dry_run=True),
+            confirm=True,
+        ),
+    )
+    assert seen.n_faces == 2
+    done = _call(
+        w,
+        edits.decide_faces(
+            w.project,
+            _wire(w, ada),
+            FaceActRequest(select=FaceSelect(source='suggestions'), expected_count=2),
+            confirm=True,
+        ),
+    )
+    assert done.n_faces == 2
+    assert w.state(near[0]) == (bea, 'confirmed')
+    assert w.state(near[1]) == (ada, 'suggested')  # on the locked photo: untouched
+
+
+@pytest.mark.db
+def test_a_yes_on_a_face_the_person_already_confirmed_writes_nothing(world: PeopleWorld) -> None:
+    w = world
+    ada, _bea, of_ada, _of_bea = _two_people(w)
+    w.claim(of_ada[0], ada, 'face_confirmed')
+    before = _operations(w)
+    answer = _call(
+        w,
+        edits.decide_faces(
+            w.project, _wire(w, ada), FaceActRequest(face_ids=[_face_wire(w, of_ada[0])]),
+            confirm=True,
+        ),
+    )  # fmt: skip
+    assert (answer.n_faces, answer.n_skipped, answer.op_id) == (0, 1, None)
+    assert _operations(w) == before
+
+
+@pytest.mark.db
+def test_a_move_takes_faces_to_another_person_for_good_and_undo_gives_them_back(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, bea, near = _suggested_of_ada(w)
+    done = _call(
+        w,
+        edits.move_faces(
+            w.project,
+            _wire(w, ada),
+            FaceMoveRequest(
+                into_person_id=_wire(w, bea),
+                select=FaceSelect(source='suggestions'),
+                expected_count=4,
+            ),
+        ),
+    )
+    assert (done.n_faces, done.person_id) == (4, _wire(w, bea))
+    assert [w.state(f) for f in near] == [(bea, 'confirmed')] * 4
+    _regroup(w)
+    assert [w.state(f) for f in near] == [(bea, 'confirmed')] * 4
+    _counts_are_group_by(w, [ada, bea])
+    ops = w.sql(
+        "SELECT params FROM label_operations WHERE project_id = %s AND kind = 'face_confirm'",
+        w.project,
+    )
+    assert (ops[0][0]['decision'], ops[0][0]['into']) == ('moved', _wire(w, bea))
+    _undo(w, done.op_id)
+    assert [w.state(f) for f in near] == [(ada, 'suggested')] * 4
+
+
+@pytest.mark.db
+def test_a_move_refuses_a_face_the_person_does_not_hold_and_the_same_person(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, bea, of_ada, of_bea = _two_people(w)
+    stranger = _refused(
+        w,
+        edits.move_faces(
+            w.project,
+            _wire(w, ada),
+            FaceMoveRequest(
+                into_person_id=_wire(w, bea),
+                face_ids=[_face_wire(w, of_ada[0]), _face_wire(w, of_bea[0])],
+            ),
+        ),
+    )
+    assert stranger.status_code == 422
+    same = _refused(
+        w,
+        edits.move_faces(
+            w.project,
+            _wire(w, ada),
+            FaceMoveRequest(into_person_id=_wire(w, ada), face_ids=[_face_wire(w, of_ada[0])]),
+        ),
+    )
+    assert same.status_code == 422
+    assert [w.state(f) for f in of_ada] == [(ada, 'assigned')] * 3
