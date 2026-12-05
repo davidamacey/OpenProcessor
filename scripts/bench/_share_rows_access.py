@@ -150,41 +150,59 @@ def authz(run: Run) -> RowResult:
     callers = caller_table(run)
     cells: list[dict[str, Any]] = []
     skipped = sorted(k for k, (c, _, _) in callers.items() if c is None)
+    left: list[str] = []  # fixtures a delete route did not remove: reported, never hidden
     for route in in_matrix_order((*w.ROUTES, *w.FRONT_ROUTES)):
+        spares: list[dict[str, str]] = []
         spare: dict[str, str] | None = None
-        for kind, (caller, opts, ids) in callers.items():
-            if caller is None:
-                continue
-            base_kind = 'link' if kind.startswith('link:') else kind
-            expect = judge.expectation(route, base_kind, opts)
-            writes = route.method != 'GET' and route.cls in ('member', 'shared', 'user')
-            fresh = writes and expect.statuses & judge.ALLOWED_STATUSES
-            damageable = writes and route.fixture in DAMAGEABLE_FIXTURES
-            if fresh:
-                cell_ids = run.fresh_fixture(route, ids)
-            elif damageable:
-                # A caller the tables refuse may still be let through by a faulty server: it then writes to a spare,
-                # never to the world's own group, partner share or link that later cells and rows use.
-                spare = spare or run.fresh_fixture(route, ids)
-                cell_ids = spare
-            else:
-                cell_ids = ids
-            a = send_cell(caller, route, cell_ids)
-            if damageable and not fresh and a.status in HTTP_OK_RANGE:
-                spare = None
-            cells.append(
-                {
-                    'route': route.key,
-                    'caller': kind,
-                    'status': a.status,
-                    'code': a.code,
-                    'expect': expect,
-                }
-            )
+        try:
+            for kind, (caller, opts, ids) in callers.items():
+                if caller is None:
+                    continue
+                base_kind = 'link' if kind.startswith('link:') else kind
+                expect = judge.expectation(route, base_kind, opts)
+                writes = route.method != 'GET' and route.cls in ('member', 'shared', 'user')
+                fresh = writes and expect.statuses & judge.ALLOWED_STATUSES
+                damageable = writes and route.fixture in DAMAGEABLE_FIXTURES
+                made: dict[str, str] | None = None
+                if fresh:
+                    made = cell_ids = run.fresh_fixture(route, ids)
+                elif damageable:
+                    # A caller the tables refuse may still be let through by a faulty server: it then writes to a spare,
+                    # never to the world's own group, partner share or link that later cells and rows use.
+                    if spare is None:
+                        spare = run.fresh_fixture(route, ids)
+                        spares.append(spare)
+                    cell_ids = spare
+                else:
+                    cell_ids = ids
+                try:
+                    a = send_cell(caller, route, cell_ids)
+                finally:
+                    if made is not None:
+                        left += run.drop_fresh(route, ids, made)
+                left += run.drop_created(route, a)
+                if damageable and not fresh and a.status in HTTP_OK_RANGE:
+                    spare = None
+                cells.append(
+                    {
+                        'route': route.key,
+                        'caller': kind,
+                        'status': a.status,
+                        'code': a.code,
+                        'expect': expect,
+                    }
+                )
+        finally:
+            for kept in spares:
+                left += run.drop_fresh(route, standing_ids(run), kept)
     called = {
         'link' if k.startswith('link:') else k for k, (c, _, _) in callers.items() if c is not None
     }
     res.add('every_caller_kind_called', 'every caller kind of INTERFACE section 12 is called', sorted(set(w.CALLER_KINDS) - called), called <= set(w.CALLER_KINDS) and not (set(w.CALLER_KINDS) - called - {'key_job', 'key_service'}))  # fmt: skip
+    res.add(
+        'fixtures_removed', 'every fixture a cell made is deleted again', left[:10] or 0, not left
+    )
+    res.detail['fixtures_left'] = left
     diffs = judge.matrix_differences(cells)
     res.add(
         'cells_answered_as_the_tables_say',

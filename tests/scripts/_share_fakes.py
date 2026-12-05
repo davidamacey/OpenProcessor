@@ -87,6 +87,7 @@ class FakeFront:
             ),
             ('POST', r'/account/groups$', lambda *_: self.json({'group_id': 'group-1'}, 201)),
             ('PUT', r'/members$', lambda *_: self.json({})),
+            ('DELETE', r'/library/albums/[^/]+$', lambda *_: self.json({})),
             ('GET', r'/api_keys$', self.key_page),
             ('POST', r'/api_keys$', self.make_key),
         ]
@@ -218,6 +219,11 @@ class FakeShareFront(FakeFront):
         self.serves: dict[
             str, set[str]
         ] = {}  # a path part -> the photos served under it (default: all shared)
+        self.groups: set[str] = {
+            'group-1'
+        }  # the groups the owner holds (the product refuses a hundred and first)
+        self.group_cap = 100
+        self.peak_groups = len(self.groups)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         from scripts.bench import _share_judge as judge
@@ -309,7 +315,36 @@ class FakeShareFront(FakeFront):
             body = {'detail': {'error': 'share_revoked'}}
         return httpx.Response(404, json=body, headers=self.share_headers())
 
+    def special_groups(self, route: Any, path: str) -> httpx.Response | None:
+        if not route.path.endswith('/groups') and not route.path.endswith('/groups/{group_id}'):
+            return None
+        if route.method == 'GET':
+            return self.json({'groups': [{'group_id': g} for g in sorted(self.groups)]})
+        if route.method == 'POST':
+            if len(self.groups) >= self.group_cap:
+                return self.json(
+                    {'detail': {'error': 'validation_failed', 'reason': 'too_many_groups'}}, 409
+                )
+            made = new('group')
+            self.groups.add(made)
+            self.peak_groups = max(self.peak_groups, len(self.groups))
+            return self.json({'group_id': made}, 201)
+        if route.method == 'DELETE':
+            if 'group_delete_fails' in self.defects:
+                return self.json({'detail': {'error': 'internal'}}, 500)
+            gone = path.rsplit('/', 1)[-1] in self.groups
+            self.groups.discard(path.rsplit('/', 1)[-1])
+            return (
+                httpx.Response(204)
+                if gone
+                else self.json({'detail': {'error': 'group_not_found'}}, 404)
+            )
+        return None
+
     def special(self, route: Any, path: str, request: httpx.Request) -> httpx.Response | None:
+        grouped = self.special_groups(route, path)
+        if grouped is not None:
+            return grouped
         ids = next((v for k, v in self.serves.items() if k in path), self.shared)
         if route.method == 'GET' and path.endswith('/photos'):
             rows = sorted(

@@ -50,6 +50,7 @@ from scripts.bench._share_rows import ROW_HELP, ROWS
 from scripts.bench._share_run import Run
 from scripts.bench._share_stack import Stack
 from scripts.bench._share_timing import timing
+from scripts.bench._share_wire import GROUPS_AT_ONCE, MAX_GROUPS_PER_PERSON
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -160,6 +161,13 @@ def run_rows(args: argparse.Namespace) -> int:
     options = {'key_job': _secret(args.job_key_file), 'key_service': _secret(args.service_key_file),
                'from_trusted_proxy': args.from_trusted_proxy, 'stop_valkey': args.stop_valkey, 'email_state': args.email_state}  # fmt: skip
     run = Run.load(front_caller(args), args.work, stack, options)
+    if {'authz', 'roles'} & set(names):
+        held = run.groups_held()
+        if held + GROUPS_AT_ONCE > MAX_GROUPS_PER_PERSON:
+            refuse(
+                f'the owner holds {held} groups and a person may hold {MAX_GROUPS_PER_PERSON}: the rows make up to '
+                f'{GROUPS_AT_ONCE} more at once, so delete groups or use a fresh owner first'
+            )
     rows: list[dict[str, Any]] = []
     for name in names:
         result = ROWS[name](run).as_json()

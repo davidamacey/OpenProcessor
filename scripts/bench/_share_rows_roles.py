@@ -125,24 +125,30 @@ def group_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
         owner.send('POST', f'{w.U}/groups', json={'name': 'ek15 roles ' + secrets.token_hex(3)}),
         'group',
     ).pick('group_id')
-    owner.send(
-        'POST',
-        f'{lib}/albums/{fx["album_id"]}/share/grants',
-        json={'group_id': group, 'role': 'viewer'},
-    )
-    stranger, uid = run.person('stranger'), run.world.accounts['stranger']['user_id']
-    before = fx['share_id'] in shared_with_me(stranger)
-    owner.send('PUT', f'{w.U}/groups/{group}/members', json={'user_ids': [uid]})
-    added = fx['share_id'] in shared_with_me(stranger)
-    owner.send('PUT', f'{w.U}/groups/{group}/members', json={'user_ids': []})
-    removed = fx['share_id'] not in shared_with_me(stranger)
+    try:
+        owner.send(
+            'POST',
+            f'{lib}/albums/{fx["album_id"]}/share/grants',
+            json={'group_id': group, 'role': 'viewer'},
+        )
+        stranger, uid = run.person('stranger'), run.world.accounts['stranger']['user_id']
+        before = fx['share_id'] in shared_with_me(stranger)
+        owner.send('PUT', f'{w.U}/groups/{group}/members', json={'user_ids': [uid]})
+        added = fx['share_id'] in shared_with_me(stranger)
+        owner.send('PUT', f'{w.U}/groups/{group}/members', json={'user_ids': []})
+        removed = fx['share_id'] not in shared_with_me(stranger)
+    finally:
+        left = run.drop('group', {'group_id': str(group)})
     return [
         judge.Check(
             'group_membership',
             'added: sees it at the next request; removed: loses it',
             (before, added, removed),
             (not before) and added and removed,
-        )
+        ),
+        judge.Check(
+            'group_removed', 'the group the row made is deleted again', left or 0, left is None
+        ),
     ]
 
 

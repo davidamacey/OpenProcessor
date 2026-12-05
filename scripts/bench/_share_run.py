@@ -181,6 +181,52 @@ class Run:
                 out['partner_id'] = str(made.pick('partner_id') or out['partner_id'])
         return out
 
+    def groups_held(self) -> int:
+        """How many groups the owner holds now (the product's list route answers the whole page of them)."""
+        listed = sw.need(self.person('owner').send('GET', f'{w.U}/groups'), 'group list').json()
+        return len(listed['groups'])
+
+    def _delete_path(self, kind: str, ids: dict[str, str]) -> str:
+        lib = self.world.lib()
+        return {
+            'group': f'{w.U}/groups/{ids.get("group_id")}',
+            'link': f'{lib}/shares/links/{ids.get("link_id")}',
+            'partner': f'{lib}/partners/{ids.get("partner_id")}',
+            'album': f'{lib}/albums/{ids.get("album_id")}',
+        }[kind]
+
+    def drop(self, kind: str, ids: dict[str, str]) -> str | None:
+        """Remove one fixture through the product's own delete route; ``None`` when it is gone (a cell may have
+        deleted it already: 404), else what the route answered."""
+        a = self.person('owner').send('DELETE', self._delete_path(kind, ids))
+        if a.status in (200, 202, 204, 404):
+            return None
+        return f'{kind} {ids.get(kind + "_id")}: {a.status} {a.code or ""}'.strip()
+
+    def drop_fresh(
+        self, route: w.Route, standing: dict[str, str], made: dict[str, str]
+    ) -> list[str]:
+        """Remove what ``fresh_fixture`` made for a route (never the standing share, group, link or partner)."""
+        kind = route.fixture
+        if kind not in ('album', 'link', 'group', 'partner') or made.get(
+            kind + '_id'
+        ) == standing.get(kind + '_id'):
+            return []
+        problem = self.drop(kind, made)
+        return [problem] if problem else []
+
+    def drop_created(self, route: w.Route, answer: Any) -> list[str]:
+        """Remove what a creating route made when the cell was let through (a group, a link, a partner)."""
+        kind = {
+            f'POST {w.U}/groups': 'group',
+            f'POST {w.L}/shares/links': 'link',
+            f'POST {w.L}/partners': 'partner',
+        }.get(route.key)
+        if kind is None or answer.status not in (200, 201):
+            return []
+        made = answer.pick(kind + '_id')
+        return [x for x in [self.drop(kind, {kind + '_id': str(made)})] if x] if made else []
+
     def dump(self, name: str, data: Any) -> Path:
         path = self.work / f'{name}.json'
         path.write_text(json.dumps(data, indent=1, default=str))

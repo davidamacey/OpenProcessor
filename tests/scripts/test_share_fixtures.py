@@ -1,0 +1,84 @@
+"""The authz matrix removes the fixtures it makes and refuses a sweep the group cap would stop (lane c15-kit2)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from scripts.bench import _share_rows_access as access, _share_wire as w, share_eval
+from scripts.bench._eval_api import EXIT_PRECONDITION
+from scripts.bench._share_http import Caller
+from src.domain.share_words import MAX_GROUPS_PER_PERSON
+from tests.scripts.test_share_eval import ORIGIN, make_run
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_the_kit_cap_is_the_products_cap() -> None:
+    assert w.MAX_GROUPS_PER_PERSON == MAX_GROUPS_PER_PERSON
+
+
+def test_a_group_cell_deletes_the_group_it_made(tmp_path: Path) -> None:
+    run, fake = make_run(tmp_path)
+    fake.group_cap = (
+        6  # the product's hundred, scaled to the fake: a sweep that keeps its groups dies here
+    )
+    res = access.authz(run)
+    assert [c.name for c in res.checks if not c.ok] == []
+    assert fake.groups == {'group-1'}
+    deleted = [p for m, p in fake.calls if m == 'DELETE' and '/account/groups/' in p]
+    assert len(deleted) > 10
+    assert fake.peak_groups <= 4
+
+
+def test_a_cell_that_fails_still_deletes_its_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, fake = make_run(tmp_path)
+    real = access.send_cell
+
+    def broken(caller: Caller, route: w.Route, ids: dict[str, str]) -> Any:
+        if route.key == f'PATCH {w.U}/groups/{{group_id}}' and ids['group_id'] != 'group-1':
+            raise RuntimeError('cell failed')
+        return real(caller, route, ids)
+
+    monkeypatch.setattr(access, 'send_cell', broken)
+    with pytest.raises(RuntimeError, match='cell failed'):
+        access.authz(run)
+    assert fake.groups == {'group-1'}
+
+
+def test_a_delete_that_fails_is_reported_in_the_row(tmp_path: Path) -> None:
+    run, _ = make_run(tmp_path, frozenset({'group_delete_fails'}))
+    res = access.authz(run)
+    failed = [c for c in res.checks if not c.ok]
+    assert 'fixtures_removed' in [
+        c.name for c in failed
+    ]  # the 500 also differs from the table in the DELETE cells
+    assert res.detail['fixtures_left'][0].startswith('group ')
+
+
+def test_a_sweep_the_group_cap_would_stop_is_refused_before_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, fake = make_run(tmp_path)
+    fake.groups = {f'group-{n}' for n in range(MAX_GROUPS_PER_PERSON - 1)}
+    (tmp_path / 'world.json').write_text(json.dumps(dataclasses.asdict(run.world)))
+    (tmp_path / 'manifest.json').write_text(run.manifest.to_json())
+    monkeypatch.setattr(
+        share_eval,
+        'front_caller',
+        lambda args: Caller('front', 'https://front.test', ORIGIN, transport=fake.transport()),
+    )
+    with pytest.raises(SystemExit) as stop:
+        share_eval.main(['--row', 'authz', '--work', str(tmp_path)])
+    assert stop.value.code == EXIT_PRECONDITION
+    said = capsys.readouterr().err
+    assert str(MAX_GROUPS_PER_PERSON) in said
+    assert str(MAX_GROUPS_PER_PERSON - 1) in said
+    assert not [1 for m, p in fake.calls if m == 'POST' and p.endswith('/groups')]
