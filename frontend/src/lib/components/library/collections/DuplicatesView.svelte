@@ -107,6 +107,7 @@
     />
   {:else if !ctl.groupsLoaded}
     <div data-testid="duplicates-loading">
+      <TileSizeBar family="duplicates" reserve />
       <PhotoGridSkeleton sections={1} headings={false} layout="cards" />
     </div>
   {:else if ctl.groups.length === 0}
