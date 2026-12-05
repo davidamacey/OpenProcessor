@@ -242,6 +242,7 @@ _EXPLICIT: dict[str, Any] = {
     'near_dup_is_representative': None,
     'updated_at': '2026-03-04T05:06:07Z',
     'thumbnail_url': '/curation/crops/crop-fixture-001/thumbnail',
+    'preview_url': '/curation/crops/crop-fixture-001/preview',
     'region_status': 'detected',
     'region_reason': 'uncertainty',
     'region_rejection_reason': None,
