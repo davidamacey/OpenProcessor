@@ -208,6 +208,7 @@ def privacy(run: Run) -> RowResult:
         not problems,
     )
     res.checks += zip_privacy(run)
+    res.checks += confirmed_faces_check(run)
     res.detail['leaks'] = leaked[:30]
     res.detail['first_read_while_unprocessed'] = not processed
     return res
@@ -220,6 +221,27 @@ def never_shared_files(run: Run) -> dict[str, bytes]:
         for i in run.manifest.items
         if not i.shared
     }
+
+
+def confirmed_faces_check(run: Run) -> list[judge.Check]:
+    """Every planted person_block and person_hide photo has its face confirmed to the person of the rule: a face the
+    model cannot recognise is covered only because the owner said whose it is (``--prepare`` records the count)."""
+    recorded = run.world.ids.get('confirmed_faces') or {}
+    seen: dict[str, Any] = {}
+    ok = True
+    for kind in sw.PERSON_RULE_LEVELS:
+        want = len([i for i in run.manifest.of_kind(kind) if i.image_id])
+        got: dict[str, Any] | None = recorded.get(kind)
+        seen[kind] = got or 'no record: run --prepare again'
+        ok = ok and got is not None and got['photos'] == want == got['faces']
+    return [
+        judge.Check(
+            'planted_faces_confirmed',
+            'every planted person_block and person_hide photo has its face confirmed to the rule person',
+            seen,
+            ok,
+        )
+    ]
 
 
 def zip_privacy(run: Run) -> list[judge.Check]:

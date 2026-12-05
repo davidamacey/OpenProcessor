@@ -33,6 +33,7 @@ ACTIVE_WAIT_S: Final = 300.0
 JOB_WAIT_S: Final = 1800.0
 PROCESSED_WAIT_S: Final = 3600.0
 POLL_S: Final = 3.0
+PERSON_RULE_LEVELS: Final = {'person_block': 'block', 'person_hide': 'hide'}
 NOT_PHOTOS_IN_LIBRARY: Final = ('video', 'dedupe_erased')
 VIDEO_SUFFIXES: Final = frozenset({'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'})
 REDEEM_TRIES: Final = 5
@@ -285,17 +286,68 @@ def apply_planted(owner: Caller, world: World, m: planted.Manifest) -> None:
     )
     act(owner, lib, 'photos/annotations', ids['archived'], {'set': {'archived': True}})
     act(owner, lib, 'photos/trash', ids['trashed'] + ids['dedupe_trashed'])
+    persons = {k: person_of_identity(owner, lib, m, k) for k in PERSON_RULE_LEVELS}
+    world.ids['confirmed_faces'] = {
+        k: confirm_planted_faces(owner, lib, m, k, persons[k]) for k in PERSON_RULE_LEVELS
+    }
     rules = [
         ('place', {'country_code': m.place_iso}, 'block'),
         ('annual_date', dict(m.date_rule), 'block'),
+        *(('person', {'person_id': persons[k]}, level) for k, level in PERSON_RULE_LEVELS.items()),
     ]
-    for kind, level in (('person_block', 'block'), ('person_hide', 'hide')):
-        rules.append(('person', {'person_id': person_of_identity(owner, lib, m, kind)}, level))
     for subject_kind, subject, level in rules:
         a = need(owner.send('POST', f'{lib}/exclusions', json={'subject_kind': subject_kind, 'subject': subject, 'level': level}),
                  f'{subject_kind} rule')  # fmt: skip
         if a.pick('sweep_job_id'):
             wait_job(owner, str(a.pick('sweep_job_id')), library=lib)
+
+
+def face_area(face: dict[str, Any]) -> float:
+    x1, y1, x2, y2 = face['box']
+    return float((x2 - x1) * (y2 - y1))
+
+
+def planted_face_ids(owner: Caller, library: str, m: planted.Manifest, kind: str) -> list[str]:
+    """The face id of each planted photo of ``kind``: its largest detected face (a planted photo holds one face
+    of its identity; a photo with none cannot be covered by any rule)."""
+    out = []
+    for i in m.of_kind(kind):
+        faces = (
+            need(owner.send('GET', f'{library}/photos/{i.image_id}'), 'photo').json() or {}
+        ).get('faces', [])
+        if not faces:
+            refuse(f'the planted {kind} photo {i.file} has no detected face: no rule can cover it')
+        out.append(str(max(faces, key=face_area)['face_id']))
+    return out
+
+
+def confirm_planted_faces(
+    owner: Caller, library: str, m: planted.Manifest, kind: str, person_id: str
+) -> dict[str, Any]:
+    """Confirm the face of every planted ``kind`` photo to ``person_id`` (``POST {L}/people/{person_id}/faces/confirm``,
+    ``FaceActRequest.face_ids``), the owner's own act: a face the model cannot recognise (behind a microphone, hands)
+    is still the person's, so the person's rule covers the photo. The photos are read back before any rule exists;
+    a face that is not the person's afterwards stops ``--prepare``. Returns what the row shows as evidence."""
+    ids = planted_face_ids(owner, library, m, kind)
+    done = (
+        need(
+            owner.send(
+                'POST', f'{library}/people/{person_id}/faces/confirm', json={'face_ids': ids}
+            ),
+            f'confirming the faces of {kind}',
+        ).json()
+        or {}
+    )
+    faces = int(done.get('n_faces', 0)) + int(done.get('n_skipped', 0))
+    for i, face_id in zip(m.of_kind(kind), ids, strict=True):
+        shown = (
+            need(owner.send('GET', f'{library}/photos/{i.image_id}'), 'photo').json() or {}
+        ).get('faces', [])
+        if not any(f['face_id'] == face_id and f.get('person_id') == person_id for f in shown):
+            refuse(
+                f"the face of the planted {kind} photo {i.file} is not the person's after the confirm"
+            )
+    return {'person_id': person_id, 'photos': len(ids), 'faces': faces}
 
 
 def person_of_identity(

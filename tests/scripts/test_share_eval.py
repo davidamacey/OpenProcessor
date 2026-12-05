@@ -849,6 +849,10 @@ def make_run(tmp_path: Path, defects: frozenset[str] = frozenset()) -> tuple[Run
         'group_id': 'group-1', 'keys': {'key_read': 'opk_read', 'key_limited': 'opk_lim'},
         'cookies': {'disabled': {'__Host-op_session': 'tok-disabled'}},
     }  # fmt: skip
+    world.ids['confirmed_faces'] = {
+        k: {'person_id': 'p', 'photos': len(m.of_kind(k)), 'faces': len(m.of_kind(k))}
+        for k in sw.PERSON_RULE_LEVELS
+    }
     (tmp_path / 'main').mkdir(exist_ok=True)
     for n, i in enumerate(
         m.items
