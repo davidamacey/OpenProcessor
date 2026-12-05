@@ -69,6 +69,10 @@ def build() -> list[Any]:
 
     def view_photo(page: Any) -> None:
         page.get_by_test_id('link-photo').first.click()
+        # Beside the photo from the medium width on; on a phone the details sit behind a toggle.
+        wait(page, '[data-testid=link-viewer-details-toggle]')
+        if not page.get_by_test_id('link-viewer-details').is_visible():
+            page.get_by_test_id('link-viewer-details-toggle').click()
         wait(page, '[data-testid=link-viewer-details]')
 
     def zip_ready(page: Any) -> None:
@@ -106,11 +110,13 @@ def build() -> list[Any]:
                     'refused',
                     refusing(404, 'This link is not available. Ask the person who sent it.'),
                     refusal,
+                    refusals=(404,),
                 ),
                 State(
                     'expired',
-                    refusing(410, 'This link ended on 31 December 2026. Ask Sam for a new one.'),
+                    refusing(410, 'This link ended on December 31, 2026. Ask Sam for a new one.'),
                     refusal,
+                    refusals=(410,),
                 ),
                 State('viewer', served(), photo, view_photo),
             ),
@@ -159,6 +165,7 @@ def build() -> list[Any]:
                     'gone',
                     refusing(404, 'Open the link you were sent again.', resume=True),
                     refusal,
+                    refusals=(404,),
                 ),
             ),
         ),

@@ -12,7 +12,7 @@
 # Environment: WIDTHS (comma-separated screen widths; default the seven of collect_controls.py),
 # JOBS (browsers per script), PORT (preview port, default 4174), PY (the e2e
 # environment's python; default frontend/e2e/.venv/bin/python), SKIP_BUILD=1 to serve a build that
-# is already there. Do not run it on a host that is busy: three scripts times JOBS browsers.
+# is already there, RESUME=1 to keep the states a stopped round of the same build already finished. Do not run it on a host that is busy: three scripts times JOBS browsers.
 set -eu -o pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -64,7 +64,7 @@ for script in collect_controls press_controls collect_words; do
     rc=$?
     while kill -0 "$job" 2>/dev/null; do wait "$job"; rc=$?; done
     echo "exit $rc" >> "$LOG"
-  ' _ "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" ${WIDTHS:+--widths "$WIDTHS"} "${ROUTES[@]}" &
+  ' _ "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" ${WIDTHS:+--widths "$WIDTHS"} ${RESUME:+--resume} "${ROUTES[@]}" &
   PIDS+=($!)
   GROUPS_TO_KILL+=($!)
 done
