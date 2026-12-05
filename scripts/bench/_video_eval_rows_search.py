@@ -21,6 +21,7 @@ from scripts.bench._video_eval_bars import (
     MOMENT_IN_SPAN,
     MOMENT_RECALL_RATIO,
     NATURAL_TEXT_FOUND,
+    PEOPLE_ANY_PERSON_FOUND,
     PEOPLE_APPEARANCES,
     PEOPLE_COUNT_MISMATCH,
     PEOPLE_JOIN,
@@ -44,7 +45,13 @@ from scripts.bench._video_eval_names import (
     ROUTE_VIDEO_FACE_TRACKS,
     ROUTE_VIDEO_PEOPLE,
 )
-from scripts.bench._video_set_v_input import Copy, Cue as SrtCue, SetV, truth_rows
+from scripts.bench._video_set_v_input import (
+    PEOPLE_FACES_NAME,
+    Copy,
+    Cue as SrtCue,
+    SetV,
+    truth_rows,
+)
 
 
 if TYPE_CHECKING:
@@ -474,7 +481,9 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
         for c in set_v.covering(r['video'], r['start_s'], r['end_s'])
         if c.key in tracks and c.upright
     ]
-    found = sum(appearance_found(r, tracks[key]) for r, key in live)
+    faces = _face_frames(ctx, set_v)
+    visible = [(r, key) for r, key in live if _has_judged_face(r, faces)]
+    found = sum(appearance_found(r, tracks[key]) for r, key in visible)
     joinable = [(r, key) for r, key in live if r['label'] in person_of]
     joined = sum(appearance_found(r, tracks[key], person_of[r['label']]) for r, key in joinable)
     mismatched = _face_count_mismatches(ctx.api, person_of, served)
@@ -486,10 +495,40 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
             PEOPLE_PURITY, sum(p for p, _ in purities) / len(purities) if purities else None, len(purities),
             min_track_purity=min((p for p, _ in purities), default=None), **lost,
         ),
-        judge_rate(PEOPLE_APPEARANCES, found, len(live), **lost),
+        judge_rate(PEOPLE_APPEARANCES, found, len(visible), **lost, **_faces_note(ctx)),
+        {
+            'bar': PEOPLE_ANY_PERSON_FOUND,
+            'verdict': 'info',
+            'n': len(live),
+            'k': sum(appearance_found(r, tracks[key]) for r, key in live),
+        },
         judge_rate(PEOPLE_JOIN, joined, len(joinable), **lost),
         judge_threshold(PEOPLE_COUNT_MISMATCH, len(mismatched), len(person_of), persons=mismatched[:10], **lost),
     ]  # fmt: skip
+
+
+def _face_frames(ctx: Ctx, set_v: SetV) -> dict[str, list[float]]:
+    """video file name to the times of its judged frames that hold a face a judge named (>= 40 px)."""
+    frames: dict[str, list[float]] = {}
+    for f in truth_rows(ctx.truth, set_v, 'people_faces'):
+        frames.setdefault(f['video'], []).append(f['t_s'])
+    return frames
+
+
+def _has_judged_face(row: dict[str, Any], faces: dict[str, list[float]]) -> bool:
+    """A judged appearance holds a judged face when a frame of its span (start inclusive, end exclusive) has one.
+    The judges name people by letter and faces by their own identities, so which letter owns the face is not
+    known: a frame with a face makes every appearance that holds the frame eligible."""
+    return any(row['start_s'] <= t < row['end_s'] for t in faces.get(row['video'], ()))
+
+
+def _faces_note(ctx: Ctx) -> dict[str, str]:
+    """Why the appearances bar has nothing to score when the truth folder has no judged faces."""
+    if ctx.truth is not None and (ctx.truth / PEOPLE_FACES_NAME).is_file():
+        return {}
+    return {
+        'note': f'the truth folder has no {PEOPLE_FACES_NAME}: no appearance is known to show a face'
+    }
 
 
 def _face_count_mismatches(

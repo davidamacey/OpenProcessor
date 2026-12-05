@@ -404,6 +404,24 @@ def _moments(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
     ]
 
 
+PEOPLE_FACES_NAME = 'people_faces.json'
+
+
+def _people_faces(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
+    """The judged frames that hold a face a judge named (``people_faces.json``: ``{min_face_px, faces: [{clip,
+    t_s, size_px}]}``, the faces of DV14c round 2 that carry an identity): one ``{video, t_s}`` per face of at
+    least ``min_face_px`` of a judged clip. A truth folder without the file has none."""
+    path = folder / PEOPLE_FACES_NAME
+    if not path.is_file():
+        return []
+    doc = read_json(path)
+    return [
+        {'video': set_v.subjects[f['clip']], 't_s': f['t_s']}
+        for f in doc['faces']
+        if f['clip'] in set_v.subjects and f['size_px'] >= doc['min_face_px']
+    ]
+
+
 def _spans(folder: Path, set_v: SetV, key: str, field_name: str) -> list[dict[str, Any]]:
     return [
         {
@@ -471,6 +489,8 @@ def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[
             for f in doc['frames']
             if f['status'] != 'open'
         ]
+    if name == 'people_faces':
+        return _people_faces(folder, set_v)
     if name == 'planted_text':
         return list(set_v.planted_text)
     if name == 'natural_text':

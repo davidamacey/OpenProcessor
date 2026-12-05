@@ -195,6 +195,9 @@ NATURAL_TEXT_FOUND = (
 
 
 # People
+PEOPLE_ANY_PERSON_FOUND = 'judged_persons_with_a_face_track'  # diagnostic row: no bar, every judged appearance, face visible or not
+
+
 PEOPLE_PURITY = Threshold('track_purity', '>=', 0.99, f'{_SRC}, row People in video', 1)
 
 

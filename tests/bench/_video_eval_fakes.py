@@ -244,6 +244,21 @@ def write_truth(tmp_path: Path, name: str, rows: list[dict[str, Any]]) -> Path:
                 for r in mine
             ]
         (tmp_path / f'{subject}.json').write_text(json.dumps(doc))
+    if name == 'people':
+        (tmp_path / 'people_faces.json').write_text(
+            json.dumps(
+                {
+                    'schema': 1,
+                    'min_face_px': 40.0,
+                    'faces': [
+                        {'clip': _subject(r['video']), 't_s': float(t), 'size_px': 80.0}
+                        for r in rows
+                        if r.get('face', True)
+                        for t in range(int(r['start_s']), int(r['end_s']), 2)
+                    ],
+                }
+            )
+        )
     return tmp_path
 
 
