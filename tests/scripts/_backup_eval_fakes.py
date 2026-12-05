@@ -525,7 +525,6 @@ def clean_step(step: int) -> rows_crash.StepResult:
             step, killed_at=step, kill_seconds=1.5, finished=True, names_seen={'openprocessor'}
         ),
         polls=5,
-        killed_at_step=1,
         finished=1,
     )
 

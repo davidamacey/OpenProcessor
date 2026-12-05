@@ -100,7 +100,7 @@ def test_the_worker_is_killed_once_at_the_step_and_the_watch_runs_until_the_jour
     got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
     assert watch.kills == 1
     assert (got.polls, got.violations, got.off_open) == (4, 0, 0)
-    assert (got.killed_at_step, got.finished) == (1, 1)
+    assert got.finished == 1
     assert got.detail.killed_at == 2
     assert got.detail.resumed
     assert got.detail.names_seen == set(LIVE)
@@ -123,7 +123,7 @@ def test_no_maintenance_file_yet_is_not_the_end_of_the_restore(
     watch = CrashWatch(files, [LIVE] * 8)
     got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
     assert watch.kills == 1
-    assert (got.killed_at_step, got.finished) == (1, 1)
+    assert got.finished == 1
 
 
 def test_a_kill_after_the_step_was_passed_is_not_a_kill_at_the_step(
@@ -131,7 +131,7 @@ def test_a_kill_after_the_step_was_passed_is_not_a_kill_at_the_step(
 ) -> None:
     watch = CrashWatch([state(1), state(3), None], [LIVE, LIVE])
     got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
-    assert (got.killed_at_step, got.finished) == (0, 1)
+    assert got.finished == 1
     assert got.detail.killed_at == 3  # reported, so the late kill is visible
 
 
@@ -274,7 +274,7 @@ def test_a_restore_that_ends_before_the_step_was_not_crash_tested(
 ) -> None:
     watch = CrashWatch([state(0), state(1), None], [LIVE, LIVE])
     got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 9, 't1', POINT)
-    assert (watch.kills, got.killed_at_step, got.finished) == (0, 0, 0)
+    assert (watch.kills, got.finished) == (0, 0)
     assert got.detail.killed_at is None
     assert not got.detail.resumed
 
@@ -287,9 +287,10 @@ def unreached(*steps: int) -> Callable[[int], rows_crash.StepResult]:
         if step not in steps:
             return clean
         late = dataclasses.replace(clean.detail, killed_at=None, kill_seconds=None)
-        if step == 5:
+        if step == 5:  # landed at 7 and finished there
             late = dataclasses.replace(clean.detail, killed_at=7)
-        return dataclasses.replace(clean, killed_at_step=0, finished=0, detail=late)
+            return dataclasses.replace(clean, detail=late)
+        return dataclasses.replace(clean, finished=0, detail=late)
 
     return per_step
 
@@ -401,3 +402,58 @@ def test_the_watch_pins_the_two_containers_it_polls_and_unpins_after(tmp_path: P
     assert ['docker', 'kill', 'backup-worker-id'] in runner.calls
     pins = [c for c in runner.calls if 'ps' in c]
     assert len(pins) == 2  # one lookup per service for the whole watch, none for the kill
+
+
+RUN_8 = {1: 1, 2: 2, 3: 4, 4: 5, 5: 5, 6: 7, 7: 7, 8: 8, 9: None, 10: None, 11: None}
+
+
+def landing(
+    landed: dict[int, int | None], unfinished: tuple[int, ...] = ()
+) -> Callable[[int], rows_crash.StepResult]:
+    """Per aimed step: where the kill landed (``None``: not killed) and whether the restore finished after it."""
+
+    def per_step(step: int) -> rows_crash.StepResult:
+        at = landed[step]
+        detail = dataclasses.replace(
+            clean_step(step).detail,
+            killed_at=at,
+            finished=at is not None and step not in unfinished,
+        )
+        done = int(at is not None and step not in unfinished)
+        return dataclasses.replace(clean_step(step), finished=done, detail=detail)
+
+    return per_step
+
+
+def crash_bars(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    per_step: Callable[[int], rows_crash.StepResult],
+) -> dict[str, Any]:
+    return {v['bar']: v for v in rows_crash.row_crash(crash_world(tmp_path, monkeypatch, per_step))}
+
+
+def test_a_kill_aimed_at_one_step_that_lands_at_the_next_counts_for_the_step_it_landed_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = crash_bars(tmp_path, monkeypatch, landing(RUN_8))
+    killed, finished = got['crash_steps_killed_at_their_step'], got['crash_steps_finished']
+    assert (killed['k'], killed['n'], killed['verdict']) == (6, 6, 'pass')
+    assert (finished['k'], finished['n'], finished['verdict']) == (6, 6, 'pass')
+    assert [d['step'] for d in killed['not_reached']] == [3, 6, 9, 10, 11]
+
+
+def test_a_landed_step_whose_only_kill_did_not_finish_is_not_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = crash_bars(tmp_path, monkeypatch, landing(RUN_8, unfinished=(3,)))
+    finished = got['crash_steps_finished']
+    assert (finished['k'], finished['n'], finished['verdict']) == (5, 6, 'fail')
+
+
+def test_two_kills_at_one_step_where_one_did_not_finish_count_as_not_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = crash_bars(tmp_path, monkeypatch, landing(RUN_8, unfinished=(5,)))
+    finished = got['crash_steps_finished']
+    assert (finished['k'], finished['n'], finished['verdict']) == (5, 6, 'fail')
