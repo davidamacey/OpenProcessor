@@ -256,6 +256,33 @@ describe('PhotoViewerState', () => {
     await s.refresh();
     expect(reads().map((c) => c[0])).toEqual(['p5']);
   });
+
+  it('after a flag edit keeps the photo shown: ready all along, the picture address unchanged', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p5', CTX);
+    const before = s.detail;
+    const states: string[] = [];
+    vi.mocked(getPhotoDetail).mockImplementation(async (id: string) => {
+      states.push(s.status);
+      return {
+        image_id: id,
+        annotations: { favourite: true },
+        preview_url: before!.preview_url,
+      } as never;
+    });
+    const refreshing = s.refresh();
+    expect(s.status).toBe('ready');
+    expect(s.detail).toBe(before);
+    await refreshing;
+    expect(states).toEqual(['ready']);
+    expect(s.status).toBe('ready');
+    expect(s.detail).not.toBe(before);
+    expect(s.detail?.preview_url).toBe(before?.preview_url);
+    expect(s.strip.map((t) => t.id)).toEqual(
+      IDS.slice(5 - STRIP_REACH, 5 + STRIP_REACH + 1),
+    );
+  });
 });
 
 const ids = (s: PhotoViewerState) => s.strip.map((t) => t.id);

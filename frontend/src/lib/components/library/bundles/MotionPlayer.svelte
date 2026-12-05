@@ -28,9 +28,10 @@
 
   const active = $derived((hovering || pressing || pinned) && !failed && !ended);
 
-  // A different photo starts from rest.
+  // A different photo starts from rest; a new detail of the same photo (a flag changed) does not.
+  const photoId = $derived(photo.image_id);
   $effect(() => {
-    void photo.image_id;
+    void photoId;
     hovering = pressing = pinned = playing = failed = ended = false;
   });
 
