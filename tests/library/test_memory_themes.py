@@ -15,7 +15,7 @@ import pytest
 
 from src.db.repos import meaning_reads, theme_reads
 from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
-from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.schemas.curation.memories_profile import MemoriesProfileBody, ThemeEvidence
 from src.services.library.meanings.document import LoadedSet
 from src.services.library.memories import builder, shots, themes
 from src.services.library.memories.candidate_types import BuildContext, Candidate, Scope
@@ -179,7 +179,9 @@ def test_the_builder_takes_a_theme_memorys_mood_and_title_row_from_its_meaning()
         {'meaning': 'snow'},
         entity_key=SNOW,
     )
-    view = asyncio.run(builder._meaning_view(SimpleNamespace(), loaded, c, 'en'))  # type: ignore[arg-type]
+    view = asyncio.run(
+        builder._meaning_view(SimpleNamespace(), loaded, c, 'en', ThemeEvidence())  # type: ignore[arg-type]
+    )
     assert view.event_kind == 'snow'
     assert view.moods == ((1.0, 'calm'),)
 
@@ -228,3 +230,49 @@ def test_a_place_group_is_the_finest_place_the_photo_has(
     test, binds = theme_reads._place_condition(key)
     assert test.count(':') == len(binds)  # every placeholder of the test is bound
     assert ('geonames_id IS NULL' in test) == (geonames is None)
+
+
+def _event_view(
+    monkeypatch: pytest.MonkeyPatch, *rows: tuple[str, float, float]
+) -> builder.MeaningView:
+    """The meaning view of an event that matches the given ``(event kind, score, share)`` meanings."""
+    loaded = LoadedSet(
+        MeaningSetBody.model_construct(
+            meanings=[entry(name, kind='event_kind', title_family=name) for name, _s, _h in rows]
+        ),
+        3,
+    )
+
+    async def of_events(_s: Any, keys: Any) -> dict[int, list[meaning_reads.EventMeaningRow]]:
+        return {
+            keys[0]: [
+                meaning_reads.EventMeaningRow(
+                    keys[0], 90 + i, 'id', name, 'event_kind', score, share
+                )
+                for i, (name, score, share) in enumerate(rows)
+            ]
+        }
+
+    monkeypatch.setattr(builder.meaning_reads, 'meanings_of_events', of_events)
+    c = Candidate('event', 'event:5', FIRST.date(), FIRST.date(), 40, entity_key=5)
+    return asyncio.run(
+        builder._meaning_view(SimpleNamespace(), loaded, c, 'en', ThemeEvidence())  # type: ignore[arg-type]
+    )
+
+
+def test_a_weak_event_kind_does_not_name_a_scenic_drive_camping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = _event_view(monkeypatch, ('camping', 0.152, 0.611))
+    assert (view.event_kind, view.event_words, view.moods) == (None, (), ())
+
+
+def test_a_supported_event_kind_names_the_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _event_view(monkeypatch, ('sightseeing', 0.245, 0.877))
+    assert view.event_kind == 'sightseeing'
+    assert view.event_words == ('Sightseeing',)
+
+
+def test_two_close_event_kinds_name_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _event_view(monkeypatch, ('dinner', 0.250, 0.9), ('party', 0.248, 0.9))
+    assert view.event_kind is None

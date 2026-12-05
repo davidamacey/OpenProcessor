@@ -32,6 +32,7 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.meaning_evidence import leader, supported
 from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
@@ -46,7 +47,7 @@ from src.domain.memory_titles import (
     why_line,
     years_line,
 )
-from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.schemas.curation.memories_profile import MemoriesProfileBody, ThemeEvidence
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import clips, periods, shots, supersede
@@ -199,10 +200,15 @@ class MeaningView:
 
 
 async def _meaning_view(
-    session: AsyncSession, loaded: LoadedSet | None, c: Candidate, language: str
+    session: AsyncSession,
+    loaded: LoadedSet | None,
+    c: Candidate,
+    language: str,
+    evidence: ThemeEvidence,
 ) -> MeaningView:
-    """The event kind (the best ``event_kind`` meaning of an event or trip), the moods of the meanings it
-    matches and the labels of its event-kind meanings. A theme memory is made from one meaning: its title
+    """The event kind (the best ``event_kind`` meaning of an event or trip when ``evidence`` supports it: see
+    :mod:`src.domain.meaning_evidence`), the moods of the meanings it matches and the labels of its
+    event-kind meanings, the supported ones only. A theme memory is made from one meaning: its title
     row and mood are that meaning's own. The row's key is the meaning's ``title_family``, else its name."""
     if loaded is None or c.entity_key is None:
         return MeaningView()
@@ -216,16 +222,16 @@ async def _meaning_view(
     rows = sorted((r for k in keys for r in found.get(k, [])), key=lambda r: (-r.score, r.name))
     moods: list[tuple[float, memory_mood.Mood | None]] = []
     words: list[str] = []
-    event_kind: str | None = None
-    for row in rows:
-        if row.meaning_kind not in MEANING_KINDS:
-            continue
+    for row in supported([r for r in rows if r.meaning_kind in MEANING_KINDS], evidence):
         entry = loaded.entry(row.name)
         moods.append((row.score, None if entry is None else entry.mood))
         if row.meaning_kind == 'event_kind':
             words.append(document.label_of(entry, row.name, language))
-            if event_kind is None:
-                event_kind = (entry.title_family if entry else None) or row.name
+    best = leader([r for r in rows if r.meaning_kind == 'event_kind'], evidence)
+    event_kind = None
+    if best is not None:
+        entry = loaded.entry(best.name)
+        event_kind = (entry.title_family if entry else None) or best.name
     return MeaningView(event_kind, tuple(moods), tuple(words))
 
 
@@ -368,7 +374,7 @@ async def _plan(
         ),
         spans,
     )
-    view = await _meaning_view(session, loaded, c, language)
+    view = await _meaning_view(session, loaded, c, language, profile.theme_evidence)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
     facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
     if vlm_titles == HOSTED and loaded is not None:

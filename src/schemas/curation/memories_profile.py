@@ -232,6 +232,28 @@ class StandoutBar(_Strict):
     )
 
 
+class ThemeEvidence(_Strict):
+    """When a meaning of an event may name it in a title (``src/domain/meaning_evidence.py``): enough of its
+    photos support it, its score is above a floor and it leads the other meanings of its kind. Otherwise the
+    title is the neutral row of the table (the date or the place)."""
+
+    min_share: float = Field(
+        default=0.6,
+        ge=0,
+        le=1,
+        description='The share of the event photos that must match the meaning alone.',
+    )
+    min_score: float = Field(
+        default=0.18,
+        ge=0,
+        description="The lowest match score that names an event: the encoder's phrase floor (0.1795 for "
+        'the PE encoder; set 0.2447 for MobileCLIP).',
+    )
+    margin: float = Field(
+        default=0.02, ge=0, description='The lead over the second best meaning of the same kind.'
+    )
+
+
 class MemoriesProfileBody(_Strict):
     period_min_photos_month: int = Field(
         default=80, ge=1, description='Eligible photos a full calendar month needs to be offered.'
@@ -249,3 +271,4 @@ class MemoriesProfileBody(_Strict):
     lifecycle: Lifecycle = Field(default_factory=Lifecycle)
     rediscover: Rediscover = Field(default_factory=Rediscover)
     standout: StandoutBar = Field(default_factory=StandoutBar)
+    theme_evidence: ThemeEvidence = Field(default_factory=ThemeEvidence)
