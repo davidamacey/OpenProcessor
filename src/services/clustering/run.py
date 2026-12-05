@@ -1,7 +1,8 @@
 """The ``cluster_run`` body: fit, score, carry identities over, record one partition.
 
-The pool arrives sorted by item key (the snapshot is canonical, so the same vectors in any arrival
-order give the same fit), is fitted by the profile's method (FAISS k-means for ``ivf``,
+The pool is put in a canonical order (:func:`canonical_pool`: by its vectors, the key only breaking
+a tie), so the same vectors give the same fit in any arrival order and whatever keys the database
+gave their rows, and is fitted by the profile's method (FAISS k-means for ``ivf``,
 scikit-learn MiniBatchKMeans for ``minibatch_kmeans``), scored against the cluster prototypes,
 matched to the parent partition's identities and written with ``record_partition``. Activation is
 a separate step (``activation``); the outcome says whether the run is safe to auto-activate.
@@ -75,6 +76,26 @@ class RunOutcome:
 def unit_rows(vectors: np.ndarray) -> np.ndarray:
     x = np.ascontiguousarray(vectors, dtype=np.float32)
     return x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+
+
+def _row_digest(row: np.ndarray) -> bytes:
+    return hashlib.blake2b(row.tobytes(), digest_size=16).digest()
+
+
+def canonical_pool(keys: Sequence[int], vectors: np.ndarray) -> tuple[list[int], np.ndarray]:
+    """``(keys, unit rows)`` of the pool in an order that depends on the vectors, not on the keys.
+
+    A k-means picks its starting centroids by row position, so the fit is a function of the row
+    order. Item keys come from a sequence: two projects holding the same photos give them keys in
+    a different order, and ordering by key made their partitions differ. Rows are ordered by a
+    digest of their bytes; the key only breaks a tie between identical vectors, which a fit cannot
+    tell apart. Vectors that differ in a float bit (a re-embed under another batch size) are
+    different input.
+    """
+    x = unit_rows(np.asarray(vectors))
+    digests = [_row_digest(row) for row in x]
+    order = sorted(range(len(keys)), key=lambda i: (digests[i], keys[i]))
+    return [keys[i] for i in order], x[order]
 
 
 def _k_for(method: str, n: int, params: Mapping[str, Any]) -> int:
@@ -221,23 +242,21 @@ async def run_partition(
     if len(keys) != len(vectors):
         raise RunRefused('keys and vectors differ in length')
     started = time.perf_counter()
-    order = sorted(range(len(keys)), key=keys.__getitem__)
-    sorted_keys = [keys[i] for i in order]
-    x = unit_rows(np.asarray(vectors)[order])
+    pool_keys, x = canonical_pool(keys, vectors)
     fit = await asyncio.to_thread(fit_pool, method, x, params, seed)
     fitted = time.perf_counter()
     scores, margins = score_rows(x, fit.labels, fit.centroids)
     carry = await carry_over(
         session,
-        keys=sorted_keys,
+        keys=pool_keys,
         labels=fit.labels.tolist(),
         parent_partition_id=parent_partition_id,
     )
-    protos, dispersion = await asyncio.to_thread(_prototypes, sorted_keys, fit.labels, scores, fit)
+    protos, dispersion = await asyncio.to_thread(_prototypes, pool_keys, fit.labels, scores, fit)
     band_body = bands[1] if bands else None
     members: list[PartitionMember] = []
     uid_of_key: dict[int, uuid.UUID | None] = {}
-    for i, key in enumerate(sorted_keys):
+    for i, key in enumerate(pool_keys):
         uid = carry.pinned.get(key) or carry.uid_of_label[int(fit.labels[i])]
         state = (
             'assigned'
@@ -253,13 +272,13 @@ async def run_partition(
         members.append(PartitionMember(key, uid, state, float(scores[i]), float(margins[i])))
         uid_of_key[key] = uid
     parent_labels = await _parent_labels(session, parent_partition_id)
-    diff = _diff(parent_labels, sorted_keys, uid_of_key, carry.counts, protected_keys, carry.pinned)
+    diff = _diff(parent_labels, pool_keys, uid_of_key, carry.counts, protected_keys, carry.pinned)
     diff['stability'] = carry.stability
     record = PartitionRecord(
         method_version=METHOD_VERSION,
         profile=profile,
         calibration_id=bands[0] if bands else None,
-        input_digest=input_digest(sorted_keys, method, params, seed),
+        input_digest=input_digest(sorted(pool_keys), method, params, seed),
         seed=seed,
         backend='cpu',
         backend_detail={'library': fit.backend},
@@ -314,4 +333,13 @@ async def _parent_labels(
     return dict(rows.all())
 
 
-__all__ = ['METHODS', 'Fit', 'RunOutcome', 'RunRefused', 'fit_pool', 'run_partition', 'score_rows']
+__all__ = [
+    'METHODS',
+    'Fit',
+    'RunOutcome',
+    'RunRefused',
+    'canonical_pool',
+    'fit_pool',
+    'run_partition',
+    'score_rows',
+]
