@@ -67,11 +67,11 @@ def test_a_language_outside_the_list_is_refused_422_with_the_list() -> None:
 
 
 def test_a_patch_changes_only_the_fields_it_names_and_keeps_machine_keys() -> None:
-    stored = {'memories_enabled': True, 'home_place_suggestion': 'country:PT'}
+    stored = {'memories_enabled': True, 'home_model_cut': 'abc123'}
     changed = settings.patched(stored, _patch(body_link=True, holiday_country='PT'))
     assert changed == {
         'memories_enabled': True,
-        'home_place_suggestion': 'country:PT',
+        'home_model_cut': 'abc123',
         'body_link': True,
         'holiday_country': 'PT',
     }
@@ -184,7 +184,7 @@ def writes(monkeypatch: pytest.MonkeyPatch):
     async def clear_descriptions(session: object, project: object) -> None:
         log.append(('clear', project))
 
-    async def wire(session: object, values: object, **_served: object) -> object:
+    async def wire(session: object, _project: object, values: object, **_served: object) -> object:
         return values
 
     monkeypatch.setattr(settings, 'project_tx', project_tx)

@@ -14,10 +14,12 @@ Pydantic v2 models, one example each (``json_schema_extra``), exported to
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
+from src.domain.graph_served import ABOUT_MAX, AboutKind
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     MAX_SELECTION_IDS,
@@ -233,7 +235,8 @@ class LibrarySettings(LibraryResponse):
         language='en',
         language_options=['en'],
         home_place=None,
-        home_place_suggestion=sample(PlaceRef),
+        home_inferred=sample(PlaceRef),
+        home_inferred_since=dt.date(2020, 2, 1).isoformat(),
         holiday_country='PT',
         holiday_subdivision=None,
         memories_enabled=True,
@@ -267,8 +270,13 @@ class LibrarySettings(LibraryResponse):
         description='The language codes of the title files this build ships; read only.'
     )
     home_place: PlaceRef | None
-    home_place_suggestion: PlaceRef | None = Field(
-        description='The most frequent night-time place; read only, set only by the person.'
+    home_inferred: PlaceRef | None = Field(
+        description="The place the graph infers home is, valid on the library's day; read only, set only by "
+        'the person (`PATCH` of `home_place`). Null when the photos give none or a position policy '
+        'keeps no position.'
+    )
+    home_inferred_since: dt.date | None = Field(
+        description='The first day a photo was taken at the inferred home; null with `home_inferred`.'
     )
     holiday_country: str | None = Field(description='ISO 3166-1 alpha-2.')
     holiday_subdivision: str | None
@@ -503,6 +511,18 @@ class MemoryPhoto(PhotoTile):
     reasons: list[ReasonItem]
 
 
+class MemoryAboutFact(LibraryResponse):
+    """One thing a memory is about: a person, a group, an event or a trip, a holiday or a place."""
+
+    model_config = example(kind='person', id='1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22', label='Ana')
+
+    kind: AboutKind
+    id: str = Field(description='The wire id of the person, group, event, trip, holiday or place.')
+    label: str = Field(
+        description='The name to show: a person by name, a group by its named members.'
+    )
+
+
 class MemoryChapter(LibraryResponse):
     model_config = example(idx=0, title='Arrival', caption=None, photos=[sample(MemoryPhoto)])
 
@@ -539,6 +559,8 @@ class Memory(MemoryCard):
         n_added=0,
         score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
         title_draft=None,
+        about=[sample(MemoryAboutFact)],
+        why=['Made from the photos of one person over the years.'],
     )
 
     chapters: list[MemoryChapter]
@@ -561,6 +583,17 @@ class Memory(MemoryCard):
     )
     title_draft: TitleDraftView | None = Field(
         default=None, description='The draft a phone offered for the title; null when none is live.'
+    )
+    about: list[MemoryAboutFact] = Field(
+        default_factory=list,
+        max_length=ABOUT_MAX,
+        description='What the memory is about, strongest first; a subject with no name is left out. '
+        '`[]` for a memory built before the graph.',
+    )
+    why: list[str] = Field(
+        default_factory=list,
+        description='Why the memory exists, as sentences: what it is made from, then one for each '
+        'thing the graph found that made it stand out.',
     )
 
 

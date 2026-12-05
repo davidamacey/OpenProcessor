@@ -29,6 +29,7 @@ from src.schemas.curation.phone_titles import (
 from src.services.curation.list_cursor import decode_cursor, encode_cursor
 from src.services.library.memories import detail, edits
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.served_row import served_row
 from src.services.phone import acks, title_facts
 from src.services.rejections import rejection
 
@@ -125,11 +126,12 @@ async def store(
 
 async def _offered(project: uuid.UUID, memory_id: str) -> tuple[views.MemoryRow, repo.Draft]:
     wanted = _uuid(memory_id)
-    async with async_session_factory()() as session, project_tx(session, project):
-        row = None if wanted is None else await views.memory_row(session, project, wanted)
+    async with async_session_factory()() as session:
+        row = None if wanted is None else await served_row(session, project, wanted)
         if row is None:
             raise detail.not_found(memory_id)
-        found = await repo.draft_of(session, row.entity_key)
+        async with project_tx(session, project):
+            found = await repo.draft_of(session, row.entity_key)
     if found is None or found.state != 'offered':
         raise rejection(404, 'not_found', f'memory {memory_id} has no title draft on offer')
     return row, found

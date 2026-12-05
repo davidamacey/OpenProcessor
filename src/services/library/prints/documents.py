@@ -249,7 +249,7 @@ async def _source_entity(
             raise not_found(source.memory_id) from None
         e = await eligibility(session, project)
         async with project_tx(session, project):
-            row = await memory_views.memory_row(session, project, wanted)
+            row = await memory_views.memory_row(session, project, wanted, e.excluded_persons)
             if row is None:
                 raise not_found(source.memory_id)
             counted = await reads.eligible_counts(

@@ -16,9 +16,9 @@ import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos import library_memory_views as views, library_memory_writes as writes
+from src.db.repos import library_memory_writes as writes
 from src.db.repos.entities import lock_entities
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory
 from src.domain.claim_builders_library_advanced import memory_ready_set
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
@@ -27,6 +27,7 @@ from src.services.library.memories import builder, detail
 from src.services.library.memories.candidates import PRODUCERS
 from src.services.library.memories.edits import EDIT
 from src.services.library.memories.job import memories_enabled
+from src.services.library.memories.served_row import served_row
 from src.services.record import human
 from src.services.rejections import rejection
 
@@ -53,8 +54,7 @@ async def finish_now(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         wanted = uuid.UUID(memory_id)
     except ValueError as exc:
         raise detail.not_found(memory_id) from exc
-    async with project_tx(session, project):
-        row = await views.memory_row(session, project, wanted)
+    row = await served_row(session, project, wanted)
     if row is None:
         raise detail.not_found(memory_id)
     key = row.entity_key
@@ -89,8 +89,7 @@ async def start(session: AsyncSession, project: uuid.UUID, memory_id: str) -> st
         wanted = uuid.UUID(memory_id)
     except ValueError as exc:
         raise detail.not_found(memory_id) from exc
-    async with project_tx(session, project):
-        row = await views.memory_row(session, project, wanted)
+    row = await served_row(session, project, wanted)
     if row is None:
         raise detail.not_found(memory_id)
     if not await memories_enabled(session, project):

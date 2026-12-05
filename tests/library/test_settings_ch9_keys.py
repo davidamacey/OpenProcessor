@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from src.core.exceptions import RequestRejectedError
@@ -104,7 +106,12 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
     monkeypatch: pytest.MonkeyPatch, deployment: str, served: bool
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', deployment)
-    wire = await settings._wire(None, settings.values_of({'faces_enabled': True}))  # type: ignore[arg-type]
+
+    async def no_home(*_a: object) -> None:
+        return None
+
+    monkeypatch.setattr(settings, 'home_inferred', no_home)
+    wire = await settings._wire(None, uuid.uuid4(), settings.values_of({'faces_enabled': True}))  # type: ignore[arg-type]
     assert wire.faces_available is served
     assert wire.faces_enabled is True  # the library's own switch is a separate fact
 

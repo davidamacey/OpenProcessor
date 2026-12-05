@@ -1587,6 +1587,17 @@ export interface GroupEdit {
   name: string;
 }
 
+export interface GroupFact {
+  group_id: string;
+  members: GroupMemberFact[];
+  n_days: number;
+}
+
+export interface GroupMemberFact {
+  person_id: string;
+  name: string | null;
+}
+
 export interface GroupMembers {
   user_ids: string[];
 }
@@ -2015,7 +2026,8 @@ export interface LibrarySettings {
   language: string;
   language_options: string[];
   home_place: PlaceRef | null;
-  home_place_suggestion: PlaceRef | null;
+  home_inferred: PlaceRef | null;
+  home_inferred_since: string | null;
   holiday_country: string | null;
   holiday_subdivision: string | null;
   memories_enabled: boolean;
@@ -2365,6 +2377,14 @@ export interface Memory {
   n_added: number;
   score_terms: Record<string, number> | null;
   title_draft: TitleDraftView | null;
+  about: MemoryAboutFact[];
+  why: string[];
+}
+
+export interface MemoryAboutFact {
+  kind: string;
+  id: string;
+  label: string;
 }
 
 export interface MemoryCandidate {
@@ -2830,6 +2850,8 @@ export interface Person {
   revision: number;
   birth_date: BirthDate | null;
   age_years: number | null;
+  often_with: PersonRelationFact[];
+  groups: GroupFact[];
 }
 
 export interface PersonCard {
@@ -2899,6 +2921,13 @@ export interface PersonPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+}
+
+export interface PersonRelationFact {
+  person_id: string;
+  name: string | null;
+  n_days: number;
+  last_date: string | null;
 }
 
 export interface PersonSubject {

@@ -1266,6 +1266,12 @@ how many entries hold it; a null `person_id` clears it. Any other entry is refus
 person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
 into. The link is the person's decision: a later calendar sync never changes it.
 
+**Often with, and groups.** The page of a person (`GET {L}/people/{person_id}`) serves `often_with` (up to 6 people who are
+most often in the photos with them: `person_id`, `name`, `n_days`, `last_date`) and `groups` (up to 10 groups they belong to:
+`group_id`, every live member with `person_id` and `name`, `n_days`). Both come from the graph the nightly build keeps, so they
+are empty until the first build. A person a `block` or `hide` rule keeps out never appears in either list, and a group with
+such a person is not served at all; the rules are read as they stand when the page is asked for.
+
 **Birth dates.** A named person can be given a birth date, with or without the year:
 `PATCH {L}/people/{person_id}` with `birth_date` (`month`, `day`, `year`) sets it, an explicit `null` clears it, and
 leaving the field out changes nothing. An unnamed person is refused (`422 validation_failed`, "Name this person
@@ -1766,7 +1772,7 @@ queues, the word for each count and the stages that can run again.
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
 The answer gives every key with its default for a key never set: `language` (default `en`; the answer lists the
 codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
-`home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
+`home_inferred` and `home_inferred_since` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
 `vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
 `time_zone` (an IANA name from `time_zone_options`, default none, which means UTC; it decides when the library's
 day starts and the hours of the nightly jobs: meanings from 01:30, the exclusion check at 02:00, the memories
@@ -1902,7 +1908,7 @@ taken on a camera clock 60 minutes or more off the library's `time_zone` at that
 anything about neither breaks nor joins a run. Home is where the memories graph found the person lived (the residences
 of its build; a set `home_place` wins); until the first graph build only the camera clock can say an event is away. With
 the location policy `drop` there are no places, centers or trips; with `store_coarse` an event's center is rounded like
-the positions. The settings answer still serves a stored `home_place_suggestion`, which is no longer written.
+the positions. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
 
 A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or

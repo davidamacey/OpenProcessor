@@ -535,7 +535,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step(
                 'memory by its id',
                 'uq_entities_entity_id',
-                views.memory_row(session, project, memory_id),
+                views.memory_row(session, project, memory_id, EXCLUDED),
             )
             await step('chapters', 'pk_memory_chapters', views.chapters(session, keys[0]))
             await step(

@@ -41,6 +41,8 @@ const person: Person = {
   birth_date: null,
   age_years: null,
   pinned: false,
+  often_with: [],
+  groups: [],
 };
 
 const face = (n: number) => ({

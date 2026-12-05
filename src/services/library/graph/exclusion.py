@@ -35,9 +35,13 @@ def persons_of(scope: LibraryScope) -> frozenset[int]:
     )
 
 
+async def excluded_persons_in(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
+    """:func:`excluded_persons` for a session already inside ``project_tx``."""
+    return persons_of(await query.library_scope(session, project, positions=False))
+
+
 async def excluded_persons(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
     """The ``entity_key`` of every person under an enabled person rule of level ``block`` or ``hide`` (the live end
     of the person's merge chain); ``session`` is not inside ``project_tx``."""
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
-    return persons_of(scope)
+        return await excluded_persons_in(session, project)

@@ -10,10 +10,12 @@ come from ``library_organise``; ``JobRef`` is ``JobRefWire``.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from src.domain.graph_served import GROUPS_MAX, OFTEN_WITH_MAX
 from src.schemas.curation.library_organise import (
     FACE_ID,
     IMAGE_ID,
@@ -86,6 +88,43 @@ class People(CountedPage):
     people: list[PersonCard]
 
 
+class PersonRelationFact(LibraryResponse):
+    """A person who is often in the photos with another one (the graph's `with` relation)."""
+
+    model_config = example(
+        person_id=OTHER_PERSON_ID, name='Rui', n_days=41, last_date=dt.date(2026, 8, 14).isoformat()
+    )
+
+    person_id: str
+    name: str | None = Field(description='Null while the person is unnamed.')
+    n_days: int = Field(ge=1, description='The days they were photographed together.')
+    last_date: dt.date | None = Field(description='The last day they were photographed together.')
+
+
+class GroupMemberFact(LibraryResponse):
+    model_config = example(person_id=OTHER_PERSON_ID, name='Rui')
+
+    person_id: str
+    name: str | None = Field(description='Null while the person is unnamed.')
+
+
+class GroupFact(LibraryResponse):
+    """A social group the graph found: people who are photographed together on enough days over a long enough
+    span. A group with a person the library's rules keep out is never served."""
+
+    model_config = example(
+        group_id='6f1b2a3c-0d4e-4f55-8a66-7b8c9d0e1f20',
+        members=[sample(GroupMemberFact)],
+        n_days=17,
+    )
+
+    group_id: str
+    members: list[GroupMemberFact] = Field(
+        description='Every live member (the person of the page too), named members first.'
+    )
+    n_days: int = Field(ge=1, description='The days the group was photographed together.')
+
+
 class Person(PersonCard):
     """``GET {L}/people/{person_id}``: the card with the counts and the revision to edit against."""
 
@@ -97,6 +136,8 @@ class Person(PersonCard):
         revision=4,
         birth_date=sample(BirthDate),
         age_years=7,
+        often_with=[sample(PersonRelationFact)],
+        groups=[sample(GroupFact)],
     )
 
     face_count: int
@@ -106,6 +147,18 @@ class Person(PersonCard):
     birth_date: BirthDate | None = Field(default=None, description='Null until the person sets it.')
     age_years: int | None = Field(
         default=None, ge=0, description='Today, from the birth date; null without a birth year.'
+    )
+    often_with: list[PersonRelationFact] = Field(
+        default_factory=list,
+        max_length=OFTEN_WITH_MAX,
+        description='The people most often photographed with this one, most first; never a person a '
+        'rule keeps out. `[]` before the first graph build.',
+    )
+    groups: list[GroupFact] = Field(
+        default_factory=list,
+        max_length=GROUPS_MAX,
+        description='The groups this person is in, the one with most days first; never a group with a '
+        'person a rule keeps out. `[]` before the first graph build.',
     )
 
 

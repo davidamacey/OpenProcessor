@@ -20,7 +20,7 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import project_api_base
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import library_memory_views as memory_views, music_tracks, renders
+from src.db.repos import music_tracks, renders
 from src.db.repos.entities import lock_entities
 from src.db.session import async_session_factory, project_tx
 from src.domain.memory_timeline import Timeline, music_credit
@@ -30,6 +30,7 @@ from src.services.jobs.service import start_job
 from src.services.library import music_tracks as music_service, timelines
 from src.services.library.memories.detail import not_found
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.served_row import served_row
 from src.services.library.render import stale
 from src.services.rejections import rejection
 
@@ -92,8 +93,7 @@ async def start(
         raise rejection(
             422, 'validation_failed', 'no photo of this memory may be shown in a slideshow now'
         )
-    async with project_tx(session, project):
-        memory = await memory_views.memory_row(session, project, uuid.UUID(memory_id))
+    memory = await served_row(session, project, uuid.UUID(memory_id))
     track = await _track_of(
         session, project, timeline, None if memory is None else memory.mood, body.length
     )

@@ -28,6 +28,10 @@ function bodies). Contracts:
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a
    section 2.2); a workspace crate without a row fails, so the slice that adds a crate adds its row.
 
+10. ``src/services/sharing/`` must not import a graph repository (``src.db.repos.graph_*``, also as
+   ``from src.db.repos import graph_x``): a share never reads the knowledge graph, whose relations name people
+   (``knowledge_graph_plan.md`` section 11, rule 7).
+
 There is no baseline: a violation fails. The one permanent exception is
 :data:`PERMANENT_EXCEPTIONS`, with its reason; an exception whose import is gone
 fails as stale.
@@ -86,7 +90,12 @@ CONTRACTS: tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] 
     (('src/config/', 'src/domain/', 'src/utils/', 'src/schemas/'), ('src.db',), ()),
     (('src/routers/',), ('src.db.repos',), ()),
     (('src/tasks/',), ('src.routers', *_NO_HTTP), ()),
+    # knowledge_graph_plan.md section 11, rule 7: a share never reads the graph (its relations name people)
+    (('src/services/sharing/',), ('src.db.repos.graph_*',), ()),
 )
+
+# Packages whose ``from <package> import <module>`` names a module a contract may forbid (``src.db.repos.graph_*``).
+_SUBMODULE_PACKAGES = frozenset({'src.db.repos'})
 
 # The only ``src`` packages ``src/tasks/runtime/`` may import.
 _RUNTIME_MAY_IMPORT = ('src.db', 'src.config', 'src.domain', 'src.utils', 'src.tasks.runtime')
@@ -249,6 +258,9 @@ def tracked_python(repo_root: Path) -> list[str]:
 
 
 def _matches(module: str, prefix: str) -> bool:
+    """``module`` is ``prefix`` or inside it; a ``prefix`` ending in ``*`` is a name prefix (``pkg.graph_*``)."""
+    if prefix.endswith('*'):
+        return module.startswith(prefix[:-1])
     return module == prefix or module.startswith(prefix + '.')
 
 
@@ -265,6 +277,8 @@ def imported_modules(rel: str, tree: ast.AST) -> list[str]:
                 modules.append('.'.join([*base, *([node.module] if node.module else [])]))
             elif node.module:
                 modules.append(node.module)
+                if node.module in _SUBMODULE_PACKAGES:
+                    modules.extend(f'{node.module}.{alias.name}' for alias in node.names)
     return modules
 
 

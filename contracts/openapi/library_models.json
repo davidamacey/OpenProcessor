@@ -14435,6 +14435,82 @@
         "title": "GroupEdit",
         "type": "object"
       },
+      "GroupFact": {
+        "additionalProperties": false,
+        "description": "A social group the graph found: people who are photographed together on enough days over a long enough\nspan. A group with a person the library's rules keep out is never served.",
+        "examples": [
+          {
+            "group_id": "6f1b2a3c-0d4e-4f55-8a66-7b8c9d0e1f20",
+            "members": [
+              {
+                "name": "Rui",
+                "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+              }
+            ],
+            "n_days": 17
+          }
+        ],
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "members": {
+            "description": "Every live member (the person of the page too), named members first.",
+            "items": {
+              "$ref": "#/components/schemas/GroupMemberFact"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "n_days": {
+            "description": "The days the group was photographed together.",
+            "minimum": 1,
+            "title": "N Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group_id",
+          "members",
+          "n_days"
+        ],
+        "title": "GroupFact",
+        "type": "object"
+      },
+      "GroupMemberFact": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Rui",
+            "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+          }
+        ],
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "name"
+        ],
+        "title": "GroupMemberFact",
+        "type": "object"
+      },
       "GroupMembers": {
         "additionalProperties": false,
         "description": "``PUT {U}/groups/{group_id}/members``: the whole member list; a person added later sees every\nalbum shared with the group at the next request.",
@@ -18221,11 +18297,12 @@
             "hide_low_quality": false,
             "holiday_country": "PT",
             "holiday_subdivision": null,
-            "home_place": null,
-            "home_place_suggestion": {
+            "home_inferred": {
               "key": "country:PT",
               "name": "Portugal"
             },
+            "home_inferred_since": "2020-02-01",
+            "home_place": null,
             "language": "en",
             "language_options": [
               "en"
@@ -18337,6 +18414,30 @@
             ],
             "title": "Holiday Subdivision"
           },
+          "home_inferred": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place the graph infers home is, valid on the library's day; read only, set only by the person (`PATCH` of `home_place`). Null when the photos give none or a position policy keeps no position."
+          },
+          "home_inferred_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day a photo was taken at the inferred home; null with `home_inferred`.",
+            "title": "Home Inferred Since"
+          },
           "home_place": {
             "anyOf": [
               {
@@ -18346,17 +18447,6 @@
                 "type": "null"
               }
             ]
-          },
-          "home_place_suggestion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlaceRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The most frequent night-time place; read only, set only by the person."
           },
           "language": {
             "description": "A code of `language_options`.",
@@ -18489,7 +18579,8 @@
           "language",
           "language_options",
           "home_place",
-          "home_place_suggestion",
+          "home_inferred",
+          "home_inferred_since",
           "holiday_country",
           "holiday_subdivision",
           "memories_enabled",
@@ -21207,6 +21298,13 @@
         "description": "``GET {L}/memories/{memory_id}``.",
         "examples": [
           {
+            "about": [
+              {
+                "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
+                "kind": "person",
+                "label": "Ana"
+              }
+            ],
             "chapters": [
               {
                 "caption": null,
@@ -21288,10 +21386,22 @@
             "title": "Lisbon, June 2026",
             "title_draft": null,
             "title_is_date": false,
-            "title_source": "template"
+            "title_source": "template",
+            "why": [
+              "Made from the photos of one person over the years."
+            ]
           }
         ],
         "properties": {
+          "about": {
+            "description": "What the memory is about, strongest first; a subject with no name is left out. `[]` for a memory built before the graph.",
+            "items": {
+              "$ref": "#/components/schemas/MemoryAboutFact"
+            },
+            "maxItems": 12,
+            "title": "About",
+            "type": "array"
+          },
           "chapters": {
             "items": {
               "$ref": "#/components/schemas/MemoryChapter"
@@ -21514,6 +21624,14 @@
             ],
             "title": "Title Source",
             "type": "string"
+          },
+          "why": {
+            "description": "Why the memory exists, as sentences: what it is made from, then one for each thing the graph found that made it stand out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [
@@ -21542,9 +21660,53 @@
           "facts",
           "n_added",
           "score_terms",
-          "title_draft"
+          "title_draft",
+          "about",
+          "why"
         ],
         "title": "Memory",
+        "type": "object"
+      },
+      "MemoryAboutFact": {
+        "additionalProperties": false,
+        "description": "One thing a memory is about: a person, a group, an event or a trip, a holiday or a place.",
+        "examples": [
+          {
+            "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
+            "kind": "person",
+            "label": "Ana"
+          }
+        ],
+        "properties": {
+          "id": {
+            "description": "The wire id of the person, group, event, trip, holiday or place.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "group",
+              "event",
+              "trip",
+              "holiday",
+              "place"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The name to show: a person by name, a group by its named members.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "title": "MemoryAboutFact",
         "type": "object"
       },
       "MemoryCandidate": {
@@ -25509,8 +25671,28 @@
             },
             "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "face_count": 455,
+            "groups": [
+              {
+                "group_id": "6f1b2a3c-0d4e-4f55-8a66-7b8c9d0e1f20",
+                "members": [
+                  {
+                    "name": "Rui",
+                    "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+                  }
+                ],
+                "n_days": 17
+              }
+            ],
             "hidden": false,
             "name": "Ana",
+            "often_with": [
+              {
+                "last_date": "2026-08-14",
+                "n_days": 41,
+                "name": "Rui",
+                "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+              }
+            ],
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
             "photo_count": 412,
             "pinned": false,
@@ -25561,6 +25743,15 @@
             "title": "Face Count",
             "type": "integer"
           },
+          "groups": {
+            "description": "The groups this person is in, the one with most days first; never a group with a person a rule keeps out. `[]` before the first graph build.",
+            "items": {
+              "$ref": "#/components/schemas/GroupFact"
+            },
+            "maxItems": 10,
+            "title": "Groups",
+            "type": "array"
+          },
           "hidden": {
             "title": "Hidden",
             "type": "boolean"
@@ -25576,6 +25767,15 @@
             ],
             "description": "Null while the person is unnamed.",
             "title": "Name"
+          },
+          "often_with": {
+            "description": "The people most often photographed with this one, most first; never a person a rule keeps out. `[]` before the first graph build.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRelationFact"
+            },
+            "maxItems": 6,
+            "title": "Often With",
+            "type": "array"
           },
           "person_id": {
             "title": "Person Id",
@@ -25618,7 +25818,9 @@
           "state",
           "revision",
           "birth_date",
-          "age_years"
+          "age_years",
+          "often_with",
+          "groups"
         ],
         "title": "Person",
         "type": "object"
@@ -26371,6 +26573,63 @@
           }
         },
         "title": "PersonPhotosQuery",
+        "type": "object"
+      },
+      "PersonRelationFact": {
+        "additionalProperties": false,
+        "description": "A person who is often in the photos with another one (the graph's `with` relation).",
+        "examples": [
+          {
+            "last_date": "2026-08-14",
+            "n_days": 41,
+            "name": "Rui",
+            "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+          }
+        ],
+        "properties": {
+          "last_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day they were photographed together.",
+            "title": "Last Date"
+          },
+          "n_days": {
+            "description": "The days they were photographed together.",
+            "minimum": 1,
+            "title": "N Days",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "n_days",
+          "last_date"
+        ],
+        "title": "PersonRelationFact",
         "type": "object"
       },
       "PersonSubject": {
@@ -40273,8 +40532,28 @@
               },
               "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "face_count": 455,
+              "groups": [
+                {
+                  "group_id": "6f1b2a3c-0d4e-4f55-8a66-7b8c9d0e1f20",
+                  "members": [
+                    {
+                      "name": "Rui",
+                      "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+                    }
+                  ],
+                  "n_days": 17
+                }
+              ],
               "hidden": false,
               "name": "Ana",
+              "often_with": [
+                {
+                  "last_date": "2026-08-14",
+                  "n_days": 41,
+                  "name": "Rui",
+                  "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+                }
+              ],
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
               "pinned": false,
@@ -40291,8 +40570,28 @@
               },
               "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "face_count": 455,
+              "groups": [
+                {
+                  "group_id": "6f1b2a3c-0d4e-4f55-8a66-7b8c9d0e1f20",
+                  "members": [
+                    {
+                      "name": "Rui",
+                      "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+                    }
+                  ],
+                  "n_days": 17
+                }
+              ],
               "hidden": false,
               "name": "Ana",
+              "often_with": [
+                {
+                  "last_date": "2026-08-14",
+                  "n_days": 41,
+                  "name": "Rui",
+                  "person_id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+                }
+              ],
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
               "pinned": false,

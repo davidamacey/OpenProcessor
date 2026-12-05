@@ -30,6 +30,7 @@ from src.db.session import project_tx
 from src.domain.calendar_words import UTILITY_MARK
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.memory_stage import READY
+from src.domain.memory_titles import load_templates, why_lines
 from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.domain.title_words import title_prefix_query
 from src.schemas.curation.library_create import (
@@ -51,6 +52,7 @@ from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.candidate_types import RECURRING_KINDS, midnight
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
+from src.services.library.memories.served_about import about_facts
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 
@@ -256,7 +258,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         raise not_found(memory_id) from exc
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        row = await views.memory_row(session, project, wanted)
+        row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:
             raise not_found(memory_id)
         members = await views.member_page(
@@ -278,6 +280,9 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
         n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)
         title_draft = await draft_view(session, row.entity_key, row.revision)
+        language = (await library_settings.read_values(session, project)).language
+        templates = load_templates(language)
+        about = await about_facts(session, project, row.entity_key, language, templates)
     meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
@@ -319,8 +324,16 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'n_added': n_added,
             'score_terms': row.score_terms,
             'title_draft': None if title_draft is None else title_draft.model_dump(),
+            'about': [a.model_dump() for a in about],
+            'why': why_lines(row.kind, _terms(row.reasons), templates),
         }
     )
+
+
+def _terms(raw: Any) -> dict[str, float]:
+    """The graph terms the build stored with the memory's reasons (none for a memory built before the graph)."""
+    found = raw.get('terms') if isinstance(raw, dict) else None
+    return found if isinstance(found, dict) else {}
 
 
 async def draft_view(
@@ -389,7 +402,7 @@ async def candidates(
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
-        row = await views.memory_row(session, project, wanted)
+        row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:
             raise not_found(memory_id)
         ranges = await _candidate_ranges(session, project, row)

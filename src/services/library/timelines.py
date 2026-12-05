@@ -88,9 +88,12 @@ REFUSED_SHOWN: Final = 10
 """Photos named in the message of a 422."""
 
 
-async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> reads.MemoryRow:
+async def _memory(
+    session: AsyncSession, project: uuid.UUID, memory_id: str, e: Eligibility
+) -> reads.MemoryRow:
+    """The memory by its id: 404 for one that is unknown or about a person a rule keeps out."""
     try:
-        found = await reads.memory_row(session, project, uuid.UUID(memory_id))
+        found = await reads.memory_row(session, project, uuid.UUID(memory_id), e.excluded_persons)
     except ValueError:
         found = None
     if found is None:
@@ -234,7 +237,7 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
     """
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        memory = await _memory(session, project, memory_id)
+        memory = await _memory(session, project, memory_id, e)
         stored = await reads.stored_timeline(session, project, memory.entity_key)
         if stored is None:
             timeline, revision = await _built_on_read(session, project, e, memory), 0
@@ -266,7 +269,7 @@ async def timeline_for_render(
     """
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        memory = await _memory(session, project, memory_id)
+        memory = await _memory(session, project, memory_id, e)
         stored = await reads.stored_timeline(session, project, memory.entity_key)
         if stored is None:
             timeline = await _built_on_read(session, project, e, memory, length)
@@ -345,7 +348,7 @@ async def put_timeline(
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):
-        memory = await _memory(session, project, memory_id)
+        memory = await _memory(session, project, memory_id, e)
     document = body.timeline.model_dump(mode='json', by_alias=True)
 
     async def make(session: AsyncSession, op_id: str) -> human.GalleryBuilder:

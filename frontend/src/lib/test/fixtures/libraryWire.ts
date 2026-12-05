@@ -45,6 +45,8 @@ export function person(over: Partial<Person> = {}): Person {
     revision: 1,
     birth_date: null,
     age_years: null,
+    often_with: [],
+    groups: [],
     ...over,
   };
 }
@@ -55,7 +57,8 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     language: 'en',
     language_options: ['en'],
     home_place: null,
-    home_place_suggestion: null,
+    home_inferred: null,
+    home_inferred_since: null,
     holiday_country: null,
     holiday_subdivision: null,
     memories_enabled: true,

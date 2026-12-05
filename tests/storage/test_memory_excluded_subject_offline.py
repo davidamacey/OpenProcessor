@@ -11,13 +11,23 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from _fakes import FakeResult, FakeSession
 
-from src.db.repos import library_memory_views as views, memory_surfaced as picks
+from src.db.repos import (
+    library_memory_views as views,
+    memory_surfaced as picks,
+    memory_timeline_reads as timeline_reads,
+)
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.asyncio
+
+
+class _NoRow(FakeResult):
+    def one_or_none(self) -> None:
+        return None
+
 
 PROJECT = uuid.uuid4()
 ABOUT = "a.relation = 'about' AND a.src_key = d.entity_key"
@@ -96,3 +106,15 @@ async def test_no_excluded_person_is_an_empty_set_not_a_missing_value() -> None:
         excluded=(),
     )
     assert session.calls[0][1]['excluded_persons'] == []
+
+
+async def test_a_memory_read_by_its_id_is_left_out_by_the_same_anti_join() -> None:
+    session = FakeSession(_NoRow([]))
+    assert await views.memory_row(_db(session), PROJECT, uuid.uuid4(), {8, 3}) is None
+    _anti_joined(session)
+
+
+async def test_the_timeline_read_of_a_memory_by_its_id_is_left_out_by_it_too() -> None:
+    session = FakeSession(_NoRow([]))
+    assert await timeline_reads.memory_row(_db(session), PROJECT, uuid.uuid4(), {8, 3}) is None
+    _anti_joined(session)
