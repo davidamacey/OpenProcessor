@@ -156,7 +156,11 @@ async def people(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     events."""
     m = ctx.profile.minimums
     out = []
-    for person in await person_reads.important_people(session, ctx.project, m.person_photos):
+    for person in await person_reads.important_people(
+        session, ctx.project, m.person_photos, ctx.profile.graph.person_min_days
+    ):
+        if person.name is None:
+            continue
         pool = await person_reads.person_photos(
             session,
             ctx.project,

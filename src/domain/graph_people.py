@@ -12,6 +12,8 @@
 
 with a person under a show-less rule counting :data:`~src.domain.library_visibility.SHOW_LESS_WEIGHT` as much. A
 symmetric relation is stored in both directions.
+
+*Importance* is one rule, :func:`is_important`: the persons the triggers and the person memories care about.
 """
 
 from __future__ import annotations
@@ -189,3 +191,8 @@ class CoPresence:
             for src, dst in ((a, b), (b, a))
         ]
         return sorted(rows, key=lambda r: (r.src_key, r.dst_key))
+
+
+def is_important(*, named: bool, n_days: int, min_days: int) -> bool:
+    """The one importance rule: a named person, or one present on at least ``min_days`` distinct local days."""
+    return named or n_days >= min_days

@@ -334,7 +334,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             important = await step(
                 'important people',
                 'ix_entity_state_list',
-                person_reads.important_people(session, project, 200),
+                person_reads.important_people(session, project, 200, 3),
             )
             await step(
                 'person photos',

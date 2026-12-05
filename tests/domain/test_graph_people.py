@@ -184,3 +184,13 @@ def test_an_event_in_the_future_does_not_weigh_more_than_today() -> None:
     now.add(_event(1, (1, 2), days_ago=0))
     future.add(_event(1, (1, 2), days_ago=-5))
     assert _weight(future.relations(), 1, 2) == _weight(now.relations(), 1, 2)
+
+
+@pytest.mark.parametrize(
+    ('named', 'days', 'important'),
+    [(True, 0, True), (False, 3, True), (False, 2, False), (True, 5, True)],
+)
+def test_a_person_is_important_when_named_or_present_on_enough_days(
+    named: bool, days: int, important: bool
+) -> None:
+    assert people.is_important(named=named, n_days=days, min_days=3) is important
