@@ -108,3 +108,13 @@ def test_a_person_still_makes_and_lists_groups_of_their_own() -> None:
     for key in (f'GET {w.U}/groups', f'POST {w.U}/groups'):
         route = next(r for r in w.ROUTES if r.key == key)
         assert judge.expectation(route, 'viewer').statuses & judge.ALLOWED_STATUSES
+
+
+def test_the_photos_link_is_asked_for_a_photo_of_its_own_selection(tmp_path: Path) -> None:
+    run, _ = make_run(tmp_path)
+    table = access.caller_table(run)
+    by = run.manifest.by_file()
+    served = {str(by[f].image_id) for f in run.manifest.link_photos if by[f].shared}
+    assert table['link:photos'][2]['image_id'] in served
+    assert table['link:keep'][2]['image_id'] == access.plain_image(run)
+    assert access.plain_image(run) not in served

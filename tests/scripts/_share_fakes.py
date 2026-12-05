@@ -483,6 +483,11 @@ class FakeShareFront(FakeFront):
         photo = re.search(r'/photos/([^/]+)', path)
         if photo and photo.group(1) in self.hidden and 'leak_hidden' not in self.defects:
             return httpx.Response(404, json={'detail': {'error': 'share_not_found'}})
+        served = next((v for k, v in self.serves.items() if k in path), None)
+        if photo and served is not None and photo.group(1) not in served:
+            return httpx.Response(
+                404, json={'detail': {'error': 'share_not_found'}}, headers=self.share_headers()
+            )
         if route.method == 'DELETE' and path.endswith((*self.link_sets, 'link-new')):
             self.revoked.add(path.rsplit('/', 1)[-1])
         special = self.special(route, path, request)
