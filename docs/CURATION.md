@@ -309,6 +309,16 @@ says why the two numbers differ. A page holds at most 500 folders and is paged b
 folder source and not the uploads is a 404. Uploads have no folders of their own (they are stored under
 their content).
 
+## Erasing a photo a trained model saw
+
+A trained model is never deleted when a photo of its training set is erased, and the photos it was trained
+on are not either. Emptying the trash (or forgetting a person) first reads what it would erase and asks once:
+when a copy of a photo in another project was seen by a trained model of that project, the dialog says so in
+a served sentence ("5 photos stay as training data of the models of cars and vans."). That copy stays whole,
+with its files and labels, and only loses the link that names the erased library photo, so the model's
+training set is not missing an image and no count of missing images is needed. The same answer is in the
+`kept_for_models` field of the dry run and of the finished job.
+
 ## Quarantine
 
 When you empty a library's trash, the photos you threw away leave the library, and the files they were read
