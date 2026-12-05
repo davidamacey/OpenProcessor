@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select, update
 
 from src.db.models.library_advanced import CalendarEvent
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -69,4 +70,4 @@ async def set_person(
         .values(person_entity_key=person_key)
         .execution_options(preserve_rowcount=True)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

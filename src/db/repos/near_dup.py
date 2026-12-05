@@ -24,6 +24,7 @@ from src.db.models.near_dup import (
 )
 from src.db.models.photos import Photo
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
 from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_wire
@@ -497,7 +498,7 @@ async def discard_building(session: AsyncSession, project_id: uuid.UUID, level: 
             NearDupRun.status == 'building',
         )
     )
-    return result.rowcount  # type: ignore[attr-defined,no-any-return]
+    return rows_affected(result)
 
 
 async def new_ids(session: AsyncSession, count: int) -> list[uuid.UUID]:
@@ -648,7 +649,7 @@ async def prune_runs(
         .offset(keep_superseded)
     )
     result = await session.execute(delete(NearDupRun).where(NearDupRun.id.in_(old)))
-    return result.rowcount  # type: ignore[attr-defined,no-any-return]
+    return rows_affected(result)
 
 
 async def pending_count(session: AsyncSession, project_id: uuid.UUID, level: str) -> int:

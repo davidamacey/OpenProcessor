@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
+from src.db.rowcount import rows_affected
 from src.domain.account_records import (
     FlowRecord,
     KeyRecord,
@@ -37,11 +38,6 @@ if TYPE_CHECKING:
 
 PRUNE_BATCH = 5000
 """Rows one pruning statement removes; the task repeats until none is left."""
-
-
-def _changed(result: Any) -> int:
-    """Rows a write changed (``CursorResult.rowcount``; the session's ``Result`` type does not name it)."""
-    return int(result.rowcount)
 
 
 _USER_COLUMNS = (
@@ -132,7 +128,7 @@ async def activate(session: AsyncSession, user_key: int, now: dt.datetime) -> bo
         .where(User.user_key == user_key, User.state == 'pending')
         .values(state='active', updated_at=now)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 async def oidc_linked(session: AsyncSession, user_key: int) -> bool:
@@ -260,7 +256,7 @@ async def touch_session(
         )
         .values(last_seen_at=now, idle_expires_at=idle_expires_at)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 async def revoke_session(
@@ -272,7 +268,7 @@ async def revoke_session(
         .where(UserSession.session_key == session_key, UserSession.revoked_at.is_(None))
         .values(revoked_at=now, revoked_reason=reason)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 async def revoke_user_sessions(
@@ -292,7 +288,7 @@ async def revoke_user_sessions(
     if except_session_key is not None:
         stmt = stmt.where(UserSession.session_key != except_session_key)
     result = await session.execute(stmt)
-    return _changed(result)
+    return rows_affected(result)
 
 
 async def sessions_page(
@@ -399,7 +395,7 @@ async def touch_key(
         )
         .values(last_used_at=now)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 # --- setup links ---------------------------------------------------------------------------
@@ -434,7 +430,7 @@ async def supersede_setup_flows(session: AsyncSession, user_key: int, now: dt.da
         .where(AuthFlow.kind == 'setup', AuthFlow.user_key == user_key, AuthFlow.used_at.is_(None))
         .values(used_at=now)
     )
-    return _changed(result)
+    return rows_affected(result)
 
 
 async def setup_link_by_token(
@@ -564,7 +560,7 @@ async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetim
         .where(ApiKey.user_key == user_key, ApiKey.revoked_at.is_(None))
         .values(revoked_at=now)
     )
-    return _changed(result)
+    return rows_affected(result)
 
 
 # --- the administrator's list of people ------------------------------------------------------
@@ -720,7 +716,7 @@ async def tombstone_user(session: AsyncSession, user_key: int, now: dt.datetime)
             require_passkey=False,
         )
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 # --- passkeys and passkey flows (statements A8 and A9) -------------------------------------
@@ -853,7 +849,7 @@ async def use_passkey(
         .where(Passkey.passkey_key == passkey_key, Passkey.sign_count == expected_count)
         .values(sign_count=new_count, backed_up=backed_up, last_used_at=now)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 async def delete_sign_in_leftovers(session: AsyncSession, user_key: int) -> None:
@@ -966,14 +962,14 @@ async def delete_expired_sessions(session: AsyncSession, before: dt.datetime) ->
         select(UserSession.session_key).where(UserSession.expires_at < before).limit(PRUNE_BATCH)
     )
     result = await session.execute(delete(UserSession).where(UserSession.session_key.in_(doomed)))
-    return _changed(result)
+    return rows_affected(result)
 
 
 async def delete_expired_flows(session: AsyncSession, before: dt.datetime) -> int:
     """Delete up to ``PRUNE_BATCH`` sign-in flows past their expiry (A14, ``ix_auth_flows_expires``)."""
     keys = select(AuthFlow.flow_key).where(AuthFlow.expires_at < before).limit(PRUNE_BATCH)
     result = await session.execute(delete(AuthFlow).where(AuthFlow.flow_key.in_(keys)))
-    return _changed(result)
+    return rows_affected(result)
 
 
 async def prune_audit(session: AsyncSession, before: dt.datetime) -> int:

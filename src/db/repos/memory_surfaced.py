@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from src.config.advisory_locks import LIBRARY_TODAY_PICK
 from src.db.repos.library_memory_reads import NOT_ABOUT_EXCLUDED, and_conjuncts
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -202,7 +203,7 @@ async def insert_picks(
             'years': [p.years for p in picks],
         },
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def mark_opened(
@@ -213,4 +214,4 @@ async def mark_opened(
     result = await session.execute(
         OPENED_SQL, {'project': project, 'memory_id': memory_id, 'day': day, 'now': now}
     )
-    return bool(getattr(result, 'rowcount', 0))
+    return bool(rows_affected(result))

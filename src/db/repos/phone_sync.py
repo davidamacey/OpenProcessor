@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import text
 
 from src.db.models.phone import MARK_ALBUM, MARK_ALBUM_MEMBER, MARK_PHOTO
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -440,7 +441,7 @@ async def prune_batch(session: AsyncSession, project: uuid.UUID, cutoff: int) ->
     found = await session.execute(
         text(S8_PRUNE), {'project': project, 'cutoff': str(cutoff), 'batch': PRUNE_BATCH}
     )
-    deleted = int(found.rowcount or 0)  # type: ignore[attr-defined]
+    deleted = rows_affected(found)
     if deleted:
         await session.execute(text(S8_FLOOR), {'project': project, 'cutoff': str(cutoff)})
     return deleted
@@ -450,7 +451,7 @@ async def expire_connect_codes(session: AsyncSession, project: uuid.UUID) -> int
     found = await session.execute(
         text(CONNECT_CODES_EXPIRE), {'project': project, 'batch': PRUNE_BATCH}
     )
-    return int(found.rowcount or 0)  # type: ignore[attr-defined]
+    return rows_affected(found)
 
 
 HIDE_RULE_SQL: Final = (

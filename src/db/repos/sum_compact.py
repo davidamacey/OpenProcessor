@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.repos import sum_cluster_sql as cluster_sql
 from src.db.repos.upserts import fill_template
+from src.db.rowcount import rows_affected
 from src.db.session import project_tx
 from src.domain import review_tabs, tallies
 from src.domain.library_visibility import VISIBILITY_SQL
@@ -286,7 +287,7 @@ async def rebuild_tallies(
             result = await session.execute(
                 text(rebuild_sql(_BY_KIND[kind])).bindparams(_P), {'p': project}
             )
-            corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+            corrected[kind] = rows_affected(result)
     return corrected
 
 
@@ -318,7 +319,7 @@ async def fill_partition(
             if kind == tallies.KIND_CLUSTER_DUP and run is None:
                 continue
             result = await session.execute(text(sql).bindparams(_P, _PART), params)
-            corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+            corrected[kind] = rows_affected(result)
     return corrected
 
 
@@ -342,7 +343,7 @@ async def write_partition_cards(session: AsyncSession, partition_id: uuid.UUID) 
     result = await session.execute(
         text(cluster_sql.partition_cards()).bindparams(_PART), {'part': partition_id}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 _OWN_XID = text('SELECT pg_current_xact_id()::text')

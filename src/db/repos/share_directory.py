@@ -43,6 +43,7 @@ from src.db.models.sharing import (
     ShareLinkSession,
     UserGroupMember,
 )
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -339,7 +340,7 @@ async def trim_link_sessions(session: AsyncSession, link_key: int, keep: int) ->
     result = await session.execute(
         delete(ShareLinkSession).where(ShareLinkSession.session_key.in_(stale))
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result)
 
 
 async def delete_link_sessions(session: AsyncSession, link_key: int) -> int:
@@ -347,7 +348,7 @@ async def delete_link_sessions(session: AsyncSession, link_key: int) -> int:
     result = await session.execute(
         delete(ShareLinkSession).where(ShareLinkSession.link_key == link_key)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result)
 
 
 def display_names_stmt(user_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:

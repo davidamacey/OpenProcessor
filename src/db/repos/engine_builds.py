@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.training import Model, ModelEngine
+from src.db.rowcount import rows_affected
 from src.domain.storage_keys import make_key
 
 
@@ -102,7 +103,7 @@ def delete_unbuilt_version(session: Session, model_id: uuid.UUID) -> bool:
     result = session.execute(
         delete(Model).where(Model.id == model_id, func.cardinality(Model.labels) == 0, ~has_engine)
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]  # a DELETE returns a CursorResult
+    return bool(rows_affected(result))
 
 
 def latest_model_version(session: Session, name: str) -> ModelVersion | None:
@@ -209,7 +210,7 @@ def fail_building(session: Session, build_job_id: uuid.UUID) -> int:
         .where(ModelEngine.build_job_id == build_job_id, ModelEngine.status == 'building')
         .values(status='failed')
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # an UPDATE returns a CursorResult
+    return rows_affected(result)
 
 
 def ready_names(session: Session) -> set[str]:

@@ -31,6 +31,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -239,7 +241,7 @@ async def upsert_findings(
     result = await session.execute(
         H3_UPSERT_SQL, {'project': project, 'job': job_id, **_columns(rows)}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def upsert_findings_if_current(
@@ -267,7 +269,7 @@ async def upsert_findings_if_current(
             **_columns(rows),
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def resolve_unseen(
@@ -278,7 +280,7 @@ async def resolve_unseen(
     result = await session.execute(
         H3_RESOLVE_UNSEEN_SQL, {'project': project, 'kind': kind, 'prefix': prefix, 'job': job_id}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def resolve_for_photos(
@@ -291,7 +293,7 @@ async def resolve_for_photos(
         H3_RESOLVE_PHOTOS_SQL,
         {'project': project, 'kinds': list(kinds), 'keys': sorted(photo_keys)},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def resolve_paths(
@@ -303,7 +305,7 @@ async def resolve_paths(
     result = await session.execute(
         H3_RESOLVE_PATHS_SQL, {'project': project, 'kind': kind, 'paths': sorted(paths)}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def open_paths(session: AsyncSession, project: uuid.UUID, kind: str) -> list[str]:
@@ -402,7 +404,7 @@ async def mark_checked_if_current(
         H1_MARK_CHECKED_IF_CURRENT_SQL,
         {'project': project, 'keys': keys, 'hashes': [expected[k] for k in keys]},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def uploaded_page(

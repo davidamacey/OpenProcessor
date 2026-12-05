@@ -19,6 +19,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from src.db.repos.queue_controls import RunningJob
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -753,19 +754,15 @@ def truncate_events(session: Session) -> None:
 
 def settle_added_xids(session: Session, settled: str) -> tuple[int, int]:
     """Bring ``photos.added_xid`` and ``claims.added_xid`` at or above ``settled`` down to it; how many of each."""
-    photos = _rowcount(session.execute(SETTLE_PHOTOS_SQL, {'settled': settled}))
+    photos = rows_affected(session.execute(SETTLE_PHOTOS_SQL, {'settled': settled}))
     session.execute(CLAIMS_TRIGGER_OFF_SQL)
-    claims = _rowcount(session.execute(SETTLE_CLAIMS_SQL, {'settled': settled}))
+    claims = rows_affected(session.execute(SETTLE_CLAIMS_SQL, {'settled': settled}))
     session.execute(CLAIMS_TRIGGER_ON_SQL)
     return photos, claims
 
 
 def expire_live_leases(session: Session) -> int:
-    return _rowcount(session.execute(EXPIRE_LEASES_SQL))
-
-
-def _rowcount(result: Any) -> int:
-    return int(result.rowcount)
+    return rows_affected(session.execute(EXPIRE_LEASES_SQL))
 
 
 def finish_restore(session: Session, run_id: uuid.UUID, detail: Mapping[str, Any]) -> bool:

@@ -14,6 +14,7 @@ from sqlalchemy import delete, insert, select, tuple_, update
 
 from src.db.models.library import MediaTrack, MediaTrackPoint
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ async def delete_file_segments(
 async def delete_all_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Every track of the project (their points go with them): the policy ``drop`` keeps none."""
     result = await session.execute(delete(MediaTrack).where(MediaTrack.project_id == project_id))
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def tracks_to_coarsen(

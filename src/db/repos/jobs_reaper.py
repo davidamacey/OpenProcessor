@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.jobs import Job
 from src.db.repos.jobs import UQ_ACTIVE, JobRow, _to_row
+from src.db.rowcount import rows_affected
 from src.domain import job_states as js
 from src.domain.queue_words import EXEMPT_KINDS
 
@@ -32,10 +33,6 @@ if TYPE_CHECKING:
 BATCH = 200
 INTERRUPTED_SETTLE_S = 30
 REDISPATCH_AFTER_S = 120
-
-
-def _count(result: Any) -> int:
-    return int(result.rowcount)
 
 
 def try_tick_lock(session: Session, lock_class: int) -> bool:
@@ -289,7 +286,7 @@ def delete_old_terminal_jobs(
         kinds=kinds,
         statuses=statuses,
     )
-    return _count(session.execute(delete(Job).where(Job.id.in_(ids))))
+    return rows_affected(session.execute(delete(Job).where(Job.id.in_(ids))))
 
 
 CLEAR_SHORT_LIVED_RESULTS = text(
@@ -304,7 +301,7 @@ def clear_short_lived_results(
 ) -> int:
     """Set ``result`` to NULL on up to ``batch`` terminal jobs of ``kinds`` that finished more than
     ``max_age`` ago (``ix_jobs_result_age``: kind, finished_at, where the result is not null). The row stays."""
-    return _count(
+    return rows_affected(
         session.execute(
             CLEAR_SHORT_LIVED_RESULTS,
             {'kinds': list(kinds), 'terminal': sorted(js.TERMINAL), 'age': max_age, 'batch': batch},
@@ -314,7 +311,7 @@ def clear_short_lived_results(
 
 def delete_stale_workers(session: Session, max_age: timedelta) -> int:
     """``worker_capabilities`` not seen for ``max_age``."""
-    return _count(
+    return rows_affected(
         session.execute(
             text('DELETE FROM worker_capabilities WHERE seen_at < now() - :age'), {'age': max_age}
         )
@@ -323,7 +320,7 @@ def delete_stale_workers(session: Session, max_age: timedelta) -> int:
 
 def delete_stale_gpu_devices(session: Session, max_age: timedelta) -> int:
     """``gpu_devices`` not seen for ``max_age`` and held by no reservation."""
-    return _count(
+    return rows_affected(
         session.execute(
             text(
                 'DELETE FROM gpu_devices WHERE seen_at < now() - :age AND NOT EXISTS '
@@ -338,6 +335,6 @@ def delete_stale_gpu_devices(session: Session, max_age: timedelta) -> int:
 
 
 def delete_expired_claims(session: Session) -> int:
-    return _count(
+    return rows_affected(
         session.execute(text('DELETE FROM stream_worker_claims WHERE lease_expires_at < now()'))
     )

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import and_, bindparam, delete, func, insert, or_, select, text, update
 
 from src.db.models.accounts import ApiKey, AuditEvent, AuthFlow, Passkey, User, UserSession
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -76,10 +77,6 @@ REVOKE_JOB_KEYS_SQL: Final = (
     .values(revoked_at=func.now())
 )
 """Every live job key, over the partial index ``ix_api_keys_job`` (``job_id IS NOT NULL AND revoked_at IS NULL``)."""
-
-
-def _rowcount(result: Any) -> int:
-    return int(result.rowcount)
 
 
 def _rows(session: Session, statement: Any) -> list[dict[str, Any]]:
@@ -235,7 +232,7 @@ def disable_people(session: Session, user_keys: Sequence[int]) -> int:
         )
         .values(state='disabled', disabled_at=func.now(), updated_at=func.now())
     )
-    return _rowcount(result)
+    return rows_affected(result)
 
 
 def replace_passkeys(
@@ -271,12 +268,12 @@ def revoke_services_not_in(session: Session, live_ids: Sequence[uuid.UUID]) -> i
     if live_ids:
         statement = statement.where(~_KEYS.c.id.in_(live_ids))
     result = session.execute(statement.values(revoked_at=func.now()))
-    return _rowcount(result)
+    return rows_affected(result)
 
 
 def clear_auth_flows(session: Session) -> int:
     """Setup links and ceremonies of the backup's day are no use today."""
-    return _rowcount(session.execute(delete(_FLOWS)))
+    return rows_affected(session.execute(delete(_FLOWS)))
 
 
 def append_audit(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -289,11 +286,11 @@ def append_audit(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
 
 
 def revoke_all_sessions(session: Session) -> int:
-    return _rowcount(session.execute(REVOKE_SESSIONS_SQL))
+    return rows_affected(session.execute(REVOKE_SESSIONS_SQL))
 
 
 def revoke_job_keys(session: Session) -> int:
-    return _rowcount(session.execute(REVOKE_JOB_KEYS_SQL))
+    return rows_affected(session.execute(REVOKE_JOB_KEYS_SQL))
 
 
 def append_restore_audit(session: Session, run_id: uuid.UUID, count: int) -> None:

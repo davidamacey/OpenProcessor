@@ -28,6 +28,7 @@ from src.db.models import HoldoutFreeze, LabelOperation, Project, ProjectState
 from src.db.models.config import PROJECT_STATE_KEYS
 from src.db.models.datasets import LABEL_OPERATION_STATUSES
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.domain.library_operations import LIBRARY_OPERATION_KINDS
 from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
@@ -224,7 +225,7 @@ async def forget_holdout_freeze(
             HoldoutFreeze.is_current.is_(False),
         )
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]
+    return bool(rows_affected(result))
 
 
 async def load_holdout_freezes(
@@ -399,7 +400,7 @@ async def save_label_operation(
         .where(LabelOperation.project_id == project_id, LabelOperation.id == op_id)
         .values(**values)
     )
-    if result.rowcount != 1:  # type: ignore[attr-defined]
+    if rows_affected(result) != 1:
         msg = f'no label operation {op_id}'
         raise RecordNotFoundError(msg)
 
@@ -496,7 +497,7 @@ async def _prune_group(
             LabelOperation.id.in_(ids), LabelOperation.status.notin_(('writing', 'undoing'))
         )
     )
-    return result.rowcount  # type: ignore[attr-defined,no-any-return]
+    return rows_affected(result)
 
 
 async def prune_label_operations(

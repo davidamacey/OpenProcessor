@@ -42,6 +42,7 @@ from src.db.models.sharing import (
     UserGroup,
     UserGroupMember,
 )
+from src.db.rowcount import rows_affected
 from src.schemas.curation.sharing import MAX_GRANTS
 
 
@@ -252,7 +253,7 @@ async def set_grant_role(
         .where(ShareGrant.share_key == share_key, ShareGrant.grant_id == grant_id)
         .values(role=role)
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return bool(rows_affected(result))
 
 
 async def delete_grant(session: AsyncSession, share_key: int, grant_id: uuid.UUID) -> bool:
@@ -260,7 +261,7 @@ async def delete_grant(session: AsyncSession, share_key: int, grant_id: uuid.UUI
     result = await session.execute(
         delete(ShareGrant).where(ShareGrant.share_key == share_key, ShareGrant.grant_id == grant_id)
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return bool(rows_affected(result))
 
 
 # --- leaving ------------------------------------------------------------------------------------
@@ -273,7 +274,7 @@ async def delete_direct_grant(session: AsyncSession, share_key: int, user_key: i
             ShareGrant.share_key == share_key, ShareGrant.grantee_user_key == user_key
         )
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return bool(rows_affected(result))
 
 
 def group_grant_exists_stmt(share_key: int, user_key: int) -> Select[*tuple[Any, ...]]:

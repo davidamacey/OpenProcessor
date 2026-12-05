@@ -9,21 +9,18 @@ two requests that both extend write one value and neither can lengthen a session
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import update
 
 from src.db.models.accounts import User, UserSession
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
     import datetime as dt
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-
-def _changed(result: Any) -> int:
-    return int(result.rowcount)
 
 
 async def set_pin_hash(
@@ -59,7 +56,7 @@ async def extend_elevation(
         )
         .values(elevated_until=until)
     )
-    return _changed(result) == 1
+    return rows_affected(result) == 1
 
 
 async def end_user_elevation(session: AsyncSession, user_key: int) -> int:
@@ -73,4 +70,4 @@ async def end_user_elevation(session: AsyncSession, user_key: int) -> int:
         )
         .values(elevated_at=None, elevated_until=None)
     )
-    return _changed(result)
+    return rows_affected(result)

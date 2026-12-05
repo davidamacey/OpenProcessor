@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.photos import PhotoProvenance
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_uuid, to_wire
 
 
@@ -181,4 +182,4 @@ async def delete_import_provenance(
             PhotoProvenance.project_id == project_id, PhotoProvenance.import_id == import_id
         )
     )
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return rows_affected(result)

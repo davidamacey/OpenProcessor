@@ -29,6 +29,7 @@ from sqlalchemy.types import BigInteger
 
 from src.db.models.boxes import BoxText
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -245,4 +246,4 @@ async def delete_votes(
     result = await session.execute(
         DELETE_VOTES, {'project': project_id, 'reader': VOTE_READER, 'keys': list(box_keys)}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

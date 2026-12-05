@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import text
 
 from src.db.repos.library_memory_reads import and_conjuncts
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ async def _mark(
         text(_UPSERT.format(at=at, count=count)),
         {'project': project, 'now': now, 'keys': keys},
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def mark_shown(

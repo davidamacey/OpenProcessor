@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from src.db.repos.reindex_reads import EMBEDDED_BOX_STATES
+from src.db.rowcount import rows_affected
 from src.db.vector_ddl import qualified_of
 
 
@@ -82,4 +83,4 @@ async def drop_vectors_of_dropped_boxes(
         text(drop_vectors_of_dropped_boxes_sql(qualified_of(lock_key, space))),
         {'items': items, 'states': list(EMBEDDED_BOX_STATES)},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

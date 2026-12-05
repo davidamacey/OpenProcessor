@@ -70,6 +70,7 @@ from src.db.repos.config_base import (
     check_scope,
     get_epoch,
 )
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -357,7 +358,7 @@ async def delete_config(
             )
     except IntegrityError as exc:
         raise ConfigInUseError(name) from exc
-    if result.rowcount == 0:  # type: ignore[attr-defined]
+    if rows_affected(result) == 0:
         raise RevisionConflictError(await _current_revision(session, project_id, kind, name))
     await bump_epoch(session, project_id)
 

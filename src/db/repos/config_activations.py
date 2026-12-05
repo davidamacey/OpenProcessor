@@ -32,6 +32,7 @@ from src.db.repos.config_base import (
     AxisKindError,
     bump_epoch,
 )
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -197,7 +198,7 @@ async def _cas_delete(
             ConfigActivation.revision == held.revision,
         )
     )
-    if result.rowcount == 0:  # type: ignore[attr-defined]
+    if rows_affected(result) == 0:
         raise ActiveConflictError(None)
 
 

@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.training import DatasetExport
+from src.db.rowcount import rows_affected
 from src.domain.storage_keys import make_key
 
 
@@ -102,11 +103,11 @@ async def insert_export(
             _INSERT_MEMBERS.execution_options(preserve_rowcount=True),
             {'export_id': export_id, 'project_id': project_id, 'keys': batch},
         )
-        stored += result.rowcount  # type: ignore[attr-defined]
+        stored += rows_affected(result)
     return stored
 
 
 def delete_export(session: Session, export_id: uuid.UUID) -> bool:
     """Delete one export row by its primary key (its members cascade); ``False`` when absent."""
     result = session.execute(delete(DatasetExport).where(DatasetExport.id == export_id))
-    return bool(result.rowcount)  # type: ignore[attr-defined]
+    return bool(rows_affected(result))

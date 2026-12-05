@@ -13,6 +13,7 @@ from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.models.items import Detection, Item, ItemRegionResult
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_uuid, to_wire
 
 
@@ -138,7 +139,7 @@ async def delete_items(session: AsyncSession, item_keys: Iterable[int]) -> int:
     if not wanted:
         return 0
     result = await session.execute(delete(Item).where(any_of(Item.item_key, wanted)))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 def in_parent_classes(project_id: uuid.UUID, parent_classes: Sequence[str]) -> ColumnElement[bool]:

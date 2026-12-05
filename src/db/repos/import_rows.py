@@ -16,6 +16,7 @@ from sqlalchemy import delete
 from src.db.models.boxes import RegionBox
 from src.db.models.items import ClassOpinion, Detection, ItemNote
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -47,7 +48,7 @@ async def delete_import_rows(
         result = await session.execute(
             delete(model).where(model.import_id == import_id, any_of(model.item_key, wanted))
         )
-        counts.append(int(result.rowcount or 0))  # type: ignore[attr-defined]  # a DML result
+        counts.append(rows_affected(result))
     opinions, notes, boxes, detections = counts
     return DeletedImportRows(detections, boxes, opinions, notes)
 

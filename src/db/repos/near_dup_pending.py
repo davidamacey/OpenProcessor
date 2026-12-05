@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.near_dup import NearDupPending
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -106,7 +107,7 @@ async def drain_claimed(session: AsyncSession, job_id: uuid.UUID, member_ids: It
                 NearDupPending.member_id.in_(ids[start : start + CHUNK]),
             )
         )
-        done += result.rowcount  # type: ignore[attr-defined]
+        done += rows_affected(result)
     return done
 
 

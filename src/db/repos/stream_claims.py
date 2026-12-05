@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -91,7 +93,7 @@ def release(session: Session, kind: str, project: uuid.UUID, me: str) -> bool:
         ),
         {'kind': kind, 'project': project, 'me': me},
     )
-    return bool(deleted.rowcount)  # type: ignore[attr-defined]  # a DELETE returns a CursorResult
+    return bool(rows_affected(deleted))
 
 
 def release_all(session: Session, kind: str, me: str) -> int:
@@ -100,7 +102,7 @@ def release_all(session: Session, kind: str, me: str) -> int:
         text('DELETE FROM stream_worker_claims WHERE worker_kind = :kind AND worker_id = :me'),
         {'kind': kind, 'me': me},
     )
-    return int(deleted.rowcount)  # type: ignore[attr-defined]  # a DELETE returns a CursorResult
+    return rows_affected(deleted)
 
 
 def forget_worker(session: Session, me: str) -> None:

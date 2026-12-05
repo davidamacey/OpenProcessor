@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.config.region_state import RegionStatus
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ async def delete_vlm_opinions(session: AsyncSession, item_keys: Sequence[int]) -
     if not item_keys:
         return 0
     result = await session.execute(_DELETE_VLM, {'keys': sorted(set(item_keys))})
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 _REPROPOSE = text(
@@ -163,7 +164,7 @@ async def delete_detections(
             'keep': sorted(set(keep_prompts)),
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def reset_region_results(

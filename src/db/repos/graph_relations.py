@@ -22,6 +22,7 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.models.library_graph import EntityRelation
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 from src.domain.graph_model import RELATIONS, SYMMETRIC, StageResult
 
 
@@ -178,5 +179,5 @@ async def write_diff(
                 'dst': [d for _, d in chunk],
             },
         )
-        deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+        deleted += rows_affected(result)
     return StageResult(written=written, deleted=deleted, unchanged=len(wanted_pairs) - written)

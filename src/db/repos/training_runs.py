@@ -16,6 +16,7 @@ from sqlalchemy import delete, exists, func, select, text, update
 from src.db.models.jobs import Job
 from src.db.models.training import Model, TrainingRun
 from src.db.repos import job_events, jobs as jobs_repo
+from src.db.rowcount import rows_affected
 from src.domain import job_states as js
 from src.domain.storage_keys import make_key
 
@@ -174,7 +175,7 @@ def delete_runs(session: Session, job_ids: Sequence[uuid.UUID]) -> int:
         return 0
     removed = session.execute(delete(TrainingRun).where(TrainingRun.job_id.in_(job_ids)))
     session.execute(delete(Job).where(Job.id.in_(job_ids)))
-    return int(removed.rowcount or 0)  # type: ignore[attr-defined]
+    return rows_affected(removed)
 
 
 def get(session: Session, job_id: uuid.UUID) -> RunRow | None:

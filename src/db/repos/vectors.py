@@ -28,6 +28,7 @@ from sqlalchemy import text
 from src.db.models.items import VectorGap
 from src.db.repos.embedding_spaces import SpaceRow, get_space
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 from src.db.vector_ddl import SpaceName, qualified_of
 from src.db.vector_names import checked_table
 from src.domain.embedding_spaces import Target
@@ -114,7 +115,7 @@ async def insert_vectors(
             'vecs': [vector_literal(r.embedding) for r in rows],
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 # PostgreSQL refuses COPY FROM into a table with row-level security ("COPY FROM not supported with
@@ -193,7 +194,7 @@ async def _replace_in(
     )
     await session.execute(text(delete_gaps_sql()), {'space': space_id, 'keys': sorted(latest)})
     await session.execute(text(CLEAR_STAGING))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def replace_vectors(
@@ -290,7 +291,7 @@ async def delete_vectors(
             ),
             {'keys': keys},
         )
-        deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+        deleted += rows_affected(result)
     return deleted
 
 
@@ -311,7 +312,7 @@ async def delete_box_vectors_of_items(
         result = await session.execute(
             text(delete_box_vectors_of_items_sql(table)), {'items': items}
         )
-        deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+        deleted += rows_affected(result)
     return deleted
 
 
