@@ -423,26 +423,52 @@ def test_not_and_without_make_a_none_rule():
     assert parsed('without crowds').words == ('without', 'crowds')
 
 
-def test_or_over_a_part_no_rule_can_hold_is_not_built_and_the_words_stay():
-    # an album has no rule field and a meaning is refused in a rule (a smart album's rules hold none)
-    r = parsed('dogs or Summer in Rome')
+def test_or_over_a_meaning_is_not_built_and_the_words_stay():
+    # a meaning is refused in a rule (a smart album's rules hold none)
+    r = parsed('dogs or beach day')
     assert r.chips == ()
-    assert r.words == ('dogs', 'or', 'Summer', 'Rome')
-    r = parsed('not Summer in Rome')
-    assert r.chips == ()
-    assert r.words == ('not', 'Summer', 'Rome')
-
-
-def test_a_not_before_an_album_or_a_meaning_never_becomes_a_positive_chip():
-    r = parsed('Anna not in the Wedding album', album_vocabulary())
-    assert shape(r) == [('person', 'person:p-anna')]
-    assert r.words == ('not', 'Wedding', 'album')
-    r = parsed('not at the beach day')  # a meaning
+    assert r.words == ('dogs', 'or', 'beach', 'day')
+    r = parsed('not at the beach day')
     assert r.chips == ()
     assert r.words == ('not', 'beach', 'day')
+
+
+def test_or_between_a_keyword_and_an_album_is_one_any_rule_over_both_fields():
+    # H026 of the sentence kit: "market or garden on 5 June 2018", a keyword and an album
+    garden = read('album', 'a-garden', 'Garden', 9, album='a-garden')
+    market = read('keyword', 'market', 'market', 12, keyword=['market'])
+    vocab = vocabulary(
+        names={
+            **vocabulary().names,
+            'album': names('album', ('garden', garden)),
+            'keyword': names('keyword', ('market', market)),
+        }
+    )
+    r = parsed('market or garden on 5 June 2018', vocab)
+    assert sorted(c.kind for c in r.chips) == ['date', 'rule']
+    rule = next(c for c in r.chips if c.kind == 'rule')
+    assert rule.rule == {
+        'match': 'any',
+        'rules': [
+            {'field': 'keyword', 'op': 'contains_any', 'value': ['market']},
+            {'field': 'album', 'op': 'in', 'value': ['a-garden']},
+        ],
+    }
+    assert rule.typed == 'market or garden'
+    assert r.words == ()
+
+
+def test_not_before_an_album_is_a_none_rule_and_never_a_positive_chip():
+    r = parsed('Anna not in the Wedding album', album_vocabulary())
+    assert [c.kind for c in r.chips] == ['person', 'rule']
+    assert r.chips[1].rule == {
+        'match': 'none',
+        'rules': [{'field': 'album', 'op': 'in', 'value': ['a-wed']}],
+    }
+    assert 'album:a-wed' not in [c.chip_id for c in r.chips]
     r = parsed('wedding or pizza', album_vocabulary())  # an album or a keyword
-    assert r.chips == ()
-    assert r.words == ('wedding', 'or', 'pizza')
+    assert [c.kind for c in r.chips] == ['rule']
+    assert r.words == ()
 
 
 def test_a_part_a_not_precedes_is_never_a_flat_chip():
@@ -462,8 +488,9 @@ def test_every_rule_this_builds_is_one_the_rule_validator_takes():
     from src.db.queries.library_filter import rule_fields
     from src.domain.library_rules import validate_rule
 
-    for text in ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji'):
-        for chip in parsed(text).chips:
+    cases = ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji')
+    for text in (*cases, 'wedding or pizza', 'Anna not in the Wedding album'):
+        for chip in parsed(text, album_vocabulary()).chips:
             if chip.rule is not None:
                 validate_rule(chip.rule, rule_fields(), kind='smart_album')
 
