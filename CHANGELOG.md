@@ -73,6 +73,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - **A transcript from OpenTranscribe is a caption track written by the one caption store and read by the one caption parser.** Its cues keep their speakers (the WebVTT voice span, `Cue.speaker`), a finished transcript with no speech stays a finished, empty transcript, and a language change writes the new file and removes the old after the commit. OpenTranscribe's own statements, parser and key helper are gone; `tests/library/test_caption_writers.py` fails for a second writer of the caption rows or a second importer of webvtt-py.
 - **The shortest password is a setting, `OP_PASSWORD_MIN_LENGTH`, 8 to 64 and 8 by default** (it was fixed at 15); a value outside the range refuses the start, and a public install should raise it to 15. The common-password list is optional: with no `src/domain/common_passwords.txt` there is no blocklist and the API logs that once at start, instead of answering 503 `password_list_unavailable` (that code is gone). The gate kits give the people they make one generic password, `OP_TEST_PASSWORD` or `openprocessor-test`.
 
+### Removed
+
+- **`POST /curation/projects/{project}/vlm/verify_region_batch` and `/vlm/region_visible_batch` are gone.** No screen, script or worker called them (the region worker asks its labeler in process), so the two routes, their request models, the `vlm_verify_region_batch` job kind with its image staging and the periodic staging sweep are deleted. `POST /vlm/label_batch` stays.
+
 ### Fixed
 
 - **One library's face tiles no longer hold up every other library's jobs.** The `library_face_thumbs` job opened and closed an image-engine pool for every photo and ran a whole library in one go on the single library worker, so other projects' library jobs (people, places, keywords, events, memories) waited behind it for an hour or more. It now keeps one engine pool for the run, reads the store once per page to find the photos that still need a tile (and asks the photo front once per page for those whose row holds no content), and is pausable and sliced: after 600 seconds it saves its place and goes to the back of the queue.

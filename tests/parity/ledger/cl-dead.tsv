@@ -1,3 +1,20 @@
 # Lane cl-dead (code cleanup L1): production symbols with no caller are deleted with the tests that only pinned them.
 tests/db/test_prints_plans.py::test_p4_the_documents_that_hold_a_set_of_photos_use_the_photo_index	gone: documents_holding and HOLDING_SQL had no caller and are deleted; ix_print_members_photo stays as the index of the erased photo's rows
 tests/curation/test_mismatch_reason.py::test_mismatch_reason_rules	gone: mismatch_reason was called only by the deleted disagreement_reason and by this test; nothing serves a per-item reason on a mismatches tab
+# VLM batch routes with no client: verify_region_batch and region_visible_batch, their job kind, staging and sweep.
+tests/config/test_trigger_job_kinds.py::test_the_vlm_batch_kinds_are_plain_jobs	python: tests/config/test_trigger_job_kinds.py::test_the_vlm_batch_kind_is_a_plain_job
+tests/curation/test_verify_region_batch_no_verdict.py::test_all_no_verdict_returns_empty_results	gone: run_verify_region_batch and its route are deleted; no client called them
+tests/curation/test_verify_region_batch_no_verdict.py::test_candidate_text_is_echoed_and_results_follow_input_order	gone: run_verify_region_batch and its route are deleted; no client called them
+tests/curation/test_verify_region_batch_no_verdict.py::test_no_verdict_crop_is_omitted_not_a_reject	gone: run_verify_region_batch and its route are deleted; no client called them; the labeler's own no-verdict rule is pinned by tests/curation/test_vlm_verify_batch_answer.py
+tests/curation/test_vlm_batch_pack_default.py::test_region_visible_batch_uses_the_active_pack_not_a_stale_settings_key	gone: the region_visible_batch route is deleted; the region worker calls the labeler in process
+tests/curation/test_vlm_batch_pack_default.py::test_verify_region_batch_pins_the_active_pack_not_a_stale_settings_key	python: tests/curation/test_vlm_batch_pack_default.py::test_label_batch_pins_the_active_pack_not_a_stale_settings_key
+tests/curation/test_vlm_batch_routes_enqueue.py::test_a_failed_enqueue_removes_the_staged_images	gone: the verify_region_batch route and its image staging are deleted
+tests/curation/test_vlm_batch_routes_enqueue.py::test_an_orphan_prefix_is_removed_only_after_the_grace	gone: the staging sweep is deleted with the image staging
+tests/curation/test_vlm_batch_routes_enqueue.py::test_the_sweep_removes_a_cancelled_queued_jobs_images_and_keeps_a_running_ones	gone: the staging sweep is deleted with the image staging
+tests/curation/test_vlm_batch_routes_enqueue.py::test_verify_region_batch_stages_the_images_and_keeps_them_out_of_params	gone: the verify_region_batch route and its image staging are deleted
+tests/live/test_live_vlm.py::test_vlm_region_visible_batch_honours_an_explicit_negative	gone: the region_visible_batch route is deleted; the region worker's Stage A reads the fake's region_visible answer in the live region tests
+tests/live/test_live_vlm.py::test_vlm_verdict_key_matches_the_shipped_prompt	gone: the verify_region_batch route is deleted; the verdict key is parsed by the labeler, pinned by tests/curation/test_vlm_verify_batch_answer.py and the live assist verify test
+tests/live/test_live_vlm.py::test_vlm_verify_region_batch_rejects_bad_input	gone: the verify_region_batch route is deleted
+tests/live/test_live_vlm.py::test_vlm_verify_region_batch_returns_ordered_verdicts	gone: the verify_region_batch route is deleted; the live assist verify test persists the verdicts
+tests/tasks/test_vlm_verify_staging_cleanup.py::test_the_staged_images_are_gone_after_a_failed_job	gone: the vlm_verify_region_batch job and its staging are deleted
+tests/tasks/test_vlm_verify_staging_cleanup.py::test_the_staged_images_are_gone_after_a_finished_job	gone: the vlm_verify_region_batch job and its staging are deleted

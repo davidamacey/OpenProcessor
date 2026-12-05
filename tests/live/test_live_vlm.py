@@ -17,13 +17,12 @@ depend on in-process state afterwards.
 
 from __future__ import annotations
 
-import base64
 from typing import Any
 
 import pytest
 
 from ._record import cohort_crop_ids, history, item_doc, newest_vlm_raw_label
-from .conftest import API_URL, VERIFY_DATA_DIR, compose, wait_job, wait_until
+from .conftest import API_URL, compose, wait_job, wait_until
 
 
 pytestmark = pytest.mark.live
@@ -43,18 +42,6 @@ def _batch(api_client: Any, route: str, payload: dict[str, Any]) -> dict[str, An
     assert job['status'] == 'completed', job
     result: dict[str, Any] = job['result']
     return result
-
-
-@pytest.fixture(scope='module')
-def sample_jpeg_b64() -> str:
-    """One of the seeded source JPEGs, base64-encoded.
-
-    The batch VLM endpoints take caller-supplied JPEG bytes rather than
-    re-deriving a crop, so the test supplies real pixels.
-    """
-    images = sorted((VERIFY_DATA_DIR / 'images').glob('*.jpg'))
-    assert images, f'no seeded images under {VERIFY_DATA_DIR / "images"}'
-    return base64.b64encode(images[0].read_bytes()).decode()
 
 
 def test_vlm_label_batch_persists_the_exact_fake_answer(api_client: Any, fake_vlm: Any) -> None:
@@ -136,101 +123,6 @@ def test_assist_verify_persists_the_verdict(api_client: Any, fake_vlm: Any) -> N
         src = item_doc(api_client, crop_id)
         assert src['region_verified'] is True, crop_id
         assert src['region_reason'], crop_id
-
-
-def test_vlm_verify_region_batch_returns_ordered_verdicts(
-    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
-) -> None:
-    crop_ids = cohort_crop_ids('rgnfp', 3)
-    payload = {
-        'items': [
-            {
-                'crop_id': crop_id,
-                'region_image_b64': sample_jpeg_b64,
-                'candidate_text': f'candidate-{i}',
-            }
-            for i, crop_id in enumerate(crop_ids)
-        ]
-    }
-    results = _batch(api_client, '/vlm/verify_region_batch', payload)['results']
-    assert [r['crop_id'] for r in results] == crop_ids
-    for i, result in enumerate(results):
-        assert result['is_region'] is True, result
-        assert result['confidence'] == 'high'
-        assert result['candidate_text'] == f'candidate-{i}'
-
-
-def test_vlm_verify_region_batch_rejects_bad_input(api_client: Any, sample_jpeg_b64: str) -> None:
-    crop_id = cohort_crop_ids('rgnfp', 1)[0]
-    bad_b64 = api_client.post(
-        '/vlm/verify_region_batch',
-        json={'items': [{'crop_id': crop_id, 'region_image_b64': 'not base64!!'}]},
-    )
-    assert bad_b64.status_code == 400, bad_b64.text
-
-    duplicate = api_client.post(
-        '/vlm/verify_region_batch',
-        json={
-            'items': [
-                {'crop_id': crop_id, 'region_image_b64': sample_jpeg_b64},
-                {'crop_id': crop_id, 'region_image_b64': sample_jpeg_b64},
-            ]
-        },
-    )
-    assert duplicate.status_code == 400, duplicate.text
-
-
-def test_vlm_verdict_key_matches_the_shipped_prompt(
-    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
-) -> None:
-    """The built-in prompt pack asks the model to answer with `is_region`
-    (vlm_prompts.GENERIC_ITEM_PACK.region_user / region_batch_user), and
-    both region parsers in vlm_labeler_verify.py now read `is_region` too — a
-    model that follows the shipped prompt exactly is parsed correctly.
-
-    The fake defaults to `is_region` already; setting it explicitly here
-    just documents the invariant this test exists to protect.
-    """
-    fake_vlm.post('/__control', json={'region_verdict_key': 'is_region'})
-    crop_ids = cohort_crop_ids('rgnfp', 2)
-    results = _batch(
-        api_client,
-        '/vlm/verify_region_batch',
-        {
-            'items': [
-                {'crop_id': crop_id, 'region_image_b64': sample_jpeg_b64} for crop_id in crop_ids
-            ]
-        },
-    )['results']
-    assert all(r['is_region'] is True for r in results), results
-
-
-def test_vlm_region_visible_batch_honours_an_explicit_negative(
-    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
-) -> None:
-    """The visibility endpoint fails *open* to True on any RPC/parse
-    failure, so only an explicit negative distinguishes "the fake was
-    understood" from "the fake was ignored"."""
-    fake_vlm.post('/__control', json={'region_visible': False})
-    crop_ids = cohort_crop_ids('cnd10002', 3)
-
-    resp = api_client.post(
-        '/vlm/region_visible_batch',
-        json={
-            'items': [{'crop_id': crop_id, 'image_b64': sample_jpeg_b64} for crop_id in crop_ids]
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    visible = resp.json()['visible']
-    assert set(visible) == set(crop_ids)
-    assert all(v is False for v in visible.values()), visible
-
-    fake_vlm.post('/__control', json={'region_visible': True})
-    resp = api_client.post(
-        '/vlm/region_visible_batch',
-        json={'items': [{'crop_id': crop_ids[0], 'image_b64': sample_jpeg_b64}]},
-    )
-    assert resp.json()['visible'][crop_ids[0]] is True
 
 
 def test_state_survives_an_api_container_restart(api_client: Any) -> None:

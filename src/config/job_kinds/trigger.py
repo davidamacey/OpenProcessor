@@ -45,13 +45,4 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=3 * 3600 + 15 * 60,
         max_queue_wait_s=3600,
     ),
-    JobKind(
-        name='vlm_verify_region_batch',
-        task_name='op.vlm.verify_region_batch',
-        queue=TaskQueues.JOBS,
-        project_scope='project',
-        soft_limit_s=3 * 3600,
-        hard_limit_s=3 * 3600 + 15 * 60,
-        max_queue_wait_s=3600,
-    ),
 )

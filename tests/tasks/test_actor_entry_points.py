@@ -274,7 +274,7 @@ def test_every_task_the_real_app_registers_runs_its_body_as_the_system(
 ) -> None:
     names = sorted(worker_app.tasks)
     assert 'op.periodic.reaper' in names  # the registry is populated: the check is not vacuous
-    assert 'op.periodic.vlm_batch_staging_sweep' in names
+    assert 'op.periodic.job_stats' in names
     seen: dict[str, Actor | None] = {}
     for name in names:
         task = worker_app.tasks[name]

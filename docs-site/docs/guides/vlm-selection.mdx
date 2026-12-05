@@ -268,7 +268,7 @@ The same settings for the built-in endpoint: `OP_VLM_PROVIDER`, `OP_VLM_JSON_MOD
 ## Failed label batches
 
 A provider answering HTTP 4xx (a rejected parameter, a bad key, an unknown model) is a
-configuration error: `vlm_label_batch` and `vlm_verify_region_batch` end `failed` with
+configuration error: `vlm_label_batch` ends `failed` with
 `error_code` `vlm_request_rejected` and a message naming the endpoint, the status and the
 provider's text. It is never retried and never `completed`. A 5xx, a timeout or no connection
 stays `vlm_unreachable` (`result.vlm_unreachable`).

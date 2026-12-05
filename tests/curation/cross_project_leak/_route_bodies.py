@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import uuid
 from typing import Any
-
-from integration.ingest_fakes import jpeg_bytes
 
 from curation.cross_project_leak._constants import (
     CLASS_NAMES,
@@ -115,7 +112,6 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
     # Ingest takes a server path under the source root.
     source = f'{_source_root()}/{slug}'
     img = f'{source}/{slug}-new-0001.jpg'
-    b64 = base64.b64encode(jpeg_bytes(len(slug))).decode('ascii')
     force = {'force': 'true'}
     return {
         ('POST', '/bakeoff/run'): {'json': {'job_id': f'{slug}-job-0001'}},
@@ -166,12 +162,6 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/vlm/endpoints/active/rollback'): {'json': {'expected_active': _VLM_ACTIVE}},
         ('POST', '/vlm/endpoints/deactivate'): {'json': {'expected_active': _VLM_ACTIVE}},
         ('POST', '/vlm/label_batch'): {'json': {'crop_ids': [item]}},
-        ('POST', '/vlm/verify_region_batch'): {
-            'json': {'items': [{'crop_id': item, 'region_image_b64': b64}]}
-        },
-        ('POST', '/vlm/region_visible_batch'): {
-            'json': {'items': [{'crop_id': item, 'image_b64': b64}]}
-        },
         ('POST', '/ingest/image'): {'json': {'path': img}},
         ('POST', '/ingest/batch'): {'json': {'items': [{'path': f'{source}/{slug}-new-0002.jpg'}]}},
         ('POST', '/ingest/path_lookup'): {'json': {'image_paths': [img]}},

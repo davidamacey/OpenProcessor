@@ -1,29 +1,23 @@
-"""The VLM batch routes' work, run by the job handlers: label a list of crops, verify region crops.
+"""The VLM label batch route's work, run by the ``vlm_label_batch`` job handler.
 
-Moved out of the routes so a worker runs it (``vlm_label_batch`` and ``vlm_verify_region_batch``
-jobs). A project without classes or an endpoint that answered nothing is a *result*
-(``no_classes``, ``vlm_unreachable``), not a failure, so the caller backs off as it always did.
-Region images reach the job through the storage seam, never through ``jobs.params``.
+Moved out of the route so a worker runs it. A project without classes or an endpoint that answered
+nothing is a *result* (``no_classes``, ``vlm_unreachable``), not a failure, so the caller backs off as
+it always did.
 """
 
 from __future__ import annotations
 
 import asyncio
-import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.clients.storage.roots import RootedStore
 from src.config import get_curation_config
-from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project_id
-from src.config.storage import staging_dir
 from src.core.logging import get_logger
 from src.db.repos.vlm_work import sendable_crop_ids
 from src.db.session import async_session_factory, project_tx
 from src.domain.job_failure import JobFailedError
-from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import (
     CropCut,
     DerivedPhoto,
@@ -45,9 +39,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
 logger = get_logger(__name__)
-
-STAGING_ROOT = 'staging'
-STAGING_DIR = 'vlm_batch'
 
 #: Long edge of the crops sent to a VLM by the label and region routes.
 VLM_CROP_SIZE = 224
@@ -129,40 +120,6 @@ async def fail_on_rejection(labeler: Any) -> AsyncIterator[None]:
         raise JobFailedError('vlm_request_rejected', msg) from exc
 
 
-def staging_store() -> RootedStore:
-    """The deployment-wide staging root (not a project's), so the route, the handler and the
-    unbound sweep all see one place."""
-    return RootedStore({STAGING_ROOT: staging_dir(base_curation_config())})
-
-
-def staging_prefix(batch_id: str) -> str:
-    return make_key(STAGING_ROOT, STAGING_DIR, batch_id)
-
-
-def stage_images(batch_id: str, images: Sequence[bytes]) -> list[str]:
-    """Write ``images`` under the batch's prefix; the key of each, in order."""
-    store = staging_store()
-    keys = []
-    for index, data in enumerate(images):
-        key = make_key(STAGING_ROOT, STAGING_DIR, batch_id, f'{index:04d}.jpg')
-        store.write_atomic(key, data)
-        keys.append(key)
-    return keys
-
-
-def read_staged(key: str) -> bytes:
-    with staging_store().open_read(key) as handle:
-        return handle.read()
-
-
-def drop_staged(batch_id: str) -> int:
-    return staging_store().delete_prefix(staging_prefix(batch_id))
-
-
-def new_batch_id() -> str:
-    return uuid.uuid4().hex
-
-
 async def _sendable(crop_ids: Sequence[str]) -> list[str]:
     """The wire ids among ``crop_ids`` a class answer may be asked for: no spend on an item whose
     class is locked, or on a holdout, excluded or deleted one (a person's box does not lock the class)."""
@@ -208,31 +165,3 @@ async def run_label_batch(labeler: Any, crop_ids: Sequence[str]) -> dict[str, An
         'new_class_proposals': proposals,
         'force_fit_bypass': dict(ctx.force_fit_bypass),
     }
-
-
-async def run_verify_region_batch(labeler: Any, items: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Verify the staged region crops of ``items`` (``crop_id``, ``key``, ``candidate_text``).
-
-    A ``crop_id`` the VLM gave no verdict for is left out of ``results``, never turned into a
-    reject; the caller diffs the result against what it sent and retries the rest."""
-    from src.services.labeling.vlm_models import RegionCrop
-
-    crops = [RegionCrop(crop_id=i['crop_id'], jpeg_bytes=read_staged(i['key'])) for i in items]
-    async with fail_on_rejection(labeler):
-        verdicts = await labeler.verify_region_batch(crops)
-    by_id = {v.crop_id: v for v in verdicts}
-    results = []
-    for item in items:
-        verdict = by_id.get(item['crop_id'])
-        if verdict is None:
-            continue
-        results.append(
-            {
-                'crop_id': verdict.crop_id,
-                'is_region': verdict.is_region,
-                'confidence': verdict.confidence,
-                'reason': verdict.reason,
-                'candidate_text': item.get('candidate_text'),
-            }
-        )
-    return {'results': results}

@@ -2367,26 +2367,6 @@
       "soft_limit_s": 10800,
       "task_name": "op.vlm.label_batch",
       "writes_store": false
-    },
-    {
-      "api_scopes": [],
-      "auto_resume": false,
-      "exclusive_group": null,
-      "exclusive_scope": "",
-      "gpu_affinity": "none",
-      "hard_limit_s": 11700,
-      "maintenance": false,
-      "max_attempts": 3,
-      "max_queue_wait_s": 3600,
-      "name": "vlm_verify_region_batch",
-      "pausable": false,
-      "project_scope": "project",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 10800,
-      "task_name": "op.vlm.verify_region_batch",
-      "writes_store": false
     }
   ],
   "pause_reasons": [

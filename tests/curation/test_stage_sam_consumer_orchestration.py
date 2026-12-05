@@ -409,7 +409,6 @@ async def test_text_hint_resegment_hit_builds_a_hinted_candidate(h: Harness) -> 
     assert cand.hint_text_confidence == 0.8
     # The crop box mapped into source coordinates through the item box.
     assert cand.bbox_in_source == pytest.approx((0.26, 0.26, 0.74, 0.58))
-    assert t.candidate_text == 'AB12'
     cuts, hint = dict(h.calls)['resegment']
     assert cuts is t.cuts
     assert hint == (0.4, 0.4, 0.6, 0.5)

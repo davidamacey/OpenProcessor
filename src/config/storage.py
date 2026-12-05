@@ -1,7 +1,7 @@
 """Physical directories of the named storage roots (02c section 5), from the existing settings.
 
 No new variable: each root reads where today's code reads it. The ``projects`` root holds
-``<slug>/...`` under ``OP_PROJECTS_DATA_ROOT``; the ``staging`` root holds the client images a queued VLM batch reads (``<state>/staging``);
+``<slug>/...`` under ``OP_PROJECTS_DATA_ROOT``; the ``staging`` root is ``<state>/staging``;
 ``upgrade`` lives under ``OP_STATE_DIR``. ``bakeoff_results`` is the per-project
 bake-off results directory where it already is (``<state>/projects/<slug>/bakeoff_jobs/out``): key
 ``bakeoff_results/<slug>/<job_id>``. Uploaded models keep the key ``models/pytorch_models/<file>``;

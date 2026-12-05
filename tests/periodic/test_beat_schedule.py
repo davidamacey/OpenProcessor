@@ -21,7 +21,6 @@ EXPECTED = {
     'open_vocab_sweep',
     'embedding_backfill',
     'job_stats',
-    'vlm_batch_staging_sweep',
     'upload_sweep',
     'direct_upload_sweep',
     'phone_upload_sweep',
