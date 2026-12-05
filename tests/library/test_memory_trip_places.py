@@ -29,6 +29,21 @@ def _trip(key: int, day: int, label: str | None) -> reads.EventRow:
     return reads.EventRow(key, 'trip', start, start + dt.timedelta(days=3), 40, label, True, None)
 
 
+def _away_event(trip: reads.EventRow) -> reads.EventRow:
+    """An event of the trip's first day, away from home: a trip holds only its days away, so a trip with no such
+    event is no candidate (``ecd8af142``)."""
+    return reads.EventRow(
+        trip.entity_key + 100,
+        'event',
+        trip.start_local,
+        trip.start_local,
+        10,
+        None,
+        True,
+        trip.entity_key,
+    )
+
+
 def _facts(
     monkeypatch: pytest.MonkeyPatch,
     rows: list[reads.EventRow],
@@ -38,7 +53,9 @@ def _facts(
     async def event_rows(
         _s: Any, _p: Any, kind: str, after: Any, _limit: int
     ) -> list[reads.EventRow]:
-        return rows if kind == 'trip' and after is None else []
+        if after is not None:
+            return []
+        return rows if kind == 'trip' else [_away_event(r) for r in rows]
 
     async def counts(_s: Any, _p: Any, keys: Any, *_a: Any) -> dict[int, int]:
         return dict.fromkeys(keys, 40)
