@@ -119,18 +119,26 @@ def expected_ids(run: Run, kind: str, processed: bool) -> set[str]:
     }  # fmt: skip
 
 
-def fetch_zip(visitor: Caller, link_id: str) -> tuple[str | None, bytes | None]:
-    """Start a share zip, wait for it, return ``(export id, bytes)``; ``(id, None)`` when it never completed."""
+def start_zip(visitor: Caller, link_id: str) -> tuple[Answer, str | None, bytes | None]:
+    """Start a share zip and wait for it: ``(the start answer, export id, bytes)``; the id is ``None`` when the
+    product started no zip (a link keeps five a day: ``429 share_zip_limit``) and the bytes are ``None`` when it
+    never completed."""
     ref = visitor.send('POST', f'{w.V}/{link_id}/zip')
     export = ref.pick('export_id', 'id')
     if not export:
-        return None, None
+        return ref, None, None
     deadline = time.monotonic() + ZIP_WAIT_S
     while time.monotonic() < deadline:
         if str(visitor.send('GET', f'{w.V}/{link_id}/zip/{export}').pick('state')) in ZIP_DONE:
-            return str(export), visitor.send('GET', f'{w.V}/{link_id}/zip/{export}/file').body
+            return ref, str(export), visitor.send('GET', f'{w.V}/{link_id}/zip/{export}/file').body
         time.sleep(ZIP_POLL_S)
-    return str(export), None
+    return ref, str(export), None
+
+
+def fetch_zip(visitor: Caller, link_id: str) -> tuple[str | None, bytes | None]:
+    """Start a share zip, wait for it, return ``(export id, bytes)``; ``(id, None)`` when it never completed."""
+    _, export, data = start_zip(visitor, link_id)
+    return export, data
 
 
 def zip_parts(
@@ -451,26 +459,27 @@ def zip_rule_target(m: planted.Manifest, erased: set[str], target: planted.Item)
 
 
 def stale_zip_variants(run: Run, erased: set[str]) -> list[judge.Check]:
-    """The same 410 for a zip whose photo was hidden since, or newly covered by a rule."""
+    """The same 410 for a zip whose photo was hidden since, or newly covered by a rule. Each probe makes its zip
+    on a link of its own (a link keeps five zips a day and the other rows use the ``keep`` link too); a probe
+    whose zip was never made fails with the start answer instead of asking for an export that does not exist."""
     owner, lib = run.person('owner'), run.world.lib()
-    link_id = run.world.links['keep']['link_id']
-    visitor = run.visitor('keep')
     out = []
     target = zip_probe_target(run.manifest, erased)
-    export, _ = fetch_zip(visitor, link_id)
-    sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': True}})
-    a = visitor.send('GET', f'{w.V}/{link_id}/zip/{export}')
-    out.append(
-        judge.Check(
-            'zip_after_hide',
-            f'a zip whose photo was hidden is refused {w.ZIP_STALE_STATUS}',
-            a.status,
-            a.status == w.ZIP_STALE_STATUS,
-        )
-    )
-    sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': False}})
+    made = stale_zip_made(run, 'coarse', 'zip_after_hide', f'a zip whose photo was hidden is refused {w.ZIP_STALE_STATUS}')  # fmt: skip
+    if isinstance(made, judge.Check):
+        out.append(made)
+    else:
+        visitor, link_id, export = made
+        sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': True}})
+        a = visitor.send('GET', f'{w.V}/{link_id}/zip/{export}')
+        sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': False}})
+        out.append(judge.Check('zip_after_hide', f'a zip whose photo was hidden is refused {w.ZIP_STALE_STATUS}', a.status, a.status == w.ZIP_STALE_STATUS))  # fmt: skip
     other = zip_rule_target(run.manifest, erased, target)
-    export, _ = fetch_zip(visitor, link_id)
+    made = stale_zip_made(run, 'drop', 'zip_after_rule', f'a zip whose photo a rule newly covers is refused {w.ZIP_STALE_STATUS}')  # fmt: skip
+    if isinstance(made, judge.Check):
+        out.append(made)
+        return out
+    visitor, link_id, export = made
     day = (other.taken or '2020:01:01')[:10].replace(':', '-')
     rule = owner.send(
         'POST',
@@ -489,3 +498,16 @@ def stale_zip_variants(run: Run, erased: set[str]) -> list[judge.Check]:
         )
     )
     return out
+
+
+def stale_zip_made(
+    run: Run, choice: str, name: str, bar: str
+) -> tuple[Caller, str, str] | judge.Check:
+    """A finished zip of the ``choice`` link: ``(visitor, link id, export id)``, or the failed check that says
+    what answered the start when none was made."""
+    visitor = run.visitor(choice)
+    link_id = run.world.links[choice]['link_id']
+    ref, export, _ = start_zip(visitor, link_id)
+    if export is None:
+        return judge.Check(name, bar, {'zip_start': (ref.status, ref.code)}, False)
+    return visitor, link_id, export
