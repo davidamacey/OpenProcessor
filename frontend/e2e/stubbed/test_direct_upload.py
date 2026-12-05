@@ -18,7 +18,7 @@ from fixtures.contract import fill
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from playwright.sync_api import expect
-from test_ingest import FIXTURES, _base_ingest_stubs
+from test_ingest import DEFAULT_POLICY, FIXTURES, _base_ingest_stubs
 
 
 BUCKET = 'https://bucket.example'
@@ -40,6 +40,8 @@ DIRECT_CONFIG = {
     },
     'batch': {'enabled': True, 'max_items': 256, 'source_roots': []},
     'region_drain': {'poll_interval_s': 10, 'stable_polls': 3},
+    'detector': None,
+    'policy': DEFAULT_POLICY,
 }
 
 
