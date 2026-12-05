@@ -39,7 +39,7 @@ def _patches(stub):
     return [body for (m, _path, body) in stub.calls if m == 'PATCH']
 
 
-def test_the_sidebar_lists_library_settings_in_the_create_group(stub, page, app_url):
+def test_the_sidebar_lists_library_settings_in_the_server_group(stub, page, app_url):
     serve_calendar(stub)
     _open(page, app_url)
     nav = page.get_by_test_id('sidebar-nav')

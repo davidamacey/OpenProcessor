@@ -1,6 +1,9 @@
 /**
  * The one list the library sidebar is built from: every gallery screen, in the order and the
- * group the sidebar shows it. A screen whose lane has not landed yet links to its route, which
+ * group the sidebar shows it. The order follows the photo apps (Apple Photos: Library, then
+ * Collections with Memories first, then Media Types and Utilities; Immich: the library, then
+ * explore and sharing, then utilities): what a person looks at first (their photos, then their
+ * memories, events and collections) comes first, tools and the server last. A screen whose lane has not landed yet links to its route, which
  * shows an empty state until then. Later lanes append their own entry (one line each) and change
  * nothing else.
  */
@@ -11,11 +14,10 @@ import type { LibraryPath } from '$lib/library/libraryUrl';
 export const LIBRARY_NAV_GROUPS = [
   { id: 'library', heading: 'Library' },
   { id: 'collections', heading: 'Collections' },
-  { id: 'people', heading: 'People' },
+  { id: 'create', heading: 'Create' },
   { id: 'curate', heading: 'Curate' },
   { id: 'utilities', heading: 'Utilities' },
   { id: 'server', heading: 'Server' },
-  { id: 'create', heading: 'Create' },
 ] as const;
 export type LibraryNavGroupId = (typeof LIBRARY_NAV_GROUPS)[number]['id'];
 
@@ -43,29 +45,26 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     count: 'photos_total',
   },
   {
-    id: 'videos',
-    label: 'Videos',
-    path: '/library/videos',
-    icon: 'video',
-    group: 'library',
-  },
-  {
     id: 'favourites',
-    label: 'Favourites',
+    label: 'Favorites',
     path: '/library/albums/favourites',
     icon: 'favourite',
     group: 'library',
     count: 'favourites',
   },
   {
-    id: 'places',
-    label: 'Places',
-    path: '/library/places',
-    // The Places segment of the Places screen uses the same icon; `map` is only the Map view.
-    icon: 'location',
+    id: 'recent',
+    label: 'Recently added',
+    path: '/library/recent',
+    icon: 'recent',
     group: 'library',
-    count: 'places_total',
-    owns: ['/library/tracks'],
+  },
+  {
+    id: 'videos',
+    label: 'Videos',
+    path: '/library/videos',
+    icon: 'video',
+    group: 'library',
   },
   {
     id: 'folders',
@@ -82,11 +81,35 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'library',
   },
   {
-    id: 'locked',
-    label: 'Locked folder',
-    path: '/library/locked',
-    icon: 'lock',
-    group: 'library',
+    id: 'memories',
+    label: 'Memories',
+    path: '/library/memories',
+    icon: 'memories',
+    group: 'collections',
+  },
+  {
+    id: 'events',
+    label: 'Events and trips',
+    path: '/library/events',
+    icon: 'events',
+    group: 'collections',
+  },
+  {
+    id: 'people',
+    label: 'People',
+    path: '/library/people',
+    icon: 'people',
+    group: 'collections',
+  },
+  {
+    id: 'places',
+    label: 'Places',
+    path: '/library/places',
+    // The Places segment of the Places screen uses the same icon; `map` is only the Map view.
+    icon: 'location',
+    group: 'collections',
+    count: 'places_total',
+    owns: ['/library/tracks'],
   },
   {
     id: 'albums',
@@ -111,25 +134,39 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'collections',
   },
   {
-    id: 'recent',
-    label: 'Recently added',
-    path: '/library/recent',
-    icon: 'recent',
+    id: 'things',
+    label: 'Things',
+    path: '/library/things',
+    icon: 'things',
     group: 'collections',
-  },
-  {
-    id: 'people',
-    label: 'People',
-    path: '/library/people',
-    icon: 'people',
-    group: 'people',
   },
   {
     id: 'sharing',
     label: 'Links and partners',
     path: '/library/sharing',
     icon: 'share',
-    group: 'people',
+    group: 'collections',
+  },
+  {
+    id: 'prints',
+    label: 'Prints and books',
+    path: '/library/prints',
+    icon: 'prints',
+    group: 'create',
+  },
+  {
+    id: 'calendars',
+    label: 'Calendars',
+    path: '/library/calendars',
+    icon: 'calendar',
+    group: 'create',
+  },
+  {
+    id: 'music',
+    label: 'Music',
+    path: '/library/music',
+    icon: 'music',
+    group: 'create',
   },
   {
     id: 'exclusions',
@@ -167,10 +204,24 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'utilities',
   },
   {
+    id: 'locked',
+    label: 'Locked folder',
+    path: '/library/locked',
+    icon: 'lock',
+    group: 'utilities',
+  },
+  {
     id: 'trash',
     label: 'Trash',
     path: '/library/trash',
     icon: 'trash',
+    group: 'utilities',
+  },
+  {
+    id: 'imports',
+    label: 'Imports',
+    path: '/library/imports',
+    icon: 'imports',
     group: 'utilities',
   },
   {
@@ -188,17 +239,17 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'utilities',
   },
   {
-    id: 'imports',
-    label: 'Imports',
-    path: '/library/imports',
-    icon: 'imports',
-    group: 'utilities',
-  },
-  {
     id: 'rules',
     label: 'Rules',
     path: '/library/rules',
     icon: 'rules',
+    group: 'utilities',
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    path: '/library/statistics',
+    icon: 'statistics',
     group: 'utilities',
   },
   {
@@ -230,13 +281,6 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'server',
   },
   {
-    id: 'statistics',
-    label: 'Statistics',
-    path: '/library/statistics',
-    icon: 'statistics',
-    group: 'server',
-  },
-  {
     id: 'outbound',
     label: 'What leaves this host',
     path: '/library/outbound',
@@ -244,53 +288,11 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'server',
   },
   {
-    id: 'things',
-    label: 'Things',
-    path: '/library/things',
-    icon: 'things',
-    group: 'library',
-  },
-  {
-    id: 'calendars',
-    label: 'Calendars',
-    path: '/library/calendars',
-    icon: 'calendar',
-    group: 'create',
-  },
-  {
-    id: 'events',
-    label: 'Events and trips',
-    path: '/library/events',
-    icon: 'events',
-    group: 'create',
-  },
-  {
-    id: 'memories',
-    label: 'Memories',
-    path: '/library/memories',
-    icon: 'memories',
-    group: 'create',
-  },
-  {
-    id: 'music',
-    label: 'Music',
-    path: '/library/music',
-    icon: 'music',
-    group: 'create',
-  },
-  {
-    id: 'prints',
-    label: 'Prints and books',
-    path: '/library/prints',
-    icon: 'prints',
-    group: 'create',
-  },
-  {
     id: 'library-settings',
     label: 'Library settings',
     path: '/library/settings',
     icon: 'settings',
-    group: 'create',
+    group: 'server',
   },
 ];
 

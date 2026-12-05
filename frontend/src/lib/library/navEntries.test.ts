@@ -13,40 +13,40 @@ describe('the library sidebar entries', () => {
     const ids = NAV_ENTRIES.map((e) => e.id);
     expect(ids).toEqual([
       'photos',
-      'videos',
       'favourites',
-      'places',
+      'recent',
+      'videos',
       'folders',
       'search',
-      'locked',
+      'memories',
+      'events',
+      'people',
+      'places',
       'albums',
       'smart-albums',
       'keywords',
-      'recent',
-      'people',
+      'things',
       'sharing',
+      'prints',
+      'calendars',
+      'music',
       'exclusions',
       'stacks',
       'duplicates',
       'hidden',
       'archived',
+      'locked',
       'trash',
+      'imports',
       'metadata',
       'cleanup',
-      'imports',
       'rules',
+      'statistics',
       'health',
       'backup',
       'jobs',
       'phones',
-      'statistics',
       'outbound',
-      'things',
-      'calendars',
-      'events',
-      'memories',
-      'music',
-      'prints',
       'library-settings',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
@@ -57,12 +57,41 @@ describe('the library sidebar entries', () => {
     }
   });
 
-  it('lists the locked folder in the library group with the lock icon', () => {
+  it('shows the groups in the photo-app order, collections before utilities and the server', () => {
+    expect(LIBRARY_NAV_GROUPS.map((g) => g.heading)).toEqual([
+      'Library',
+      'Collections',
+      'Create',
+      'Curate',
+      'Utilities',
+      'Server',
+    ]);
+    // Entries are listed group by group, so the sidebar and the select follow the array.
+    const rank = (id: string) => LIBRARY_NAV_GROUPS.findIndex((g) => g.id === id);
+    const groupsInOrder = NAV_ENTRIES.map((e) => rank(e.group));
+    expect(groupsInOrder).toEqual([...groupsInOrder].sort((x, y) => x - y));
+    const first = (group: string) => NAV_ENTRIES.findIndex((e) => e.group === group);
+    for (const id of ['memories', 'events', 'albums', 'keywords', 'people']) {
+      const at = NAV_ENTRIES.findIndex((e) => e.id === id);
+      expect(NAV_ENTRIES[at]!.group, id).toBe('collections');
+      expect(at, id).toBeLessThan(first('utilities'));
+      expect(at, id).toBeLessThan(first('server'));
+    }
+    expect(NAV_ENTRIES.find((e) => e.id === 'memories')).toMatchObject({
+      group: 'collections',
+    });
+    expect(NAV_ENTRIES.find((e) => e.id === 'favourites')).toMatchObject({
+      label: 'Favorites',
+      group: 'library',
+    });
+  });
+
+  it('lists the locked folder in the utilities group with the lock icon', () => {
     expect(NAV_ENTRIES.find((e) => e.id === 'locked')).toMatchObject({
       label: 'Locked folder',
       path: '/library/locked',
       icon: 'lock',
-      group: 'library',
+      group: 'utilities',
     });
     expect(entryOf('/library/locked')?.id).toBe('locked');
   });
@@ -73,11 +102,11 @@ describe('the library sidebar entries', () => {
       path: '/library/folders',
       group: 'library',
     });
-    for (const id of ['cleanup', 'imports', 'rules']) {
+    for (const id of ['cleanup', 'imports', 'rules', 'statistics']) {
       expect(where(id)?.group, id).toBe('utilities');
       expect(entryOf(`/library/${id}/x`)?.id, id).toBe(id);
     }
-    for (const id of ['health', 'backup', 'jobs', 'phones', 'statistics', 'outbound']) {
+    for (const id of ['health', 'backup', 'jobs', 'phones', 'outbound']) {
       expect(where(id)?.group, id).toBe('server');
       expect(entryOf(`/library/${id}`)?.id, id).toBe(id);
     }
@@ -86,9 +115,9 @@ describe('the library sidebar entries', () => {
     expect(entryOf('/library/folders/2019/summer')?.id).toBe('folders');
   });
 
-  it('has the curate group between people and utilities', () => {
+  it('has the curate group between create and utilities', () => {
     const ids: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
-    expect(ids.indexOf('curate')).toBe(ids.indexOf('people') + 1);
+    expect(ids.indexOf('curate')).toBe(ids.indexOf('create') + 1);
     expect(ids.indexOf('curate')).toBe(ids.indexOf('utilities') - 1);
   });
 
@@ -102,8 +131,8 @@ describe('the library sidebar entries', () => {
     expect(LIBRARY_NAV_GROUPS.find((g) => g.id === 'create')?.heading).toBe('Create');
   });
 
-  it('lists Memories and Music under Create, and a memory page belongs to Memories', () => {
-    expect(NAV_ENTRIES.find((e) => e.id === 'memories')?.group).toBe('create');
+  it('lists Memories under Collections and Music under Create, and a memory page belongs to Memories', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'memories')?.group).toBe('collections');
     expect(NAV_ENTRIES.find((e) => e.id === 'music')?.group).toBe('create');
     expect(entryOf('/library/memories/m1')?.id).toBe('memories');
     expect(entryOf('/library/music')?.id).toBe('music');

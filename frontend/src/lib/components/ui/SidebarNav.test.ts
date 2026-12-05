@@ -80,4 +80,50 @@ describe('SidebarNav', () => {
     expect(lg.querySelector('nav')!.className).toContain('lg:flex');
     expect(lg.querySelector('nav')!.className).not.toContain('md:flex');
   });
+
+  describe('collapsible groups', () => {
+    const named = groups.map((g, i) => ({ ...g, id: `g${i}` }));
+
+    it('hides the items of a collapsed group and reports a toggle', () => {
+      const calls: Array<[string, boolean]> = [];
+      const el = mountUi(SidebarNav, {
+        groups: named,
+        current: 'general',
+        label: 'Sections',
+        collapsed: ['g1'],
+        onToggle: (id: string, open: boolean) => calls.push([id, open]),
+      });
+      const nav = el.querySelector('nav')!;
+      expect(nav.querySelectorAll('a').length).toBe(2);
+      const toggles = nav.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="sidebar-group-toggle"]',
+      );
+      expect(toggles[0]!.getAttribute('aria-expanded')).toBe('true');
+      expect(toggles[1]!.getAttribute('aria-expanded')).toBe('false');
+      toggles[1]!.click();
+      expect(calls).toEqual([['g1', true]]);
+    });
+
+    it('keeps the group holding the current page open', () => {
+      const el = mountUi(SidebarNav, {
+        groups: named,
+        current: 'keys',
+        label: 'Sections',
+        collapsed: ['g1'],
+        onToggle: () => {},
+      });
+      expect(el.querySelectorAll('nav a').length).toBe(3);
+    });
+
+    it('keeps the select twin complete whatever is collapsed', () => {
+      const el = mountUi(SidebarNav, {
+        groups: named,
+        current: 'general',
+        label: 'Sections',
+        collapsed: ['g1'],
+        onToggle: () => {},
+      });
+      expect(el.querySelectorAll('select option').length).toBe(3);
+    });
+  });
 });
