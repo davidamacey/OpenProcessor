@@ -1410,3 +1410,59 @@ def test_a_referrer_policy_set_by_two_layers_is_judged_by_its_last_token() -> No
         "referrer-policy: 'no-referrer, strict-origin-when-cross-origin'"
     ]
     assert judge.header_problems({**ok, 'Referrer-Policy': ''}, 'json')
+
+
+# ------------------------------------------------------------------ the owner's key page lists only the owner's libraries
+
+
+def key_callers(listed: list[str]) -> tuple[Caller, Caller, list[dict[str, Any]]]:
+    """A viewer and an owner whose key page lists ``listed`` (the product lists only libraries the person owns)."""
+    posted: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'GET':
+            options = [{'label': s, 'value': 'wire-' + s} for s in listed]
+            return httpx.Response(200, json={'library_options': options})
+        body = json.loads(request.content) if request.content else {}
+        if request.url.path.endswith('/reauth'):
+            return httpx.Response(200, json={})
+        posted.append(body)
+        return httpx.Response(201, json={'secret': 'opk_' + body['name'].split()[-1]})
+
+    viewer = Caller('viewer', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
+    owner = Caller('owner', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
+    return viewer, owner, posted
+
+
+def key_world() -> sw.World:
+    world = sw.World()
+    world.projects = dict(sw.PROJECT_SLUGS)
+    world.accounts = {n: {'password': 'pw'} for n in ('viewer', 'owner')}
+    return world
+
+
+def test_the_limited_key_is_limited_to_a_library_the_owner_owns_besides_the_shared_one() -> None:
+    owned = [sw.PROJECT_SLUGS['main'], sw.PROJECT_SLUGS['faces_a']]  # faces_b belongs to family
+    viewer, owner, posted = key_callers(owned)
+    world = key_world()
+    prepare.make_keys(world, viewer, owner)
+    assert posted[-1]['project_id'] == 'wire-' + sw.PROJECT_SLUGS[prepare.LIMITED_KEY_LIBRARY]
+    assert prepare.LIMITED_KEY_LIBRARY not in ('main', 'faces_b')
+    assert set(world.ids['keys']) == {'key_read', 'key_limited'}
+
+
+def test_a_key_page_without_the_limited_library_refuses_naming_both_labels() -> None:
+    viewer, owner, _posted = key_callers([sw.PROJECT_SLUGS['main']])
+    with pytest.raises(SystemExit):
+        prepare.make_keys(key_world(), viewer, owner)
+
+
+def test_the_refusal_message_names_the_label_and_the_listed_labels(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    viewer, owner, _posted = key_callers([sw.PROJECT_SLUGS['main']])
+    with pytest.raises(SystemExit):
+        prepare.make_keys(key_world(), viewer, owner)
+    err = capsys.readouterr().err
+    assert sw.PROJECT_SLUGS[prepare.LIMITED_KEY_LIBRARY] in err
+    assert sw.PROJECT_SLUGS['main'] in err
