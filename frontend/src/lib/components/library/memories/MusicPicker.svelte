@@ -57,7 +57,7 @@
             {t.title}, {t.artist}
           </span>
           <span class="block text-meta text-fg-2 tabular-nums">
-            {t.mood ? moodWord(t.mood) : 'No mood'}, {formatDuration(
+            {t.mood ? `${moodWord(t.mood)}, ` : ''}{formatDuration(
               t.duration_s,
             )}{t.track_id === suggestedId ? ', suggested for this memory' : ''}
           </span>
