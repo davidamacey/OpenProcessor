@@ -584,3 +584,46 @@ def proposal_problems(proposals: Iterable[Mapping[str, Any]]) -> list[str]:
             if k in p
         ]
     return bad
+
+
+UPLOAD_ACCEPTED: Final = 'success'
+UPLOAD_REFUSED: Final = 'failed'
+"""The two words of a share upload's per-file answer (the curation upload dialect: ``BatchIngestResponse``)."""
+
+
+def upload_refused(status: int, outcomes: Sequence[str]) -> bool:
+    """A refused upload: an error status, or every file answered ``failed``."""
+    return status >= 400 or (bool(outcomes) and all(o == UPLOAD_REFUSED for o in outcomes))
+
+
+def upload_answers_alike(fresh: Sequence[str], probes: Mapping[str, Sequence[str]]) -> bool:
+    """A duplicate the library holds hidden, trashed or erased answers as a new file does, in the two words only
+    (finding B9: the answer is no oracle on the owner's library)."""
+    return all(list(v) == list(fresh) for v in probes.values()) and set(fresh) <= {
+        UPLOAD_ACCEPTED,
+        UPLOAD_REFUSED,
+    }
+
+
+def guest_counted(uploads: Mapping[str, Any], name: str, photos: int) -> bool:
+    """The owner's ``GET {L}/shares/links/{link_id}/uploads`` lists the guest name with at least ``photos`` photos
+    (a link's photo tiles carry no sender: ``added_by`` is null for a link)."""
+    return any(
+        g.get('guest_name') == name and int(g.get('n_photos', 0)) >= photos
+        for g in uploads.get('guests', [])
+    )
+
+
+def copy_refusal_counted(result: Mapping[str, Any]) -> bool:
+    """A finished copy of two photos, one kept out by the contributor's own library rules: one added, one left out
+    by the rules (``SharedCopyResult``)."""
+    return result.get('added') == 1 and result.get('left_out_by_rules') == 1
+
+
+_CROP_PHOTO: Final = re.compile(r'/photos/([^/?#]+)/')
+
+
+def proposal_identity(proposal: Mapping[str, Any], truth: Mapping[str, str]) -> str | None:
+    """The planted identity of the photo a proposal's ``crop_url`` points at (``.../photos/<image id>/thumbnail``)."""
+    found = _CROP_PHOTO.search(str(proposal.get('crop_url') or ''))
+    return truth.get(found.group(1)) if found else None
