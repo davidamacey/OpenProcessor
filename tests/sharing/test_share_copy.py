@@ -18,6 +18,7 @@ from test_album_roles import Roles, as_person, make_client
 from src.clients.photo_path import LandedCopy
 from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
+from src.db.session import current_actor, share_actor
 from src.domain.content_ref import ContentRef
 from src.domain.share_roles import ROUTE_ROLES
 from src.domain.share_words import (
@@ -110,6 +111,7 @@ def start_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     class Registry:
         async def lookup(self, slug: str) -> Any:
+            seen.setdefault('registry_actors', []).append(current_actor())
             return {
                 'mine': record,
                 'theirs': other,
@@ -173,6 +175,20 @@ async def test_a_library_that_is_not_the_contributors_own_is_the_one_404(
     assert caught.value.status_code == 404
     assert caught.value.detail['error'] == 'share_not_found'
     assert start_world['jobs'] == []
+
+
+@pytest.mark.asyncio
+async def test_the_registry_is_read_as_the_system_never_as_the_share(
+    start_world: dict[str, Any],
+) -> None:
+    """The route runs under the album's share actor, which may not open the deployment transaction the registry's
+    revision poll needs: a lookup made as the share is refused by the database and answered as the one 404, so
+    no copy could ever start (finding P15-17 of the ch15 gate on w25)."""
+    with share_actor('album', 7, 5):
+        await copy.start(_scope(), SHARE, 5, _body('mine'))
+    actors = start_world['registry_actors']
+    assert actors
+    assert {a.kind for a in actors if a is not None} == {'system'}
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,7 @@ import {
   nginxConf,
   notServedPatterns,
   render,
+  shareCspConf,
   tlsConf,
 } from '$lib/test/nginxRender';
 
@@ -198,14 +199,25 @@ describe('content security policy', () => {
     });
   }
 
-  it('is sent on the documents that serve the app shell only', () => {
-    // the app document and chapter 15's two share pages, which serve the same shell
-    const shell = new Set(['= /index.html', '= /s', '^~ /s/']);
+  it('is sent on the app document; the share pages carry their own, without a third-party origin', () => {
     const locs = locations(nginxConf);
-    for (const name of shell)
-      expect(locs.get(name), name).toContain('include /etc/nginx/edge.d/csp.conf;');
+    expect(locs.get('= /index.html')).toContain('include /etc/nginx/edge.d/csp.conf;');
+    for (const name of ['= /s', '^~ /s/']) {
+      expect(locs.get(name), name).toContain(
+        'include /etc/nginx/snippets/csp-share.conf;',
+      );
+      expect(locs.get(name), name).not.toContain('edge.d/csp.conf');
+    }
     for (const [name, body] of locs)
-      if (!shell.has(name)) expect(body, name).not.toContain('edge.d/csp.conf');
+      if (!['= /index.html', '= /s', '^~ /s/'].includes(name))
+        expect(body, name).not.toContain('edge.d/csp.conf');
+  });
+
+  it('keeps the share page policy to this origin: no host, no map tile server, no template value', () => {
+    const csp = shareCspConf.match(/Content-Security-Policy "([^"]+)"/)![1]!;
+    expect(csp).not.toMatch(/https?:|\*|__[A-Z_]+__|unsafe-eval|script-src|default-src/);
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob:");
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self'");
   });
 
   it('is the one SvelteKit hashes: script-src self, hash mode, no unsafe-inline', () => {

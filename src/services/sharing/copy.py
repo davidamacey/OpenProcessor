@@ -107,7 +107,7 @@ class OwnPhotos:
 async def _own_library(person: int, slug: str, *, album_library: uuid.UUID | None) -> ProjectRecord:
     """The registry record of ``slug`` when it is the library ``person`` owns (never the album's own library), else
     the one 404 of every share that is not yours."""
-    record = await get_project_registry().lookup(slug)
+    record = await credentials.lookup_library(get_project_registry(), slug)
     mine = await credentials.own_library(person)
     if (
         record is None
