@@ -202,24 +202,33 @@ async def _bound(_ctx: Any) -> Any:
     yield uuid.UUID(int=7)
 
 
+@pytest.mark.parametrize(('changed', 'builds'), [(5, 1), (0, 0)])
 def test_a_grouping_run_starts_the_face_thumbnail_job_after_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, changed: int, builds: int
 ) -> None:
+    """The thumbnail job always follows; the people graph build only when memberships changed. Neither
+    start replaces the other."""
     started: list[tuple[uuid.UUID, uuid.UUID]] = []
+    built: list[uuid.UUID] = []
 
     async def run(*_a: Any) -> dict[str, int]:
-        return {'faces': 3}
+        return {'faces': 3, 'rows_changed': changed}
 
     async def start(project: uuid.UUID, parent: uuid.UUID) -> bool:
         started.append((project, parent))
         return True
 
+    async def build(project: uuid.UUID, *_a: Any, **_k: Any) -> None:
+        built.append(project)
+
     monkeypatch.setattr(grouping, 'bound_job_project', _bound)
     monkeypatch.setattr(grouping, 'run_grouping', run)
     monkeypatch.setattr(grouping, 'current_project_key', lambda: 1)
+    monkeypatch.setattr(grouping, 'start_people_build', build)
     monkeypatch.setattr(grouping.face_thumbs, 'start_after_job', start)
     asyncio.run(grouping.run_group_job(_Ctx()))  # type: ignore[arg-type]
     assert started == [(uuid.UUID(int=7), _Ctx.job_id)]
+    assert len(built) == builds
 
 
 @pytest.mark.parametrize(('placed', 'starts'), [(4, 1), (0, 0)])
