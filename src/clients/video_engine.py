@@ -12,7 +12,7 @@ server accepts (its pings every 30 s, clients' pings no closer than 20 s).
 
 What goes wrong is a small closed set (:class:`VideoEngineError` and its subclasses): the engine is
 unavailable or draining (transient; a drain says where to resume), its waiting line is full
-(transient, not a failed attempt), a window did not arrive in time (transient), or the engine
+(transient, not a failed attempt), it still holds an earlier call for the video (cancel it, ask again), a window did not arrive in time (transient), or the engine
 refused the request itself (final). A video the engine refuses is not an error: it arrives as a
 ``Refusal`` event.
 """
@@ -68,6 +68,11 @@ class VideoEngineUnavailableError(VideoEngineError):
         self.resume_at_s = resume_at_s
 
 
+class VideoEngineAlreadyRunningError(VideoEngineError):
+    """The engine still holds a call for this video (``ALREADY_EXISTS``): one an earlier attempt left behind, as
+    the caller owns the video's one analysis. Cancel it and ask again; not a failed attempt."""
+
+
 class VideoEngineBusyError(VideoEngineError):
     """The engine's waiting line is full (``RESOURCE_EXHAUSTED``): wait, do not count a failure."""
 
@@ -113,6 +118,8 @@ def _translate(error: aio.AioRpcError) -> VideoEngineError:
     code, detail = error.code(), error.details() or ''
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         return VideoEngineBusyError(detail)
+    if code == grpc.StatusCode.ALREADY_EXISTS:
+        return VideoEngineAlreadyRunningError(detail)
     if code in (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.FAILED_PRECONDITION):
         return VideoEngineRejectedError(detail)
     resume = _RESUME_AT.search(detail)

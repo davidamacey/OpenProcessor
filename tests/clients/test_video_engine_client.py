@@ -130,6 +130,7 @@ async def test_a_draining_engine_says_where_to_resume(tmp_path: Path) -> None:
     ('code', 'expected', 'transient'),
     [
         (StatusCode.RESOURCE_EXHAUSTED, client.VideoEngineBusyError, True),
+        (StatusCode.ALREADY_EXISTS, client.VideoEngineAlreadyRunningError, True),
         (StatusCode.UNAVAILABLE, client.VideoEngineUnavailableError, True),
         (StatusCode.INVALID_ARGUMENT, client.VideoEngineRejectedError, False),
     ],
