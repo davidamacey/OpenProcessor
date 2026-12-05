@@ -64,6 +64,11 @@ def test_an_age_turns_on_the_libraries_new_year(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(listing.reads, 'face_counts', no_counts)
     monkeypatch.setattr(listing, 'viewed_rows', viewed)
     monkeypatch.setattr(listing, '_state', lambda row: 'named')
+
+    async def no_relations(*a: Any) -> Any:
+        return [], []
+
+    monkeypatch.setattr(listing.relations, 'relations_of', no_relations)
     row: Any = SimpleNamespace(entity_key=1, revision=1)
     view: Any = SimpleNamespace(where='', params={})
     page = asyncio.run(listing.read_person(cast('Any', None), uuid.uuid4(), row, view))

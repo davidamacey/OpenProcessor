@@ -1266,6 +1266,12 @@ how many entries hold it; a null `person_id` clears it. Any other entry is refus
 person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
 into. The link is the person's decision: a later calendar sync never changes it.
 
+**Often with, and groups.** The page of a person (`GET {L}/people/{person_id}`) serves `often_with` (up to 6 people who are
+most often in the photos with them: `person_id`, `name`, `n_days`, `last_date`) and `groups` (up to 10 groups they belong to:
+`group_id`, every live member with `person_id` and `name`, `n_days`). Both come from the graph the nightly build keeps, so they
+are empty until the first build. A person a `block` or `hide` rule keeps out never appears in either list, and a group with
+such a person is not served at all; the rules are read as they stand when the page is asked for.
+
 **Birth dates.** A named person can be given a birth date, with or without the year:
 `PATCH {L}/people/{person_id}` with `birth_date` (`month`, `day`, `year`) sets it, an explicit `null` clears it, and
 leaving the field out changes nothing. An unnamed person is refused (`422 validation_failed`, "Name this person

@@ -30,6 +30,7 @@ from src.services.curation.image_facts import face_thumbnail_url
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library import settings
 from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, people_filter
+from src.services.library.people import relations
 from src.services.rejections import rejection
 
 
@@ -78,6 +79,7 @@ async def read_person(
     owned = sum(counts.get(state, 0) for state in reads.OWNING)
     (viewed,) = await viewed_rows(session, project, view, [row])
     birth = (await read_birth_dates(session, [row.entity_key])).get(row.entity_key)
+    often_with, groups = await relations.relations_of(session, project, row.entity_key)
     return Person(
         **card_of(viewed).model_dump(),
         face_count=owned,
@@ -88,6 +90,8 @@ async def read_person(
         age_years=None
         if birth is None
         else age_on(birth, settings.day_of(await settings.read_values(session, project))),
+        often_with=often_with,
+        groups=groups,
     )
 
 

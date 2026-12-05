@@ -1587,6 +1587,17 @@ export interface GroupEdit {
   name: string;
 }
 
+export interface GroupFact {
+  group_id: string;
+  members: GroupMemberFact[];
+  n_days: number;
+}
+
+export interface GroupMemberFact {
+  person_id: string;
+  name: string | null;
+}
+
 export interface GroupMembers {
   user_ids: string[];
 }
@@ -2830,6 +2841,8 @@ export interface Person {
   revision: number;
   birth_date: BirthDate | null;
   age_years: number | null;
+  often_with: PersonRelationFact[];
+  groups: GroupFact[];
 }
 
 export interface PersonCard {
@@ -2899,6 +2912,13 @@ export interface PersonPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+}
+
+export interface PersonRelationFact {
+  person_id: string;
+  name: string | null;
+  n_days: number;
+  last_date: string | null;
 }
 
 export interface PersonSubject {
