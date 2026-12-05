@@ -155,3 +155,14 @@ def test_a_wrong_link_password_is_not_a_leaking_403() -> None:
     assert access.is_leaking_403({**cell, 'code': 'forbidden'}) is True
     other = {**cell, 'route': f'GET {w.V}/{{link_id}}/photos'}
     assert access.is_leaking_403(other) is True
+
+
+def test_the_matrix_never_revokes_the_standing_partner(tmp_path: Path) -> None:
+    """The fresh partner for a write cell goes to the stranger; the product answers 409 ``partner_exists`` while a
+    spare stranger partnership stands. The cell must then use that one, never the world's standing partner (a live
+    w26 run revoked it and every partner row after read an empty timeline)."""
+    run, fake = make_run(tmp_path)
+    access.authz(run)
+    standing = run.world.ids['partner_id']
+    revoked = [p for m, p in fake.calls if m == 'DELETE' and p.endswith(f'/partners/{standing}')]
+    assert revoked == []

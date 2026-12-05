@@ -177,9 +177,29 @@ class Run:
                     'allow_download': True,
                 },
             )
-            if made.status in (200, 201):
-                out['partner_id'] = str(made.pick('partner_id') or out['partner_id'])
+            out['partner_id'] = self._fresh_partner_id(made, ids['partner_id'])
         return out
+
+    def _fresh_partner_id(self, made: Any, standing: str) -> str:
+        """The stranger's partner share for one write cell: the one just made, or (409 ``partner_exists``: the product
+        holds one share per person) the stranger's spare one still standing. Never the world's standing partner, so a
+        DELETE cell cannot revoke the partnership every later partner row reads; anything else stops the row."""
+        if made.status in (200, 201) and made.pick('partner_id'):
+            return str(made.pick('partner_id'))
+        if made.status == 409:
+            listed = sw.need(
+                self.person('owner').send('GET', f'{self.world.lib()}/partners'), 'partner list'
+            ).json()
+            spare = [
+                str(p['partner_id'])
+                for p in listed.get('partners', [])
+                if str(p['partner_id']) != standing
+            ]
+            if spare:
+                return spare[0]
+        raise sw.StepError(
+            f'a fresh partner share answered {made.status} {made.code or ""}'.strip()
+        )
 
     def groups_held(self) -> int:
         """How many groups the owner holds now (the product's list route answers the whole page of them)."""
