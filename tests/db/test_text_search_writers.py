@@ -197,3 +197,30 @@ async def test_an_item_crop_line_is_found_by_word_and_a_new_read_replaces_it(see
             text('SELECT count(*) FROM text_lines WHERE item_key = :k'), {'k': item_key}
         )
         assert lines.scalar_one() == 0
+
+
+@pytest.mark.asyncio
+async def test_thirty_crop_lines_reach_the_server_as_one_insert(seeded: Any) -> None:
+    """The server sees one ``INSERT INTO text_lines`` for the page, not one per line (audit
+    2026-12-05, 513k single-row statements)."""
+    from sqlalchemy import event
+
+    project, item_key, _det, reader = seeded
+    seen: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        seen.append(statement)
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        engine = session.get_bind()
+        event.listen(engine, 'before_cursor_execute', record)
+        try:
+            await replace_item_lines(session, project, reader, {item_key: [LINE] * 30})
+        finally:
+            event.remove(engine, 'before_cursor_execute', record)
+    assert len([s for s in seen if s.lstrip().upper().startswith('INSERT INTO TEXT_LINES')]) == 1
+    async with async_session_factory()() as session, project_tx(session, project):
+        stored = await session.execute(
+            text('SELECT count(*) FROM text_lines WHERE item_key = :k'), {'k': item_key}
+        )
+        assert stored.scalar_one() == 30

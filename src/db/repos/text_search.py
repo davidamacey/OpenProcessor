@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 PUT_CHUNK: Final = 10000
 """The most keys one ``txt.put_*`` call accepts (``txt_search.sql``)."""
 
+LINE_INSERT_CHUNK: Final = 1000
+"""The most ``text_lines`` rows one INSERT carries: 1,000 rows of 11 columns stay far under the
+65,535 bind parameters of the wire protocol."""
+
 _PUT_BOX_TEXT = text(
     'SELECT txt.put_box_text(s.keys, s.folds) FROM ('
     'SELECT array_agg(c.k ORDER BY c.k) AS keys, array_agg(x.folds ORDER BY c.k) AS folds '
@@ -169,6 +173,17 @@ async def put_line_text(session: AsyncSession, words: Mapping[int, str | None]) 
         await session.execute(_PUT_LINE_TEXT, {'keys': part, 'words': [words[k] for k in part]})
 
 
+async def insert_text_lines(session: AsyncSession, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Insert ``text_lines`` rows, one multi-row ``INSERT ... VALUES (...), (...)`` per
+    :data:`LINE_INSERT_CHUNK` rows. A list of parameter sets is a driver ``executemany``, which the
+    server runs as one statement per row (SQLAlchemy 2.0 ``Insert.values``, "Multiple values"). Every
+    row names the same columns."""
+    for start in range(0, len(rows), LINE_INSERT_CHUNK):
+        await session.execute(
+            insert(TextLine).values(list(rows[start : start + LINE_INSERT_CHUNK]))
+        )
+
+
 async def replace_item_lines(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -209,12 +224,20 @@ async def replace_item_lines(
         for seq, ln in enumerate(lines[k])
     ]
     if rows:
-        await session.execute(insert(TextLine), rows)
+        await insert_text_lines(session, rows)
     words = {k: ' '.join(item_text_tokens(lines[k])) or None for k in keys if k in photos}
     await put_line_text(session, words)
 
 
-__all__ = ['PUT_CHUNK', 'put_box_text', 'put_line_text', 'put_photo_text', 'replace_item_lines']
+__all__ = [
+    'LINE_INSERT_CHUNK',
+    'PUT_CHUNK',
+    'insert_text_lines',
+    'put_box_text',
+    'put_line_text',
+    'put_photo_text',
+    'replace_item_lines',
+]
 
 
 async def put_photo_text(
@@ -254,5 +277,4 @@ async def put_photo_text(
         for key in keys
         for seq, ln in enumerate(lines[key])
     ]
-    if rows:
-        await session.execute(insert(TextLine), rows)
+    await insert_text_lines(session, rows)
