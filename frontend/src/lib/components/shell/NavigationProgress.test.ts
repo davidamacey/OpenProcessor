@@ -27,7 +27,7 @@ describe('NavigationProgress', () => {
     expect(render().querySelector('[role="progressbar"]')).toBeNull();
   });
 
-  it('shows a labelled progress bar while a page loads', () => {
+  it('shows a labeled progress bar while a page loads', () => {
     state.navigating.to = { url: new URL('http://x/p/default/models') };
     const bar = render().querySelector('[role="progressbar"]');
     expect(bar?.getAttribute('aria-label')).toBe('Loading page');
