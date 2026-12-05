@@ -44,7 +44,7 @@
 <PageShell width="full" data-testid="outbound-page">
   <PageHeader
     title="What leaves this host"
-    description={outbound?.sentence}
+    description={outbound && outbound.entries.length > 0 ? outbound.sentence : undefined}
     describing={status === 'loading'}
   />
 

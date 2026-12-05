@@ -47,7 +47,7 @@ COUNT_LABELS = {
     'failed': 'Failed',
 }
 STATE_LABELS = {'off': 'Off', 'on': 'On', 'not_configured': 'Not set up'}
-SCOPE_LABELS = {'library': 'This library', 'deployment': 'This whole server'}
+SCOPE_LABELS = {'library': 'This library', 'deployment': 'The whole server'}
 
 
 def job_ref(job_id: str, label: str) -> dict[str, Any]:
@@ -145,7 +145,7 @@ def make_failed(n: int) -> list[dict[str, Any]]:
             'progress_updated_at': None,
             'result': None,
             'error_code': 'reader_stopped',
-            'error_message': f'The places reader stopped after {i + 1} photos. Try again.',
+            'error_message': f'The places reader stopped after {i + 1} {"photo" if i == 0 else "photos"}. Try again.',
             'pause_reason': None,
             'pause_requested': False,
             'cancel_requested': False,
@@ -161,6 +161,9 @@ def make_failed(n: int) -> list[dict[str, Any]]:
         }
         for i in range(n)
     ]
+
+
+LIBRARY_TOTAL = 240
 
 
 def make_stats(computed: bool = True) -> dict[str, Any]:
@@ -189,9 +192,42 @@ def make_stats(computed: bool = True) -> dict[str, Any]:
         'LibraryStatistics',
         computed_at='2026-11-28T03:00:00Z',
         days=days,
-        photos_by_year={str(y): 1500 + y % 7 * 900 for y in range(2012, 2027)},
+        # The server reads the photo count and the years from the same tallies as the sidebar.
+        n_photos=LIBRARY_TOTAL,
+        photos_by_year={'2024': 96, '2025': 112, '2026': LIBRARY_TOTAL - 96 - 112},
         sentence='Computed last night. Photos added today are not counted yet.',
     )
+
+
+# What the server serves for a few of its places (`src/domain/outbound.py`): a name, what is sent
+# and where it is changed.
+OUTBOUND_PLACES = (
+    (
+        'Picture labeling model',
+        'Crops of your photos, to the labeling model you set.',
+        'Settings, Models: pick a model that runs on this host, or switch the model off.',
+    ),
+    (
+        'Memory titles from a hosted model',
+        'A few facts about a memory, as text only, to the model you set. No picture and no name.',
+        'Settings, Memories: set titles to "off".',
+    ),
+    (
+        'Google Calendar',
+        'A sign-in and a request for the entries of the calendars you switched on.',
+        'Settings, Calendar: disconnect the account.',
+    ),
+    (
+        'Search words translated by a hosted model',
+        'The words a search leaves after its chips, as text only, to the model you set.',
+        'Settings, Search: set translation to "local" or "off".',
+    ),
+    (
+        'Typed questions put to a hosted model',
+        'A typed question, as text only with names and places replaced. No picture.',
+        'Settings, Search: set questions to "local" or "off".',
+    ),
+)
 
 
 def make_outbound(n: int = 5) -> list[dict[str, Any]]:
@@ -200,16 +236,26 @@ def make_outbound(n: int = 5) -> list[dict[str, Any]]:
         model(
             'OutboundEntry',
             entry_id=f'entry_{i}',
-            label=f'Outbound place {i + 1}',
-            sends=f'What place {i + 1} sends: the photos you name, one at a time.',
+            label=OUTBOUND_PLACES[i % len(OUTBOUND_PLACES)][0],
+            sends=OUTBOUND_PLACES[i % len(OUTBOUND_PLACES)][1],
             state=states[i % 3],
             state_label=STATE_LABELS[states[i % 3]],
             scope='library' if i % 2 else 'deployment',
             scope_label=SCOPE_LABELS['library' if i % 2 else 'deployment'],
-            where_to_change=f'Change it in Settings, section {i + 1}.',
+            where_to_change=OUTBOUND_PLACES[i % len(OUTBOUND_PLACES)][2],
         )
         for i in range(n)
     ]
+
+
+def outbound_sentence(entries: list[dict[str, Any]]) -> str:
+    """The server's own line: how many places send data away now (`SOME_SENT`) or none (`NOTHING_SENT`)."""
+    n_on = sum(1 for e in entries if e['state'] == 'on')
+    return (
+        f'{n_on} of these send data away from this host now.'
+        if n_on
+        else 'Nothing is sent away from this host.'
+    )
 
 
 def serve_running(
@@ -221,7 +267,7 @@ def serve_running(
     paused: bool = False,
 ) -> RunningData:
     """Serve a library with the running-it routes, and every write they take."""
-    serve_library(stub, total=240, n_months=6)
+    serve_library(stub, total=LIBRARY_TOTAL, n_months=6)
     data = RunningData(
         make_findings(n_findings),
         make_queues(paused),
@@ -338,9 +384,7 @@ def serve_running(
         lambda r, m: model(
             'Outbound',
             entries=data.outbound,
-            sentence='Nothing else leaves this host.'
-            if data.outbound
-            else 'Nothing leaves this host.',
+            sentence=outbound_sentence(data.outbound),
         ),
     )
     return data

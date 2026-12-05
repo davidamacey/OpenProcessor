@@ -28,12 +28,12 @@ from stub_data import LIBRARY_PREFIX, Library, photo_id, tile
 from stub_places_search import serve_search
 
 
-# the families of the five pending filter fields, as `refuse_pending` names them
+# the five pending filter fields, with the plain word the refusal names them by
 FAMILY_OF = {
-    'folder': 'folders',
-    'rule': 'rule_groups',
-    'size_min_bytes': 'size',
-    'size_max_bytes': 'size',
+    'folder': 'folder',
+    'rule': 'rule',
+    'size_min_bytes': 'file size',
+    'size_max_bytes': 'file size',
     'colour': 'colour',
 }
 NOT_YET = 'This filter is not available yet: the {family} filter has not been turned on.'

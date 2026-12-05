@@ -47,7 +47,11 @@ def test_the_state_of_each_entry_is_in_words(stub, page, app_url):
 def test_an_empty_list_says_nothing_leaves(stub, page, app_url):
     serve_running(stub, n_outbound=0)
     _open(page, app_url, ready='empty-state')
-    expect(page.get_by_test_id('empty-state')).to_contain_text('Nothing leaves this host.')
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'Nothing is sent away from this host.'
+    )
+    # The sentence is said once: under the title it is the empty state's body, not also the subtitle.
+    expect(page.get_by_text('Nothing is sent away from this host.')).to_have_count(1)
     stub.assert_fail_closed()
 
 

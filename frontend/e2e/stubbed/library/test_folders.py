@@ -90,7 +90,7 @@ def test_a_folder_the_server_does_not_filter_by_yet_says_so_in_the_servers_words
 ):
     _open(stub, page, app_url)
     page.goto(f'{app_url}{LIBRARY_URL}?folder=source%2Fnas')
-    sentence = NOT_YET.format(family='folders')
+    sentence = NOT_YET.format(family='folder')
     expect(page.get_by_text(sentence)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('button', name='Retry')).to_be_visible()
     stub.assert_fail_closed()
