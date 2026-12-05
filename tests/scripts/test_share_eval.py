@@ -849,6 +849,11 @@ def make_run(tmp_path: Path, defects: frozenset[str] = frozenset()) -> tuple[Run
         'group_id': 'group-1', 'keys': {'key_read': 'opk_read', 'key_limited': 'opk_lim'},
         'cookies': {'disabled': {'__Host-op_session': 'tok-disabled'}},
     }  # fmt: skip
+    (tmp_path / 'main').mkdir(exist_ok=True)
+    for n, i in enumerate(
+        m.items
+    ):  # the files the kit staged and uploaded: the zips row compares entries with them
+        (tmp_path / 'main' / i.file).write_bytes(f'planted {n}'.encode())
     front = Caller('front', 'https://front.test', ORIGIN, transport=fake.transport())
     return Run(front, world, m, tmp_path, None, {}), fake
 

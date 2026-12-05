@@ -223,6 +223,7 @@ class FakeShareFront(FakeFront):
             'group-1'
         }  # the groups the owner holds (the product refuses a hundred and first)
         self.group_cap = 100
+        self.zip_entries: dict[str, bytes] = {'photo-1.jpg': b'jpeg'}  # what every share zip holds
         self.peak_groups = len(self.groups)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -389,7 +390,8 @@ class FakeShareFront(FakeFront):
         if route.method == 'GET' and path.endswith('/zip/exp-1/file'):
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, 'w') as z:
-                z.writestr('photo-1.jpg', b'jpeg')
+                for name, blob in self.zip_entries.items():
+                    z.writestr(name, blob)
                 z.writestr('manifest.json', '{"photos": 1}')
             return httpx.Response(200, content=buf.getvalue(), headers=self.share_headers())
         return None

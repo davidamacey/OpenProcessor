@@ -15,7 +15,12 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from scripts.bench import _share_judge as judge, _share_wire as w, _share_world as sw
+from scripts.bench import (
+    _share_content as content,
+    _share_judge as judge,
+    _share_wire as w,
+    _share_world as sw,
+)
 from scripts.bench._share_judge import RowResult
 
 
@@ -127,7 +132,10 @@ def fetch_zip(visitor: Caller, link_id: str) -> tuple[str | None, bytes | None]:
     return str(export), None
 
 
-def zip_parts(data: bytes) -> tuple[list[str], str, dict[str, bytes]]:
+def zip_parts(
+    data: bytes, limit: int | None = READBACK_ENTRIES
+) -> tuple[list[str], str, dict[str, bytes]]:
+    """Entry names, the manifest text and the bytes of the first ``limit`` picture entries (all when ``None``)."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         names = z.namelist()
         manifest = next(
@@ -141,11 +149,7 @@ def zip_parts(data: bytes) -> tuple[list[str], str, dict[str, bytes]]:
         return (
             names,
             manifest,
-            {
-                n: z.read(n)
-                for n in names[:READBACK_ENTRIES]
-                if not n.lower().endswith(('.json', '.xmp'))
-            },
+            {n: z.read(n) for n in names[:limit] if not n.lower().endswith(('.json', '.xmp'))},
         )
 
 
@@ -209,17 +213,28 @@ def privacy(run: Run) -> RowResult:
     return res
 
 
+def never_shared_files(run: Run) -> dict[str, bytes]:
+    """The bytes of every planted photo no share may serve, as the kit staged and uploaded them."""
+    return {
+        i.file: (run.work / 'main' / i.file).read_bytes()
+        for i in run.manifest.items
+        if not i.shared
+    }
+
+
 def zip_privacy(run: Run) -> list[judge.Check]:
     """A zip of each details choice holds no planted photo, no marker (unless ``keep``), neutral names and a counts-only manifest."""
     out = []
+    never = never_shared_files(run)
     for choice in ('keep', 'coarse', 'drop', 'strip'):
         link = run.world.links[choice]
         _, data = fetch_zip(run.visitor(choice), link['link_id'])
         if data is None:
             out.append(judge.Check(f'zip_{choice}', 'a share zip completes', 'no zip', False))
             continue
-        names, manifest, _ = zip_parts(data)
+        names, manifest, entries = zip_parts(data, limit=None)
         bad = judge.zip_problems(names, manifest, choice, forbidden_for(run, choice))
+        bad += content.leaked_entries(entries, never)
         out.append(
             judge.Check(
                 f'zip_{choice}',
