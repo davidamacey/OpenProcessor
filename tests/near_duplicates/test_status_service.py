@@ -165,7 +165,7 @@ def _photos(pg, project, count: int = 2) -> list[str]:
                 'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
                 "height, frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, 1, 'gpu', "
                 "'test')",
-                (project, uuid.UUID(image_id), bytes([n + 1]) * 16, f'root/{image_id}.jpg'),
+                (project, uuid.UUID(image_id), bytes([n + 1]) * 16, f'source/root/{image_id}.jpg'),
             )
     return ids
 

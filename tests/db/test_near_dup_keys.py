@@ -326,6 +326,13 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
     item_keys, photo_keys = _world_keys(pg, search_world.project)
+    # the seed's keys have no storage root; the repository reads a key back through make_key
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            "UPDATE photos SET storage_key = 'source/' || storage_key "
+            "WHERE photo_key = ANY(%s) AND storage_key NOT LIKE 'source/%%'",
+            (photo_keys,),
+        )
 
     async def call(session: Any) -> Any:
         items = await repo.member_facts(session, search_world.project, 'item', item_keys)
