@@ -196,6 +196,28 @@ def test_now_goes_through_the_api_server_half_without_other_services(
     assert not any(' up ' in c for c in _calls(shimmed))
 
 
+def test_the_api_key_reaches_the_server_half_by_name_and_never_by_value(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    """`docker compose run -e NAME` takes the value from the caller's environment
+    (https://docs.docker.com/reference/cli/docker/compose/run/): the key never shows in argv or the log."""
+    _flags(shimmed)
+    secret = 'sentinel-never-logged'
+    done = cli(shimmed, inst, 'backup', 'now', '--target', 'local', OP_API_KEY=secret)
+    assert done.returncode == 0, done.stderr
+    assert any(
+        'run --rm --no-deps -T -e OP_API_KEY backup-worker python' in c for c in _calls(shimmed)
+    )
+    assert secret not in shimmed.log.read_text()
+    assert secret not in done.stdout + done.stderr
+
+
+def test_without_a_key_in_the_shell_nothing_is_passed(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    assert cli(shimmed, inst, 'backup', 'now', '--target', 'local').returncode == 0
+    assert not any('OP_API_KEY' in c for c in _calls(shimmed))
+
+
 def test_offline_is_refused_while_the_api_answers(shimmed: Shimmed, inst: Path) -> None:
     _flags(shimmed)
     done = cli(shimmed, inst, 'backup', 'now', '--offline')
