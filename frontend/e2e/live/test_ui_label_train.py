@@ -5,6 +5,7 @@ Opt-in and in two stages, chosen by `OP_UI_ACCEPTANCE_STAGE` (anything else skip
 Settings: `OP_UI_ACCEPTANCE_RUN` (the run folder both stages share), `OP_UI_ACCEPTANCE_DIR` (the
 private folder that holds run folders), `OP_UI_ACCEPTANCE_DATA_ROOT` (prepare: the sample photos),
 and optionally `OP_UI_ACCEPTANCE_MANIFEST`, `OP_UI_ACCEPTANCE_TRAIN_GPU`,
+`OP_UI_ACCEPTANCE_KEEP_ON_FAIL`, `OP_UI_ACCEPTANCE_LEVEL`, `OP_UI_ACCEPTANCE_SUBJECT`,
 `OP_UI_ACCEPTANCE_TRAIN_EPOCHS`, `OP_UI_ACCEPTANCE_TRAIN_TIMEOUT_S` and `OP_BASE_URL` (the API
 front `/detect` is called on). See `ui_acceptance_api.run_config`.
 
@@ -21,7 +22,8 @@ screenshots in `<run>/shots/` are not proof until somebody has opened them.
 
 The apply stage drives the plain `page` fixture, never the live tier's `guarded_page`: that one
 aborts every write, and labelling is a write. The project is the test's own throwaway, deleted at
-the end of apply, or of prepare if prepare fails.
+the end of apply, or of prepare if prepare fails; `OP_UI_ACCEPTANCE_KEEP_ON_FAIL=1` keeps it when a
+stage fails so the failure can be looked at.
 
 Playwright patterns used: locators and web-first assertions
 (https://playwright.dev/python/docs/locators, https://playwright.dev/python/docs/test-assertions),
@@ -44,6 +46,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from ui_acceptance_api import (
     MAX_SHEETS,
+    check_model_class_names,
     cluster_crops,
     create_project,
     crop_image,
@@ -56,6 +59,7 @@ from ui_acceptance_api import (
     holdout_photos,
     largest_clusters,
     load_state,
+    preflight_spec,
     promote,
     refresh_near_duplicates,
     registry,
@@ -63,6 +67,8 @@ from ui_acceptance_api import (
     sample_files,
     save_state,
     seed_and_auto_label,
+    served_class_names,
+    served_train_gpu,
     train,
     train_spec,
     upload_photos,
@@ -138,7 +144,8 @@ def _write_sheets(
         uid = card['cluster_uid']
         crops = cluster_crops(api, prefix, uid)
         cells = [(c['crop_id'], crop_image(api, prefix, c['crop_id'])) for c in crops]
-        sheet = build_sheet(f'c{rank:02d}-{uid[:8]}', cells, {'cluster_uid': uid})
+        words = {k: v for k, v in (('level', cfg.level), ('subject', cfg.subject)) if v}
+        sheet = build_sheet(f'c{rank:02d}-{uid[:8]}', cells, {'cluster_uid': uid}, **words)
         write_sheet(cfg.run_dir, sheet)
         sheets.append({'sheet_id': sheet.sheet_id, 'cluster_uid': uid, 'size': card['size']})
     return sheets
@@ -185,8 +192,10 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
         )
         prepared = True
     finally:
-        if not prepared:
+        if not prepared and not cfg.keep_on_fail:
             delete_project(api, slug)
+        elif not prepared:
+            print(f'OP_UI_ACCEPTANCE_KEEP_ON_FAIL: project {slug} kept for diagnosis')
 
 
 # -- apply: the clicks -----------------------------------------------------------------------
@@ -299,10 +308,13 @@ def _train_and_use(
         refresh_near_duplicates(api, prefix)
         frozen = freeze_holdout(api, prefix)
         export_yolo(api, prefix)
+    gpu = served_train_gpu(api, prefix, cfg)
+    spec, dropped, reason = preflight_spec(
+        api, prefix, train_spec(cfg, [c['class_id'] for c in trained], gpu)
+    )
+    trained_names = [c['class_name'] for c in trained if c['class_id'] in spec['include_classes']]
     with clock('train'):
-        done = train(
-            api, prefix, train_spec(cfg, [c['class_id'] for c in trained]), cfg.train_timeout_s
-        )
+        done = train(api, prefix, spec, cfg.train_timeout_s)
     started = time.monotonic()
     with clock('promote'):
         model = promote(api, prefix, done['job_id'], f'acc_{state["slug"].replace("-", "_")}')
@@ -311,8 +323,13 @@ def _train_and_use(
     with clock('infer'):
         photos = holdout_photos(api, prefix)
         detections = detections_on(api, cfg.base_url, model, photos)
+    served_names = served_class_names(api, prefix, model)
     return (
         {
+            'train_gpu': gpu,
+            'classes_dropped_for_split_coverage': dropped,
+            'split_coverage_reason': reason,
+            'model_class_names_checked': check_model_class_names(served_names, trained_names),
             'holdout_frozen': frozen.get('n_frozen'),
             'held_out_photos': len(photos),
             'held_out_detections': detections,
@@ -356,6 +373,7 @@ def test_apply(
     shots.mkdir(parents=True, exist_ok=True)
     prefix, slug = state['prefix'], state['slug']
     report: dict[str, Any] = {**state['prepare'], 'verdicts': len(verdicts)}
+    failed = True
     try:
         known = set(registry(api, prefix))
         with clock('clicks'):
@@ -376,11 +394,17 @@ def test_apply(
         used, _ = _train_and_use(api, cfg, state, trained, clock)
         report.update(used)
         report['training_seconds'] = clock.seconds['train']
+        failed = False
     finally:
+        if failed and cfg.keep_on_fail:
+            report['kept_project'] = slug
         report['seconds'] = {**state['prepare']['seconds'], **clock.seconds}
         (cfg.run_dir / 'report.json').write_text(json.dumps(report, indent=1) + '\n')
         with clock('cleanup'):
             if state.get('model'):
                 delete_model(api, prefix, state['model'])
-            delete_project(api, slug)
+            if failed and cfg.keep_on_fail:
+                print(f'OP_UI_ACCEPTANCE_KEEP_ON_FAIL: project {slug} kept for diagnosis')
+            else:
+                delete_project(api, slug)
     assert report['held_out_photos'] > 0, 'the holdout served no photo to read the model on'
