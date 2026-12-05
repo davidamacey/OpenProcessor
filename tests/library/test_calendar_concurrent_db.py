@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import pytest
-from _calendar_fakes import BOTH, CODE, FakeValkey, GoogleWorld, secrets_folder
+from _calendar_fakes import BOTH, CODE, GoogleWorld, secrets_folder
 from db._library_people_seed import PeopleWorld, new_people_world
+from fixtures.fake_valkey import FakeValkey
 
 from src.db.repos import library_calendar as repo
 from src.db.session import async_session_factory

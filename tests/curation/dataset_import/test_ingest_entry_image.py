@@ -46,7 +46,7 @@ def _entry(path: Path, rel: str, declared: tuple[int, int] | None = None) -> Sca
 
 @pytest.fixture
 def world(tmp_path: Path, photo_front: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    svc, _os, _triton, engine, _sizes = engine_service(tmp_path)
+    svc, _triton, engine, _sizes = engine_service(tmp_path)
     engine.read_sizes = True
 
     async def ready(_service: Any) -> bool:

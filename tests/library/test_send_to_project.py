@@ -30,7 +30,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
-from tests.projects.combine.world import FakeJobContext, RecordWorld
+from tests.projects.combine.world import FakeCombineContext, RecordWorld
 
 
 if TYPE_CHECKING:
@@ -235,7 +235,7 @@ async def test_a_selection_over_the_bound_is_refused_and_a_photo_without_content
     assert (large.value.status_code, unhashed.value.status_code) == (422, 422)
 
 
-class _SendCtx(FakeJobContext):
+class _SendCtx(FakeCombineContext):
     """The fake job context with the one thing the send job reads from the database: its session."""
 
     @asynccontextmanager
@@ -277,7 +277,7 @@ async def _run_part(
     )
     ctx = _SendCtx(plan.params, job_id=job_id, project_id=library, project_slug='lib')
     # the job's registered handler, as the worker runs it (each page read again by the rules)
-    return counts, await send.run_library_send(ctx), ctx  # type: ignore[arg-type]
+    return counts, await send.run_library_send(ctx), ctx
 
 
 def _held(world: RecordWorld, slug: str) -> dict[str, int]:

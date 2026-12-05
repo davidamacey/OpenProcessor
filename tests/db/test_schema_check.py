@@ -6,10 +6,10 @@ from contextlib import contextmanager
 
 import psycopg
 import pytest
+from fake_clock import ManualClock
 
 from src.db import schema_check
 from src.db.schema_check import (
-    Clock,
     DependencyUnavailableError,
     SchemaNotCurrentError,
     check_control_plane,
@@ -62,32 +62,19 @@ def test_the_database_probe_passes_when_the_application_role_connects(pg_env) ->
     database_probe()
 
 
-class _FakeClock:
-    def __init__(self) -> None:
-        self.now = 0.0
-        self.sleeps: list[float] = []
-
-    def clock(self) -> Clock:
-        def sleep(seconds: float) -> None:
-            self.sleeps.append(seconds)
-            self.now += seconds
-
-        return Clock(sleep=sleep, monotonic=lambda: self.now)
-
-
 def test_an_unreachable_database_refuses_after_the_budget_naming_database(
     pg_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_DB_HOST', '127.0.0.1')
     monkeypatch.setenv('OP_DB_PORT', '9')
-    fake = _FakeClock()
+    fake = ManualClock()
     with pytest.raises(
         DependencyUnavailableError, match='dependency_unavailable: database'
     ) as caught:
         wait_for_dependencies({'database': database_probe}, clock=fake.clock())
     assert caught.value.names == ['database']
-    assert sum(fake.sleeps) >= schema_check.DEPENDENCY_WAIT_BUDGET_S
-    assert set(fake.sleeps) == {schema_check.DEPENDENCY_WAIT_INTERVAL_S}  # a fixed backoff
+    assert sum(fake.slept) >= schema_check.DEPENDENCY_WAIT_BUDGET_S
+    assert set(fake.slept) == {schema_check.DEPENDENCY_WAIT_INTERVAL_S}  # a fixed backoff
 
 
 def test_a_missing_password_file_is_a_configuration_error_not_an_outage(
@@ -95,4 +82,4 @@ def test_a_missing_password_file_is_a_configuration_error_not_an_outage(
 ) -> None:
     monkeypatch.setenv('OP_DB_APP_PASSWORD_FILE', str(tmp_path / 'absent'))
     with pytest.raises(ValueError, match='OP_DB_APP_PASSWORD_FILE'):
-        wait_for_dependencies({'database': database_probe}, clock=_FakeClock().clock())
+        wait_for_dependencies({'database': database_probe}, clock=ManualClock().clock())

@@ -3,7 +3,7 @@
 ``GoogleWorld`` replaces ``requests.Session.request``, the one door every call of ``google-auth``,
 ``google-auth-oauthlib`` and ``requests`` goes through, so the libraries run for real (PKCE, the
 token request, the token refresh, the paging) against recorded answers; a request to an address the
-world does not know fails the test. ``FakeValkey`` keeps what ``SET ... EX`` and ``GETDEL`` do.
+world does not know fails the test. ``tests/fixtures/fake_valkey.py`` keeps what ``SET ... EX`` and ``GETDEL`` do.
 ``FakeRepo`` is the account repository over a dict, and ``FakeTx`` records whether a database
 transaction is open, so a test can prove none is held while Google is called.
 """
@@ -238,37 +238,6 @@ class GoogleWorld:
             if self.send_id_token:
                 answer['id_token'] = self.id_token()
         return response(200, answer)
-
-
-class FakeValkey:
-    """``SET key value EX ttl`` and ``GETDEL key``."""
-
-    def __init__(self) -> None:
-        self.store: dict[str, str] = {}
-        self.ttl: dict[str, int] = {}
-        self.down = False
-
-    def __call__(self) -> FakeValkey:
-        return self
-
-    async def set(self, key: str, value: str, ex: int | None = None) -> None:
-        self._up()
-        self.store[key] = value
-        if ex is not None:
-            self.ttl[key] = ex
-
-    async def getdel(self, key: str) -> str | None:
-        self._up()
-        return self.store.pop(key, None)
-
-    async def aclose(self) -> None:
-        return None
-
-    def _up(self) -> None:
-        if self.down:
-            import redis
-
-            raise redis.ConnectionError('valkey is down')
 
 
 @asynccontextmanager

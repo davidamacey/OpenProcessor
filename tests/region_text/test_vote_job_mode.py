@@ -12,26 +12,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from jobs_fakes import FakeJobContext
 
 from src.services.curation import region_text_vote as vote
 
 
 PROJECT = uuid.UUID(int=7)
 PLAN = vote.VotePlan('best_frame', 'capture_window', 5.0, 2, 0.0)
-
-
-class FakeCtx:
-    job_id = uuid.UUID(int=1)
-
-    def cancelled(self) -> bool:
-        return False
-
-    async def progress(self, *_a: Any, **_k: Any) -> None:
-        return None
-
-    @asynccontextmanager
-    async def session(self):
-        yield object()
 
 
 @pytest.fixture
@@ -90,7 +77,7 @@ def run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_mode_set_to_off_mid_job_stops_the_next_page_and_records_no_vote(
     run: dict[str, Any],
 ) -> None:
-    totals = await vote.run_vote_job(FakeCtx())  # type: ignore[arg-type]
+    totals = await vote.run_vote_job(FakeJobContext())
     # the start plan, then one page voted, then the plan was gone: the second page was never read
     assert run['voted_groups'] == 1
     assert totals['skipped'] == 1
@@ -104,7 +91,7 @@ async def test_a_job_whose_plan_holds_votes_every_page_and_records_the_mark(
 ) -> None:
     run['plans'] = [PLAN] * 4
     run['pages'] = [*run['pages'][:2], []]
-    totals = await vote.run_vote_job(FakeCtx())  # type: ignore[arg-type]
+    totals = await vote.run_vote_job(FakeJobContext())
     assert run['voted_groups'] == 2
     assert 'skipped' not in totals
     assert run['recorded'] == 1

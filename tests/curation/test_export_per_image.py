@@ -27,7 +27,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from curation.index_fakes import FakeIndicesApi
 from src.config import CurationConfig
 from src.domain.near_dup import Seat, collapse_drops
 from src.services.curation import export_images
@@ -40,48 +39,6 @@ SPLITS = ('train', 'val', 'test')
 
 
 # ------------------------------------------------------------------ fakes
-
-
-def _matches(doc: dict[str, Any], clause: dict[str, Any]) -> bool:
-    if 'term' in clause:
-        ((field, value),) = clause['term'].items()
-        return doc.get(field) == value
-    if 'terms' in clause:
-        ((field, values),) = clause['terms'].items()
-        return doc.get(field) in values
-    if 'exists' in clause:
-        return doc.get(clause['exists']['field']) is not None
-    msg = f'unsupported clause in fake: {clause}'
-    raise AssertionError(msg)
-
-
-class _FilteringOpenSearch:
-    """Scroll + mget fake that honors the bool/term/terms/exists subset the
-    exporter uses, so unvalidated / excluded / dismissed items are actually
-    filtered rather than every query returning every doc."""
-
-    def __init__(self, docs: list[dict[str, Any]]) -> None:
-        self.indices = FakeIndicesApi()
-        self._docs = docs
-        self.queries: list[dict[str, Any]] = []
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:
-        query = body['query']
-        self.queries.append(query)
-        bool_q = query.get('bool') or {}
-        hits = [
-            {'_id': d['crop_id'], '_source': d}
-            for d in self._docs
-            if all(_matches(d, c) for c in bool_q.get('filter') or [])
-            and not any(_matches(d, c) for c in bool_q.get('must_not') or [])
-        ]
-        return {'_scroll_id': 'scroll-1', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:
-        return None
 
 
 def _registry(base_dir: Path) -> InMemoryRegistry:

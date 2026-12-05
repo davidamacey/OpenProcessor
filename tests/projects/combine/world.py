@@ -25,6 +25,7 @@ from curation.dataset_import.harness import Harness, map_all, write_yolo_splits
 from curation.engine_answer import DEFAULT_CANVAS
 from curation.engine_fakes import Engine
 from fixtures.job_rows import insert_row, seed_default_spaces, sql
+from jobs_fakes import FakeJobContext
 from PIL import Image
 from psycopg.types.json import Jsonb
 
@@ -331,7 +332,7 @@ class KilledError(Exception):
     """A worker that died between a page's commit and its checkpoint."""
 
 
-class FakeJobContext:
+class FakeCombineContext(FakeJobContext):
     """The slice of ``JobContext`` the combine body uses, recording what it writes.
 
     ``cancel_after`` cancels once that many checkpoints were written (a cancel request the
@@ -350,22 +351,19 @@ class FakeJobContext:
         cancel_after: int | None = None,
         kill_at: int | None = None,
     ) -> None:
-        self.job_id = job_id
-        self.project_id = project_id
-        self.project_slug = project_slug
-        self.params = params
-        self.resume_from = resume_from
+        super().__init__(
+            params,
+            job_id=job_id,
+            project_id=project_id,
+            project_slug=project_slug,
+            resume_from=resume_from,
+            cancel_after=cancel_after,
+        )
         self.cursor: Any = resume_from
-        self.checkpoints: list[Any] = []
         self.stages: list[str | None] = []
-        self.progress_calls: list[tuple[int, int | None]] = []
         self.lease_lost = False
-        self._cancel_after = cancel_after
         self._kill_at = kill_at
         self._tries = 0
-
-    def cancelled(self) -> bool:
-        return self._cancel_after is not None and len(self.checkpoints) >= self._cancel_after
 
     def lost(self) -> bool:
         return self.lease_lost
@@ -388,7 +386,7 @@ class FakeJobContext:
         if self._kill_at == self._tries:
             raise KilledError
         self.cursor = cursor
-        self.checkpoints.append(cursor)
+        await super().checkpoint(cursor)
 
 
 @dataclasses.dataclass
@@ -396,7 +394,7 @@ class Run:
     """How one run of the body ended: its context, its result (``None`` when it stopped) and the
     error it raised, if any."""
 
-    ctx: FakeJobContext
+    ctx: FakeCombineContext
     params: dict[str, Any]
     document: dict[str, Any]
     target: ProjectRecord
@@ -457,7 +455,7 @@ async def run_job(
             holdout_column(request.holdout),
             Jsonb(document),
         )
-        ctx = FakeJobContext(
+        ctx = FakeCombineContext(
             params,
             job_id=job_id,
             project_id=target.id,
@@ -468,7 +466,7 @@ async def run_job(
     else:
         params, document, target = resume.params, resume.document, resume.target
         sources = [world.records[s.project] for s in load_plan(params, document).request.sources]
-        ctx = FakeJobContext(
+        ctx = FakeCombineContext(
             params,
             job_id=resume.ctx.job_id,
             project_id=resume.ctx.project_id,

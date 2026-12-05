@@ -25,7 +25,7 @@ class TestEngineCalls:
 
     @pytest.mark.asyncio
     async def test_each_photo_is_one_engine_call(self) -> None:
-        svc, _, _ = _make_service(batch_limit=8)
+        svc, _ = _make_service(batch_limit=8)
         images = [_jpeg_bytes(seed=s) for s in range(5)]
         paths = [f'/tmp/b{s}.jpg' for s in range(5)]
 
@@ -39,7 +39,7 @@ class TestEngineCalls:
     async def test_batch_skips_duplicates_before_inference(self, record_rows: Record) -> None:
         """Duplicates never reach the detector: only the new photos are staged."""
         dup = _jpeg_bytes(seed=200)
-        svc, _, _ = _make_service(batch_limit=8)
+        svc, _ = _make_service(batch_limit=8)
         await svc.ingest_one(offline_file(dup), '/tmp/first.jpg')
         asked = len(svc.frame_engine.calls)
         images = [dup, _jpeg_bytes(seed=201), _jpeg_bytes(seed=202)]
@@ -60,13 +60,13 @@ class TestEngineCalls:
         images = [_jpeg_bytes(seed=300 + s) for s in range(3)]
         paths = [f'/tmp/e{s}.jpg' for s in range(3)]
 
-        svc_batch, _, _ = _make_service()
+        svc_batch, _ = _make_service()
         await svc_batch.ingest_batch(offline_files(images), paths)
         batch = record_rows
 
         single = Record()
         single.install(monkeypatch)
-        svc_single, _, _ = _make_service()
+        svc_single, _ = _make_service()
         for data, path in zip(images, paths, strict=True):
             await svc_single.ingest_one(offline_file(data), path, source='batch')
 
@@ -86,7 +86,7 @@ class TestEngineCalls:
     async def test_an_engine_branch_that_fails_for_one_photo_fails_that_photo_only(
         self, record_rows: Record
     ) -> None:
-        svc, _os, _ = _make_service(batch_limit=8)
+        svc, _ = _make_service(batch_limit=8)
         engine = svc.frame_engine
         real_infer = engine.infer
         calls = [0]
@@ -113,7 +113,7 @@ class TestCropCreatedEvents:
     async def test_ingest_one_publishes_crop_created_per_new_item(
         self, record_rows: Record
     ) -> None:
-        svc, _os, _ = _make_service(
+        svc, _ = _make_service(
             detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
         )
         result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
@@ -127,7 +127,7 @@ class TestCropCreatedEvents:
     @pytest.mark.asyncio
     async def test_reingest_update_is_not_announced_as_created(self, record_rows: Record) -> None:
         data = _jpeg_bytes()
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
         await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         [stored] = record_rows.detections
         x1, y1, x2, y2 = stored['bbox']
@@ -145,7 +145,7 @@ class TestCropCreatedEvents:
     async def test_failed_write_publishes_nothing(
         self, record_rows: Record, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
 
         async def broken(*_a: Any, **_k: Any) -> Any:
             raise SQLAlchemyError('database down')
@@ -157,7 +157,7 @@ class TestCropCreatedEvents:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_publishes_for_every_image(self, record_rows: Record) -> None:
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
         images = [_jpeg_bytes(seed=700 + s) for s in range(3)]
         paths = [f'/tmp/ev{s}.jpg' for s in range(3)]
         result = await svc.ingest_batch(offline_files(images), paths)

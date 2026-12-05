@@ -21,17 +21,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _photo(tmp_path: Path, photo_front: Any, seed: int) -> tuple[Any, Any, Any, Any]:
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+def _photo(tmp_path: Path, photo_front: Any, seed: int) -> tuple[Any, Any, Any]:
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     data = register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
-    return svc, os_fake, engine, photo_front.file(f'p{seed}.jpg', data)
+    return svc, engine, photo_front.file(f'p{seed}.jpg', data)
 
 
 @pytest.mark.asyncio
 async def test_ingest_sends_derived_and_python_writes_no_crop_file(
     tmp_path: Path, photo_front: Any, record_rows: Any
 ) -> None:
-    svc, _os_fake, engine, photo = _photo(tmp_path, photo_front, 1)
+    svc, engine, photo = _photo(tmp_path, photo_front, 1)
     result = await svc.ingest_one(photo, '/library/a.jpg')
     assert result.status == 'success'
     [call] = engine.calls
@@ -49,7 +49,7 @@ async def test_ingest_sends_derived_and_python_writes_no_crop_file(
 async def test_a_photo_the_engine_could_not_write_files_for_fails_as_transient(
     tmp_path: Path, photo_front: Any
 ) -> None:
-    svc, _os_fake, engine, photo = _photo(tmp_path, photo_front, 2)
+    svc, engine, photo = _photo(tmp_path, photo_front, 2)
     engine.status = DERIVED_FAILED
     with pytest.raises(EngineUnavailableError, match=DERIVED_FAILED):
         await svc.ingest_one(photo, '/library/b.jpg')

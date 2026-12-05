@@ -74,7 +74,7 @@ async def _until(condition: Any, seconds: float = 10.0) -> None:
 async def test_the_first_photo_is_written_before_the_last_photos_engine_answer(
     tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 6)
     last = photos[-1]
     engine.gates[last] = asyncio.Event()
@@ -105,7 +105,7 @@ async def test_sessions_per_request_follow_the_formula_whatever_the_photo_count(
 ) -> None:
     """Fresh photos in a warm project: the lookup and one transaction per commit group (at most 3,
     the events inside it): at most 4, one at a time."""
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     _one_at_a_time(engine)
     groups: list[int] = []
     real_commit_group = ingest_index.commit_group
@@ -131,7 +131,7 @@ async def test_sessions_per_request_follow_the_formula_whatever_the_photo_count(
 async def test_a_duplicate_rich_batch_opens_the_sessions_of_its_distinct_photos(
     sessions: Sessions, tmp_path: Path
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     _one_at_a_time(engine)
     distinct = _photos(sizes, 8)
     batch = [*distinct, *distinct, *distinct, *distinct]
@@ -146,7 +146,7 @@ async def test_a_duplicate_rich_batch_opens_the_sessions_of_its_distinct_photos(
 async def test_a_pool_timeout_in_the_first_group_is_a_503_with_nothing_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
-    svc, _os, _triton, _engine, sizes = engine_service(tmp_path)
+    svc, _triton, _engine, sizes = engine_service(tmp_path)
 
     async def busy(*_a: Any) -> Any:
         raise PoolTimeoutError('QueuePool limit reached')
@@ -161,7 +161,7 @@ async def test_a_pool_timeout_in_the_first_group_is_a_503_with_nothing_stored(
 async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 6)
     for data in photos[2:]:
         engine.gates[data] = asyncio.Event()  # the later photos reach the engine's answer late
@@ -197,7 +197,7 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
 async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(
     tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 5)
     original = engine.infer
 
@@ -223,7 +223,7 @@ async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(
 def _name_registry_service(tmp_path: Path, *, assigns_class: bool, mode: str, classes: list[str]):
     labels = tmp_path / 'labels.txt'
     labels.write_text('gadget\nWidget Thing\n')
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path, registry=_two_class_registry())
+    svc, _triton, engine, sizes = engine_service(tmp_path, registry=_two_class_registry())
     svc.registry.classes[1].class_name = 'widget_thing'
     profile = dataclasses.replace(svc.profile, assigns_class=assigns_class, labels_path=str(labels))
     svc.profile = profile
@@ -319,7 +319,7 @@ async def test_an_answer_without_its_frame_fails_the_photo_and_stores_nothing(
 ) -> None:
     """The orientation the pixels are in comes from the engine (lane N1), never from EXIF here: an
     answer without it is refused (fail closed)."""
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     engine.frame = None
     result = await svc.ingest_batch(offline_files(_photos(sizes, 1)), _paths(1))
     [photo] = result.results

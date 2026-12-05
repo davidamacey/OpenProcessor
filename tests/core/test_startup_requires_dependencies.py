@@ -9,32 +9,12 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from fake_clock import ManualClock
 from fastapi import FastAPI
 
 from src.app import lifespan as lifespan_module, startup_gate
 from src.config import get_settings
-from src.db.schema_check import (
-    Clock,
-    DependencyUnavailableError,
-    ProbeFailed,
-    SchemaNotCurrentError,
-)
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 0.0
-        self.slept = 0.0
-
-    def sleep(self, seconds: float) -> None:
-        self.now += seconds
-        self.slept += seconds
-
-    def monotonic(self) -> float:
-        return self.now
-
-    def clock(self) -> Clock:
-        return Clock(sleep=self.sleep, monotonic=self.monotonic)
+from src.db.schema_check import DependencyUnavailableError, ProbeFailed, SchemaNotCurrentError
 
 
 def _up() -> None:
@@ -54,21 +34,21 @@ def test_each_unreachable_dependency_refuses_the_start_naming_it(
     monkeypatch: pytest.MonkeyPatch, down: str
 ) -> None:
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: _probes(down))
-    fake = FakeClock()
+    fake = ManualClock()
     with pytest.raises(
         DependencyUnavailableError, match=f'dependency_unavailable: {down}'
     ) as caught:
         asyncio.run(startup_gate.require_control_plane(get_settings(), fake.clock()))
     assert caught.value.names == [down]
     assert 'ConnectError' in str(caught.value)
-    assert fake.slept >= 60  # the whole budget was spent before refusing
+    assert sum(fake.slept) >= 60  # the whole budget was spent before refusing
 
 
 def test_several_unreachable_dependencies_are_all_named(monkeypatch: pytest.MonkeyPatch) -> None:
     probes = {'database': _down, 'queue': _down, 'opensearch': _up, 'triton': _up}
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: probes)
     with pytest.raises(DependencyUnavailableError, match='database, queue'):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), FakeClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
 
 
 def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
@@ -86,7 +66,7 @@ def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
     )
     seen: list[str] = []
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: seen.append('checked'))
-    asyncio.run(startup_gate.require_control_plane(get_settings(), FakeClock().clock()))
+    asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
     assert calls['n'] == 4
     assert seen == ['checked']
 
@@ -99,7 +79,7 @@ def test_the_schema_is_checked_only_after_every_dependency_answers(
         startup_gate, 'check_control_plane', lambda: pytest.fail('checked with the database down')
     )
     with pytest.raises(DependencyUnavailableError):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), FakeClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
 
 
 def test_a_stale_schema_refuses_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,7 +90,7 @@ def test_a_stale_schema_refuses_the_start(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(startup_gate, 'check_control_plane', stale)
     with pytest.raises(SchemaNotCurrentError, match=r'0000_old.*0001_control_plane'):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), FakeClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
 
 
 def test_the_lifespan_refuses_before_any_other_startup_step(

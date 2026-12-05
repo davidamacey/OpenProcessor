@@ -31,7 +31,7 @@ def failing_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_encoder_failure_marks_items_failed_and_counts_them(
     failing_encoder: None, record_rows: Any
 ) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.status == 'success'
@@ -44,7 +44,7 @@ async def test_encoder_failure_marks_items_failed_and_counts_them(
 
 @pytest.mark.asyncio
 async def test_success_marks_items_embedded(record_rows: Any) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert (result.n_embedded, result.n_not_embedded, result.n_embed_failed) == (1, 0, 0)
@@ -55,7 +55,7 @@ async def test_success_marks_items_embedded(record_rows: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_batch_summary_and_wire_sum_the_counters(failing_encoder: None) -> None:
-    svc, _, _ = _make_service()
+    svc, _ = _make_service()
     batch = await svc.ingest_batch(
         offline_files([_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)]), ['/tmp/a.jpg', '/tmp/b.jpg']
     )

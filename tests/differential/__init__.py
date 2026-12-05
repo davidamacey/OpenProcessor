@@ -21,7 +21,6 @@ What the slice that ports a family adds, before it deletes the family's Python h
    ``providers/projects.py``: ask each stack's own list route, keep what both hold, register it in
    ``providers/__init__.py``. Both stacks must be seeded through their HTTP routes (the seeder of
    ``scripts/curation/seed_http/``) so that the provider finds the same values.
-4. The deleted Python tests' rows in ``tests/parity/ledger/<slice>.tsv``, and the family's ids out of
-   ``tests/pending_rust.txt``.
+4. The deleted Python tests' rows in ``tests/parity/ledger/<slice>.tsv``.
 5. The run: ``--families <family> --check-schema`` against both stacks, an empty diff.
 """

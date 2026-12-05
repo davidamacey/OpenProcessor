@@ -6,7 +6,7 @@ research judge uses), the verdict a judge writes back and how it is refused, the
 from the environment, and the multipart body of an ingest call that repeats the `images` field.
 
 The helpers live in `e2e/live/`, which is not on the stubbed tier's import path (its modules import
-the live conftest), so they are loaded by file path, as `e2e/conftest.py` loads `pending_rust`.
+the live conftest), so they are loaded by file path.
 """
 
 from __future__ import annotations

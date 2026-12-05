@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jobs_fakes import FakeJobContext
 
 from src.clients.restic import (
     RepositoryDamagedError,
@@ -689,38 +690,23 @@ class Recorder:
         return next(args for n, args in self.log if n == name)
 
 
-class FakeCtx:
-    def __init__(self, params: dict[str, Any]) -> None:
-        self.params = params
-        self.job_id = uuid.uuid4()
-
-    def session(self) -> Any:
-        return _Tx2()
-
-
-class _Tx2:
-    async def __aenter__(self) -> object:
-        return object()
-
-    async def __aexit__(self, *_: object) -> None:
-        return None
-
-
 @pytest.fixture
 def job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Recorder:
     return Recorder(monkeypatch, tmp_path)
 
 
-def _scheduled(rec: Recorder, **extra: Any) -> FakeCtx:
+def _scheduled(rec: Recorder, **extra: Any) -> FakeJobContext:
     """The two parameters the schedule starts the job with."""
-    return FakeCtx({'target_id': str(rec.target.target_id), 'run_id': str(rec.run.run_id), **extra})
+    return FakeJobContext(
+        {'target_id': str(rec.target.target_id), 'run_id': str(rec.run.run_id), **extra}
+    )
 
 
 @pytest.mark.asyncio
 async def test_the_scheduled_start_reads_a_share_and_restores_when_no_restore_test_is_on_record(
     job: Recorder,
 ) -> None:
-    answer = await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    answer = await verify.run_verify_job(_scheduled(job))
     assert job.names() == [
         'fail_stale_verifies',
         'insert_verify_running',
@@ -743,7 +729,7 @@ async def test_the_scheduled_start_only_reads_a_share_while_the_last_restore_tes
     job: Recorder,
 ) -> None:
     job.verified_at = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
-    answer = await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    answer = await verify.run_verify_job(_scheduled(job))
     assert 'restore' not in job.names()
     assert 'record_restore_test' not in job.names()
     assert 'advance_check_group' in job.names()
@@ -755,7 +741,7 @@ async def test_the_scheduled_start_restores_again_once_the_restore_test_is_older
     job: Recorder,
 ) -> None:
     job.verified_at = dt.datetime.now(dt.UTC) - dt.timedelta(days=job.target.verify_every_days + 1)
-    await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    await verify.run_verify_job(_scheduled(job))
     assert 'restore' in job.names()
 
 
@@ -767,7 +753,7 @@ async def test_a_check_that_finds_damage_stops_before_the_restore_and_keeps_its_
         passed=False, error_code='verify_mismatch', message=words.CHECK_DAMAGED, read_subset='1/28'
     )
     with pytest.raises(JobFailedError) as caught:
-        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+        await verify.run_verify_job(_scheduled(job))
     assert caught.value.code == 'verify_mismatch'
     assert 'restore' not in job.names()
     assert 'advance_check_group' not in job.names()
@@ -778,7 +764,7 @@ async def test_a_check_that_finds_damage_stops_before_the_restore_and_keeps_its_
 @pytest.mark.asyncio
 async def test_a_persons_request_restores_without_reading_a_share(job: Recorder) -> None:
     job.verified_at = dt.datetime.now(dt.UTC)  # a restore test just passed; the person asks anyway
-    await verify.run_verify_job(_scheduled(job, mode='restore'))  # type: ignore[arg-type]
+    await verify.run_verify_job(_scheduled(job, mode='restore'))
     assert 'check' not in job.names()
     assert 'restore' in job.names()
 
@@ -786,7 +772,7 @@ async def test_a_persons_request_restores_without_reading_a_share(job: Recorder)
 @pytest.mark.asyncio
 async def test_a_persons_check_reads_a_share_and_restores_nothing(job: Recorder) -> None:
     job.verified_at = None  # a restore test is due; a check does not do it
-    answer = await verify.run_verify_job(_scheduled(job, mode='check'))  # type: ignore[arg-type]
+    answer = await verify.run_verify_job(_scheduled(job, mode='check'))
     assert job.names() == [
         'fail_stale_verifies',
         'insert_verify_running',
@@ -808,7 +794,7 @@ async def test_a_persons_check_that_reads_damage_leaves_the_run_not_verified(
         passed=False, error_code='verify_mismatch', message=words.CHECK_DAMAGED, read_subset='1/28'
     )
     with pytest.raises(JobFailedError) as caught:
-        await verify.run_verify_job(_scheduled(job, mode='check'))  # type: ignore[arg-type]
+        await verify.run_verify_job(_scheduled(job, mode='check'))
     assert caught.value.code == 'verify_mismatch'
     assert job.names() == [
         'fail_stale_verifies',
@@ -827,7 +813,7 @@ async def test_a_persons_check_that_reads_damage_leaves_the_run_not_verified(
 async def test_a_failed_restore_test_clears_the_good_mark_and_fails_the_job(job: Recorder) -> None:
     job.restore = BackupVerifyResult(passed=False, error_code='verify_mismatch', message='counts')
     with pytest.raises(JobFailedError):
-        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+        await verify.run_verify_job(_scheduled(job))
     assert job.written('record_restore_test')[1] == {'passed': False}
 
 
@@ -835,7 +821,7 @@ async def test_a_failed_restore_test_clears_the_good_mark_and_fails_the_job(job:
 async def test_a_repository_that_cannot_be_opened_says_nothing_of_the_copy(job: Recorder) -> None:
     job.check = RepositoryLockedError('locked')
     with pytest.raises(JobFailedError) as caught:
-        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+        await verify.run_verify_job(_scheduled(job))
     assert caught.value.code == 'repository_locked'
     assert 'record_check' not in job.names()
     assert 'record_restore_test' not in job.names()
@@ -844,15 +830,15 @@ async def test_a_repository_that_cannot_be_opened_says_nothing_of_the_copy(job: 
 
 @pytest.mark.asyncio
 async def test_without_a_run_the_newest_backup_is_checked(job: Recorder) -> None:
-    ctx = FakeCtx({'target_id': str(job.target.target_id)})
-    await verify.run_verify_job(ctx)  # type: ignore[arg-type]
+    ctx = FakeJobContext({'target_id': str(job.target.target_id)})
+    await verify.run_verify_job(ctx)
     assert job.written('record_check')[0][0] == job.run.run_id
 
 
 @pytest.mark.asyncio
 async def test_an_unknown_way_to_check_is_refused_before_anything_is_written(job: Recorder) -> None:
     with pytest.raises(JobFailedError):
-        await verify.run_verify_job(_scheduled(job, mode='whenever'))  # type: ignore[arg-type]
+        await verify.run_verify_job(_scheduled(job, mode='whenever'))
     assert job.log == []
 
 

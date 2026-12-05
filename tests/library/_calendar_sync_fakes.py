@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from _calendar_fakes import PROJECT, SLUG, Call, FakeRepo, FakeTx, GoogleWorld, response
+from jobs_fakes import FakeJobContext
 
 from src.db.repos.library_calendar import SourceRow, SyncTarget
 
@@ -286,18 +287,14 @@ class SyncRepo(FakeRepo):
         ]
 
 
-class FakeCtx:
-    """The parts of ``JobContext`` the sync uses."""
+class FakeCtx(FakeJobContext):
+    """The parts of ``JobContext`` the sync uses: a session is one use of ``tx``."""
 
     def __init__(self, account_id: uuid.UUID, tx: FakeTx) -> None:
-        self.params = {'account_id': str(account_id)}
-        self.job_id = uuid.uuid4()
-        self.project_id = PROJECT
-        self.project_slug = SLUG
+        super().__init__({'account_id': str(account_id)}, project_id=PROJECT, project_slug=SLUG)
         self.tx = tx
         self.cancel_after_sessions: int | None = None
         self.sessions = 0
-        self.progress_calls: list[tuple[Any, ...]] = []
 
     def cancelled(self) -> bool:
         return (
@@ -309,6 +306,3 @@ class FakeCtx:
         self.sessions += 1
         async with self.tx(None, PROJECT):
             yield object()
-
-    async def progress(self, *args: Any, **kwargs: Any) -> None:
-        self.progress_calls.append(args)

@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 from fixtures.job_rows import sql
-
-from src.db.session import async_session_factory, project_tx
+from jobs_fakes import DbJobContext
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping
-
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from collections.abc import Mapping
 
 
 def video_photo(
@@ -125,7 +121,7 @@ def playable_row(pg: Any, playable_key: int) -> dict[str, Any] | None:
     }
 
 
-class FakeJobContext:
+class FakeJobContext(DbJobContext):
     """The parts of ``JobContext`` the video jobs use, over the bound test engine."""
 
     def __init__(
@@ -136,15 +132,6 @@ class FakeJobContext:
         *,
         cancelled: bool = False,
     ) -> None:
-        self.project_id = project
-        self.job_id = job_id
-        self.params = params
-        self._cancelled = cancelled
-
-    def cancelled(self) -> bool:
-        return self._cancelled
-
-    @asynccontextmanager
-    async def session(self) -> AsyncIterator[AsyncSession]:
-        async with async_session_factory()() as session, project_tx(session, self.project_id):
-            yield session
+        super().__init__(params, job_id=job_id, project_id=project)
+        if cancelled:
+            self.cancel_now()

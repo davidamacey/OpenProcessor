@@ -42,7 +42,7 @@ def test_mode_none_defers_every_unlabeled_detection() -> None:
 
 
 def _ingest(policy: IngestPolicy) -> None:
-    svc, _os, _ = _make_service(detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1)])
+    svc, _ = _make_service(detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1)])
     svc.policy = policy
     result = asyncio.run(svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg'))
     assert result.status == 'success'

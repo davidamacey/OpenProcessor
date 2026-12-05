@@ -258,8 +258,8 @@ class DetectionsEngine(Engine):
 
 
 def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
-    """``(service, opensearch, triton, engine, sizes)``: the ingest service with the engine on."""
-    svc, os_fake, triton = _make_service(**service_kwargs)
+    """``(service, triton, engine, sizes)``: the ingest service with the engine on."""
+    svc, triton = _make_service(**service_kwargs)
     sizes: dict[bytes, tuple[int, int]] = {}
     engine = Engine(status, sizes)
     svc.frame_engine = engine
@@ -273,7 +273,7 @@ def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
 
     triton.is_model_ready = is_model_ready
     triton.load_model = load_model
-    return svc, os_fake, triton, engine, sizes
+    return svc, triton, engine, sizes
 
 
 def register(sizes: dict[bytes, tuple[int, int]], data: bytes, size: tuple[int, int]) -> bytes:

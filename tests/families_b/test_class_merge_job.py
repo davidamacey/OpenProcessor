@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +15,7 @@ import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
 from families_b.support import project
 from fixtures.job_rows import sql
+from jobs_fakes import FakeJobContext
 
 from src.db.repos.classes import ClassItemCounts
 from src.domain.fold_state import FoldSettings
@@ -86,17 +86,11 @@ class World:
         return SimpleNamespace(locked=tuple(keys))
 
 
-class FakeCtx:
+class FakeCtx(FakeJobContext):
     def __init__(self, params: dict[str, Any], stop_after_chunks: int | None = None) -> None:
-        self.project_id = uuid.uuid4()
-        self.params = params
+        super().__init__(params)
         self.stop_after_chunks = stop_after_chunks
         self.world: World | None = None
-        self.progress_calls: list[tuple[Any, ...]] = []
-
-    @asynccontextmanager
-    async def session(self):
-        yield object()
 
     def cancelled(self) -> bool:
         return (
@@ -104,9 +98,6 @@ class FakeCtx:
             and self.world is not None
             and len(self.world.chunks) >= self.stop_after_chunks
         )
-
-    async def progress(self, *args: Any, **_kw: Any) -> None:
-        self.progress_calls.append(args)
 
 
 @pytest.fixture

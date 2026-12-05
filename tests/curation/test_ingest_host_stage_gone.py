@@ -43,9 +43,9 @@ def test_the_retired_host_stage_settings_are_refused_at_start(
 @pytest.mark.usefixtures('offline_photos')
 @pytest.mark.asyncio
 async def test_an_ingest_without_a_usable_engine_is_engine_unavailable_and_decodes_nothing(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, record_rows: Any
 ) -> None:
-    svc, os_fake, _triton = _make_service()
+    svc, _triton = _make_service()
     svc.frame_engine = None
 
     def never(*_a: Any, **_k: Any) -> Any:
@@ -54,7 +54,7 @@ async def test_an_ingest_without_a_usable_engine_is_engine_unavailable_and_decod
     monkeypatch.setattr(Image, 'open', never)
     with pytest.raises(EngineUnavailableError, match='not configured'):
         await svc.ingest_batch(offline_files([_jpeg_bytes((64, 48), seed=1)]), ['/x/a.jpg'])
-    assert not os_fake.images
+    assert not record_rows.photos
 
 
 def test_engine_unavailable_answers_503_with_retry_after_and_its_code() -> None:

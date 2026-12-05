@@ -63,10 +63,6 @@ class MediaWorld:
         ((value,),) = self.rows(f'SELECT trashed_at FROM {table} WHERE {key_column} = %s', key)
         return value is not None
 
-    def photo_trashed(self, photo_key: int) -> bool:
-        """Whether the video's photo is in the photo trash (the fold of its ``trashed`` claim)."""
-        return self.trashed('photo_state', 'photo_key', photo_key)
-
 
 def trash_photos(project: uuid.UUID, photo_keys: list[int], *, trash: bool = True) -> None:
     """Trash (or restore) photos, videos among them, as a person does: one ``trashed`` or ``untrashed``
@@ -86,17 +82,6 @@ def trash_photos(project: uuid.UUID, photo_keys: list[int], *, trash: bool = Tru
             build_for=builder_for(ClaimKind.TRASHED if trash else ClaimKind.UNTRASHED, Empty()),
         )
     )
-
-
-def age_photo_trash(conn_info: str, photo_key: int, days: int) -> None:
-    """Make a trashed photo's ``trashed_at`` ``days`` old (the fold's own column; the claim is not rewritten)."""
-    import psycopg
-
-    with psycopg.connect(conn_info, autocommit=True) as conn:
-        conn.execute(
-            'UPDATE photo_state SET trashed_at = now() - make_interval(days => %s) WHERE photo_key = %s',
-            (days, photo_key),
-        )
 
 
 def add_track(
