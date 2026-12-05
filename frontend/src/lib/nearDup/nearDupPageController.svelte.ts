@@ -38,6 +38,8 @@ export function createNearDupPageController() {
   let groupsLoaded = $state(false);
   let groupsLoading = $state(false);
   let groupsError = $state<string | null>(null);
+  /** The next page failed; the groups read so far stay. */
+  let groupsMoreError = $state<string | null>(null);
   let emptyReason = $state<string | null>(null);
   let emptyTitle = $state<string | null>(null);
 
@@ -80,12 +82,13 @@ export function createNearDupPageController() {
   }
 
   async function loadGroups(append = false): Promise<void> {
-    if (append && !nextCursor) return;
+    if (append && (!nextCursor || groupsLoading)) return;
     const token = ++groupsToken;
     abort ??= new AbortController();
     const signal = abort.signal;
     groupsLoading = true;
     groupsError = null;
+    groupsMoreError = null;
     const forLevel = level;
     try {
       const page = await listNearDupGroups(
@@ -104,7 +107,10 @@ export function createNearDupPageController() {
       emptyTitle = page.empty_title;
       groupsLoaded = true;
     } catch (e) {
-      if (token === groupsToken && !signal.aborted) groupsError = apiErrorText(e);
+      if (token === groupsToken && !signal.aborted) {
+        if (append) groupsMoreError = apiErrorText(e);
+        else groupsError = apiErrorText(e);
+      }
     } finally {
       if (token === groupsToken) groupsLoading = false;
     }
@@ -201,6 +207,9 @@ export function createNearDupPageController() {
     },
     get groupsError() {
       return groupsError;
+    },
+    get groupsMoreError() {
+      return groupsMoreError;
     },
     get emptyReason() {
       return emptyReason;

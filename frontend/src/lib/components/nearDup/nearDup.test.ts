@@ -4,6 +4,7 @@ import { ApiError } from '$lib/api_errors';
 import * as api from '$lib/api_nearDup';
 import { createNearDupDecisionsController } from '$lib/nearDup/nearDupDecisionsController.svelte';
 import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
+import { stubSentinels } from '$lib/test/sentinel';
 import NearDupDecisionsPanel from './NearDupDecisionsPanel.svelte';
 import NearDupLeakGroupsTable from './NearDupLeakGroupsTable.svelte';
 import NearDupGroupModal from './NearDupGroupModal.svelte';
@@ -17,6 +18,8 @@ import type {
 } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_nearDup');
+
+const sentinels = stubSentinels();
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -32,6 +35,17 @@ afterEach(() => {
   target.remove();
 });
 
+const DECISION = {
+  id: 'd1',
+  level: 'image' as const,
+  a_id: 'a',
+  b_id: 'b',
+  decision: 'different' as const,
+  decided_by: 'me',
+  decided_at: '2026-01-01T00:00:00Z',
+  a_thumbnail_url: '/p/images/a/thumbnail',
+  b_thumbnail_url: '/p/images/b/thumbnail',
+};
 const q = (id: string) => target.querySelector(`[data-testid="${id}"]`);
 const qa = (id: string) => [...target.querySelectorAll(`[data-testid="${id}"]`)];
 async function settle(check: () => void): Promise<void> {
@@ -204,6 +218,27 @@ describe('NearDupDecisionsPanel', () => {
   });
 });
 
+describe('NearDupDecisionsPanel paging', () => {
+  it('reads the next pins by itself, once at a time, with nothing to press', async () => {
+    let release: (v: unknown) => void = () => {};
+    vi.mocked(api.listNearDupDecisions)
+      .mockResolvedValueOnce({ items: [DECISION], next_cursor: 'c2' })
+      .mockImplementationOnce(() => new Promise((r) => (release = r)) as never);
+    const ctl = createNearDupDecisionsController();
+    instance = mount(NearDupDecisionsPanel, { target, props: { ctl } });
+    await ctl.load();
+    await settle(() => expect(qa('near-dup-decision')).toHaveLength(1));
+    expect(q('near-dup-decisions-more')?.querySelector('button')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
+    expect(api.listNearDupDecisions).toHaveBeenCalledTimes(2);
+    release({ items: [{ ...DECISION, id: 'd2' }], next_cursor: null });
+    await settle(() => expect(qa('near-dup-decision')).toHaveLength(2));
+    expect(q('near-dup-decisions-more')).toBeNull();
+    ctl.dispose();
+  });
+});
+
 describe('NearDupLeakGroupsTable', () => {
   async function render() {
     const ctl = createNearDupPageController();
@@ -232,6 +267,40 @@ describe('NearDupLeakGroupsTable', () => {
       level: 'item',
       purpose: 'leak',
     });
+    ctl.dispose();
+  });
+
+  it('reads the next groups by itself, once at a time, and keeps the rows when a page fails', async () => {
+    let release: (v: unknown) => void = () => {};
+    vi.mocked(api.listNearDupGroups)
+      .mockResolvedValueOnce({
+        items: [group('a')],
+        next_cursor: 'c2',
+        empty_reason: null,
+        empty_title: null,
+      })
+      .mockImplementationOnce(() => new Promise((r) => (release = r)) as never);
+    const ctl = await render();
+    await settle(() => expect(qa('near-dup-group-workspace')).toHaveLength(1));
+    expect(q('near-dup-groups-more')?.querySelector('button')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
+    expect(api.listNearDupGroups).toHaveBeenCalledTimes(2);
+    release({
+      items: [group('b')],
+      next_cursor: 'c3',
+      empty_reason: null,
+      empty_title: null,
+    });
+    await settle(() => expect(qa('near-dup-group-workspace')).toHaveLength(2));
+    vi.mocked(api.listNearDupGroups).mockRejectedValueOnce(
+      new ApiError(500, '/x', { detail: 'store down' }),
+    );
+    sentinels.enter();
+    await settle(() =>
+      expect(q('near-dup-groups-more')?.textContent).toContain('store down'),
+    );
+    expect(qa('near-dup-group-workspace')).toHaveLength(2);
     ctl.dispose();
   });
 

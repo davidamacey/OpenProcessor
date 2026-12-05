@@ -5,6 +5,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { writeWorkspaceUrl } from '$lib/workspace/workspaceUrl';
   import type { NearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
@@ -82,15 +83,17 @@
       {/snippet}
     </DataTable>
     {#if ctl.hasMore}
-      <button
-        type="button"
-        class="btn mt-2 w-fit"
-        disabled={ctl.groupsLoading}
-        data-testid="near-dup-groups-more"
-        onclick={() => void ctl.loadGroups(true)}
-      >
-        {ctl.groupsLoading ? 'Loading…' : 'Load more'}
-      </button>
+      <InfiniteFooter
+        shown={ctl.groups.length}
+        total={ctl.groups.length}
+        capped={false}
+        unknown
+        noun="groups"
+        loading={ctl.groupsLoading}
+        error={ctl.groupsMoreError}
+        testid="near-dup-groups-more"
+        onmore={() => ctl.loadGroups(true)}
+      />
     {/if}
   {/if}
 </div>
