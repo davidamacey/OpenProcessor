@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IngestSourcesPanel from './IngestSourcesPanel.svelte';
 import { IngestSources } from '$lib/ingest/sourcesController.svelte';
+import { stubSentinels } from '$lib/test/sentinel';
 import { listFixture, sourceFixture } from '$lib/test/fixtures/ingestSources';
+
+const sentinels = stubSentinels();
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -127,8 +130,10 @@ describe('IngestSourcesPanel', () => {
     );
     await render(ctl);
     expect(byId('source-errors')?.textContent).toContain('52 objects with errors');
-    expect(byId('source-errors-more')?.textContent).toContain('1 of 52 shown');
-    click(byId('source-errors-more'));
+    expect(byId('source-errors-more')?.textContent).toContain('1 of 52');
+    expect(byId('source-errors-more')?.querySelector('button')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
     await vi.waitFor(() =>
       expect(deps.listSourceErrors).toHaveBeenCalledWith('src_1a2b3c4d5e', 'cur-1'),
     );
@@ -137,6 +142,7 @@ describe('IngestSourcesPanel', () => {
       expect(byId('source-errors')?.textContent).toContain('b.jpg');
     });
     expect(byId('source-errors')?.textContent).toContain('a.jpg');
+    expect(deps.listSourceErrors).toHaveBeenCalledTimes(1);
     expect(byId('source-errors-more')).toBeNull();
     ctl.stop();
   });

@@ -3,10 +3,13 @@ import { flushSync } from 'svelte';
 import { ApiError } from '$lib/api_errors';
 import { formatInstant } from '$lib/format/date';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { TARGET_ID, testRestorePoint } from '$lib/test/fixtures/backup';
 import { maintenance } from '$stores/maintenance.svelte';
 import * as api from '$lib/api_backup';
 import RestorePoints from './RestorePoints.svelte';
+
+const sentinels = stubSentinels();
 
 vi.mock('$lib/api_backup', async (original) => ({
   ...(await original<typeof import('$lib/api_backup')>()),
@@ -102,10 +105,13 @@ describe('RestorePoints', () => {
     mountUi(RestorePoints, { targetId: TARGET_ID });
     await settle();
     expect(document.body.textContent).toContain('2 of 3');
-    document
-      .querySelector<HTMLButtonElement>('[data-testid="restore-points-more"]')!
-      .click();
+    expect(
+      document.querySelector('button[data-testid="restore-points-more"]'),
+    ).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
     await settle();
+    expect(api.getRestorePoints).toHaveBeenCalledTimes(2);
     expect(api.getRestorePoints).toHaveBeenLastCalledWith(
       TARGET_ID,
       'c2',

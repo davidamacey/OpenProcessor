@@ -1,11 +1,12 @@
 <script lang="ts">
-  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * One ingest source as the backend served it: location, triggers with their last
    * and next times, queue counts, the scan in progress, the last run, the objects
    * that failed, and the actions the backend allows now.
    */
   import Disclosure from '$components/ui/Disclosure.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { formatWhen, scanText, STATUS_TONE } from '$lib/ingest/sourcesFormat';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
@@ -23,11 +24,12 @@
     if (await controller.remove(source.source_id)) confirmingRemove = false;
   }
 
-  // The first page of failures is the served one; "Load more" appends the next served pages. The
+  // The first page of failures is the served one; the foot reads the next served pages by itself. The
   // cursor is the served one until the first page is loaded past.
   let extra = $state<SourceObjectError[]>([]);
   let advanced = $state<string | null | undefined>(undefined);
   let loadingMore = $state(false);
+  let moreError = $state<string | null>(null);
   const served = $derived(source.errors ?? []);
   const shownErrors = $derived([
     ...served,
@@ -41,9 +43,13 @@
   async function loadMoreErrors(): Promise<void> {
     if (!nextCursor || loadingMore) return;
     loadingMore = true;
+    moreError = null;
     const page = await controller.moreErrors(source.source_id, nextCursor);
     loadingMore = false;
-    if (!page) return;
+    if (!page) {
+      moreError = controller.actionError ?? 'The next page did not load.';
+      return;
+    }
     extra = [...extra, ...page.errors];
     advanced = page.next_cursor;
   }
@@ -177,18 +183,21 @@
             </li>
           {/each}
         </ul>
+        {#if nextCursor}
+          <InfiniteFooter
+            compact
+            shown={shownErrors.length}
+            total={errorTotal}
+            capped={false}
+            unknown={false}
+            noun="failed objects"
+            loading={loadingMore}
+            error={moreError}
+            testid="source-errors-more"
+            onmore={loadMoreErrors}
+          />
+        {/if}
       </ScrollRegion>
-      {#if nextCursor}
-        <button
-          class="btn btn-sm mt-1"
-          type="button"
-          data-testid="source-errors-more"
-          disabled={loadingMore}
-          onclick={() => void loadMoreErrors()}
-        >
-          Load more ({shownErrors.length} of {errorTotal} shown)
-        </button>
-      {/if}
     </Disclosure>
   {/if}
 

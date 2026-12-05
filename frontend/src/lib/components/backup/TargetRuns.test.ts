@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { ApiError } from '$lib/api_errors';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { TARGET_ID, testRun } from '$lib/test/fixtures/backup';
 import * as api from '$lib/api_backup';
 import TargetRuns from './TargetRuns.svelte';
+
+const sentinels = stubSentinels();
 
 vi.mock('$lib/api_backup', async (original) => ({
   ...(await original<typeof import('$lib/api_backup')>()),
@@ -101,8 +104,11 @@ describe('TargetRuns', () => {
       .mockResolvedValueOnce(page(1, 2, { total: 3 }) as never);
     mountUi(TargetRuns, { targetId: TARGET_ID });
     await settle();
-    document.querySelector<HTMLButtonElement>('[data-testid="runs-more"]')!.click();
+    expect(document.querySelector('button[data-testid="runs-more"]')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
     await settle();
+    expect(api.getBackupRuns).toHaveBeenCalledTimes(2);
     expect(api.getBackupRuns).toHaveBeenLastCalledWith(
       TARGET_ID,
       'c2',
