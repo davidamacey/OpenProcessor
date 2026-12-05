@@ -33,6 +33,7 @@ from scripts.bench._video_eval_bars import (
     STORYBOARD_SHEET_COLUMNS,
     STORYBOARD_SHEET_ROWS,
     STORYBOARD_TILES_WRONG,
+    beyond_bar,
     judge_threshold,
 )
 from scripts.bench._video_eval_ctx import Ctx, Cue, Item, library_items, library_tiles, video_count
@@ -204,8 +205,8 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
         if f.name in items and items[f.name].detail.get('analysis', {}).get('state') == 'done'
     ]
     no_poster: list[str] = []
-    ssims: list[float] = []
-    lumas: list[float] = []
+    ssims: list[tuple[str, float]] = []
+    lumas: list[tuple[str, float]] = []
     wrong_tiles: list[str] = []
     unmeasured: list[str] = []
     outside = 0
@@ -223,8 +224,8 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
                 # one file ffmpeg cannot compare is not measurable; the rest are still scored
                 unmeasured.append(f'{f.name}: not measurable: {exc}')
                 ssim = luma = None
-            ssims += [] if ssim is None else [ssim]
-            lumas += [] if luma is None else [luma]
+            ssims += [] if ssim is None else [(f.name, ssim)]
+            lumas += [] if luma is None else [(f.name, luma)]
         tiles_ok, bad = check_storyboard(
             f.duration_s, cues_of(ctx.fetch.get_text(ROUTE_STORYBOARD.format(item.image_id)))
         )
@@ -235,9 +236,27 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     lost = {'not_measurable': unmeasured} if unmeasured else {}
     return [
         judge_threshold(POSTER_MISSING, len(no_poster), n, files=no_poster[:10]),
-        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims), **lost),
-        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas), **lost),
-        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas), **lost),
+        judge_threshold(
+            POSTER_SSIM,
+            min((v for _, v in ssims), default=None),
+            len(ssims),
+            **beyond_bar(POSTER_SSIM, ssims),
+            **lost,
+        ),
+        judge_threshold(
+            POSTER_LUMA_MIN,
+            min((v for _, v in lumas), default=None),
+            len(lumas),
+            **beyond_bar(POSTER_LUMA_MIN, lumas),
+            **lost,
+        ),
+        judge_threshold(
+            POSTER_LUMA_MAX,
+            max((v for _, v in lumas), default=None),
+            len(lumas),
+            **beyond_bar(POSTER_LUMA_MAX, lumas),
+            **lost,
+        ),
         judge_threshold(STORYBOARD_TILES_WRONG, len(wrong_tiles), n, files=wrong_tiles[:10]),
         judge_threshold(STORYBOARD_CUES_OUTSIDE, outside, n),
     ]
