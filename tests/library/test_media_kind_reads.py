@@ -890,7 +890,6 @@ _put(
     'the event builder groups every dated row by time and place',
     '_SHOTS',
     '_SPAN',
-    '_NIGHT_PLACE',
     '_AREA_CENTRE',
 )
 _put(_repo('library_folders'), 'both', _LIBRARY_LIST, 'CHILD_NAMES', 'CHILD_COUNTS')

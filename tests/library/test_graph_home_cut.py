@@ -88,10 +88,10 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def policy(*, fresh: bool = False) -> tuple[str, int]:
         return seen.policy, 1
 
-    async def analyser(_s: Any) -> int:
-        return 5
+    async def analyser(*_a: Any) -> tuple[int, None]:
+        return 5, None
 
-    async def centre(*_a: Any) -> None:
+    async def home(*_a: Any) -> None:
         return None
 
     async def fingerprint(*_a: Any) -> str:
@@ -118,8 +118,8 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(events, 'read_location_policy', policy)
     monkeypatch.setattr(events, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(events, 'project_tx', lambda session, _p: session)
-    monkeypatch.setattr(events, 'events_analyser', analyser)
-    monkeypatch.setattr(events, '_home_centre', centre)
+    monkeypatch.setattr(events, 'current_analyser', analyser)
+    monkeypatch.setattr(events, 'home_model', home)
     monkeypatch.setattr(events, 'build_window', build)
     monkeypatch.setattr(events, '_every_photo_closed', closed)
     monkeypatch.setattr(events, 'photos_waiting', waiting)

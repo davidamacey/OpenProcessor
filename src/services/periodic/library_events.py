@@ -33,7 +33,7 @@ async def tick(now: float | None = None) -> TickReport:
         if project.record.kind != 'library':
             return
         async with async_session_factory()() as session, project_tx(session, project.id):
-            analyser_id = await events.events_analyser(session)
+            analyser_id, _rule = await events.current_analyser(session, project.id)
             waiting = await events.photos_waiting(session, project.id, analyser_id, 1)
         if waiting:
             await start_job_or_busy(

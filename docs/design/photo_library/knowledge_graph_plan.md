@@ -1045,6 +1045,40 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
 * **Test locations.** `tests/domain/test_graph_groups.py` (rules), `tests/library/test_graph_groups_stage.py` (Leiden and
   the stage with its reads and writers replaced).
 
+**Lane 4 (`c-kg-trips`) differences.**
+
+* **Segmenter.** `SEGMENTER_VERSION` is `'3'`. `segment` and `carve_segmentation` take `home: HomeModel | None` and
+  `interpolation: Interpolation | None` (`hours`, `km`; `None`: no estimate). `Shot` gains `offset_min` (the clock
+  offset in minutes, set by `shots_of` only where the photo has a UTC time). `Segment` holds `away_evidence` and
+  `neutral` (no position, no estimate, fewer than 3 offsets); `away_from_home` is a property of the evidence. A
+  `TripSpan` holds the strongest evidence of its events (`located`, then `estimated`, then `timezone`); a trip carved
+  from a pinned one takes it from the events that hold its photos. The estimate of a location-less event is the rule of
+  7.1 (`library_events.interpolated`, which the places stage's ladder now calls too, so the rule is written once); it
+  reads local times like the stage does, and never becomes the event's centre. The time-zone rule is the plan's (3
+  shots, 60%, 60 minutes, the home offset read with `zoneinfo` at the photo's own instant). The three numbers and
+  the midpoint hours are in `SEGMENTER_PARAMS`. A located centre at home with a clock far from home counts as
+  `timezone` (the plan's "any of these holds"); if false trips from a wrong clock show up in the
+  measurement, let position decide first.
+* **The estimate's numbers** are the `graph` profile's `interpolate_hours` and `interpolate_km`: the events job reads
+  them (`events.current_analyser`), they are parameters of the `events` analyser, and the periodic tick asks the same
+  function, so a tuned number is a new analyser and every photo is a candidate for a new run.
+* **Home model.** `events.home_model(session, project, policy)` replaces `_home_centre`: the residences are the `home`
+  rows of G17 (a human `home_place` already won in the places stage), the zone is the `time_zone` setting, `None`
+  under `drop`. **`country_code`** is resolved here: the country of the `home_place` setting when it names a country or
+  region, else the country of the town (`library_events.town_country`, a primary-key read of `geo_places`) for a
+  `locality:` key, else the country of the gazetteer place of the residence that started last. Before the first graph
+  build the model has no residence, so only the clock can say an event is away; the places stage finds the residences
+  and the events are cut again when they change. The night-place heuristic and its `home_place_suggestion` write are
+  gone (`night_place`, the segmenter's night hours): the stored suggestion is still served; lane 8 replaces it with
+  `home_inferred`.
+* **The graph build** starts after a run (full or incremental) that changed edges and was not cancelled, as
+  `library_graph_build` with the scope `full`, keyed by the events job's id and parented to it.
+* **Trip title place.** `domain/graph_trips.py` (`title_place`) and G22 `graph_reads.trip_places` (per trip, the
+  gazetteer places its events are `at` and how many). The denominator is the trip's events that are at a gazetteer
+  place. The "else the country of a time zone that maps to one country" step of 7.4 is **not built**: the graph keeps no
+  zone name or offset per event, and an offset alone maps to several countries; a trip with no majority place gets a
+  date title. Ask the owner whether it is worth a stored offset.
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load

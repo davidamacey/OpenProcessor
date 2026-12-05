@@ -27,9 +27,9 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import (
     event_judge_work,
+    graph_entities,
     library_events as repo,
     library_place_reads,
-    settings as settings_repo,
 )
 from src.db.repos.analysers import (
     LedgerEntry,
@@ -43,9 +43,11 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.domain.country_names import country_name
+from src.domain.graph_places import HOME, PlaceFact, home_model as home_model_of
 from src.domain.library_events import (
     SEGMENTER_PARAMS,
     SEGMENTER_VERSION,
+    Interpolation,
     Segment,
     Segmentation,
     Shot,
@@ -61,6 +63,8 @@ from src.services.jobs.bound import bound_job_project
 from src.services.library import settings as library_settings
 from src.services.library.calendar import matching as calendar_matching
 from src.services.library.graph import home_cut
+from src.services.library.memories.profile import load_profile
+from src.services.periodic.runner import start_job_or_busy
 
 
 if TYPE_CHECKING:
@@ -69,6 +73,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.graph_model import HomeModel
     from src.tasks.runtime.context import JobContext
 
 LEDGER_KIND = 'events'
@@ -83,7 +88,8 @@ PAIR_CHUNK = 5_000
 PLACE_CHUNK = 20_000
 MAX_WIDEN = 5
 EVENT, TRIP = 'event', 'trip'
-BY = 'events job'
+GRAPH_JOB = 'library_graph_build'
+REQUESTER = 'library-events'
 
 
 class WindowTooLargeError(RuntimeError):
@@ -96,15 +102,31 @@ class Window:
     hi: dt.datetime
 
 
-async def events_analyser(session: AsyncSession) -> int:
-    """The analyser of the events job: the segmenter's version, its numbers the parameters."""
-    return await get_or_create_analyser(
-        session,
-        kind='events',
-        name=ANALYSER_NAME,
-        version=SEGMENTER_VERSION,
-        params=SEGMENTER_PARAMS,
+async def events_analyser(session: AsyncSession, rule: Interpolation | None = None) -> int:
+    """The analyser of the events job: the segmenter's version, its numbers the parameters. ``rule`` is the
+    estimate's numbers (``None``: no estimate); a changed number is another analyser, so every photo is a
+    candidate for a new run."""
+    params = (
+        SEGMENTER_PARAMS
+        if rule is None
+        else {**SEGMENTER_PARAMS, 'interpolate_hours': rule.hours, 'interpolate_km': rule.km}
     )
+    return await get_or_create_analyser(
+        session, kind='events', name=ANALYSER_NAME, version=SEGMENTER_VERSION, params=params
+    )
+
+
+async def current_analyser(session: AsyncSession, project: uuid.UUID) -> tuple[int, Interpolation]:
+    """The analyser the events job runs under now and the estimate's numbers it uses: the ``graph`` numbers
+    ``interpolate_hours`` and ``interpolate_km`` of the library's memories profile, the same ones the graph's places
+    stage estimates an event's place with.
+
+    Raises:
+        ProfileError: the stored profile no longer fits its model (nothing is cut).
+    """
+    graph = (await load_profile(session, project)).graph
+    rule = Interpolation(graph.interpolate_hours, graph.interpolate_km)
+    return await events_analyser(session, rule), rule
 
 
 async def photos_waiting(
@@ -258,6 +280,7 @@ def _event_row(
         **_centre(e.centre),
         'place_label': None if policy == 'drop' else label,
         'away_from_home': e.away_from_home,
+        'away_evidence': e.away_evidence,
         'parent_trip_key': trip,
         'segmenter_version': SEGMENTER_VERSION,
         'analyser_id': analyser_id,
@@ -275,6 +298,7 @@ def _trip_row(
         **_centre(t.centre),
         'place_label': None if policy == 'drop' else label,
         'away_from_home': True,
+        'away_evidence': t.away_evidence,
         'parent_trip_key': None,
         'segmenter_version': SEGMENTER_VERSION,
         'analyser_id': analyser_id,
@@ -373,13 +397,16 @@ async def build_window(
     window: Window,
     *,
     policy: str,
-    home: tuple[float, float] | None,
+    home: HomeModel | None,
+    interpolation: Interpolation | None = None,
     extra_keys: Sequence[int] = (),
 ) -> dict[str, int]:
     """Segment one window and write it; the counts of ``photos``, ``events``, ``trips`` and
     ``edges``. ``extra_keys`` are photos with no time that the ledger closes with the window."""
     stored, shots, before, pinned = await _read_window(project, analyser_id, window)
-    seg = await asyncio.to_thread(segment, shots, policy=policy, home=home)
+    seg = await asyncio.to_thread(
+        segment, shots, policy=policy, home=home, interpolation=interpolation
+    )
     kinds = {s.entity_key: s.kind for s in stored}
     seg, carved = await asyncio.to_thread(
         carve_segmentation,
@@ -390,6 +417,7 @@ async def build_window(
         pinned,
         policy=policy,
         home=home,
+        interpolation=interpolation,
     )
     groups = [e.photo_keys for e in seg.events] + [t.photo_keys for t in seg.trips]
     labels: list[str | None] = [None] * len(groups)
@@ -416,27 +444,59 @@ async def build_window(
     }
 
 
-async def _home_centre(
-    session: AsyncSession, project: uuid.UUID, policy: str
-) -> tuple[float, float] | None:
-    """The centre of the home place: the person's ``home_place``, else the night-time place the
-    photos suggest (written once as ``home_place_suggestion``). ``None`` under ``drop`` or while no
-    photo has a place."""
+def _home_place_key(setting: str | None, homes: Sequence[PlaceFact]) -> str | None:
+    """The place key home is in: the person's ``home_place``, else the gazetteer place of the residence that
+    started last."""
+    if setting is not None:
+        return setting
+    residences = sorted(
+        (p for p in homes if p.kind == HOME and p.within is not None),
+        key=lambda p: p.active_from or dt.date.min,
+    )
+    return residences[-1].within if residences else None
+
+
+async def _home_country(
+    session: AsyncSession, setting: str | None, homes: Sequence[PlaceFact]
+) -> str | None:
+    """The country of home. A place key of a country or region names it; a town's key does not, so the town's
+    country is read from the data set (``None`` for a town the data set lacks)."""
+    key = _home_place_key(setting, homes)
+    if key is None:
+        return None
+    parsed = parse_place_key(key)
+    if parsed.level != 'locality':
+        return parsed.country
+    return await repo.town_country(session, parsed.geonames_id or 0)
+
+
+async def home_model(session: AsyncSession, project: uuid.UUID, policy: str) -> HomeModel | None:
+    """The home the events are cut with: the residences the graph's places stage stored (a human ``home_place``
+    already won there), the library's time zone and the home country. ``None`` under ``drop``: no position is
+    kept, so no event is away. While the graph holds no residence the model has none, so only the camera's clock
+    can say an event is away; the places stage finds the residences, and the events are cut again when they change
+    (:mod:`~src.services.library.graph.home_cut`)."""
     if policy == 'drop':
         return None
     values = await library_settings.read_values(session, project)
-    key = values.home_place or values.home_place_suggestion
-    if key is None:
-        key = await repo.night_place(session, project)
-        if key is None:
-            return None
-        await settings_repo.merge_library_keys(
-            session, project, {'home_place_suggestion': key}, by=BY
-        )
-    parsed = parse_place_key(key)
-    if parsed.level == 'locality':
-        return await repo.town_centre(session, parsed.geonames_id or 0)
-    return await repo.area_centre(session, project, parsed.country or '', parsed.admin1)
+    homes = [s.fact for s in await graph_entities.frequent_places(session, project)]
+    return home_model_of(
+        homes, values.time_zone, await _home_country(session, values.home_place, homes)
+    )
+
+
+async def _start_graph(ctx: JobContext, project: uuid.UUID) -> None:
+    """Build the graph after a run that changed events or trips: the places and holidays stages read them. A graph
+    build already in flight is not an error (the nightly build, or the one that asked for this run, reads the result
+    when it next runs)."""
+    await start_job_or_busy(
+        project,
+        GRAPH_JOB,
+        f'{GRAPH_JOB}:events:{ctx.job_id}',
+        params={'scope': 'full'},
+        requested_by=REQUESTER,
+        parent_job_id=ctx.job_id,
+    )
 
 
 def _full_window() -> Window:
@@ -445,38 +505,48 @@ def _full_window() -> Window:
 
 async def run_events_job(ctx: JobContext) -> dict[str, Any]:
     """``library_events_build``: ``scope`` ``full`` re-segments the whole library; ``incremental``
-    takes the photos the ledger lists, :data:`BATCH` at a time, with the window each spans."""
+    takes the photos the ledger lists, :data:`BATCH` at a time, with the window each spans. A run that changed
+    the events' photos starts the graph build."""
     scope = str(ctx.params.get('scope', 'incremental'))
     totals = {'photos': 0, 'events': 0, 'trips': 0, 'edges': 0, 'pinned_kept': 0, 'windows': 0}
     async with bound_job_project(ctx) as project:
         policy, _revision = await read_location_policy(fresh=True)
         async with async_session_factory()() as session, project_tx(session, project):
-            analyser_id = await events_analyser(session)
-            home = await _home_centre(session, project, policy)
+            analyser_id, rule = await current_analyser(session, project)
+            home = await home_model(session, project, policy)
             cut_with = await home_cut.stored_fingerprint(session, project)
         if scope == 'full':
             counts = await build_window(
-                project, analyser_id, _full_window(), policy=policy, home=home
+                project, analyser_id, _full_window(), policy=policy, home=home, interpolation=rule
             )
             await _every_photo_closed(project, analyser_id)
             async with async_session_factory()() as session, project_tx(session, project):
                 await home_cut.record_cut(session, project, cut_with)
-            return {**_add(totals, counts)}
-        while not ctx.cancelled():
-            async with async_session_factory()() as session, project_tx(session, project):
-                keys = await photos_waiting(session, project, analyser_id, BATCH)
-                span = await repo.span_of(session, keys) if keys else None
-            if not keys:
-                break
-            if span is None:
-                await _close_ledger(project, analyser_id, dict.fromkeys(keys, 'no_time'))
-                continue
-            window = Window(span[0] - WINDOW, span[1] + WINDOW)
-            counts = await build_window(
-                project, analyser_id, window, policy=policy, home=home, extra_keys=keys
-            )
             _add(totals, counts)
-            await ctx.progress(totals['photos'], None, 'events', totals)
+        else:
+            while not ctx.cancelled():
+                async with async_session_factory()() as session, project_tx(session, project):
+                    keys = await photos_waiting(session, project, analyser_id, BATCH)
+                    span = await repo.span_of(session, keys) if keys else None
+                if not keys:
+                    break
+                if span is None:
+                    await _close_ledger(project, analyser_id, dict.fromkeys(keys, 'no_time'))
+                    continue
+                window = Window(span[0] - WINDOW, span[1] + WINDOW)
+                counts = await build_window(
+                    project,
+                    analyser_id,
+                    window,
+                    policy=policy,
+                    home=home,
+                    interpolation=rule,
+                    extra_keys=keys,
+                )
+                _add(totals, counts)
+                await ctx.progress(totals['photos'], None, 'events', totals)
+        if totals['edges'] and not ctx.cancelled():
+            await _start_graph(ctx, project)
     return totals
 
 

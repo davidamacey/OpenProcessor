@@ -23,12 +23,18 @@ The rules (spec ``30_p2c_create.md`` section 2):
   Girgensohn and Wilcox (2005, "Temporal event clustering for digital photo collections", ACM TOMM 1(3):
   https://dl.acm.org/doi/10.1145/1083314.1083317): an event is a run whose photos are close at a coarse scale
   even when a finer scale splits it; a day boundary and a change of place always stay a boundary;
-* an event whose centre is more than :data:`TRIP_KM` from home is away; a run of away events (events
-  with no position between them do not break it) that touches at least two local calendar days is a
-  trip, cut where the run is quiet for more than :data:`TRIP_MAX_GAP` between two events or would
-  last more than :data:`TRIP_MAX_DAYS` calendar days (a stay that long is a move, and one "trip" over
-  years is not a trip). Under the location policy ``drop`` there are no positions, so no place boundary, centre or
-  trip; under ``store_coarse`` a centre is rounded like the positions.
+* an event is away (``knowledge_graph_plan.md`` sections 7.3 and 7.4) when any of these holds, and
+  :attr:`Segment.away_evidence` names the first that did: ``located`` (its centre is more than :data:`TRIP_KM`
+  from the residence valid on its first day), ``estimated`` (it holds no located photo, but located photos lie on
+  both sides of it in time and the rule of :func:`interpolated` gives a position that far away), or ``timezone``
+  (at least :data:`TZ_MIN_SHOTS` of its photos carry a clock offset and at least :data:`TZ_AWAY_SHARE` of those
+  differ from the home time zone's offset at that instant by :data:`TZ_AWAY_MINUTES` or more; a camera that never
+  changes its clock says nothing). An event no evidence reaches is neutral: it neither breaks nor joins a run;
+* a run of away events that touches at least two local calendar days is a trip, cut where the run is quiet for
+  more than :data:`TRIP_MAX_GAP` between two events or would last more than :data:`TRIP_MAX_DAYS` calendar days (a
+  stay that long is a move, and one "trip" over years is not a trip). Under the location policy ``drop`` there are
+  no positions and no clock offsets, so no place boundary, centre or trip; under ``store_coarse`` a centre is
+  rounded like the positions.
 
 The gap constants are the paper's and plan values; the calibration against a labelled sample is owed
 to the gate (the owner's eye on his library).
@@ -37,18 +43,24 @@ to the gate (the owner's eye on his library).
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
+from src.domain.graph_model import AWAY_EVIDENCE
+from src.domain.library_day import zone
 from src.domain.location_policy import COARSE_DECIMALS
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from zoneinfo import ZoneInfo
 
-SEGMENTER_VERSION = '2'
+    from src.domain.graph_model import HomeModel
+
+SEGMENTER_VERSION = '3'
 HALF_WINDOW = 10
 K = math.log(17)
 MIN_SPLIT_GAP = timedelta(minutes=30)
@@ -62,8 +74,11 @@ TRIP_KM = 100.0
 TRIP_MIN_DAYS = 2
 TRIP_MAX_DAYS = 45
 TRIP_MAX_GAP = timedelta(days=5)
-NIGHT_FROM_HOUR = 22
-NIGHT_TO_HOUR = 6
+TZ_AWAY_MINUTES = 60
+TZ_AWAY_SHARE = 0.6
+TZ_MIN_SHOTS = 3
+MIDPOINT_HOURS = 6
+"""An estimated position is the midpoint of both neighbours when both are this close in time, else the nearer."""
 EARTH_RADIUS_KM = 6371.0088
 CENTRE_DECIMALS = 4
 
@@ -77,6 +92,8 @@ class Shot:
     local: datetime
     lat: float | None = None
     lon: float | None = None
+    offset_min: int | None = None
+    """The camera clock's offset from UTC in minutes, known only where the file carried a real UTC time."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +106,15 @@ class Segment:
     first_at: datetime
     last_at: datetime
     centre: tuple[float, float] | None
-    away_from_home: bool
+    away_evidence: str | None
+    """Why the event is away (:data:`~src.domain.graph_model.AWAY_EVIDENCE`); ``None`` when it is not."""
+    neutral: bool
+    """No evidence either way (no position, no estimate, too few clock offsets): the event neither breaks nor
+    joins a run of away events."""
+
+    @property
+    def away_from_home(self) -> bool:
+        return self.away_evidence is not None
 
 
 @dataclass(frozen=True)
@@ -103,6 +128,8 @@ class TripSpan:
     start_local: datetime
     end_local: datetime
     centre: tuple[float, float] | None
+    away_evidence: str | None
+    """The strongest evidence among the trip's away events (``located`` over ``estimated`` over ``timezone``)."""
 
 
 @dataclass(frozen=True)
@@ -119,6 +146,43 @@ def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(min(1.0, h)))
+
+
+class Interpolation(NamedTuple):
+    """The numbers of the estimate (the ``graph`` section of the memories profile): located photos on both sides of
+    an event within ``hours`` of it and less than ``km`` apart."""
+
+    hours: float
+    km: float
+
+
+Point = tuple[float, float]
+
+
+def interpolated(
+    before: tuple[datetime, Point] | None,
+    after: tuple[datetime, Point] | None,
+    start: datetime,
+    end: datetime,
+    rule: Interpolation,
+) -> tuple[Point, bool] | None:
+    """The estimated position of an event over ``start`` to ``end`` from the located photo just before it and the
+    one just after it (PhotoPrism's rule): both must exist, each within ``rule.hours`` of the event, and lie less
+    than ``rule.km`` apart. The estimate is the midpoint when both are within :data:`MIDPOINT_HOURS`, else the nearer
+    one; the second part says whether the nearer one is the one before."""
+    if before is None or after is None:
+        return None
+    gap_before, gap_after = start - before[0], after[0] - end
+    limit = timedelta(hours=rule.hours)
+    if not (timedelta(0) <= gap_before <= limit and timedelta(0) <= gap_after <= limit):
+        return None
+    if haversine_km(before[1], after[1]) >= rule.km:
+        return None
+    nearer_before = gap_before <= gap_after
+    close = timedelta(hours=MIDPOINT_HOURS)
+    if gap_before <= close and gap_after <= close:
+        return ((before[1][0] + after[1][0]) / 2, (before[1][1] + after[1][1]) / 2), nearer_before
+    return (before if nearer_before else after)[1], nearer_before
 
 
 def _log_gaps(shots: list[Shot]) -> list[float]:
@@ -258,7 +322,7 @@ def _trips(events: list[Segment]) -> list[tuple[int, int]]:
     for i, event in enumerate(events):
         if run and _ends_run(events[run[0]], events[run[-1]], event):
             close()
-        if event.away_from_home or (event.centre is None and run):
+        if event.away_from_home or (event.neutral and run):
             run.append(i)
         else:
             close()
@@ -266,10 +330,93 @@ def _trips(events: list[Segment]) -> list[tuple[int, int]]:
     return found
 
 
-def _segment_of(run: list[Shot], policy: str, home: tuple[float, float] | None) -> Segment:
+@dataclass(frozen=True)
+class _Judge:
+    """What an event is judged against: the location policy, the home, its time zone, the numbers of the estimate
+    and the located photos of the window in local-time order."""
+
+    policy: str
+    home: HomeModel | None
+    zone: ZoneInfo | None
+    rule: Interpolation | None
+    located_at: tuple[datetime, ...]
+    located: tuple[tuple[datetime, Point], ...]
+
+
+def _judge(
+    shots: Sequence[Shot], policy: str, home: HomeModel | None, rule: Interpolation | None
+) -> _Judge:
+    """The judge of ``shots`` (any order). Under ``drop`` there is no position, no clock offset and no home."""
+    if policy == 'drop':
+        return _Judge(policy, None, None, None, (), ())
+    located = tuple(
+        sorted((s.local, (s.lat, s.lon)) for s in shots if s.lat is not None and s.lon is not None)
+    )
+    home_zone = None if home is None or home.time_zone is None else zone(home.time_zone)
+    return _Judge(policy, home, home_zone, rule, tuple(p[0] for p in located), located)
+
+
+def _estimate(run: list[Shot], judge: _Judge) -> Point | None:
+    """The estimated position of a run with no located photo (never stored): see :func:`interpolated`."""
+    if judge.rule is None or not judge.located:
+        return None
+    start, end = min(s.local for s in run), max(s.local for s in run)
+    i = bisect_left(judge.located_at, start) - 1
+    j = bisect_right(judge.located_at, end)
+    found = interpolated(
+        judge.located[i] if i >= 0 else None,
+        judge.located[j] if j < len(judge.located) else None,
+        start,
+        end,
+        judge.rule,
+    )
+    return None if found is None else found[0]
+
+
+def _clock_away(run: list[Shot], home_zone: ZoneInfo) -> bool | None:
+    """Whether the camera's clock says the run was shot away from home: ``None`` while fewer than
+    :data:`TZ_MIN_SHOTS` of its photos carry an offset. A photo with an offset has a real UTC time in ``at``, so the
+    home offset is read at that instant (daylight saving included)."""
+    seen = away = 0
+    for s in run:
+        if s.offset_min is None:
+            continue
+        seen += 1
+        home_offset = s.at.replace(tzinfo=UTC).astimezone(home_zone).utcoffset()
+        if (
+            home_offset is not None
+            and abs(s.offset_min - home_offset / timedelta(minutes=1)) >= TZ_AWAY_MINUTES
+        ):
+            away += 1
+    if seen < TZ_MIN_SHOTS:
+        return None
+    return away / seen >= TZ_AWAY_SHARE
+
+
+def _evidence(run: list[Shot], centre: Point | None, judge: _Judge) -> tuple[str | None, bool]:
+    """``(why the run is away or ``None``, whether any evidence reached it)``: position first (``located`` over
+    ``estimated``), then the clock; the first that says away is the evidence."""
+    if judge.home is None:
+        return None, False
+    evidence: str | None = None
+    known = False
+    position = centre if centre is not None else _estimate(run, judge)
+    residence = judge.home.at(min(s.local for s in run).date())
+    if position is not None and residence is not None:
+        known = True
+        if haversine_km(residence, position) > TRIP_KM:
+            evidence = 'located' if centre is not None else 'estimated'
+    if judge.zone is not None and (clock := _clock_away(run, judge.zone)) is not None:
+        known = True
+        if clock and evidence is None:
+            evidence = 'timezone'
+    return evidence, known
+
+
+def _segment_of(run: list[Shot], judge: _Judge) -> Segment:
     """The event of ``run`` (photos in time order)."""
-    centre = _centre(run, policy)
-    away = home is not None and centre is not None and haversine_km(home, centre) > TRIP_KM
+    centre = _centre(run, judge.policy)
+    evidence, known = _evidence(run, centre, judge)
     return Segment(
         tuple(s.photo_key for s in run),
         min(s.local for s in run),
@@ -277,12 +424,22 @@ def _segment_of(run: list[Shot], policy: str, home: tuple[float, float] | None) 
         run[0].at,
         run[-1].at,
         centre,
-        away,
+        evidence,
+        not known,
     )
 
 
-def _trip_span(first: int, last: int, run: list[Shot], policy: str) -> TripSpan:
-    """The trip of ``run`` (the photos of its events in time order) over the events ``first`` to ``last``."""
+def _strongest(evidence: Sequence[str | None]) -> str | None:
+    """The first of :data:`~src.domain.graph_model.AWAY_EVIDENCE` that any of ``evidence`` names."""
+    found = {e for e in evidence if e is not None}
+    return next((e for e in AWAY_EVIDENCE if e in found), None)
+
+
+def _trip_span(
+    first: int, last: int, run: list[Shot], policy: str, evidence: Sequence[str | None]
+) -> TripSpan:
+    """The trip of ``run`` (the photos of its events in time order) over the events ``first`` to ``last``, whose
+    own evidence is ``evidence``."""
     return TripSpan(
         first,
         last,
@@ -290,6 +447,7 @@ def _trip_span(first: int, last: int, run: list[Shot], policy: str) -> TripSpan:
         min(s.local for s in run),
         max(s.local for s in run),
         _centre(run, policy),
+        _strongest(evidence),
     )
 
 
@@ -297,12 +455,13 @@ def segment(
     shots: list[Shot],
     *,
     policy: str = 'store',
-    home: tuple[float, float] | None = None,
+    home: HomeModel | None = None,
+    interpolation: Interpolation | None = None,
     same_day_gap: timedelta = SAME_DAY_MERGE_GAP,
 ) -> Segmentation:
-    """The events and trips of ``shots`` (any order) under the location ``policy``; ``home`` is the
-    centre of the home place, ``None`` while it is unknown (no trip then); ``same_day_gap`` is the
-    largest gap inside one local day that still makes one outing."""
+    """The events and trips of ``shots`` (any order) under the location ``policy``; ``home`` is the home model
+    (``None``: no event is away, so no trip); ``interpolation`` the numbers of the estimate (``None``: no
+    estimate); ``same_day_gap`` is the largest gap inside one local day that still makes one outing."""
     located = policy != 'drop'
     ordered = sorted(
         (s if located else Shot(s.photo_key, s.at, s.local) for s in shots),
@@ -316,13 +475,18 @@ def segment(
     cuts = sorted(time_cuts | place_cuts)
     runs = _join_small(_chunks(ordered, cuts), place_cuts, [*cuts, len(ordered) - 1])
     runs = _merge_outings(runs, {ordered[i].photo_key for i in place_cuts}, same_day_gap)
-    events = [_segment_of(run, policy, home) for run in runs]
+    judge = _judge(ordered, policy, home, interpolation)
+    events = [_segment_of(run, judge) for run in runs]
     by_key = {s.photo_key: s for s in ordered}
     trips = []
     for first, last in _trips(events):
         members = events[first : last + 1]
         keys = tuple(k for e in members for k in e.photo_keys)
-        trips.append(_trip_span(first, last, [by_key[k] for k in keys], policy))
+        trips.append(
+            _trip_span(
+                first, last, [by_key[k] for k in keys], policy, [e.away_evidence for e in members]
+            )
+        )
     return Segmentation(tuple(events), tuple(trips))
 
 
@@ -418,7 +582,8 @@ def carve_segmentation(
     pinned: frozenset[int],
     *,
     policy: str,
-    home: tuple[float, float] | None,
+    home: HomeModel | None,
+    interpolation: Interpolation | None,
 ) -> tuple[Segmentation, frozenset[int]]:
     """``seg`` with every pinned stored event and trip that late photos merged into another's group
     given its own photos back (:func:`carve_pinned`), and the keys of those entities. A group that lost
@@ -429,26 +594,41 @@ def carve_segmentation(
     if not pinned:
         return seg, frozenset()
     by_key = {s.photo_key: s for s in shots}
+    judge = _judge(shots, policy, home, interpolation)
     groups = [set(e.photo_keys) for e in seg.events]
     pin = frozenset(pinned & old_events.keys())
     kept = match_kept(old_events, groups, pinned=pin)
     reduced, carved = carve_pinned(old_events, groups, kept, pin)
     events = [
-        e if r == g else _segment_of(_run_of(by_key, r), policy, home)
+        e if r == g else _segment_of(_run_of(by_key, r), judge)
         for e, g, r in zip(seg.events, groups, reduced, strict=True)
     ]
-    events += [_segment_of(_run_of(by_key, own), policy, home) for own in carved.values()]
+    events += [_segment_of(_run_of(by_key, own), judge) for own in carved.values()]
     carved_keys |= carved.keys()
     trip_groups = [set(t.photo_keys) for t in seg.trips]
     pin = frozenset(pinned & old_trips.keys())
     kept = match_kept(old_trips, trip_groups, pinned=pin)
     reduced, carved = carve_pinned(old_trips, trip_groups, kept, pin)
     trips = [
-        t if r == g else _trip_span(t.first, t.last, _run_of(by_key, r), policy)
+        t
+        if r == g
+        else _trip_span(
+            t.first,
+            t.last,
+            _run_of(by_key, r),
+            policy,
+            [e.away_evidence for e in events[t.first : t.last + 1]],
+        )
         for t, g, r in zip(seg.trips, trip_groups, reduced, strict=True)
     ]
     trips += [
-        _trip_span(len(events), len(events) - 1, _run_of(by_key, own), policy)
+        _trip_span(
+            len(events),
+            len(events) - 1,
+            _run_of(by_key, own),
+            policy,
+            [e.away_evidence for e in events if own & set(e.photo_keys)],
+        )
         for own in carved.values()
     ]
     carved_keys |= carved.keys()
@@ -469,6 +649,10 @@ SEGMENTER_PARAMS = {
     'trip_min_days': TRIP_MIN_DAYS,
     'trip_max_days': TRIP_MAX_DAYS,
     'trip_max_gap_days': TRIP_MAX_GAP.days,
+    'tz_away_minutes': TZ_AWAY_MINUTES,
+    'tz_away_share': TZ_AWAY_SHARE,
+    'tz_min_shots': TZ_MIN_SHOTS,
+    'midpoint_hours': MIDPOINT_HOURS,
 }
 """The numbers of the rules: the parameters of the ``events`` analyser, so a changed number is a new
 analyser and every photo is a candidate for a new run."""
@@ -487,5 +671,14 @@ def shots_of(
     for (key, _utc, local, lat, lon), offset in zip(rows, offsets, strict=True):
         if offset is not None:
             current = offset
-        out.append(Shot(key, local - current, local, lat, lon))
+        out.append(
+            Shot(
+                key,
+                local - current,
+                local,
+                lat,
+                lon,
+                None if offset is None else round(offset / timedelta(minutes=1)),
+            )
+        )
     return out

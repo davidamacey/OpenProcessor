@@ -12,8 +12,13 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
+from src.db.repos import (
+    graph_reads,
+    library_memory_person_reads as person_reads,
+    library_memory_reads as reads,
+)
 from src.domain.event_standout import cap_per_month, event_runs
+from src.domain.graph_trips import title_place
 from src.services.config_store import research_kinds
 from src.services.library import event_standout
 from src.services.library.meanings import document
@@ -31,12 +36,14 @@ from src.services.library.memories.candidate_types import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 ON_THIS_DAY_DAYS = 3
 RECENT_DAYS = 30
+TRIP_CHUNK = 2_000
+"""Trips per read of their places."""
 
 
 async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
@@ -82,9 +89,11 @@ async def _from_entities(
     kind: str,
     groups: list[list[reads.EventRow]],
     minimum: int,
+    places: Mapping[int, str | None] | None = None,
 ) -> list[Candidate]:
     """One candidate per group of events or trips (a group of one is the usual case; consecutive days of a
-    stay are one group, named by its first event), when its eligible photos reach ``minimum``."""
+    stay are one group, named by its first event), when its eligible photos reach ``minimum``. The place of a
+    group is its first row's ``place_label``, or ``places[entity key]`` when ``places`` is given."""
     counts = await reads.eligible_counts(
         session,
         ctx.project,
@@ -107,7 +116,11 @@ async def _from_entities(
                 start,
                 end,
                 n,
-                span_facts(start, end, first.place_label),
+                span_facts(
+                    start,
+                    end,
+                    first.place_label if places is None else places.get(first.entity_key),
+                ),
                 entity_key=first.entity_key,
                 joined=tuple(r.entity_key for r in g[1:]),
                 away_from_home=any(r.away_from_home for r in g),
@@ -118,11 +131,31 @@ async def _from_entities(
     return out
 
 
+async def _trip_places(
+    session: AsyncSession, ctx: BuildContext, rows: list[reads.EventRow]
+) -> dict[int, str | None]:
+    """The title place of each trip that has one: the place or two places holding more than half of its events
+    (:func:`~src.domain.graph_trips.title_place`), read from the graph's ``at`` relations. A trip with no such
+    place (none known, or none holds enough) has no entry, so its title carries the dates alone."""
+    keys = [r.entity_key for r in rows]
+    found: dict[int, str | None] = {}
+    for start in range(0, len(keys), TRIP_CHUNK):
+        chunk = keys[start : start + TRIP_CHUNK]
+        for key, places in (await graph_reads.trip_places(session, ctx.project, chunk)).items():
+            found[key] = title_place(places)
+    return found
+
+
 async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     """Every trip with enough eligible photos; one near an anniversary or its end scores higher."""
     rows = await event_standout.event_rows(session, ctx.project, 'trip')
     return await _from_entities(
-        session, ctx, 'trip', [[r] for r in rows], ctx.profile.minimums.trip
+        session,
+        ctx,
+        'trip',
+        [[r] for r in rows],
+        ctx.profile.minimums.trip,
+        await _trip_places(session, ctx, rows),
     )
 
 
