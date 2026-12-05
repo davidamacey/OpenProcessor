@@ -20,6 +20,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeSlider from '$components/ui/TileSizeSlider.svelte';
   import type { JobRefWire, SharedAlbum, SharedPhoto } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -241,9 +242,10 @@
       back={backTo('/shared')}
     >
       {#snippet meta()}
-        <Chip>{album!.owner_name}</Chip>
+        <Chip title="The person who shares this album">
+          Shared by {album!.owner_name}
+        </Chip>
         <Chip tone="info">{sentenceCase(album!.role)}</Chip>
-        <Chip>{plural(album!.photo_count, 'photo')}</Chip>
       {/snippet}
       {#snippet actions()}
         <div class="flex flex-wrap items-center gap-2" data-testid="album-acts">
@@ -355,9 +357,12 @@
               : undefined}
           />
         {:else}
-          <p class="mb-2 text-meta text-fg-2 tabular-nums" data-testid="album-shown">
-            {pluralTotal(total.total, total.capped, 'photo')}
-          </p>
+          <div class="mb-2 flex items-center justify-between gap-3">
+            <p class="text-meta text-fg-2 tabular-nums" data-testid="album-shown">
+              {pluralTotal(total.total, total.capped, 'photo')}
+            </p>
+            <TileSizeSlider family="timeline" />
+          </div>
           <SharedGrid {photos} label="Photos of {album.title}">
             {#snippet tile(photo, box, i)}
               <SharedTile

@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Video page: Back goes to the Videos list for a video with no track; the people section waits for the analysis (the server's sentence) instead of saying no one was found.
 - "Why this memory": an "About" heading over the subject chips, link chips end in an arrow, reasons on one line with their value, "Keep this memory" for a suggestion. Back to the app start reads "Home".
 - Person faces: while faces are chosen the header link is secondary; at 430 px the bar's Confirm and Not acts carry a short word.
+- Duplicates: the list and the group dialog both say "similar photos"; at 430 px the groups start at two columns; the chip row of each card keeps one height so the similarity meters line up; the dialog title counts the cards it shows.
+- A person's "Often with" and groups: each group is in its own box, the days are no longer dim, and an unnamed person's chip says that opening it is how to name them. On the People list the first unnamed person says "Open to name them".
+- The track page shows the photos along the track as pictures with their time, not a text list.
+- Shared with me says what the page is once, and a partner library names its owner only when its title does not. A shared album says "Shared by Sam" and counts its photos once; the shared album and an open link have a tile-size slider (a guest's choice lasts for the visit and is not saved).
+- Music: a track with no mood shows no mood word ("None" in the Mood column and the upload form); at 430 px each track is one compact card.
+- The memory page has a test that the player stays in view while the page beside it scrolls.
 
 ### Changed
 

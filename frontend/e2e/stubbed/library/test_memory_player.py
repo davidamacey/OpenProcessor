@@ -439,3 +439,16 @@ def test_a_slide_picture_the_engine_cannot_make_shows_its_message_and_retry_show
     failed.get_by_role('button', name='Retry').click()
     expect(failed).to_have_count(0)
     expect(stage.locator('img[data-fit=crop]')).to_have_count(1)
+
+
+def test_the_player_stays_in_view_while_the_page_beside_it_scrolls(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url, viewport={'width': 1440, 'height': 520})
+    player = page.get_by_test_id('memory-player')
+    scroller = page.locator('[data-testid="memory-page"]').locator(
+        'xpath=ancestor::*[contains(@class,"overflow-y-auto")][1]'
+    )
+    scroller.evaluate('el => { el.scrollTop = el.scrollHeight; }')
+    assert scroller.evaluate('el => el.scrollTop') > 0
+    top = player.bounding_box()['y']
+    assert 0 <= top < 200, f'the player scrolled away (top {top})'

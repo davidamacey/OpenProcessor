@@ -44,6 +44,7 @@ describe('the words for the values the contract fixes', () => {
     expect(enumOf('MemoryCard', 'mood').sort()).toEqual(moods);
     expect(moodWord('calm')).toBe('Calm');
     expect(moodWord(null)).toBe(NO_MOOD);
+    expect(NO_MOOD).toBe('None');
   });
 
   it('has a size for every render preset', () => {

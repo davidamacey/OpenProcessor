@@ -192,3 +192,26 @@ describe('the compare gallery', () => {
     );
   });
 });
+
+describe('the compare gallery polish', () => {
+  it('counts the cards it shows in the title, not a list figure that disagrees', async () => {
+    vi.mocked(nearDup.getNearDupGroup).mockResolvedValue(detail);
+    instance = mount(NearDupGroupModal, {
+      target,
+      props: {
+        level: 'image',
+        group: { group_id: 'g1', purpose: 'dedup', size: 4 },
+        onclose: () => {},
+      },
+    });
+    await settle(() => expect(qa('near-dup-member')).toHaveLength(3));
+    expect(document.querySelector('h2')?.textContent).toContain('3 members');
+    expect(document.querySelector('h2')?.textContent).not.toContain('4 members');
+  });
+
+  it('keeps the chip row at one height on every card so the meters line up', async () => {
+    open({ onkept: () => {} });
+    await settle(() => expect(qa('near-dup-chips')).toHaveLength(3));
+    for (const row of qa('near-dup-chips')) expect(row.className).toContain('min-h-6');
+  });
+});

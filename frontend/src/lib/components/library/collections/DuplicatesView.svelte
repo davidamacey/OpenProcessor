@@ -28,7 +28,16 @@
 
   /** The narrowest a group's picture may be at the middle rung, before the slider moves it. */
   const GROUP_WIDTH = 220;
-  const tile = $derived(tileSizeStore.px('duplicates', GROUP_WIDTH));
+  /** On a phone the middle rung is two columns, not one picture the width of the screen. */
+  const PHONE_GROUP_WIDTH = 150;
+  const PHONE_MAX_WIDTH = 640;
+  let viewportWidth = $state(1280);
+  const tile = $derived(
+    tileSizeStore.px(
+      'duplicates',
+      viewportWidth < PHONE_MAX_WIDTH ? PHONE_GROUP_WIDTH : GROUP_WIDTH,
+    ),
+  );
 
   const ctl = createNearDupPageController();
   const openId = $derived(page.url.searchParams.get('group'));
@@ -62,12 +71,14 @@
   }
 </script>
 
+<svelte:window bind:innerWidth={viewportWidth} />
+
 <PageShell width="full" data-testid="duplicates-page" style="--tile-size:{tile}px">
   <PageHeader
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
-      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of identical photos. Open one to pick the keeper.`
+      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of similar photos. Open one to pick the keeper.`
       : undefined}
   >
     {#snippet actions()}

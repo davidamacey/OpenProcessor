@@ -31,7 +31,8 @@ def test_the_tracks_show_artist_mood_length_licence_and_beats(stub, page, app_ur
     expect(row).to_contain_text('CC0')
     expect(row).to_contain_text('96 BPM')
     other = page.get_by_role('row').filter(has_text='Home movie')
-    expect(other).to_contain_text('No mood')
+    expect(other).to_contain_text('None')
+    expect(other).not_to_contain_text('No mood')
     expect(other).to_contain_text('Not analyzed yet')
 
 
@@ -40,9 +41,14 @@ def test_a_long_title_or_artist_is_cut_on_one_line_with_its_full_text_as_a_toolt
 ):
     serve_memories(stub)
     _open(page, app_url, viewport=NARROW)
-    row = page.get_by_role('row').filter(has_text='Dawn')
-    expect(row.get_by_role('cell').nth(1)).to_have_attribute('title', 'A. Artist')
-    expect(row.get_by_role('cell').nth(0)).to_have_attribute('title', 'Dawn')
+    # At 430 each track is one compact card, not a table row of six labelled lines.
+    expect(page.get_by_role('table')).to_have_count(0)
+    card = page.get_by_test_id('music-cards').get_by_role('listitem').filter(has_text='Dawn')
+    expect(card.get_by_test_id('track-title')).to_have_attribute('title', 'Dawn')
+    expect(card.get_by_title('A. Artist')).to_be_visible()
+    expect(card).to_contain_text('Calm, 2m 22s, CC0, 96 BPM')
+    other = page.get_by_test_id('music-cards').get_by_role('listitem').filter(has_text='Home movie')
+    expect(other).not_to_contain_text('No mood')
 
 
 def test_the_delete_button_is_on_screen_at_430(stub, page, app_url):

@@ -27131,7 +27131,8 @@
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "lat": 38.72,
             "lon": -9.14,
-            "taken_utc": "2019-06-14T09:12:00Z"
+            "taken_utc": "2019-06-14T09:12:00Z",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=0123456789ab"
           }
         ],
         "properties": {
@@ -27150,10 +27151,15 @@
           "taken_utc": {
             "title": "Taken Utc",
             "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
           }
         },
         "required": [
           "image_id",
+          "thumbnail_url",
           "taken_utc",
           "lat",
           "lon"
@@ -45747,7 +45753,8 @@
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "lat": 38.72,
                 "lon": -9.14,
-                "taken_utc": "2019-06-14T09:12:00Z"
+                "taken_utc": "2019-06-14T09:12:00Z",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=0123456789ab"
               }
             ],
             "points": [

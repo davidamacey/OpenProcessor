@@ -46,8 +46,8 @@ export const MOOD_WORDS: Record<string, string> = {
   upbeat: 'Upbeat',
 };
 
-/** What a mood choice shows for "no mood". */
-export const NO_MOOD = 'No mood';
+/** What a mood choice or a Mood column shows for a track with no mood. */
+export const NO_MOOD = 'None';
 
 export interface PresetFacts {
   label: string;

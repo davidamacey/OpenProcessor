@@ -2987,6 +2987,7 @@ export interface PhoneScreenWords {
 
 export interface PhotoAlong {
   image_id: string;
+  thumbnail_url: string;
   taken_utc: string;
   lat: number;
   lon: number;

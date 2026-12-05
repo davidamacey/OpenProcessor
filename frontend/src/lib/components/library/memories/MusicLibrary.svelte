@@ -4,6 +4,7 @@
    * have been found, Add a track, and Delete after asking once. The order and the facts are the
    * server's; the starter tracks and a person's own are in one list.
    */
+  import { MediaQuery } from 'svelte/reactivity';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
@@ -27,6 +28,23 @@
   let adding = $state(false);
   let deleting = $state<MusicTrack | null>(null);
   let busy = $state(false);
+
+  /** A phone gets one compact card per track; a table of six labelled rows each is a long scroll. */
+  const phoneQuery =
+    typeof matchMedia === 'function' ? new MediaQuery('max-width: 47.99rem') : null;
+  const phone = $derived(phoneQuery?.current ?? false);
+
+  /** The facts under a card's title; a track with no mood or no beats found says nothing for them. */
+  function cardFacts(t: MusicTrack): string {
+    return [
+      t.mood === null ? null : moodWord(t.mood),
+      formatDuration(t.duration_s),
+      t.licence,
+      t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : null,
+    ]
+      .filter((x) => x !== null)
+      .join(', ');
+  }
 
   const COLUMNS: Column<MusicTrack>[] = [
     {
@@ -83,6 +101,22 @@
   }
 </script>
 
+{#snippet trackActs(t: MusicTrack)}
+  <div class="flex items-center gap-6" data-testid="track-acts">
+    <TrackPreview trackId={t.track_id} title={t.title} />
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="trash"
+      aria-label="Delete {t.title}"
+      title="Delete {t.title}"
+      class="touch:min-h-11 touch:min-w-11"
+      onclick={() => (deleting = t)}
+      data-testid="delete-track"
+    />
+  </div>
+{/snippet}
+
 <PageShell width="full" data-testid="music-page">
   <PageHeader
     title="Music"
@@ -125,6 +159,27 @@
         </Button>
       {/snippet}
     </EmptyState>
+  {:else if phone}
+    <ul class="flex flex-col gap-2" aria-label="Music tracks" data-testid="music-cards">
+      {#each tracks as t (t.track_id)}
+        <li
+          class="flex items-center gap-2 rounded-card border border-line bg-surface-1 p-3"
+        >
+          <div class="min-w-0 flex-1">
+            <p
+              class="truncate text-body text-fg-1"
+              title={t.title}
+              data-testid="track-title"
+            >
+              {t.title}
+            </p>
+            <p class="truncate text-meta text-fg-2" title={t.artist}>{t.artist}</p>
+            <p class="text-meta tabular-nums text-fg-2">{cardFacts(t)}</p>
+          </div>
+          {@render trackActs(t)}
+        </li>
+      {/each}
+    </ul>
   {:else}
     <DataTable
       label="Music tracks"
@@ -147,19 +202,7 @@
         {:else if col.id === 'beats'}
           {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analyzed yet'}
         {:else}
-          <div class="flex items-center gap-6" data-testid="track-acts">
-            <TrackPreview trackId={t.track_id} title={t.title} />
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="trash"
-              aria-label="Delete {t.title}"
-              title="Delete {t.title}"
-              class="touch:min-h-11 touch:min-w-11"
-              onclick={() => (deleting = t)}
-              data-testid="delete-track"
-            />
-          </div>
+          {@render trackActs(t)}
         {/if}
       {/snippet}
     </DataTable>

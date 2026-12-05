@@ -22,6 +22,7 @@
   let { personId, name, oftenWith, groups }: Props = $props();
 
   const UNNAMED = 'Unnamed person';
+  const NAME_THEM = 'No name yet. Open their page to name them';
 
   function pageOf(id: string): string {
     return libraryHref(`/library/people/${encodeURIComponent(id)}`);
@@ -45,12 +46,14 @@
               <Chip
                 icon="person"
                 href={pageOf(other.person_id)}
-                title={other.last_date
-                  ? `Last together ${formatDay(other.last_date)}`
-                  : undefined}
+                title={other.name === null
+                  ? NAME_THEM
+                  : other.last_date
+                    ? `Last together ${formatDay(other.last_date)}`
+                    : undefined}
               >
                 {other.name ?? UNNAMED}
-                <span class="tabular-nums text-fg-3">{plural(other.n_days, 'day')}</span>
+                <span class="tabular-nums text-fg-2">{plural(other.n_days, 'day')}</span>
               </Chip>
             </li>
           {/each}
@@ -60,15 +63,22 @@
     {#if groups.length > 0}
       <div class="flex flex-wrap items-start gap-2" data-testid="person-groups">
         <h2 class="py-0.5 text-meta font-semibold text-fg-2">Groups</h2>
-        <ul class="flex min-w-0 flex-col gap-1">
+        <ul class="flex min-w-0 flex-col gap-2">
           {#each groups as group (group.group_id)}
-            <li class="flex flex-wrap items-center gap-1">
+            <li
+              class="flex flex-wrap items-center gap-1 rounded-card border border-line px-2 py-1"
+              data-testid="person-group"
+            >
               {#each others(group) as member (member.person_id)}
-                <Chip icon="person" href={pageOf(member.person_id)}>
+                <Chip
+                  icon="person"
+                  href={pageOf(member.person_id)}
+                  title={member.name === null ? NAME_THEM : undefined}
+                >
                   {member.name ?? UNNAMED}
                 </Chip>
               {/each}
-              <span class="text-meta tabular-nums text-fg-3">
+              <span class="ml-1 text-meta tabular-nums text-fg-2">
                 {plural(group.n_days, 'day')} together
               </span>
             </li>

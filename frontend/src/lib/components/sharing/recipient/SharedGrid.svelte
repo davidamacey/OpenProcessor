@@ -8,6 +8,7 @@
    */
   import type { Snippet } from 'svelte';
   import { layoutPhotos, rowHeightFor, type Box } from '$lib/library/timelineLayout';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
 
   interface Props {
     photos: readonly P[];
@@ -22,7 +23,7 @@
       ? layoutPhotos(
           photos.map((p) => (p.height > 0 ? p.width / p.height : 1)),
           width,
-          rowHeightFor(width),
+          tileSizeStore.px('timeline', rowHeightFor(width)),
         )
       : { height: 0, boxes: [] },
   );

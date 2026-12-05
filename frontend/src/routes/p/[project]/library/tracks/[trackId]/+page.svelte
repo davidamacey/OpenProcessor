@@ -21,6 +21,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { VideoAlong } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
   import { getTrackVideos } from '$lib/api_libraryVideo';
   import { plural } from '$lib/format/plural';
@@ -226,18 +227,24 @@
               </p>
             {:else}
               <ul
-                class="flex max-h-64 flex-col overflow-y-auto"
+                class="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 overflow-y-auto"
                 data-testid="photos-along"
               >
                 {#each track.photos_along as photo (photo.image_id)}
                   <li>
                     <a
-                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
+                      class="flex flex-col gap-1 rounded-control p-1 text-meta text-fg-1 hover:bg-surface-2 touch:min-h-11"
                       href={resolve(photoHref(photo.image_id) as '/')}
                       data-testid="photo-along"
                       data-image-id={photo.image_id}
                     >
-                      <Icon name="location" size={16} class="text-fg-3" />
+                      <img
+                        src={resolveApiUrl(photo.thumbnail_url)}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        class="aspect-square w-full rounded-chip bg-surface-2 object-cover"
+                      />
                       <span class="tabular-nums">
                         Photo taken {formatUtc(Date.parse(photo.taken_utc))}
                       </span>
