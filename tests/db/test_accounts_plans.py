@@ -794,3 +794,28 @@ def test_a16_the_quota_of_a_person_reads_the_users_primary_key(planner) -> None:
     found = _plan(conn, 'SELECT quota_bytes FROM users WHERE user_key = %(u)s', params)
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found
+
+
+def test_c_thumbsize_a_persons_ui_preferences_read_the_users_primary_key(planner) -> None:
+    """``ui_preferences.read``, with and without the row lock: one row by ``pk_users``."""
+    conn, params = planner
+    for lock in ('', ' FOR UPDATE'):
+        found = _plan(
+            conn, f'SELECT ui_preferences FROM users WHERE user_key = %(u)s{lock}', params
+        )
+        assert 'pk_users' in found, found
+        assert 'Seq Scan' not in found, found
+
+
+def test_c_thumbsize_a_persons_ui_preferences_are_written_by_the_users_primary_key(
+    planner,
+) -> None:
+    """``ui_preferences.write``: one row by ``pk_users``."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        "UPDATE users SET ui_preferences = '{}'::jsonb WHERE user_key = %(u)s",
+        params,
+    )
+    assert 'pk_users' in found, found
+    assert 'Seq Scan' not in found, found

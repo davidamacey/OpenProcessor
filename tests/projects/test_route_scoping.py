@@ -118,6 +118,8 @@ GLOBAL_ROUTES = frozenset(
         # a person's own usage, PIN and locked-folder elevation (chapter 13 INTERFACE: "GET /account/usage",
         # "PUT /account/pin; POST /account/locked/unlock, /account/locked/lock")
         ('GET', f'{API}/account/usage'),
+        ('GET', f'{API}/account/ui_preferences'),
+        ('PATCH', f'{API}/account/ui_preferences'),
         ('PUT', f'{API}/account/pin'),
         ('POST', f'{API}/account/locked/unlock'),
         ('POST', f'{API}/account/locked/lock'),

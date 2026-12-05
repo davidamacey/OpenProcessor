@@ -43,9 +43,11 @@ from src.schemas.curation.accounts import (
     PinSet,
     PinUnlock,
     SessionPage,
+    UiPreferences,
+    UiPreferencesPatch,
     UsageView,
 )
-from src.services.accounts import AccountRefusalError, account, pin, quota
+from src.services.accounts import AccountRefusalError, account, pin, quota, ui_preferences
 from src.services.curation.list_cursor import CursorError
 
 
@@ -206,6 +208,30 @@ async def account_usage(principal: PrincipalDep) -> UsageView:
         fraction=found.fraction,
         sentence=found.sentence,
     )
+
+
+@global_router.get(
+    '/account/ui_preferences',
+    response_model=UiPreferences,
+    tags=['account'],
+    dependencies=[SessionOnly],
+)
+async def get_ui_preferences(principal: PrincipalDep) -> UiPreferences:
+    """How the screens look to this person on every device: the tile size of each family of grids and the
+    sidebar groups they folded. A choice never made is the default."""
+    return await ui_preferences.read(_person(principal))
+
+
+@global_router.patch(
+    '/account/ui_preferences',
+    response_model=UiPreferences,
+    tags=['account'],
+    dependencies=[SessionOnly],
+)
+async def patch_ui_preferences(body: UiPreferencesPatch, principal: PrincipalDep) -> UiPreferences:
+    """Change the keys named in the body; every other keeps its value. 422 for a key outside the list, a tile
+    rung outside 0 to 4 or an empty change."""
+    return await ui_preferences.change(_person(principal), body)
 
 
 def _elevation(state: pin.Elevation) -> ElevationView:

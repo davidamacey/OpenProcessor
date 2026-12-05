@@ -4314,6 +4314,14 @@ export interface SharedWithMe {
   sentence: string | null;
 }
 
+export interface SidebarPreferences {
+  collapsed_groups: string[];
+}
+
+export interface SidebarPreferencesPatch {
+  collapsed_groups: string[] | null;
+}
+
 export interface SidecarExportRequest {
   selection: MediaSelection | null;
   destination: string;
@@ -4625,6 +4633,24 @@ export interface TextRequest {
 
 export interface TextSubject {
   text: string;
+}
+
+export interface TileSizeRungs {
+  timeline: number;
+  search: number;
+  collections: number;
+  people: number;
+  duplicates: number;
+  workspace: number;
+}
+
+export interface TileSizeRungsPatch {
+  timeline: number | null;
+  search: number | null;
+  collections: number | null;
+  people: number | null;
+  duplicates: number | null;
+  workspace: number | null;
 }
 
 export interface TimelineBucket {
@@ -5053,6 +5079,16 @@ export interface TrashTrackTile {
   n_points: number;
   trashed_at: string;
   days_left: number;
+}
+
+export interface UiPreferences {
+  tile_size: TileSizeRungs;
+  sidebar: SidebarPreferences;
+}
+
+export interface UiPreferencesPatch {
+  tile_size: TileSizeRungsPatch | null;
+  sidebar: SidebarPreferencesPatch | null;
 }
 
 export interface UnderstandQuery {
