@@ -22,8 +22,10 @@ TEMPLATES = load_templates('en')
 IDS = {k: uuid.UUID(int=100 + k) for k in range(1, 9)}
 
 
-def _entity(key: int, kind: str, name: str | None) -> facts.EntityLabel:
-    return facts.EntityLabel(key, IDS[key], kind, name)
+def _entity(
+    key: int, kind: str, name: str | None, place_key: str | None = None
+) -> facts.EntityLabel:
+    return facts.EntityLabel(key, IDS[key], kind, name, place_key)
 
 
 @pytest.fixture
@@ -48,7 +50,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> None:
             _entity(2, 'social_group', 'Group of 3'),
             _entity(3, 'event', None),
             _entity(4, 'person', None),
-            _entity(5, 'place', 'Lisbon'),
+            _entity(5, 'place', 'Lisbon', 'locality:2267057'),
             _entity(6, 'keyword', 'beach'),
             _entity(7, 'holiday', 'Christmas'),
         ]
@@ -89,6 +91,17 @@ def test_the_subjects_are_named_strongest_first_and_an_unnamable_one_is_left_out
         ('place', str(IDS[5]), 'Lisbon'),
         ('holiday', str(IDS[7]), 'Christmas'),
     ]
+
+
+def test_a_place_serves_the_key_the_places_routes_use_and_nothing_else_does(world: None) -> None:
+    got = asyncio.run(served_about.about_facts(cast('Any', None), PROJECT, 9, 'en', TEMPLATES))
+    assert {f.kind: f.place for f in got} == {
+        'group': None,
+        'event': None,
+        'person': None,
+        'place': 'locality:2267057',
+        'holiday': None,
+    }
 
 
 def test_why_is_the_sentence_of_the_kind_then_one_for_each_term_that_fired() -> None:

@@ -64,7 +64,11 @@ async def about_facts(
         else:
             label = entity.name
         if label:
-            facts.append(MemoryAboutFact(kind=kind, id=str(entity.entity_id), label=label))
+            facts.append(
+                MemoryAboutFact(
+                    kind=kind, id=str(entity.entity_id), label=label, place=entity.place_key
+                )
+            )
     return facts[:ABOUT_MAX]
 
 

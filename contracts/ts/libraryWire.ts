@@ -2388,6 +2388,7 @@ export interface MemoryAboutFact {
   kind: string;
   id: string;
   label: string;
+  place: string | null;
 }
 
 export interface MemoryCandidate {
