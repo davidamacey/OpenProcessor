@@ -7,6 +7,7 @@ project.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import uuid
 from typing import TYPE_CHECKING, Any, Final
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.config.job_kinds import KINDS
 from src.config.project_context import current_project, current_project_key
 from src.config.storage import storage_root_paths
-from src.db.repos import video_frames as repo
+from src.db.repos import video_frames as repo, video_playables as playables
 from src.db.repos.analysers import (
     LedgerEntry,
     face_detector_analyser,
@@ -183,12 +184,40 @@ class _Db:
                 [LedgerEntry(photo_key, ANALYSER_KIND, analyser, 'pending', WAITING_FOR_COPY)],
             )
 
-    async def analysis_copy_ready(self) -> bool:
+    async def _copy_view(self) -> lifecycle.PlayableView | None:
         async with self._ctx.session() as session:
-            view = await lifecycle.view_of_video(session, self._project, self._image, COPY_MODE)
-        return view is not None and view.state == 'ready'
+            return await lifecycle.view_of_video(session, self._project, self._image, COPY_MODE)
+
+    def _copy_folder(self, view: lifecycle.PlayableView) -> str:
+        assert view.playable_key is not None  # a row that exists has a key
+        return video_keys.playable_folder(
+            self._project_key, self._image, COPY_MODE, view.playable_key
+        )
+
+    async def _ready_copy(self) -> lifecycle.PlayableView | None:
+        """The copy row when it is ready and its file is the current recipe's (``video_keys.ANALYSIS_RECIPE``)."""
+        view = await self._copy_view()
+        if view is None or view.state != 'ready' or view.playable_key is None:
+            return None
+        key = video_keys.analysis_file(self._copy_folder(view))
+        return view if await asyncio.to_thread(self._store.exists, key) else None
+
+    async def analysis_copy_ready(self) -> bool:
+        return await self._ready_copy() is not None
+
+    async def _drop_stale_copy(self) -> None:
+        """A ready row whose file is not the current recipe's (an older recipe made it, or the file is gone) is
+        removed, folder first and then the row, so the preparation below makes the copy again."""
+        view = await self._copy_view()
+        if view is None or view.state != 'ready' or await self._ready_copy() is not None:
+            return
+        assert view.playable_key is not None  # a ready row has a key
+        await asyncio.to_thread(self._store.delete_prefix, self._copy_folder(view))
+        async with self._ctx.session() as session:
+            await playables.delete(session, view.playable_key)
 
     async def request_analysis_copy(self) -> bool:
+        await self._drop_stale_copy()
         view = await lifecycle.prepare(
             async_session_factory(),
             self._project,
@@ -202,16 +231,12 @@ class _Db:
 
     async def copy_key(self) -> str:
         """The store key of the ready analysis copy's MP4."""
-        async with self._ctx.session() as session:
-            view = await lifecycle.view_of_video(session, self._project, self._image, COPY_MODE)
-        if view is None or view.state != 'ready' or view.playable_key is None:
+        view = await self._ready_copy()
+        if view is None:
             raise JobFailedError(
                 'analysis_copy_missing', 'the analysis copy of this video is not there'
             )
-        folder = video_keys.playable_folder(
-            self._project_key, self._image, COPY_MODE, view.playable_key
-        )
-        return video_keys.analysis_file(folder)
+        return video_keys.analysis_file(self._copy_folder(view))
 
     async def finish_video(
         self,

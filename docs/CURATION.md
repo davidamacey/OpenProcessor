@@ -405,7 +405,8 @@ sharpest still of the first third) becomes the video's thumbnail, and the video 
 A video the engine refuses is final and says why in words: it cannot be read, it is too long (6 hours) or too
 large (8,192 pixels a side), too much of it is damaged, or the engine stopped three times with it in flight.
 A video in a codec the graphics card cannot decode is first copied to a form it can (an analysis copy kept
-beside the prepared versions, never played) and then analyzed. An engine that is down is waited for (1, 5 and 15
+beside the prepared versions, never played; one made by an older recipe is made again once, a copy the engine refuses
+is not made again until the recipe changes) and then analyzed. An engine that is down is waited for (1, 5 and 15
 minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
 videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
 you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`

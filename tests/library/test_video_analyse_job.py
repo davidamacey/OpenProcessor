@@ -318,6 +318,7 @@ async def test_a_file_the_engine_cannot_read_even_as_a_copy_is_refused_unreadabl
     w = world(Script([unreadable]), video=db)
     result = await run(w)
     assert w.paths == ['video_prepared']
+    assert db.copy_requests == 0  # the copy is not made again for the recipe that made it
     assert db.ledger == ('failed', 'video_unreadable')
     assert isinstance(result, JobResult)
 

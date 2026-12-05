@@ -113,7 +113,9 @@ def test_the_analysis_copy_is_a_stored_mode_never_a_served_one() -> None:
     assert not {'analysis', 'preview'} & set(video_keys.PREPARED_MODES)
     folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'analysis', 3)
     assert folder.endswith('/analysis-3')
-    assert video_keys.analysis_file(folder) == f'{folder}/analysis.mp4'
+    assert (
+        video_keys.analysis_file(folder) == f'{folder}/analysis-r{video_keys.ANALYSIS_RECIPE}.mp4'
+    )
     with pytest.raises(ValueError, match='not a stored video mode'):
         video_keys.playable_folder(7, uuid.UUID(int=1), 'clip', 3)
 
