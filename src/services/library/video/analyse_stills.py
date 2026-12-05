@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.clients import frame_engine
+from src.clients.photo_path import get_photo_path_client
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
@@ -185,13 +186,18 @@ async def poster(
 ) -> PosterResult | None:
     """The poster still through the photo engine with the three renditions written under the video's id (the
     miss path of a thumbnail reads them back), its vector and its signals; ``None`` when the engine refused
-    the picture."""
+    the picture.
+
+    The engine leaves a rendition that is already in the store alone (a photo's renditions hold the same bytes
+    whenever they are made), but a video's poster is picked again by every analysis: the old renditions are
+    forgotten first, through the front, or a re-analysis would keep the first poster."""
     derived = wire.DerivedSpec(
         project_key=project_key,
         image_id=image_id.hex,
         renditions=tuple(r.name for r in RENDITIONS),
     )
     plan = engine_inference.engine_plan(['embed_frame', 'signals'])
+    await get_photo_path_client().forget_derived(project_key, [image_id.hex])
     answer = await call_engine(
         pool,
         jpeg,
