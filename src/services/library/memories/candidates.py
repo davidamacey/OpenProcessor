@@ -126,10 +126,13 @@ async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     )
 
 
-async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
-    """The event memories: runs of events that stand out (:mod:`src.domain.event_standout`: an ordinary day
-    is no memory, consecutive days of a stay are one) with at least ``event_photos`` photos and
-    ``event_median_factor`` times the median event."""
+async def _event_runs(
+    session: AsyncSession, ctx: BuildContext
+) -> tuple[dict[int, reads.EventRow], list[tuple[int, ...]]]:
+    """Every event and trip of the library by key, and the runs of events that stand out
+    (:mod:`src.domain.event_standout`: an ordinary day is no memory, consecutive days of a stay are one) with
+    at least ``event_photos`` photos and ``event_median_factor`` times the median event, at most
+    ``max_events_per_month`` of each month."""
     m = ctx.profile.minimums
     median = await reads.median_event_size(session, ctx.project)
     judged = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
@@ -146,8 +149,18 @@ async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
         {k: s.score for k, s in judged.found.items()},
         ctx.profile.surfacing.max_events_per_month,
     )
+    return by_key, capped
+
+
+async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
+    """The event memories: the runs of :func:`_event_runs`, one candidate each."""
+    by_key, runs = await _event_runs(session, ctx)
     return await _from_entities(
-        session, ctx, 'event', [[by_key[k] for k in run] for run in capped], m.event
+        session,
+        ctx,
+        'event',
+        [[by_key[k] for k in run] for run in runs],
+        ctx.profile.minimums.event,
     )
 
 
@@ -200,6 +213,7 @@ async def period_candidates(session: AsyncSession, ctx: BuildContext) -> list[Ca
         min_month=p.period_min_photos_month,
         min_year=p.period_min_photos_year,
     )
+    by_key, runs = await _event_runs(session, ctx) if found else ({}, [])
     return [
         Candidate(
             'period',
@@ -209,9 +223,26 @@ async def period_candidates(session: AsyncSession, ctx: BuildContext) -> list[Ca
             x.n,
             {'month': x.start.month, 'year': x.start.year, 'unit': x.unit},
             ranges=((midnight(x.start), midnight(x.end + dt.timedelta(days=1))),),
+            featured_entities=_standout_entities(x, by_key, runs),
         )
         for x in found
     ]
+
+
+def _standout_entities(
+    period: periods.Period, by_key: dict[int, reads.EventRow], runs: list[tuple[int, ...]]
+) -> tuple[int, ...] | None:
+    """The events of the standout runs that start in a month, so the month memory is chosen from them and the
+    best of the rest (empty for a month with none); ``None`` for a year, which is chosen from all its photos."""
+    if period.unit != 'month':
+        return None
+    month = (period.start.year, period.start.month)
+    return tuple(
+        k
+        for run in runs
+        if (by_key[run[0]].start_local.year, by_key[run[0]].start_local.month) == month
+        for k in run
+    )
 
 
 async def meanings_readable() -> bool:

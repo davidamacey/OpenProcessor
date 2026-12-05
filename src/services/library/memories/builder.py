@@ -77,7 +77,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/2'
+GENERATOR_VERSION = 'memories/3'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -340,7 +340,8 @@ async def _plan(
     floor = profile.minimums.person_photos
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
-    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile)
+    featured = await shots.featured_photos(session, ctx.project, c, ctx.eligibility)
+    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile, featured)
     if cut.dull:
         return DULL
     chosen = clips.limit_clips(

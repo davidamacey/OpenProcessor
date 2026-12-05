@@ -79,6 +79,9 @@ class Candidate:
     ranges: tuple[tuple[dt.datetime, dt.datetime], ...] = ()
     photo_keys: tuple[int, ...] = ()
     """The pool itself, for a candidate whose photos no date range or entity names (the rediscovered ones)."""
+    featured_entities: tuple[int, ...] | None = None
+    """A month memory's standout events (empty for a month with none): its photos are what the month is chosen
+    from, with the best of the rest. ``None``: no such narrowing (every other kind, and a year)."""
     person_key: int | None = None
     scope: Scope | None = None
     away_from_home: bool = False
