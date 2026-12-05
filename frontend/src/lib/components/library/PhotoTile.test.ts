@@ -177,3 +177,26 @@ describe('PhotoTile thumbnail loading', () => {
     expect(img.hasAttribute('fetchpriority')).toBe(false);
   });
 });
+
+describe('PhotoTile picture', () => {
+  const photo = photoTile('a1', {
+    aspect: 1.5,
+    thumbnail_url: '/curation/projects/p/images/a1/thumbnail?c=k1',
+  });
+
+  it('offers the stored renditions and says how wide the tile is drawn', () => {
+    const img = mountTile(photo).querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('/curation/projects/p/images/a1/thumbnail?c=k1');
+    expect(img.getAttribute('sizes')).toBe('240px');
+    const entries = img.getAttribute('srcset')!.split(', ');
+    expect(entries.map((e) => e.split(' ')[1])).toEqual(['360w', '720w', '1600w']);
+    expect(entries[1]).toContain('size=720');
+    expect(entries[1]).toContain('c=k1');
+  });
+
+  it('is lazy and decoded off the main thread', () => {
+    const img = mountTile(photo).querySelector('img')!;
+    expect(img.getAttribute('decoding')).toBe('async');
+    expect(img.getAttribute('loading')).toBe('lazy');
+  });
+});

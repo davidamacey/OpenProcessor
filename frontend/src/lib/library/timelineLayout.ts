@@ -187,32 +187,60 @@ export function anchorScrollTop(
 }
 
 /**
- * `layoutPhotos` remembered per month, so a month is laid out again only when the grid width or
- * its photos (the same array) change. Not reactive on purpose: the grid calls it inside its own
- * derived values.
+ * `layoutPhotos` remembered per month, so a month is laid out again only when the grid width, the
+ * row height (the person's tile size) or its photos (the same array) change. Not reactive on
+ * purpose: the grid calls it inside its own derived values.
  */
 export function createLayoutCache(): (
   key: string,
   photos: readonly { aspect: number }[],
   width: number,
+  rowHeight: number,
 ) => { height: number; boxes: Box[] } {
   const cache = new Map<
     string,
     {
       photos: readonly { aspect: number }[];
       width: number;
+      rowHeight: number;
       geo: { height: number; boxes: Box[] };
     }
   >();
-  return (key, photos, width) => {
+  return (key, photos, width, rowHeight) => {
     const hit = cache.get(key);
-    if (hit && hit.width === width && hit.photos === photos) return hit.geo;
+    if (
+      hit &&
+      hit.width === width &&
+      hit.rowHeight === rowHeight &&
+      hit.photos === photos
+    ) {
+      return hit.geo;
+    }
     const geo = layoutPhotos(
       photos.map((p) => p.aspect),
       width,
-      rowHeightFor(width),
+      rowHeight,
     );
-    cache.set(key, { photos, width, geo });
+    cache.set(key, { photos, width, rowHeight, geo });
     return geo;
+  };
+}
+
+/** The placeholder tile of photo `index` of an unloaded month of `count` photos (body
+ *  coordinates): where `estimateBoxes` puts it. */
+export function estimateBox(
+  count: number,
+  width: number,
+  rowHeight: number,
+  index: number,
+): Box {
+  const n = perRow(width, rowHeight);
+  const tileWidth = (width - (n - 1) * TILE_GAP) / n;
+  const row = Math.floor(Math.min(index, Math.max(0, count - 1)) / n);
+  return {
+    top: row * (rowHeight + TILE_GAP),
+    left: (index % n) * (tileWidth + TILE_GAP),
+    width: tileWidth,
+    height: rowHeight,
   };
 }

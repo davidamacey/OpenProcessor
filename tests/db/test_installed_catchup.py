@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0051_knowledge_graph'
+HEAD = '0052_ui_preferences'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.

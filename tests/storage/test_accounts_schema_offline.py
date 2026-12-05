@@ -101,6 +101,10 @@ INDEXES = {
     'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13', 'ix_auth_flows_setup_user': 'A9',
 }  # fmt: skip
 
+# columns and checks of these tables a later revision adds (the model carries them, 0036 does not build them)
+LATER_COLUMNS = {'users': ('ui_preferences',)}  # 0052_ui_preferences
+LATER_CHECKS = {'users': {'ui_preferences'}}
+
 # indexes of these tables a later revision adds (the model carries them, this revision does not build them)
 LATER_INDEXES = {'users': {'ix_users_active_name'}}  # 0038_sharing, S19: the people search
 
@@ -148,7 +152,7 @@ def test_the_revision_chains_on_the_single_head_before_it() -> None:
     }
     assert module.down_revision == '0035_prints_books'
     assert module.down_revision in named
-    assert code_head() == '0051_knowledge_graph'  # chapters 14 and 16 chain after it
+    assert code_head() == '0052_ui_preferences'  # chapters 14 and 16 chain after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -367,14 +371,17 @@ def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
 @pytest.mark.parametrize('table', TABLES)
 def test_the_model_carries_the_same_columns_constraints_and_indexes(up: str, table: str) -> None:
     model = Base.metadata.tables[table]
-    assert tuple(c.name for c in model.columns) == COLUMNS[table]
+    assert tuple(c.name for c in model.columns) == COLUMNS[table] + LATER_COLUMNS.get(table, ())
     checks = {c.name for c in model.constraints if c.__class__.__name__ == 'CheckConstraint'}
-    assert checks == {f'ck_{table}_{name}' for name in CHECKS[table]}
+    assert checks == {
+        f'ck_{table}_{name}' for name in CHECKS[table] | LATER_CHECKS.get(table, set())
+    }
     assert {i.name for i in model.indexes} == {
         name for name in INDEXES if re.search(rf'INDEX {name} ON {table} ', up)
     } | LATER_INDEXES.get(table, set())
     names = set(re.findall(r'CONSTRAINT (\w+) ', _statement(up, f'CREATE TABLE {table} (')))
-    assert {c.name for c in model.constraints if c.name} <= names
+    later = {f'ck_{table}_{name}' for name in LATER_CHECKS.get(table, set())}
+    assert {c.name for c in model.constraints if c.name} <= names | later
 
 
 def test_the_closed_lists_the_models_share_are_the_domain_catalogue() -> None:

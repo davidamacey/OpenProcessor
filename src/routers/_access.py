@@ -261,8 +261,9 @@ _SESSION = {
         '/curation/account/sessions',
         '/curation/account/activity',
         '/curation/account/usage',
+        '/curation/account/ui_preferences',
     ),
-    **_routes('session', 'PATCH', '/curation/account'),
+    **_routes('session', 'PATCH', '/curation/account', '/curation/account/ui_preferences'),
     **_routes(
         'session', 'POST', '/curation/account/password', '/curation/account/sessions/revoke_others'
     ),

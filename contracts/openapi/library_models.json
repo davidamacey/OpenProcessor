@@ -39326,6 +39326,67 @@
         "title": "SharedWithMe",
         "type": "object"
       },
+      "SidebarPreferences": {
+        "additionalProperties": false,
+        "description": "What the library sidebar remembers.",
+        "examples": [
+          {
+            "collapsed_groups": [
+              "utilities"
+            ]
+          }
+        ],
+        "properties": {
+          "collapsed_groups": {
+            "description": "The ids of the groups the person folded.",
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Collapsed Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "collapsed_groups"
+        ],
+        "title": "SidebarPreferences",
+        "type": "object"
+      },
+      "SidebarPreferencesPatch": {
+        "additionalProperties": false,
+        "description": "The sidebar keys to change.",
+        "examples": [
+          {
+            "collapsed_groups": [
+              "utilities",
+              "server"
+            ]
+          }
+        ],
+        "properties": {
+          "collapsed_groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Collapsed Groups"
+          }
+        },
+        "title": "SidebarPreferencesPatch",
+        "type": "object"
+      },
       "SidecarExportRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/sidecars/export``: answers a ``JobRefWire``.",
@@ -42231,6 +42292,171 @@
           "text"
         ],
         "title": "TextSubject",
+        "type": "object"
+      },
+      "TileSizeRungs": {
+        "additionalProperties": false,
+        "description": "The rung each family of grids draws its tiles at.",
+        "examples": [
+          {
+            "collections": 1,
+            "duplicates": 2,
+            "people": 2,
+            "search": 3,
+            "timeline": 2,
+            "workspace": 4
+          }
+        ],
+        "properties": {
+          "collections": {
+            "description": "Albums, events, memories and the other cover grids.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "Collections",
+            "type": "integer"
+          },
+          "duplicates": {
+            "description": "Groups of duplicates.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "people": {
+            "description": "People and their faces.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "People",
+            "type": "integer"
+          },
+          "search": {
+            "description": "Search results and the other flat photo lists.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "Search",
+            "type": "integer"
+          },
+          "timeline": {
+            "description": "The photo timeline and the photo lists of a person or album.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "Timeline",
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "The workspace grids: images, clusters and detections.",
+            "exclusiveMaximum": 5,
+            "minimum": 0,
+            "title": "Workspace",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeline",
+          "search",
+          "collections",
+          "people",
+          "duplicates",
+          "workspace"
+        ],
+        "title": "TileSizeRungs",
+        "type": "object"
+      },
+      "TileSizeRungsPatch": {
+        "additionalProperties": false,
+        "description": "The families to change; a family left out keeps its rung.",
+        "examples": [
+          {
+            "search": 3
+          }
+        ],
+        "properties": {
+          "collections": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Collections"
+          },
+          "duplicates": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duplicates"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "People"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Search"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Timeline"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Workspace"
+          }
+        },
+        "title": "TileSizeRungsPatch",
         "type": "object"
       },
       "TimelineBucket": {
@@ -46433,6 +46659,78 @@
           "days_left"
         ],
         "title": "TrashTrackTile",
+        "type": "object"
+      },
+      "UiPreferences": {
+        "additionalProperties": false,
+        "description": "``GET /account/ui_preferences``: how the screens look to this person, on every device. A choice never\nmade is the default (the middle tile rung, no sidebar group folded).",
+        "examples": [
+          {
+            "sidebar": {
+              "collapsed_groups": [
+                "utilities"
+              ]
+            },
+            "tile_size": {
+              "collections": 1,
+              "duplicates": 2,
+              "people": 2,
+              "search": 3,
+              "timeline": 2,
+              "workspace": 4
+            }
+          }
+        ],
+        "properties": {
+          "sidebar": {
+            "$ref": "#/components/schemas/SidebarPreferences"
+          },
+          "tile_size": {
+            "$ref": "#/components/schemas/TileSizeRungs"
+          }
+        },
+        "required": [
+          "tile_size",
+          "sidebar"
+        ],
+        "title": "UiPreferences",
+        "type": "object"
+      },
+      "UiPreferencesPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /account/ui_preferences``: the keys named change and every other keeps its value. A key outside\nthe list, or a value of the wrong shape, is a 422.",
+        "examples": [
+          {
+            "tile_size": {
+              "search": 3
+            }
+          }
+        ],
+        "properties": {
+          "sidebar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SidebarPreferencesPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tile_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TileSizeRungsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "UiPreferencesPatch",
         "type": "object"
       },
       "UnderstandQuery": {

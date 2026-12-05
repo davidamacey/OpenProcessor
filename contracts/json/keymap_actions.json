@@ -46,6 +46,28 @@
       "modifiable": true
     },
     {
+      "context": "global",
+      "default": [
+        "shift+e"
+      ],
+      "description": "Make the tiles of the grids on this screen one step larger.",
+      "group": null,
+      "id": "global.tile_bigger",
+      "label": "Bigger tiles",
+      "modifiable": true
+    },
+    {
+      "context": "global",
+      "default": [
+        "shift+s"
+      ],
+      "description": "Make the tiles of the grids on this screen one step smaller.",
+      "group": null,
+      "id": "global.tile_smaller",
+      "label": "Smaller tiles",
+      "modifiable": true
+    },
+    {
       "context": "review",
       "default": [
         "n"

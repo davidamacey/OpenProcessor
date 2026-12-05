@@ -133,6 +133,8 @@ const SEEDS: ActionSeed[] = [
     'Previous item in a long list',
     ['pageup'],
   ],
+  ['global.tile_bigger', 'global', null, 'Bigger tiles', ['shift+e']],
+  ['global.tile_smaller', 'global', null, 'Smaller tiles', ['shift+s']],
 
   ['review.skip', 'review', 'skip', 'Skip', ['n']],
   ['review.undo', 'review', 'undo', 'Undo last', ['z']],

@@ -2,11 +2,14 @@
   /**
    * The grid of collection cards a list screen shows, with its loading skeleton of the same
    * layout. Given `items`, the cards are drawn by `card` and only the rows near the screen are in
-   * the page (`VirtualList`); otherwise the cards come in as `children`.
+   * the page (`VirtualList`); otherwise the cards come in as `children`. The narrowest a card may
+   * be follows the person's tile-size slider (the `collections` family).
    */
   import type { Snippet } from 'svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList, { type KeptList } from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { gridPack } from '$lib/virtual/pack';
 
   interface Props {
@@ -39,14 +42,18 @@
   }: Props = $props();
 
   /** Cards at least this wide, as many to a row as the pane holds. */
-  const PACK = gridPack<unknown>({ min: 180, gap: 16 });
+  const CARD_WIDTH = 180;
+  const pack = $derived(
+    gridPack<unknown>({ min: tileSizeStore.px('collections', CARD_WIDTH), gap: 16 }),
+  );
 </script>
 
 {#if items && itemKey && card && !loading}
+  <TileSizeBar family="collections" />
   <VirtualList
     {items}
     {itemKey}
-    pack={PACK}
+    {pack}
     columnGap={16}
     rowGap={16}
     {label}

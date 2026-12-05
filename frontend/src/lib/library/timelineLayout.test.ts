@@ -7,6 +7,7 @@ import {
   anchorShift,
   boxRange,
   createLayoutCache,
+  estimateBox,
   estimateBodyHeight,
   estimateBoxes,
   indexAt,
@@ -127,12 +128,22 @@ describe('where the scroll goes to bring a photo back', () => {
 });
 
 describe('the layout cache', () => {
-  it('lays a month out again only for new photos or a new width', () => {
+  it('lays a month out again only for new photos, a new width or a new tile size', () => {
     const layout = createLayoutCache();
     const photos = [{ aspect: 1.5 }, { aspect: 1 }];
-    const first = layout('2024-05', photos, 1000);
-    expect(layout('2024-05', photos, 1000)).toBe(first);
-    expect(layout('2024-05', photos, 800)).not.toBe(first);
-    expect(layout('2024-05', [...photos], 800)).not.toBe(first);
+    const first = layout('2024-05', photos, 1000, 200);
+    expect(layout('2024-05', photos, 1000, 200)).toBe(first);
+    expect(layout('2024-05', photos, 800, 200)).not.toBe(first);
+    expect(layout('2024-05', [...photos], 800, 200)).not.toBe(first);
+    expect(layout('2024-05', photos, 1000, 380)).not.toBe(first);
+  });
+});
+
+describe('estimateBox', () => {
+  it('is the tile estimateBoxes places for that photo', () => {
+    const all = estimateBoxes(37, 1000, 200, 0, 1e9);
+    for (const i of [0, 1, 5, 6, 36]) {
+      expect(estimateBox(37, 1000, 200, i)).toEqual(all[i]);
+    }
   });
 });

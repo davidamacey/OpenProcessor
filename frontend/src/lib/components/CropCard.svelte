@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { sourceBadge } from '$lib/sourceBadge';
   import { sourceShortCode } from '$lib/cropCardText';
   import { vlmEmptyReasonText } from '$lib/review/reviewCopy';
@@ -85,7 +86,7 @@
   // failure leaves a neutral "No preview" tile instead of a black square.
   let thumbTries = $state(0);
   const thumbSrc = $derived.by(() => {
-    const url = getThumbUrl(crop.thumbnail_url);
+    const url = getThumbUrl(crop.thumbnail_url, tileSizeStore.cropSide());
     return url === undefined || thumbTries === 0 ? url : `${url}&retry=${thumbTries}`;
   });
   function onThumbError(e: Event): void {

@@ -17,7 +17,7 @@ the exporter (``contracts/openapi/library_models.json``).
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -37,6 +37,7 @@ from src.domain.account_words import (
     PASSWORD_HINT,
     SESSION_KIND_LABELS,
 )
+from src.domain.ui_preferences import MAX_SIDEBAR_GROUPS, SIDEBAR_GROUP_PATTERN, TILE_RUNGS
 from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
@@ -727,6 +728,103 @@ class UsageView(LibraryResponse):
     bytes_left: int | None
     fraction: float | None = Field(description='Used over the quota; null without a limit.')
     sentence: str
+
+
+# --- interface preferences -----------------------------------------------------------------
+
+
+TileRung = Annotated[int, Field(ge=0, lt=TILE_RUNGS)]
+"""A rung of the tile-size ladder: 0 the smallest tiles, 4 the largest."""
+SidebarGroup = Annotated[str, Field(pattern=SIDEBAR_GROUP_PATTERN)]
+
+
+class TileSizeRungs(LibraryResponse):
+    """The rung each family of grids draws its tiles at."""
+
+    model_config = example(timeline=2, search=3, collections=1, people=2, duplicates=2, workspace=4)
+
+    timeline: TileRung = Field(
+        description='The photo timeline and the photo lists of a person or album.'
+    )
+    search: TileRung = Field(description='Search results and the other flat photo lists.')
+    collections: TileRung = Field(description='Albums, events, memories and the other cover grids.')
+    people: TileRung = Field(description='People and their faces.')
+    duplicates: TileRung = Field(description='Groups of duplicates.')
+    workspace: TileRung = Field(description='The workspace grids: images, clusters and detections.')
+
+
+class TileSizeRungsPatch(LibraryWire):
+    """The families to change; a family left out keeps its rung."""
+
+    model_config = example(search=3)
+
+    timeline: TileRung | None = None
+    search: TileRung | None = None
+    collections: TileRung | None = None
+    people: TileRung | None = None
+    duplicates: TileRung | None = None
+    workspace: TileRung | None = None
+
+
+class SidebarPreferences(LibraryResponse):
+    """What the library sidebar remembers."""
+
+    model_config = example(collapsed_groups=['utilities'])
+
+    collapsed_groups: list[SidebarGroup] = Field(
+        max_length=MAX_SIDEBAR_GROUPS, description='The ids of the groups the person folded.'
+    )
+
+
+class SidebarPreferencesPatch(LibraryWire):
+    """The sidebar keys to change."""
+
+    model_config = example(collapsed_groups=['utilities', 'server'])
+
+    collapsed_groups: list[SidebarGroup] | None = Field(default=None, max_length=MAX_SIDEBAR_GROUPS)
+
+    @field_validator('collapsed_groups')
+    @classmethod
+    def _each_once(cls, groups: list[str] | None) -> list[str] | None:
+        if groups is not None and len(set(groups)) != len(groups):
+            raise ValueError('name each group once')
+        return groups
+
+
+class UiPreferences(LibraryResponse):
+    """``GET /account/ui_preferences``: how the screens look to this person, on every device. A choice never
+    made is the default (the middle tile rung, no sidebar group folded)."""
+
+    model_config = example(
+        tile_size=sample(TileSizeRungs),
+        sidebar=sample(SidebarPreferences),
+    )
+
+    tile_size: TileSizeRungs
+    sidebar: SidebarPreferences
+
+
+class UiPreferencesPatch(LibraryWire):
+    """``PATCH /account/ui_preferences``: the keys named change and every other keeps its value. A key outside
+    the list, or a value of the wrong shape, is a 422."""
+
+    model_config = example(tile_size=sample(TileSizeRungsPatch))
+
+    tile_size: TileSizeRungsPatch | None = None
+    sidebar: SidebarPreferencesPatch | None = None
+
+    @model_validator(mode='after')
+    def _one_change(self) -> Self:
+        named = {
+            name
+            for area in (self.tile_size, self.sidebar)
+            if area is not None
+            for name in area.model_fields_set
+            if getattr(area, name) is not None
+        }
+        if not named:
+            raise ValueError('give at least one preference to change')
+        return self
 
 
 class AuditEventView(LibraryResponse):

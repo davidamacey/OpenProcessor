@@ -26,6 +26,7 @@
   import { reviewTabsVocabularyStore } from '$stores/reviewTabsVocabulary.svelte';
   import { healthStore } from '$stores/health.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import { uiPreferencesStore } from '$lib/uiPreferences.svelte';
 
   interface Props {
     children?: Snippet;
@@ -60,6 +61,8 @@
     const releaseHealth = healthStore.acquire();
     const releaseClasses = classesStore.acquire();
     void classSourcesStore.init();
+    // How the screens look to this person on every device: tile sizes, folded sidebar groups.
+    void uiPreferencesStore.load();
     // Region vocabularies only exist with a served region profile; without
     // one no region route is called at all.
     if (regionProfileStore.configured) {

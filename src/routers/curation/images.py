@@ -185,7 +185,12 @@ async def image_thumbnail(
     image_id: str,
     session: DbSessionDep,
     size: Annotated[
-        int, Query(ge=32, le=512, description='Longest edge of the thumbnail, in pixels.')
+        int,
+        Query(
+            ge=32,
+            le=derived_keys.RENDITIONS[-1].long_side,
+            description='Longest edge of the thumbnail, in pixels, up to the largest stored one.',
+        ),
     ] = 256,
     c: CacheKeyQ = None,
 ) -> Response:
@@ -354,7 +359,7 @@ async def crop_region_thumbnail(
         int | None,
         Query(
             ge=32,
-            le=512,
+            le=derived_keys.RENDITIONS[-1].long_side,
             description=(
                 'Longest edge of the thumbnail, in pixels: a copy of the crop the engine wrote '
                 'once at this size. Omit for the crop at its own size.'

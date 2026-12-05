@@ -6,7 +6,7 @@
    * chips, and the near-duplicate badge when the server says the image is in a group. Nothing is
    * counted or labelled here.
    */
-  import { resolveApiUrl } from '$lib/api';
+  import { pictureSet } from '$lib/library/thumbnailSet';
   import { fetchSourceMissing, type SourceMissing } from '$lib/sourceMissing';
   import SourceMissingBadge from '$components/SourceMissingBadge.svelte';
   import type { ImageCardWire } from '$lib/types_images';
@@ -14,6 +14,8 @@
 
   interface Props {
     card: ImageCardWire;
+    /** How wide the card is drawn, for the picture that is sharp at it. */
+    tileWidth: number;
     selected: boolean;
     focused: boolean;
     onclick: (e: MouseEvent) => void;
@@ -22,7 +24,10 @@
     onlightbox?: () => void;
   }
 
-  let { card, selected, focused, onclick, onopen, onlightbox }: Props = $props();
+  let { card, tileWidth, selected, focused, onclick, onopen, onlightbox }: Props =
+    $props();
+  const aspect = $derived(card.width && card.height ? card.width / card.height : 4 / 3);
+  const shot = $derived(pictureSet(card.thumbnail_url, aspect, tileWidth));
 
   // A thumbnail that fails is asked for once more after a second; a second failure asks the
   // server why and shows its answer.
@@ -74,9 +79,12 @@
       <span class="relative block" style={picture}>
         {#key attempt}
           <img
-            src={resolveApiUrl(card.thumbnail_url)}
+            src={shot.src}
+            srcset={shot.srcset}
+            sizes={shot.sizes}
             alt=""
             loading="lazy"
+            decoding="async"
             class="h-full w-full object-fill"
             onerror={thumbFailed}
           />

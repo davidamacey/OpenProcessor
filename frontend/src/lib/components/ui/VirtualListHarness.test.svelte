@@ -1,6 +1,7 @@
 <script lang="ts">
   import VirtualList, { type KeptList } from '$components/ui/VirtualList.svelte';
   import { gridPack, listPack } from '$lib/virtual/pack';
+  import type { WarmPicture } from '$lib/virtual/warm';
 
   interface Props {
     count: number;
@@ -8,9 +9,22 @@
     busy?: boolean;
     total?: number;
     kept?: KeptList;
+    /** The narrowest a tile may be when `grid`; moved by a test the way the slider moves it. */
+    min?: number;
+    warm?: (n: number, box: { width: number } | undefined) => WarmPicture | null;
     onlist?: (list: VirtualList<number>) => void;
   }
-  let { count, grid = false, busy = false, total = 0, kept, onlist }: Props = $props();
+  let {
+    count,
+    grid = false,
+    busy = false,
+    total = 0,
+    kept,
+    min = 190,
+    warm,
+    onlist,
+  }: Props = $props();
+  const pack = $derived(grid ? gridPack<number>({ min, gap: 10 }) : listPack);
   const items = $derived(Array.from({ length: count }, (_, i) => i));
   let list = $state<VirtualList<number>>();
   $effect(() => {
@@ -24,7 +38,8 @@
     {items}
     itemKey={(n) => `n${n}`}
     label="Numbers"
-    pack={grid ? gridPack({ min: 190, gap: 10 }) : listPack}
+    {pack}
+    {warm}
     {total}
     unknown={total === 0}
     {busy}

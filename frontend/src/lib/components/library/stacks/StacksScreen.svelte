@@ -15,7 +15,9 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import type { StackSummary } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { STACKS_PAGE_LIMIT, listStacks } from '$lib/api_libraryStacks';
@@ -41,7 +43,9 @@
     () => listKey('/library/stacks'),
   );
   /** Cards at least this wide, as many to a row as the pane holds. */
-  const STACK_PACK = gridPack<StackSummary>({ min: 200, gap: 16 });
+  const STACK_PACK = $derived(
+    gridPack<StackSummary>({ min: tileSizeStore.px('collections', 200), gap: 16 }),
+  );
   onMount(() => {
     void list.restore();
     return () => list.dispose();
@@ -99,6 +103,7 @@
       {/snippet}
     </EmptyState>
   {:else}
+    <TileSizeBar family="collections" />
     <VirtualList
       items={list.items}
       itemKey={(s) => s.group_id}

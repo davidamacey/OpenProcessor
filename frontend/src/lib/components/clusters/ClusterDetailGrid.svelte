@@ -3,6 +3,7 @@
   import CropCard from '$components/CropCard.svelte';
   import ScoreChip from '$components/ScoreChip.svelte';
   import { infiniteScroll } from '$lib/actions/infiniteScroll';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { firstLoadHint, listedText, statusBarText } from '$lib/clusters/firstLoad';
   import { similarAction } from '$lib/clusters/similarAction';
   import type { Crop } from '$lib/types';
@@ -25,6 +26,10 @@
   } = $props();
 
   const onsimilar = $derived(similarAction());
+
+  /** The narrowest a card may be at the middle rung (9rem), before the tile-size slider moves it. */
+  const CARD_WIDTH = 144;
+  const cardWidth = $derived(tileSizeStore.px('workspace', CARD_WIDTH));
 </script>
 
 <!-- Grid container. The class-list left sidebar is the layout-level
@@ -61,7 +66,8 @@
            before (type='crop-card'). -->
       {#each view.gridGroups as group (group.key)}
         <div
-          class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3"
+          class="tile-grid gap-3"
+          style:--tile-size="{cardWidth}px"
           use:dndzone={{
             items: group.items,
             type: 'crop-card',

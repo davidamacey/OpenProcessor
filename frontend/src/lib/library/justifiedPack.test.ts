@@ -7,7 +7,10 @@ const photos = Array.from({ length: 40 }, (_, i) => ({
 }));
 
 describe('justifiedPack', () => {
-  const rows = justifiedPack<{ aspect: number }>((p) => p.aspect)(photos, 1000);
+  const rows = justifiedPack<{ aspect: number }>(
+    (p) => p.aspect,
+    (base) => base,
+  )(photos, 1000);
 
   it('covers every photo once, in order', () => {
     expect(rows[0]!.start).toBe(0);
@@ -38,6 +41,39 @@ describe('justifiedPack', () => {
   });
 
   it('has no rows for no photos', () => {
-    expect(justifiedPack<{ aspect: number }>((p) => p.aspect)([], 1000)).toEqual([]);
+    expect(
+      justifiedPack<{ aspect: number }>(
+        (p) => p.aspect,
+        (base) => base,
+      )([], 1000),
+    ).toEqual([]);
+  });
+});
+
+describe('justifiedPack at another tile size', () => {
+  const pack = (scale: number) =>
+    justifiedPack<{ aspect: number }>(
+      (p) => p.aspect,
+      (base) => base * scale,
+    )(photos, 1000);
+
+  it('aims at the scaled row height: bigger tiles make taller rows holding fewer photos', () => {
+    const small = pack(0.6);
+    const normal = pack(1);
+    const large = pack(1.9);
+    const mean = (rows: ReturnType<typeof pack>) =>
+      rows.reduce((a, r) => a + r.height!, 0) / rows.length;
+    expect(mean(small)).toBeLessThan(mean(normal));
+    expect(mean(normal)).toBeLessThan(mean(large));
+    expect(small.length).toBeLessThan(normal.length);
+    expect(normal.length).toBeLessThan(large.length);
+  });
+
+  it('still covers every photo once at every size', () => {
+    for (const scale of [0.6, 0.8, 1, 1.4, 1.9]) {
+      const rows = pack(scale);
+      expect(rows[0]!.start).toBe(0);
+      expect(rows.at(-1)!.end).toBe(photos.length);
+    }
   });
 });

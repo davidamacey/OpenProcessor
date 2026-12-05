@@ -17,7 +17,9 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import type { EventCard as EventCardWire } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getEvents, rebuildEvents } from '$lib/api_libraryCalendar';
@@ -57,7 +59,9 @@
     cacheKey: () => listKey('/library/events', { kind, every }),
   });
   /** Cards at least this wide, as many to a row as the pane holds. */
-  const EVENT_PACK = gridPack<EventCardWire>({ min: 200, gap: 16 });
+  const EVENT_PACK = $derived(
+    gridPack<EventCardWire>({ min: tileSizeStore.px('collections', 200), gap: 16 }),
+  );
 
   $effect(() => {
     void kind;
@@ -222,6 +226,7 @@
       {/snippet}
     </EmptyState>
   {:else}
+    <TileSizeBar family="collections" />
     <VirtualList
       items={pager.items}
       itemKey={(e) => e.event_id}

@@ -17,8 +17,8 @@ describe('LibrarySidebar', () => {
     expect(text).toContain('4,541');
     expect(text).toContain('12');
     const favourites = [...el.querySelectorAll('a')].find((a) =>
-      a.textContent?.includes('Favourites'),
+      a.textContent?.includes('Favorites'),
     );
-    expect(favourites?.textContent?.trim()).toBe('Favourites');
+    expect(favourites?.textContent?.trim()).toBe('Favorites');
   });
 });

@@ -98,7 +98,8 @@ def tile(key: str, i: int, label: str) -> dict[str, Any]:
         'image_id': image_id,
         'aspect': ASPECTS[i % len(ASPECTS)],
         'thumbhash': THUMBHASHES[(i + len(key)) % len(THUMBHASHES)],
-        'thumbnail_url': f'{LIBRARY_PREFIX}/library/photos/{image_id}/thumbnail',
+        # the route and the content key the server serves (`image_facts.thumbnail_url`)
+        'thumbnail_url': f'{LIBRARY_PREFIX}/images/{image_id}/thumbnail?c=k{image_id}',
         'taken_local': f'{key}-{day:02d}T12:00:00' if dated else None,
         'favourite': i % 9 == 0,
         'pick': 'none',

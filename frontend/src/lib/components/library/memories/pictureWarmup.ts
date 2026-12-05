@@ -4,26 +4,14 @@
  * picture the server has not made yet (its first request) holds the shot blank for as long as
  * that takes. The served pictures are `immutable` and cached for a year, so a picture fetched
  * here is in the browser's cache when the stage asks for it. A few at a time, so the server's
- * first-time preparation of them is not a burst; `Image.decode()` has the browser decode the
- * picture off the main thread before it is needed (MDN, `HTMLImageElement.decode()`).
+ * first-time preparation of them is not a burst; the browser decodes each picture off the main
+ * thread before it is needed (`$lib/virtual/warm`, the one picture warmer the lists use too, here
+ * started at once rather than when the browser is idle).
  */
+import { PictureWarmer } from '$lib/virtual/warm';
 
 /** How many pictures are asked for at once. */
 export const WARM_PARALLEL = 3;
-
-async function load(url: string, signal: AbortSignal): Promise<void> {
-  const img = new Image();
-  const stop = () => (img.src = '');
-  signal.addEventListener('abort', stop, { once: true });
-  img.src = url;
-  try {
-    await img.decode();
-  } catch {
-    // A picture that fails here fails again on the stage, which says so; nothing to do now.
-  } finally {
-    signal.removeEventListener('abort', stop);
-  }
-}
 
 /** Starts loading `urls` in order, each once; stops when `signal` aborts. */
 export function warmPictures(
@@ -31,12 +19,13 @@ export function warmPictures(
   signal: AbortSignal,
   parallel: number = WARM_PARALLEL,
 ): void {
-  const queue = [...new Set(urls)];
-  const next = async (): Promise<void> => {
-    for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
-      if (signal.aborted) return;
-      await load(url, signal);
-    }
-  };
-  for (let i = 0; i < parallel; i++) void next();
+  if (signal.aborted) return;
+  const warmer = new PictureWarmer(
+    () => ({ inFlight: parallel, pictures: urls.length }),
+    {
+      idle: false,
+    },
+  );
+  signal.addEventListener('abort', () => warmer.cancel(), { once: true });
+  warmer.warm(urls.map((src) => ({ src })));
 }

@@ -10,7 +10,7 @@ const FULL =
   'view=table&queue=to_label&scope=cluster%3Aabc&focus=item%3Acrop1' +
   '&sort_gallery=taken_desc&sort_clusters=size_desc&sort_detections=conf_asc' +
   '&sort_review=rank&sort_table=class&rows=images&columns=class%2Cconf' +
-  '&thumb=l&q=red+widget&similar_to=crop9&map=12%2F51.51%2F-0.13';
+  '&q=red+widget&similar_to=crop9&map=12%2F51.51%2F-0.13';
 
 const entries = (q: string | URLSearchParams): [string, string][] =>
   [...new URLSearchParams(q).entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -35,7 +35,6 @@ describe('workspaceUrl', () => {
       focus: { kind: 'item', id: 'crop1' },
       rows: 'images',
       columns: ['class', 'conf'],
-      thumb: 'l',
       q: 'red widget',
       similarTo: 'crop9',
       map: { zoom: 12, lat: 51.51, lon: -0.13 },
@@ -57,14 +56,13 @@ describe('workspaceUrl', () => {
 
   it('drops a malformed scope, focus and map', () => {
     const s = parseWorkspaceUrl(
-      new URLSearchParams('scope=bogus%3A1&focus=item&map=1%2F2&rows=x&thumb=xl'),
+      new URLSearchParams('scope=bogus%3A1&focus=item&map=1%2F2&rows=x'),
     );
     expect(s).toMatchObject({
       scope: null,
       focus: null,
       map: null,
       rows: 'detections',
-      thumb: 'm',
     });
   });
 
@@ -92,8 +90,8 @@ describe('workspaceUrl', () => {
   });
 
   it('never writes the defaults', () => {
-    const p = new URLSearchParams('rows=images&thumb=l');
-    writeWorkspaceUrl(p, { rows: 'detections', thumb: 'm' });
+    const p = new URLSearchParams('rows=images');
+    writeWorkspaceUrl(p, { rows: 'detections' });
     expect(p.toString()).toBe('');
   });
 

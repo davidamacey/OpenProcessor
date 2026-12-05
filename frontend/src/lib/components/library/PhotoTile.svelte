@@ -1,7 +1,10 @@
 <script lang="ts">
   /**
    * One photo of the grid at its laid-out box: a button named by the served alt text. The
-   * ThumbHash placeholder shows at once, the served 360 px thumbnail fades in over it (loaded at once and with high priority when the tile is on the first screen, lazily below it). One badge
+   * ThumbHash placeholder shows at once, the stored thumbnail that is sharp at the tile's size
+   * fades in over it (`pictureSet`: the browser picks 360, 720 or 1600 px from `srcset` and
+   * `sizes`; loaded at once and with high priority when the tile is on the first screen, lazily
+   * below it, and stopped if the tile leaves the page before it finished). One badge
    * per served `badges` value that has an icon in the registry (a value without one shows
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
    * it shows on hover, on focus in the tile and on every tile while something is selected, never
@@ -18,8 +21,10 @@
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
   import type { PhotoTile as Tile, VideoMoment } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
+  import { abortUnfinished } from '$lib/actions/abortUnfinished';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { placeholderUrl } from '$lib/library/placeholder';
+  import { pictureSet } from '$lib/library/thumbnailSet';
   import { firstScreen } from '$lib/actions/firstScreen';
   import { longPress } from '$lib/actions/longPress';
   import { HoverPlay } from '$lib/library/hoverPlay.svelte';
@@ -48,6 +53,7 @@
   const hover = new HoverPlay();
   $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
+  const picture = $derived(pictureSet(photo.thumbnail_url, photo.aspect, box.width));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
   const isVideo = $derived(photo.media_kind === 'video');
@@ -84,12 +90,15 @@
     use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
     <img
-      src={resolveApiUrl(photo.thumbnail_url)}
+      src={picture.src}
+      srcset={picture.srcset}
+      sizes={picture.sizes}
       alt=""
       loading="lazy"
       decoding="async"
       draggable="false"
       {@attach firstScreen}
+      {@attach abortUnfinished}
       class="size-full object-cover transition duration-200 ease-out {loaded
         ? 'opacity-100'
         : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"

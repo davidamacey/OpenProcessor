@@ -74,6 +74,10 @@ class User(Base):
         check('role', in_list('role', access.ROLES)),
         check('state', in_list('state', access.USER_STATES)),
         check('quota', 'quota_bytes >= 0'),
+        check(
+            'ui_preferences',
+            "jsonb_typeof(ui_preferences) = 'object' AND pg_column_size(ui_preferences) <= 4096",
+        ),
         check('owner_admin', "NOT is_owner OR (role = 'admin' AND state IN ('pending', 'active'))"),
         check('oidc_pair', '(oidc_issuer IS NULL) = (oidc_subject IS NULL)'),
         check(
@@ -136,6 +140,8 @@ class User(Base):
     created_by_user_key: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey('users.user_key')
     )
+    ui_preferences: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
+    """The person's interface preferences (``src/domain/ui_preferences.py``), one object, written by the person."""
 
 
 class UserSession(Base):

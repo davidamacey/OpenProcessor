@@ -24,7 +24,9 @@
   import CollectionCard from '../collections/CollectionCard.svelte';
   import CollectionGrid from '../collections/CollectionGrid.svelte';
   import { thingSections } from './thingsView';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { gridPack } from '$lib/virtual/pack';
 
   type ThingEntry =
@@ -59,11 +61,13 @@
     ]),
   );
   /** Cards at least this wide, as many to a row as the pane holds; a heading takes a row. */
-  const THINGS_PACK = gridPack<ThingEntry>({
-    min: 180,
-    gap: 16,
-    full: (e) => e.kind === 'heading',
-  });
+  const THINGS_PACK = $derived(
+    gridPack<ThingEntry>({
+      min: tileSizeStore.px('collections', 180),
+      gap: 16,
+      full: (e) => e.kind === 'heading',
+    }),
+  );
 
   async function load(): Promise<void> {
     phase = 'loading';
@@ -114,6 +118,7 @@
     <EmptyState icon="things" title="No things found yet" description={status?.reason}
     ></EmptyState>
   {:else}
+    <TileSizeBar family="collections" />
     <VirtualList
       items={entries}
       itemKey={(e) => (e.kind === 'heading' ? `heading:${e.group}` : e.thing.meaning_id)}
