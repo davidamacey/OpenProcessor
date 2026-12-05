@@ -229,13 +229,17 @@ async def kind_counts(
 
 
 async def memory_row(
-    session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID
+    session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID, excluded: Collection[int]
 ) -> MemoryRow | None:
-    """The memory with this wire id (``None`` for another library's or a different kind of entity)."""
+    """The memory with this wire id (``None`` for another library's, a different kind of entity, or a memory about
+    one of the ``excluded`` persons or about a group with one among its members: :data:`NOT_ABOUT_EXCLUDED`, the rule
+    of every list)."""
     row = (
         await session.execute(
-            text(f'{_CARD}WHERE e.project_id = :project AND e.entity_id = :memory_id'),  # nosec B608  constant fragments; values are bound
-            {'project': project, 'memory_id': memory_id},
+            text(
+                f'{_CARD}WHERE e.project_id = :project AND e.entity_id = :memory_id {NOT_ABOUT_EXCLUDED}'
+            ),  # nosec B608  constant fragments; values are bound
+            {'project': project, 'memory_id': memory_id, 'excluded_persons': sorted(set(excluded))},
         )
     ).one_or_none()
     return None if row is None else MemoryRow(**dict(row._mapping))

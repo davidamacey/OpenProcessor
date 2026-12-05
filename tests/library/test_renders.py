@@ -125,7 +125,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
         return {f.render_key for f in found if f.render_key in state.stale_keys}
 
     monkeypatch.setattr(service.timelines, 'timeline_for_render', timeline_for_render)
-    monkeypatch.setattr(service.memory_views, 'memory_row', memory_row)
+    monkeypatch.setattr(service, 'served_row', memory_row)
     monkeypatch.setattr(service.music_service, 'pick_for', pick_for)
     monkeypatch.setattr(service.music_tracks, 'get', get)
     monkeypatch.setattr(service.renders, 'insert_queued', insert_queued)

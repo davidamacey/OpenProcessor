@@ -15,17 +15,21 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.repos.library_memory_reads import NOT_ABOUT_EXCLUDED
+
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Collection
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MEMORY_SQL = text(
-    'SELECT e.entity_key, s.name, d.subtitle, d.mood FROM entities e '
+    'SELECT e.entity_key, s.name, d.subtitle, d.mood FROM entities e '  # nosec B608  constant fragments; values are bound
     'LEFT JOIN entity_state s ON s.entity_key = e.entity_key '
     'LEFT JOIN memory_details d ON d.entity_key = e.entity_key '
-    "WHERE e.project_id = :project AND e.entity_id = :memory_id AND e.kind = 'memory'"
+    "WHERE e.project_id = :project AND e.entity_id = :memory_id AND e.kind = 'memory' "
+    f'{NOT_ABOUT_EXCLUDED}'
 )
 STORED_SQL = text(
     'SELECT timeline, revision FROM memory_timelines WHERE entity_key = :entity AND project_id = :project'
@@ -70,11 +74,15 @@ class MemberRow:
 
 
 async def memory_row(
-    session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID
+    session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID, excluded: Collection[int]
 ) -> MemoryRow | None:
-    """The memory with this wire id, its title (``entity_state.name``), subtitle and mood."""
+    """The memory with this wire id, its title (``entity_state.name``), subtitle and mood; ``None`` for a memory
+    about one of the ``excluded`` persons or about a group with one among its members (:data:`NOT_ABOUT_EXCLUDED`)."""
     row = (
-        await session.execute(MEMORY_SQL, {'project': project, 'memory_id': memory_id})
+        await session.execute(
+            MEMORY_SQL,
+            {'project': project, 'memory_id': memory_id, 'excluded_persons': sorted(set(excluded))},
+        )
     ).one_or_none()
     return None if row is None else MemoryRow(row.entity_key, row.name, row.subtitle, row.mood)
 

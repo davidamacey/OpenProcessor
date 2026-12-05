@@ -258,7 +258,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         raise not_found(memory_id) from exc
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        row = await views.memory_row(session, project, wanted)
+        row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:
             raise not_found(memory_id)
         members = await views.member_page(
@@ -402,7 +402,7 @@ async def candidates(
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
-        row = await views.memory_row(session, project, wanted)
+        row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:
             raise not_found(memory_id)
         ranges = await _candidate_ranges(session, project, row)

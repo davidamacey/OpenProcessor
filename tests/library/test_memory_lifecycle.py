@@ -95,18 +95,10 @@ def test_a_memory_stored_as_ready_before_the_stage_existed_stays_ready() -> None
 def test_finish_now_answers_404_for_an_id_that_is_not_a_memory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Tx:
-        async def __aenter__(self) -> None:
-            return None
-
-        async def __aexit__(self, *_exc: object) -> None:
-            return None
-
     async def none(*_a: Any) -> None:
         return None
 
-    monkeypatch.setattr(refresh, 'project_tx', lambda *_a: Tx())
-    monkeypatch.setattr(refresh.views, 'memory_row', none)
+    monkeypatch.setattr(refresh, 'served_row', none)
     for given in ('not-an-id', str(uuid.uuid4())):
         with pytest.raises(RequestRejectedError) as refused:
             asyncio.run(refresh.finish_now(None, uuid.UUID(int=1), given))  # type: ignore[arg-type]

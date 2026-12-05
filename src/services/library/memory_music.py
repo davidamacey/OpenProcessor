@@ -10,10 +10,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_memory_views as memory_views
-from src.db.session import project_tx
 from src.schemas.curation.library_create import MusicSuggested
 from src.services.library import music_tracks, timelines
+from src.services.library.memories.served_row import served_row
 
 
 if TYPE_CHECKING:
@@ -29,8 +28,7 @@ async def suggested(session: AsyncSession, project: uuid.UUID, memory_id: str) -
     """
     served = await timelines.get_timeline(session, project, memory_id)
     length_s = max((s.start_s + s.duration_s for s in served.timeline.items), default=0.0)
-    async with project_tx(session, project):
-        memory = await memory_views.memory_row(session, project, uuid.UUID(memory_id))
+    memory = await served_row(session, project, uuid.UUID(memory_id))
     chosen = await music_tracks.pick_for(
         session, project, None if memory is None else memory.mood, length_s
     )

@@ -150,14 +150,6 @@ def test_a_saved_draft_becomes_ready_once_its_quiet_days_have_passed(
 PROJECT = uuid.UUID(int=7)
 
 
-class _Tx:
-    async def __aenter__(self) -> None:
-        return None
-
-    async def __aexit__(self, *_exc: object) -> None:
-        return None
-
-
 def _route(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -181,8 +173,7 @@ def _route(
         started.append({'kind': kind, 'project': project, **fields})
         return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=9)))
 
-    monkeypatch.setattr(refresh, 'project_tx', lambda *_a: _Tx())
-    monkeypatch.setattr(refresh.views, 'memory_row', memory_row)
+    monkeypatch.setattr(refresh, 'served_row', memory_row)
     monkeypatch.setattr(refresh, 'memories_enabled', on)
     monkeypatch.setattr(refresh.builder, 'has_candidate', has)
     monkeypatch.setattr(refresh, 'start_job', start_job)

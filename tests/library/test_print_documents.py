@@ -151,7 +151,7 @@ def made(monkeypatch: pytest.MonkeyPatch) -> Made:
     async def eligible(*_a: Any) -> Eligibility:
         return RULES
 
-    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID) -> Any:
+    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID, _excluded: Any) -> Any:
         return SimpleNamespace(entity_key=70) if str(memory_id) == MEMORY else None
 
     async def eligible_counts(_s: Any, _p: Any, keys: Sequence[int], *_a: Any) -> dict[int, int]:

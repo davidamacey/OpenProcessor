@@ -575,7 +575,7 @@ def words_world(monkeypatch: pytest.MonkeyPatch) -> Words:
     async def tx(session: Any, _project: Any) -> AsyncIterator[Any]:
         yield session
 
-    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID) -> Any:
+    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID, _excluded: Any) -> Any:
         w.asked['memory'] = memory_id
         return SimpleNamespace(
             entity_key=5,

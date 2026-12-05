@@ -35,7 +35,7 @@ from src.services.library.memories.eligibility import eligibility
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,7 +85,11 @@ def _span(picks: Sequence[PrintPick]) -> tuple[dt.date, dt.date] | tuple[None, N
 
 
 async def _head(
-    session: AsyncSession, project: uuid.UUID, source: PrintSource, picks: Sequence[PrintPick]
+    session: AsyncSession,
+    project: uuid.UUID,
+    source: PrintSource,
+    picks: Sequence[PrintPick],
+    excluded: Collection[int],
 ) -> _Head:
     """The source's own title, subtitle, period and chapter captions (the session is inside ``project_tx``)."""
     first, last = _span(picks)
@@ -94,7 +98,7 @@ async def _head(
             wanted = uuid.UUID(source.memory_id)
         except ValueError as exc:
             raise not_found(source.memory_id) from exc
-        memory = await views.memory_row(session, project, wanted)
+        memory = await views.memory_row(session, project, wanted, excluded)
         if memory is None:
             raise not_found(source.memory_id)
         stored = await views.chapters(session, memory.entity_key)
@@ -131,7 +135,7 @@ async def words_for(
     source's title."""
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        head = await _head(session, project, source, picks)
+        head = await _head(session, project, source, picks, e.excluded_persons)
         row = await settings_repo.get_settings(session, project)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
         places: tuple[str, ...] = ()

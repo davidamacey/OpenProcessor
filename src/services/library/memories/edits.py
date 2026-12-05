@@ -30,6 +30,7 @@ from src.domain.claim_builders_library_advanced import memory_state_set
 from src.domain.wire_ids import WireIdError
 from src.services.library import notes
 from src.services.library.memories.detail import get_memory, not_found
+from src.services.library.memories.served_row import served_row
 from src.services.library.metadata.edits import paged_builder_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -54,8 +55,9 @@ def _not_found(memory_id: str) -> Exception:
 
 
 async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> views.MemoryRow:
+    """The memory by its id (``session`` not inside ``project_tx``): 404 for one the library does not serve."""
     try:
-        found = await views.memory_row(session, project, uuid.UUID(memory_id))
+        found = await served_row(session, project, uuid.UUID(memory_id))
     except ValueError:
         found = None
     if found is None:
@@ -73,7 +75,7 @@ async def patch_memory(project: uuid.UUID, memory_id: str, body: MemoryPatch) ->
     title = None if body.title is None else ' '.join(body.title.split())
     if title is not None and not title:
         raise rejection(422, 'validation_failed', 'a memory needs a title')
-    async with async_session_factory()() as session, project_tx(session, project):
+    async with async_session_factory()() as session:
         row = await _memory(session, project, memory_id)
     key = row.entity_key
     asked = body.model_dump(exclude={'expected_revision', 'note'}, exclude_none=True)
@@ -119,13 +121,14 @@ async def _change_members(
 ) -> Memory:
     """One operation ``kind`` over the photos of ``image_ids`` that are (``in_memory``) or are not in the
     memory, one claim each (``claim(memory key, photo key, photo id, op id)``); the others are left alone."""
-    async with async_session_factory()() as session, project_tx(session, project):
+    async with async_session_factory()() as session:
         row = await _memory(session, project, memory_id)
-        try:
-            found = await photo_keys_by_image_id(session, project, image_ids)
-        except WireIdError as exc:
-            raise rejection(422, 'validation_failed', str(exc)) from exc
-        inside = await views.members_among(session, row.entity_key, list(found.values()))
+        async with project_tx(session, project):
+            try:
+                found = await photo_keys_by_image_id(session, project, image_ids)
+            except WireIdError as exc:
+                raise rejection(422, 'validation_failed', str(exc)) from exc
+            inside = await views.members_among(session, row.entity_key, list(found.values()))
     keys = sorted(k for k in found.values() if (k in inside) == in_memory)
     if keys:
 
