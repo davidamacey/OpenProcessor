@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { onMount } from 'svelte';
   import LabelOpDialog from '$lib/components/labelOps/LabelOpDialog.svelte';
   import LabelOpsList from '$lib/components/labelOps/LabelOpsList.svelte';
@@ -68,25 +69,18 @@
     </div>
   {:else}
     <LabelOpsList items={ctl.items} onopen={(id) => ctl.open(id)} />
-    {#if ctl.olderError}
-      <p
-        role="alert"
-        data-testid="label-ops-older-error"
-        class="text-body text-danger-text self-center"
-      >
-        {ctl.olderError}
-      </p>
-    {/if}
     {#if ctl.canLoadOlder}
-      <button
-        type="button"
-        class="btn w-fit self-center"
-        disabled={ctl.loadingOlder}
-        data-testid="label-ops-older"
-        onclick={() => void ctl.loadOlder()}
-      >
-        {ctl.loadingOlder ? 'Loading…' : 'Load older'}
-      </button>
+      <InfiniteFooter
+        shown={ctl.items.length}
+        total={ctl.items.length}
+        capped={false}
+        unknown
+        noun="operations"
+        loading={ctl.loadingOlder}
+        error={ctl.olderError}
+        testid="label-ops-older"
+        onmore={() => ctl.loadOlder()}
+      />
     {:else}
       <p data-testid="label-ops-end" class="text-meta text-fg-3 self-center">
         No older operations.
