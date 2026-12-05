@@ -19,6 +19,7 @@ import { getCrop } from '$lib/api_cropRead';
 import { projectHref } from '$lib/projectPaths';
 import { ItemFilterState } from '$lib/itemFilter/itemFilterState.svelte';
 import { nextStepsStore } from '$stores/nextSteps.svelte';
+import { reviewTabsVocabularyStore } from '$stores/reviewTabsVocabulary.svelte';
 import { focusFitsView } from './detailsViews';
 import { buildItemQuery } from './itemQuery';
 import {
@@ -223,11 +224,24 @@ export class WorkspaceController {
     const candidate = this.#url.focus ?? this.#parkedFocus;
     if (!candidate || focusFitsView(candidate.kind, view)) {
       this.#parkedFocus = null;
-      this.#write({ view, focus: candidate }, false);
+      this.#write(
+        { view, focus: candidate, ...this.#reviewQueueFor(view, candidate) },
+        false,
+      );
       return;
     }
     this.#parkedFocus = candidate;
-    this.#write({ view, focus: null }, false);
+    this.#write({ view, focus: null, ...this.#reviewQueueFor(view, null) }, false);
+  }
+
+  /** Review opened from another view lands on the served first queue with work in the same URL
+   *  write, so the tab does not wait on a second navigation. An item in focus is a grid's list
+   *  (Review keeps walking the Detections order), and a queue already in the URL stays. */
+  #reviewQueueFor(view: ViewId, focus: FocusRef | null): Partial<WorkspaceUrlState> {
+    const served = reviewTabsVocabularyStore.defaultTab;
+    if (view !== 'review' || this.#url.queue || focus?.kind === 'item' || !served)
+      return {};
+    return { queue: served, sort: { review: '' } };
   }
 
   /** Another queue opens in its own order: the Review sort belongs to the queue it was picked in. */

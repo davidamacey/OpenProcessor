@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Review opens its first queue with work from the Review tab, and a queue in the rail opens at once. The root and project layouts re-read the session, the region profile and the keymap on every address write, the query included, so each workspace step waited on three API calls (a busy API left Review on "Opening the first queue with work…"). They now read the route and the project, not the query, and the Review tab writes the served default queue in the same step. A test pins that a tab or queue change makes no layout read.
 - Video page: Back goes to the Videos list for a video with no track; the people section waits for the analysis (the server's sentence) instead of saying no one was found.
 - "Why this memory": an "About" heading over the subject chips, link chips end in an arrow, reasons on one line with their value, "Keep this memory" for a suggestion. Back to the app start reads "Home".
 - Person faces: while faces are chosen the header link is secondary; at 430 px the bar's Confirm and Not acts carry a short word.

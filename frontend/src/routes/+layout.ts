@@ -3,6 +3,7 @@ import { getSession, type SessionInfo } from '$lib/api_account';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import { loadDeploymentProfiles } from '$lib/annotations/deploymentProfiles';
 import { projectsStore } from '$stores/projects.svelte';
+import type { LayoutLoadEvent } from './$types';
 
 // SPA — no SSR, no prerender. Every page depends on the curation API at
 // runtime; static-rendered routes would not have a useful base URL anyway.
@@ -19,10 +20,19 @@ export interface RootData {
   signedOut: boolean;
 }
 
-export const load = async ({ url }: { url: URL }): Promise<RootData> => {
+export const load = async ({
+  route,
+  url,
+  untrack,
+}: Pick<LayoutLoadEvent, 'route' | 'url' | 'untrack'>): Promise<RootData> => {
+  // A load that reads `url` runs again on every URL write, a query-only one included, and the
+  // workspace writes its state to the query constantly. Reading `route.id` and the path inside
+  // `untrack` reruns it when the page changes, not when its query does.
+  void route.id;
+  const pathname = untrack(() => url.pathname);
   // The sign-in, setup and share-link pages open with nobody signed in: no session read, no project list
   // (it would answer 401), nothing else.
-  if (isPublicPath(url.pathname)) {
+  if (isPublicPath(pathname)) {
     return { apiBase, projectsError: null, session: null, signedOut: false };
   }
   // Who is signed in comes first. A 401 has already sent the page to `/login` (the 401 branch

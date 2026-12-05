@@ -15,7 +15,11 @@ vi.mock('$lib/annotations/deploymentProfiles', () => ({
 import { load } from './+layout';
 
 const SESSION = { user: { display_name: 'Sam' } };
-const at = (path: string) => ({ url: new URL(`http://x${path}`) });
+const at = (path: string) => ({
+  route: { id: null },
+  url: new URL(`http://x${path}`),
+  untrack: <T>(fn: () => T): T => fn(),
+});
 
 describe('root load', () => {
   let loadProjects: ReturnType<typeof vi.spyOn>;
