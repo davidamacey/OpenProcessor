@@ -300,6 +300,13 @@ pub(super) fn read_streams(tags: &Tags) -> (Streams, Hints) {
     let video_track = first_track_with(tags, "CompressorID");
     let audio_track = first_track_with(tags, "AudioFormat");
     let video = video_track.and_then(|t| video_of(tags, t));
+    let container = match tags.get("QuickTime:MajorBrand").and_then(text) {
+        Some(brand) => Container::from_brand(&brand),
+        // A QuickTime movie may open with its `wide`/`mdat`/`moov` atoms and carry no `ftyp` (the layout
+        // QuickTime itself wrote before ISO base media), so it has no brand: with a video track it is a MOV.
+        None if video.is_some() => Some(Container::Mov),
+        None => None,
+    };
     let streams = Streams {
         duration_s: number(tags.get("QuickTime:Duration")).filter(|d| *d >= 0.0),
         width: video_track.and_then(|t| dimension(of_track(tags, t, "SourceImageWidth"))),
@@ -308,10 +315,7 @@ pub(super) fn read_streams(tags: &Tags) -> (Streams, Hints) {
             .and_then(|t| number(of_track(tags, t, "VideoFrameRate")))
             .filter(|r| *r > 0.0),
         rotation_deg: video.as_ref().and_then(|_| rotation(tags)),
-        container: tags
-            .get("QuickTime:MajorBrand")
-            .and_then(text)
-            .and_then(|b| Container::from_brand(&b)),
+        container,
         video,
         audio: audio_track.and_then(|t| audio_of(tags, t)),
     };
@@ -364,6 +368,19 @@ mod tests {
         ] {
             assert_eq!(Container::from_brand(brand), want, "{brand}");
         }
+    }
+
+    #[test]
+    fn a_quicktime_movie_with_no_ftyp_brand_is_a_mov_when_it_has_a_video_track() {
+        let clip = tags(&json!({
+            "QuickTime:Duration": 1.6,
+            "Track1:CompressorID": "hvc1",
+            "Track1:SourceImageWidth": 1920,
+            "Track1:SourceImageHeight": 1440,
+        }));
+        assert_eq!(read_streams(&clip).0.container, Some(Container::Mov));
+        let no_video = tags(&json!({"QuickTime:Duration": 1.6, "Track2:AudioFormat": "lpcm"}));
+        assert_eq!(read_streams(&no_video).0.container, None);
     }
 
     #[test]
