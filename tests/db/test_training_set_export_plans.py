@@ -155,7 +155,9 @@ def test_the_photos_per_class_count_keeps_the_class_index_and_the_photo_lookup(
             'project': planned.project,
             'limit': TOTAL_CAP + 1,
             'class_ids': [0, 1, 2, 3, 4],
-            'off': planned.ids[:1],
+            # the rare detector's items are not validated: the validated rows the class index finds stay,
+            # and each one's held-out lookup runs (the biggest detector holds all of them)
+            'off': [planned.rare],
         },
         analyze=True,
     )

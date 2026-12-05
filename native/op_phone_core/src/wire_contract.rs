@@ -203,6 +203,11 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     ),
     (
         "PhotoAnnotations",
+        "locked",
+        "the phone has no locked folder: a session that never unlocked it is answered no locked item, so every item it reads is unlocked",
+    ),
+    (
+        "PhotoAnnotations",
         "pick",
         "the info sheet shows no more of this model than the fields it reads",
     ),

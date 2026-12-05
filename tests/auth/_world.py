@@ -21,7 +21,7 @@ from argon2.profiles import CHEAPEST
 from limits.aio.storage import MemoryStorage
 
 from src.db.repos import accounts, audit_events
-from src.domain.account_records import KeyRecord, SessionRecord, UserRecord
+from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
 from src.services.accounts import audit, credentials, rate_limits, setup_links, sign_in
 
 
@@ -110,6 +110,11 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     def patch(name: str, function: Any) -> None:
         monkeypatch.setattr(accounts, name, function)
 
+    async def user_by_email(_s: Any, email: str) -> UserRecord | None:
+        return next(
+            (u for u in world.users.values() if (u.email or '').lower() == email.lower()), None
+        )
+
     async def user_by_key(_s: Any, key: int) -> UserRecord | None:
         return world.users.get(key)
 
@@ -119,11 +124,53 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     async def count_passkeys(_s: Any, key: int) -> int:
         return world.passkeys.get(key, 0)
 
+    async def mark_signed_in(_s: Any, key: int, now: dt.datetime) -> None:
+        world.users[key] = replace(world.users[key], last_sign_in_at=now)
+
+    async def set_password(_s: Any, key: int, hashed: str, now: dt.datetime) -> None:
+        world.users[key] = replace(world.users[key], password_hash=hashed, password_changed_at=now)
+
+    async def store_rehash(_s: Any, key: int, hashed: str) -> None:
+        world.users[key] = replace(world.users[key], password_hash=hashed)
+
     async def activate(_s: Any, key: int, _now: dt.datetime) -> bool:
         if world.users[key].state != 'pending':
             return False
         world.users[key] = replace(world.users[key], state='active')
         return True
+
+    async def set_profile(_s: Any, key: int, name: str | None, email: str | None) -> None:
+        if email is not None and any(
+            u.email == email and u.user_key != key for u in world.users.values()
+        ):
+            from sqlalchemy.exc import IntegrityError
+
+            raise IntegrityError('INSERT', {}, Exception('uq_users_email'))
+        changes: dict[str, Any] = {
+            k: v for k, v in (('display_name', name), ('email', email)) if v is not None
+        }
+        world.users[key] = replace(world.users[key], **changes)
+
+    async def insert_session(_s: Any, **kw: Any) -> tuple[int, uuid.UUID]:
+        key = len(world.sessions) + 1
+        world.sessions[key] = {
+            'session_key': key,
+            'id': uuid.uuid4(),
+            'user_key': kw['user_key'],
+            'token_sha256': kw['token_sha256'],
+            'auth_method': kw['auth_method'],
+            'created_at': kw['now'],
+            'last_seen_at': kw['now'],
+            'idle_expires_at': kw['idle_expires_at'],
+            'expires_at': kw['expires_at'],
+            'reauth_at': kw.get('reauth_at') or kw['now'],
+            'elevated_at': kw.get('elevated_at'),
+            'elevated_until': kw.get('elevated_until'),
+            'revoked_at': None,
+            'ip': kw['ip'],
+            'user_agent': kw['user_agent'],
+        }
+        return key, world.sessions[key]['id']
 
     async def session_by_token(_s: Any, digest: bytes) -> SessionRecord | None:
         row = next((r for r in world.sessions.values() if r['token_sha256'] == digest), None)
@@ -151,8 +198,33 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
         row.update(revoked_at=now, revoked_reason=reason)
         return True
 
+    async def revoke_user_sessions(
+        _s: Any,
+        user_key: int,
+        reason: str,
+        now: dt.datetime,
+        *,
+        except_session_key: int | None = None,
+    ) -> int:
+        count = 0
+        for row in world.sessions.values():
+            if (
+                row['user_key'] == user_key
+                and row['revoked_at'] is None
+                and row['session_key'] != except_session_key
+            ):
+                row.update(revoked_at=now, revoked_reason=reason)
+                count += 1
+        return count
+
     async def key_by_secret(_s: Any, digest: bytes) -> KeyRecord | None:
         return world.keys.get(digest)
+
+    async def touch_key(
+        _s: Any, key_key: int, *, now: dt.datetime, older_than: dt.datetime
+    ) -> bool:
+        world.touches += 1
+        return True
 
     async def supersede_setup_flows(_s: Any, user_key: int, now: dt.datetime) -> int:
         count = 0
@@ -177,6 +249,14 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
 
     def live(flow: dict[str, Any], digest: bytes, now: dt.datetime) -> bool:
         return flow['token'] == digest and flow['used_at'] is None and flow['expires_at'] > now
+
+    async def setup_link_by_token(_s: Any, digest: bytes, now: dt.datetime) -> SetupLink | None:
+        flow = next((f for f in world.flows if live(f, digest, now)), None)
+        return (
+            None
+            if flow is None
+            else SetupLink(flow['id'], flow['expires_at'], world.users[flow['user_key']])
+        )
 
     async def redeem_setup_flow(_s: Any, digest: bytes, now: dt.datetime) -> int | None:
         flow = next((f for f in world.flows if live(f, digest, now)), None)

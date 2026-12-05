@@ -211,6 +211,13 @@ def auto_label_job(status: str = 'idle', **over: Any) -> dict[str, Any]:
     return fill('AutoLabelJobState', status=status, **base)
 
 
+def auto_label_plan(**over: Any) -> dict[str, Any]:
+    """``GET /pipeline/auto_label/plan``: what the VLM stage would label (``AutoLabelPlan``)."""
+    base = {'scope': 'all', 'selected': 3, 'cap': None, 'empty_reason': None}
+    base.update(over)
+    return fill('AutoLabelPlan', **base)
+
+
 def embedding_space(space_key: str = 'pe_core', **over: Any) -> dict[str, Any]:
     base = {'role': 'primary', 'status': 'ready', 'model_key': 'pe-core', 'model_version': '1'}
     base.update(over)
