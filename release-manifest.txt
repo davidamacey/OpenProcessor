@@ -44,6 +44,7 @@ export/build_pe_trt.sh	exec
 monitoring/**	optional
 docker-compose.faces-off.yml	optional
 docker-compose.data-dir.yml	optional
+docker-compose.quarantine.yml	optional
 scripts/lib/data_dir.sh
 scripts/lib/compose_files.sh
 scripts/lib/source_roots.sh
