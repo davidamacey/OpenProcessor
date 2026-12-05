@@ -124,7 +124,7 @@ def test_empty_trash_shows_the_served_counts_and_sentence_and_asks_once(stub, pa
     page.get_by_test_id('empty-trash').click()
     dialog.get_by_role('button', name='Empty trash').click()
     expect(page.get_by_test_id('empty-state')).to_contain_text(
-        'The trash is empty', timeout=ACTION_TIMEOUT_MS
+        'No photos in the trash', timeout=ACTION_TIMEOUT_MS
     )
     assert c.writes[-1] == ('EMPTY', 'trash', {'dry_run': False, 'confirm_count': 13})
 
@@ -151,7 +151,7 @@ def test_trash_empty_and_failed_states(stub, page, app_url):
     c = serve_collections(stub)
     c.trash.clear()
     _open(page, app_url, 'trash', 'empty-state')
-    expect(page.get_by_test_id('empty-state')).to_contain_text('The trash is empty')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('No photos in the trash')
     stub.on('GET', r'/library/trash$', (500, {'detail': 'The trash could not be read.'}))
     page.goto(f'{app_url}{LIBRARY_URL}/trash')
     expect(page.get_by_test_id('error-state-message')).to_contain_text('trash could not be read')

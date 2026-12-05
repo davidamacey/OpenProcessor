@@ -88,7 +88,7 @@ def test_an_offered_chip_is_ranked_not_filtered_until_it_is_tapped(stub, page, a
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     # the search carries the sentence's words and the applied place, and no class filter
     last = [u for u in seen['requests'] if '/library/search?' in u][-1]
-    assert 'q=cats&' in last + '&' and 'place=country%3AIT' in last and 'class=cat' not in last
+    assert 'q=cats&' in last + '&' and 'place=country%3AIT' in last and 'class_name=cat' not in last
     offered.click()
     expect(page).to_have_url(re.compile(r'apply=class%3Acat'))
     assert seen['understand'][-1]['apply'] == ['class:cat']
@@ -96,7 +96,7 @@ def test_an_offered_chip_is_ranked_not_filtered_until_it_is_tapped(stub, page, a
     expect(page.get_by_role('button', name=re.compile('^Only photos with'))).to_have_count(0)
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     last = [u for u in seen['requests'] if '/library/search?' in u][-1]
-    assert 'class=cat' in last and 'q=' not in last
+    assert 'class_name=cat' in last and 'q=' not in last
 
 
 def test_taking_a_chip_out_searches_again_and_its_words_go_back(stub, page, app_url):

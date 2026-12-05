@@ -333,12 +333,18 @@ class Viewer:
         return _answer(before, after, at, self.lib.total)
 
 
+def _thumbnail_url(image_id: str) -> str:
+    return f'{LIBRARY_PREFIX}/library/photos/{image_id}/thumbnail'
+
+
 def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> dict[str, Any]:
     return {
         'before': before,
         'after': after,
         'before_kinds': ['photo'] * len(before),
         'after_kinds': ['photo'] * len(after),
+        'before_thumbnail_urls': [_thumbnail_url(i) for i in before],
+        'after_thumbnail_urls': [_thumbnail_url(i) for i in after],
         'position': at,
         'total': total,
         'total_capped': False,
@@ -554,6 +560,16 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
             'total_capped': False,
             'total_unknown': False,
             'tracks': added,
+            'files': [
+                {
+                    'file_name': t['file_name'],
+                    'accepted': True,
+                    'track_ids': [t['track_id']],
+                    'code': None,
+                    'sentence': None,
+                }
+                for t in added
+            ],
         }
 
     def geotag(request: Any, match: Any) -> Any:

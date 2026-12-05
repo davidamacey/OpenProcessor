@@ -43,6 +43,9 @@ def _photo(stub, page, app_url, *, hints, viewport=DESKTOP):
         v.hints[image_id] = HINTS
     page.set_viewport_size(viewport)
     page.goto(f'{app_url}{LIBRARY_URL}/photo/{image_id}')
+    if viewport['width'] < 1024:
+        # Below 1,024 px the panel is closed and opens over the picture.
+        page.get_by_test_id('viewer-info-toggle').click()
     expect(page.get_by_test_id('info-file')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 

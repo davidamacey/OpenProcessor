@@ -46,7 +46,7 @@ def test_each_state_shows_the_sentence_the_server_served(stub, page, app_url, vi
 def test_a_target_shows_its_facts_includes_and_restore_points(stub, page, app_url, viewport):
     data = serve_backup(stub, n_points=3)
     _open(page, app_url, viewport)
-    expect(page.get_by_test_id('target-last-good')).not_to_have_text('Not checked yet')
+    expect(page.get_by_test_id('target-last-good')).not_to_have_text('Not tested yet')
     expect(page.get_by_test_id('target-next')).not_to_have_text('Not scheduled')
     expect(page.get_by_test_id('target-not-included')).to_contain_text(
         data.targets[0]['not_included'][0]
@@ -62,7 +62,7 @@ def test_a_target_that_never_ran_says_so(stub, page, app_url):
     serve_backup(stub, states=('never_run',), n_points=0)
     _open(page, app_url)
     expect(page.get_by_test_id('target-last-run')).to_have_text('No backup yet')
-    expect(page.get_by_test_id('target-last-good')).to_have_text('Not checked yet')
+    expect(page.get_by_test_id('target-last-good')).to_have_text('Not tested yet')
     expect(page.get_by_test_id('empty-state')).to_be_visible()
     stub.assert_fail_closed()
 
@@ -104,7 +104,10 @@ def test_check_now_asks_for_the_newest_copy(stub, page, app_url):
     _open(page, app_url)
     page.get_by_test_id('target-check').click()
     expect(page.get_by_text('Check finished')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert ('verify', (data.targets[0]['target_id'], {'run_id': None})) in data.writes
+    assert (
+        'verify',
+        (data.targets[0]['target_id'], {'run_id': None, 'mode': 'restore'}),
+    ) in data.writes
     stub.assert_fail_closed()
 
 
@@ -114,7 +117,7 @@ def test_the_editors_send_only_what_changed_and_show_the_answer(stub, page, app_
     page.get_by_text('Schedule and what is copied').click()
     page.get_by_test_id('settings-keep-daily').fill('30')
     page.get_by_test_id('settings-save').click()
-    expect(page.get_by_text('Settings of local saved')).to_be_visible()
+    expect(page.get_by_text('Settings of This server saved')).to_be_visible()
     assert data.writes[-1] == ('patch', (data.targets[0]['target_id'], {'keep_daily': 30}))
     expect(page.get_by_test_id('target-state')).to_contain_text('Saved.')
     stub.assert_fail_closed()

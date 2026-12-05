@@ -28,7 +28,7 @@ def _open(page, app_url, path=PEOPLE_URL, viewport=DESKTOP, ready='person-tile')
 
 
 def _names(page):
-    return page.get_by_test_id('person-tile').locator('a span.truncate').all_inner_texts()
+    return page.get_by_test_id('person-tile').locator('a span[title]').all_inner_texts()
 
 
 def _person_url(data, name):
@@ -77,7 +77,7 @@ def test_named_filter_and_order_are_asked_of_the_server(stub, page, app_url):
     )
     page.get_by_role('radio', name='Name A-Z', exact=True).click()
     page.wait_for_function(
-        """() => document.querySelector('[data-testid=person-tile] a span.truncate')
+        """() => document.querySelector('[data-testid=person-tile] a span[title]')
             ?.textContent === 'Ana'""",
         timeout=ACTION_TIMEOUT_MS,
     )

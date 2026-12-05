@@ -294,7 +294,7 @@ def _open_culling(stub, page, app_url, viewport=DESKTOP, **kw):
 def test_apply_counts_first_then_writes_once_and_can_be_undone(stub, page, app_url):
     data = _open_culling(stub, page, app_url)
     page.get_by_role('radio', name='Rejects only').click()
-    expect(page.get_by_test_id('culling-apply')).to_have_text('Mark the suggestions')
+    expect(page.get_by_test_id('culling-apply')).to_have_text('Mark 6 suggestions')
     page.get_by_test_id('culling-apply').click()
     expect(page.get_by_test_id('culling-preview')).to_contain_text('This marks 6 photos')
     assert data.applied == []

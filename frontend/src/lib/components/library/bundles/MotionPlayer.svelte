@@ -68,6 +68,11 @@
     ended = false;
     pinned = true;
   }
+  // The button is inside the picture, so reaching it is a hover; turning Live off ends the gestures.
+  function toggleLive() {
+    livePlayback.set(!livePlayback.on);
+    if (!livePlayback.on) hovering = pressing = false;
+  }
   function stopped() {
     playing = false;
     ended = true;
@@ -133,7 +138,7 @@
         ? 'Turn Live off: hovering or pressing a photo no longer plays its motion'
         : 'Turn Live on: hovering or pressing a photo plays its motion'}
       data-testid="motion-live-off"
-      onclick={() => livePlayback.set(!livePlayback.on)}
+      onclick={toggleLive}
     >
       <Icon name="ban" size={16} />
       Live off

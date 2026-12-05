@@ -85,7 +85,7 @@ def test_no_rules_says_why_and_offers_one_next_step(stub, page, app_url):
     _open(page, app_url, ready='empty-state')
     expect(page.get_by_text('No exclusion rules yet')).to_be_visible()
     expect(page.get_by_test_id('exclusions-new-empty')).to_have_class(re.compile('btn-primary'))
-    expect(page.get_by_test_id('exclusions-new')).not_to_have_class(re.compile('btn-primary'))
+    expect(page.get_by_test_id('exclusions-new')).to_have_count(0)
     expect(page.get_by_test_id('exclusions-reset')).to_have_count(0)
 
 

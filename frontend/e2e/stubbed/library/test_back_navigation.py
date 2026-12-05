@@ -15,7 +15,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_paint
 from people_stub import serve_people
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL, photo_id
+from stub_data import LIBRARY_URL, photo_id, serve_library
 from stub_places_search import RESULTS, serve_map, serve_search
 from viewer_stub import serve_viewer
 
@@ -24,7 +24,7 @@ DESKTOP = {'width': 1440, 'height': 900}
 CANVAS = '[data-testid="places-map"] canvas.maplibregl-canvas'
 PEOPLE = f'{LIBRARY_URL}/people'
 # Lisbon, where the stub's one cell is; the map is opened there by the address.
-MAP_ADDRESS = f'{LIBRARY_URL}/places?view=map&center=-9.1,38.7&zoom=8'
+MAP_ADDRESS = f'{LIBRARY_URL}/places?view=map&center=-9.2,38.75&zoom=8'  # the served cell sits at the centre, under the click
 
 
 def test_search_then_a_photo_then_back_keeps_the_query_and_the_results(stub, page, app_url):
@@ -56,14 +56,18 @@ def test_escape_in_the_viewer_goes_back_like_back_does(stub, page, app_url):
 
 
 def test_the_map_is_in_the_address_and_back_from_a_cell_returns_to_that_view(stub, page, app_url):
+    serve_library(stub)  # the project the address names must be in the served list
     serve_search(stub)
     serve_map(stub)
     page.set_viewport_size(DESKTOP)
-    page.goto(f'{app_url}{MAP_ADDRESS}')
+    with page.expect_response(lambda r: '/map/cells' in r.url, timeout=ACTION_TIMEOUT_MS):
+        page.goto(f'{app_url}{MAP_ADDRESS}')
     page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
     wait_for_paint(page)
     # the map writes where it is, without adding a history entry
-    expect(page).to_have_url(re.compile(r'center=-9\.1%2C38\.7&zoom=8$|center=-9\.1,38\.7&zoom=8$'))
+    expect(page).to_have_url(
+        re.compile(r'center=-9\.2%2C38\.75&zoom=8$|center=-9\.2,38\.75&zoom=8$')
+    )
     before = page.url
     box = page.locator(CANVAS).bounding_box()
     page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
@@ -74,6 +78,7 @@ def test_the_map_is_in_the_address_and_back_from_a_cell_returns_to_that_view(stu
 
 
 def test_people_then_a_person_then_a_photo_then_back_twice(stub, page, app_url):
+    serve_viewer(stub)  # the photo a tile opens is read by the viewer
     data = serve_people(stub)
     ana = data.person('Ana')
     page.set_viewport_size(DESKTOP)

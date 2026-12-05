@@ -195,7 +195,22 @@ def serve_recipient(
 
     def upload(_request: Any, _m: Any) -> Any:
         write('POST', 'upload', None)
-        return {}
+        return {
+            'status': 'success',
+            'summary': {},
+            'results': [
+                {
+                    'status': 'success',
+                    'image_id': 'new',
+                    'image_path': 'beach.jpg',
+                    'imohash': '',
+                    'n_crops': 0,
+                    'n_regions': 0,
+                    'error': None,
+                    'error_kind': None,
+                }
+            ],
+        }
 
     def leave(_request: Any, _m: Any) -> Any:
         write('DELETE', 'membership')
