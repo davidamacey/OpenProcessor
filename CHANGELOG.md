@@ -64,6 +64,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **An upload refused part way through (over the person's storage, over a cap, no sign-in) now reaches the browser as its 413, 401 or 404, not as a 502.** The front answered and closed with the rest of the photo unread; the connection was reset and nginx, which streams the upload, lost the answer ("writev() failed (32: Broken pipe)"). The front now reads and discards what is left of the body, within 30 seconds and the size the route accepts, before it closes, as RFC 9112 section 9.6 describes. Nothing of the refused upload is kept.
 - **The app origin answers 404 `not_served_here` to `/jobs`, `/persons` and `/internal`, as it does to the other core routes it does not proxy.** They answered the app page (GET) or 405 (writes). A test now reads the namespaces from the API's route table, so a new router cannot be left out of the list.
 - **The video engine's models mount follows `OP_MODEL_CACHE_DIR`.** It was bound from `./pytorch_models/video` while the export wrote under the model cache folder.
 - **A video can be in a memory while meanings are on.** The utility rule asked for a meanings ledger row that no video has, so no video was eligible; the test is skipped for a video.

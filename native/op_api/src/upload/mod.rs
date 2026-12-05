@@ -3,6 +3,7 @@
 //! [`op_ingest::upload`]; this module resolves the project, hashes each photo ([`sink`]) and makes
 //! the two calls to the Python API ([`python`]). [`mount`] returns the route.
 
+mod linger;
 pub mod python;
 pub mod share;
 pub mod sink;
@@ -129,6 +130,7 @@ pub struct UploadMount {
 
 /// The upload route with the receiver's limits `upload`.
 pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
+    let leftover_cap = upload.body_ceiling();
     let sink = Arc::new(UploadSink::new(
         Landing::new(&state.roots),
         state.py_call.clone(),
@@ -152,7 +154,13 @@ pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
         .with_state(())
         .layer(middleware::from_fn_with_state(checker, resolve_project))
         .merge(core)
-        .merge(shares);
+        .merge(shares)
+        // Outermost: it wraps the body before any layer reads it and reads what is left once the
+        // answer, a refusal of any layer included, is made.
+        .layer(middleware::from_fn_with_state(
+            leftover_cap,
+            linger::linger_close,
+        ));
     UploadMount {
         router,
         on_stop: Box::pin(async move { stopping.wait_for_cleanup().await }),
