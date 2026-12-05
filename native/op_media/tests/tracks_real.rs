@@ -48,6 +48,16 @@ fn reference_lines(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The real ExifTool, asked for the first pass's tags only: the length the reader gives is what the picture and
+/// the sound play (1 s), not the movie header's 6 s that a subtitle cue running past them stretches. A test
+/// over a made-up tag map cannot see a tag the pass never asked ExifTool for.
+#[tokio::test]
+async fn a_subtitle_track_longer_than_the_picture_does_not_stretch_the_length() {
+    let tracks = read("long_subtitle.mp4").await;
+    let duration = tracks.streams.duration_s.expect("a length");
+    assert!((duration - 1.0).abs() < 0.1, "the length was {duration}");
+}
+
 #[tokio::test]
 async fn an_hlg_hevc_clip_gives_the_exact_codec_string_depth_and_transfer() {
     let tracks = read("hevc_hlg.mp4").await;

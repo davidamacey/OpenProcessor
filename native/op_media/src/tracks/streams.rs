@@ -18,9 +18,10 @@ use super::entry::EntryBoxes;
 use crate::exiftool::Tags;
 
 /// The tags of the first pass.
-pub(super) const FIRST_PASS_TAGS: [&str; 20] = [
+pub(super) const FIRST_PASS_TAGS: [&str; 21] = [
     "QuickTime:MajorBrand",
     "QuickTime:Duration",
+    "TrackDuration",
     "Rotation",
     "CompressorID",
     "SourceImageWidth",

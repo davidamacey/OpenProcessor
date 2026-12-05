@@ -11,11 +11,14 @@ GoPro GPMF track), and each holds exactly what its test checks.
 - hevc_hlg.mp4    10-bit HEVC (`hvc1`), BT.2100 HLG, AAC-LC audio
 - hev1_sdr.mp4    8-bit HEVC left as `hev1`, no audio
 - avc_portrait.mov  H.264 High with a 90 degree display rotation, QuickTime brand, AAC audio
+- long_subtitle.mp4  1 s of H.264 and AAC with a `mov_text` track whose cue runs 6 s, so the movie header says 6 s
+                  and the picture plays 1 s
 """
 
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -168,4 +171,22 @@ if __name__ == '__main__':
         '-shortest',
         'avc_portrait.mov',
     )
+    with tempfile.TemporaryDirectory() as tmp:
+        srt = Path(tmp) / 'cue.srt'
+        srt.write_text('1\n00:00:00,000 --> 00:00:06,000\nlonger than the picture\n')
+        ffmpeg(
+            *lavfi(24, 1, '64x48'),
+            *tone(1),
+            '-i',
+            str(srt),
+            '-c:v',
+            'libx264',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-c:s',
+            'mov_text',
+            'long_subtitle.mp4',
+        )
     sys.exit(0)
