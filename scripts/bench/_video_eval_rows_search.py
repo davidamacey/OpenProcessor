@@ -77,6 +77,9 @@ CAPTION_PROBE_WORDS = 3  # words per video that no other video's captions hold
 
 CAPTION_PROBE_MIN_LENGTH = 5
 
+# a word is letters of any script (an accent is part of it: "bientôt" is one word, not "bient") and apostrophes
+_WORD = re.compile(r"(?:[^\W\d_]|')+")
+
 
 EXCLUSION_QUERIES = 20  # judged queries searched under a rule
 
@@ -162,7 +165,7 @@ def probe_words(texts_by_video: dict[str, str]) -> dict[str, list[str]]:
     """Per video the words (``CAPTION_PROBE_WORDS`` of them, at least ``CAPTION_PROBE_MIN_LENGTH`` long)
     that occur in no other video's captions, so a search for the word has one right answer."""
     words = {
-        v: {w for w in re.findall(r"[a-z']+", t.lower()) if len(w) >= CAPTION_PROBE_MIN_LENGTH}
+        v: {w for w in _WORD.findall(t.lower()) if len(w) >= CAPTION_PROBE_MIN_LENGTH}
         for v, t in texts_by_video.items()
     }
     out: dict[str, list[str]] = {}

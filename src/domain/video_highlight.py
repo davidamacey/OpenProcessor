@@ -11,38 +11,52 @@ judges (``scripts/bench/_video_rubrics.py``): a subject in view, not blurred, no
   :data:`MIN_SPAN_S` to :data:`MAX_SPAN_S` long. Its score is the mean of its frames plus a small bonus for length,
   so a long good stretch beats a short peak of the same quality. When no segment is long enough the segments are
   ignored, and a video shorter than the minimum is its own highlight.
-* Where the sound at an end of the span is speech, the end moves to the quietest moment within
-  :data:`SNAP_S` of it that keeps the span's length and its segment, so the clip does not begin or end mid-word.
+* A window is *rejected* when more than :data:`MAX_SOFT_SHARE` of its frames are softer than the library's blur
+  limit (the Laplacian variance the culling profile draws its line at) or fewer than :data:`MIN_SUBJECT_SHARE` of
+  them hold a face or a tracked object; when no window passes, the best window of the video is taken as it is.
+* Each end of the span moves to a natural boundary near it (``video_highlight_cuts``): outside every caption cue,
+  at the start or end of the video or of a shot, or in quiet sound, so the clip does not begin or end mid-word.
+  A span whose ends are natural boundaries gains :data:`BOUNDARY_BONUS` for each, so it beats a slightly better
+  stretch that would be cut mid-speech.
 """
 
 from __future__ import annotations
 
-import bisect
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.video_analysis import SEGMENT_COSINE_DISTANCE
+from src.domain.video_highlight_cuts import (
+    MAX_SPAN_S,
+    MIN_SPAN_S,
+    SILENCE_LUFS,
+    SPEECH_MIN_LUFS,
+    Bounds,
+    Cuts,
+    Sound,
+    shot_edges,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-METHOD: Final = 'rubric_v1'
+METHOD: Final = 'rubric_v2'
 """``video_highlights.method``: bump it when the scoring changes, so highlights are chosen again."""
-MIN_SPAN_S: Final = 3.0
-MAX_SPAN_S: Final = 15.0
-SNAP_S: Final = 2.0
-SPEECH_MIN_LUFS: Final = -45.0
-"""A momentary loudness above this is sound to cut through (the kit's rubric uses the same number)."""
-SILENCE_LUFS: Final = -70.0
-"""ebur128's absolute gate: below it nothing is audible, and ``-inf`` is read as this."""
 LOUD_FULL_LUFS: Final = -20.0
 """A momentary loudness at or above this scores the full sound part."""
 FACE_FULL_AREA: Final = 0.1
 """A face this share of the frame (or more) scores the full face part."""
 LENGTH_BONUS: Final = 0.05
 """Added to the mean of a span of :data:`MAX_SPAN_S`, in proportion to the span's length."""
+BOUNDARY_BONUS: Final = 0.1
+"""Added to a span's rank for each of its two ends that lies on a natural boundary."""
+MAX_SOFT_SHARE: Final = 0.25
+"""A window with more than this share of its frames below the blur limit is rejected (the rubric's "blurred in more
+than one of the frames")."""
+MIN_SUBJECT_SHARE: Final = 0.5
+"""A window with fewer than this share of its frames holding a face or a tracked object is rejected."""
 REASON_MIN: Final = 0.5
 """A part whose mean over the span is at least this is named as a reason."""
 WEIGHTS: Final[dict[str, float]] = {
@@ -99,27 +113,6 @@ def parse_momentary(text: str) -> list[tuple[float, float]]:
     return curve
 
 
-class _Sound:
-    """The loudness curve, read by time."""
-
-    def __init__(self, curve: Sequence[tuple[float, float]]) -> None:
-        ordered = sorted(curve)
-        self.times = [t for t, _ in ordered]
-        self.values = [v for _, v in ordered]
-
-    def __bool__(self) -> bool:
-        return bool(self.times)
-
-    def at(self, t_s: float) -> float:
-        """The value at or just before ``t_s`` (the momentary window ends at its time)."""
-        i = bisect.bisect_right(self.times, t_s) - 1
-        return self.values[max(i, 0)]
-
-    def window(self, lo_s: float, hi_s: float) -> list[tuple[float, float]]:
-        i, j = bisect.bisect_left(self.times, lo_s), bisect.bisect_right(self.times, hi_s)
-        return list(zip(self.times[i:j], self.values[i:j], strict=True))
-
-
 def _unit(value: float) -> float:
     return min(1.0, max(0.0, value))
 
@@ -131,7 +124,7 @@ def _sharpness_scale(frames: Sequence[Frame]) -> tuple[float, float]:
     return (min(values), max(values)) if values else (0.0, 0.0)
 
 
-def _parts(frame: Frame, scale: tuple[float, float], sound: _Sound) -> dict[str, float]:
+def _parts(frame: Frame, scale: tuple[float, float], sound: Sound) -> dict[str, float]:
     low, high = scale
     sharp = 0.0
     if frame.quality is not None:
@@ -154,7 +147,7 @@ def _parts(frame: Frame, scale: tuple[float, float], sound: _Sound) -> dict[str,
 
 
 def _frame_scores(
-    frames: Sequence[Frame], sound: _Sound
+    frames: Sequence[Frame], sound: Sound
 ) -> tuple[list[float], dict[str, list[float]]]:
     """Each frame's score, and each part's values per frame (for the reasons)."""
     weights = {k: w for k, w in WEIGHTS.items() if k != 'sound' or sound}
@@ -176,50 +169,52 @@ def _segments(frames: Sequence[Frame]) -> list[tuple[int, int]]:
     return runs
 
 
+@dataclass(frozen=True)
+class _Window:
+    """What the span search reads of the video: the frames and the running sums over them."""
+
+    frames: Sequence[Frame]
+    score: Sequence[float]
+    """Prefix sums of the frame scores."""
+    soft: Sequence[float]
+    """Prefix counts of frames below the blur limit."""
+    subject: Sequence[float]
+    """Prefix counts of frames holding a face or a tracked object."""
+    cuts: Cuts
+
+    def passes(self, i: int, j: int) -> bool:
+        """Whether the frames ``i`` to ``j`` are sharp enough and hold a subject."""
+        n = j - i + 1
+        return (
+            self.soft[j + 1] - self.soft[i] <= MAX_SOFT_SHARE * n
+            and self.subject[j + 1] - self.subject[i] >= MIN_SUBJECT_SHARE * n
+        )
+
+
 def _best_in(
-    frames: Sequence[Frame], prefix: Sequence[float], runs: Sequence[tuple[int, int]]
-) -> tuple[float, int, int] | None:
-    """``(score, first, last)`` of the best span of 3 to 15 seconds inside any run, earliest on a tie."""
-    best: tuple[float, int, int] | None = None
-    for lo, hi in runs:
+    window: _Window, runs: Sequence[tuple[int, int]], bounds: Sequence[Bounds], *, gated: bool
+) -> tuple[float, int, int, float, float] | None:
+    """``(score, first, last, start_s, end_s)`` of the best span of 3 to 15 seconds inside any run, earliest on a
+    tie. The span's ends are the frames' times moved to natural boundaries; it is ranked by its mean score, a
+    length bonus and a bonus for each natural end, but ``score`` is the quality alone (what is stored and ranked
+    across videos). ``gated`` skips the windows that are blurred or hold no subject."""
+    frames = window.frames
+    best: tuple[float, float, int, int, float, float] | None = None
+    for (lo, hi), limits in zip(runs, bounds, strict=True):
         for i in range(lo, hi + 1):
             for j in range(i + 1, hi + 1):
                 length = frames[j].t_s - frames[i].t_s
                 if length > MAX_SPAN_S:
                     break
-                if length < MIN_SPAN_S:
+                if length < MIN_SPAN_S or (gated and not window.passes(i, j)):
                     continue
-                mean = (prefix[j + 1] - prefix[i]) / (j - i + 1)
-                score = mean + LENGTH_BONUS * length / MAX_SPAN_S
-                if best is None or score > best[0]:
-                    best = (score, i, j)
-    return best
-
-
-def _quiet_moment(sound: _Sound, edge_s: float, lo_s: float, hi_s: float) -> float:
-    """The quietest moment of the curve within ``SNAP_S`` of ``edge_s`` and inside ``[lo_s, hi_s]``; the nearest
-    one when several are equally quiet; ``edge_s`` when the curve has nothing there."""
-    found = sound.window(max(lo_s, edge_s - SNAP_S), min(hi_s, edge_s + SNAP_S))
-    if not found:
-        return edge_s
-    return min(found, key=lambda tv: (tv[1], abs(tv[0] - edge_s)))[0]
-
-
-def _snapped(
-    start_s: float, end_s: float, sound: _Sound, bounds: tuple[float, float]
-) -> tuple[float, float]:
-    """The span with each end that lies in speech moved to a quiet moment, while the length stays 3 to 15 s and
-    the span stays inside ``bounds`` (its segment)."""
-    lo, hi = bounds
-    if sound.at(start_s) > SPEECH_MIN_LUFS:
-        moved = _quiet_moment(sound, start_s, lo, hi)
-        if MIN_SPAN_S <= end_s - moved <= MAX_SPAN_S:
-            start_s = moved
-    if sound.at(end_s) > SPEECH_MIN_LUFS:
-        moved = _quiet_moment(sound, end_s, lo, hi)
-        if MIN_SPAN_S <= moved - start_s <= MAX_SPAN_S:
-            end_s = moved
-    return start_s, end_s
+                start_s, end_s, natural = window.cuts.snapped(frames[i].t_s, frames[j].t_s, limits)
+                mean = (window.score[j + 1] - window.score[i]) / (j - i + 1)
+                quality = mean + LENGTH_BONUS * length / MAX_SPAN_S
+                rank = quality + BOUNDARY_BONUS * natural
+                if best is None or rank > best[0]:
+                    best = (rank, quality, i, j, start_s, end_s)
+    return None if best is None else best[1:]
 
 
 def _reasons(parts: dict[str, list[float]], first: int, last: int) -> tuple[str, ...]:
@@ -228,40 +223,79 @@ def _reasons(parts: dict[str, list[float]], first: int, last: int) -> tuple[str,
     return tuple(sorted(named, key=lambda k: -WEIGHTS[k] * means[k]))
 
 
+def _is_soft(frame: Frame, blur_limit: float | None) -> float:
+    """1 for a frame whose quality is below the library's blur limit, else 0 (an unmeasured frame is not soft)."""
+    return float(
+        blur_limit is not None and frame.quality is not None and frame.quality < blur_limit
+    )
+
+
+def _prefix(values: Sequence[float]) -> list[float]:
+    out = [0.0]
+    for v in values:
+        out.append(out[-1] + v)
+    return out
+
+
+def _bounds(
+    frames: Sequence[Frame], runs: Sequence[tuple[int, int]], duration_s: float
+) -> list[Bounds]:
+    """The stretch of each run: from its first sampled frame to its last, the first run from the start of the
+    video and the last run to its end."""
+    last = len(runs) - 1
+    return [
+        Bounds(
+            0.0 if n == 0 else frames[lo].t_s,
+            max(duration_s, frames[hi].t_s) if n == last else frames[hi].t_s,
+        )
+        for n, (lo, hi) in enumerate(runs)
+    ]
+
+
 def choose_span(
     frames: Sequence[Frame],
     duration_s: float,
     loudness: Sequence[tuple[float, float]] = (),
+    cues: Sequence[tuple[float, float]] = (),
+    blur_limit: float | None = None,
 ) -> Span | None:
     """The highlight of a video, or ``None`` when no frame was sampled.
 
     ``frames`` are in time order. ``loudness`` is the momentary curve (:func:`parse_momentary`); empty for a video
-    with no sound.
+    with no sound. ``cues`` are the ``(start_s, end_s)`` of the video's caption cues (none: no cue is known).
+    ``blur_limit`` is the library's blur limit; ``None`` turns off the check against it.
     """
     if not frames:
         return None
-    sound = _Sound(loudness)
+    sound = Sound(loudness)
     scores, parts = _frame_scores(frames, sound)
-    prefix = [0.0]
-    for s in scores:
-        prefix.append(prefix[-1] + s)
     if duration_s < MIN_SPAN_S:
-        mean = prefix[-1] / len(scores)
+        mean = sum(scores) / len(scores)
         return Span(0.0, max(duration_s, 0.0), mean, _reasons(parts, 0, len(frames) - 1))
     runs = _segments(frames)
-    found = _best_in(frames, prefix, runs)
-    if found is None:
-        runs = [(0, len(frames) - 1)]
-        found = _best_in(frames, prefix, runs)
+    window = _Window(
+        frames,
+        _prefix(scores),
+        _prefix([_is_soft(f, blur_limit) for f in frames]),
+        _prefix([float(f.face_area is not None or f.object_seen) for f in frames]),
+        Cuts(
+            sound,
+            cues,
+            shot_edges([(frames[lo].t_s, frames[hi].t_s) for lo, hi in runs], duration_s),
+        ),
+    )
+    found = None
+    for tried in (runs, [(0, len(frames) - 1)]):  # no cut is crossed unless no shot is long enough
+        limits = _bounds(frames, tried, duration_s)
+        found = _best_in(window, tried, limits, gated=True) or _best_in(
+            window, tried, limits, gated=False
+        )
+        if found is not None:
+            break
     if (
         found is None
     ):  # the sampled frames cover less than the minimum: the start of the video is the best guess
-        mean = prefix[-1] / len(scores)
+        mean = sum(scores) / len(scores)
         return Span(0.0, min(duration_s, MAX_SPAN_S), mean, _reasons(parts, 0, len(frames) - 1))
-    score, first, last = found
-    start_s, end_s = frames[first].t_s, frames[last].t_s
-    if sound:
-        run = next(r for r in runs if r[0] <= first <= r[1])
-        bounds = (frames[run[0]].t_s, frames[run[1]].t_s)
-        start_s, end_s = _snapped(start_s, end_s, sound, bounds)
-    return Span(start_s, end_s, score, _reasons(parts, first, last))
+    quality, first, last, start_s, end_s = found
+    return Span(start_s, end_s, quality, _reasons(parts, first, last))
