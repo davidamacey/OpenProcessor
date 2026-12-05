@@ -60,6 +60,9 @@ REFUSAL_CODE: Final = 'print_source_too_large'
 SHARPNESS_WEIGHT: Final = 0.5
 """A page shows a photo large, so grain and softness count more than they do in a slideshow: the choice adds
 this share of a photo's stored sharpness to its quality, so the sharper of near-equal photos is printed."""
+DIVERSITY: Final = 0.5
+"""The weight of "unlike what is already chosen" in a printed choice. A memory's profile number (0.3) leans on
+a separate look-alike thinning; a book has none, so this weight alone keeps two photos of one stack apart."""
 EDGE_CUT_WEIGHT: Final = 0.3
 """A face the photo's own frame cuts is a flaw no crop mends, and a page shows it large: the choice takes this
 off a photo's value, so a clean photo of near-equal quality is printed first and the cut one only when the
@@ -202,7 +205,7 @@ def _choose(pool: Pool, capacity: int, profile: MemoriesProfileBody) -> Selectio
     return select(
         pool.shots,
         total=capacity,
-        diversity=n.diversity,
+        diversity=DIVERSITY,
         max_chapters=n.max_chapters,
         important=_important(pool, profile),
         sharpness_weight=SHARPNESS_WEIGHT,
