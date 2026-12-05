@@ -1323,9 +1323,15 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
+    dedicated = _dedicated_views()
+    # A screen with a hand-written view (its own full, held and dialog states) replaces its generic entry.
+    own = {v.id for v in dedicated}
+    return [v for v in merged if v.id not in own] + dedicated
+
+
+def _dedicated_views() -> list[View]:
     return (
-        merged
-        + EXTRA_VIEWS
+        EXTRA_VIEWS
         + confirm_views.build()
         + project_views.build()
         + export_views.build()
