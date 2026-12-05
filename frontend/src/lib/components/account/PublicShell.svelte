@@ -4,8 +4,10 @@
    * one narrow column. The title goes through `PageHeader`, as on every page.
    */
   import type { Snippet } from 'svelte';
+  import AboutLegal from '$components/about/AboutLegal.svelte';
   import AppLogo from '$components/AppLogo.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import { aboutStore } from '$stores/about.svelte';
 
   interface Props {
     title: string;
@@ -27,4 +29,13 @@
   </div>
   <PageHeader {title} {description} />
   {@render children()}
+  <footer class="mt-10 text-meta text-fg-3" data-testid="public-footer">
+    {#if aboutStore.info}
+      <p class="mb-1" data-testid="public-version">
+        {aboutStore.info.product}
+        {aboutStore.info.release_version}
+      </p>
+    {/if}
+    <AboutLegal class="" />
+  </footer>
 </main>

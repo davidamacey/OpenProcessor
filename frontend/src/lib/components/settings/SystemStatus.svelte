@@ -7,6 +7,8 @@
    * the API serves; a service the API does not report has no row.
    */
   import { untrack } from 'svelte';
+  import AboutBuild from '$components/about/AboutBuild.svelte';
+  import AboutLegal from '$components/about/AboutLegal.svelte';
   import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -18,6 +20,9 @@
   import { serviceRow, type StatusRow } from '$lib/settings/systemRows';
   import type { SystemServiceRow } from '$lib/types_health';
   import { healthStore } from '$stores/health.svelte';
+
+  const appName =
+    (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
 
   const reachable = $derived(
     healthStore.error === null && healthStore.lastChecked !== null,
@@ -112,5 +117,12 @@
     <span class="text-meta text-fg-3" data-testid="system-status-checked">
       Last checked {formatTime(healthStore.lastChecked)}
     </span>
+  </div>
+  <div class="mt-6" data-testid="system-version">
+    <h2 class="mb-2 text-body font-medium text-fg-1">Version</h2>
+    <Card>
+      <AboutBuild {appName} />
+      <AboutLegal class="mt-3" />
+    </Card>
   </div>
 </div>

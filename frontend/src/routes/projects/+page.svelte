@@ -1,4 +1,6 @@
 <script lang="ts">
+  import AboutModal from '$components/AboutModal.svelte';
+  import AppLogo from '$components/AppLogo.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -48,6 +50,8 @@
   import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
+
+  let aboutOpen = $state(false);
 
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
@@ -179,7 +183,16 @@
 
 <div class="flex min-h-screen flex-col bg-surface-0 text-fg-1">
   <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
-    <span class="shrink-0 text-body font-semibold tracking-tight">{appName}</span>
+    <button
+      type="button"
+      class="flex shrink-0 items-center gap-2 text-body font-semibold tracking-tight hover:text-white"
+      onclick={() => (aboutOpen = true)}
+      aria-label="About {appName}"
+      data-testid="projects-about"
+    >
+      <AppLogo class="h-6 w-6 rounded border border-line-strong" />
+      {appName}
+    </button>
     <span class="grow"></span>
   </header>
 
@@ -470,3 +483,4 @@
   onclose={() => (pausing = null)}
   onchanged={() => void admin.load()}
 />
+<AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />

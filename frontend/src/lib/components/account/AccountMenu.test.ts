@@ -35,14 +35,14 @@ describe('AccountMenu', () => {
 
   it('shows nothing without a session (a public page)', () => {
     state.page.data = {};
-    const el = mountUi(AccountMenu);
+    const el = mountUi(AccountMenu, { onabout: vi.fn() });
     expect(el.querySelector('[data-testid="account-menu"]')).toBeNull();
   });
 
   it('names the person, links to the account page and signs out to the sign-in page', async () => {
     state.page.data = { session };
     api.logout.mockResolvedValue({ end_session_url: null });
-    const el = mountUi(AccountMenu);
+    const el = mountUi(AccountMenu, { onabout: vi.fn() });
     const trigger = el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!;
     expect(trigger.getAttribute('aria-label')).toBe('Account: Sam Owner');
     trigger.click();
@@ -66,7 +66,7 @@ describe('AccountMenu', () => {
   it("goes to the provider's end-session address when the answer carries one", async () => {
     state.page.data = { session };
     api.logout.mockResolvedValue({ end_session_url: 'https://idp.example.test/logout' });
-    const el = mountUi(AccountMenu);
+    const el = mountUi(AccountMenu, { onabout: vi.fn() });
     el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
     flushSync();
     document
@@ -79,7 +79,7 @@ describe('AccountMenu', () => {
 
   it('an administrator is offered Users and the audit log, and a member is not', () => {
     state.page.data = { session };
-    const el = mountUi(AccountMenu);
+    const el = mountUi(AccountMenu, { onabout: vi.fn() });
     el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
     flushSync();
     expect(
@@ -90,11 +90,21 @@ describe('AccountMenu', () => {
     ).toBe('/admin/audit');
     document.body.innerHTML = '';
     state.page.data = { session: member };
-    const other = mountUi(AccountMenu);
+    const other = mountUi(AccountMenu, { onabout: vi.fn() });
     other.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
     flushSync();
     expect(document.querySelector('[data-testid="account-menu-account"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="account-menu-users"]')).toBeNull();
     expect(document.querySelector('[data-testid="account-menu-audit"]')).toBeNull();
+  });
+
+  it('opens About from its own entry', () => {
+    state.page.data = { session: member };
+    const onabout = vi.fn();
+    const el = mountUi(AccountMenu, { onabout });
+    el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    document.querySelector<HTMLElement>('[data-testid="account-menu-about"]')!.click();
+    expect(onabout).toHaveBeenCalledOnce();
   });
 });
