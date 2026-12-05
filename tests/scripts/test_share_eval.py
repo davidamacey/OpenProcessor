@@ -1214,3 +1214,23 @@ def test_a_people_grouping_that_meets_a_running_one_waits_for_it_and_asks_again(
     owner = Caller('front', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
     sw.group_people(owner, '/curation/projects/p/library')
     assert len(posts) == 2
+
+
+def test_a_zip_that_ends_with_errors_is_read_not_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.bench import _share_rows_privacy as privacy
+
+    monkeypatch.setattr(privacy.time, 'sleep', lambda s: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            return httpx.Response(202, json={'id': 'z1'})
+        if request.url.path.endswith('/file'):
+            return httpx.Response(200, content=b'PK')
+        return httpx.Response(200, json={'state': 'completed_with_errors'})
+
+    visitor = Caller(
+        'visitor', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler)
+    )
+    assert privacy.fetch_zip(visitor, 'link-1') == ('z1', b'PK')
