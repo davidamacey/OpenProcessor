@@ -363,6 +363,7 @@
     <div style:padding-bottom={clearPadding('0px')}>
       <FaceGrid
         list={suggestions}
+        label="Suggested faces"
         selected={chosen}
         failedTitle="The suggestions did not load"
       >

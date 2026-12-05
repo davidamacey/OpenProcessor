@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { StackSummary } from '$contracts/ts/libraryWire';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { photoTile } from '$lib/test/fixtures/libraryWire';
 
@@ -21,6 +22,7 @@ const summary = (id: string, reason: string, reason_label: string): StackSummary
   reason_label,
 });
 
+laidOut();
 describe('the stack list', () => {
   it('writes the served reason label on each card, whatever the reason', async () => {
     api.listStacks.mockResolvedValue({

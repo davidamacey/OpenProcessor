@@ -15,6 +15,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { StackSummary } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { STACKS_PAGE_LIMIT, listStacks } from '$lib/api_libraryStacks';
@@ -25,18 +26,24 @@
   import { pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { listKey } from '$lib/listCache';
+  import { gridPack } from '$lib/virtual/pack';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
-  const list = new CursorList<StackSummary>((cursor, signal) =>
-    listStacks({ ...NO_FILTER, cursor, limit: STACKS_PAGE_LIMIT }, signal).then(
-      (res) => ({
-        ...res,
-        items: res.stacks,
-      }),
-    ),
+  const list = new CursorList<StackSummary>(
+    (cursor, signal) =>
+      listStacks({ ...NO_FILTER, cursor, limit: STACKS_PAGE_LIMIT }, signal).then(
+        (res) => ({
+          ...res,
+          items: res.stacks,
+        }),
+      ),
+    () => listKey('/library/stacks'),
   );
+  /** Cards at least this wide, as many to a row as the pane holds. */
+  const STACK_PACK = gridPack<StackSummary>({ min: 200, gap: 16 });
   onMount(() => {
-    void list.load();
+    void list.restore();
     return () => list.dispose();
   });
 </script>
@@ -92,43 +99,49 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="@container">
-      <ul
-        class="grid grid-cols-2 gap-4 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5"
-        data-testid="stack-cards"
-      >
-        {#each list.items as s (s.group_id)}
-          <li>
-            <a
-              href={resolve(
-                libraryHref(`/library/stacks/${encodeURIComponent(s.group_id)}`) as '/',
-              )}
-              class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
-              data-testid="stack-card"
-            >
-              <span class="block overflow-hidden rounded-card bg-surface-2">
-                <img
-                  src={resolveApiUrl(s.top.thumbnail_url)}
-                  alt={s.top.alt}
-                  loading="lazy"
-                  class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
-                />
-              </span>
-              <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
-                <Icon name="layers-2" size={14} />
-                {plural(s.size, 'photo')}
-              </span>
-              <span class="text-meta text-fg-2" data-testid="stack-reason">
-                {s.reason_label}
-              </span>
-              {#if s.top_source === 'human'}
-                <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>
-              {/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
-    </div>
+    <VirtualList
+      items={list.items}
+      itemKey={(s) => s.group_id}
+      pack={STACK_PACK}
+      columnGap={16}
+      rowGap={16}
+      label="Stacks"
+      total={list.total}
+      capped={list.totalCapped}
+      unknown={list.totalUnknown}
+      busy={list.moreBusy}
+      kept={list}
+      testid="stack-cards"
+    >
+      {#snippet item(s)}
+        <a
+          href={resolve(
+            libraryHref(`/library/stacks/${encodeURIComponent(s.group_id)}`) as '/',
+          )}
+          class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
+          data-testid="stack-card"
+        >
+          <span class="block overflow-hidden rounded-card bg-surface-2">
+            <img
+              src={resolveApiUrl(s.top.thumbnail_url)}
+              alt={s.top.alt}
+              loading="lazy"
+              class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
+            />
+          </span>
+          <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
+            <Icon name="layers-2" size={14} />
+            {plural(s.size, 'photo')}
+          </span>
+          <span class="text-meta text-fg-2" data-testid="stack-reason">
+            {s.reason_label}
+          </span>
+          {#if s.top_source === 'human'}
+            <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>
+          {/if}
+        </a>
+      {/snippet}
+    </VirtualList>
     {#if list.nextCursor}
       <InfiniteFooter
         shown={list.items.length}

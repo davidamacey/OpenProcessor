@@ -28,12 +28,9 @@ const nextFrame = (): Promise<void> =>
 export class SearchReturn {
   #pending: GridAnchor | null = null;
   readonly #scroller: () => HTMLElement | null;
-  readonly #reveal: ((imageId: string) => void) | undefined;
 
-  /** `reveal` mounts the tile of a photo a virtual list has scrolled out of the page. */
-  constructor(scroller: () => HTMLElement | null, reveal?: (imageId: string) => void) {
+  constructor(scroller: () => HTMLElement | null) {
     this.#scroller = scroller;
-    this.#reveal = reveal;
     afterNavigate(({ from }) => {
       // Taken on every arrival so a record never outlives the visit it was made for.
       const anchor = takeAnchor(this.#listKey());
@@ -71,13 +68,17 @@ export class SearchReturn {
   /**
    * Scrolls to the photo the viewer was left on, once, when there is one to go back to, then hands
    * its tile to `onTile` (a list that puts the focus back on it). `has`, `hasMore` and `loadMore`
-   * read the list as it is now.
+   * read the list as it is now. A virtual list draws only the rows near the screen, so `reveal`
+   * brings the photo's row into the page until its tile is there to be measured.
    */
   async settle(
     has: (imageId: string) => boolean,
     hasMore: () => boolean,
     loadMore: () => Promise<void>,
-    onTile?: (tile: HTMLElement) => void,
+    {
+      onTile,
+      reveal,
+    }: { onTile?: (tile: HTMLElement) => void; reveal?: (imageId: string) => void } = {},
   ): Promise<void> {
     const anchor = this.#pending;
     this.#pending = null;
@@ -101,7 +102,7 @@ export class SearchReturn {
         onTile?.(tile);
         return;
       }
-      this.#reveal?.(anchor.imageId);
+      reveal?.(anchor.imageId);
       await nextFrame();
     }
   }

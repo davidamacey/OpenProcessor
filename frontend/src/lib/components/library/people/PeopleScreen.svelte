@@ -12,6 +12,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { PersonCard } from '$contracts/ts/libraryWire';
   import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
   import { apiErrorText } from '$lib/api_errors';
@@ -38,27 +39,39 @@
   } from '$lib/components/library/people/peopleFilter';
   import { formatTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
+  import { listKey } from '$lib/listCache';
+  import { gridPack } from '$lib/virtual/pack';
   import { toastStore } from '$stores/toast.svelte';
 
+  /** Round faces at least this wide, as many to a row as the pane holds. */
+  const PEOPLE_PACK = gridPack<PersonCard>({ min: 160, gap: 16 });
+
   let filter = $state<PeopleFilter>(DEFAULT_PEOPLE_FILTER);
-  const list = new CursorList<PersonCard>((cursor, signal) =>
-    getPeople(
-      {
-        include_hidden: filter.includeHidden,
-        named: filter.named,
+  const list = new CursorList<PersonCard>(
+    (cursor, signal) =>
+      getPeople(
+        {
+          include_hidden: filter.includeHidden,
+          named: filter.named,
+          sort: filter.sort,
+          cursor,
+          limit: PEOPLE_PAGE_LIMIT,
+        },
+        signal,
+      ).then((res) => ({ ...res, items: res.people })),
+    () =>
+      listKey('/library/people', {
         sort: filter.sort,
-        cursor,
-        limit: PEOPLE_PAGE_LIMIT,
-      },
-      signal,
-    ).then((res) => ({ ...res, items: res.people })),
+        named: filter.named,
+        hidden: filter.includeHidden,
+      }),
   );
   const key = $derived(`${filter.sort}|${filter.named}|${filter.includeHidden}`);
   $effect(() => {
     void key;
     untrack(() => {
       chosen.clear();
-      void list.load();
+      void list.restore();
     });
   });
   $effect(() => () => list.dispose());
@@ -274,13 +287,22 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <ul
-      class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4 lg:grid-cols-6"
-      style:padding-bottom={selecting ? clearPadding('0px') : undefined}
-      data-testid="people-grid"
-    >
-      {#each list.items as person (person.person_id)}
-        <li>
+    <div style:padding-bottom={selecting ? clearPadding('0px') : undefined}>
+      <VirtualList
+        items={list.items}
+        itemKey={(p) => p.person_id}
+        pack={PEOPLE_PACK}
+        columnGap={16}
+        rowGap={8}
+        label="People"
+        total={list.total}
+        capped={list.totalCapped}
+        unknown={list.totalUnknown}
+        busy={list.moreBusy}
+        kept={list}
+        testid="people-grid"
+      >
+        {#snippet item(person)}
           <PersonTile
             {person}
             selected={chosen.has(person.person_id)}
@@ -290,9 +312,9 @@
               toggle(person.person_id);
             }}
           />
-        </li>
-      {/each}
-    </ul>
+        {/snippet}
+      </VirtualList>
+    </div>
     {#if list.moreError}
       <p class="mt-4 text-center text-body text-danger-text" role="alert">
         More people could not be loaded.

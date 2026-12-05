@@ -194,10 +194,7 @@
 
   let resultsEl = $state<HTMLDivElement | null>(null);
   let grid = $state<FlatPhotoGrid>();
-  const searchReturn = new SearchReturn(
-    () => resultsEl,
-    (id) => grid?.reveal(id),
-  );
+  const searchReturn = new SearchReturn(() => resultsEl);
 
   // The viewer walks the ranked results: it asks the server for the same search, or for the
   // colour's list by strength when that is what the results are.
@@ -416,6 +413,7 @@
           (id) => results.items.some((p) => p.image_id === id),
           () => results.hasMore,
           () => results.loadMore(),
+          { reveal: (id) => grid?.reveal(id) },
         ),
     );
   });
