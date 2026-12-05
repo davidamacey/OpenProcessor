@@ -1245,3 +1245,10 @@ def test_the_email_row_is_skipped_when_mailpit_cannot_be_reached() -> None:
     result = ROWS['email'](run)  # type: ignore[arg-type]
     assert result.skipped
     assert 'Mailpit' in result.skipped
+
+
+def test_every_choice_may_serve_the_picture_size() -> None:
+    from scripts.bench import _share_judge as judge
+
+    for choice in ('keep', 'coarse', 'drop', 'strip'):
+        assert judge.photo_fields_problems(choice, {'width': 4000, 'height': 3000}) == []
