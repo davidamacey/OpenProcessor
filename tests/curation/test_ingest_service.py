@@ -42,7 +42,7 @@ class TestDuplicateDetection:
     async def test_resolve_contents_names_the_holder_of_each_content(
         self, record_rows: Record
     ) -> None:
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         stored = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
         known = offline_file(_jpeg_bytes(seed=1))
         unknown = offline_file(_jpeg_bytes(seed=2))
@@ -55,7 +55,7 @@ class TestDuplicateDetection:
     @pytest.mark.asyncio
     async def test_ingest_one_returns_duplicate_status(self, record_rows: Record) -> None:
         data = _jpeg_bytes()
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         first = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'duplicate'
@@ -64,7 +64,7 @@ class TestDuplicateDetection:
     @pytest.mark.asyncio
     async def test_a_stored_image_holds_its_content_row(self, record_rows: Record) -> None:
         data = _jpeg_bytes(seed=4)
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'success'
         assert result.imohash == imohash_hex(data)
@@ -76,7 +76,7 @@ class TestDuplicateDetection:
 class TestIngestOne:
     @pytest.mark.asyncio
     async def test_success_writes_quality_fields_and_embedding(self, record_rows: Record) -> None:
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
         result = await svc.ingest_one(
             offline_file(_jpeg_bytes()), '/tmp/photo.jpg', source='unit_test'
         )
@@ -102,9 +102,7 @@ class TestIngestOne:
     async def test_low_confidence_detection_is_unlabeled_proposal(
         self, record_rows: Record
     ) -> None:
-        svc, _os, _ = _make_service(
-            detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5
-        )
+        svc, _ = _make_service(detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5)
         result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.status == 'success'
         [row] = record_rows.detections
@@ -115,14 +113,14 @@ class TestIngestOne:
 
     @pytest.mark.asyncio
     async def test_empty_bytes_fails_cleanly(self) -> None:
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         result = await svc.ingest_one(offline_file(b''), '/tmp/empty.jpg')
         assert result.status == 'failed'
         assert result.error_kind == 'empty'
 
     @pytest.mark.asyncio
     async def test_undecodable_bytes_fails_cleanly(self) -> None:
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         result = await svc.ingest_one(offline_file(b'not an image'), '/tmp/bad.jpg')
         assert result.status == 'failed'
         assert result.error_kind == 'decode_failed'
@@ -130,7 +128,7 @@ class TestIngestOne:
 
     @pytest.mark.asyncio
     async def test_no_detections_still_indexes_image_doc(self, record_rows: Record) -> None:
-        svc, _os, _ = _make_service(detections=[])
+        svc, _ = _make_service(detections=[])
         result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/empty_scene.jpg')
         assert result.status == 'success'
         assert result.n_crops == 0
@@ -144,7 +142,7 @@ class TestClassProvenance:
 
     @pytest.mark.asyncio
     async def test_confident_detection_records_primary_detector(self, record_rows: Record) -> None:
-        svc, _os, _ = _make_service(detector_version='7')
+        svc, _ = _make_service(detector_version='7')
         await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         [row] = record_rows.detections
@@ -156,9 +154,7 @@ class TestClassProvenance:
     ) -> None:
         """The unlabeled proposal's ``proposal_name`` came from this detector too: its provenance
         is recorded even with no class."""
-        svc, _os, _ = _make_service(
-            detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5
-        )
+        svc, _ = _make_service(detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5)
         await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         [row] = record_rows.detections
@@ -170,7 +166,7 @@ class TestBatchIngest:
     @pytest.mark.asyncio
     async def test_batch_reports_success_and_duplicate(self, record_rows: Record) -> None:
         data_a = _jpeg_bytes(seed=1)
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         await svc.ingest_one(offline_file(data_a), '/tmp/first.jpg')
 
         data_b = _jpeg_bytes(seed=2)
@@ -192,7 +188,7 @@ class TestBatchIngest:
         first (same image_id, same wire field the cross-batch duplicate
         path uses), and exactly one item is created."""
         data = _jpeg_bytes(seed=7)
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
 
         result = await svc.ingest_batch(offline_files([data, data]), ['/tmp/x.jpg', '/tmp/y.jpg'])
 
@@ -213,7 +209,7 @@ class TestBatchIngest:
         OWN source_identifier (not null, not the representative's) even
         though image_id points at the representative."""
         data = _jpeg_bytes(seed=8)
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
 
         result = await svc.ingest_batch(
             offline_files([data, data]),
@@ -235,7 +231,7 @@ class TestBatchIngest:
         """Same requirement for the cross-batch dedup path (the photo was stored before this batch
         started)."""
         data = _jpeg_bytes(seed=9)
-        svc, _, _ = _make_service()
+        svc, _ = _make_service()
         stored = await svc.ingest_one(offline_file(data), '/tmp/first.jpg')
 
         result = await svc.ingest_batch(
@@ -252,10 +248,10 @@ class TestBatchIngest:
 
 def _engine_photo(
     tmp_path: Path, front: PhotoFront, name: str, seed: int
-) -> tuple[Any, Any, Any, PhotoFile, list[str]]:
+) -> tuple[Any, Any, PhotoFile, list[str]]:
     """``(service, opensearch, engine, file, input names)``: the engine stage on, one photo file
     under the front's root, and the names of the inputs of every engine call."""
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     data = register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
     names: list[str] = []
     answer = engine.infer
@@ -265,7 +261,7 @@ def _engine_photo(
         return await answer(model, inputs, outputs, **kw)
 
     engine.infer = infer
-    return svc, os_fake, engine, front.file(name, data), names
+    return svc, engine, front.file(name, data), names
 
 
 class TestEngineStageByKey:
@@ -276,7 +272,7 @@ class TestEngineStageByKey:
     async def test_a_new_photo_goes_to_the_engine_by_key_and_its_capture_to_the_front(
         self, tmp_path: Path, photo_front: PhotoFront, record_rows: Record
     ) -> None:
-        svc, _os, engine, photo, names = _engine_photo(tmp_path, photo_front, 'a.jpg', 1)
+        svc, engine, photo, names = _engine_photo(tmp_path, photo_front, 'a.jpg', 1)
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert result.status == 'success'
         assert result.imohash == photo.content.imohash
@@ -291,7 +287,7 @@ class TestEngineStageByKey:
     async def test_a_duplicate_is_answered_without_the_engine_or_a_capture_read(
         self, tmp_path: Path, photo_front: PhotoFront, record_rows: Record
     ) -> None:
-        svc, _os, engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 2)
+        svc, engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 2)
         first = await svc.ingest_one(photo, '/library/a.jpg')
         engine.calls.clear()
         photo_front.calls.clear()
@@ -304,7 +300,7 @@ class TestEngineStageByKey:
     async def test_a_capture_the_front_reads_is_stored_with_the_photo(
         self, tmp_path: Path, photo_front: PhotoFront, record_rows: Record
     ) -> None:
-        svc, _os, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 3)
+        svc, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 3)
         photo_front.captures[photo.key] = CaptureMetadata(
             exif_status='ok', taken_local='2024-03-05T14:22:11', camera_make='Acme'
         )
@@ -317,7 +313,7 @@ class TestEngineStageByKey:
     async def test_a_failed_capture_read_is_an_unknown_capture_like_an_exiftool_outage(
         self, tmp_path: Path, photo_front: PhotoFront, record_rows: Record
     ) -> None:
-        svc, _os, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 4)
+        svc, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 4)
         photo_front.captures[photo.key] = PhotoPathError(photo.key, 'failed', 'exiftool down')
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert result.status == 'success'
@@ -329,7 +325,7 @@ class TestEngineStageByKey:
     async def test_a_file_the_front_cannot_read_fails_the_photo(
         self, tmp_path: Path, photo_front: PhotoFront, record_rows: Record
     ) -> None:
-        svc, _os, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 5)
+        svc, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 5)
         photo_front.captures[photo.key] = PhotoPathError(photo.key, 'not_readable', 'denied')
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert (result.status, result.error_kind) == ('failed', 'decode_failed')

@@ -37,7 +37,7 @@ async def test_a_failing_representative_leaves_no_pending_follower(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first = _jpeg_bytes(seed=1)
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
 
     async def boom(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError('ingest failed')
@@ -53,7 +53,7 @@ async def test_a_failing_representative_leaves_no_pending_follower(
 @pytest.mark.asyncio
 async def test_an_all_success_batch_is_unchanged(record_rows: Any) -> None:
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
 
     batch = await svc.ingest_batch(
         offline_files([first, second, first]), ['/a.jpg', '/b.jpg', '/a-copy.jpg']

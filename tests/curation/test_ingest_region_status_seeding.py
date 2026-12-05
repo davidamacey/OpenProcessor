@@ -36,7 +36,7 @@ class TestRegionStatusSeeding:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures('neutral_region_profile')
     async def test_neutral_default_writes_no_region_status(self, record_rows: Any) -> None:
-        svc, _os, _ = _make_service()
+        svc, _ = _make_service()
         result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         assert result.crops_created == 1

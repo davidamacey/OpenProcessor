@@ -151,17 +151,6 @@ def test_start_job_runs_what_the_request_resolved(app_client, monkeypatch, query
     assert stamp == f'my_pack@{want_rev}'
 
 
-class _NoVlmRunOpenSearch:
-    """The calls a ``run_vlm=False`` run makes: the health snapshot's aggregation search and
-    the remaining-work count."""
-
-    async def search(self, **_kw: Any) -> dict[str, Any]:
-        return {}
-
-    async def count(self, **_kw: Any) -> dict[str, Any]:
-        return {'count': 0}
-
-
 def _start_args(c, monkeypatch, query):
     from src.services.curation.autolabel import service as auto_label_job
 

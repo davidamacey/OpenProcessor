@@ -31,9 +31,9 @@ def _service(policy: IngestPolicy) -> Any:
     from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry
 
     registry = FakeClassRegistry([_FakeClassEntry(0, 'gadget'), _FakeClassEntry(1, 'widget')])
-    svc, os_fake, _ = _make_service(detections=DETECTIONS, registry=registry)
+    svc, _ = _make_service(detections=DETECTIONS, registry=registry)
     svc.policy = policy
-    return svc, os_fake
+    return svc
 
 
 def _by_score(record: Record) -> dict[float, tuple[int, dict[str, Any]]]:
@@ -47,9 +47,7 @@ def _by_score(record: Record) -> dict[float, tuple[int, dict[str, Any]]]:
 async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
     record_rows: Record,
 ) -> None:
-    svc, _os = _service(
-        IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['widget']))
-    )
+    svc = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['widget'])))
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.n_crops == 3
@@ -66,7 +64,7 @@ async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
 async def test_selected_mode_still_embeds_an_unclassed_item_above_the_minimum(
     record_rows: Record,
 ) -> None:
-    svc, _os = _service(
+    svc = _service(
         IngestPolicy(
             embedding=EmbeddingPolicy(mode='selected', min_confidence=0.2, max_per_image=3)
         )
@@ -82,7 +80,7 @@ async def test_selected_mode_still_embeds_an_unclassed_item_above_the_minimum(
 
 @pytest.mark.asyncio
 async def test_lazy_mode_stores_everything_deferred(record_rows: Record) -> None:
-    svc, _os = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
+    svc = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded) == (0, 3)
     assert result.n_embed_failed == 0
@@ -95,7 +93,7 @@ async def test_lazy_mode_stores_everything_deferred(record_rows: Record) -> None
 
 @pytest.mark.asyncio
 async def test_default_policy_embeds_everything() -> None:
-    svc, _ = _service(IngestPolicy())
+    svc = _service(IngestPolicy())
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded, result.n_filtered) == (3, 0, 0)
 
@@ -104,7 +102,7 @@ async def test_default_policy_embeds_everything() -> None:
 async def test_detect_filter_drops_before_storing_and_counts_in_batch(
     record_rows: Record,
 ) -> None:
-    svc, _os = _service(IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])))
+    svc = _service(IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])))
     batch = await svc.ingest_batch(
         offline_files([_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)]), ['/tmp/a.jpg', '/tmp/b.jpg']
     )

@@ -38,7 +38,7 @@ def _image_id(data: bytes) -> str:
 
 @pytest.mark.asyncio
 async def test_a_stored_photo_is_a_duplicate_and_writes_nothing(record_rows: Record) -> None:
-    svc, _os, _ = _make_service(detections=TWO_BOXES)
+    svc, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=7)
     first = await svc.ingest_one(offline_file(data), PATH)
     written = (dict(record_rows.items), list(record_rows.events), list(record_rows.calls))
@@ -55,7 +55,7 @@ async def test_a_stored_photo_is_a_duplicate_and_writes_nothing(record_rows: Rec
 async def test_a_failed_commit_stores_nothing_and_the_retry_stores_the_photo_whole(
     record_rows: Record, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    svc, _os, _ = _make_service(detections=TWO_BOXES)
+    svc, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=8)
     real = record_rows.attach
     left = [1]
@@ -89,7 +89,7 @@ async def test_a_re_detected_or_imported_image_attaches_to_the_stored_photo(
 ) -> None:
     """``adopt_existing`` (a dataset import, a reprocess) resolves the file to the stored photo; the
     objects attach to it and no photo row is written."""
-    svc, _os, _ = _make_service(detections=TWO_BOXES)
+    svc, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=12)
     await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)

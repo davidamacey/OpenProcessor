@@ -357,7 +357,7 @@ async def test_a_library_that_is_off_loads_no_face_model(tmp_path: Any, bound_li
     from src.services.curation import ingest_gpu_decode
 
     ingest_gpu_decode._READY.clear()
-    svc, _os, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, triton, _engine, _sizes = engine_service(tmp_path)
     svc.recipe = _off_service(tmp_path).recipe
     assert await ingest_gpu_decode.engine_ready(svc) is True
     assert not FRAME_ENGINE_FACE_MODELS & set(triton.loaded)

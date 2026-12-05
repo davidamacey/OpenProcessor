@@ -61,7 +61,7 @@ def _routes(result: Any, record: Record) -> dict[str, str | None]:
 async def test_every_photo_goes_to_the_engine_whatever_its_size(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=1), (640, 480))
     small = register(sizes, _jpeg_bytes((32, 24), seed=2), (32, 24))
     result = await svc.ingest_batch(offline_files([big, small]), ['/x/big.jpg', '/x/small.jpg'])
@@ -92,7 +92,7 @@ async def test_every_photo_goes_to_the_engine_whatever_its_size(
 async def test_the_plan_names_the_profile_detector_the_pe_encoder_and_inline_crops(
     tmp_path,
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=21), (640, 480))
     await svc.ingest_batch(offline_files([big]), ['/x/p.jpg'])
     [call] = engine.calls
@@ -141,7 +141,7 @@ def test_the_plan_carries_the_class_ids_whose_names_pass_the_class_lists(
 
 @pytest.mark.asyncio
 async def test_lazy_embedding_asks_for_no_crop_vectors(tmp_path, record_rows: Record) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     svc.policy = IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))
     big = register(sizes, _jpeg_bytes((640, 480), seed=5), (640, 480))
     await svc.ingest_batch(offline_files([big]), ['/x/l.jpg'])
@@ -167,7 +167,7 @@ async def test_lazy_embedding_asks_for_no_crop_vectors(tmp_path, record_rows: Re
 async def test_a_photo_the_engine_does_not_answer_fails_by_what_a_retry_can_change(
     tmp_path, status: str, kind: str, record_rows: Record
 ) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path, status=status)
+    svc, triton, engine, sizes = engine_service(tmp_path, status=status)
     good = register(sizes, _jpeg_bytes((640, 480), seed=3), (640, 480))
     other = register(sizes, _jpeg_bytes((640, 480), seed=4), (640, 480))
     original = engine.infer
@@ -199,7 +199,7 @@ async def test_a_photo_too_large_for_the_engine_fails_alone_with_its_reason_in_w
 ) -> None:
     """A photo no wait can fit is decided once: terminal ``decode_failed`` whose served reason says
     what is too large (not the bare status word), never the retryable ``engine_unavailable``."""
-    svc, _os, _triton, _engine, sizes = engine_service(tmp_path, status=status)
+    svc, _triton, _engine, sizes = engine_service(tmp_path, status=status)
     big = register(sizes, _jpeg_bytes((640, 480), seed=31), (640, 480))
     result = await svc.ingest_batch(offline_files([big]), ['/x/big.jpg'])
     [photo] = result.results
@@ -214,7 +214,7 @@ async def test_an_engine_still_overloaded_past_the_deadline_is_engine_unavailabl
     tmp_path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     monkeypatch.setattr(frame_engine, 'DEADLINE_SECONDS', 0.05)
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     engine.raises = InferenceServerException(
         msg='overload: budget', status=str(grpc.StatusCode.RESOURCE_EXHAUSTED)
     )
@@ -237,7 +237,7 @@ async def test_an_engine_still_overloaded_past_the_deadline_is_engine_unavailabl
 async def test_a_failed_engine_call_is_engine_unavailable_and_no_fallback_runs(
     tmp_path, error: Exception, record_rows: Record
 ) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     engine.raises = error
     big = register(sizes, _jpeg_bytes((640, 480), seed=16), (640, 480))
     with pytest.raises(EngineUnavailableError):
@@ -251,7 +251,7 @@ async def test_a_failed_engine_call_is_engine_unavailable_and_no_fallback_runs(
 async def test_a_branch_that_errored_fails_the_photo_as_detector_infer(
     tmp_path, branch: str, record_rows: Record
 ) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     engine.failed_branch = branch
     big = register(sizes, _jpeg_bytes((640, 480), seed=23), (640, 480))
     result = await svc.ingest_batch(offline_files([big]), ['/x/b.jpg'])
@@ -265,7 +265,7 @@ async def test_a_letterbox_fill_of_three_values_is_refused_not_decoded_in_python
     tmp_path, record_rows: Record
 ) -> None:
     """The engine fills its canvas with one grey; another fill would change the detector input."""
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     svc.profile = dataclasses.replace(svc.profile, letterbox_fill=(114, 114, 0))
     big = register(sizes, _jpeg_bytes((640, 480), seed=4), (640, 480))
     with pytest.raises(EngineUnavailableError, match='letterbox'):
@@ -279,7 +279,7 @@ async def test_a_letterbox_fill_of_three_values_is_refused_not_decoded_in_python
 async def test_an_engine_that_is_not_ready_answers_503_before_any_work(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     engine.ready = False
     big = register(sizes, _jpeg_bytes((640, 480), seed=25), (640, 480))
     with pytest.raises(EngineUnavailableError):
@@ -293,7 +293,7 @@ async def test_an_engine_that_is_not_ready_answers_503_before_any_work(
 
 @pytest.mark.asyncio
 async def test_an_all_duplicate_batch_does_not_ask_the_engine(tmp_path) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=26), (640, 480))
     await svc.ingest_batch(offline_files([big]), ['/x/d.jpg'])
     ingest_gpu_decode._READY.clear()
@@ -308,7 +308,7 @@ async def test_an_all_duplicate_batch_does_not_ask_the_engine(tmp_path) -> None:
 async def test_one_photo_during_an_engine_restart_raises_for_the_503(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     engine.ready = False
     big = register(sizes, _jpeg_bytes((640, 480), seed=27), (640, 480))
     with pytest.raises(EngineUnavailableError):
@@ -320,7 +320,7 @@ async def test_one_photo_during_an_engine_restart_raises_for_the_503(
 async def test_a_batch_with_some_photos_unanswered_is_partial_not_a_503(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     ok = register(sizes, _jpeg_bytes((640, 480), seed=28), (640, 480))
     down = register(sizes, _jpeg_bytes((640, 480), seed=29), (640, 480))
     original = engine.infer
@@ -347,7 +347,7 @@ async def test_a_model_that_fails_to_load_is_not_ready_and_is_asked_again(
     """Triton out of memory for the detector or the encoder the engine calls: the load raises,
     the request answers 503 and nothing is processed. A failure is a transient, not a verdict, so
     the next request asks again."""
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     attempts: list[str] = []
     real_load = triton.load_model
 
@@ -372,7 +372,7 @@ async def test_a_model_that_fails_to_load_is_not_ready_and_is_asked_again(
 async def test_a_verdict_is_kept_for_five_seconds_then_asked_again(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    svc, _os, _triton, engine, _sizes = engine_service(tmp_path)
+    svc, _triton, engine, _sizes = engine_service(tmp_path)
     now = [1000.0]
     monkeypatch.setattr(ingest_gpu_decode.time, 'monotonic', lambda: now[0])
     assert await ingest_gpu_decode.engine_ready(svc) is True
@@ -387,7 +387,7 @@ async def test_a_verdict_is_kept_for_five_seconds_then_asked_again(
 
 @pytest.mark.asyncio
 async def test_a_failed_engine_call_drops_the_verdict(tmp_path) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     assert await ingest_gpu_decode.engine_ready(svc) is True
     assert ingest_gpu_decode._READY
     engine.raises = OSError('engine died')
@@ -399,7 +399,7 @@ async def test_a_failed_engine_call_drops_the_verdict(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_a_transient_probe_failure_is_not_cached(tmp_path) -> None:
-    svc, _os, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, triton, _engine, _sizes = engine_service(tmp_path)
     real_load = triton.load_model
     failures = [True]
 
@@ -418,7 +418,7 @@ async def test_a_transient_probe_failure_is_not_cached(tmp_path) -> None:
 async def test_every_route_decision_is_on_the_result_and_the_photo_row(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, _engine, sizes = engine_service(tmp_path)
+    svc, _triton, _engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=11), (640, 480))
     not_image = b'not an image at all'
     result = await svc.ingest_batch(offline_files([big, not_image]), ['/x/big.jpg', '/x/bad.bin'])
@@ -434,7 +434,7 @@ async def test_every_route_decision_is_on_the_result_and_the_photo_row(
 async def test_a_photo_the_engine_decodes_on_the_host_carries_its_reason(
     tmp_path, route: str, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     engine.route = route
     big = register(sizes, _jpeg_bytes((640, 480), seed=13), (640, 480))
     before = _route_sample(route)
@@ -446,7 +446,7 @@ async def test_a_photo_the_engine_decodes_on_the_host_carries_its_reason(
 
 @pytest.mark.asyncio
 async def test_the_single_image_path_goes_to_the_engine_too(tmp_path, record_rows: Record) -> None:
-    svc, _os, triton, engine, sizes = engine_service(tmp_path)
+    svc, triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=17), (640, 480))
     result = await svc.ingest_one(offline_file(big), '/x/one.jpg')
     assert len(engine.calls) == 1
@@ -460,7 +460,7 @@ async def test_the_single_image_path_goes_to_the_engine_too(tmp_path, record_row
 async def test_a_duplicate_has_no_route_and_the_photo_keeps_its_first_route(
     tmp_path, record_rows: Record
 ) -> None:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=18), (640, 480))
     first = await svc.ingest_batch(offline_files([big]), ['/x/1.jpg'])
     assert first.results[0].decode_route == 'gpu'
@@ -491,7 +491,7 @@ def _no_probe_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures('_no_probe_wait')
 async def test_a_probe_the_transport_refuses_is_asked_again_before_the_503(tmp_path) -> None:
     """A GOAWAY or a reset on the probe's channel is not the engine saying "not ready"."""
-    svc, _os, _triton, engine, _sizes = engine_service(tmp_path)
+    svc, _triton, engine, _sizes = engine_service(tmp_path)
     engine.probe_errors = [
         InferenceServerException('Too many pings', status=str(grpc.StatusCode.UNAVAILABLE))
     ]
@@ -506,7 +506,7 @@ async def test_a_probe_the_transport_refuses_is_asked_again_before_the_503(tmp_p
 async def test_a_probe_that_is_never_delivered_is_counted_and_logged_apart(tmp_path) -> None:
     from structlog.testing import capture_logs
 
-    svc, _os, _triton, engine, _sizes = engine_service(tmp_path)
+    svc, _triton, engine, _sizes = engine_service(tmp_path)
     refusal = InferenceServerException(
         'connection refused', status=str(grpc.StatusCode.UNAVAILABLE)
     )
@@ -527,7 +527,7 @@ async def test_a_probe_that_is_never_delivered_is_counted_and_logged_apart(tmp_p
 async def test_an_engine_that_answers_not_ready_is_believed_at_once(tmp_path) -> None:
     from structlog.testing import capture_logs
 
-    svc, _os, _triton, engine, _sizes = engine_service(tmp_path)
+    svc, _triton, engine, _sizes = engine_service(tmp_path)
     engine.ready = False
     before = _probe_count('not_ready')
     with capture_logs() as logs:

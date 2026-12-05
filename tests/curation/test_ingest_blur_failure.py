@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from _content_fake import offline_file
 
@@ -14,16 +16,16 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 
 @pytest.mark.asyncio
 async def test_a_failed_blur_fails_the_image_and_stores_nothing(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, record_rows: Any
 ) -> None:
     def _broken(*_a: object, **_k: object) -> float:
         raise ValueError('laplacian failed')
 
     monkeypatch.setattr(GpuDecodeFrame, 'full_var', _broken)
-    svc, os_fake, _ = _make_service()
+    svc, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
     assert result.status == 'failed'
     assert result.error_kind == 'blur_failed'
     assert 'laplacian failed' in (result.error or '')
-    assert not os_fake.items
-    assert not os_fake.images
+    assert not record_rows.photos
+    assert not record_rows.items

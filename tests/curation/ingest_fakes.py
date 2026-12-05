@@ -9,7 +9,6 @@ from typing import Any, cast
 import numpy as np
 from PIL import Image
 
-from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
 from src.services.curation.ingest import CurationIngestService
 
@@ -107,14 +106,12 @@ def _attach_engine(
 def _make_service(
     *,
     detections: list[tuple[float, float, float, float, float, int]] | None = None,
-    opensearch: FakeIngestOpenSearch | None = None,
     registry: FakeClassRegistry | None = None,
     confidence_floor: float = 0.5,
     batch_limit: int = 8,
     detector_version: str = '1',
     later_profiles: tuple[DetectionProfile, ...] = (),
-) -> tuple[CurationIngestService, FakeIngestOpenSearch, FakeTritonPool]:
-    os_fake = opensearch or FakeIngestOpenSearch()
+) -> tuple[CurationIngestService, FakeTritonPool]:
     triton = FakeTritonPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
     )
@@ -138,7 +135,7 @@ def _make_service(
         config=CurationConfig(),
     )
     _attach_engine(svc, triton, detections)
-    return svc, os_fake, triton
+    return svc, triton
 
 
 async def adopted_context(

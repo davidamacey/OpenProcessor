@@ -54,7 +54,7 @@ OLD_NS = 1_000_000_000_000_000_000
 def _service(
     tmp_path: Path, *datas: bytes, sized: dict[bytes, tuple[int, int]] | None = None
 ) -> tuple[CurationIngestService, Engine]:
-    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _triton, engine, sizes = engine_service(tmp_path)
     for data in datas:
         register(sizes, data, (64, 48))
     for data, size in (sized or {}).items():

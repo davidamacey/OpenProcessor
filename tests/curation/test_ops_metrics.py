@@ -106,7 +106,7 @@ def _keyed(record: Any) -> Any:
 
 @pytest.mark.asyncio
 async def test_ingest_counts_images_and_items_per_project() -> None:
-    svc, _, _ = _make_service()
+    svc, _ = _make_service()
     with bind_project(_keyed(default_project_record())):
         before_ok = _sample('op_ingest_images_total', project='default', outcome='ok')
         before_items = _sample('op_ingest_items_total', project='default')
@@ -128,7 +128,7 @@ async def test_ingest_counts_images_and_items_per_project() -> None:
 
 @pytest.mark.asyncio
 async def test_batch_level_duplicates_count_as_skipped() -> None:
-    svc, _, _ = _make_service()
+    svc, _ = _make_service()
     data = _jpeg_bytes()
     with bind_project(_keyed(default_project_record())):
         before_skip = _sample('op_ingest_images_total', project='default', outcome='skipped')
@@ -484,7 +484,7 @@ async def test_tombstones_sorting_before_a_live_project_do_not_push_it_to_other(
     monkeypatch.setenv('OP_METRICS_MAX_PROJECT_LABELS', '10')
     assert om.project_label('v041-verify') == 'v041-verify'
 
-    svc, _, _ = _make_service()
+    svc, _ = _make_service()
     with bind_project(live):
         before = _sample('op_ingest_images_total', project='v041-verify', outcome='ok')
         ok = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/tomb.jpg')

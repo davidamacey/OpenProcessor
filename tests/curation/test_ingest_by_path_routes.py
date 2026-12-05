@@ -20,13 +20,13 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
-    svc, os_fake, _ = _make_service()
+    svc, _ = _make_service()
 
     async def service(_registry: Any) -> Any:
         return svc
 
     monkeypatch.setattr(route, 'get_ingest_service', service)
-    return SimpleNamespace(front=photo_front, os=os_fake, registry=cast('Any', SimpleNamespace()))
+    return SimpleNamespace(front=photo_front, registry=cast('Any', SimpleNamespace()))
 
 
 def _fingerprint_calls(front: PhotoFront) -> list[list[str]]:

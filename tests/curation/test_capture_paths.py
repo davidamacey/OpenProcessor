@@ -106,7 +106,7 @@ def test_the_leak_check_catches_the_coordinates_in_any_field(value: Any) -> None
 async def test_an_upload_ingest_stores_capture_on_the_photo(
     offline_photos: Any, record_rows: Record
 ) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     _wire(svc, offline_photos)
     result = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
     assert result.status == 'success'
@@ -126,7 +126,7 @@ async def test_an_upload_ingest_stores_capture_on_the_photo(
 async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
     offline_photos: Any, record_rows: Record
 ) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     _wire(svc, offline_photos)
     images = [_jpeg_bytes(seed=10 + s) for s in range(3)]
     batch = await svc.ingest_batch(offline_files(images), [f'/tmp/b{s}.jpg' for s in range(3)])
@@ -142,7 +142,7 @@ async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
 
 @pytest.mark.asyncio
 async def test_a_duplicate_is_not_read_again(offline_photos: Any, record_rows: Record) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     calls = _wire(svc, offline_photos)
     data = _jpeg_bytes(seed=30)
     await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
@@ -168,7 +168,7 @@ async def test_the_policy_decides_what_reaches_the_photo_capture_row(
     offline_photos: Any,
     record_rows: Record,
 ) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     _wire(svc, offline_photos, policy)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=40)), '/tmp/a.jpg')
 
@@ -184,7 +184,7 @@ async def test_the_policy_decides_what_reaches_the_photo_capture_row(
 async def test_without_a_policy_source_no_coordinate_is_stored(
     offline_photos: Any, record_rows: Record
 ) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     calls = _wire(svc, offline_photos)
     svc._location_policy = None
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=50)), '/tmp/a.jpg')
@@ -195,7 +195,7 @@ async def test_without_a_policy_source_no_coordinate_is_stored(
 
 @pytest.mark.asyncio
 async def test_without_a_reader_the_capture_is_unknown_and_unstamped(record_rows: Record) -> None:
-    svc, _os, _ = _make_service()
+    svc, _ = _make_service()
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=60)), '/tmp/a.jpg')
     assert record_rows.captures == []
     [entry] = [e for e in record_rows.ledger if e.kind == 'capture_parser']
@@ -207,7 +207,7 @@ async def test_no_log_record_carries_a_coordinate(
     caplog: pytest.LogCaptureFixture, offline_photos: Any
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    svc, _, _ = _make_service()
+    svc, _ = _make_service()
     _wire(svc, offline_photos)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=70)), '/tmp/a.jpg')
     assert not _leaks(caplog.text)
