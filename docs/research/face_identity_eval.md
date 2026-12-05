@@ -201,6 +201,43 @@ Bar: precision at least 0.99 (lower bound 0.985), recall at least 0.90 on held-o
   label. Weights licences are as the pages state them; no legal review, and the training-data terms of both candidates are unresolved.
 - One seed (0) for the split; the fitted cosine could move with another split. The paired bootstrap covers new-face sampling only.
 
+## Follow-up: a centroid pass over the persons (2026-12-05)
+
+Measured at commit 839c59540 on CPU only (48 threads, load average 40 to 61 from other sessions on the host); every step is
+deterministic, so each number is one run. Raw outputs: `artifacts_local/research/R1/centroid_pass_20261205/`.
+
+The one-shot batch grouping above keeps BCubed precision at 0.9964 but splits identities (BCubed recall 0.8382). On live public
+libraries the splits are one person in two or more persons whose faces differ by pose or light (a profile group and a frontal
+group of one actor): the average pair cosine between the two groups stays under the 0.45 floor (0.432 for the clearest case)
+while the cosine of their mean vectors is 0.677. Within-group spread lowers the average pair cosine of two groups by the norms
+of their means; the cosine of the means does not carry it. So the persons of the first pass (groups of three faces or more, or
+anchored) go through a second, merge-only pass with centroid linkage under the same three rules (same photo, two anchors, a
+refusal), as Apple's people pipeline grows its first-pass clusters with a second hierarchical pass
+([Recognizing People in Photos](https://machinelearning.apple.com/research/recognizing-people-photos), "second pass"; centroid
+linkage as in [`scipy.cluster.hierarchy.linkage`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html),
+`method='centroid'`, on unit-normalised means).
+
+Measured with today's vectors, first pass as shipped (floor 0.45, three faces), centroid floor on a grid:
+
+| Data (public) | Labels | First pass | Centroid 0.45 | Centroid 0.50 | Centroid 0.55 |
+|---|---|---|---|---|---|
+| `commons_faces`, 18,568 gated faces, 856 persons; labels from the 1,837 gated faces alone in their photo | wrong pairs / correct pairs | 8 / 10,291 | 10 / 11,004 | 8 / 11,004 | 8 / 10,941 |
+| Commons events library (live, 5,941 gated faces, 284 persons; 1,034 labelled faces, 112 identities) | pair precision, pair recall, identities split | 1.0000, 0.9488, 6 | 1.0000, 0.9704, 0 | 1.0000, 0.9704, 0 | 1.0000, 0.9607, 2 |
+| Commons people library (live, 248 faces, 30 persons) | persons changed | - | 0 | 0 | 0 |
+| Public video set (live, 2,153 gated faces, 110 persons) | merges, each checked by eye | - | 12, all one person | 11, all one person | 9, all one person |
+
+Person pairs whose majority identity differs, both persons at least 90 % one identity (157,672 pairs of 565 persons of
+`commons_faces`): the highest centroid cosine is 0.395 (99.99th percentile 0.279). The floor is 0.50: the lowest grid value that
+adds no wrong pair on `commons_faces`, 0.105 above the highest impostor pair, and it keeps every merge the 0.45 grid value makes
+on the labelled live library. The live rows are read-only replays of the stored faces and vectors through the same functions
+(no write, no job); the video merges were checked on the frames, one by one.
+
+Reproduce the `commons_faces` row and the impostor tail (no stack, no GPU):
+
+```bash
+.venv/bin/python -I scripts/research/face_grouping/centroid_pass.py <data root>/commons_faces/commons_faces.npz out.json
+```
+
 ## Reproduce
 
 Setup: the venv of `scripts/research/face_grouping/requirements_candidate.txt` (`V`), the `eval_faces` set with its cached `<set>.npz`

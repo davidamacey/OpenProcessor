@@ -19,6 +19,7 @@ from fixtures.job_rows import insert_row
 from psycopg.types.json import Jsonb
 
 from src.db.repos import person_faces as repo
+from src.db.repos.analysers import FACE_GROUPING_CONFIG
 from src.domain import person_identity as rules
 from src.services.face_identity import graph, grouping
 from src.services.face_identity.grouping import (
@@ -499,6 +500,25 @@ def test_the_last_full_run_mark_is_the_newest_finished_runs_and_none_before_one(
         w.pg, w.project, 'completed', 'library_people_group', result=Jsonb({'face_key_max': 41})
     )
     assert mark() == 41
+
+
+@pytest.mark.db
+def test_the_last_full_run_carries_the_grouping_digest_it_recorded(
+    people_world: PeopleWorld,
+) -> None:
+    w = people_world
+
+    def last() -> repo.FullRun | None:
+        return w.run(lambda s: repo.last_full_run(s, w.project, 'library_people_group'))
+
+    assert last() is None
+    insert_row(
+        w.pg, w.project, 'completed', 'library_people_group', result=Jsonb({'face_key_max': 7})
+    )
+    assert last() == repo.FullRun(7, None), 'a run from before the digest records none'
+    result = {'face_key_max': 9, 'grouping_config': FACE_GROUPING_CONFIG}
+    insert_row(w.pg, w.project, 'completed', 'library_people_group', result=Jsonb(result))
+    assert last() == repo.FullRun(9, FACE_GROUPING_CONFIG)
 
 
 @pytest.mark.db

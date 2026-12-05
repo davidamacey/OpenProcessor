@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from scipy.cluster.hierarchy import fcluster, linkage
 
-from src.domain.face_merge import FaceEdges, merge_average
+from src.domain.face_merge import FaceEdges, merge_average, merge_centroids
 
 
 def _clustered(seed: int, groups: int = 6, per: int = 25, dim: int = 16) -> np.ndarray:
@@ -145,3 +145,72 @@ def test_edges_must_be_written_once_with_i_below_j():
 def test_no_rows_no_labels():
     empty = FaceEdges(np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0, np.float32))
     assert merge_average(np.zeros((0, 4), np.float32), empty, 0.45).size == 0
+
+
+# --- the centroid pass over persons ---------------------------------------------------------------
+
+
+def _persons_at(cosine: float, sizes: tuple[int, int] = (4, 6)) -> tuple[np.ndarray, list[int]]:
+    """Two persons as vector sums whose mean vectors are at ``cosine``; a sum's norm is not its size."""
+    a = np.zeros(4)
+    a[0] = 1.0
+    b = np.zeros(4)
+    b[0], b[1] = cosine, np.sqrt(1 - cosine**2)
+    return np.stack([0.7 * sizes[0] * a, 0.8 * sizes[1] * b]), list(sizes)
+
+
+def _centroid_edges(sums: np.ndarray, floor: float) -> FaceEdges:
+    return _edges((sums / np.linalg.norm(sums, axis=1, keepdims=True)).astype(np.float32), floor)
+
+
+@pytest.mark.parametrize(('cosine', 'merged'), [(0.51, True), (0.49, False)])
+def test_two_persons_merge_when_their_means_reach_the_floor(cosine, merged):
+    sums, sizes = _persons_at(cosine)
+    labels = merge_centroids(sums, sizes, _centroid_edges(sums, 0.5), 0.5, photos=[{1}, {2}])
+    assert bool(labels[0] == labels[1]) is merged
+
+
+@pytest.mark.parametrize(
+    ('photos', 'anchor', 'refused'),
+    [
+        ([{1, 2}, {2, 3}], {}, {}),  # a photo in both: two faces of one photo
+        ([{1}, {2}], {0: 501, 1: 502}, {}),  # anchored to two persons
+        ([{1}, {2}], {0: 501}, {1: {501}}),  # one refused the other's person
+    ],
+)
+def test_the_three_rules_keep_two_persons_apart_at_any_cosine(photos, anchor, refused):
+    sums, sizes = _persons_at(0.95)
+    labels = merge_centroids(
+        sums,
+        sizes,
+        _centroid_edges(sums, 0.5),
+        0.5,
+        photos=photos,
+        anchor=anchor,
+        refused=refused,
+    )
+    assert labels[0] != labels[1]
+
+
+def test_a_merged_person_is_compared_by_its_new_mean():
+    # c is at 0.6 to a and 0.3 to b, b at 0.9 to a: a and b merge first, and their mean is at 0.46
+    # from c, under the floor, though c was at the floor to a before the merge
+    a, b, c = np.eye(4)[0], np.eye(4)[1], np.eye(4)[2]
+    vb = 0.9 * a + np.sqrt(0.19) * b
+    y = (0.3 - 0.54) / np.sqrt(0.19)
+    vc = 0.6 * a + y * b + np.sqrt(1 - 0.36 - y * y) * c
+    sums = np.stack([a, vb, vc]) * 3
+    labels = merge_centroids(
+        sums, [3, 3, 3], _centroid_edges(sums, 0.5), 0.5, photos=[{1}, {2}, {3}]
+    )
+    assert labels[0] == labels[1] != labels[2]
+
+
+def test_merge_centroids_checks_its_inputs():
+    sums, _ = _persons_at(0.9)
+    with pytest.raises(ValueError, match='one size and one photo set per row'):
+        merge_centroids(sums, [1], _centroid_edges(sums, 0.5), 0.5, photos=[{1}, {2}])
+    assert (
+        len(merge_centroids(np.zeros((0, 4)), [], _centroid_edges(sums[:0], 0.5), 0.5, photos=[]))
+        == 0
+    )

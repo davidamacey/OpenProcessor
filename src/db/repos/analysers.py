@@ -198,14 +198,18 @@ async def photo_text_analyser(session: AsyncSession, spec: OcrSpec) -> int:
     )
 
 
-#: The two cosines of the face grouping (research run R1): a face joins a person automatically at
-#: or above ``auto_cosine`` and is offered for review between ``review_cosine`` and it.
-FACE_GROUPING_PARAMS = {'auto_cosine': 0.45, 'review_cosine': 0.30}
+#: The cosines of the face grouping (research run R1): a face joins a person automatically at or
+#: above ``auto_cosine`` and is offered for review between ``review_cosine`` and it; two persons
+#: whose mean face vectors reach ``person_merge_cosine`` are one (the note's centroid pass).
+FACE_GROUPING_PARAMS = {'auto_cosine': 0.45, 'review_cosine': 0.30, 'person_merge_cosine': 0.50}
+FACE_GROUPING_CONFIG = config_sha256(FACE_GROUPING_PARAMS)
+"""The grouping's configuration digest: a full run records it, and a library whose last full run
+was made under another one is grouped again (:mod:`src.services.library.people.chain`)."""
 
 
 async def face_grouping_analyser(session: AsyncSession) -> int:
     """The analyser of the people service's grouping (the ``face_grouping`` ledger row and the person
-    edges); the face recogniser is its version, the two cosines its parameters."""
+    edges); the face recogniser is its version, the cosines its parameters."""
     return await get_or_create_analyser(
         session,
         kind='face_grouping',

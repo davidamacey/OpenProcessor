@@ -153,7 +153,7 @@ async def test_the_state_of_a_library_that_is_off_reads_no_faces(
     async def never(*_a: Any, **_k: Any) -> None:
         raise AssertionError('the faces of a library that is off are not read')
 
-    monkeypatch.setattr(chain.person_faces, 'last_full_run_mark', never)
+    monkeypatch.setattr(chain.person_faces, 'last_full_run', never)
     state = await chain.read_state(PROJECT, count_growth=True)
     assert state.faces_on is False
     assert chain.reason(state) is None

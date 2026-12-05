@@ -22,6 +22,12 @@ Routes are under `/curation/projects/{project}/library` (`{L}`).
 
 ## Rules
 
+- A full grouping run (`src/services/face_identity/grouping.py`) has two merge-only passes: average
+  linkage of the faces at cosine 0.45 (groups of three faces are persons), then centroid linkage of
+  those persons at 0.50, so one person split by pose or light is one person again. Both keep the
+  same-photo rule, anchored persons and refused faces. Evidence: `docs/research/face_identity_eval.md`.
+- Every full run records its grouping configuration digest; a library whose last full run was made
+  under another one is grouped again by the next people tick (`src/services/library/people/chain.py`).
 - Merge, split, confirm, reject and edit are library **operations** (`GET {L}/operations`, undo with
   `POST {L}/operations/{op_id}/undo`).
 - A person a `hide` exclusion rule names answers 404 on its page, as on the list; a full regroup

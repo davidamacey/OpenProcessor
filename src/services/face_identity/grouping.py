@@ -28,6 +28,7 @@ import numpy as np
 from src.config.project_context import current_project_key
 from src.db.repos import person_faces as repo
 from src.db.repos.analysers import (
+    FACE_GROUPING_CONFIG,
     LedgerEntry,
     face_grouping_analyser,
     get_or_create_analyser,
@@ -40,7 +41,7 @@ from src.db.repos.gallery_state import create_machine_entities, store_face_state
 from src.db.repos.vector_stream import read_vectors_by_keys
 from src.domain import person_identity as rules
 from src.domain.embedding_spaces import Target
-from src.domain.face_merge import merge_average, reference_rows
+from src.domain.face_merge import merge_average, merge_centroids, reference_rows
 from src.domain.fold_face import chain_end
 from src.domain.job_failure import JobFailedError
 from src.services.face_identity import graph
@@ -257,18 +258,23 @@ def _person_groups(
     x = world.vectors[gated]
     tag = {i: world.anchors[k] for i, k in enumerate(keys_of) if k in world.anchors}
     refused = {i: world.refused[k] for i, k in enumerate(keys_of) if k in world.refused}
+    photo = [world.faces[r].frame_key for r in gated]
     labels = merge_average(
         x,
         face_edges(x, rules.GROUPING_FLOOR),
         rules.GROUPING_FLOOR,
-        photo=[world.faces[r].frame_key for r in gated],
+        photo=photo,
         anchor=tag,
         refused=refused,
     )
+    first = [
+        rows
+        for rows in rules.group_members(labels.tolist()).values()
+        if len(rows) >= rules.MIN_PERSON_FACES or any(i in tag for i in rows)
+    ]
     groups = {
         g: [int(gated[i]) for i in rows]
-        for g, rows in rules.group_members(labels.tolist()).items()
-        if len(rows) >= rules.MIN_PERSON_FACES or any(i in tag for i in rows)
+        for g, rows in merged_persons(x, first, photo, tag, refused).items()
     }
     faces = {g: [world.faces[r].face_key for r in rows] for g, rows in groups.items()}
     gated_keys = set(keys_of)
@@ -276,6 +282,41 @@ def _person_groups(
     keys = rules.stable_person_keys(faces, previous, world.anchors)
     kept = _without_refusals(world, groups, keys)
     return kept, {g: keys[g] for g in kept}
+
+
+def merged_persons(
+    x: np.ndarray,
+    persons: Sequence[Sequence[int]],
+    photo: Sequence[int],
+    anchor: Mapping[int, int],
+    refused: Mapping[int, Collection[int]],
+) -> dict[int, list[int]]:
+    """The persons of the first pass (rows of ``x``, each list one person) merged by the centroid
+    pass at :data:`~src.domain.person_identity.PERSON_MERGE_COSINE`, rows ascending per person. A
+    person's photos and tags are those of its faces (the first pass keeps one anchor per group)."""
+    if not persons:
+        return {}
+    sums = np.stack([x[list(rows)].sum(axis=0) for rows in persons])
+    norms = np.linalg.norm(sums, axis=1, keepdims=True)
+    centroids = (sums / np.where(norms > 0, norms, 1.0)).astype(np.float32)
+    tags = {p: anchor[i] for p, rows in enumerate(persons) for i in rows if i in anchor}
+    refusals: dict[int, set[int]] = {}
+    for p, rows in enumerate(persons):
+        for i in rows:
+            refusals.setdefault(p, set()).update(refused.get(i, ()))
+    labels = merge_centroids(
+        sums,
+        [len(rows) for rows in persons],
+        face_edges(centroids, rules.PERSON_MERGE_COSINE),
+        rules.PERSON_MERGE_COSINE,
+        photos=[{photo[i] for i in rows} for rows in persons],
+        anchor=tags,
+        refused={p: r for p, r in refusals.items() if r},
+    )
+    return {
+        g: sorted(i for p in members for i in persons[p])
+        for g, members in rules.group_members(labels.tolist()).items()
+    }
 
 
 def _without_refusals(
@@ -542,8 +583,9 @@ async def write_chunk(
     return changed
 
 
-async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> dict[str, int]:
-    """One full grouping run of the bound project; the counts for the job result."""
+async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> dict[str, int | str]:
+    """One full grouping run of the bound project; the counts and the grouping digest for the job
+    result."""
     async with ctx.session() as session:
         analysers = await people_analysers(session)
         decisions = await read_decisions(session, project)
@@ -562,10 +604,11 @@ async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> di
         'persons': len(persons),
         'rows_changed': changed,
         'face_key_max': world.through,
+        'grouping_config': FACE_GROUPING_CONFIG,
     }
 
 
-async def run_group_job(ctx: JobContext) -> dict[str, int]:
+async def run_group_job(ctx: JobContext) -> dict[str, int | str]:
     """``library_people_group``: group every face of the bound library project. A resumed job runs
     again from the start: each written chunk is a previous membership the next run keeps."""
     async with bound_job_project(ctx) as project:

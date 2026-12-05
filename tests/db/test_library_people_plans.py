@@ -173,7 +173,7 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         {'group_kind': 'library_people_group', 'assign_kind': 'library_people_assign'},
     ),
     (
-        'last full run mark',
+        'last full run mark and grouping digest',
         'ix_jobs_project_recent',
         ('jobs',),
         _psycopg(person_faces._LAST_FULL_RUN),

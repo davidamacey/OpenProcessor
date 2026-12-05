@@ -43,7 +43,15 @@ def test_the_constants_match_the_grouping_analyser_identity_g0b_registers():
     assert FACE_GROUPING_PARAMS == {
         'auto_cosine': pid.AUTO_COSINE,
         'review_cosine': pid.REVIEW_COSINE,
+        'person_merge_cosine': pid.PERSON_MERGE_COSINE,
     }
+
+
+def test_the_centroid_floor_is_the_number_of_the_notes_follow_up():
+    note = re.sub(r'\s+', ' ', NOTE.read_text(encoding='utf-8'))
+    follow_up = note[note.index('## Follow-up: a centroid pass over the persons') :]
+    assert 'The floor is 0.50' in follow_up
+    assert pid.PERSON_MERGE_COSINE == 0.50
 
 
 @pytest.mark.parametrize(

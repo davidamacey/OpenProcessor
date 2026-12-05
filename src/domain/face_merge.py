@@ -1,4 +1,5 @@
-"""Merge-only average linkage of faces, with the rules that keep a person's decisions.
+"""Merge-only average linkage of faces, a centroid pass over its persons, and the rules that keep a
+person's decisions.
 
 Promoted from run R1's measured method (``scripts/research/face_grouping/heldout.py``, ``_Merger``
 and ``merge_average``; ``docs/research/face_identity_eval.md`` lines 15-21): groups merge best
@@ -51,21 +52,25 @@ class _Merger:
 
     def __init__(
         self,
-        vectors: np.ndarray,
+        sums: np.ndarray,
+        size: np.ndarray,
         edges: FaceEdges,
         floor: float,
-        photo: Sequence[int] | None,
+        photos: list[set[int]] | None,
         anchor: Mapping[int, int],
         refused: Mapping[int, Collection[int]],
+        *,
+        centroid: bool,
     ) -> None:
-        n = len(vectors)
+        n = len(sums)
         self.floor = floor
-        self.sums = np.asarray(vectors, dtype=np.float64).copy()
-        self.size = np.ones(n, dtype=np.int64)
+        self.centroid = centroid
+        self.sums = np.asarray(sums, dtype=np.float64).copy()
+        self.size = np.asarray(size, dtype=np.int64).copy()
         self.version = np.zeros(n, dtype=np.int64)
         self.alive = np.ones(n, dtype=bool)
         self.parent = np.arange(n)
-        self.photos = None if photo is None else [{int(p)} for p in photo]
+        self.photos = photos
         self.anchor = dict(anchor)
         self.refused = {row: set(persons) for row, persons in refused.items() if persons}
         self.nbrs: list[set[int]] = [set() for _ in range(n)]
@@ -91,6 +96,15 @@ class _Merger:
             pb is not None and pb in self.refused.get(a, ())
         )
 
+    def _link(self, a: int, c: int) -> float:
+        """Average linkage: the mean pair cosine, the dot product of the sums over the product of the
+        sizes. Centroid linkage: the cosine of the two sums (of their mean vectors)."""
+        dot = float(self.sums[a] @ self.sums[c])
+        if not self.centroid:
+            return dot / float(self.size[a] * self.size[c])
+        norms = float(np.linalg.norm(self.sums[a]) * np.linalg.norm(self.sums[c]))
+        return dot / norms if norms > 0 else -1.0
+
     def _absorb(self, a: int, b: int) -> int:
         if (self.size[b], -b) > (self.size[a], -a):
             a, b = b, a
@@ -113,11 +127,11 @@ class _Merger:
             self.nbrs[c].discard(b)
             self.nbrs[c].add(a)
             self.nbrs[a].add(c)
-            avg = float(self.sums[a] @ self.sums[c]) / float(self.size[a] * self.size[c])
-            if avg >= self.floor:
+            link = self._link(a, c)
+            if link >= self.floor:
                 lo, hi = (a, c) if a < c else (c, a)
                 heapq.heappush(
-                    self.heap, (-avg, lo, hi, int(self.version[lo]), int(self.version[hi]))
+                    self.heap, (-link, lo, hi, int(self.version[lo]), int(self.version[hi]))
                 )
         self.nbrs[a].discard(b)
 
@@ -162,11 +176,51 @@ def merge_average(
         raise ValueError(msg)
     return _Merger(
         np.ascontiguousarray(vectors, dtype=np.float32),
+        np.ones(len(vectors), dtype=np.int64),
         edges,
         floor,
-        photo,
+        None if photo is None else [{int(p)} for p in photo],
         anchor or {},
         refused or {},
+        centroid=False,
+    ).run()
+
+
+def merge_centroids(
+    sums: np.ndarray,
+    sizes: Sequence[int],
+    edges: FaceEdges,
+    floor: float,
+    *,
+    photos: Sequence[Collection[int]],
+    anchor: Mapping[int, int] | None = None,
+    refused: Mapping[int, Collection[int]] | None = None,
+) -> np.ndarray:
+    """Group labels (0 to groups - 1) of the persons of a first pass, merged by centroid linkage.
+
+    Row ``i`` is one person: ``sums[i]`` the sum of its unit face vectors, ``sizes[i]`` its faces,
+    ``photos[i]`` the photos of its faces, and the tags of :func:`merge_average` at the person's
+    level. Two persons merge best first while the cosine of their mean vectors is at least the
+    floor, under the same three rules; ``edges`` are the pairs of rows whose centroids are at the
+    floor (the caller's exact range search). The centroid of a merged group is compared with the
+    neighbours of its parts only, so a pair that reaches the floor only after a merge is left
+    apart: centroid linkage is not reducible (``scipy.cluster.hierarchy.linkage``,
+    ``method='centroid'``), and the pass stays on the side of two persons.
+    """
+    if len(sums) == 0:
+        return np.zeros(0, dtype=np.int64)
+    if not len(sizes) == len(photos) == len(sums):
+        msg = 'merge_centroids: one size and one photo set per row'
+        raise ValueError(msg)
+    return _Merger(
+        np.asarray(sums, dtype=np.float64),
+        np.asarray(sizes, dtype=np.int64),
+        edges,
+        floor,
+        [{int(p) for p in ps} for ps in photos],
+        anchor or {},
+        refused or {},
+        centroid=True,
     ).run()
 
 
