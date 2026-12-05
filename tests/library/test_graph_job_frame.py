@@ -12,13 +12,17 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import psycopg.errors
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from src.config.job_kinds import KINDS
 from src.config.task_routes import ROUTES
 from src.domain.graph_model import StageResult
+from src.domain.job_failure import JobFailedError
 from src.schemas.curation.memories_profile import GraphProfile
 from src.services.library.graph import job, stages
+from src.services.library.graph.scope import QUERY_CANCELED
 
 
 if TYPE_CHECKING:
@@ -81,6 +85,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(job, 'excluded_persons', excluded)
     monkeypatch.setattr(job, 'graph_analyser', analyser)
     monkeypatch.setattr(job, 'project_tx', lambda session, _p: session)
+    monkeypatch.setattr(job, 'graph_tx', lambda _p: _Session())
     return seen
 
 
@@ -253,3 +258,52 @@ def test_the_job_kind_is_one_build_a_project_under_the_graph_lease() -> None:
         3600,
     )
     assert ROUTES[kind.task_name] == kind.queue
+
+
+def _failing(error: Exception, ran: list[str]) -> stages.Stage:
+    async def run(_ctx: stages.StageContext) -> StageResult:
+        ran.append('failing')
+        raise DBAPIError('SELECT 1', {}, error)
+
+    return run
+
+
+def test_a_statement_the_database_cancels_ends_the_build_with_its_own_code_and_no_statement_text(
+    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+    monkeypatch.setattr(
+        stages,
+        'STAGES',
+        (
+            ('presence', _register_stage(ran)),
+            ('copresence', _failing(psycopg.errors.QueryCanceled(), ran)),
+        ),
+    )
+    monkeypatch.setattr(stages, 'VERSIONS', (('presence', '1'), ('copresence', '1')))
+    with pytest.raises(JobFailedError) as caught:
+        asyncio.run(job.run_graph_job(_ctx()))
+    assert caught.value.code == QUERY_CANCELED == 'query_canceled'
+    assert 'copresence' in str(caught.value)
+    assert 'SELECT' not in str(caught.value)
+    assert ran == ['presence', 'failing']
+
+
+def test_any_other_database_error_still_ends_the_build_as_it_was_raised(
+    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+    monkeypatch.setattr(
+        stages, 'STAGES', (('presence', _failing(psycopg.errors.UniqueViolation(), ran)),)
+    )
+    monkeypatch.setattr(stages, 'VERSIONS', (('presence', '1'),))
+    with pytest.raises(DBAPIError):
+        asyncio.run(job.run_graph_job(_ctx()))
+
+
+def _register_stage(ran: list[str]) -> stages.Stage:
+    async def run(_ctx: stages.StageContext) -> StageResult:
+        ran.append('presence')
+        return StageResult(written=0, deleted=0, unchanged=0)
+
+    return run

@@ -4,7 +4,9 @@ It binds the library, reads the memories profile's ``graph`` numbers, the librar
 excludes, then runs the registered stages (:data:`~src.services.library.graph.stages.STAGES`) in their order and
 reports what each wrote, deleted and left. The scope ``full`` runs every stage; ``people`` runs only the stages a
 change of persons can change (:data:`~src.services.library.graph.stages.PEOPLE_STAGES`). A job cancelled or paused
-stops between stages (a stage checks again between its chunks) and says so; the next run does the stage again.
+stops between stages (a stage checks again between its chunks) and says so; the next run does the stage again. A
+statement the database cancels (every statement is bounded: :mod:`~src.services.library.graph.scope`) ends the job
+``failed`` with the code ``query_canceled``.
 
 Nothing is read twice and nothing is guessed: a profile that no longer fits its model, rules that cannot be read
 and a stage with no version stop the build before any stage writes.
@@ -14,11 +16,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
+from sqlalchemy.exc import DBAPIError
+
 from src.db.repos.analysers import graph_analyser
 from src.db.session import async_session_factory, project_tx
 from src.services.jobs.bound import bound_job_project
 from src.services.library.graph import stages
 from src.services.library.graph.exclusion import excluded_persons
+from src.services.library.graph.scope import canceled, cancelled_stage, graph_tx
 from src.services.library.memories.profile import load_profile
 from src.services.library.settings import local_today
 
@@ -74,13 +79,20 @@ async def run_graph_job(ctx: JobContext) -> dict[str, Any]:
             if ctx.cancelled():
                 totals['stopped'] = 'cancelled'
                 break
-            async with async_session_factory()() as session, project_tx(session, project):
+            async with graph_tx(project) as session:
                 analyser_id = await graph_analyser(
                     session, stage=name, version=version, params=params
                 )
-            result = await stage(
-                stages.StageContext(project, analyser_id, profile, today, excluded, ctx.cancelled)
-            )
+            try:
+                result = await stage(
+                    stages.StageContext(
+                        project, analyser_id, profile, today, excluded, ctx.cancelled
+                    )
+                )
+            except DBAPIError as exc:
+                if not canceled(exc):
+                    raise
+                raise cancelled_stage(name) from exc
             totals['stages'][name] = {
                 'written': result.written,
                 'deleted': result.deleted,

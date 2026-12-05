@@ -53,6 +53,11 @@ MAX_EVENTS: Final = 5_000
 # G1: per event of the chunk, one row per shown photo that holds an owning face of a live, visible person, with the
 # persons in it and the event's shown-photo count; an event with no such photo comes back as one row without a photo.
 # ``visibility_clause('default')`` is a constant over ``photo_state s`` (no trashed, hidden, archived or locked photo).
+# Only the event page names the project: every later table is joined by a key of its own (an event's, a photo's, a
+# face's), which belongs to one project, and row-level security keeps the rest out. A ``project_id = :p`` beside the
+# key is a second access path the planner may take, and for a library the statistics do not know yet (an import
+# smaller than autovacuum's analyse threshold of a table full of other libraries) it estimates the project at one
+# row and scans the project's rows once per row of the join; a key is the only path left.
 PRESENCE_SQL = text(
     'WITH ev AS (SELECT d.entity_key, d.start_local, d.end_local FROM event_details d '  # nosec B608  constant fragments; values are bound
     'JOIN entities en ON en.entity_key = d.entity_key '
@@ -60,13 +65,13 @@ PRESENCE_SQL = text(
     'ORDER BY d.entity_key LIMIT :n), '
     'shown AS (SELECT ev.entity_key AS event_key, m.subject_key AS photo_key, '
     'count(*) OVER (PARTITION BY ev.entity_key) AS n_shown '
-    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key AND m.project_id = :p '
+    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key '
     "AND m.subject_kind = 'photo' "
-    'JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = :p '
+    'JOIN photo_state s ON s.photo_key = m.subject_key '
     f'WHERE {visibility_clause("default")}), '
     'who AS (SELECT sh.event_key, sh.photo_key, sh.n_shown, '
     'array_agg(DISTINCT fs.person_entity_key) AS persons '
-    'FROM shown sh JOIN faces f ON f.photo_key = sh.photo_key AND f.project_id = :p '
+    'FROM shown sh JOIN faces f ON f.photo_key = sh.photo_key '
     'JOIN face_state fs ON fs.face_key = f.face_key AND fs.person_state = ANY(:owning) '
     'JOIN entity_state es ON es.entity_key = fs.person_entity_key '
     "AND es.kind = 'person' AND es.merged_into IS NULL AND NOT es.hidden "
@@ -205,9 +210,9 @@ EVENT_PLACES_SQL = text(
     "WHERE d.project_id = :p AND d.entity_key > :after AND en.kind = 'event' "
     'ORDER BY d.entity_key LIMIT :n), '
     'there AS (SELECT ev.entity_key AS event_key, pp.geonames_id, pp.admin1, pp.country_code, count(*) AS photos '
-    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key AND m.project_id = :p '
+    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key '
     "AND m.subject_kind = 'photo' "
-    'JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = :p '
+    'JOIN photo_state s ON s.photo_key = m.subject_key '
     'LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
     f'WHERE s.lat IS NOT NULL AND {visibility_clause("default")} '
     'GROUP BY ev.entity_key, pp.geonames_id, pp.admin1, pp.country_code) '
