@@ -28,9 +28,12 @@ const nextFrame = (): Promise<void> =>
 export class SearchReturn {
   #pending: GridAnchor | null = null;
   readonly #scroller: () => HTMLElement | null;
+  readonly #reveal: ((imageId: string) => void) | undefined;
 
-  constructor(scroller: () => HTMLElement | null) {
+  /** `reveal` mounts the tile of a photo a virtual list has scrolled out of the page. */
+  constructor(scroller: () => HTMLElement | null, reveal?: (imageId: string) => void) {
     this.#scroller = scroller;
+    this.#reveal = reveal;
     afterNavigate(({ from }) => {
       // Taken on every arrival so a record never outlives the visit it was made for.
       const anchor = takeAnchor(this.#listKey());
@@ -98,6 +101,7 @@ export class SearchReturn {
         onTile?.(tile);
         return;
       }
+      this.#reveal?.(anchor.imageId);
       await nextFrame();
     }
   }

@@ -58,6 +58,8 @@ export interface Pager<T> {
   remember(scrollTop: number): void;
   /** Where the restored list was scrolled to, until a read replaces it; null otherwise. */
   readonly restoredScroll: number | null;
+  /** The list's `listCache` key now; null when it keeps nothing. */
+  readonly keptKey: string | null;
   /** Append the next page; no-op while a fetch is in flight or at the end. */
   loadMore(): Promise<void>;
   /**
@@ -268,6 +270,9 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
     get restoredScroll() {
       return restoredScroll;
     },
+    get keptKey() {
+      return opts.cacheKey?.() ?? null;
+    },
     loadFirst: (loadOpts) => (loadOpts?.restore ? restore() : reset(null, 0)),
     remember(scrollTop: number): void {
       const key = opts.cacheKey?.();
@@ -319,7 +324,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
 }
 
 /** The served first page says what the kept rows already start with, so the kept rows stay. */
-function sameFirstPage<T>(
+export function sameFirstPage<T>(
   res: { total?: number | null } | null | undefined,
   fresh: T[],
   kept: { rows: readonly T[]; total: number },

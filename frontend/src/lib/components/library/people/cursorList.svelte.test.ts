@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { CursorList, type Page } from '$lib/components/library/people/cursorList.svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { listCache } from '$lib/listCache';
+import {
+  CursorList,
+  type Page,
+  type ReadPage,
+} from '$lib/components/library/people/cursorList.svelte';
 
 const page = (items: string[], next: string | null, total = 5): Page<string> => ({
   items,
@@ -63,5 +68,66 @@ describe('CursorList', () => {
     release(page(['z'], null));
     await reading;
     expect(list.items).toEqual(['z']);
+  });
+});
+
+describe('CursorList kept for Back', () => {
+  const kept = (read: ReadPage<string>) => new CursorList<string>(read, () => 'people|k');
+  beforeEach(() => listCache.clear());
+
+  it('shows the rows and scroll the last visit left at once, then reads the first page', async () => {
+    const first = kept(
+      vi
+        .fn()
+        .mockResolvedValueOnce(page(['a', 'b'], 'c1'))
+        .mockResolvedValueOnce(page(['c'], null)),
+    );
+    await first.load();
+    await first.more();
+    first.remember(480);
+
+    const read = vi.fn().mockResolvedValue(page(['a', 'b'], 'c1'));
+    const again = kept(read);
+    const reading = again.restore();
+    expect(again.status).toBe('ready');
+    expect(again.items).toEqual(['a', 'b', 'c']);
+    expect(again.restoredScroll).toBe(480);
+    expect(again.nextCursor).toBeNull();
+    await reading;
+    // The first page is unchanged: the later pages the person had read stay.
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(again.items).toEqual(['a', 'b', 'c']);
+  });
+
+  it('shows the served rows when the first page changed', async () => {
+    const first = kept(vi.fn().mockResolvedValue(page(['a', 'b'], 'c1')));
+    await first.load();
+    first.remember(480);
+    const again = kept(vi.fn().mockResolvedValue(page(['z', 'a'], 'c9')));
+    await again.restore();
+    expect(again.items).toEqual(['z', 'a']);
+    expect(again.nextCursor).toBe('c9');
+    expect(again.restoredScroll).toBeNull();
+  });
+
+  it('keeps the shown rows when the background read fails', async () => {
+    const first = kept(vi.fn().mockResolvedValue(page(['a'], null, 1)));
+    await first.load();
+    first.remember(10);
+    const again = kept(vi.fn().mockRejectedValue(new Error('down')));
+    await again.restore();
+    expect(again.items).toEqual(['a']);
+    expect(again.status).toBe('ready');
+  });
+
+  it('reads the first page as usual when nothing is kept, and keeps nothing without a key', async () => {
+    const read = vi.fn().mockResolvedValue(page(['a'], null, 1));
+    const list = kept(read);
+    await list.restore();
+    expect(list.items).toEqual(['a']);
+    const plain = new CursorList<string>(read);
+    await plain.load();
+    plain.remember(5);
+    expect(listCache.size).toBe(0);
   });
 });

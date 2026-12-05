@@ -15,7 +15,6 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { PhotoTile } from '$contracts/ts/libraryWire';
-  import { restoreScroll } from '$lib/actions/restoreScroll';
   import { getThing, getThingPhotos } from '$lib/api_libraryThings';
   import { pluralTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
@@ -25,7 +24,7 @@
   import { backClick } from '$lib/navigation/historyBack';
   import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
 
   interface Props {
     thingId: string;
@@ -49,8 +48,6 @@
     keyOf: (p) => p.image_id,
     cacheKey: () => listKey('/library/things/photos', { thing: thingId }),
   });
-  let scroller = $state<HTMLElement | null>(null);
-  onDestroy(() => photos.remember(scroller?.scrollTop ?? 0));
 
   const list = new FlatPhotoList(
     'thing',
@@ -109,8 +106,6 @@
   </PageShell>
 
   <div
-    bind:this={scroller}
-    use:restoreScroll={{ top: photos.restoredScroll, ready: photos.loaded }}
     class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
     style:padding-bottom={clearPadding()}
   >
@@ -135,7 +130,7 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <FlatPhotoGrid photos={photos.items} {list} />
+      <FlatPhotoGrid pager={photos} {list} label="Photos of this thing" />
       {#if photos.hasMore}
         <InfiniteFooter
           shown={photos.items.length}

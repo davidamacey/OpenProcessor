@@ -5,6 +5,7 @@
  */
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { stubSentinels } from '$lib/test/sentinel';
 import { refusal } from '$components/account/testSupport';
@@ -25,17 +26,7 @@ vi.mock('$stores/toast.svelte', () => ({ toastStore: toast }));
 
 import LockedGrid from './LockedGrid.svelte';
 
-class Observer {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-vi.stubGlobal('ResizeObserver', Observer);
-// jsdom lays nothing out: the grid is given a width so it draws its tiles.
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-  configurable: true,
-  get: () => 1000,
-});
+laidOut();
 
 const tile = (id: string) => ({
   image_id: id,

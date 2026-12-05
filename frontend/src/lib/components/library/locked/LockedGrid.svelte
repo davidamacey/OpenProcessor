@@ -128,7 +128,7 @@
           : 'Move photos here from the photo viewer or the selection bar.'}
       />
     {:else}
-      <FlatPhotoGrid photos={photos.items} {list} />
+      <FlatPhotoGrid pager={photos} {list} label="Locked photos" />
       {#if photos.hasMore}
         <InfiniteFooter
           shown={photos.items.length}

@@ -10,6 +10,7 @@
  * (`MAX_ROWS`; a longer list is not kept, so a very long scroll never pins memory). A list the
  * bound refuses is dropped, never cut, because rows cut short would not match their cursor.
  */
+import type { VirtualizerProps } from 'virtua/svelte';
 import { scoped } from '$lib/api';
 import { onProjectChange } from '$lib/projectChange';
 
@@ -105,3 +106,26 @@ export class ListCache extends LruCache<ListEntry<unknown>> {
 
 export const listCache = new ListCache();
 onProjectChange(() => listCache.clear());
+
+/** The measured row sizes of a virtual list, as virtua hands them out. */
+export type LayoutSnapshot = NonNullable<VirtualizerProps<unknown>['cache']>;
+
+/** What a virtual list measured: valid only for the same number of rows at the same width. */
+export interface LayoutEntry {
+  snapshot: LayoutSnapshot;
+  rows: number;
+  width: number;
+  scrollTop: number;
+}
+
+/**
+ * The measured row sizes of the lists in `listCache`, under the same key, so Back lays a long
+ * list out at its true height before a row is drawn and the kept scroll position lands on the row
+ * the person left. Bounded the same two ways; dropped with the project.
+ */
+export const layoutCache = new LruCache<LayoutEntry>(
+  MAX_LISTS,
+  MAX_ROWS,
+  (entry) => entry.rows,
+);
+onProjectChange(() => layoutCache.clear());

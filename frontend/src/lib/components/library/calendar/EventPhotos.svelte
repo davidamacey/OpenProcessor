@@ -15,6 +15,7 @@
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { photoHref } from '$lib/library/viewerContext';
+  import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -39,6 +40,7 @@
       };
     },
     keyOf: (p) => p.image_id,
+    cacheKey: () => listKey('/library/events/photos', { event: eventId }),
   });
 
   const list = new FlatPhotoList(
@@ -55,7 +57,7 @@
     void eventId;
     untrack(() => {
       list.selection.clear();
-      void photos.loadFirst();
+      void photos.loadFirst({ restore: true });
     });
   });
   $effect(() => list.listen());
@@ -83,7 +85,7 @@
       description="Photos of this event that you can see appear here."
     />
   {:else}
-    <FlatPhotoGrid photos={photos.items} {list} />
+    <FlatPhotoGrid pager={photos} {list} label="Photos of this event" />
     {#if photos.hasMore}
       <InfiniteFooter
         shown={photos.items.length}

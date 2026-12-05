@@ -13,14 +13,10 @@ const api = vi.hoisted(() => ({
 vi.mock('$lib/api_libraryThings', () => api);
 
 import ThingPhotos from '$components/library/things/ThingPhotos.svelte';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 
-class Observer {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-vi.stubGlobal('ResizeObserver', Observer);
+laidOut();
 
 const tile = (id: string) => ({
   image_id: id,
