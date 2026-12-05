@@ -1598,3 +1598,8 @@ target, the models ship with visible licence notices, and a 6 GB card is the rec
    backend of its own.
 10. **Terraform beside CloudFormation.** *Recommendation:* CloudFormation only at first, since the
     launch-stack link needs it. Add the Terraform module when a user asks.
+
+## Owner answers, 5 Dec 2026 (evening)
+
+- **Recommended answers:** every recommended answer in section 14 is accepted, except the cloud items below.
+- **Cloud:** no AWS account is set up and nothing is published yet. The lanes wire everything up and test it locally: templates, Packer builds, the first-boot flow. They also write user documentation for AWS, Vultr, DigitalOcean and any other provider that offers one-click or marketplace apps. Questions 5 (AWS account) and 9 (seller registration) wait until the owner decides to publish.

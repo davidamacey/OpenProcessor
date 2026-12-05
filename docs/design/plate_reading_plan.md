@@ -1033,3 +1033,9 @@ weights' licence. No owner check of set P transcriptions is needed (owner, 3 Dec
 - Reciprocal rank fusion: Cormack, Clarke and Buettcher, SIGIR 2009 (cited in the R3 note).
 - The deployment profiles plan: [deployment_profiles_plan.md](deployment_profiles_plan.md) (sections 6.1 to
   6.3, 6.6, 8, 9.2, 10.5 and its lanes 2, 3, 4, 7, 10 and 12).
+
+## Owner answers, 5 Dec 2026 (evening)
+
+- **Recommended answers:** every recommended answer is accepted, except questions 4, 5 and 6, which change as follows.
+- **Plate reader:** the plate reader (fast-plate-ocr) ships in the default install, and the owner accepts its weights as published. This replaces questions 4 and 5. It still reads side by side with PP-OCR, and their agreement marks a reading confident. Cloud images carry the reader too. ATTRIBUTION.md records the weights' unstated licence plainly.
+- **Eye-blink set:** HUST-LEBW is used locally, for numbers only, to see what it gives. This replaces question 6. Lane L18-R5B also surveys other research labs' open eye-state models and datasets, with their licences, before choosing the measurement.
