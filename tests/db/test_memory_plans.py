@@ -62,6 +62,10 @@ WHOLE_LIBRARY = {
     'kind history': {'entity_state'},
     'kept photo sets': {'entity_state'},
     'list total of a state': {'entity_state'},
+    # the standout rule judges every event of the library, 2,000 of them to a statement
+    # (``event_standout.PEOPLE_CHUNK``): their photos are most of the library, so one pass over the
+    # faces joined to the members is the plan that touches the fewest pages, not one index probe per photo
+    'people of events': {'faces'},
 }
 MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
 """The statements that read the photos of one entity: its primary key prefix, or one of the two partial
@@ -343,10 +347,17 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'ix_membership_state_subject',
                 person_reads.events_spanned(session, project, photos),
             )
+            every_event = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'event'",
+                    (project,),
+                ).fetchall()
+            ]
             await step(
                 'people of events',
-                'ix_faces_photo_key',
-                person_reads.people_of_events(session, project, events, 2),
+                None,
+                person_reads.people_of_events(session, project, every_event, 2),
             )
             stored = await step(
                 'stored page',
