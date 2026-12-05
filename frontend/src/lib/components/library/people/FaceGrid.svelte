@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * A grid of faces in the served order with its states: a skeleton while loading, the served
-   * reason when the read failed, the caller's empty state, and "Show more faces" for the next
-   * page. Selecting is the caller's set; the grid only draws and toggles. Only the rows near the
+   * reason when the read failed, the caller's empty state, and the next page, which
+   * loads by itself as the foot comes near (`InfiniteFooter`). Selecting is the caller's set; the grid only draws and toggles. Only the rows near the
    * screen are in the page (`VirtualList`).
    */
   import type { Snippet } from 'svelte';

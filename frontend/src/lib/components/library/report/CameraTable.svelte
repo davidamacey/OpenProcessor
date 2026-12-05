@@ -23,7 +23,7 @@
 
   const PAGE = 25;
   let shown = $state(PAGE);
-  // The busiest cameras first, so the rows a person sees before "Show more" are the ones that matter.
+  // The busiest cameras first, so the rows on screen before the next page loads are the ones that matter.
   const ranked = $derived([...cameras].sort((a, b) => b.photos - a.photos));
   const visible = $derived(ranked.slice(0, shown));
 
