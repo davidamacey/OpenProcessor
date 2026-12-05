@@ -2,7 +2,8 @@
 library's faces into persons, and the assignment of new faces to them. Both share one exclusive
 group, so they never write a project's person edges at the same time; each written chunk is
 idempotent, so both resume. The face thumbnail job writes the tiles of the faces they place; it
-writes no person edge, so it has a group of its own."""
+writes no person edge, so it has a group of its own. It is sliced: after ``slice_s`` it yields, so a long run
+of one library does not hold the single library worker against every other project's job."""
 
 from __future__ import annotations
 
@@ -43,5 +44,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * 3600,
         exclusive_group='library_face_thumbs',
         auto_resume=True,
+        pausable=True,
+        slice_s=600,
     ),
 )

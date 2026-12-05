@@ -855,11 +855,11 @@
       "max_attempts": 3,
       "max_queue_wait_s": 86400,
       "name": "library_face_thumbs",
-      "pausable": false,
+      "pausable": true,
       "project_scope": "project",
       "queue": "library",
       "runtime": "python",
-      "slice_s": null,
+      "slice_s": 600,
       "soft_limit_s": 3600,
       "task_name": "op.library_people.face_thumbs",
       "writes_store": false
