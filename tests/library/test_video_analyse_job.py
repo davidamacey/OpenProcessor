@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from _video_analyse_fakes import (
+    IMAGE_ID,
     FakeCtx,
     FakeDb,
     FakeEngine,
@@ -249,7 +250,6 @@ async def test_a_window_the_photo_engine_failed_whole_is_not_stored_empty_but_re
 @pytest.mark.parametrize(
     ('code', 'word'),
     [
-        (pb.VIDEO_UNREADABLE, 'video_unreadable'),
         (pb.VIDEO_TOO_LONG, 'video_too_long'),
         (pb.VIDEO_TOO_LARGE, 'video_too_large'),
         (pb.VIDEO_CORRUPT, 'video_corrupt'),
@@ -293,6 +293,32 @@ async def test_video_codec_asks_for_the_analysis_copy_and_reads_it_once_it_is_re
     assert w.paths == ['video_gpu', 'video_prepared']
     assert db.finished is not None
     assert db.finished[2] == 'video_prepared'
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_original_is_read_from_the_analysis_copy_before_it_is_refused() -> None:
+    """An action camera's HEVC with its data tracks was refused ``video_unreadable`` by the engine; the H.264
+    copy of the same file is something it reads."""
+    unreadable = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_UNREADABLE, detail='source bin'))
+    db = FakeDb()
+    db.copy_ready_after_request = True
+    w = world(Script([unreadable]), Script(THREE_WINDOWS), video=db)
+    await run(w)
+    assert db.copy_requests == 1
+    assert w.paths == ['video_gpu', 'video_prepared']
+    assert db.ledger == ('done', None)
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_engine_cannot_read_even_as_a_copy_is_refused_unreadable() -> None:
+    unreadable = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_UNREADABLE, detail='no stream'))
+    db = FakeDb()
+    db.copy_ready = True
+    w = world(Script([unreadable]), video=db)
+    result = await run(w)
+    assert w.paths == ['video_prepared']
+    assert db.ledger == ('failed', 'video_unreadable')
+    assert isinstance(result, JobResult)
 
 
 @pytest.mark.asyncio
@@ -366,6 +392,35 @@ async def test_a_full_waiting_line_is_waited_for_not_counted() -> None:
     assert w.db.ledger == ('done', None)
     assert w.sleeps[0] == 1.0
     assert sum(w.sleeps) == pytest.approx(30.0, abs=1.5)
+
+
+@pytest.mark.asyncio
+async def test_a_video_still_in_the_engine_from_an_earlier_call_is_cancelled_and_restarted() -> (
+    None
+):
+    """The job holds the video's exclusive claim, so a call the engine still holds for it is a stale one (a
+    worker that was restarted): cancel it and start again at once, with no failure counted."""
+    w = world(
+        Script((), client.VideoEngineAlreadyRunningError('video x is already in the engine')),
+        Script(THREE_WINDOWS),
+    )
+    result = await run(w)
+    assert w.db.ledger == ('done', None)
+    assert isinstance(result, JobResult)
+    assert w.engine.cancelled == [to_wire(IMAGE_ID)]
+    assert len(w.engine.requests) == 2
+    assert sum(w.sleeps) < 10.0
+
+
+@pytest.mark.asyncio
+async def test_a_stale_call_that_the_engine_never_lets_go_of_ends_in_the_failure_backoff() -> None:
+    stale = client.VideoEngineAlreadyRunningError('video x is already in the engine')
+    w = world(*[Script((), stale) for _ in range(40)])
+    with pytest.raises(JobFailedError) as failed:
+        await run(w)
+    assert failed.value.code == 'video_engine_unavailable'
+    assert 'already in the engine' in str(failed.value)
+    assert len(w.engine.cancelled) == len(w.engine.requests)
 
 
 @pytest.mark.asyncio

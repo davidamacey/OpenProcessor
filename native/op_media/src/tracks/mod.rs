@@ -40,8 +40,9 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// expects, so change it with any change that alters which points or stream facts a file gives
 /// (`tracks@2`: fixes with no satellite lock are dropped; `tracks@3`: GoPro speeds follow the
 /// ExifTool version's unit; `tracks@4`: a GoPro sample with a dilution of precision above 5 and a fix
-/// no receiver could have reached from its neighbours are dropped), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
-pub const READER_VERSION: &str = "tracks@4";
+/// no receiver could have reached from its neighbours are dropped; `tracks@5`: a QuickTime movie with no
+/// `ftyp` brand and a video track is a `mov`, not an unknown container), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@5";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.

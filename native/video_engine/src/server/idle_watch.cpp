@@ -49,6 +49,15 @@ void IdleWatch::loop() {
   }
 }
 
+void IdleWatch::cancel_video(const std::string& video_ref) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  for (auto& [key, watched] : watched_) {
+    if (watched.video_ref == video_ref) {
+      watched.context->TryCancel();
+    }
+  }
+}
+
 IdleWatch::Entry::Entry(IdleWatch& watch, ::grpc::ServerContext* context, std::string video_ref)
     : watch_(watch) {
   const std::lock_guard<std::mutex> lock(watch_.mu_);

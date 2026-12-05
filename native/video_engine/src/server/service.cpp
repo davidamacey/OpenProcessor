@@ -69,6 +69,9 @@ ServiceCounts EngineService::counts() const {
   if (admission_.cancel(request->video_ref()) == CancelWhere::kUnknown) {
     return refused(::grpc::StatusCode::NOT_FOUND, "no video " + request->video_ref());
   }
+  // The flag is seen by a call that polls; one blocked writing to a client that does not read never
+  // polls, so its context is cancelled too.
+  idle_watch_.cancel_video(request->video_ref());
   return ::grpc::Status::OK;
 }
 
@@ -155,7 +158,9 @@ ServiceCounts EngineService::counts() const {
     const double window_end_s = window ? event.window_end().end_s() : 0.0;
     if (!writer->Write(event)) {
       pipeline_.cancel(video_ref);
-      return call_gone(watch);
+      return admission_.cancelled(video_ref)
+                 ? refused(::grpc::StatusCode::CANCELLED, "cancelled by Cancel")
+                 : call_gone(watch);
     }
     watch.progress();
     if (finished) {

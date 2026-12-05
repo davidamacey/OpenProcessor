@@ -9,8 +9,12 @@ window the poster is cut from the best still of the first third and the video be
 
 No database session is held across a call to an engine: each write opens its own short transaction through the
 :class:`Ports`. Failures: a refusal of the engine is final (the ledger row is ``failed`` with the code as its
-reason) except ``video_codec``, which asks for the analysis copy and waits for it; an engine that is down or
-draining, or a window that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a video in
+reason) except ``video_codec`` and ``video_unreadable`` of the original, which ask for the analysis copy (an H.264
+transcode the engine reads) and wait for it, as the engine's own words for a file it cannot read are not proof that
+no decoder can; an engine that is down or
+draining, or a window that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a call the
+engine still holds for the video from an earlier attempt (this job owns the video's one analysis, so it is stale)
+is cancelled and the video started again within seconds, not counted as a failure; a video in
 flight when the engine fails twice is sent ``solo`` the next time and refused ``video_engine_failed`` the third.
 """
 
@@ -72,8 +76,16 @@ BUSY_WAIT_S: Final = 30.0
 SOLO_AFTER: Final = 2
 REFUSE_AFTER: Final = 3
 ANALYSIS_COPY: Final = 'analysis_copy'
+#: Refusals of the original that the analysis copy may cure: no NVDEC decoder for the codec or profile, or a file
+#: (an action camera's HEVC with data tracks) the engine's source bin could not be built for.
+COPY_REFUSALS: Final = frozenset({'video_codec', 'video_unreadable'})
 ENGINE_FAILED: Final = 'video_engine_failed'
 TICK_S: Final = 1.0
+#: Tries to take back a video the engine still holds from an earlier call, and the wait after each Cancel (the
+#: engine ends the stale call within a poll tick, or at once when it is blocked writing); past the tries the
+#: usual backoff counts it.
+TAKEOVER_TRIES: Final = 5
+TAKEOVER_WAIT_S: Final = 2.0
 
 REFUSALS: Final = {
     pb.VIDEO_UNREADABLE: 'video_unreadable',
@@ -151,6 +163,8 @@ class State:
     carry: Carry = field(default_factory=Carry)
     seen_events: int = 0
     """Events of the current stream (not kept): whether the engine had the video in flight when it failed."""
+    takeovers: int = 0
+    """Stale engine calls cancelled in this delivery (not kept)."""
 
     def wire(self) -> dict[str, Any]:
         return {
@@ -338,6 +352,12 @@ async def _read_stream(
             if kind == 'still':
                 await window.add(event.still)
             elif kind == 'refusal':
+                logger.warning(
+                    'video_refused',
+                    code=REFUSALS.get(event.refusal.code, 'video_unreadable'),
+                    detail=event.refusal.detail[:300],
+                    route=state.route,
+                )
                 return Refused(REFUSALS.get(event.refusal.code, 'video_unreadable'))
             else:
                 end = event.window_end
@@ -382,7 +402,12 @@ async def _attempt(
         request = build_request(
             facts, state, path=str(path), priority=priority, faces=ports.face_analysis
         )
-        return await _read_stream(ctx, ports, facts, state, url, request, _event_wait_s(status))
+        try:
+            return await _read_stream(ctx, ports, facts, state, url, request, _event_wait_s(status))
+        except engine_client.VideoEngineAlreadyRunningError:
+            # This job owns the video's one analysis (the exclusive group), so the engine's call is a stale one.
+            await ports.engine.cancel(url, request.video_ref)
+            raise
 
 
 async def _backoff(
@@ -456,7 +481,7 @@ async def _conclude(
         return await _finish(ports, facts, state)
     if not isinstance(outcome, Refused):
         return outcome
-    if outcome.code == 'video_codec' and state.route == VIDEO_GPU:
+    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU:
         if await ports.db.request_analysis_copy():
             state.route = VIDEO_PREPARED
             await ctx.checkpoint(state.wire())
@@ -482,6 +507,12 @@ async def analyse(ctx: JobContext, ports: Ports, *, priority: str) -> Stop:
             streamed = await _attempt(ctx, ports, facts, state, priority)
         except engine_client.VideoEngineBusyError:
             outcome = await _wait(ctx, ports, BUSY_WAIT_S)
+        except engine_client.VideoEngineAlreadyRunningError as exc:
+            state.takeovers += 1
+            if state.takeovers <= TAKEOVER_TRIES:
+                outcome = await _wait(ctx, ports, TAKEOVER_WAIT_S)
+            else:
+                outcome = await _backoff(ctx, ports, state, exc)
         except engine_client.VideoEngineRejectedError as exc:
             raise JobFailedError('video_engine_rejected', str(exc)) from None
         except (
