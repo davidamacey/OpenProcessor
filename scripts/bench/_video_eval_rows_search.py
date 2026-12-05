@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from scripts.bench._eval_api import ingest, paged, refuse, report_ingest_failures, wait_job
 from scripts.bench._video_eval_bars import (
     CAPTION_CUE_MISMATCHES,
@@ -39,6 +41,7 @@ from scripts.bench._video_eval_names import (
     ROUTE_PERSON,
     ROUTE_PERSON_PHOTOS,
     ROUTE_SEARCH,
+    ROUTE_VIDEO_FACE_TRACKS,
     ROUTE_VIDEO_PEOPLE,
 )
 from scripts.bench._video_set_v_input import Copy, Cue as SrtCue, SetV, truth_rows
@@ -115,15 +118,16 @@ def track_purity(
 
 
 def appearance_found(
-    row: dict[str, Any], spans: list[tuple[str, float, float]], person: str | None = None
+    row: dict[str, Any], spans: list[tuple[str | None, float, float]], person: str | None = None
 ) -> bool:
-    """A judged appearance is found when served spans (of ``person`` when given) cover enough of it."""
-    shared = sum(
-        overlap_s(s, e, row['start_s'], row['end_s'])
-        for pid, s, e in spans
-        if person in (None, pid)
-    )
-    return bool(shared >= APPEARANCE_MIN_OVERLAP * (row['end_s'] - row['start_s']))
+    """A judged appearance is found when served spans (of ``person`` when given) cover enough of it.
+
+    A span with ``end == start`` is a point (a face seen in one sample only): it has no length to share, so
+    it counts when it lies inside the appearance."""
+    mine = [(s, e) for pid, s, e in spans if person in (None, pid)]
+    shared = sum(overlap_s(s, e, row['start_s'], row['end_s']) for s, e in mine)
+    points = any(s == e and row['start_s'] <= s <= row['end_s'] for s, e in mine)
+    return points or bool(shared >= APPEARANCE_MIN_OVERLAP * (row['end_s'] - row['start_s']))
 
 
 def match_person(still_ids: set[str], photos_by_person: dict[str, set[str]]) -> str | None:
@@ -364,6 +368,22 @@ def served_spans(api: Any, image_id: str) -> list[tuple[str, float, float]]:
     return [(p['person_id'], s['start_s'], s['end_s']) for p in body['people'] for s in p['spans']]
 
 
+def face_tracks_of(api: Any, image_id: str) -> list[tuple[str | None, float, float]] | None:
+    """(person id or None, start, end) of every face track a video serves, whoever the face is; ``None`` when the
+    route answers 404 (a hide rule on a person in the video hides the whole video)."""
+    try:
+        return [
+            (t['person_id'], t['start_s'], t['end_s'])
+            for t in paged(
+                api, ROUTE_VIDEO_FACE_TRACKS.format(image_id), 'tracks', limit=FACE_TRACKS_PAGE
+            )
+        ]
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == HTTP_NOT_FOUND:
+            return None
+        raise
+
+
 def persons_of_stills(
     api: Any, items: dict[str, Item], judged: list[dict[str, Any]]
 ) -> dict[str, str]:
@@ -389,6 +409,15 @@ def _clipped(row: dict[str, Any], copy: Copy) -> dict[str, Any]:
     return {**row, 'start_s': max(row['start_s'], copy.offset_s), 'end_s': end}
 
 
+FACE_TRACKS_PAGE = 200  # the face-tracks route's largest page
+
+
+HTTP_NOT_FOUND = 404
+
+
+HIDDEN = 'not measurable: hidden by a rule (the face-tracks route answers 404)'
+
+
 def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     """Purity of the tracker's tracks, judged appearances found, tracks joining the person of the same actor's
     stills, and each such person's face count equal to stills plus exemplars.
@@ -396,22 +425,38 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     The truth names judged originals; every library copy of one is scored on its own, its served spans moved
     to the original's time (a cut of a film starts after the film's start).
 
-    The source is the tracks the video engine's tracker made: each span a video's people route serves is one
-    track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
+    Appearances found and joins are scored on every face track a video's face-tracks route serves (a track no
+    person holds yet still covers an appearance; only a track whose person is the stills' person joins). A
+    video that route answers 404 for (a hide rule on a person in it) is named not measurable, not scored as
+    having no tracks. Purity and the face count stay on the people route: each span it serves is one
+    placed track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
     letter); the bar is judged on the mean over tracks and the minimum over tracks is reported beside it."""
     set_v = ctx.need_set_v()
     judged = truth_rows(ctx.truth, set_v, 'people')
     items = library_items(ctx.api, library_tiles(ctx.api), set_v)
     person_of = persons_of_stills(ctx.api, items, judged)
     originals = {r['video'] for r in judged}
+    tracks: dict[str, list[tuple[str | None, float, float]]] = {}
+    hidden: list[str] = []
+    for v in sorted(originals):
+        for c in set_v.copies.get(v, ()):
+            if c.key not in items:
+                continue
+            found_tracks = face_tracks_of(ctx.api, items[c.key].image_id)
+            if found_tracks is None:
+                hidden.append(f'{c.key}: {HIDDEN}')
+            else:
+                tracks[c.key] = [
+                    (pid, s + c.offset_s, e + c.offset_s) for pid, s, e in found_tracks
+                ]
     served: dict[str, list[tuple[str, float, float]]] = {
-        c.key: [
+        key: [
             (pid, start + c.offset_s, end + c.offset_s)
-            for pid, start, end in served_spans(ctx.api, items[c.key].image_id)
+            for pid, start, end in served_spans(ctx.api, items[key].image_id)
         ]
         for v in sorted(originals)
         for c in set_v.copies.get(v, ())
-        if c.key in items
+        if (key := c.key) in tracks
     }
     frames = truth_rows(ctx.truth, set_v, 'people_frames')
     purities = [
@@ -427,13 +472,15 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
         for r in judged
         if r['live_action']
         for c in set_v.covering(r['video'], r['start_s'], r['end_s'])
-        if c.key in served
+        if c.key in tracks
     ]
-    found = sum(appearance_found(r, served[key]) for r, key in live)
+    found = sum(appearance_found(r, tracks[key]) for r, key in live)
     joinable = [(r, key) for r, key in live if r['label'] in person_of]
-    joined = sum(appearance_found(r, served[key], person_of[r['label']]) for r, key in joinable)
+    joined = sum(appearance_found(r, tracks[key], person_of[r['label']]) for r, key in joinable)
     mismatched = _face_count_mismatches(ctx.api, person_of, served)
     lost = not_measurable(set_v, originals)
+    if hidden:
+        lost = {'not_measurable': [*lost.get('not_measurable', []), *hidden]}
     return [
         judge_threshold(
             PEOPLE_PURITY, sum(p for p, _ in purities) / len(purities) if purities else None, len(purities),

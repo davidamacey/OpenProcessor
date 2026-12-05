@@ -46,6 +46,9 @@ ROUTE_SEARCH = '/library/search'
 ROUTE_VIDEO_PEOPLE = '/library/videos/{}/people'
 
 
+ROUTE_VIDEO_FACE_TRACKS = '/library/videos/{}/face_tracks'
+
+
 ROUTE_CAPTION = '/library/videos/{}/captions/{}.vtt'
 
 
@@ -173,6 +176,7 @@ ROUTES_TO_CONFIRM: tuple[str, ...] = (
     ROUTE_STORYBOARD,
     ROUTE_ANALYSE,
     ROUTE_VIDEO_PEOPLE,
+    ROUTE_VIDEO_FACE_TRACKS,
     ROUTE_CAPTION,
     ROUTE_PLAYBACK,
     ROUTE_HLS,

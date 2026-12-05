@@ -591,6 +591,14 @@ def test_text_row_needs_the_moment_within_two_seconds(tmp_path: Path) -> None:
     assert (row['verdict'], row['found_any_moment']) == ('fail', 1)
 
 
+def _tracks_of(persons: list[dict[str, Any]]) -> dict[str, Any]:
+    tracks = [
+        {'track_no': n, 'person_id': p['person_id'], 'start_s': sp['start_s'], 'end_s': sp['end_s']}
+        for n, (p, sp) in enumerate((p, sp) for p in persons for sp in p['spans'])
+    ]
+    return {'image_id': 'i1', 'tracks': tracks, 'next_cursor': None, 'note': ''}
+
+
 def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ve_ctx.Ctx:
     rows = [
         {
@@ -613,6 +621,7 @@ def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ve_ctx.Ctx:
     gets = fx.library([fx.tile('i1'), fx.tile('ph1', media_kind='photo')], {'i1': 'a.mp4'})
     gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
     gets['/library/videos/i1/people'] = {'people': persons}
+    gets['/library/videos/i1/face_tracks'] = _tracks_of(persons)
     gets['/library/people'] = {'people': [{'person_id': 'p1'}], 'next_cursor': None}
     gets['/library/people/p1/photos'] = {
         'photos': [{'image_id': 'ph1', 'media_kind': 'photo'}],
@@ -1344,3 +1353,78 @@ def test_the_kit_lists_every_photo_of_a_stack_not_one_per_stack() -> None:
     asked = [(path, params) for _verb, path, params in api.calls]
     assert asked[0] == ('/library/timeline/buckets', {'collapse_stacks': 'false'})
     assert asked[1][1]['collapse_stacks'] == 'false'
+
+
+def _track(s: float, e: float, person: str | None) -> dict[str, Any]:
+    return {'track_no': 0, 'person_id': person, 'start_s': s, 'end_s': e}
+
+
+def _tracks_ctx(tmp_path: Path, tracks: list[dict[str, Any]]) -> ve_ctx.Ctx:
+    """X's appearance is 0-10 s and Y's 20-30 s; the people route serves nobody, only face tracks exist."""
+    ctx = _people_ctx(tmp_path, [])
+    ctx.api.gets['/library/videos/i1/face_tracks'] = {
+        'image_id': 'i1',
+        'tracks': tracks,
+        'next_cursor': None,
+        'note': '',
+    }
+    return ctx
+
+
+def _found_and_joined(ctx: ve_ctx.Ctx) -> tuple[int, int, int]:
+    rows = {r['bar']: r for r in ve_rows_search.row_people(ctx)}
+    found, joined = rows[ve_bars.PEOPLE_APPEARANCES.name], rows[ve_bars.PEOPLE_JOIN.name]
+    return found['k'], joined['k'], joined['n']
+
+
+def test_people_row_a_track_no_person_holds_finds_the_appearance_but_does_not_join(
+    tmp_path: Path,
+) -> None:
+    ctx = _tracks_ctx(tmp_path, [_track(0, 10, None)])
+    assert _found_and_joined(ctx) == (1, 0, 1)
+
+
+def test_people_row_a_track_of_the_stills_person_finds_and_joins(tmp_path: Path) -> None:
+    ctx = _tracks_ctx(tmp_path, [_track(0, 10, 'p1')])
+    assert _found_and_joined(ctx) == (1, 1, 1)
+
+
+def test_people_row_a_track_of_another_person_finds_but_does_not_join(tmp_path: Path) -> None:
+    ctx = _tracks_ctx(tmp_path, [_track(0, 10, 'p9')])
+    assert _found_and_joined(ctx) == (1, 0, 1)
+
+
+def test_people_row_no_covering_track_finds_nothing(tmp_path: Path) -> None:
+    ctx = _tracks_ctx(tmp_path, [_track(12, 18, 'p1')])
+    assert _found_and_joined(ctx) == (0, 0, 1)
+
+
+def test_people_row_a_one_sample_track_inside_the_appearance_counts(tmp_path: Path) -> None:
+    assert _found_and_joined(_tracks_ctx(tmp_path, [_track(4, 4, None)])) == (1, 0, 1)
+    assert _found_and_joined(_tracks_ctx(tmp_path, [_track(15, 15, None)])) == (0, 0, 1)
+
+
+def test_people_row_reads_every_page_of_face_tracks(tmp_path: Path) -> None:
+    ctx = _tracks_ctx(tmp_path, [])
+    first = {'tracks': [_track(15, 18, None)], 'next_cursor': 'c2'}
+    second = {'tracks': [_track(0, 10, None)], 'next_cursor': None}
+    ctx.api.gets['/library/videos/i1/face_tracks'] = [first, second]
+    assert _found_and_joined(ctx)[0] == 1
+
+
+def _hidden(_params: dict[str, Any]) -> Any:
+    request = httpx.Request('GET', 'http://x/library/videos/i1/face_tracks')
+    raise httpx.HTTPStatusError(
+        'hidden', request=request, response=httpx.Response(404, request=request)
+    )
+
+
+def test_people_row_a_hidden_video_is_named_not_measurable_not_zero_tracks(tmp_path: Path) -> None:
+    ctx = _tracks_ctx(tmp_path, [])
+    ctx.api.gets['/library/videos/i1/face_tracks'] = _hidden
+    rows = {r['bar']: r for r in ve_rows_search.row_people(ctx)}
+    found = rows[ve_bars.PEOPLE_APPEARANCES.name]
+    assert found['n'] == 0
+    assert found['not_measurable'] == [
+        'a.mp4: not measurable: hidden by a rule (the face-tracks route answers 404)'
+    ]
