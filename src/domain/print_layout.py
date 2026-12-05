@@ -112,6 +112,11 @@ FRAME_CUT_COST: Final = 3.0
 as a fully blurred one, so such a photo goes to a small slot beside clean photos. A crop that leaves the cut
 subject out (``frame_to_aspect`` with ``drop_cuts``) is not charged. A guess; the gate counts
 the pages whose cut face is the original frame's (6 of the 8 fair pages of w13)."""
+UNUSED_COST: Final = 3.0
+"""Per whole page of live area that a page of several photos leaves empty because no slot reaches it (the band
+above and below a one-row template), the same as a fully blurred photo on a whole page. Three tall photos
+in the middle band cost 1.2 more than on a grid or two to a page, where a crop of a third of each photo is
+cheaper. A guess; the gate counts the pages the judges call unbalanced (w23: three tall photos in a band)."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""
@@ -180,6 +185,19 @@ class Template:
     @property
     def n_photos(self) -> int:
         return len(self.slots)
+
+    @property
+    def unused_share(self) -> float:
+        """The share of the live area outside the box that holds every slot: the band a one-row template
+        leaves above and below. The gaps between slots are not counted, and a page of one photo is a matte
+        (its caption line is not empty space), so it has none."""
+        if len(self.slots) < 2:
+            return 0.0
+        boxes = [slot.box for slot in self.slots]
+        reach = (max(b[2] for b in boxes) - min(b[0] for b in boxes)) * (
+            max(b[3] for b in boxes) - min(b[1] for b in boxes)
+        )
+        return max(0.0, round(1.0 - reach, 9))
 
 
 @dataclass(frozen=True)
@@ -548,8 +566,8 @@ class BookPlanner:
 
     def page_cost(self, i: int, template: Template) -> float:
         """The cost of a page of ``template`` that starts at photo ``i``: the area its crops throw away, what
-        the softness, small size and cut subjects of its photos cost in their slots, plus ``PAGE_COST`` (the
-        repeat cost is added by the programme)."""
+        the softness, small size and cut subjects of its photos cost in their slots, the band its slots leave
+        empty (``UNUSED_COST``), plus ``PAGE_COST`` (the repeat cost is added by the programme)."""
         key = (i, template.template_id)
         if key not in self._cost:
             slots = range(template.n_photos)
@@ -558,7 +576,7 @@ class BookPlanner:
                 quality_cost(self.photos[i + j], self.placed(i, template, j), self.frame)
                 for j in slots
             )
-            self._cost[key] = waste + quality + PAGE_COST
+            self._cost[key] = waste + quality + UNUSED_COST * template.unused_share + PAGE_COST
         return self._cost[key]
 
     def letterboxes(self, i: int, template: Template) -> bool:

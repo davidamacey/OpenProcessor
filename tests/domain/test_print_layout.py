@@ -446,7 +446,7 @@ def test_every_text_lies_inside_the_safe_area() -> None:
 def test_no_slot_puts_a_grown_face_outside_the_safe_area_or_a_slot_outside_the_bleed() -> None:
     seen_bleed_slot = False
     for profile_id in ('prodigi_book', 'lulu_interior', 'shop_bleed'):
-        for seed in range(3):
+        for seed in range(8):
             book = _book(60, profile_id, 'a4_portrait', seed=seed + 10)
             photos = {p.photo_key: p for p in _photos(60, seed=seed + 10)}
             for page in book.pages:
@@ -454,7 +454,7 @@ def test_no_slot_puts_a_grown_face_outside_the_safe_area_or_a_slot_outside_the_b
                 bx0, by0, bx1, by1 = page.frame.bleed_box
                 for slot in page.slots:
                     assert _inside(slot.box_mm, (bx0, by0, bx1, by1), 0.011)
-                    seen_bleed_slot |= slot.box_mm[0] < 0
+                    seen_bleed_slot |= slot.box_mm[0] < 0 or slot.box_mm[2] > page.frame.trim_w_mm
                     placed = pl.Placed(slot.box_mm, slot.crop, slot.fit, 0.0)
                     for f in pl.faces_in_mm(photos[slot.photo_key], placed):
                         assert _inside(f, (sx0, sy0, sx1, sy1), 0.02), (profile_id, slot.slot_id)
@@ -974,3 +974,36 @@ def test_a_slot_crop_leaves_out_a_background_face_the_photos_frame_cuts_and_is_n
     assert not frame_cut(photo.subject, placed.crop)
     shown = dataclasses.replace(placed, crop=FULL_FRAME)
     assert pl.quality_cost(photo, shown, frame) > pl.quality_cost(photo, placed, frame)
+
+
+def _unused_band(book: pl.BookLayout) -> list[float]:
+    """Per body page, the share of the live area left empty by a band the page's slots do not reach."""
+    by_id = {t.template_id: t for t in pl.load_templates()}
+    out = []
+    for page in book.pages:
+        if page.role != 'photos' or len(page.slots) < 2:
+            continue
+        boxes = [s.box for s in by_id[page.template_id].slots]
+        reach = (max(b[2] for b in boxes) - min(b[0] for b in boxes)) * (
+            max(b[3] for b in boxes) - min(b[1] for b in boxes)
+        )
+        out.append(1.0 - reach)
+    return out
+
+
+def test_a_template_with_a_band_no_slot_reaches_has_that_band_as_its_unused_share() -> None:
+    by_id = {t.template_id: t for t in pl.load_templates()}
+    assert by_id['book_3_row'].unused_share == pytest.approx(0.4)
+    assert by_id['book_3_stack'].unused_share == 0.0
+    assert by_id['book_4_grid'].unused_share == 0.0
+    assert by_id['book_1_caption'].unused_share == 0.0
+
+
+def test_three_tall_photos_are_not_placed_in_a_one_row_band_that_leaves_the_page_empty_above_and_below() -> (
+    None
+):
+    tall = PhotoSubject(4000, 6000, faces=((0.4, 0.2, 0.6, 0.35),))
+    photos = [pl.BookPhoto(k, tall) for k in range(1, 13)]
+    square = CAT.page_size('square_8_5in')
+    book = pl.layout_book(photos, CAT.profile('office'), square, _opts())
+    assert max(_unused_band(book), default=0.0) < 0.1
