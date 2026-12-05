@@ -11,6 +11,16 @@ code as it stands on `int/consolidate` at `2d3ce911b`. The private files are cit
 Apple text, label, threshold or value appears in this file, and no name, face, place or date from the
 owner's library does either: the numbers about that library are aggregates.
 
+**Owner answers to the first batch of questions (4 December 2026; the plan's recommendations were taken).**
+
+* Q1: the library may know which person is the owner, as an optional setting (`me_person`).
+* Q2: a position may be estimated from nearby GPS photos or a GPX track, for memories only (never written
+  to `photo_state`).
+* Q3: standout days without evidence of travel do not become trips.
+
+Q4 to Q6 (section 16, batch 2) are still open; their recommended answers stand until the owner says
+otherwise.
+
 ---------------------------------------------------------------------------------------------------
 
 ## 1. The user's job: what the owner gets
