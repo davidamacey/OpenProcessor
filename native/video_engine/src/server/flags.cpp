@@ -71,7 +71,7 @@ std::string usage() {
          "  --drain-seconds N         grace for running videos on SIGTERM (30)\n"
          "  --idle-timeout-seconds N  free a call with no progress to its client after N s (600)\n"
          "  --config-dir DIR --models-dir DIR --engine-dir DIR --parser-lib FILE\n"
-         "  --detector-precision fp16|int8   --face-path P|F|none (P)\n"
+         "  --detector-precision fp16|int8   --face-path F|P|none (F)\n"
          "  --probe-address ADDR --probe-timeout-ms N   for --probe\n";
 }
 

@@ -48,9 +48,9 @@ TEST(Flags, ServeWithItsDefaults) {
   EXPECT_EQ(flags.pipeline.detector_precision, "fp16");
 }
 
-TEST(Flags, TheFacePathIsPFFOrNone) {
-  EXPECT_EQ(flags_of(parse_flags(serving_args())).pipeline.face_path, "P");
-  EXPECT_EQ(flags_of(parse_flags(serving_args({"--face-path=F"}))).pipeline.face_path, "F");
+TEST(Flags, TheFacePathIsFPOrNoneAndDefaultsToTheFacePrimaryRv6Chose) {
+  EXPECT_EQ(flags_of(parse_flags(serving_args())).pipeline.face_path, "F");
+  EXPECT_EQ(flags_of(parse_flags(serving_args({"--face-path=P"}))).pipeline.face_path, "P");
   EXPECT_EQ(flags_of(parse_flags(serving_args({"--face-path=none"}))).pipeline.face_path, "none");
   EXPECT_NE(refusal_of(parse_flags(serving_args({"--face-path=X"}))).find("--face-path"),
             std::string::npos);
