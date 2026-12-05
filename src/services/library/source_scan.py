@@ -58,6 +58,7 @@ from src.domain.sidecar_tags import sidecar_relative
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 from src.services.jobs.bound import bound_job_project
+from src.services.jobs.front_outage import through_front_outage
 from src.services.library.health_report import (
     MissingPhoto,
     RootReading,
@@ -513,4 +514,6 @@ async def run(ctx: JobContext) -> JobResult:
     """``library_source_scan``: every folder source of the project."""
     async with bound_job_project(ctx) as project_id:
         sources = [s for s in await list_sources() if s.backend == 'folder']
-        return await scan_sources(ctx, get_photo_path_client(), project_id, sources)
+        return await through_front_outage(
+            lambda: scan_sources(ctx, get_photo_path_client(), project_id, sources)
+        )

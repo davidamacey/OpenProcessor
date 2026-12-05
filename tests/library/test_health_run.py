@@ -12,9 +12,12 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tenacity import wait_none
 
+from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.config.job_kinds.library_health import KINDS as HEALTH_KINDS
 from src.config.job_kinds.library_source_scan import KINDS as SCAN_KINDS
+from src.services.jobs import front_outage
 from src.services.library import health_run
 from src.tasks.runtime.context import JobResult
 
@@ -90,3 +93,23 @@ async def test_a_cancelled_scan_ends_the_job_before_the_checks(
     done = await health_run.run(object())  # type: ignore[arg-type]
     assert world.calls == ['scan']
     assert done.result == {'cancelled': True}
+
+
+@pytest.mark.asyncio
+async def test_the_health_job_waits_out_a_front_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(front_outage, 'FRONT_OUTAGE_WAIT', wait_none())
+    world = World(JobResult({'scanned': 1}))
+    real_scan = world.scan_sources
+    failures = {'n': 2}
+
+    async def flaky(*args: Any) -> Any:
+        if failures['n']:
+            failures['n'] -= 1
+            raise PhotoPathUnavailableError('frame-engine host not resolvable')
+        return await real_scan(*args)
+
+    world.scan_sources = flaky  # type: ignore[assignment]
+    _install(monkeypatch, world)
+    result = await health_run.run(SimpleNamespace(project_slug='p'))  # type: ignore[arg-type]
+    assert result.result == {'checked': 3}
+    assert failures['n'] == 0
