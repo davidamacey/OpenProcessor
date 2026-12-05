@@ -122,7 +122,7 @@ class Owner:
         assert made.status_code in (200, 201), made.text
         token = SETUP_TOKEN.search(made.text)
         assert token, 'the admin route answered no setup link'
-        return email, str(_find(made.json(), 'id')), token.group(1)
+        return email, str(_find(made.json(), 'user_id')), token.group(1)
 
 
 def _find(obj: Any, key: str) -> Any:
@@ -151,6 +151,9 @@ def page(browser: Any, origin: str) -> Any:
     context = browser.new_context(ignore_https_errors=True)
     page = context.new_page()
     page.goto(f'{origin}/')
+    page.wait_for_url(
+        '**/login**'
+    )  # the app redirects an anonymous visitor; evaluating before it races the navigation
     cdp = context.new_cdp_session(page)
     cdp.send('WebAuthn.enable')
     page.authenticator = cdp.send(
