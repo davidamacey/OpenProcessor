@@ -662,8 +662,6 @@ const PENDING_ROUTES: Array<{
   chapter: number;
   scope?: 'global';
 }> = [
-  { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
-  { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
   { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
 ];

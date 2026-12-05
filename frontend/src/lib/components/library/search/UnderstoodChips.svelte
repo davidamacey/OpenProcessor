@@ -56,6 +56,10 @@
     meaning: 'search',
     rule: 'rules',
     pet: 'things',
+    favourite: 'favourite',
+    text: 'type',
+    media: 'video',
+    colour: 'colour',
   };
 
   // An offered chip with terms is one the person can turn on; a meaning holds only words.

@@ -39,6 +39,21 @@ const rows = (host: HTMLElement) => [
 ];
 
 describe('UnderstoodChips', () => {
+  it("draws a question's own chips (favorite, text, video, color) with icons of their own", () => {
+    const kinds = ['meaning', 'favourite', 'text', 'media', 'colour'];
+    const host = mountUi(UnderstoodChips, {
+      understood: understood(
+        kinds.map((kind) =>
+          chip({ chip_id: `${kind}:1`, kind, label: `Served ${kind}` }),
+        ),
+      ),
+      ...handlers,
+    });
+    const shapes = rows(host).map((row) => row.querySelector('svg')?.innerHTML ?? '');
+    // the meaning chip draws the search glass, the fallback of a kind with no icon
+    expect(new Set(shapes).size).toBe(kinds.length);
+  });
+
   it('draws one chip per served chip with its served label and an icon of its kind', () => {
     const kinds = [
       'person',

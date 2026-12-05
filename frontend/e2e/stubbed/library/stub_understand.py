@@ -29,15 +29,11 @@ from stub_places_search import NO_FILTER
 
 
 OFFERED_KINDS = frozenset({'keyword', 'class', 'rule', 'meaning'})
-MODEL_LABEL = 'Qwen3-VL 4B'
-ASK_NOTE = 'The question was understood with the help of the model.'
-REFUSED_NOTE = (
-    'The model on another machine is not used for questions. Questions stay on this host.'
-)
-FAILED_NOTE = 'The model is not running.'
-OFF_NOTE = 'Questions are turned off in the settings.'
+ASK_NOTE = 'Read from the words of the question and what the library holds; no model was asked.'
+FAILED_NOTE = 'The question could not be read. Try again.'
+OFF_NOTE = 'Questions are off in the library settings, under Search.'
 FAILURE = {'detail': 'The sentence could not be read. Try again in a moment.'}
-ASK_FAILURE = {'detail': 'The model did not answer. Try again in a moment.'}
+ASK_FAILURE = {'detail': 'The question did not arrive. Try again in a moment.'}
 
 RULE_JSON = json.dumps(
     {
@@ -108,7 +104,8 @@ CAMERA = chip(
     'camera-make:FUJIFILM', 'camera', 'FUJIFILM', 'my Fuji', camera_model=['X-T4', 'X100V']
 )
 CAT = chip('class:cat', 'class', 'Cat', 'cats', class_name=['cat'])
-PIZZA_MODEL = chip('keyword:pizza', 'keyword', 'pizza', 'pizza', source='model', keyword=['pizza'])
+PIZZA = chip('keyword:pizza', 'keyword', 'pizza', 'pizza', keyword=['pizza'])
+FAVOURITES = chip('favourite:true', 'favourite', 'Favorites', 'favourite', favourite=True)
 
 # folded sentence -> (chips, words, unsure, note); the alternatives of a chip are in `ALTERNATIVES`.
 SENTENCES: dict[str, tuple[list[dict[str, Any]], str | None, bool, str | None]] = {
@@ -122,8 +119,7 @@ SENTENCES: dict[str, tuple[list[dict[str, Any]], str | None, bool, str | None]] 
 ALTERNATIVES = {PARIS_CITY['chip_id']: PARIS_PERSON, PARIS_PERSON['chip_id']: PARIS_CITY}
 # folded question -> (state, chips, words, note)
 QUESTIONS: dict[str, tuple[str, list[dict[str, Any]], str | None, str]] = {
-    'what did we eat in italy 2019': ('done', [ITALY, Y2019, PIZZA_MODEL], None, ASK_NOTE),
-    'refuse me': ('refused', [], None, REFUSED_NOTE),
+    'my favourite pizza in italy 2019': ('done', [FAVOURITES, ITALY, Y2019, PIZZA], None, ASK_NOTE),
     'fail me': ('failed', [], None, FAILED_NOTE),
     'turned off': ('off', [], None, OFF_NOTE),
 }
@@ -219,9 +215,9 @@ def serve_understand(
         jobs[job_id] = (body['question'].strip().lower(), 0)
         return {
             'kind': 'library_search_ask',
-            'kind_label': 'Question',
+            'kind_label': 'Reading the question',
             'id': job_id,
-            'label': 'Reading a question',
+            'label': 'Reading the question',
             'started_at': None,
         }
 
@@ -254,7 +250,7 @@ def serve_understand(
             state=state,
             understood=found,
             note=note,
-            model_label=MODEL_LABEL if state == 'done' else None,
+            model_label=None,
         )
 
     stub.on('GET', r'/library/search/understand$', understand)

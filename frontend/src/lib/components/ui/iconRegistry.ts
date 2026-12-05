@@ -105,6 +105,7 @@ import Unlink from '@lucide/svelte/icons/unlink';
 import CalendarDays from '@lucide/svelte/icons/calendar-days';
 import Plane from '@lucide/svelte/icons/plane';
 import Music from '@lucide/svelte/icons/music';
+import Palette from '@lucide/svelte/icons/palette';
 import Pause from '@lucide/svelte/icons/pause';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Bookmark from '@lucide/svelte/icons/bookmark';
@@ -203,6 +204,7 @@ export const ICONS = {
   // `archived` and `location` are badge names too.
   library: Images,
   favourite: Heart,
+  colour: Palette,
   map: MapIcon,
   location: MapPin,
   album: BookImage,
