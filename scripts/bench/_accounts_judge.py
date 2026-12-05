@@ -34,9 +34,13 @@ def _public(method: str, path: str) -> bool:
 
 def _expected_refusal(path: str) -> tuple[int, str | None, str | None]:
     """``(status, detail.error, top-level code)`` of a guarded operation with no credential at the app origin:
-    the front answers a core route it does not proxy with its own 404, every other route is the app's 401."""
+    the front answers a core route it does not proxy with its own 404, a link visitor's route is 404 ``share_not_found``, every other route is the app's 401."""
     if wire.not_proxied(path):
         return 404, None, wire.NOT_SERVED_HERE
+    if path.startswith(
+        wire.LINK_PREFIX
+    ):  # a link visitor's route: no link cookie answers 404, never revealing the link
+        return 404, wire.SHARE_NOT_FOUND, None
     return 401, wire.NOT_SIGNED_IN, None
 
 

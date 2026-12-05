@@ -38,6 +38,7 @@ VIDEO_SUFFIXES: Final = frozenset({'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.av
 REDEEM_TRIES: Final = 5
 RETRY_DEFAULT_S: Final = 30.0
 RETRY_MAX_S: Final = 120.0
+BUSY_RETRIES: Final = 5
 PEOPLE: Final = (  # account name -> role; the first three are the gate's accounts, the rest fill the matrix
     ('partner', 'user'), ('family', 'user'), ('viewer', 'user'), ('contributor', 'user'), ('editor', 'user'),
     ('member', 'user'), ('stranger', 'user'), ('admin2', 'admin'), ('other', 'user'), ('disabled', 'user'),
@@ -241,7 +242,7 @@ def empty_trash(owner: Caller, library: str) -> None:
     dry = need(
         owner.send('POST', f'{library}/trash/empty', json={'dry_run': True}), 'trash dry run'
     ).json()
-    count = int(dry.get('confirm_count', dry.get('count', 0)))
+    count = int(dry['n_photos']) + int(dry['n_videos'])  # what the real call must confirm
     done = need(
         owner.send(
             'POST', f'{library}/trash/empty', json={'dry_run': False, 'confirm_count': count}
@@ -322,9 +323,17 @@ def person_of_identity(
 
 def group_people(owner: Caller, library: str) -> None:
     """A full people-grouping run, waited for (the product groups one-by-one uploads only later)."""
-    ref = need(
-        owner.send('POST', f'{library}/people/grouping/runs', json={'mode': 'full'}),
-        'people grouping',
-    ).json()
+    path = f'{library}/people/grouping/runs'
+    for _ in range(BUSY_RETRIES):
+        started = owner.send('POST', path, json={'mode': 'full'})
+        busy = started.status == 409 and started.code == 'job_busy'
+        if not busy:
+            break
+        active = started.pick(
+            'active_job_id'
+        )  # a grouping the processing started: let it end, then ask for ours
+        if active:
+            wait_job(owner, str(active), library=library)
+    ref = need(started, 'people grouping').json()
     if wait_job(owner, str(ref['id']), library=library) != 'completed':
         refuse('the full people-grouping run did not complete: no planted person can be ruled')

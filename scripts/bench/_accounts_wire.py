@@ -60,8 +60,16 @@ PUBLIC_OPS: Final = frozenset(
         ('POST', f'{AUTH}/passkey/sign_in/verify'),
         ('GET', OIDC_START),
         ('GET', OIDC_CALLBACK),
+        ('GET', f'{API}/maintenance'),
+        ('GET', f'{API}/notifications/unsubscribe/{{token}}'),
+        ('POST', f'{API}/notifications/unsubscribe/{{token}}'),
+        ('POST', f'{API}/s/open'),
+        ('POST', f'{API}/s/{{link_id}}/password'),
+        ('POST', f'{AUTH}/device/token'),
     }
 )
+LINK_PREFIX: Final = f'{API}/s/'
+SHARE_NOT_FOUND: Final = 'share_not_found'
 PROBES: Final = ('/live', '/ready', '/health')
 METRICS: Final = '/metrics'
 NOT_SERVED_HERE: Final = 'not_served_here'

@@ -52,7 +52,7 @@ class FakeFront:
             (
                 'POST',
                 r'/trash/empty$',
-                lambda *_: self.json({'confirm_count': 1, 'job_id': 'job-1'}),
+                self.empty_trash,
             ),
             ('POST', r'/people/grouping/runs$', lambda *_: self.json({'id': 'job-1'})),
             (
@@ -86,11 +86,8 @@ class FakeFront:
             ),
             ('POST', r'/account/groups$', lambda *_: self.json({'group_id': 'group-1'}, 201)),
             ('PUT', r'/members$', lambda *_: self.json({})),
-            (
-                'POST',
-                r'/api_keys$',
-                lambda *_: self.json({'secret': 'opk_' + uuid.uuid4().hex}, 201),
-            ),
+            ('GET', r'/api_keys$', self.key_page),
+            ('POST', r'/api_keys$', self.make_key),
         ]
 
     def transport(self) -> httpx.MockTransport:
@@ -140,6 +137,28 @@ class FakeFront:
             self.images[iid] = n
             results.append({'source_identifier': n, 'image_id': iid, 'status': 'success'})
         return self.json({'summary': {}, 'results': results})
+
+    def empty_trash(
+        self, path: str, body: dict[str, Any], request: httpx.Request
+    ) -> httpx.Response:
+        """The product's shape: the dry run counts ``n_photos`` and ``n_videos``; the real call must confirm their sum."""
+        counts = {'n_photos': 1, 'n_videos': 0}
+        if body['dry_run']:
+            return self.json({**counts, 'job_id': None})
+        if body.get('confirm_count') != 1:
+            return self.json({'detail': {'error': 'confirm_mismatch'}}, 409)
+        return self.json({**counts, 'job_id': 'job-1'}, 202)
+
+    def key_page(self, path: str, body: dict[str, Any], request: httpx.Request) -> httpx.Response:
+        return self.json(
+            {'library_options': [{'label': s, 'value': 'wire-' + s} for s in self.projects]}
+        )
+
+    def make_key(self, path: str, body: dict[str, Any], request: httpx.Request) -> httpx.Response:
+        project = body.get('project_id')
+        if project is not None and project.removeprefix('wire-') not in self.projects:
+            return self.json({'detail': {'error': 'project_not_found'}}, 404)
+        return self.json({'secret': 'opk_' + uuid.uuid4().hex}, 201)
 
     def photo(self, path: str, body: dict[str, Any], request: httpx.Request) -> httpx.Response:
         name = self.images.get(path.rsplit('/', 1)[-1], '')

@@ -7,6 +7,7 @@ import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -1177,3 +1178,85 @@ def test_a_plain_http_base_is_refused() -> None:
         share_eval.main(
             ['--row', 'authz', '--work', '/nonexistent-ek', '--base', 'http://front.test']
         )
+
+
+def test_a_library_suffix_makes_new_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prepare, 'write_exif_time', lambda p, t: None)
+    monkeypatch.setattr(prepare, 'write_marker', lambda p, s: None)
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    fake = FakeFront()
+    front = Caller('front', 'https://front.test', ORIGIN, transport=fake.transport())
+    world = prepare.run_prepare(
+        front, tmp_path / 'work', owner_email='owner@example.test', owner_password='pw-' + 'x' * 20,
+        setup_link=None, seed=0, sources=sources(tmp_path), library_suffix='-w20',
+    )  # fmt: skip
+    assert set(world.projects.values()) == {s + '-w20' for s in sw.PROJECT_SLUGS.values()}
+    assert set(fake.projects) == set(world.projects.values())
+
+
+def test_a_people_grouping_that_meets_a_running_one_waits_for_it_and_asks_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    posts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            posts.append(1)
+            if len(posts) == 1:
+                return httpx.Response(
+                    409, json={'detail': {'error': 'job_busy', 'active_job_id': 'auto-1'}}
+                )
+            return httpx.Response(202, json={'id': 'ours'})
+        return httpx.Response(200, json={'status': 'completed'})
+
+    owner = Caller('front', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
+    sw.group_people(owner, '/curation/projects/p/library')
+    assert len(posts) == 2
+
+
+def test_a_zip_that_ends_with_errors_is_read_not_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.bench import _share_rows_privacy as privacy
+
+    monkeypatch.setattr(privacy.time, 'sleep', lambda s: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            return httpx.Response(202, json={'id': 'z1'})
+        if request.url.path.endswith('/file'):
+            return httpx.Response(200, content=b'PK')
+        return httpx.Response(200, json={'state': 'completed_with_errors'})
+
+    visitor = Caller(
+        'visitor', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler)
+    )
+    assert privacy.fetch_zip(visitor, 'link-1') == ('z1', b'PK')
+
+
+def test_the_email_row_is_skipped_when_mailpit_cannot_be_reached() -> None:
+    def runner(argv: list[str], stdin: bytes | None, timeout: float) -> bytes:
+        raise RuntimeError('http://mailpit:8025/api/v1/messages exited 127')
+
+    run = SimpleNamespace(stack=Stack('op-live', runner=runner))
+    result = ROWS['email'](run)  # type: ignore[arg-type]
+    assert result.skipped
+    assert 'Mailpit' in result.skipped
+
+
+def test_every_choice_may_serve_the_picture_size() -> None:
+    from scripts.bench import _share_judge as judge
+
+    for choice in ('keep', 'coarse', 'drop', 'strip'):
+        assert judge.photo_fields_problems(choice, {'width': 4000, 'height': 3000}) == []
+
+
+def test_the_wait_after_a_password_lock_follows_retry_after() -> None:
+    from scripts.bench import _share_rows_access as access
+
+    locked = SimpleNamespace(headers={'retry-after': '840'})
+    assert access.lock_wait_s(locked) == 842.0
+    assert access.lock_wait_s(SimpleNamespace(headers={})) == access.LOCK_WAIT_MAX_S

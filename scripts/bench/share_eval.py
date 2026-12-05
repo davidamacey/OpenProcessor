@@ -87,6 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--data-root', type=Path, help='the public data sets (--prepare and --timing)')
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument(
+        '--library-suffix',
+        default='',
+        help='appended to every library slug, so a run makes new libraries',
+    )
     ap.add_argument('--owner-email')
     ap.add_argument('--owner-password-file', type=Path)
     ap.add_argument(
@@ -135,7 +140,7 @@ def run_prepare(args: argparse.Namespace) -> int:
         refuse('--prepare needs --work, --owner-email and --owner-password-file')
     world = prepare.run_prepare(
         front_caller(args), args.work, owner_email=args.owner_email, owner_password=_secret(args.owner_password_file) or '',
-        setup_link=_secret(args.setup_link_file), seed=args.seed, data_root=args.data_root,
+        setup_link=_secret(args.setup_link_file), seed=args.seed, data_root=args.data_root, library_suffix=args.library_suffix,
     )  # fmt: skip
     print(json.dumps({'prepared': True, 'accounts': sorted(world.accounts), 'projects': world.projects,
                       'links': sorted(world.links), 'manifest': planted.Manifest.from_json((args.work / 'manifest.json').read_text()).counts()}))  # fmt: skip

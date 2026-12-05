@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from scripts.bench._share_http import Answer, Caller
     from scripts.bench._share_run import Run
 
+LOCK_WAIT_MAX_S: Final = 960.0  # the 15-minute window of ten wrong passwords, and a little over
 WINDOW_WAIT_S: Final = 62.0  # a per-minute window of the limiter, waited out between steps
 PACE_PER_MINUTE: Final = 25  # under the open route's 30 a minute
 BURST_ADDRESS: Final = '198.51.100.{n}'
@@ -423,9 +424,18 @@ def password(run: Run) -> RowResult:
         res.detail['not_run'] = [
             'another address opens it, and 100 an hour lock it for all: need --from-trusted-proxy'
         ]
+    sleeper()(
+        min(lock_wait_s(wrong[-1]), LOCK_WAIT_MAX_S)
+    )  # the same address opens the link again once the lock ends
     res.checks += password_change_checks(run, link)
     run.world.save(run.work)  # the link's password changed on the server
     return res
+
+
+def lock_wait_s(locked: Any) -> float:
+    """Seconds until a locked answer's ``Retry-After`` ends (a little over, a moving window rounds up)."""
+    after = locked.headers.get('retry-after', '')
+    return float(after) + 2.0 if after.isdigit() else LOCK_WAIT_MAX_S
 
 
 def link_lock_checks(run: Run, link: dict[str, Any], path: str) -> list[judge.Check]:

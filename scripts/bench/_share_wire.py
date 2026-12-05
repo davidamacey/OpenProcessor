@@ -81,11 +81,16 @@ DETAIL_OPTIONAL: Final = (
     'width',
     'height',
 )
+PICTURE_SIZE: Final = frozenset(
+    {'width', 'height'}
+)  # what `strip` serves alone; every other choice serves them too
 DETAIL_FIELDS: Final = {
-    'keep': frozenset({'taken', 'place', 'position', 'camera', 'lens', 'exposure', 'file_name'}),
-    'coarse': frozenset({'taken', 'place', 'position', 'camera', 'lens', 'exposure'}),
-    'drop': frozenset({'taken', 'camera', 'lens', 'exposure'}),
-    'strip': frozenset({'width', 'height'}),
+    'keep': frozenset({'taken', 'place', 'position', 'camera', 'lens', 'exposure', 'file_name'})
+    | PICTURE_SIZE,
+    'coarse': frozenset({'taken', 'place', 'position', 'camera', 'lens', 'exposure'})
+    | PICTURE_SIZE,
+    'drop': frozenset({'taken', 'camera', 'lens', 'exposure'}) | PICTURE_SIZE,
+    'strip': PICTURE_SIZE,
 }
 # Fields a share answer never carries (INTERFACE section 10): text read from a photo, boxes, a person's choices.
 NEVER_SERVED: Final = (

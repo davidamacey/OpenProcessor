@@ -152,7 +152,10 @@ def prepare_shares(
             f'grant {name}',
         )
         world.ids.setdefault('grants', {})[name] = str(grant.pick('grant_id'))
-    group = sw.need(owner.send('POST', f'{w.U}/groups', json={'name': 'ek15 family'}), 'group')
+    group = sw.need(
+        owner.send('POST', f'{w.U}/groups', json={'name': f'ek15 family {world.projects["main"]}'}),
+        'group',
+    )
     world.ids['group_id'] = str(group.pick('group_id'))
     member = world.accounts['member']['user_id']
     sw.need(
@@ -266,17 +269,25 @@ def prepare_people(
     world.ids['never_share'] = split.never_share
 
 
-def make_keys(world: sw.World, viewer: Caller) -> None:
-    """Keys of the viewer: one with ``library.read`` and one limited to the main library."""
+def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
+    """A ``library.read`` key of the viewer, and one of the owner limited to another library than the shared one (only
+    a library's own people list it on the key page: the viewer, who holds an album share, is answered 404
+    project_not_found, and an owner key limited to the shared library would simply work on it)."""
     sw.step_up(viewer, world.accounts['viewer']['password'])
+    sw.step_up(owner, world.accounts['owner']['password'])
     plain = sw.need(
         viewer.send(
             'POST', f'{w.U}/api_keys', json={'name': 'ek15 read', 'scopes': list(KEY_SCOPES)}
         ),
         'read key',
     )
+    options = (
+        sw.need(owner.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
+        or []
+    )  # the project list carries no wire id; the key page names each library by it
+    other = next(o['value'] for o in options if o.get('label') == world.projects['faces_b'])
     limited = sw.need(
-        viewer.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': world.ids.get('main_project_id')}),
+        owner.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': other}),
         'limited key',
     )  # fmt: skip
     world.ids['keys'] = {
@@ -289,6 +300,7 @@ def run_prepare(
     front: Caller, work: Path, *, owner_email: str, owner_password: str, setup_link: str | None, seed: int,
     sources: planted.Sources | None = None,
     data_root: Path | None = None,
+    library_suffix: str = '',
 ) -> sw.World:  # fmt: skip
     work.mkdir(parents=True, exist_ok=True)
     if sources is None:
@@ -296,7 +308,9 @@ def run_prepare(
             refuse('--prepare needs --data-root (the public data sets)')
         sources = planted.Sources.load(data_root)
     src = sources
-    world = sw.World(projects=dict(sw.PROJECT_SLUGS))
+    world = sw.World(
+        projects={role: slug + library_suffix for role, slug in sw.PROJECT_SLUGS.items()}
+    )
     owner = (
         sw.redeem(front, 'owner', setup_link, owner_password)
         if setup_link
@@ -315,19 +329,10 @@ def run_prepare(
     }
     m = planted.plan_main(src, seed)
     prepare_main(world, owner, m, work)
-    world.ids['main_project_id'] = str(
-        next(
-            p.get('project_id') or p.get('id')
-            for p in sw.need(owner.send('GET', f'{sw.PROJECTS}?limit=200'), 'projects').json()[
-                'projects'
-            ]
-            if p['slug'] == world.projects['main']
-        )
-    )
     prepare_shares(world, owner, m, callers)
     prepare_small(world, callers['doomed'], 'doomed', src, work, link=True)
     prepare_small(world, callers['other'], 'other', src, work, link=False)
     prepare_people(world, owner, callers['family'], planted.plan_people(src, seed), work)
-    make_keys(world, callers['viewer'])
+    make_keys(world, callers['viewer'], owner)
     world.save(work)
     return world

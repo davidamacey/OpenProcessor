@@ -384,7 +384,11 @@ def email(run: Run) -> RowResult:
     if run.stack is None:
         res.skipped = 'the email row needs --compose-project and the Mailpit overlay'
         return res
-    mail(run)('DELETE', '/api/v1/messages')
+    try:
+        mail(run)('DELETE', '/api/v1/messages')
+    except RuntimeError as exc:  # no Mailpit on this install: the row cannot judge anything
+        res.skipped = f'Mailpit is not reachable through the api container: {exc}'[:200]
+        return res
     mail(run)('PUT', '/api/v1/chaos', {})
     state = run.options.get('email_state', 'normal')
     fx = run.fresh_album()
