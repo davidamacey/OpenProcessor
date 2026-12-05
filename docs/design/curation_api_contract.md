@@ -3293,7 +3293,9 @@ faces sit near the face model's unrecognisable centre (masked or blurred faces: 
 
 What the other surfaces serve under a hide rule: `GET {L}/people/{person_id}` answers 404 for a person a rule
 names and counts its faces in view (the writes of people answer with the page whatever the rules say);
-`GET {L}/albums` leaves out an album a rule names and an album whose members are all hidden, its `total`
+`GET {L}/albums` and `GET {L}/memories` take `q` (at most 80 characters; typed words, each of which must begin a word of
+the title, ignoring case and accents; read through the word index; blank means no filter), and their `total` follows it
+(`kinds` of the memories stays the whole list's); `GET {L}/albums` leaves out an album a rule names and an album whose members are all hidden, its `total`
 likewise, ordered by the stored `member_count`; the search suggestions leave out the classes, keywords and
 text a rule names; the core `GET /persons/{person_id}` answers 404 for a hidden person and
 `grouping_result.n_persons` leaves hidden persons out; a track (video or GPX) overlapping a hidden date

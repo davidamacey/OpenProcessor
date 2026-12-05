@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.cover_ready import COVER_READY
+from src.db.repos.entity_words import title_match
 from src.db.repos.library_memory_reads import and_conjuncts
 
 
@@ -108,11 +109,15 @@ async def list_page(
     stage: str,
     after: tuple[dt.date, int] | None,
     limit: int,
+    title_q: str | None = None,
 ) -> list[MemoryRow]:
-    """A page of the memories of one ``stage``, newest period first, after a keyset position."""
+    """A page of the memories of one ``stage``, newest period first, after a keyset position. ``title_q``
+    (:func:`src.domain.title_words.title_prefix_query`) keeps the memories whose title begins with its
+    words (through ``ix_entity_state_words``)."""
+    titled = f'AND {title_match("d.entity_key", "es.name")} ' if title_q is not None else ''
     rows = await session.execute(
         text(
-            f'{_CARD}WHERE d.project_id = :project {_FILTERS}'  # nosec B608  constant fragments; values are bound
+            f'{_CARD}WHERE d.project_id = :project {_FILTERS}{titled}'  # nosec B608  constant fragments; values are bound
             'AND (CAST(:after_start AS date) IS NULL '
             'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '
             'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT :limit'
@@ -125,18 +130,21 @@ async def list_page(
             'after_start': None if after is None else after[0],
             'after_key': 0 if after is None else after[1],
             'limit': limit,
+            **({} if title_q is None else {'title_q': title_q}),
         },
     )
     return [MemoryRow(**dict(r._mapping)) for r in rows]
 
 
-def _served(state: str | None, where: Sequence[str]) -> str:
+def _served(state: str | None, where: Sequence[str], *, titled: bool = False) -> str:
     """The memories the list would serve, up to the cap: ``total`` counts them, ``kind_counts`` groups them.
     One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership."""
     by_state = (
         'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
-        "AND es.kind = 'memory' AND es.state = CAST(:state AS text) "
-        if state is not None
+        "AND es.kind = 'memory' "
+        + ('AND es.state = CAST(:state AS text) ' if state is not None else '')
+        + (f'AND {title_match("d.entity_key", "es.name")} ' if titled else '')
+        if state is not None or titled
         else ''
     )
     return (
@@ -155,9 +163,11 @@ def _served_params(
     kind: str | None,
     stage: str,
     params: Mapping[str, Any],
+    title_q: str | None = None,
 ) -> dict[str, Any]:
     return {
         **params,
+        **({} if title_q is None else {'title_q': title_q}),
         'project': project,
         'kind': kind,
         'stage': stage,
@@ -175,16 +185,19 @@ async def total(
     stage: str,
     where: Sequence[str],
     params: Mapping[str, Any],
+    title_q: str | None = None,
 ) -> tuple[int, bool]:
     """How many memories the list would serve, counted up to :data:`TOTAL_CAP`; whether there are more.
 
     A memory counts only when at least one of its photos passes the eligibility conjuncts now, so the
     number never includes a memory whose photos are all hidden by a rule, a trash or a stack (a count
     never reveals what the list does not show). The state of a memory is read (``entity_state``, bounded
-    by project and kind) only when the list is narrowed by it."""
-    sql = f'SELECT count(*) FROM ({_served(state, where)}) c'  # nosec B608  constant fragments; values are bound
+    by project and kind) only when the list is narrowed by it or by a title query ``title_q``."""
+    sql = f'SELECT count(*) FROM ({_served(state, where, titled=title_q is not None)}) c'  # nosec B608  constant fragments; values are bound
     value = (
-        await session.execute(text(sql), _served_params(project, state, kind, stage, params))
+        await session.execute(
+            text(sql), _served_params(project, state, kind, stage, params, title_q)
+        )
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
 

@@ -17,6 +17,7 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.totals import scalar_in_budget
+from src.db.repos.entity_words import title_match
 from src.domain.derived_keys import cache_key
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.wire_ids import to_wire
@@ -197,12 +198,16 @@ async def visible_member_counts(
     return {int(r.entity_key): int(r.n) for r in rows}
 
 
-def _listed(view: Sequence[str], *, hidden: bool) -> str:
+def _listed(view: Sequence[str], *, hidden: bool, title: bool) -> str:
     """The conjuncts over ``es0`` that leave out of the album list an album a hide rule names
     (``:hidden_albums``, by ``uq_entities_entity_id``) and an album whose members ``view`` all hides
     (one probe of the primary key of ``membership_state`` until a member in view); an empty album
-    stays, since it hides nothing. Empty while no hide rule is enabled."""
+    stays, since it hides nothing. With ``title`` the albums whose title does not begin with the words of
+    ``:title_q`` leave too (:func:`src.db.repos.entity_words.title_match`). Empty while no hide rule is
+    enabled and no title is asked for."""
     parts = []
+    if title:
+        parts.append(f' AND {title_match("es0.entity_key", "es0.name")}')
     if hidden:
         parts.append(
             ' AND es0.entity_key NOT IN (SELECT xe.entity_key FROM entities xe '
@@ -218,21 +223,21 @@ def _listed(view: Sequence[str], *, hidden: bool) -> str:
     return ''.join(parts)
 
 
-def album_page_sql(*, after: bool, view: Sequence[str], hidden: bool) -> str:
+def album_page_sql(*, after: bool, view: Sequence[str], hidden: bool, title: bool = False) -> str:
     """The statement of one page of the album list (see :func:`album_page`)."""
     more = _PAGE_AFTER if after else ''
     inner = (
         f'(SELECT es0.* FROM entity_state es0 WHERE {_LIVE.replace("es.", "es0.")}{more.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
-        f'{_listed(view, hidden=hidden)} ORDER BY es0.member_count DESC, es0.entity_key LIMIT :limit)'
+        f'{_listed(view, hidden=hidden, title=title)} ORDER BY es0.member_count DESC, es0.entity_key LIMIT :limit)'
     )
     return _rows_sql(inner, view) + ' ORDER BY es.member_count DESC, es.entity_key'  # nosec B608  constant fragments
 
 
-def album_total_sql(*, view: Sequence[str], hidden: bool) -> str:
+def album_total_sql(*, view: Sequence[str], hidden: bool, title: bool = False) -> str:
     """The statement of the albums the list shows under a view, counted to ``:cap``."""
     return (
         f'SELECT count(*) FROM (SELECT 1 FROM entity_state es0 WHERE {_LIVE.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
-        f'{_listed(view, hidden=hidden)} LIMIT :cap) c'
+        f'{_listed(view, hidden=hidden, title=title)} LIMIT :cap) c'
     )
 
 
@@ -244,19 +249,25 @@ async def album_page(
     view: Sequence[str] = (),
     view_params: Mapping[str, Any] | None = None,
     hidden_albums: Sequence[str] = (),
+    title_q: str | None = None,
 ) -> list[AlbumRow]:
     """The live albums, most photos first then oldest key first (``ix_entity_state_list``), after the
     cursor's ``(member count, key)``; at most ``limit`` rows (the caller asks one more to know whether
     a page follows). Under a view the albums it leaves out (:func:`_listed`) are not read; the order
     stays the stored ``member_count``, since an order by the count in view would need every album's
     count before the first page. The cover is read for the page's rows only, among the photos
-    ``view`` keeps."""
+    ``view`` keeps. ``title_q`` (:func:`src.domain.title_words.title_prefix_query`) keeps only the albums
+    whose title begins with its words."""
     params: dict[str, Any] = {**(view_params or {}), 'project': project, 'limit': limit}
+    if title_q is not None:
+        params['title_q'] = title_q
     if after is not None:
         params['count'], params['key'] = after
     if hidden_albums:
         params['hidden_albums'] = sorted(hidden_albums)
-    sql = album_page_sql(after=after is not None, view=view, hidden=bool(hidden_albums))
+    sql = album_page_sql(
+        after=after is not None, view=view, hidden=bool(hidden_albums), title=title_q is not None
+    )
     return [_row(r) for r in await session.execute(text(sql), params)]
 
 
@@ -266,12 +277,17 @@ async def album_total(
     view: Sequence[str],
     view_params: Mapping[str, Any],
     hidden_albums: Sequence[str],
+    title_q: str | None = None,
 ) -> Total:
-    """The albums the list shows under a view, counted to the cap inside the budget."""
+    """The albums the list shows under a view (and a title query), counted to the cap inside the budget."""
     params: dict[str, Any] = {**view_params, 'project': project, 'cap': TOTAL_CAP + 1}
+    if title_q is not None:
+        params['title_q'] = title_q
     if hidden_albums:
         params['hidden_albums'] = sorted(hidden_albums)
-    statement = text(album_total_sql(view=view, hidden=bool(hidden_albums)))
+    statement = text(
+        album_total_sql(view=view, hidden=bool(hidden_albums), title=title_q is not None)
+    )
     counted = await scalar_in_budget(session, statement, params, COUNT_BUDGET_MS)
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
 

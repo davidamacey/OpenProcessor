@@ -29,6 +29,7 @@ from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
 from src.domain.motion_photo import MotionRefusalCode
+from src.domain.title_words import MAX_TITLE_CHARS
 from src.schemas.curation.phone_hints import PhotoHint
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
@@ -76,6 +77,18 @@ class PageQuery(LibraryWire):
 
     cursor: str | None = Field(default=None, description='The `next_cursor` of the previous page.')
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
+
+
+class TitledPageQuery(PageQuery):
+    """The paging query of a list a picker filters by what is typed: `q` is the beginnings of the words
+    of a title (every word typed must begin a word of it), after trimming; blank means no filter."""
+
+    q: str | None = Field(
+        default=None,
+        max_length=MAX_TITLE_CHARS,
+        description='Typed words: only the entries whose title has a word beginning with each of '
+        'them, ignoring case and accents. Blank (after trimming) means no filter.',
+    )
 
 
 class TrashQuery(PageQuery):

@@ -27,6 +27,7 @@ from src.schemas.curation.library_organise import (
     LibraryOpResponse,
     PageQuery,
     TimelinePhotos,
+    TitledPageQuery,
     TrashRequest,
 )
 from src.services.curation.list_cursor import CursorError
@@ -50,11 +51,14 @@ def _conflict(album_id: str, exc: RevisionConflictError) -> HTTPException:
 
 
 @router.get('/library/albums', response_model=Albums, tags=[TAG], dependencies=LIBRARY)
-async def list_albums(session: DbSessionDep, page: Annotated[PageQuery, Query()]) -> Albums:
+async def list_albums(session: DbSessionDep, page: Annotated[TitledPageQuery, Query()]) -> Albums:
     """The albums: the Favourites album first (on the first page, besides `limit` albums), then the
-    albums with the most photos."""
+    albums with the most photos. `q` keeps the albums whose title has a word beginning with each typed
+    word (Favourites is one of them when its title does); the total counts the albums kept."""
     try:
-        return await albums.list_albums(session, current_project_id(), page.cursor, page.limit)
+        return await albums.list_albums(
+            session, current_project_id(), page.cursor, page.limit, page.q
+        )
     except CursorError as exc:
         raise _bad_request(exc) from exc
 

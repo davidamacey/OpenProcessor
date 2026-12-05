@@ -37,6 +37,7 @@ from src.domain.claim_builders_entity import (
 )
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import Total
+from src.domain.title_words import title_matches, title_prefix_query
 from src.domain.wire_ids import to_uuid, to_wire
 from src.schemas.curation.library_browse import Album, AlbumCreate, AlbumPatch, Albums, AlbumSort
 from src.schemas.curation.library_organise import TimelinePhotos
@@ -188,28 +189,40 @@ def _after(cursor: str | None) -> tuple[int, int] | None:
 
 
 async def list_albums(
-    session: AsyncSession, project: uuid.UUID, cursor: str | None, limit: int
+    session: AsyncSession,
+    project: uuid.UUID,
+    cursor: str | None,
+    limit: int,
+    q: str | None = None,
 ) -> Albums:
     """One page of the albums: on the first page the Favourites album comes first, besides ``limit``
     albums; the total counts it. While a hide rule is enabled an album it names and an album whose
     members it all hides leave the page and the total, as a person with no photo in view leaves the
-    people list (audit L2); the order stays the stored member count (``repo.album_page``).
+    people list (audit L2); the order stays the stored member count (``repo.album_page``). ``q`` keeps the
+    albums whose title has a word beginning with each typed word, read through the word index; the
+    Favourites album stays on the first page only when its title matches too.
 
     Raises:
         CursorError: the cursor is garbage or belongs to another list (400).
     """
     after = _after(cursor)
+    title_q = title_prefix_query(q)
     async with project_tx(session, project):
         view = await view_filter(session, project)
         hidden = sorted(view.hidden_albums)
         rows = await repo.album_page(
-            session, project, after, limit + 1, view.where, view.params, hidden
+            session, project, after, limit + 1, view.where, view.params, hidden, title_q
         )
-        if view.applies:
-            total = await repo.album_total(session, project, view.where, view.params, hidden)
+        if view.applies or title_q is not None:
+            total = await repo.album_total(
+                session, project, view.where, view.params, hidden, title_q
+            )
         else:
             total = Total.exact(await reads.album_count(session, project))
-        favourites = [await _favourites(session, project)] if cursor is None else []
+        listed_favourites = title_matches(q, 'Favourites')
+        favourites = (
+            [await _favourites(session, project)] if cursor is None and listed_favourites else []
+        )
         page = await _viewed(session, view, rows[:limit])
     last = rows[limit - 1] if len(rows) > limit else None
     return Albums(
@@ -217,7 +230,7 @@ async def list_albums(
         next_cursor=None
         if last is None
         else encode_cursor(ALBUM_SORT_ID, [last.member_count, last.entity_key]),
-        total=total.n + (0 if total.unknown else 1),
+        total=total.n + (0 if total.unknown or not listed_favourites else 1),
         total_capped=total.capped,
         total_unknown=total.unknown,
     )

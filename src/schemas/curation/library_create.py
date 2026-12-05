@@ -28,6 +28,7 @@ from src.schemas.curation.library_organise import (
     PageQuery,
     PhotoTile,
     PlaceRef,
+    TitledPageQuery,
     collect_wire_models,
     example,
     page_example,
@@ -560,7 +561,7 @@ class Memory(MemoryCard):
     )
 
 
-class MemoriesQuery(PageQuery):
+class MemoriesQuery(TitledPageQuery):
     model_config = example(state='suggested', kind='period', stage='ready', limit=50)
 
     state: MemoryState | None = None

@@ -219,6 +219,29 @@ def test_create_rename_and_the_list_serves_favourites_first(world: OrganiseWorld
 
 
 @db
+def test_the_typed_words_keep_the_albums_whose_title_begins_with_each_of_them(
+    world: OrganiseWorld,
+) -> None:
+    _make(world, 'Portugal 2019')
+    _make(world, 'Winter in Porto')
+    _make(world, 'Lisbon')
+
+    def titles(q: str | None) -> tuple[list[str], int]:
+        async def listing() -> Any:
+            async with async_session_factory()() as session:
+                return await albums.list_albums(session, world.project, None, 10, q)
+
+        page = _run(listing())
+        return sorted(a.title for a in page.albums), page.total
+
+    assert titles('por') == (['Portugal 2019', 'Winter in Porto'], 2)
+    assert titles('POR 20') == (['Portugal 2019'], 1)
+    assert titles('fav') == (['Favourites'], 1)
+    assert titles('zzz') == ([], 0)
+    assert titles('  ') == (['Favourites', 'Lisbon', 'Portugal 2019', 'Winter in Porto'], 4)
+
+
+@db
 def test_add_puts_photos_at_the_end_remove_takes_them_out_and_undo_brings_them_back(
     world: OrganiseWorld,
 ) -> None:
