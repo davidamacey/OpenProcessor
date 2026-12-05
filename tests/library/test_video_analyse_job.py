@@ -334,6 +334,19 @@ async def test_video_codec_with_the_copy_still_preparing_waits_for_it_and_stays_
 
 
 @pytest.mark.asyncio
+async def test_video_codec_with_a_failed_copy_refuses_the_video_instead_of_waiting_for_it() -> None:
+    """A copy row that failed (and is not yet tried again) starts no job, so nothing would ever end the wait."""
+    codec = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_CODEC, detail='prores'))
+    db = FakeDb()
+    db.copy_failed = True
+    w = world(Script([codec]), video=db)
+    result = await run(w)
+    assert isinstance(result, JobResult)
+    assert (result.result or {}).get('refused') == 'video_codec'
+    assert db.ledger == ('failed', 'video_codec')
+
+
+@pytest.mark.asyncio
 async def test_a_video_with_a_ready_copy_is_read_from_the_copy_at_once() -> None:
     db = FakeDb()
     db.copy_ready = True

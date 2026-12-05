@@ -38,7 +38,13 @@ class Store:
 
 
 class World:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, store: Store, state: str = 'ready') -> None:
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        store: Store,
+        state: str = 'ready',
+        prepared_as: str = 'preparing',
+    ) -> None:
         self.store = store
         self.removed_rows: list[int] = []
         self.prepared = 0
@@ -53,7 +59,7 @@ class World:
 
         async def prepare(*_a: Any, **_k: Any) -> lifecycle.PlayableView:
             self.prepared += 1
-            return lifecycle.PlayableView('preparing', PLAYABLE_KEY + 1)
+            return lifecycle.PlayableView(prepared_as, PLAYABLE_KEY + 1)  # type: ignore[arg-type]
 
         async def delete(_session: object, key: int) -> bool:
             self.removed_rows.append(key)
@@ -95,7 +101,7 @@ async def test_a_copy_of_an_older_recipe_is_removed_and_made_again_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, Store(OLD))
-    assert not await world.db.request_analysis_copy()
+    assert await world.db.request_analysis_copy() == 'preparing'
     assert (world.store.deleted, world.removed_rows, world.prepared) == (
         [FOLDER],
         [PLAYABLE_KEY],
@@ -120,3 +126,15 @@ async def test_a_copy_still_preparing_is_not_taken_for_a_stale_one(
     world = World(monkeypatch, Store(), state='preparing')
     await world.db.request_analysis_copy()
     assert (world.store.deleted, world.removed_rows) == ([], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('prepared_as', 'answer'),
+    [('ready', 'ready'), ('preparing', 'preparing'), ('failed', 'failed')],
+)
+async def test_the_request_says_where_the_copy_stands(
+    monkeypatch: pytest.MonkeyPatch, prepared_as: str, answer: str
+) -> None:
+    world = World(monkeypatch, Store(), state='failed', prepared_as=prepared_as)
+    assert await world.db.request_analysis_copy() == answer

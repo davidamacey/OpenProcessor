@@ -40,7 +40,7 @@ from src.services.jobs.service import SYSTEM_REQUESTER
 from src.services.library import settings as library_settings
 from src.services.library.people.face_switch import faces_on
 from src.services.library.video import analyse_stills, job_common, lifecycle, storyboard_job
-from src.services.library.video.analyse_job import Ports
+from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
 from src.services.periodic.runner import start_job_or_busy
 from src.utils.class_names import normalize_class_name
@@ -216,7 +216,7 @@ class _Db:
         async with self._ctx.session() as session:
             await playables.delete(session, view.playable_key)
 
-    async def request_analysis_copy(self) -> bool:
+    async def request_analysis_copy(self) -> CopyState:
         await self._drop_stale_copy()
         view = await lifecycle.prepare(
             async_session_factory(),
@@ -227,7 +227,9 @@ class _Db:
             project_key=self._project_key,
             store=self._store,
         )
-        return view.state == 'ready'
+        if view.state in ('ready', 'failed'):
+            return view.state
+        return 'preparing'
 
     async def copy_key(self) -> str:
         """The store key of the ready analysis copy's MP4."""
