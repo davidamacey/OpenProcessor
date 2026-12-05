@@ -19,6 +19,12 @@ the catalogue tidy:
   more than ``stale_days`` ago, or was retired as the twin of a kept memory (below; shown or not). The rule is written once, in SQL
   (``library_memory_writes._MAY_CLEAN``, used by both clean-up statements);
   ``tests/db/test_memory_cleanup.py`` names each reason to keep.
+* **A change of the rules reaches every memory.** A suggested memory is rebuilt by every build, so its picks follow
+  the rules in force. A rebuild that the rules no longer allow (too few distinct moments, a twin of an earlier
+  kind, no eligible photo) is not written, and the memory would keep the picks it was made with; one made under
+  an older version of the rules (:func:`rules_are_older`) is retired instead, with the reason it goes
+  (:data:`TOO_FEW_MOMENTS`, :data:`SHARES_PHOTOS`, :data:`NO_PHOTOS`), and the clean-up deletes it at once. A memory
+  a person touched is kept by the clean-up's own rule, whatever its version.
 * **A rebuild reconciles, it does not duplicate.** The subject of a trip or an event is the key of the
   entity the event cutting made (:data:`RE_CUT_KINDS`); a new cutting reissues keys, so a stored memory can
   have a subject no candidate of tonight carries while a candidate of tonight holds its photos. Such a stored
@@ -65,6 +71,25 @@ def is_twin(
     """Whether ``pool`` shares more than ``max_overlap`` of the smaller set with any of ``earlier_sets``
     (the photos of the stored memories of earlier kinds whose period overlaps the candidate's)."""
     return any(overlap(pool, photos) > max_overlap for photos in earlier_sets)
+
+
+TOO_FEW_MOMENTS: Final = 'too_few_moments'
+"""The rebuild found too few distinct moments (look-alikes and bursts thinned) for a memory."""
+SHARES_PHOTOS: Final = 'shares_photos'
+"""The rebuild found a memory of an earlier kind holding most of its photos."""
+NO_PHOTOS: Final = 'no_photos'
+"""The rebuild found no eligible photo left for the memory."""
+DUPLICATE: Final = 'duplicate'
+"""The memory is the twin of one that stays (:func:`supersession`)."""
+
+
+def rules_are_older(stored: str, current: str) -> bool:
+    """Whether a memory made under the generator version ``stored`` (``memories/<n>``) was made under older
+    rules than ``current``; a version that cannot be read counts as older."""
+    try:
+        return int(stored.rsplit('/', 1)[1]) < int(current.rsplit('/', 1)[1])
+    except (IndexError, ValueError):
+        return True
 
 
 PRIMARY_KINDS: Final = (

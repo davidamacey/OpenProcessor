@@ -30,6 +30,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory, project_tx
+from src.domain.memory_catalogue import DUPLICATE, TOO_FEW_MOMENTS
 from src.schemas.curation.library_create import (
     MemoryPatch,
     MemoryPhotosRemoveRequest,
@@ -476,7 +477,7 @@ async def rebuild(world: dict[str, Any], producer: Producer, day: dt.date) -> bu
         world['project'],
         ['event'],
         result.present,
-        superseded=result.superseded,
+        retired=result.retired,
         now=at(day),
     )
     return result
@@ -499,7 +500,7 @@ async def test_a_rebuild_after_the_event_keys_change_leaves_one_memory_per_event
         assert (first.created, sorted(made)) == (2, ['event:old0', 'event:old1'])
         # built a day ago: far inside stale_days, so the age cut alone would keep every old memory
         again = await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
-    assert (again.created, again.rebuilt, again.superseded) == (0, 2, frozenset())
+    assert (again.created, again.rebuilt, again.retired) == (0, 2, {})
     after = keys_by_subject(world)
     assert after == {'event:new0': made['event:old0'], 'event:new1': made['event:old1']}
 
@@ -510,7 +511,7 @@ async def test_a_rerun_with_nothing_changed_changes_nothing(world: dict[str, Any
         await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
         before = stored(world)
         rerun = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
-    assert (rerun.created, rerun.superseded) == (0, frozenset())
+    assert (rerun.created, rerun.retired) == (0, {})
     assert stored(world) == before
 
 
@@ -519,8 +520,8 @@ async def test_two_stored_events_cut_into_one_leave_one_memory(world: dict[str, 
         await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
         made = keys_by_subject(world)
         merged = await rebuild(world, cut('new', (1, 8)), SECOND)
-    assert merged.superseded == {
-        max(made.values())
+    assert merged.retired == {
+        max(made.values()): DUPLICATE
     }  # the lower key is taken over, the other retired
     assert keys_by_subject(world) == {'event:new0': min(made.values())}
 
@@ -545,7 +546,7 @@ async def test_a_duplicate_an_older_build_made_is_cleaned_on_the_next_build(
     async with bound(world):
         old, new = await _twin_world(world, monkeypatch)
         repaired = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
-    assert repaired.superseded == set(new.values())
+    assert repaired.retired == dict.fromkeys(new.values(), DUPLICATE)
     assert keys_by_subject(world) == {
         'event:new0': old['event:old0'],
         'event:new1': old['event:old1'],
@@ -563,7 +564,7 @@ async def test_twins_leave_exactly_one_memory_and_it_is_the_one_that_was_shown(
         # shown inside stale_days: the age cut alone kept both, which is what the live libraries showed
         surfaced(world, keep, SECOND)
         again = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
-    assert drop in again.superseded
+    assert again.retired[drop] == DUPLICATE
     assert keys_by_subject(world)['event:new0'] == keep
     assert sorted(keys_by_subject(world)) == ['event:new0', 'event:new1']
     assert len(stored(world)) == 2
@@ -589,7 +590,7 @@ async def test_a_memory_a_person_kept_stays_and_its_new_candidate_is_a_twin_not_
         await _touch(world, how, 'event:old0')
         again = await rebuild(world, cut('new', (1, 4)), SECOND)
     # nothing took the person's memory over, nothing deleted it, and its new candidate is not made beside it
-    assert (again.created, again.rebuilt, again.twins, again.superseded) == (0, 0, 1, frozenset())
+    assert (again.created, again.rebuilt, again.twins, again.retired) == (0, 0, 1, {})
     assert stored(world) == {'event:old0': kept}
 
 
@@ -600,8 +601,58 @@ async def test_an_untouched_orphan_beside_other_photos_waits_for_the_age_cut(
         await rebuild(world, cut('old', (1, 4)), FIRST)
         old = keys_by_subject(world)
         apart = await rebuild(world, cut('new', (6, 8)), SECOND)  # none of the old photos
-        assert (apart.created, apart.superseded) == (1, frozenset())
+        assert (apart.created, apart.retired) == (1, {})
         assert 'event:old0' in stored(world)
         await rebuild(world, cut('new', (6, 8)), FIRST + dt.timedelta(days=STALE + 1))
     assert set(keys_by_subject(world)) == {'event:new0'}
     assert old['event:old0'] not in keys_by_subject(world).values()
+
+
+# --- a change of the rules reaches a memory the old rules made ---------------------------------------
+
+
+def _made_under(world: dict[str, Any], key: int, version: str) -> None:
+    _sql(
+        world['pg'],
+        'UPDATE memory_details SET generator_version = %s WHERE entity_key = %s',
+        version,
+        key,
+    )
+
+
+async def test_a_memory_made_under_older_rules_that_is_now_too_thin_is_retired_and_deleted(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', (1, 4)), FIRST)
+        key = keys_by_subject(world)['event:old0']
+        _made_under(world, key, 'memories/1')
+        # the same event, but two of its days only: under the three distinct moments an event needs
+        thin = await rebuild(world, cut('old', (1, 2)), SECOND)
+    assert thin.retired == {key: TOO_FEW_MOMENTS}
+    assert stored(world) == {}
+
+
+async def test_a_memory_made_under_the_current_rules_keeps_its_picks_when_it_is_too_thin(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', (1, 4)), FIRST)
+        before = stored(world)
+        thin = await rebuild(world, cut('old', (1, 2)), SECOND)
+    assert thin.retired == {}
+    assert stored(world) == before  # the age cut alone takes it, as it did before
+
+
+@pytest.mark.parametrize('how', ['saved', 'renamed', 'rendered'])
+async def test_a_memory_a_person_kept_is_never_retired_by_a_change_of_the_rules(
+    world: dict[str, Any], how: str
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', (1, 4)), FIRST)
+        key, _id = stored(world)['event:old0']
+        _made_under(world, key, 'memories/1')
+        await _touch(world, how, 'event:old0')
+        before = stored(world)
+        await rebuild(world, cut('old', (1, 2)), SECOND)
+    assert stored(world) == before

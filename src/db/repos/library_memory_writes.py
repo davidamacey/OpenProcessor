@@ -75,6 +75,8 @@ class StoredMemory:
     stage: str = 'ready'
     ready_at: dt.datetime | None = None
     built_at: dt.datetime | None = None
+    generator_version: str = ''
+    """The rules the memory was made under (``memories/<n>``); empty when unknown."""
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,8 @@ async def stored_page(
     rows = await session.execute(
         text(
             "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "
-            'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at FROM memory_details d '
+            'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at, d.generator_version '
+            'FROM memory_details d '
             'CROSS JOIN LATERAL (SELECT e.state FROM entity_state e '
             'WHERE e.entity_key = d.entity_key LIMIT 1) s '
             'WHERE d.project_id = :project AND d.kind = :kind '

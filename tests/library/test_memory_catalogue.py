@@ -22,6 +22,7 @@ from _memories_world import bound, meanings_off, small_profile
 
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory
+from src.domain import memory_catalogue as catalogue
 from src.domain.memory_catalogue import CATALOGUE_ORDER
 from src.domain.memory_selection import Shot
 from src.domain.memory_titles import PLAIN, fill_title, load_templates
@@ -541,9 +542,9 @@ def _job_world(
         return results[kind]
 
     async def clean(
-        project: Any, kinds: Any, present: Any, *, superseded: Any, now: dt.datetime
+        project: Any, kinds: Any, present: Any, *, retired: Any, now: dt.datetime
     ) -> dict[str, int]:
-        cleaned.append((project, list(kinds), sorted(present), sorted(superseded)))
+        cleaned.append((project, list(kinds), sorted(present), dict(retired)))
         return {'trip': 2}
 
     monkeypatch.setattr(job, 'memories_enabled', enabled)
@@ -579,8 +580,23 @@ def test_the_job_cleans_the_kinds_it_ran_with_tonights_subjects(
         {'trip': _result('trip', 'trip:1', 'trip:2'), 'event': _result('event', 'event:7')},
     )
     totals = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
-    assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'], [])]
+    assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'], {})]
     assert totals['cleaned'] == {'trip': 2}
+
+
+def test_the_job_hands_the_clean_up_what_every_slice_retired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaned = _job_world(
+        monkeypatch,
+        {
+            'trip': replace(_result('trip', 'trip:1'), retired={4: catalogue.TOO_FEW_MOMENTS}),
+            'event': replace(_result('event', 'event:7'), retired={9: catalogue.DUPLICATE}),
+        },
+    )
+    asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
+    ((_project, _kinds, _present, retired),) = cleaned
+    assert retired == {4: catalogue.TOO_FEW_MOMENTS, 9: catalogue.DUPLICATE}
 
 
 def test_a_stopped_or_unfinished_build_cleans_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -636,6 +652,59 @@ def test_a_slice_hands_the_clean_up_its_subjects_without_the_twins(
         builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: True)  # type: ignore[arg-type]
     )
     assert stopped.finished is False
+
+
+def _stale(key: int, subject: str, version: str) -> writes.StoredMemory:
+    return writes.StoredMemory(
+        key, 'event', subject, *JUNE, 'suggested', None, generator_version=version
+    )
+
+
+def test_a_memory_the_new_rules_do_not_make_is_retired_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A suggested memory made under an older version of the rules whose rebuild is not written (too few
+    moments, a twin of an earlier kind, no eligible photo) keeps its old picks otherwise: it is retired, with
+    the reason. One made under the current rules, or one that is written, is left alone."""
+    old, current = 'memories/4', builder.GENERATOR_VERSION
+    cases = [  # (outcome of the rebuild, version the stored memory was made under)
+        (builder.DULL, old),
+        (builder.TWIN, old),
+        (builder.EMPTY, old),
+        (builder.WRITTEN, old),
+        (builder.DULL, current),
+    ]
+    cands = [Candidate('event', f'event:{i}', *JUNE, 10) for i in range(len(cases))]
+    outcomes = {c.subject: outcome for c, (outcome, _v) in zip(cands, cases, strict=True)}
+    t = SimpleNamespace(
+        todo=cands,
+        stored={
+            c.subject: _stale(10 + i, c.subject, version)
+            for i, (c, (_o, version)) in enumerate(zip(cands, cases, strict=True))
+        },
+        counting=[],
+        n_candidates=len(cands),
+        subjects=frozenset(outcomes),
+        superseded=frozenset({99}),
+    )
+
+    async def fake_targets(*_a: Any, **_k: Any) -> Any:
+        return t
+
+    async def write(_p: Any, _t: Any, c: Candidate, *_a: Any, **_k: Any) -> str:
+        return outcomes[c.subject]
+
+    monkeypatch.setattr(builder, '_targets', fake_targets)
+    monkeypatch.setattr(builder, '_write_one', write)
+    result = asyncio.run(
+        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+    )
+    assert dict(result.retired) == {
+        10: catalogue.TOO_FEW_MOMENTS,
+        11: catalogue.SHARES_PHOTOS,
+        12: catalogue.NO_PHOTOS,
+        99: catalogue.DUPLICATE,
+    }
 
 
 def _meanings(monkeypatch: pytest.MonkeyPatch, *, loaded: object, stored: object) -> None:

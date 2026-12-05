@@ -1401,6 +1401,13 @@ which every highlight is already an event memory has no month memory. A trip hol
 away from home only. A person or group title says "year by year" or "over the years" only when its picks come from
 at least three years; with fewer it names the year or the two years.
 
+A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
+picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
+(`memory_details.generator_version`, `memories/<n>`). When a rebuild of a memory made under older rules is not
+written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
+eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
+made. A memory you saved, edited or rendered is never changed or removed by a change of the rules.
+
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
 of those of a suggested memory nobody touched takes that memory over: the memory is rebuilt under the new

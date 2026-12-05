@@ -110,7 +110,7 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
                 project,
                 [r.kind for r in results],
                 [s for r in results for s in r.present],
-                superseded=[key for r in results for key in r.superseded],
+                retired={key: why for r in results for key, why in r.retired.items()},
                 now=dt.datetime.now(dt.UTC),
             )
     return totals

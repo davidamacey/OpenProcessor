@@ -3,7 +3,7 @@
 A memory goes only when every reason to keep it is absent (``library_memory_writes._MAY_CLEAN``):
 the machine suggested it, nobody ever made a claim on it, it has no render, it was not surfaced in the last
 ``lifecycle.stale_days``, no candidate of tonight's build has its subject, and it was last built more than
-``stale_days`` ago or it was retired as the twin of a memory that stays (``superseded``: a rebuild after the
+``stale_days`` ago or it was retired as the twin of a memory that stays (the build's ``retired`` set: a rebuild after the
 events were cut anew made the same memory under a new subject; it goes shown or not, the build having kept
 the shown one). A saved, edited or rendered memory is never deleted, nor a recently shown one unless its twin stays.
 
@@ -35,7 +35,7 @@ from src.services.library.memories.builder import load_profile
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 _LOG = logging.getLogger(__name__)
 CLEAN_BATCH: Final = 200
@@ -45,7 +45,7 @@ async def _terms(
     project: uuid.UUID,
     kinds: Sequence[str],
     present: Iterable[str],
-    superseded: Iterable[int],
+    retired: Iterable[int],
     now: dt.datetime,
 ) -> writes.CleanTerms:
     async with async_session_factory()() as session, project_tx(session, project):
@@ -56,7 +56,7 @@ async def _terms(
         present=tuple(sorted(set(present))),
         built_before=now - dt.timedelta(days=stale),
         surfaced_after=today - dt.timedelta(days=stale),
-        superseded=tuple(sorted(set(superseded))),
+        superseded=tuple(sorted(set(retired))),
     )
 
 
@@ -65,15 +65,16 @@ async def clean_memories(
     kinds: Sequence[str],
     present: Iterable[str],
     *,
-    superseded: Iterable[int] = (),
+    retired: Mapping[int, str] | None = None,
     now: dt.datetime,
 ) -> dict[str, int]:
     """Delete the memories of ``kinds`` that :data:`~src.db.repos.library_memory_writes.DELETE_CLEANABLE_SQL` lets go;
-    ``present`` is the subjects of tonight's candidates of those kinds and ``superseded`` the entity keys
-    retired as twins (they go whatever their age and whether they were shown). The count deleted per kind."""
+    ``present`` is the subjects of tonight's candidates of those kinds and ``retired`` the entity keys
+    the build retired (a twin of a kept memory, or made under older rules that no longer make it), with the
+    reason: they go whatever their age and whether they were shown. The count deleted per kind."""
     if not kinds:
         return {}
-    terms = await _terms(project, kinds, present, superseded, now)
+    terms = await _terms(project, kinds, present, retired or {}, now)
     cleaned: Counter[str] = Counter()
     after = 0
     while True:
