@@ -37,6 +37,9 @@
     /** Set while this tab shows its empty state, so the header keeps the card's act as the only
      *  primary one. */
     empty?: boolean;
+    /** Set while faces are chosen, so the header's link steps back and the bar's act is the one
+     *  primary. */
+    choosing?: boolean;
   }
   let {
     person,
@@ -44,6 +47,7 @@
     oncover,
     viewerReturn,
     empty = $bindable(false),
+    choosing = $bindable(false),
   }: Props = $props();
 
   let shown = $state('all');
@@ -65,6 +69,10 @@
     });
   });
   $effect(() => () => list.dispose());
+  $effect(() => {
+    choosing = !selection.empty;
+    return () => (choosing = false);
+  });
   $effect(() => {
     empty = list.status === 'ready' && list.items.length === 0;
     return () => (empty = false);

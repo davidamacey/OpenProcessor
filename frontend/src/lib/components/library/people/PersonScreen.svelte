@@ -61,6 +61,7 @@
   const viewerReturn = new SearchReturn(() => facesEl);
   /** The shown tab is empty: its card carries the one primary act, the header acts are plain. */
   let tabEmpty = $state(false);
+  let choosing = $state(false);
 
   const UNDO_TTL_MS = 8000;
 
@@ -160,7 +161,7 @@
         {#snippet actions()}
           {#if !person.name}
             <Button
-              variant={tabEmpty ? 'secondary' : 'primary'}
+              variant={tabEmpty || choosing ? 'secondary' : 'primary'}
               icon="pencil"
               class="touch:min-h-11"
               data-testid="person-name"
@@ -185,7 +186,9 @@
           {/if}
           {#if person.suggested_count > 0}
             <a
-              class="btn touch:min-h-11 {person.name && !tabEmpty ? 'btn-primary' : ''}"
+              class="btn touch:min-h-11 {person.name && !tabEmpty && !choosing
+                ? 'btn-primary'
+                : ''}"
               href={resolve(libraryHref(`${base}/review`) as '/')}
               data-testid="person-review"
             >
@@ -248,6 +251,7 @@
           {person}
           {viewerReturn}
           bind:empty={tabEmpty}
+          bind:choosing
           onchanged={() => void store.load(true)}
           oncover={setCover}
         />

@@ -3,8 +3,8 @@
    * The bar of acts on what is selected (people, faces): Clear the selection, how many, then one
    * button per act, the same as the Photos bar. On a wide screen it stays at the top of the
    * pane while the list scrolls, so a choice made across a scroll is acted on from where it is. At
-   * 430 px it sits at the bottom of the screen in one row: 44 px buttons that show their icon, their words
-   * in the accessible name and the tooltip. Every act says in a tooltip
+   * 430 px it sits at the bottom of the screen in up to two rows: 44 px buttons that show their icon, their words
+   * in the accessible name and the tooltip (the main acts also carry a short visible word, `short`). Every act says in a tooltip
    * why it is disabled; an act that runs is busy and the others wait.
    */
   import Button from '$components/ui/Button.svelte';
@@ -14,6 +14,9 @@
   export interface BarAct {
     id: string;
     label: string;
+    /** The few words an act shows beside its icon at 430 px, where no tooltip exists; absent for
+     *  an act that is icon only there. */
+    short?: string;
     icon: IconName;
     variant?: 'primary' | 'secondary' | 'danger';
     /** Why the act cannot run now; the act is disabled while this is set. */
@@ -72,6 +75,7 @@
       onclick={() => onact(act.id)}
     >
       <span class="max-md:hidden">{act.label}</span>
+      {#if act.short}<span class="md:hidden">{act.short}</span>{/if}
     </Button>
   {/each}
 </div>

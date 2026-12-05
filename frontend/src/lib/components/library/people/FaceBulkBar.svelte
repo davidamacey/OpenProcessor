@@ -59,6 +59,7 @@
     {
       id: 'confirm',
       label: `Confirm as ${who}`,
+      short: 'Confirm',
       icon: 'circle-check',
       variant: 'primary',
       disabledReason: blocked,
@@ -66,6 +67,7 @@
     {
       id: 'reject',
       label: `Not ${who}`,
+      short: `Not ${who}`,
       icon: 'circle-x',
       disabledReason: blocked,
     },

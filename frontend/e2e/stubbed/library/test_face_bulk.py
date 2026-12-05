@@ -5,6 +5,8 @@ rollback when the server refuses. Every face on screen is a drawn picture of the
 
 from __future__ import annotations
 
+import re
+
 from harness.constants import ACTION_TIMEOUT_MS
 from people_stub import serve_people
 from playwright.sync_api import expect
@@ -207,3 +209,28 @@ def test_a_person_faces_grid_confirms_in_place_and_selects_all_loaded(stub, page
         'Confirmed'
     )
     assert all(f.state == 'confirmed' for f in data.person('Ana').faces[:n])
+
+
+def test_choosing_faces_leaves_the_bar_as_the_one_primary_act(stub, page, app_url):
+    data = serve_people(stub)
+    page.set_viewport_size(DESKTOP_SHORT)
+    page.goto(f'{app_url}{PEOPLE_URL}/{data.person("Ana").id}?tab=faces')
+    review = page.get_by_test_id('person-review')
+    expect(review).to_have_class(re.compile(r'btn-primary'), timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('face-tile').first.get_by_role('button').click()
+    expect(page.get_by_test_id('faces-bar-confirm')).to_be_visible()
+    expect(review).not_to_have_class(re.compile(r'btn-primary'))
+    page.get_by_test_id('faces-bar-clear').click()
+    expect(review).to_have_class(re.compile(r'btn-primary'))
+
+
+def test_on_a_phone_the_two_main_acts_of_the_bar_say_their_words(stub, page, app_url):
+    data = serve_people(stub)
+    page.set_viewport_size({'width': 430, 'height': 900})
+    page.goto(f'{app_url}{PEOPLE_URL}/{data.person("Ana").id}?tab=faces')
+    page.get_by_test_id('face-tile').first.get_by_role('button').click(timeout=ACTION_TIMEOUT_MS)
+    bar = page.get_by_test_id('faces-bar')
+    expect(bar.get_by_test_id('faces-bar-confirm')).to_have_text('Confirm', use_inner_text=True)
+    expect(bar.get_by_test_id('faces-bar-reject')).to_have_text('Not Ana', use_inner_text=True)
+    expect(bar.get_by_test_id('faces-bar-move')).to_have_text('', use_inner_text=True)
+    assert bar.bounding_box()['height'] <= 120, bar.bounding_box()

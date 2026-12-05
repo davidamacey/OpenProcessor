@@ -1,6 +1,6 @@
 """Below md a selection bar is fixed to the bottom of the screen, so the scroll area under it is
 padded by the bar's measured height: the end of the list (the last tile) can be
-scrolled clear of it (UX rule 7.1, 7.4). The faces bar stays one row."""
+scrolled clear of it (UX rule 7.1, 7.4). The faces bar is two rows at 430 px."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_the_people_grid_ends_above_the_selection_bar(stub, page, app_url):
     _end_clears_bar(page, bar, page.get_by_test_id('person-tile').last)
 
 
-def test_the_faces_grid_ends_above_a_one_row_selection_bar(stub, page, app_url):
+def test_the_faces_grid_ends_above_a_two_row_selection_bar(stub, page, app_url):
     data = serve_people(stub)
     page.set_viewport_size(NARROW)
     page.goto(f'{app_url}{LIBRARY_URL}/people/{data.person("Ana").id}?tab=faces')
@@ -70,5 +70,6 @@ def test_the_faces_grid_ends_above_a_one_row_selection_bar(stub, page, app_url):
     page.get_by_test_id('face-tile').first.get_by_role('button').click()
     bar = page.get_by_test_id('faces-bar')
     expect(bar).to_be_visible()
-    assert bar.bounding_box()['height'] <= 64, bar.bounding_box()
+    # two rows of 44 px buttons once the main acts say their words; the grid still ends above it
+    assert bar.bounding_box()['height'] <= 120, bar.bounding_box()
     _end_clears_bar(page, bar, page.get_by_test_id('face-tile').last)

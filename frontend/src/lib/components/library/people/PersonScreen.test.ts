@@ -105,6 +105,20 @@ describe('PersonScreen', () => {
     expect(q('person-groups')).toBeNull();
   });
 
+  it('keeps one primary: the review link steps back while faces are chosen', async () => {
+    vi.mocked(getPerson).mockResolvedValue({ ...person, suggested_count: 7 });
+    mountUi(PersonScreen, { personId: 'p1' });
+    await settle();
+    expect(q('person-review')!.className).toContain('btn-primary');
+    q('faces-bar-select-loaded')!.click();
+    await settle();
+    expect(q('faces-bar-confirm')).not.toBeNull();
+    expect(q('person-review')!.className).not.toContain('btn-primary');
+    q('faces-bar-clear')!.click();
+    await settle();
+    expect(q('person-review')!.className).toContain('btn-primary');
+  });
+
   it('puts focus back on the birth-date button when its dialog closes', async () => {
     mountUi(PersonScreen, { personId: 'p1' });
     await settle();
