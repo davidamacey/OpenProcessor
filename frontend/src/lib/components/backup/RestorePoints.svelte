@@ -161,6 +161,7 @@
         capped={list.total_capped}
         unknown={list.total_unknown}
         noun="copies"
+        hint="Scroll the list for more."
         loading={moreBusy}
         error={moreError}
         testid="restore-points-more"

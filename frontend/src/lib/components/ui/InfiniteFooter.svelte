@@ -32,6 +32,8 @@
     error?: unknown;
     /** One line (the count) for a small panel such as a menu or a table foot. */
     compact?: boolean;
+    /** Where the rest comes from when the list scrolls in a box of its own ("Scroll the list for more"). */
+    hint?: string;
     /** Reads the next page; also what Retry runs. */
     onmore: () => void | Promise<void>;
     testid?: string;
@@ -51,6 +53,7 @@
     loading = false,
     error = null,
     compact = false,
+    hint,
     onmore,
     testid,
     sentinel = true,
@@ -72,6 +75,8 @@
     {#if loading}
       <Icon name="loader-circle" size={14} class="animate-spin" />
       <span>Loading more {noun}</span>
+    {:else if hint}
+      <span data-testid="show-more-hint">{hint}</span>
     {/if}
   </p>
   {#if error}

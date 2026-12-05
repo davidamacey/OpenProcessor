@@ -146,6 +146,7 @@ describe('RestorePoints', () => {
     const foot = document.querySelector('[data-testid="restore-points-more"]')!;
     expect(box.contains(foot)).toBe(false);
     expect(foot.textContent).toContain('Showing 2 of 3 copies');
+    expect(foot.textContent).toContain('Scroll the list for more.');
     sentinels.enter();
     await settle();
     expect(rows()).toHaveLength(3);
