@@ -192,7 +192,7 @@ By region (exact match; today's / `cct-s-v2` / `cct-xs-v2`): Brazil (114) 93.0 /
 The public half of the bar (at least 2 points on the public test half, interval above 0) is cleared by both
 models, far outside what a 2-point difference would need (the sample is 222 plates, so a 2-point difference
 alone would not be visible; these differences are). The bar needs the same on set P and throughput no worse
-than today's text path; neither is measured yet, so the reader decision is **pending**. A caution for the
+than today's text path; neither is measured (set P is parked, see the Decision line), so on this evidence alone the reader decision rested on the public half; the owner took it on 21 November 2026. A caution for the
 owner: the OpenALPR boxes are hand-made tight boxes, not detector boxes, and a model's training data may
 overlap public plate sets; set P is the check that matters.
 
@@ -213,11 +213,11 @@ coverages are therefore not comparable.
 The bar cannot be shown on this half whatever the reader does (at least 368 clean confident readings are
 needed, the half has 222 plates), and these rates are also below 0.99 with coverage below 30%. The cuts sit at
 the extreme top of the score range: the model's probabilities are near 1 for most readings, so a precision
-of 0.99 on the dev half is only reached with almost no coverage. The tier is judged on set P (pending).
+of 0.99 on the dev half is only reached with almost no coverage. The tier would be judged on set P, which is parked; it is not shown.
 
 ### P3: the vote
 
-Not measured yet: it needs the set P transcriptions and at least 30 groups of 3 or more photos with the same
+Not measured (set P parked): it needs the set P transcriptions and at least 30 groups of 3 or more photos with the same
 settled plate text. The published multi-frame set is not requested (owner, 17 November). Until measured, the
 vote stays off by default (lane PT2).
 
@@ -228,4 +228,8 @@ quiet card).
 
 ### Set P
 
-Pending: the Haiku transcriptions and a project holding set P plate region boxes.
+Parked by the owner on 21 November 2026 (no GPU window). To close it: the Haiku transcriptions and a project holding set P plate region boxes, then `scripts/research/identity_text/setp_inputs.py` and `evaluate.py setp` (usage in each file's docstring).
+
+## Reproduce
+
+Public half: `scripts/research/identity_text/read_plates.py openalpr <dataset_root> <out_dir> --readers todays,cct-s-v2-global-model,cct-xs-v2-global-model --stack http://localhost:4603`, then `evaluate.py openalpr <run_dir>`. Dataset: the public `openalpr_endtoend` set, fetched by `scripts/datasets/fetch_openalpr_endtoend.py`. Metrics and intervals are in `score.py` (tests: `tests/research_scripts/test_identity_text.py`). The reader that ships is wired through `OP_IDENTITY_TEXT_MAX_MODE` (`src/config/identity_text.py`) and documented in [OCR.md](../OCR.md).

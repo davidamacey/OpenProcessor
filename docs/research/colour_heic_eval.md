@@ -108,3 +108,7 @@ process), so chapter 4 lane H1 may build on libheif 1.23.6. libheif is LGPL-3.0:
 image is the owner's call, recorded with H1. Colour bar missed (448 of 500 pairs at cosine 0.99 or more with the
 conversion on, and no measurable difference between on and off): today's behaviour stays, and the miss goes to the
 engine owner with its one cause still open (the twins' JPEG re-encode was not separated from the colour change).
+
+## Reproduce
+
+Scripts in `scripts/research/colour_heic/` (pins in `requirements.txt`; each has a module docstring with usage). HEIC arm: `heic_decode.py` (pillow-heif against the ImageMagick reference decode, counts and timings only). Colour arm: `make_twins.py` (Display P3 twins of a seeded sample of public photos), `engine_vectors.py` (whole-frame vectors from the running engine, one folder per arm), `score_colour.py` (cosine of each sRGB photo against its twin, conversion on and off). Public data: the COCO photos behind the twins and the `icc_displayp3` profile (`scripts/datasets/fetch_icc_profile.py`); the HEIC files are the private library sample, reported as counts only.

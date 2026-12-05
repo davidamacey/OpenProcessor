@@ -7,6 +7,25 @@ the evidence. Conventions for adding or changing a note are in [`CLAUDE.md`](CLA
 Notes are dated snapshots. Numbers drift as the code changes, so each note states where, when and
 on what it was measured, and every result that matters has a reproduce command.
 
+## Chapter 3 research runs (R0 to R9)
+
+One row per run: the question, the write-up (it holds the registered bars, method, results and a `Decision:` line), the scripts that produced the numbers, the public datasets, the decision, and where the code applies it. Results on the private photo library are aggregates only; no picture was viewed.
+
+| Run | Question | Write-up | Scripts | Public datasets | Decision | Where it lives |
+|---|---|---|---|---|---|---|
+| R0 | Which public sets do R4 to R7 need, and how many bursts does the private library hold? | [public_sets_for_runs.md](public_sets_for_runs.md) | `scripts/datasets/fetch_openalpr_endtoend.py`, `fetch_genki4k.py`, `fetch_cew.py`, `fetch_icc_profile.py`, `fetch_utility_photos.py` | OpenALPR end-to-end, GENKI-4K, CEW, an ICC Display P3 profile, utility photos | Use these sets; no public burst series exists, so R4 and R5 take bursts from the private library | The sets feed R5 to R7 and chapter 5 |
+| R1 | Does a permissive face model beat today's for grouping and naming people? | [face_identity_eval.md](face_identity_eval.md) | `scripts/research/face_grouping/` | LFW, CALFW, CPLFW, a Commons faces set | Keep `arcface_w600k_r50`; 0.45 assigns, 0.30 asks | `src/services/face_identity/assignment.py`, `grouping.py` |
+| R2 | Which way of updating clusters as a project grows is accurate and never undoes human work? | [cluster_growth_eval.md](cluster_growth_eval.md) | `scripts/research/cluster_diag/` (`growth_replay.py`, `streaming.py`, `loop_sim.py`, `fit_timing.py`) | Stanford Cars, CUB-200-2011, FGVC-Aircraft | No way passes the bar; today's refit with carried identities and pinned anchors stays; e-means is adopted at the next pin move | `src/services/clustering/run.py`, `activation.py` |
+| R3 | Does text search fused with vector search beat vector search alone? | [hybrid_search_eval.md](hybrid_search_eval.md) | `scripts/research/hybrid_search/` | COCO val2017 captions | Bar met, no gain: vector search with exact filters; the OR-terms form is not used | `src/db/queries/library_filter/text.py` |
+| R4 | Where is the near-copy cut, and can bursts be grouped purely? | [near_duplicate_detection.md](near_duplicate_detection.md) (sections 9.x) | `scripts/research/near_dup/` (`sweep.py`, `bursts.py`, `window_counts.py`) | COCO val2017, Open Images V7, Copydays | Near-copy cut 0.98 stays; no burst tier | `src/domain/near_dup.py` (`DEFAULT_IMAGE_DEDUP_COSINE`) |
+| R5 | Does a quality score, aesthetic head, phrase pair or eyes and smile model pick the best shot? | [photo_quality_eval.md](photo_quality_eval.md) | `scripts/research/photo_quality/` | GENKI-4K, CEW | No head recommended; sharpest photo is the pick; the eyes and smile lanes are not run | `src/domain/quality_signals.py` |
+| R6 | Can HEIC decode with libheif, and does Display P3 conversion change vectors? | [colour_heic_eval.md](colour_heic_eval.md) | `scripts/research/colour_heic/` | COCO photos as Display P3 twins | HEIC bar met (libheif 1.23.6, LGPL-3.0, linked dynamically); colour bar missed, today's behaviour stays | `native/frame_engine/src/host/heic.rs`, `native/frame_engine/Cargo.toml` |
+| R7 | Does a dedicated plate reader beat the text reader, and does a vote over a vehicle's photos help? | [identity_text_eval.md](identity_text_eval.md) | `scripts/research/identity_text/` | OpenALPR end-to-end (444 plates) | `fast-plate-ocr` `cct-s-v2-global-model` reads plate boxes, 90.3% exact; confident tier and vote not shown; the private-library half is parked | `src/config/identity_text.py` (`OP_IDENTITY_TEXT_MAX_MODE`), [OCR.md](../OCR.md) |
+| R8 | Can a small text model write memory titles? | [title_model_eval.md](title_model_eval.md) | `scripts/research/title_model/` | COCO captions | Titles come from the template table; no text model and no scene-words step | `src/services/library/memories/titles.py`, `scripts/research/title_model/title_templates.json` |
+| R9 | Thresholds for meanings (scene and event words) per encoder | not run (owner decision, 18 November 2026) | none | none | Not run. The later chapter 10 run RQ7 is related (event and photo meanings) | see [event_meanings_thresholds.md](event_meanings_thresholds.md) |
+
+Known gaps, stated in each write-up: R7's private-library half (reference transcriptions, the vote, plate throughput) is parked until a GPU window; R2's timing rows were not taken because accuracy missed the bar; R5's eyes line could not be tested (one judged group with faces).
+
 ## Measurement logs (the source for any write-up)
 
 | Note | What it holds |
