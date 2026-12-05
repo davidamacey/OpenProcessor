@@ -8,7 +8,9 @@ off) a photo is kept out when its metadata marks it a capture or a scan (``METAD
 meanings are on, a photo is also kept out when it is a member of an active meaning of kind ``utility``
 (probe of ``ix_membership_state_subject``, then ``meaning_details`` by its primary key), or when it has no
 ledger row ``(photo_key, 'meanings')`` in state ``done`` (the ledger's primary key; ``analyser_id`` is
-ignored): a photo the build has not seen is not eligible. A photo is also kept out when an active meaning
+ignored): a photo the build has not seen is not eligible. A video is judged by no meaning build (it has no
+ledger row, and 0 of 418 analysed videos of a real library were eligible), so the test is skipped for it:
+only the utility meanings test below it applies. A photo is also kept out when an active meaning
 holds it in ``meaning_keep_out`` (``KEEP_OUT_SQL``: a probe of that table's primary key): its score is at or
 above the meaning's keep-out limit, fitted for recall, but below the photo threshold, fitted for
 precision, so it is kept out without being listed. It is a created-output rule only; browsing never
@@ -32,8 +34,8 @@ UTILITY_MEMBER_SQL = (
 )
 UTILITY_SQL = (
     f'NOT {UTILITY_MEMBER_SQL} '  # nosec B608  constant fragments; no value is interpolated
-    'AND EXISTS (SELECT 1 FROM analysis_ledger ul WHERE ul.photo_key = s.photo_key '
-    "AND ul.kind = 'meanings' AND ul.state = 'done')"
+    "AND (s.media_kind = 'video' OR EXISTS (SELECT 1 FROM analysis_ledger ul "
+    "WHERE ul.photo_key = s.photo_key AND ul.kind = 'meanings' AND ul.state = 'done'))"
 )
 KEEP_OUT_SQL = (
     'NOT EXISTS (SELECT 1 FROM meaning_keep_out uk JOIN meaning_details ukd '
