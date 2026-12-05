@@ -31,6 +31,7 @@ OVERLAYS = (
     'data-dir',
     'triton-cards',
     'source-roots',
+    'quarantine',
     'local',
 )
 # case name -> (.env lines, overlay files present, overlays expected after the base file, in order)
@@ -46,10 +47,15 @@ CASES = {
     ),
     'local': ([], ('local',), ['local']),
     'source-roots': ([], ('source-roots',), ['source-roots']),
+    # the overlay is added only when the install switches it on, even if the file is shipped
+    'quarantine-on': (['OP_QUARANTINE_OVERLAY=true'], ('quarantine',), ['quarantine']),
+    'quarantine-off': (['OP_QUARANTINE_OVERLAY=false'], ('quarantine',), []),
+    'quarantine-unset': ([], ('quarantine',), []),
+    'quarantine-on-without-file': (['OP_QUARANTINE_OVERLAY=true'], (), []),
     'everything': (
-        ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off'],
-        ('faces-off', 'data-dir', 'triton-cards', 'source-roots', 'local'),
-        ['faces-off', 'data-dir', 'triton-cards', 'source-roots', 'local'],
+        ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],
+        ('faces-off', 'data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'),
+        ['faces-off', 'data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'],
     ),
 }
 

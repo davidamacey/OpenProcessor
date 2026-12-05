@@ -56,6 +56,15 @@ compose_file_args() {
     if [[ -f "$dir/docker-compose.source-roots.yml" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.source-roots.yml")
     fi
+    # Quarantine (OP_QUARANTINE_OVERLAY=true): the front may write to the source folder it names so
+    # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
+    case "$(compose_env_value "$env_file" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
+        1|true|yes|on)
+            if [[ -f "$dir/docker-compose.quarantine.yml" ]]; then
+                COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.quarantine.yml")
+            fi
+            ;;
+    esac
     # The user's own overrides (extra bind mounts, a second source root). docker-compose.override.yml
     # is not read: the file name is yours.
     if [[ -f "$dir/docker-compose.local.yml" ]]; then

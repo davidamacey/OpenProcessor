@@ -319,12 +319,16 @@ Two things must both be on. The library setting `quarantine` (default off, `PATC
 emptying the trash does. And the front (`api`, the one service that moves files) must be able to write to the
 source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
 is refused (`422 read_only`, with a plain sentence that asks whoever runs the server to turn it on) while any folder source of the library is
-read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), add the overlay
-`docker-compose.quarantine.yml`; nothing else needs setting:
+read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), switch the overlay
+`docker-compose.quarantine.yml` on in `.env` (an install ships the file); nothing else needs setting:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
+echo 'OP_QUARANTINE_OVERLAY=true' >> .env
+./openprocessor start
 ```
+
+The CLI and the installer add the overlay to the compose files, after the other overlays, only while that key is
+on. Remove the line (or set it to `false`) and run `./openprocessor start` again to turn it off.
 
 For a folder added through `OP_SOURCE_PATH_ALIASES`, name it and its container path in `.env`:
 
