@@ -126,3 +126,23 @@ def test_the_live_clips_of_today_are_read_by_the_featured_log_the_clip_key_and_t
     assert 'uq_video_playables_photo_mode' in plan, plan
     for table in ('featured_log', 'motion_clips', 'photo_state', 'video_playables'):
         assert f'Seq Scan on {table}' not in plan, plan
+
+
+def test_the_storyboard_attempts_are_read_by_the_idempotency_key_index(planner) -> None:
+    conn, base = planner
+    project = base['p']
+    with conn.transaction(force_rollback=True):
+        conn.execute('ANALYZE jobs')
+        rows = app_explain(
+            conn,
+            'EXPLAIN ' + sql_of(reads.STORYBOARD_ATTEMPTS_SQL),
+            {
+                'project': project,
+                'kind': 'library_video_storyboard',
+                'keys': [f'video-storyboard:{n}:abc:0' for n in range(500)],
+            },
+            project=project,
+        ).fetchall()
+    plan = '\n'.join(r[0] for r in rows)
+    assert 'uq_jobs_idempotency' in plan, plan
+    assert 'Seq Scan on jobs' not in plan, plan

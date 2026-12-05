@@ -13,7 +13,8 @@ tuple; nothing else in this module changes. For each video a source lists the jo
 (a Live photo's clip gets only the first: it is itself the hover play, and it has no scrubber)
 
 and skips whatever has a row already (ready, preparing or failed: a failed version is made again only when someone
-asks for it, so a broken file is not re-run every tick). A video in the locked folder or the trash is never listed
+asks for it, so a broken file is not re-run every tick). A failed storyboard is the exception: it is made again after
+a growing wait, and at once when the scan stores other facts for the video (``domain/storyboard_retry``). A video in the locked folder or the trash is never listed
 (``video_prepare_reads``). The pass is bounded: it stops after :data:`PER_TICK_CAP` starts, and it never starts a
 version that would take the cache above 90 percent of ``OP_MEDIA_CACHE_MAX_GB`` (the bound travels in the job's
 parameters, because the media workers have no ``.env``; the 10-minute tick is ``services/periodic/video_prepare.py``).
@@ -33,6 +34,7 @@ from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_prepare_reads as reads
 from src.db.session import async_session_factory, project_tx
+from src.domain import storyboard_retry as retry
 from src.domain.video_playback import universal_version
 from src.domain.wire_ids import to_wire
 from src.services.jobs.service import start_job
@@ -43,7 +45,7 @@ from src.services.projects.registry import get_project_registry
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,7 +61,6 @@ PER_TICK_CAP: Final = 20
 PER_SOURCE_LIMIT: Final = 50
 #: The modes only the GPU encoder can make.
 ENCODED: Final = frozenset({'transcode', 'preview'})
-STORYBOARD_SLOT_S: Final = 24 * 60 * 60
 
 type Source = Callable[[AsyncSession, uuid.UUID, int], Awaitable[list[reads.Candidate]]]
 
@@ -126,8 +127,8 @@ def missing_modes(candidate: reads.Candidate, *, encoder: bool) -> list[str]:
     return [m for m in modes if m not in candidate.made and (encoder or m not in ENCODED)]
 
 
-async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, clock: float) -> bool:
-    """Queue the storyboard job (one attempt a day per video); ``False`` when one is live or it was queued."""
+async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, key: str) -> bool:
+    """Queue the storyboard job of attempt ``key``; ``False`` when one is live or it was queued."""
     async with async_session_factory()() as session:
         try:
             started = await start_job(
@@ -135,7 +136,7 @@ async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, cloc
                 storyboard_job.KIND,
                 project,
                 params={'image_id': to_wire(candidate.image_id)},
-                idempotency_key=f'video-storyboard:{candidate.photo_key}:{int(clock // STORYBOARD_SLOT_S)}',
+                idempotency_key=key,
                 requested_by=REQUESTER,
             )
         except RequestRejectedError as exc:
@@ -154,6 +155,7 @@ async def _prepare_candidate(
     cap_bytes: int,
     store: lifecycle.Store,
     clock: float,
+    attempts: Mapping[str, retry.Attempt],
 ) -> int:
     """Start what ``candidate`` lacks while the budget allows; how many starts it made."""
     source = lifecycle.PlayableSource(candidate.photo_key, candidate.image_id, candidate.facts)
@@ -175,15 +177,29 @@ async def _prepare_candidate(
         if view.state == 'preparing' and not view.refused:
             budget.take(expected)
             started += 1
-    if (
-        candidate.kind == 'video'
-        and not candidate.has_storyboard
-        and budget.starts > 0
-        and await _start_storyboard(project.id, candidate, clock)
-    ):
-        budget.take(0)
-        started += 1
+    if candidate.kind == 'video' and not candidate.has_storyboard and budget.starts > 0:
+        key = retry.next_attempt(
+            candidate.photo_key, retry.facts_digest(candidate.facts), attempts, clock
+        )
+        if key is not None and await _start_storyboard(project.id, candidate, key):
+            budget.take(0)
+            started += 1
     return started
+
+
+async def _storyboard_attempts(
+    session: AsyncSession, project: uuid.UUID, found: list[reads.Candidate]
+) -> dict[str, retry.Attempt]:
+    """The storyboard attempts of the videos in ``found`` that lack one, in one statement."""
+    keys = [
+        key
+        for c in found
+        if c.kind == 'video' and not c.has_storyboard
+        for key in retry.attempt_keys(c.photo_key, retry.facts_digest(c.facts))
+    ]
+    if not keys:
+        return {}
+    return await reads.storyboard_attempts(session, project, storyboard_job.KIND, keys)
 
 
 def library_projects() -> list[Library]:
@@ -219,6 +235,7 @@ async def prepare_ahead(
                 return done
             async with async_session_factory()() as session, project_tx(session, project.id):
                 found = await source(session, project.id, PER_SOURCE_LIMIT)
+                attempts = await _storyboard_attempts(session, project.id, found)
             for candidate in found:
                 done[project.slug] += await _prepare_candidate(
                     project,
@@ -228,6 +245,7 @@ async def prepare_ahead(
                     cap_bytes=cap_bytes,
                     store=store,
                     clock=clock,
+                    attempts=attempts,
                 )
     return done
 

@@ -13,6 +13,8 @@ missing and no statement runs per video. Statements and the index each uses (pla
 * ``todays_live_clips``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
   its primary key, its ``motion_clips`` row by its primary key and its state by ``pk_photo_state`` (``media_kind =
   'photo'``: a Live still, never a video);
+* ``storyboard_attempts``: the storyboard attempts of a source's videos by their idempotency keys, ``uq_jobs_idempotency``
+  ``(project_id, kind, idempotency_key)``, one statement for all of them;
 * the modes made, per photo: ``uq_video_playables_photo_mode`` ``(photo_key, mode)`` by its first column.
 """
 
@@ -23,6 +25,7 @@ from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import text
 
+from src.domain.storyboard_retry import Attempt
 from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
 
 
@@ -116,3 +119,24 @@ async def best_highlights(session: AsyncSession, project: uuid.UUID, limit: int)
     """The videos whose highlight scored best, best first."""
     rows = await session.execute(BEST_HIGHLIGHTS_SQL, {'project': project, 'n': limit})
     return [_candidate(r) for r in rows]
+
+
+STORYBOARD_ATTEMPTS_SQL = text(
+    'SELECT idempotency_key, EXTRACT(EPOCH FROM finished_at) AS finished_s, error_code FROM jobs '
+    'WHERE project_id = :project AND kind = :kind AND idempotency_key = ANY(CAST(:keys AS text[]))'
+)
+
+
+async def storyboard_attempts(
+    session: AsyncSession, project: uuid.UUID, kind: str, keys: list[str]
+) -> dict[str, Attempt]:
+    """The storyboard jobs among ``keys`` (their idempotency keys), by key: when each finished and how it failed."""
+    rows = await session.execute(
+        STORYBOARD_ATTEMPTS_SQL, {'project': project, 'kind': kind, 'keys': keys}
+    )
+    return {
+        r.idempotency_key: Attempt(
+            None if r.finished_s is None else float(r.finished_s), r.error_code
+        )
+        for r in rows
+    }
