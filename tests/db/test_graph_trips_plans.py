@@ -25,6 +25,10 @@ from src.domain.graph_places import GAZETTEER_KINDS
 pytestmark = pytest.mark.db
 
 EVENTS, TRIPS, PER_TRIP, PLACES = 3_000, 100, 20, 40
+PERSONS, DEGREE = (
+    300,
+    60,
+)  # a library's persons are present at events: 18,000 relations that are not the trips' own
 ASKED = 25
 TOWNS = 5_000
 FILLER_PLACES = 3_000
@@ -35,8 +39,8 @@ def seeded(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        mine = seed.library(conn, 'graph-trips-a', 20, EVENTS, 1)
-        theirs = seed.library(conn, 'graph-trips-b', 20, EVENTS, 1)
+        mine = seed.library(conn, 'graph-trips-a', PERSONS, EVENTS, DEGREE)
+        theirs = seed.library(conn, 'graph-trips-b', PERSONS, EVENTS, DEGREE)
         for lib in (mine, theirs):
             seed.event_details(conn, lib)
         mine_trips = seed.trip_places(conn, mine, TRIPS, PLACES, PER_TRIP)

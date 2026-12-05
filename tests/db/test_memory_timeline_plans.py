@@ -139,6 +139,7 @@ def planner(pg):
                 'memory_id': memory_id,
                 'limit': LIMIT,
                 'keys': shown,
+                'excluded_persons': [],
             },
         )
 

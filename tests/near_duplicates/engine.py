@@ -157,7 +157,7 @@ class Library:
                     'width, height, frame, decode_route, source) '
                     "VALUES (%s, %s, decode(repeat('00', 16), 'hex'), %s, 1, 1, 1, 1, 'x', 'camera') "
                     'RETURNING photo_key',
-                    (self.project, image_id, f'k-{image_id.hex}'),
+                    (self.project, image_id, f'source/k-{image_id.hex}'),
                 ).fetchone()
                 assert row is not None
                 self.photos[name] = row[0]

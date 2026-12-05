@@ -97,6 +97,9 @@ def test_a_page_of_one_continues_with_the_cursor_and_ends(w: PeopleWorld) -> Non
 
 
 def _statements(w: PeopleWorld, **q: Any) -> list[str]:
+    q.setdefault(
+        'notable', False
+    )  # the routine days must reach the page reads, not the empty early return
     seen: list[str] = []
 
     def record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:

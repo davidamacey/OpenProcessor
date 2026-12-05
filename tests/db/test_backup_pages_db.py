@@ -110,7 +110,7 @@ async def test_restore_points_are_the_good_unforgotten_backups_with_their_phrase
     newest, point = page.points
     assert 'erased.jpg' in newest.note
     assert point.note == ''
-    assert point.confirm_phrase == 'Sunday 1 November 2026, 03:01'
+    assert point.confirm_phrase == 'restore'
     assert point.size_bytes == 10_000
 
 
