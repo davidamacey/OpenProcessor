@@ -101,9 +101,10 @@ REVIEW_ROUTES = {'/review/tabs', '/review/{tab}', '/review/{tab}/locate'}
 # The cluster cards count the live members of the serving partition under the filter;
 # ``test_the_cluster_list_hands_its_filter_to_the_card_read`` proves the route hands it on.
 CLUSTER_ROUTES = {'/clusters'}
-# The auto-label start queues a job and runs no search; ``test_geo_bbox_reaches_the_auto_label_job``
-# proves the filter is handed to the job, whose selection is the record's SQL.
-JOB_ROUTES = {'/pipeline/auto_label/start'}
+# The auto-label start queues a job and runs no search; its plan counts what the run would send to the VLM;
+# ``test_geo_bbox_reaches_the_auto_label_plan`` proves the plan route hands the filter to the selection the
+# run itself takes.
+JOB_ROUTES = {'/pipeline/auto_label/start', '/pipeline/auto_label/plan'}
 # The scatter reads ``item_projections`` with the filter as SQL; ``test_geo_bbox_reaches_the_scatter``
 # proves the route hands it on.
 VIZ_ROUTES = {'/viz/projection'}
@@ -168,6 +169,21 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
         assert filters, path
         asked[path] = filters[0].geo_bbox
     assert asked == {path: GeoBox(west=7, south=46, east=9, north=48) for path in RECORD_ROUTES}
+
+
+def test_geo_bbox_reaches_the_auto_label_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.curation.autolabel import selection
+
+    seen: list[ItemFilter] = []
+
+    async def plan(**kwargs: Any) -> selection.VlmPlan:
+        seen.append(kwargs['item_filter'])
+        return selection.VlmPlan(scope='all', selected=0, cap=None, empty_reason=None)
+
+    monkeypatch.setattr(selection, 'plan_vlm_stage', plan)
+    got = _client(monkeypatch).get(f'{BASE}/pipeline/auto_label/plan', params={'geo_bbox': BOX})
+    assert got.status_code == 200, got.text
+    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)]
 
 
 def test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes() -> None:
