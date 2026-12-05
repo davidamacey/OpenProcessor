@@ -867,6 +867,27 @@ def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_p
     assert_plan(conn, bound, sql, 'jobs', 'pk_jobs')
 
 
+def test_v21b_the_recheck_of_analysed_videos_walks_the_ledger_by_key_and_reads_each_video_and_photo_by_key(
+    world,
+) -> None:
+    """V21b: the analysed videos the analysis would refuse by their facts, by ``photo_key`` after the last page."""
+    from src.db.repos import video_dispatch_reads as reads
+    from src.domain.video_analysis import MAX_DURATION_S, MAX_FRAME_SIDE_PX
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'after': 0,
+        'n': 200,
+        'max_duration': MAX_DURATION_S,
+        'max_side': MAX_FRAME_SIDE_PX,
+    }
+    sql = _own(reads.REFUSABLE_DONE_SQL)
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+
+
 def test_v22_the_backlog_work_list_walks_the_videos_by_capture_time_and_reads_the_ledger_by_key(
     world,
 ) -> None:

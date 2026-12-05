@@ -31,10 +31,9 @@ from src.core.logging import get_logger
 from src.domain.decode_route import VIDEO_GPU, VIDEO_PREPARED
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import (
-    MAX_DURATION_S,
-    MAX_FRAME_SIDE_PX,
     MAX_FRAMES_PER_VIDEO,
     SAMPLE_EVERY_S,
+    refusal_from_facts,
     window_wait_bound_s,
 )
 from src.domain.video_track_join import TrackedFace
@@ -215,15 +214,8 @@ Stop = JobResult | Paused | Yield
 
 
 def pre_check(facts: VideoJobFacts) -> str | None:
-    """The refusal the stored facts already decide (no call to the engine): no duration (nothing to sample, so
-    unreadable), too long, or a frame too large."""
-    if (facts.duration_s or 0.0) <= 0.0:
-        return 'video_unreadable'
-    if (facts.duration_s or 0.0) > MAX_DURATION_S:
-        return 'video_too_long'
-    if max(facts.width, facts.height) > MAX_FRAME_SIDE_PX:
-        return 'video_too_large'
-    return None
+    """The refusal the stored facts already decide (no call to the engine)."""
+    return refusal_from_facts(facts.duration_s, facts.width, facts.height)
 
 
 def pick_replica(statuses: Sequence[engine_client.ReplicaStatus]) -> tuple[str, pb.EngineStatus]:

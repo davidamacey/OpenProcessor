@@ -119,6 +119,7 @@ class Recorder:
         self.resolved_for: list[tuple[tuple[str, ...], list[int]]] = []
         self.unseen: list[tuple[str, str]] = []
         self.paths: list[tuple[str, list[str]]] = []
+        self.requeue_runs = 0
         self.known: set[str] = set()
         self.held: set[str] = set()
         self.expected: list[dict[int, bytes | None]] = []
@@ -201,6 +202,12 @@ class Recorder:
         monkeypatch.setattr(hr, 'photos_by_sha256', sha_holders)
         monkeypatch.setattr(hr, 'photo_names', photo_names)
         monkeypatch.setattr(hr, 'photo_keys_by_image_id', no_orphans)
+
+        async def requeue(_ctx: Any, _project: Any, *, should_stop: Any) -> int:
+            self.requeue_runs += 1
+            return 0
+
+        monkeypatch.setattr(hr, 'requeue_refusable', requeue)
 
 
 class Front:
@@ -442,6 +449,8 @@ async def test_the_run_takes_only_its_share_of_the_photos(monkeypatch: pytest.Mo
     result = await _run(front, Store(), share=0.05)
     assert sorted(rec.checked) == [1, 2]
     assert result.result['checked'] == 2
+    # the night also puts analysed videos the analysis would refuse back to waiting
+    assert rec.requeue_runs == 1
 
 
 @pytest.mark.asyncio

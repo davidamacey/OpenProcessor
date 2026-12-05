@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
+from src.domain.video_analysis import MAX_DURATION_S, MAX_FRAME_SIDE_PX
+
 
 if TYPE_CHECKING:
     import uuid
@@ -81,6 +83,16 @@ UNDATED_SQL = text(
     'AND ps.taken_local IS NULL AND ps.photo_key < :after_key '
     'ORDER BY ps.photo_key DESC LIMIT :n'
 )
+REFUSABLE_DONE_SQL = text(
+    'SELECT l.photo_key FROM analysis_ledger l JOIN library_videos v ON v.photo_key = l.photo_key '
+    'JOIN photos p ON p.photo_key = l.photo_key '
+    "WHERE l.project_id = :project AND l.kind = 'video_analysis' AND l.state = 'done' "
+    'AND l.photo_key > :after AND (COALESCE(v.duration_s, 0) <= 0 OR v.duration_s > :max_duration '
+    'OR greatest(p.width, p.height) > :max_side) ORDER BY l.photo_key LIMIT :n'
+)
+"""The analysed videos whose registered facts the analysis refuses today (``refusal_from_facts``: no duration, too
+long, a frame too large), by key after ``:after``; an upgrade that adds a refusal finds the videos it would have
+refused."""
 LIVE_SQL = text(
     "SELECT params ->> 'image_id' AS image_id FROM jobs WHERE project_id = :project "
     "AND kind = 'library_video_analyse' AND status IN ('queued', 'running') "
@@ -108,6 +120,23 @@ async def fresh_page(session: AsyncSession, project: uuid.UUID, before: int) -> 
     """The next newest registered pending videos below ``before`` (``photo_key``), newest first."""
     rows = await session.execute(FRESH_SQL, {'project': project, 'before': before, 'n': PAGE})
     return [Waiting(r.photo_key, r.image_id, r.created_at) for r in rows]
+
+
+async def refusable_done(
+    session: AsyncSession, project: uuid.UUID, after: int, n: int
+) -> list[int]:
+    """Up to ``n`` keys of analysed videos the analysis would refuse by their facts, after ``after``."""
+    rows = await session.execute(
+        REFUSABLE_DONE_SQL,
+        {
+            'project': project,
+            'after': after,
+            'n': n,
+            'max_duration': MAX_DURATION_S,
+            'max_side': MAX_FRAME_SIDE_PX,
+        },
+    )
+    return [r.photo_key for r in rows]
 
 
 async def backlog_page(

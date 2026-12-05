@@ -41,12 +41,12 @@ WINDOW_MAX_FRAMES: Final = 64
 #: Refusals of section 6: a video longer than this, a frame larger than this on a side, or a window
 #: whose decode errors exceed this share of its frames.
 MAX_DURATION_S: Final = 6 * 3600
+MAX_FRAME_SIDE_PX: Final = 8192
+CORRUPT_WINDOW_SHARE: Final = 0.01
 #: The parameter the analysis copy job sets on the analysis it starts when the copy could not be made: the
 #: analysis then refuses the video by the engine's own word instead of asking for the copy again.
 COPY_FAILED_PARAM: Final = 'analysis_copy'
 COPY_FAILED: Final = 'failed'
-MAX_FRAME_SIDE_PX: Final = 8192
-CORRUPT_WINDOW_SHARE: Final = 0.01
 
 #: Face crops of a video face (section 6): at most this many per sampled frame, this wide.
 FACE_CROPS_PER_FRAME: Final = 8
@@ -150,3 +150,15 @@ def analysis_state(
 def windows_of(seconds: float | None) -> int:
     """How many windows cover ``seconds`` of media (``WINDOW_MAX_S`` each, the last may be short)."""
     return 0 if not seconds or seconds <= 0 else math.ceil(seconds / WINDOW_MAX_S)
+
+
+def refusal_from_facts(duration_s: float | None, width: int, height: int) -> str | None:
+    """The refusal the registered facts already decide, with no call to the engine: no duration (nothing to
+    sample, so unreadable), too long, or a frame too large. ``None``: the engine may be asked."""
+    if (duration_s or 0.0) <= 0.0:
+        return 'video_unreadable'
+    if (duration_s or 0.0) > MAX_DURATION_S:
+        return 'video_too_long'
+    if max(width, height) > MAX_FRAME_SIDE_PX:
+        return 'video_too_large'
+    return None

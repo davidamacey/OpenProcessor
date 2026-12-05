@@ -65,6 +65,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.jobs.service import start_job
 from src.services.library import settings
 from src.services.library.metadata.scan import read_videos
+from src.services.library.video.recheck import requeue_refusable
 from src.services.library.video.register import UNREADABLE
 from src.services.library.video.uploads import is_video
 from src.services.rejections import rejection
@@ -511,6 +512,7 @@ async def check_library(
     tally = Tally()
     await _check_uploaded(ctx, client, project, project_key, deadline, tally)
     await _check_derived(ctx, store, project, project_key, deadline, tally)
+    await requeue_refusable(ctx, project, should_stop=lambda: deadline.reached() or ctx.cancelled())
     await _check_content(ctx, client, project, share, deadline, tally, unmounted)
     if ctx.cancelled():
         return JobResult({'cancelled': True})
