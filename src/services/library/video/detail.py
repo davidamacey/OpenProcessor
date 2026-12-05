@@ -19,11 +19,14 @@ from src.db.repos import (
 )
 from src.db.session import project_tx
 from src.domain import video_words
+from src.domain.derived_keys import cache_key
 from src.domain.video_analysis import WINDOW_MAX_S, analysis_state, windows_of
 from src.domain.video_codec import ProbeSpec, codec_label, display_size, facts_of_row, probe_specs
 from src.domain.video_track_time import iso_utc
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
 from src.schemas.curation.library_video_analysis import VideoAnalysis
+from src.services.curation.image_facts import thumbnail_url
 from src.services.library.photo_detail import stored_folder
 from src.services.library.query import library_scope
 from src.services.library.video import captions, highlights, storyboard_files
@@ -89,6 +92,20 @@ def build_analysis(row: dispatch_reads.AnalysisRow, *, on: bool) -> VideoAnalysi
     )
 
 
+def _poster_url(
+    video: Mapping[str, Any], analysis: dispatch_reads.AnalysisRow | None
+) -> str | None:
+    """The poster is the video's thumbnail rendition (the analysis writes it under the video's own id), served
+    by the photo thumbnail route with the cache key of the content; ``None`` until the analysis made one."""
+    if analysis is None or analysis.poster_t_s is None:
+        return None
+    return thumbnail_url(
+        project_api_base(),
+        to_wire(video['image_id']),
+        cache_key(video['content_sha256'], video['imohash']),
+    )
+
+
 async def read_video_detail(
     session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
@@ -125,6 +142,7 @@ async def read_video_detail(
         analysis=None
         if analysis is None
         else build_analysis(analysis, on=await analysis_running()),
+        poster_url=_poster_url(video, analysis),
         objects=await objects_of_video(session, project_id, video['photo_key']),
         captions=await captions.tracks_of_video(session, project_id, image_id, video['photo_key']),
         storyboard_url=None

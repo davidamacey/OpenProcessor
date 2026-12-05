@@ -2,7 +2,7 @@
 Every function takes a session inside ``project_tx``; the list is paged by a served keyset cursor.
 
 - a video by its image id: ``uq_photos_image_id`` (``project_id``, ``image_id``), then ``uq_library_videos_photo``
-  and the photo's state by primary key; a trashed video (its ``photo_state.trashed_at``) is not found. This is the
+  and the photo's state by primary key (the content hashes of the photo row are the cache key of its poster url); a trashed video (its ``photo_state.trashed_at``) is not found. This is the
   one resolver of every video route: the locked-folder rule of chapter 13 is one more conjunct of
   :data:`_LIVE` (``NOT s.locked``);
 - a video's embedded tracks: ``ix_media_tracks_video``;
@@ -45,7 +45,8 @@ COVERING_MAX = 5
 _VIDEO = (
     'v.video_key, v.photo_key, ph.image_id, ph.source_identifier, v.path, v.source_state, v.size_bytes, v.duration_s, v.start_utc, '
     'v.end_utc, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
-    "v.width, v.height, v.rotation_deg, v.frame_rate, v.storyboard, v.capture ->> 'taken_local' AS taken_local"
+    "v.width, v.height, v.rotation_deg, v.frame_rate, v.storyboard, v.capture ->> 'taken_local' AS taken_local, "
+    'ph.content_sha256, ph.imohash'
 )
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'
 

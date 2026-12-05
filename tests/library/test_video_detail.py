@@ -45,6 +45,21 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.file_path.startswith('/curation/projects/')
 
 
+async def test_a_video_with_a_poster_serves_it_as_its_thumbnail_with_the_content_key(
+    world: World,
+) -> None:
+    world.poster_t_s = 2.0
+    got = await _detail()
+    assert got.poster_url is not None
+    assert got.poster_url.startswith('/curation/projects/')
+    assert got.poster_url.endswith(f'/images/{IMAGE_ID.hex}/thumbnail?c=ab12ab12ab12')
+
+
+async def test_a_video_the_analysis_has_made_no_poster_for_serves_none(world: World) -> None:
+    world.poster_t_s = None
+    assert (await _detail()).poster_url is None
+
+
 async def test_a_file_with_no_source_name_has_the_folder_of_its_stored_path(world: World) -> None:
     world.video = video_row(source_identifier=None)
     assert (await _detail()).folder == 'source/phone'
