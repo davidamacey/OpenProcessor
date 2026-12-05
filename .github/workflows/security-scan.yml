@@ -45,7 +45,7 @@ jobs:
 
   # Every published image is built and scanned, one image per job so a hosted runner's disk
   # fits it; the free-disk step reclaims ~30 GB of preinstalled toolchains first and each job's
-  # image is removed after its scan. Sizes are in docs/image_size_audit.md.
+  # image is removed after its scan.
   image-scan:
     name: Image scan (${{ matrix.image }})
     runs-on: ubuntu-latest

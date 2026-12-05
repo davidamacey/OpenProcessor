@@ -21,7 +21,7 @@
 #
 # NOTE: TensorRT engines (.plan) are bound to the TensorRT version that built them.
 # Moving between Triton releases that change TRT versions requires
-# re-exporting every engine; see docs/MIGRATION_TRITON_26.md.
+# re-exporting every engine (`./openprocessor models repair`).
 # =============================================================================
 
 # The full image: only the files named in the COPY lines below leave it.

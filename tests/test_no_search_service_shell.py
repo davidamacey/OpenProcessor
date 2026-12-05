@@ -1,10 +1,9 @@
 """The search service is gone from compose, the installer, the CLI and the shell libraries.
 
 A ratchet: no compose file declares a service, volume or port for it, ``env.template`` carries none
-of its variables, and the only shell file that still names it is the retired-variable list
-(``scripts/lib/retired_env.sh``), which refuses each former variable. The Python side (imports,
+of its variables, and no shell file names it. The Python side (imports,
 settings) is ``tests/test_no_search_service.py``. The excluded paths are the ones the owner's
-ruling M8 lists: the retired-variable lists, the migrations, the vector-store benchmark and the
+ruling M8 lists: the migrations, the vector-store benchmark and the
 changelog.
 """
 
@@ -30,8 +29,6 @@ SHELL_FILES = sorted(
         *REPO_ROOT.joinpath('scripts').glob('*.sh'),
     }
 )
-# Ruling M8: the files that may still name the service.
-RETIRED_LIST = REPO_ROOT / 'scripts' / 'lib' / 'retired_env.sh'
 # The installer's vm.max_map_count check was only the search service's need.
 KERNEL_SETTING = 'max_map_count'
 
@@ -78,23 +75,9 @@ def test_env_template_carries_none_of_its_variables() -> None:
     assert 'DASHBOARDS' not in template
 
 
-def test_only_the_retired_list_names_it_in_the_shell() -> None:
-    assert RETIRED_LIST.is_file()
-    hits = [_rel(p) for p in SHELL_FILES if p != RETIRED_LIST and NAME.search(p.read_text())]
+def test_no_shell_file_names_it() -> None:
+    hits = [_rel(p) for p in SHELL_FILES if NAME.search(p.read_text())]
     assert not hits, hits
-
-
-def test_the_retired_list_refuses_each_former_variable() -> None:
-    text = RETIRED_LIST.read_text()
-    for name in (
-        'OPENSEARCH_URL',
-        'OPENSEARCH_HEAP',
-        'OPENSEARCH_PORT',
-        'OPENSEARCH_IMAGE',
-        'OPENSEARCH_DASHBOARDS_PORT',
-        'OPENSEARCH_DASHBOARDS_IMAGE',
-    ):
-        assert f'"{name}|' in text, name
 
 
 def test_the_installer_no_longer_checks_the_kernel_map_count() -> None:

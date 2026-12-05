@@ -5,10 +5,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
-
-from src.config.retired_env import RETIRED_ENV, reject_retired_env
-
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 
@@ -42,11 +38,3 @@ def test_the_lifespan_starts_the_listener_and_has_no_jsonl_path() -> None:
     assert (
         'to_thread' not in text.split('async def _start_event_listener')[1].split('\nasync def ')[0]
     )
-
-
-@pytest.mark.parametrize('name', ['OP_EVENT_BUS', 'OP_EVENT_LOG_MAX_BYTES'])
-def test_the_event_log_settings_are_retired(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert RETIRED_ENV[name].startswith('removed:')
-    monkeypatch.setenv(name, '1')
-    with pytest.raises(RuntimeError, match=name):
-        reject_retired_env()

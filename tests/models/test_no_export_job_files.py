@@ -6,10 +6,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
-from src.config.retired_env import reject_retired_env
-
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ('src', 'export', 'scripts', 'docker')
@@ -53,9 +49,3 @@ def test_the_export_worker_has_no_watch_loop() -> None:
         'import subprocess',
     ):
         assert gone not in source
-
-
-def test_the_old_task_dir_variable_is_rejected_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('EXPORT_TASK_DIR', '/jobs/model_export')
-    with pytest.raises(RuntimeError, match='EXPORT_TASK_DIR'):
-        reject_retired_env()

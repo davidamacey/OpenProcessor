@@ -35,7 +35,6 @@ RETIRED_NAMES = ('openprocessor-evaluator', 'OP_EVALUATOR_IMAGE')
 PAST_RECORDS = (
     'CHANGELOG.md',
     'docs/benchmarks/',
-    'docs/image_size_audit.md',
     'tests/compose/test_ml_image_wiring.py',  # names them to forbid them
 )
 

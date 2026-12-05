@@ -175,7 +175,6 @@ the line to delete).
 |---|---|
 | `GPU_IMAGE_PREP_MODEL` | none: the decode is the `frame-engine` service; the API finds it at `OP_FRAME_ENGINE_URL` |
 | `OP_INGEST_GPU_MIN_MEGAPIXELS` | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` (where the engine's nvJPEG route starts) |
-| `OP_OPENSEARCH_DATA` | `OP_DATA_DIR` ([Storage](./storage.mdx)) |
 | `OP_INGEST_GPU_DECODE`, `OP_INGEST_INFLIGHT_MB` | none: the engine decodes every photo and the API holds no decoded pixels |
 | `OP_SEARCH_IMAGE_MAX_PIXELS` | none: the engine's size limit answers the 413 |
 | `OP_CROP_CACHE_DIR`, `OP_CROP_CACHE_MAX_BYTES` | none: derived files live in the store, there is no crop cache ([Derived files](#derived-files)) |
