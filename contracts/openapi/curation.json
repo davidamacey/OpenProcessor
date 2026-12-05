@@ -44083,6 +44083,24 @@
             "mime": "video/mp4",
             "mode": "remux",
             "note": "Preparing this video for your browser.",
+            "probe_types": [
+              {
+                "audio": {
+                  "content_type": "audio/mp4; codecs=\"mp4a.40.2\""
+                },
+                "decoding_type": "file",
+                "key": "original",
+                "mime": "video/mp4; codecs=\"hvc1.2.4.L153.B0, mp4a.40.2\"",
+                "video": {
+                  "bitrate": 45000000,
+                  "content_type": "video/mp4; codecs=\"hvc1.2.4.L153.B0\"",
+                  "framerate": 29.97,
+                  "height": 2160,
+                  "transfer_function": "srgb",
+                  "width": 3840
+                }
+              }
+            ],
             "retry_after_s": 2,
             "state": "preparing",
             "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
@@ -44151,6 +44169,14 @@
             "title": "Note",
             "type": "string"
           },
+          "probe_types": {
+            "description": "What the browser tests to answer the GET query, as a video serves them; empty for a clip whose facts were never stored and in the POST answer.",
+            "items": {
+              "$ref": "#/components/schemas/ProbeType"
+            },
+            "title": "Probe Types",
+            "type": "array"
+          },
           "ready_s": {
             "anyOf": [
               {
@@ -44209,7 +44235,8 @@
           "retry_after_s",
           "can_retry",
           "note",
-          "image_id"
+          "image_id",
+          "probe_types"
         ],
         "title": "MotionPlayback",
         "type": "object"

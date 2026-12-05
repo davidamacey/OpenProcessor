@@ -23,12 +23,15 @@ from src.schemas.curation.library_video import (
     PlaybackRequest,
 )
 from src.services.library.video import playback
+from src.services.library.video.detail import probe_type
 
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from src.domain.video_codec import ProbeSpec
 
 
 def _wanted(image_id: str) -> uuid.UUID:
@@ -38,10 +41,13 @@ def _wanted(image_id: str) -> uuid.UUID:
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
 
 
-def _motion(plan: PlaybackPlan | None, image_id: str) -> MotionPlayback:
-    if plan is None:
+def _motion(found: tuple[PlaybackPlan, list[ProbeSpec]] | None, image_id: str) -> MotionPlayback:
+    if found is None:
         raise RequestRejectedError(status_code=404, detail='the photo has no motion clip')
-    return MotionPlayback(**plan.model_dump(), image_id=image_id)
+    plan, specs = found
+    return MotionPlayback(
+        **plan.model_dump(), image_id=image_id, probe_types=[probe_type(s) for s in specs]
+    )
 
 
 async def plan(
@@ -56,7 +62,9 @@ async def plan(
         RequestRejectedError: 404 for a photo this library does not hold or one with no clip.
         src.config.env.EnvError: a media setting is set to something unusable.
     """
-    found = await playback.plan(session_factory, project, _wanted(image_id), query, source='motion')
+    found = await playback.plan_with_probes(
+        session_factory, project, _wanted(image_id), query, source='motion'
+    )
     return _motion(found, image_id)
 
 
@@ -74,7 +82,7 @@ async def prepare(
     found = await playback.prepare(
         session_factory, project, _wanted(image_id), request, source='motion'
     )
-    return _motion(found, image_id)
+    return _motion(None if found is None else (found, []), image_id)
 
 
 __all__ = ['plan', 'prepare']

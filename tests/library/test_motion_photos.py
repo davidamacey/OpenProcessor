@@ -339,6 +339,22 @@ async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(clip: Any)
 
 
 @pytest.mark.asyncio
+async def test_the_plan_serves_the_probes_the_browser_tests_for_this_clip(clip: Any) -> None:
+    got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), [])
+
+    assert [p.key for p in got.probe_types] == ['original', 'remux', 'transcode']
+    assert got.probe_types[0].video is not None
+    assert got.probe_types[0].video.content_type.startswith('video/mp4; codecs="hvc1')
+
+
+@pytest.mark.asyncio
+async def test_a_clip_that_cannot_be_read_serves_no_probes(clip: Any) -> None:
+    got = await clip(_world(None), [])
+
+    assert got.probe_types == []
+
+
+@pytest.mark.asyncio
 async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: Any) -> None:
     clip.install(None)
     with pytest.raises(RequestRejectedError) as gone:

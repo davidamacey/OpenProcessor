@@ -26,7 +26,7 @@ from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads, playable_sources, worker_liveness
 from src.db.session import project_tx
 from src.domain import video_keys
-from src.domain.video_codec import HLS_MIME, VideoFacts, facts_of_row, probe_specs
+from src.domain.video_codec import HLS_MIME, ProbeSpec, VideoFacts, facts_of_row, probe_specs
 from src.domain.video_playback import (
     PREFERENCE,
     Decision,
@@ -270,15 +270,16 @@ def _unreadable() -> PlaybackPlan:
     )
 
 
-async def plan(
+async def plan_with_probes(
     session_factory: async_sessionmaker[AsyncSession],
     project: uuid.UUID,
     image_id: uuid.UUID,
     query: PlaybackQuery,
     *,
     source: Source = 'video',
-) -> PlaybackPlan | None:
-    """The plan for what this browser can play, or ``None`` for a video (or a clip) this library does not hold.
+) -> tuple[PlaybackPlan, list[ProbeSpec]] | None:
+    """The plan for what this browser can play and the probes the server offered for the file (none for a clip
+    whose facts were never stored), or ``None`` for a video (or a clip) this library does not hold.
 
     Raises:
         src.config.env.EnvError: a media setting is set to something unusable.
@@ -288,8 +289,30 @@ async def plan(
     if world is None:
         return None
     if not world.readable:
-        return _unreadable()
-    return _plan_of(_decision(world, query.supported, query.failed), world, image_id)
+        return _unreadable(), []
+    transcode_on = MediaSettings.from_env().transcode == 'nvenc'
+    return (
+        _plan_of(_decision(world, query.supported, query.failed), world, image_id),
+        probe_specs(world.facts, transcode_on),
+    )
+
+
+async def plan(
+    session_factory: async_sessionmaker[AsyncSession],
+    project: uuid.UUID,
+    image_id: uuid.UUID,
+    query: PlaybackQuery,
+    *,
+    source: Source = 'video',
+) -> PlaybackPlan | None:
+    """The plan alone (:func:`plan_with_probes` without the probes), or ``None`` for a file this library does not hold.
+
+    Raises:
+        src.config.env.EnvError: a media setting is set to something unusable.
+        src.core.exceptions.RequestRejectedError: 404 for a clip's photo this library does not show.
+    """
+    found = await plan_with_probes(session_factory, project, image_id, query, source=source)
+    return None if found is None else found[0]
 
 
 async def prepare(
