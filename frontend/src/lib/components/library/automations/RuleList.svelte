@@ -15,7 +15,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import type { Automation, AutomationOption } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -267,15 +267,16 @@
       {/each}
     </ul>
     {#if list.nextCursor !== null}
-      <ShowMore
+      <InfiniteFooter
         shown={list.items.length}
         total={list.total}
         capped={list.totalCapped}
         unknown={list.totalUnknown}
         noun="rules"
         loading={list.moreBusy}
+        error={list.moreError}
         testid="rules-more"
-        onmore={() => void list.more()}
+        onmore={() => list.more()}
       />
     {/if}
     {#if mode.name === 'runs'}

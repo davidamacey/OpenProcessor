@@ -7,6 +7,7 @@
    */
   import { onMount } from 'svelte';
   import Modal from '$components/Modal.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
@@ -44,6 +45,7 @@
   let failedJobs = $state<JobView[]>([]);
   let failedError = $state<unknown>(null);
   let failedCursor = $state<string | null>(null);
+  let failedMore = $state(false);
   let busyQueue = $state<string | null>(null);
   let busyRetry = $state<string | null>(null);
   let clearing = $state<QueueState | null>(null);
@@ -67,6 +69,7 @@
   }
 
   async function loadFailed(more = false): Promise<void> {
+    failedMore = more;
     try {
       const page = await getFailedJobs(more ? failedCursor : null, ctrl.signal);
       failedJobs = more ? [...failedJobs, ...page.items] : page.items;
@@ -75,6 +78,8 @@
     } catch (e) {
       if (ctrl.signal.aborted) return;
       failedError = e;
+    } finally {
+      failedMore = false;
     }
   }
 
@@ -310,11 +315,17 @@
           {/each}
         </ul>
         {#if failedCursor}
-          <div class="mt-3 flex justify-center">
-            <Button data-testid="failed-more" onclick={() => void loadFailed(true)}>
-              Show more
-            </Button>
-          </div>
+          <InfiniteFooter
+            compact
+            shown={failedJobs.length}
+            total={0}
+            capped={false}
+            unknown
+            noun="failed jobs"
+            loading={failedMore}
+            testid="failed-more"
+            onmore={() => loadFailed(true)}
+          />
         {/if}
       {/if}
     </Section>

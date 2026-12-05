@@ -5,7 +5,7 @@
    * rejecting applies at once and the row leaves the list. Reasons, counts and order are served.
    */
   import { resolve } from '$app/paths';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Badge from '$components/ui/Badge.svelte';
   import Card from '$components/ui/Card.svelte';
@@ -55,11 +55,17 @@
   let error = $state<unknown>(null);
   let matches = $state.raw<CalendarMatch[]>([]);
   let cursor = $state<string | null>(null);
+  let paging = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let total = $state({ count: 0, capped: false, unknown: true });
   let busy = $state<string | null>(null);
 
   async function load(more: boolean, signal?: AbortSignal): Promise<void> {
-    if (!more) status = 'loading';
+    if (more) {
+      paging = true;
+      moreError = null;
+    } else status = 'loading';
     try {
       const page = await getMatches(
         { state: shown, cursor: more ? cursor : null },
@@ -75,8 +81,13 @@
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
-      error = e;
-      status = 'failed';
+      if (more) moreError = e;
+      else {
+        error = e;
+        status = 'failed';
+      }
+    } finally {
+      paging = false;
     }
   }
 
@@ -267,14 +278,16 @@
         {/each}
       </ul>
       {#if cursor}
-        <ShowMore
+        <InfiniteFooter
           shown={matches.length}
           total={total.count}
           capped={total.capped}
           unknown={total.unknown}
           noun="matches"
+          loading={paging}
+          error={moreError}
           testid="matches-more"
-          onmore={() => void load(true)}
+          onmore={() => load(true)}
         />
       {/if}
     {/if}

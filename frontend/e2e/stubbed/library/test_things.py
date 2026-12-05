@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import expect_handled
+from harness.waits import expect_handled, scroll_to_end
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
 from stub_places_search import hold
@@ -67,12 +67,8 @@ def test_more_things_come_by_the_served_cursor(stub, page, app_url):
     t = Things(page_size=2)
     serve_things(stub, t)
     _open(page, app_url)
-    expect(page.get_by_test_id('thing-card')).to_have_count(2)
-    page.get_by_test_id('things-more').click()
-    expect(page.get_by_test_id('thing-card')).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('things-more').click()
+    scroll_to_end(page, 'things-more')
     expect(page.get_by_test_id('thing-card')).to_have_count(5, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('things-more')).to_have_count(0)
 
 
 def test_off_says_why_in_the_servers_sentence_and_lists_nothing(stub, page, app_url):
@@ -136,7 +132,8 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
     with expect_handled(
         page, lambda r: '/meanings/m-beach/photos' in r.url and 'cursor=100' in r.url
     ):
-        page.get_by_test_id('thing-photos-more').click()
+        # Nothing to press: the foot of the list scrolling near is what asks for the next page.
+        page.get_by_test_id('thing-photos-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('photo-tile')).to_have_count(200, timeout=ACTION_TIMEOUT_MS)
     _no_internal_word(page)
     page.get_by_test_id('all-things').click()

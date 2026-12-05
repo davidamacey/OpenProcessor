@@ -6,13 +6,13 @@
    */
   import { onDestroy } from 'svelte';
   import CollectionGrid from '$components/library/collections/CollectionGrid.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import { apiErrorText } from '$lib/api_errors';
   import PrintCreateDialog from './PrintCreateDialog.svelte';
   import PrintListCard from './PrintListCard.svelte';
   import { PrintsList } from './printsList.svelte';
@@ -91,22 +91,18 @@
         <PrintListCard {print} kindLabel={labelOf(print.kind)} />
       {/each}
     </CollectionGrid>
-    {#if list.pagingError}
-      <p class="mt-4 text-center text-body text-danger-text" role="alert">
-        {apiErrorText(list.pagingError)}
-      </p>
-    {/if}
     {#if list.nextCursor}
-      <div class="mt-4 flex justify-center">
-        <Button
-          class="touch:min-h-11"
-          loading={list.paging}
-          onclick={() => void list.more()}
-          data-testid="more-prints"
-        >
-          Show more prints and books
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={list.cards.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="prints and books"
+        loading={list.paging}
+        error={list.pagingError}
+        testid="more-prints"
+        onmore={() => list.more()}
+      />
     {/if}
   {/if}
 </PageShell>

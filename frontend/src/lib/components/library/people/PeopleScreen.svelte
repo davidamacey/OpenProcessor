@@ -6,7 +6,7 @@
    */
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -299,15 +299,16 @@
       </p>
     {/if}
     {#if list.nextCursor !== null}
-      <ShowMore
+      <InfiniteFooter
         shown={list.items.length}
         total={list.total}
         capped={list.totalCapped}
         unknown={list.totalUnknown}
         noun="people"
         loading={list.moreBusy}
+        error={list.moreError}
         testid="people-more"
-        onmore={() => void list.more()}
+        onmore={() => list.more()}
       />
     {/if}
   {/if}

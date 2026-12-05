@@ -41,6 +41,8 @@ export class CullingStore {
   totalUnknown = $state(false);
   nextCursor = $state<string | null>(null);
   moreBusy = $state(false);
+  /** The last page read failed; the list shows it with a Retry and reads no further behind it. */
+  moreError = $state<unknown>(null);
 
   profile = $state.raw<CullingProfile | null>(null);
   profileError = $state<unknown>(null);
@@ -96,6 +98,7 @@ export class CullingStore {
     if (this.moreBusy || this.nextCursor === null) return;
     const signal = this.#ctrl.signal;
     this.moreBusy = true;
+    this.moreError = null;
     try {
       const page = await getCullingSuggestions(
         { ...this.#filter, cursor: this.nextCursor, limit: SUGGESTIONS_PAGE_LIMIT },
@@ -104,7 +107,7 @@ export class CullingStore {
       this.suggestions = [...this.suggestions, ...page.photos];
       this.nextCursor = page.next_cursor;
     } catch (e) {
-      if (!signal.aborted) toastStore.error(apiErrorText(e));
+      if (!signal.aborted) this.moreError = e;
     } finally {
       this.moreBusy = false;
     }

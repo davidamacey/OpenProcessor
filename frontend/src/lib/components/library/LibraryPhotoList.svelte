@@ -25,7 +25,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Popover from '$components/ui/Popover.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import type { Snippet } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type {
     LibraryFilter,
@@ -97,12 +97,23 @@
   const selection = new LibrarySelection(store);
   // The photo that was on screen when the zoom changed: the new level scrolls back to it.
   let keepInView: string | null = null;
+  // Opening the screen shows the last visit to this list at once; a zoom or filter change reads anew.
+  let opening = true;
   $effect(() => {
     selection.clear();
     const photo = keepInView;
     keepInView = null;
-    void store.show(filter, zoom).then(() => photo && gridReturn.follow(photo));
+    const restore = opening;
+    opening = false;
+    void store
+      .show(filter, zoom, { restore })
+      .then(() => photo && gridReturn.follow(photo));
   });
+  // The photo the viewer returns to is placed exactly; the kept scroll position yields to it.
+  $effect(() => {
+    if (gridReturn.restore) store.restoredScroll = null;
+  });
+  onDestroy(() => store.remember(scrollTop));
   const setZoom = (next: Zoom): void => {
     if (next === zoom) return;
     keepInView = firstVisiblePhoto();
@@ -341,6 +352,7 @@
         bind:scrollTop
         bind:viewport
         restore={gridReturn.restore}
+        initialScrollTop={store.restoredScroll}
         onrestored={() => (gridReturn.restore = null)}
         onextend={extend}
         endSpace={barClearance.height}

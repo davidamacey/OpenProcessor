@@ -9,6 +9,7 @@
   import { onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Modal from '$components/Modal.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -177,15 +178,17 @@
       {/each}
     </ul>
     {#if cursor}
-      <div class="mt-3 flex justify-center">
-        <Button
-          loading={loadingMore}
-          onclick={() => void load(true)}
-          data-testid="add-photos-more"
-        >
-          Show more photos
-        </Button>
-      </div>
+      <InfiniteFooter
+        compact
+        shown={candidates.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="photos"
+        loading={loadingMore}
+        testid="add-photos-more"
+        onmore={() => load(true)}
+      />
     {/if}
   {/if}
 

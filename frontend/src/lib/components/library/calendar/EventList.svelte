@@ -9,6 +9,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -40,11 +41,15 @@
   let cursor = $state<string | null>(null);
   let total = $state({ n: 0, capped: false, unknown: false });
   let more = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let rebuilding = $state<'incremental' | 'full' | null>(null);
 
   async function load(append: boolean, signal?: AbortSignal): Promise<void> {
-    if (append) more = true;
-    else status = 'loading';
+    if (append) {
+      more = true;
+      moreError = null;
+    } else status = 'loading';
     try {
       const got = await getEvents(
         { kind, notable: !every, cursor: append ? cursor : null },
@@ -56,8 +61,11 @@
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
-      error = e;
-      status = 'failed';
+      if (append) moreError = e;
+      else {
+        error = e;
+        status = 'failed';
+      }
     } finally {
       more = false;
     }
@@ -230,11 +238,17 @@
       {/each}
     </ul>
     {#if cursor}
-      <div class="mt-6 flex justify-center">
-        <Button loading={more} data-testid="events-more" onclick={() => void load(true)}>
-          Show more events
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={events.length}
+        total={total.n}
+        capped={total.capped}
+        unknown={total.unknown}
+        noun="events"
+        loading={more}
+        error={moreError}
+        testid="events-more"
+        onmore={() => load(true)}
+      />
     {/if}
   {/if}
 </PageShell>

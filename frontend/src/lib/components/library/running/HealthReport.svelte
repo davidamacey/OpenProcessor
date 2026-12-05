@@ -6,6 +6,7 @@
    */
   import { onMount } from 'svelte';
   import Badge from '$components/ui/Badge.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -30,6 +31,8 @@
   let showAll = $state(false);
   let running = $state(false);
   let moreBusy = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let busyFinding = $state<string | null>(null);
   let ctrl = new AbortController();
 
@@ -51,6 +54,7 @@
   async function more(): Promise<void> {
     if (!report?.next_cursor || moreBusy) return;
     moreBusy = true;
+    moreError = null;
     try {
       const next = await getHealthReport(
         { closed: showAll, cursor: report.next_cursor },
@@ -58,7 +62,7 @@
       );
       report = { ...next, findings: [...report.findings, ...next.findings] };
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      if (!ctrl.signal.aborted) moreError = e;
     } finally {
       moreBusy = false;
     }
@@ -231,15 +235,18 @@
         )}{report.total_capped ? '+' : ''} shown
       </p>
       {#if report.next_cursor}
-        <div class="mt-3 flex justify-center">
-          <Button
-            loading={moreBusy}
-            data-testid="health-more"
-            onclick={() => void more()}
-          >
-            Show more
-          </Button>
-        </div>
+        <InfiniteFooter
+          compact
+          shown={report.findings.length}
+          total={report.total}
+          capped={report.total_capped}
+          unknown={false}
+          noun="findings"
+          loading={moreBusy}
+          error={moreError}
+          testid="health-more"
+          onmore={() => more()}
+        />
       {/if}
     {/if}
   {/if}

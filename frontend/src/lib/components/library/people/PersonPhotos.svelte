@@ -6,6 +6,7 @@
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { onDestroy } from 'svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
@@ -42,10 +43,17 @@
   );
   const store = new TimelineStore();
   const selection = new LibrarySelection(store);
+  let opening = true;
   $effect(() => {
     selection.clear();
-    void store.show(filter);
+    const restore = opening;
+    opening = false;
+    void store.show(filter, undefined, { restore });
   });
+  $effect(() => {
+    if (gridReturn.restore) store.restoredScroll = null;
+  });
+  onDestroy(() => store.remember(scrollTop));
   $effect(() => () => store.dispose());
   $effect(() => {
     empty = store.status === 'ready' && store.buckets.length === 0;
@@ -54,6 +62,7 @@
 
   let busy = $state<string | null>(null);
   let scroller = $state<HTMLDivElement | null>(null);
+  let scrollTop = $state(0);
   const gridReturn = new GridReturn(
     () => filter,
     () => scroller,
@@ -147,7 +156,9 @@
     <PhotoGrid
       {store}
       bind:scroller
+      bind:scrollTop
       restore={gridReturn.restore}
+      initialScrollTop={store.restoredScroll}
       onrestored={() => (gridReturn.restore = null)}
       endSpace={barClearance.height}
     >

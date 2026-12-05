@@ -10,8 +10,8 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import FolderBreadcrumb from '$components/library/folders/FolderBreadcrumb.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import FolderTree from '$components/library/folders/FolderTree.svelte';
-  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -72,7 +72,7 @@
 
   {#if pager.loading}
     <div data-testid="folders-loading"><Skeleton lines={6} /></div>
-  {:else if pager.error}
+  {:else if pager.error && pager.items.length === 0}
     <ErrorState
       title="Your folders did not load"
       message={pager.error}
@@ -98,15 +98,17 @@
   {:else}
     <FolderTree nodes={pager.items} />
     {#if pager.hasMore}
-      <div class="flex justify-center py-4">
-        <Button
-          loading={pager.loadingMore}
-          data-testid="folders-more"
-          onclick={() => void pager.loadMore()}
-        >
-          Show more folders
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={pager.items.length}
+        total={pager.total}
+        capped={pager.totalCapped}
+        unknown={pager.totalUnknown}
+        noun="folders"
+        loading={pager.loadingMore}
+        error={pager.error}
+        testid="folders-more"
+        onmore={() => pager.loadMore()}
+      />
     {/if}
   {/if}
 </PageShell>

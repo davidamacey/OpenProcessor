@@ -2,10 +2,13 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Person } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { visit } from '$lib/test/pageState.svelte';
 import PersonScreen from '$lib/components/library/people/PersonScreen.svelte';
 
 type Arrived = (nav: { from: { url: URL } | null }) => void;
+const sentinels = stubSentinels();
+
 const arrived: Arrived[] = [];
 
 vi.mock('$app/navigation', () => ({
@@ -116,7 +119,7 @@ describe('PersonScreen', () => {
   it('back from the viewer, puts focus on the face whose photo was opened, reading on to its page', async () => {
     mountUi(PersonScreen, { personId: 'p1' });
     await settle();
-    document.querySelector<HTMLElement>('[data-testid=faces-more]')!.click();
+    sentinels.enter();
     await settle();
     document.querySelector<HTMLElement>('[data-image-id="i3"] a')!.click();
     document.body.textContent = '';

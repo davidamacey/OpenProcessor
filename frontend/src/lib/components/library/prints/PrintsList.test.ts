@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import type { PrintCard, PrintProfiles } from '$contracts/ts/libraryWire';
 import PrintsList from './PrintsList.svelte';
+
+const sentinels = stubSentinels();
 
 const api = { listPrints: vi.fn(), getPrintProfiles: vi.fn() };
 vi.mock('$lib/api_libraryPrints', () => ({
@@ -92,13 +95,13 @@ describe('PrintsList', () => {
     ]);
   });
 
-  it('pages by the served cursor with "Show more"', async () => {
+  it('pages by the served cursor when the end of the list nears', async () => {
     api.listPrints
       .mockResolvedValueOnce({ prints: [card({ print_id: 'a' })], next_cursor: 'c2' })
       .mockResolvedValueOnce({ prints: [card({ print_id: 'b' })], next_cursor: null });
     mountUi(PrintsList);
     await settle();
-    q<HTMLButtonElement>('more-prints')!.click();
+    sentinels.enter();
     await settle();
     expect(api.listPrints.mock.calls[1]![0]).toBe('c2');
     expect(all('print-card')).toHaveLength(2);

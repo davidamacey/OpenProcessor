@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { mountUi, snip } from '$lib/test/mountUi';
-import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+import { NO_FILTER, timelineCache } from '$lib/library/timelineStore.svelte';
 import * as api from '$lib/api_library';
 import LibraryPhotoList from './LibraryPhotoList.svelte';
 
@@ -75,6 +75,7 @@ function mountList(narrow: boolean, noun?: string) {
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  timelineCache.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -137,5 +138,33 @@ describe('LibraryPhotoList with no photos', () => {
     const el = mountList(false);
     await settle();
     expect(el.querySelector('[data-testid="timeline-zoom"]')).not.toBeNull();
+  });
+});
+
+describe('LibraryPhotoList opened again', () => {
+  it('shows the months of the last visit at once, not the loading skeleton, while the counts are read again', async () => {
+    mountList(false);
+    await settle();
+    // Leave the screen: its months are kept.
+    document.body.innerHTML = '';
+    const first = document.body.appendChild(document.createElement('div'));
+    const visit = mount(LibraryPhotoList, {
+      target: first,
+      props: {
+        title: 'Recently added',
+        filter: NO_FILTER,
+        failedTitle: 'x',
+        empty: snip('<p>Nothing</p>'),
+      },
+    });
+    await settle();
+    unmount(visit);
+    expect(timelineCache.size).toBe(1);
+
+    vi.mocked(api.getTimelineBuckets).mockReturnValueOnce(new Promise(() => {}));
+    const el = mountList(false);
+    flushSync();
+    expect(el.querySelector('[data-testid="timeline-loading"]')).toBeNull();
+    expect(el.querySelector('[data-testid="timeline-grid"]')).not.toBeNull();
   });
 });

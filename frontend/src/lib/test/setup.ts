@@ -15,3 +15,16 @@ import { testProject } from './fixtures/projects';
 projectsStore.select(
   testProject({ slug: 'default', prefix: API_PREFIX, is_default: true }),
 );
+
+// jsdom has no IntersectionObserver. A list's foot (`InfiniteFooter`) observes its sentinel, so an
+// inert default keeps every list test mounting; a test that drives the sentinel stubs its own.
+class InertIntersectionObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+globalThis.IntersectionObserver ??=
+  InertIntersectionObserver as unknown as typeof IntersectionObserver;

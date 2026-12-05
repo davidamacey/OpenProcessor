@@ -5,7 +5,7 @@
    * nothing to change here: no favourite, no people, no acts on the photos.
    */
   import { onDestroy } from 'svelte';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -13,11 +13,9 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PartnerLibrary, SharedPhoto } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
   import { getPartnerLibrary, getPartnerPhoto, getPartnerPhotos } from '$lib/api_sharing';
   import { plural } from '$lib/format/plural';
   import { groupByMonth, monthTitle } from '$lib/sharing/recipient';
-  import { toastStore } from '$stores/toast.svelte';
   import SharedGrid from './SharedGrid.svelte';
   import SharedTile from './SharedTile.svelte';
   import SharedViewer from './SharedViewer.svelte';
@@ -34,6 +32,8 @@
   let failure = $state<unknown>(null);
   let attempt = $state(0);
   let loadingMore = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let viewing = $state<number | null>(null);
 
   let controller: AbortController | null = null;
@@ -65,12 +65,13 @@
   async function more(): Promise<void> {
     if (!cursor || loadingMore) return;
     loadingMore = true;
+    moreError = null;
     try {
       const got = await getPartnerPhotos(partnerId, cursor);
       photos = [...photos, ...got.photos];
       cursor = got.next_cursor;
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      moreError = e;
     } finally {
       loadingMore = false;
     }
@@ -157,15 +158,17 @@
         {/each}
       </div>
       {#if cursor}
-        <div class="mt-4 flex justify-center">
-          <Button
-            loading={loadingMore}
-            onclick={() => void more()}
-            data-testid="show-more"
-          >
-            Show more photos
-          </Button>
-        </div>
+        <InfiniteFooter
+          shown={photos.length}
+          total={0}
+          capped={false}
+          unknown
+          noun="photos"
+          loading={loadingMore}
+          error={moreError}
+          testid="show-more"
+          onmore={() => more()}
+        />
       {/if}
     {/if}
 

@@ -100,7 +100,7 @@ def test_words_search_the_library_and_the_count_and_echo_are_the_servers(stub, p
 def test_show_more_reads_the_next_page_with_the_served_cursor(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=beach')
     expect(_results(page)).to_have_count(100, timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('search-more').click()
+    page.get_by_test_id('search-more').scroll_into_view_if_needed()
     expect(_results(page)).to_have_count(200, timeout=ACTION_TIMEOUT_MS)
     assert seen['search'][-1]['cursor'] == ['100']
 

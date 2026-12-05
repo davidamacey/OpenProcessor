@@ -58,16 +58,14 @@ beforeEach(() => {
 });
 
 describe('MemoriesHome', () => {
-  it('says how much of the list is on screen next to Show more memories', async () => {
+  it('says how much of the list is on screen at its foot', async () => {
     serve(page([card('a'), card('b')], { next_cursor: 'c2', total: 268 }), page([]));
     const el = mountUi(MemoriesHome);
     await settle();
     expect(el.querySelector('[data-testid="show-more-count"]')!.textContent).toBe(
       'Showing 2 of 268 memories',
     );
-    expect(el.querySelector('[data-testid="more-memories"]')!.textContent).toContain(
-      'Show more memories',
-    );
+    expect(el.querySelector('[data-testid="more-memories"] button')).toBeNull();
   });
 
   it('gives the list a heading when memories still collecting come first', async () => {

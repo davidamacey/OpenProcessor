@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -205,15 +205,16 @@
         </ul>
       </div>
       {#if store.nextCursor}
-        <ShowMore
+        <InfiniteFooter
           shown={store.suggestions.length}
           total={store.total}
           capped={store.totalCapped}
           unknown={store.totalUnknown}
           noun="suggestions"
           loading={store.moreBusy}
+          error={store.moreError}
           testid="load-more"
-          onmore={() => void store.more()}
+          onmore={() => store.more()}
         />
       {/if}
     {/if}

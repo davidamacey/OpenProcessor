@@ -6,7 +6,10 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { refusal } from '$components/account/testSupport';
+
+const sentinels = stubSentinels();
 
 const api = vi.hoisted(() => ({
   listLockedPhotos: vi.fn(),
@@ -108,13 +111,13 @@ describe('LockedGrid', () => {
     );
   });
 
-  it('pages by the served cursor', async () => {
+  it('reads the next served page by its cursor when the list nears its end', async () => {
     api.listLockedPhotos
       .mockResolvedValueOnce(page(['p1'], { total: 2, next_cursor: 'c2' }))
       .mockResolvedValueOnce(page(['p2'], { total: 2 }));
     open();
     await vi.waitFor(() => expect(q('locked-more')).not.toBeNull());
-    q('locked-more')!.click();
+    sentinels.enter();
     await vi.waitFor(() =>
       expect(document.body.querySelectorAll('[data-image-id]').length).toBe(2),
     );

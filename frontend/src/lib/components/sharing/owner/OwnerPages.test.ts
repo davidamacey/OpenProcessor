@@ -25,6 +25,7 @@ import LinksPage from '$lib/components/sharing/owner/LinksPage.svelte';
 import PartnersPage from '$lib/components/sharing/owner/PartnersPage.svelte';
 import { partner, shareChoices, shareLink, userPick } from '$lib/test/fixtures/sharing';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 
 afterEach(() => {
   for (const f of Object.values(api)) (f as ReturnType<typeof vi.fn>).mockReset();
@@ -40,6 +41,8 @@ const button = (name: string) =>
     (b) => b.textContent?.trim() === name,
   )!;
 
+const sentinels = stubSentinels();
+
 describe('LinksPage', () => {
   it('pages the links by the served keyset', async () => {
     vi.mocked(api.listLinks)
@@ -50,7 +53,7 @@ describe('LinksPage', () => {
       });
     mountUi(LinksPage);
     await vi.waitFor(() => expect(all('link-row')).toHaveLength(1));
-    q('links-more')!.click();
+    sentinels.enter();
     await vi.waitFor(() => expect(all('link-row')).toHaveLength(2));
     expect(api.listLinks).toHaveBeenLastCalledWith({ cursor: 'k1' }, expect.anything());
     expect(q('links-more')).toBeNull();

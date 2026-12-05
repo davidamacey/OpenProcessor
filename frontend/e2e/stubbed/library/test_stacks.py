@@ -117,7 +117,7 @@ def test_more_stacks_are_read_by_cursor(stub, page, app_url):
     serve_stacks(stub, n_stacks=75)
     _open(page, app_url, STACKS_URL, 'stack-card')
     expect(page.get_by_test_id('stack-card')).to_have_count(60)
-    page.get_by_test_id('load-more').click()
+    page.get_by_test_id('load-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('stack-card')).to_have_count(75)
     expect(page.get_by_test_id('load-more')).to_have_count(0)
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Icon from '$components/ui/Icon.svelte';
   /**
    * Top-bar project switcher (review §7.3). Lists the served `selectable`
@@ -376,7 +376,7 @@
           data-testid="project-switcher-more"
         >
           {#if picker.hasMore}
-            <ShowMore
+            <InfiniteFooter
               compact
               shown={picker.projects.length}
               total={picker.total}
@@ -384,8 +384,9 @@
               unknown={false}
               noun="projects"
               loading={picker.loading}
+              error={picker.error}
               testid="project-switcher-more-button"
-              onmore={() => void picker.more()}
+              onmore={() => picker.more()}
             />
           {:else}
             <span>Showing {picker.projects.length} of {picker.total}</span>

@@ -7,6 +7,7 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -171,11 +172,16 @@
       {/each}
     </div>
     {#if cursor}
-      <div class="mt-4 flex justify-center">
-        <Button {loading} onclick={() => void load(true)} data-testid="link-more">
-          Show more photos
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={photos.length}
+        total={total.n}
+        capped={total.capped}
+        unknown={total.unknown}
+        noun="photos"
+        {loading}
+        testid="link-more"
+        onmore={() => load(true)}
+      />
     {/if}
   {/if}
 </main>

@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import scroll_to_end
 from memories_stub import MEMORY_URL, default_memories, serve_memories
 from playwright.sync_api import expect
 from stub_places_search import hold
@@ -121,9 +122,8 @@ def test_a_long_list_pages_by_the_served_cursor(stub, page, app_url):
     serve_memories(stub, data)
     _open(page, app_url)
     suggested = [c for c in data.cards if c['state'] == 'suggested']
-    expect(page.get_by_test_id('memory-card')).to_have_count(8)
-    page.get_by_test_id('more-memories').click()
-    expect(page.get_by_test_id('memory-card')).to_have_count(min(16, len(suggested)))
+    scroll_to_end(page, 'more-memories')
+    expect(page.get_by_test_id('memory-card')).to_have_count(len(suggested))
     ready = [q for q in data.list_requests if q.get('stage', ['ready']) == ['ready']]
     assert ready[1]['cursor'] == ['8']
 

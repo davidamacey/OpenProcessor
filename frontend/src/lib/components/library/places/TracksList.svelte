@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -60,7 +60,7 @@
       <Skeleton block class="h-24" />
     {/each}
   </div>
-{:else if pager.error}
+{:else if pager.error && pager.items.length === 0}
   <ErrorState
     title="Your tracks did not load"
     message={pager.error}
@@ -108,14 +108,16 @@
     {/each}
   </ul>
   {#if pager.hasMore}
-    <div class="flex justify-center py-4">
-      <Button
-        loading={pager.loadingMore}
-        data-testid="tracks-more"
-        onclick={() => void pager.loadMore()}
-      >
-        Show more tracks
-      </Button>
-    </div>
+    <InfiniteFooter
+      shown={pager.items.length}
+      total={pager.total}
+      capped={pager.totalCapped}
+      unknown={pager.totalUnknown}
+      noun="tracks"
+      loading={pager.loadingMore}
+      error={pager.error}
+      testid="tracks-more"
+      onmore={() => pager.loadMore()}
+    />
   {/if}
 {/if}

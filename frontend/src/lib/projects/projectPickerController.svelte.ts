@@ -72,6 +72,7 @@ export class ProjectPickerController {
     const abort = new AbortController();
     this.#abort = abort;
     this.loading = true;
+    this.error = null;
     try {
       const res = await getProjects(abort.signal, false, {
         q: this.query.trim(),

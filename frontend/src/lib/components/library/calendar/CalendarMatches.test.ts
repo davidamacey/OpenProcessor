@@ -104,7 +104,7 @@ describe('CalendarMatches', () => {
     expect(toastStore.toasts[0]!.kind).toBe('error');
   });
 
-  it('says how many matches the server holds beside Show more', async () => {
+  it('says how many matches the server holds at the foot of the list', async () => {
     getMatches.mockResolvedValue({
       matches: [row('m1', null)],
       next_cursor: 'c2',
@@ -117,9 +117,7 @@ describe('CalendarMatches', () => {
     expect(el.querySelector('[data-testid="show-more-count"]')!.textContent).toContain(
       'Showing 1 of 12 matches',
     );
-    expect(el.querySelector('[data-testid="matches-more"]')!.textContent).toContain(
-      'Show more matches',
-    );
+    expect(el.querySelector('[data-testid="matches-more"] button')).toBeNull();
   });
 
   it('heads the event column of a match as the event in the library', async () => {

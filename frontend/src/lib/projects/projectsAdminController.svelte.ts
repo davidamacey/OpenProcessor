@@ -184,6 +184,7 @@ export function createProjectsAdmin() {
     if (nextCursor === null || loading) return;
     const mine = ++seq;
     loading = true;
+    loadError = null;
     try {
       const res = await getProjects(undefined, includeArchived, filter(nextCursor));
       if (mine !== seq) return;

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
+
+from playwright.sync_api import Error as PlaywrightError
 
 
 class _Handled:
@@ -43,6 +46,21 @@ def wait_for_url_state(page, has=(), lacks=(), timeout=None) -> None:
         return all(p in url for p in has) and not any(p in url for p in lacks)
 
     page.wait_for_url(settled, timeout=timeout or ACTION_TIMEOUT_MS)
+
+
+def scroll_to_end(page: Any, foot_testid: str, max_steps: int = 80) -> None:
+    """Scrolls the foot of a list into view until it is gone: a list reads its next page by
+    itself as the foot nears the screen, and the foot leaves with the last page. Each step waits
+    on the paint pipeline, not on a clock; a list that never ends fails after `max_steps`."""
+    foot = page.get_by_test_id(foot_testid)
+    for _ in range(max_steps):
+        if foot.count() == 0:
+            return
+        # The foot may leave the page between the count and the scroll.
+        with contextlib.suppress(PlaywrightError):
+            foot.first.scroll_into_view_if_needed(timeout=2_000)
+        wait_for_paint(page)
+    raise AssertionError(f'{foot_testid} is still on the page after {max_steps} scrolls')
 
 
 def settled_box(page, locator, frames=3):

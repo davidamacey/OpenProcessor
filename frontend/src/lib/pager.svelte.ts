@@ -1,5 +1,6 @@
 import { apiErrorText } from '$lib/api_errors';
 import { formatTotal } from '$lib/format/count';
+import { listCache } from '$lib/listCache';
 /**
  * Accumulating cursor loader shared by the infinite-scroll grids.
  *
@@ -45,8 +46,18 @@ export interface Pager<T> {
    *  the located index after `loadAt()`. */
   readonly firstIndex: number;
   readonly hasMore: boolean;
-  /** Reset and fetch the first page. */
-  loadFirst(): Promise<void>;
+  /**
+   * Reset and fetch the first page. With `restore` (opening the screen, not refreshing after a
+   * write) and a `cacheKey`, the rows the last visit had read show at once and the first page is
+   * read in the background: when it matches the cached first page the cached rows stay, else the
+   * served rows replace them. A failed background read keeps the cached rows.
+   */
+  loadFirst(opts?: { restore?: boolean }): Promise<void>;
+  /** Keeps the rows as they are now, with the scroll position, for the next `restore` of this
+   *  list; call it when the screen is left. No `cacheKey`: nothing is kept. */
+  remember(scrollTop: number): void;
+  /** Where the restored list was scrolled to, until a read replaces it; null otherwise. */
+  readonly restoredScroll: number | null;
   /** Append the next page; no-op while a fetch is in flight or at the end. */
   loadMore(): Promise<void>;
   /**
@@ -73,6 +84,8 @@ export interface PagerOptions<T> {
   onLoadFirstError?: () => void;
   /** Drop fetched items before appending (e.g. already-handled ids). */
   accept?: (item: T) => boolean;
+  /** The key of this list in `listCache` (`listKey(route, query)`); null or absent keeps nothing. */
+  cacheKey?: () => string | null;
 }
 
 interface TotalFlags {
@@ -102,6 +115,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
   let loadingMore = $state<boolean>(false);
   let error = $state<string | null>(null);
   let nextCursor = $state<string | null>(null);
+  let restoredScroll = $state<number | null>(null);
   // Where the buffer started, so `reload()` can refetch it in place.
   let startCursor: string | null = null;
   const hasMore = $derived(nextCursor !== null);
@@ -130,10 +144,30 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
   // the freshly loaded buffer.
   let epoch = 0;
 
+  /** Makes a served first page (or the page at `cursor`) the whole buffer. */
+  function applyFirstPage(
+    res: PageResult<T> | null | undefined,
+    fresh: T[],
+    cursor: string | null,
+    index: number,
+  ): void {
+    items = fresh;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- same: not reactive state
+    seen = new Set(fresh.map(opts.keyOf));
+    seenLength = fresh.length;
+    total = res?.total ?? fresh.length;
+    count = servedFlags(res, EXACT);
+    nextCursor = res?.next_cursor ?? null;
+    startCursor = cursor;
+    firstIndex = index;
+    loaded = true;
+  }
+
   async function reset(cursor: string | null, index: number): Promise<void> {
     const myEpoch = ++epoch;
     loading = true;
     error = null;
+    restoredScroll = null;
     items = [];
     total = 0;
     count = EXACT;
@@ -145,23 +179,43 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
       // A newer reset already started (and owns `loading`): leave its result
       // alone rather than overwrite it with our now-stale fetch.
       if (myEpoch !== epoch) return;
-      const fresh = uniqueByKey(res?.items ?? [], opts);
-      items = fresh;
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- same: not reactive state
-      seen = new Set(fresh.map(opts.keyOf));
-      seenLength = fresh.length;
-      total = res?.total ?? fresh.length;
-      count = servedFlags(res, EXACT);
-      nextCursor = res?.next_cursor ?? null;
-      startCursor = cursor;
-      firstIndex = index;
-      loaded = true;
+      applyFirstPage(res, uniqueByKey(res?.items ?? [], opts), cursor, index);
     } catch (e) {
       if (myEpoch !== epoch) return;
       error = apiErrorText(e);
       opts.onLoadFirstError?.();
     } finally {
       if (myEpoch === epoch) loading = false;
+    }
+  }
+
+  /** Shows the kept rows of this list, if there are any, and reads the first page behind them. */
+  async function restore(): Promise<void> {
+    const key = opts.cacheKey?.();
+    const kept = key ? listCache.get<T>(key) : undefined;
+    if (!key || !kept) return reset(null, 0);
+    const myEpoch = ++epoch;
+    items = [...kept.rows];
+    seenLength = -1;
+    total = kept.total;
+    count = { capped: kept.totalCapped, unknown: kept.totalUnknown };
+    nextCursor = kept.nextCursor;
+    startCursor = null;
+    firstIndex = kept.firstIndex;
+    restoredScroll = kept.scrollTop;
+    error = null;
+    loaded = true;
+    try {
+      const res = await opts.fetchPage(null);
+      if (myEpoch !== epoch) return;
+      const fresh = uniqueByKey(res?.items ?? [], opts);
+      if (sameFirstPage(res, fresh, kept)) return;
+      listCache.forget(key);
+      applyFirstPage(res, fresh, null, 0);
+      restoredScroll = null;
+    } catch {
+      // What the person saw a moment ago stays; the next visit reads it again.
+      if (myEpoch === epoch) listCache.forget(key);
     }
   }
 
@@ -211,7 +265,23 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
       return hasMore;
     },
 
-    loadFirst: () => reset(null, 0),
+    get restoredScroll() {
+      return restoredScroll;
+    },
+    loadFirst: (loadOpts) => (loadOpts?.restore ? restore() : reset(null, 0)),
+    remember(scrollTop: number): void {
+      const key = opts.cacheKey?.();
+      if (!key || !loaded) return;
+      listCache.put<T>(key, {
+        rows: [...items],
+        nextCursor,
+        total,
+        totalCapped: count.capped,
+        totalUnknown: count.unknown,
+        firstIndex,
+        scrollTop,
+      });
+    },
     loadAt: (cursor, index = 0) => reset(cursor, index),
     reload: () => reset(startCursor, firstIndex),
 
@@ -219,6 +289,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
       if (loading || loadingMore || nextCursor === null) return;
       const myEpoch = epoch;
       loadingMore = true;
+      error = null;
       try {
         const res = await opts.fetchPage(nextCursor);
         // A reset replaced the buffer while this page was in flight; applying
@@ -245,6 +316,18 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
       }
     },
   };
+}
+
+/** The served first page says what the kept rows already start with, so the kept rows stay. */
+function sameFirstPage<T>(
+  res: { total?: number | null } | null | undefined,
+  fresh: T[],
+  kept: { rows: readonly T[]; total: number },
+): boolean {
+  return (
+    (res?.total ?? fresh.length) === kept.total &&
+    JSON.stringify(fresh) === JSON.stringify(kept.rows.slice(0, fresh.length))
+  );
 }
 
 /** One served page, filtered by `accept` and reduced to the first item per key. */

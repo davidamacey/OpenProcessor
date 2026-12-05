@@ -101,9 +101,9 @@ def test_a_long_list_pages_by_cursor(stub, page, app_url):
     serve_people(stub, n_people=130)
     _open(page, app_url)
     assert page.get_by_test_id('person-tile').count() == 60
-    page.get_by_test_id('people-more').click()
+    page.get_by_test_id('people-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('person-tile')).to_have_count(120)
-    page.get_by_test_id('people-more').click()
+    page.get_by_test_id('people-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('person-tile')).to_have_count(130)
     expect(page.get_by_test_id('people-more')).to_have_count(0)
 

@@ -5,13 +5,13 @@
    */
   import { onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PhoneDevice, PhoneDevices } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
   import { getPhoneDevices } from '$lib/api_libraryPhones';
   import ConnectPhoneDialog from '$lib/components/library/phones/ConnectPhoneDialog.svelte';
   import ForgetPhoneDialog from '$lib/components/library/phones/ForgetPhoneDialog.svelte';
@@ -23,6 +23,8 @@
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let moreBusy = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let connecting = $state(false);
   let forgetting = $state<PhoneDevice | null>(null);
   const ctrl = new AbortController();
@@ -39,7 +41,7 @@
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (more) {
-        toastStore.error(apiErrorText(e));
+        moreError = e;
       } else {
         error = e;
         status = 'failed';
@@ -50,6 +52,7 @@
   async function showMore(): Promise<void> {
     if (moreBusy) return;
     moreBusy = true;
+    moreError = null;
     await load(true);
     moreBusy = false;
   }
@@ -116,15 +119,17 @@
     {:else}
       <PhoneList {devices} onforget={(d) => (forgetting = d)} />
       {#if page?.next_cursor}
-        <div class="mt-4 flex justify-center">
-          <Button
-            loading={moreBusy}
-            data-testid="phones-more"
-            onclick={() => void showMore()}
-          >
-            Show more phones
-          </Button>
-        </div>
+        <InfiniteFooter
+          shown={devices.length}
+          total={0}
+          capped={false}
+          unknown
+          noun="phones"
+          loading={moreBusy}
+          error={moreError}
+          testid="phones-more"
+          onmore={() => showMore()}
+        />
       {/if}
     {/if}
   {/if}

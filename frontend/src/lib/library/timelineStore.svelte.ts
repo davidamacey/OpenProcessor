@@ -6,6 +6,8 @@
  */
 import type { LibraryFilter, PhotoTile, TimelineBucket } from '$contracts/ts/libraryWire';
 import type { Zoom } from '$lib/library/timelineZoom';
+import { LruCache, listKey } from '$lib/listCache';
+import { onProjectChange } from '$lib/projectChange';
 import {
   TIMELINE_PAGE_LIMIT,
   type TimelineOrder,
@@ -22,6 +24,31 @@ export interface TimelineSection {
   /** The number the server counted up to when it stopped counting this month; null when exact. */
   cappedAt?: number | null;
 }
+
+/** What a visit to a timeline leaves for the next one: the months, the photos of the months that
+ *  were read, and where the grid was scrolled to. */
+interface TimelineEntry {
+  buckets: TimelineBucket[];
+  total: number;
+  sections: Record<string, TimelineSection>;
+  scrollTop: number;
+}
+
+const MAX_TIMELINES = 4;
+/** Photos kept across the timelines; a visit that read more than this is not kept. */
+const MAX_PHOTOS = 20000;
+
+const photosIn = (e: TimelineEntry): number =>
+  Object.values(e.sections).reduce((n, s) => n + s.photos.length, 0);
+
+/** The last visits to a few timelines (a filter, an order and a zoom each), so Back and a
+ *  re-opened Photos open on what was on screen and read the month counts again behind it. */
+export const timelineCache = new LruCache<TimelineEntry>(
+  MAX_TIMELINES,
+  MAX_PHOTOS,
+  photosIn,
+);
+onProjectChange(() => timelineCache.clear());
 
 /** The library filter with nothing narrowed: what the Photos timeline shows. */
 export const NO_FILTER: LibraryFilter = {
@@ -74,11 +101,16 @@ export class TimelineStore {
 
   /** Month key to its photos; a month not here has not been asked for. */
   sections = $state.raw<Record<string, TimelineSection>>({});
+  /** Where the grid was scrolled to on the visit a restored timeline comes from; null otherwise. */
+  restoredScroll = $state<number | null>(null);
 
   #filter: LibraryFilter;
   #order: TimelineOrder | undefined;
   #zoom: Zoom;
   #ctrl = new AbortController();
+  /** Months shown from the last visit that have not been read again yet. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never read by a template
+  readonly #restored = new Set<string>();
 
   /** `order` is the served order inside each month (`added` is Recently added); the server's
    *  default (`taken`) when left out. */
@@ -98,14 +130,78 @@ export class TimelineStore {
   }
 
   /** Shows the timeline of another filter, or another zoom level: drops what was read for the
-   *  old one, reads the new bucket counts. */
-  show(filter: LibraryFilter, zoom: Zoom = this.#zoom): Promise<void> {
+   *  old one, reads the new bucket counts. With `restore` (opening the screen, not refreshing
+   *  after a write) the last visit to this same timeline shows at once, and the counts are read
+   *  behind it: a month whose count is unchanged keeps its photos, the others are read again
+   *  when the grid asks. A failed read keeps the screen as it was. */
+  show(
+    filter: LibraryFilter,
+    zoom: Zoom = this.#zoom,
+    opts: { restore?: boolean } = {},
+  ): Promise<void> {
     this.#ctrl.abort();
     this.#ctrl = new AbortController();
     this.#filter = filter;
     this.#zoom = zoom;
-    this.sections = {};
-    return this.load();
+    this.restoredScroll = null;
+    this.#restored.clear();
+    const kept = opts.restore ? timelineCache.get(this.#cacheKey()) : undefined;
+    if (!kept) {
+      this.sections = {};
+      return this.load();
+    }
+    this.buckets = kept.buckets;
+    this.total = kept.total;
+    this.sections = kept.sections;
+    this.#restored.clear();
+    for (const k of Object.keys(kept.sections)) this.#restored.add(k);
+    this.restoredScroll = kept.scrollTop;
+    this.error = null;
+    this.status = 'ready';
+    return this.#revalidate();
+  }
+
+  /** Keeps the months and photos read so far, and where the grid is scrolled to, for the next
+   *  `show` with `restore` of this timeline; call it when the screen is left. */
+  remember(scrollTop: number): void {
+    if (this.status !== 'ready') return;
+    const ready = Object.entries(this.sections).filter(([, s]) => s.status === 'ready');
+    timelineCache.put(this.#cacheKey(), {
+      buckets: this.buckets,
+      total: this.total,
+      sections: Object.fromEntries(ready),
+      scrollTop,
+    });
+  }
+
+  #cacheKey(): string {
+    return listKey('/library/timeline', {
+      filter: JSON.stringify(this.#filter),
+      order: this.#order,
+      zoom: this.#zoom,
+    });
+  }
+
+  async #revalidate(): Promise<void> {
+    const key = this.#cacheKey();
+    try {
+      const res = await getTimelineBuckets(
+        { ...this.#filter, granularity: this.#zoom },
+        this.#ctrl.signal,
+      );
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, consumed within this call
+      const before = new Map(this.buckets.map((b) => [b.key, b.count]));
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, consumed within this call
+      const now = new Map(res.buckets.map((b) => [b.key, b.count]));
+      this.buckets = res.buckets;
+      this.total = res.total;
+      this.sections = Object.fromEntries(
+        Object.entries(this.sections).filter(([k]) => before.get(k) === now.get(k)),
+      );
+      for (const k of this.#restored) if (!this.sections[k]) this.#restored.delete(k);
+    } catch {
+      if (!this.#ctrl.signal.aborted) timelineCache.forget(key);
+    }
   }
 
   /** Reads the bucket counts; every bucket's photos are read later, on demand. */
@@ -128,8 +224,13 @@ export class TimelineStore {
     }
   }
 
-  /** Starts reading a month's photos unless they are read or being read. */
+  /** Starts reading a month's photos unless they are read or being read. A month that came from
+   *  the last visit is read again in place the first time the grid asks for it. */
   ensure(key: string): void {
+    if (this.#restored.delete(key)) {
+      void this.#read(key, true);
+      return;
+    }
     if (this.sections[key]) return;
     void this.#read(key);
   }

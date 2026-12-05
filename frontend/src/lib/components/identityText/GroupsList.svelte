@@ -8,7 +8,7 @@
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -65,7 +65,7 @@
       <Skeleton block class="h-28" />
     {/each}
   </div>
-{:else if pager.error}
+{:else if pager.error && pager.items.length === 0}
   <ErrorState
     title="The groups did not load"
     message={pager.error}
@@ -124,14 +124,16 @@
     {/each}
   </ul>
   {#if pager.hasMore}
-    <div class="flex justify-center py-4">
-      <Button
-        loading={pager.loadingMore}
-        data-testid="groups-more"
-        onclick={() => void pager.loadMore()}
-      >
-        Show more groups
-      </Button>
-    </div>
+    <InfiniteFooter
+      shown={pager.items.length}
+      total={pager.total}
+      capped={pager.totalCapped}
+      unknown={pager.totalUnknown}
+      noun="groups"
+      loading={pager.loadingMore}
+      error={pager.error}
+      testid="groups-more"
+      onmore={() => pager.loadMore()}
+    />
   {/if}
 {/if}

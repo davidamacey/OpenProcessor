@@ -6,7 +6,7 @@
    */
   import type { Snippet } from 'svelte';
   import type { SvelteSet } from 'svelte/reactivity';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { FaceCard } from '$contracts/ts/libraryWire';
@@ -60,20 +60,17 @@
       </li>
     {/each}
   </ul>
-  {#if list.moreError}
-    <p class="mt-4 text-center text-body text-danger-text" role="alert">
-      More faces could not be loaded.
-    </p>
-  {/if}
   {#if list.nextCursor !== null}
-    <div class="mt-6 flex justify-center">
-      <Button
-        loading={list.moreBusy}
-        data-testid="faces-more"
-        onclick={() => void list.more()}
-      >
-        Show more faces
-      </Button>
-    </div>
+    <InfiniteFooter
+      shown={list.items.length}
+      total={list.total}
+      capped={list.totalCapped}
+      unknown={list.totalUnknown}
+      noun="faces"
+      loading={list.moreBusy}
+      error={list.moreError}
+      testid="faces-more"
+      onmore={() => list.more()}
+    />
   {/if}
 {/if}

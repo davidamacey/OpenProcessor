@@ -3,7 +3,7 @@
    * One row per camera: how many photos and videos, the dates it covers, where its times came
    * from and which UTC offsets were found (a camera clock set to the wrong zone shows here).
    */
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { CameraRow } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
@@ -88,13 +88,13 @@
   {/snippet}
 </DataTable>
 {#if cameras.length > shown}
-  <ShowMore
+  <InfiniteFooter
     shown={visible.length}
     total={cameras.length}
     capped={false}
     unknown={false}
     noun="cameras"
     testid="cameras-more"
-    onmore={() => (shown += PAGE)}
+    onmore={() => void (shown += PAGE)}
   />
 {/if}

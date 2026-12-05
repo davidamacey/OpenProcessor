@@ -173,9 +173,9 @@ def test_a_long_list_shows_its_first_rows_and_how_many_there_are(stub, page, app
     _open(page, app_url)
     expect(page.get_by_test_id('keyword-row')).to_have_count(100)
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 keywords')
-    page.get_by_test_id('keywords-more').click()
+    page.get_by_test_id('keywords-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('keyword-row')).to_have_count(200)
-    page.get_by_test_id('keywords-more').click()
+    page.get_by_test_id('keywords-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('keyword-row')).to_have_count(250)
     expect(page.get_by_test_id('keywords-more')).to_have_count(0)
 

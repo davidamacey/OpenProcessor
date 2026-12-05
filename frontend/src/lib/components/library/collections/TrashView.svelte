@@ -6,7 +6,7 @@
    * served sentence about it), then asks once.
    */
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -36,6 +36,8 @@
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   let kind = $state<'photo' | 'track'>('photo');
   let photos = $state.raw<TrashTile[]>([]);
   let media = $state.raw<TrashTrackTile[]>([]);
@@ -90,13 +92,14 @@
   async function more(): Promise<void> {
     if (!nextCursor || loadingMore) return;
     loadingMore = true;
+    moreError = null;
     try {
       const page = await listTrash(nextCursor, undefined, kind);
       photos = [...photos, ...page.photos];
       media = [...media, ...page.tracks];
       nextCursor = page.next_cursor;
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      moreError = e;
     } finally {
       loadingMore = false;
     }
@@ -395,15 +398,16 @@
       </ul>
     {/if}
     {#if nextCursor}
-      <ShowMore
+      <InfiniteFooter
         shown={kind === 'photo' ? photos.length : media.length}
         {total}
         capped={totalCapped}
         unknown={totalUnknown}
         noun={PLURAL_NOUN[kind]}
         loading={loadingMore}
+        error={moreError}
         testid="load-more"
-        onmore={() => void more()}
+        onmore={() => more()}
       />
     {/if}
   {/if}

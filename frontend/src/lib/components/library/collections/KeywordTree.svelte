@@ -8,7 +8,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -306,14 +306,14 @@
         {/each}
       </ul>
       {#if rows.length > limit}
-        <ShowMore
+        <InfiniteFooter
           shown={limit}
           total={rows.length}
           capped={false}
           unknown={false}
           noun="keywords"
           testid="keywords-more"
-          onmore={() => (limit += PAGE)}
+          onmore={() => void (limit += PAGE)}
         />
       {/if}
     {/if}

@@ -49,7 +49,7 @@ describe('TrashView', () => {
     expect(el.textContent).not.toContain('The trash is empty');
   });
 
-  it('Show more names what it loads and how far the list is', async () => {
+  it('says what the list holds and how far it is, with nothing to press', async () => {
     listTrash.mockResolvedValue(
       page({ total: 450, next_cursor: 'c2', photos: [tile('p1'), tile('p2')] as never }),
     );
@@ -58,9 +58,7 @@ describe('TrashView', () => {
     expect(el.querySelector('[data-testid="show-more-count"]')!.textContent).toBe(
       'Showing 2 of 450 photos',
     );
-    expect(el.querySelector('[data-testid="load-more"]')!.textContent!.trim()).toBe(
-      'Show more photos',
-    );
+    expect(el.querySelector('[data-testid="load-more"] button')).toBeNull();
   });
 
   it('the Photos tab badge reads the capped total as the header does, formatted', async () => {

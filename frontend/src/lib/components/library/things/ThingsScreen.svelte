@@ -4,7 +4,7 @@
    * count under the group heading the server gave it. A card opens that thing's photos. The
    * names, headings, counts and the sentence that says why things are off are all served.
    */
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import EncoderMismatchNotice from '$components/library/encoder/EncoderMismatchNotice.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -125,15 +125,17 @@
       {/each}
     </div>
     {#if things.hasMore}
-      <div class="flex justify-center py-6">
-        <Button
-          loading={things.loadingMore}
-          data-testid="things-more"
-          onclick={() => void things.loadMore()}
-        >
-          Show more things
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={things.items.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="things"
+        loading={things.loadingMore}
+        error={things.error}
+        testid="things-more"
+        onmore={() => things.loadMore()}
+      />
     {/if}
   {/if}
 </PageShell>

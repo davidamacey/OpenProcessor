@@ -11,6 +11,7 @@
    * the selection (`onextend`).
    */
   import { untrack, type Snippet } from 'svelte';
+  import { restoreScroll } from '$lib/actions/restoreScroll';
   import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
   import type { PhotoRef } from '$lib/library/librarySelection.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -64,6 +65,9 @@
      *  by pixels, because the heights above it change as months load. `offset` is where its
      *  tile stood below the top of the screen; null puts it in the middle. */
     restore?: { imageId: string; month: string; offset: number | null } | null;
+    /** Where the grid was scrolled to on the last visit to this list; applied once the months are
+     *  laid out (`restoreScroll`), unless a `restore` photo is placed. */
+    initialScrollTop?: number | null;
     /** The scroll to `restore` is done, or cannot be (the photo or its month is gone). */
     onrestored?: () => void;
   }
@@ -73,6 +77,7 @@
     monthActions,
     onextend,
     restore = null,
+    initialScrollTop = null,
     onrestored,
     endSpace = 0,
     scroller = $bindable(null),
@@ -282,6 +287,7 @@
   bind:clientHeight={viewport}
   class="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
   onscroll={() => (scrollTop = scroller?.scrollTop ?? 0)}
+  use:restoreScroll={{ top: initialScrollTop, ready: viewport > 0 && width > 0 }}
   data-testid="timeline-grid"
 >
   <div bind:clientWidth={width} class="relative" style:height="{total + endSpace}px">
