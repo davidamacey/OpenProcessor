@@ -164,6 +164,17 @@ qwen3-vl-8b-fp8 1 on held-out) and is not counted as refused.
 * The per-request `seconds` in the replies come from the send step (one client, a shared host) and are not the
   registered latency measure; none is quoted here.
 
+### Rerun on the live stack (2026-12-04): the catalogue default again
+
+The catalogue default (`tested`, `vram_gb` 23) was run again on the held-out set through the `vlm` service of the combined
+stack (vLLM `0.19.1.dev6+g6d4a8e6d2`, GPU 2 beside Triton and the frame engine, shared host lock, public questions only), with
+the frozen request files. Strict right 26 (`json_schema`) and 24 (`json_object`) of 100; as shown 45 and 46; the parser alone, scored
+by the current checkout, 37 (the same stored 29 Nov replies score 25 and 44 here, so the lower figures are the scoring
+environment, not the model; 85 of 100 live replies equal the 29 Nov ones). Paired difference to arm 0, as shown: +0.08
+[-0.01, +0.17] and +0.09 [0.00, +0.18]; strict: -0.11 and -0.13. Resident memory of the model process 21,644 MiB (21.1 GiB, within 23).
+Per question at 1 client: p50 1.85 to 1.88 s, p95 2.94 to 2.99 s; at 4 clients p95 2.73 s; the host load average was 40 to 96 during the
+hold. The decision above stands. Qwen3.5-4B is still not run (it needs a model switch of the live `vlm` container).
+
 ### Deviation (2026-11-29): the form choice rule was not registered
 
 The registration says request forms are compared per model and form, the prompt is tuned on tune and the held-out set

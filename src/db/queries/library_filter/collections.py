@@ -30,6 +30,7 @@ RULE_FIELDS = (
         ('contains_any', 'contains_all', 'contains_none'),
         facet=True,
     ),
+    RuleFieldSpecRow('album', 'Albums', 'string_list', ('in',)),
     RuleFieldSpecRow('not_in_album', 'In no album', 'bool', ('is',)),
     RuleFieldSpecRow('has_keyword', 'Has a keyword', 'bool', ('is',)),
 )
@@ -75,6 +76,25 @@ def in_album(album_id: str, scope: FilterScope, b: Binder) -> str:
     return _exists(f'm.entity_key = {key}')
 
 
+def _in_albums(value: Any, scope: FilterScope, b: Binder) -> str:
+    """The photos of any of the albums whose ids ``value`` lists (an unknown id matches nothing)."""
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
+        msg = 'album: give a list of album ids'
+        raise ValueError(msg)
+    try:
+        wanted = sorted({uuid.UUID(v) for v in value})
+    except ValueError as exc:
+        msg = f'album: {exc}'
+        raise ValueError(msg) from exc
+    project = _project(scope, b)
+    ids = ', '.join(b.bind(i, cast='uuid') for i in wanted)
+    keys = (
+        'ARRAY(SELECT entity_key FROM entities '  # nosec B608  constant fragments; values are bound
+        f"WHERE project_id = {project} AND kind = 'album' AND entity_id IN ({ids}))"
+    )
+    return _exists(f'm.entity_key = ANY({keys})')
+
+
 def _any_album() -> str:
     return _exists("e.kind = 'album'", join=' JOIN entities e ON e.entity_key = m.entity_key')
 
@@ -118,7 +138,8 @@ def _has_keyword(value: Any) -> str:
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     """One null-free test of this family."""
-    del scope
+    if field == 'album' and op == 'in':
+        return _in_albums(value, scope, b)
     if field in ('not_in_album', 'has_keyword') and op == 'is':
         return _no_album(value) if field == 'not_in_album' else _has_keyword(value)
     if field == 'keyword':

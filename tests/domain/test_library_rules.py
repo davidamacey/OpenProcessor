@@ -53,6 +53,7 @@ SERVED = {
     'trip': ('string_list', ('in',)),
     'holiday': ('string_list', ('in',)),
     'calendar_event': ('string_list', ('in', 'summary_contains')),
+    'album': ('string_list', ('in',)),
     'not_in_album': ('bool', ('is',)),
     'has_keyword': ('bool', ('is',)),
     'utility': ('bool', ('is',)),
@@ -69,7 +70,7 @@ def _value(row: RuleFieldSpecRow) -> Any:
         return ['country:PT']
     if row.field == 'person':
         return [PERSON]
-    if row.field in ('event', 'trip'):
+    if row.field in ('event', 'trip', 'album'):
         return [PERSON]
     if row.field == 'holiday':
         return [holiday_token('Good Friday', [403, 418])]

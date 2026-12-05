@@ -323,20 +323,26 @@ _RULE_FIELD = {
     'keyword': 'keyword',
     'class_name': 'class_name',
     'camera_model': 'camera_model',
+    'album': 'album',
 }
+
+_IN_FIELDS: Final = frozenset({'camera_model', 'album'})
 
 
 def rule_of(match: str, parts: Sequence[Reading]) -> dict[str, Any] | None:
     """A ``library_rule/1`` that holds ``parts`` (any of them, or none of them), the values of one
-    field together; ``None`` when a part has no rule field: an album has none, and a meaning is
-    refused in a filter's rule (``filter_rule`` checks it as a smart album's rule)."""
+    field together; ``None`` when a part has no rule field: a meaning is refused in a filter's
+    rule (``filter_rule`` checks it as a smart album's rule). An album's term is one id, the rule's
+    ``album`` value a list of them."""
     merged: dict[str, dict[str, Any]] = {}
     for part in parts:
         for name, value in part.terms.items():
             if name in _RULE_FIELD:
-                op = 'in' if name == 'camera_model' else 'contains_any'
+                op = 'in' if name in _IN_FIELDS else 'contains_any'
                 cond = merged.setdefault(name, {'field': _RULE_FIELD[name], 'op': op, 'value': []})
-                cond['value'] += [v for v in value if v not in cond['value']]
+                for v in [value] if isinstance(value, str) else value:
+                    if v not in cond['value']:
+                        cond['value'].append(v)
             elif name == 'taken_from':
                 merged['taken_at'] = {
                     'field': 'taken_at',
@@ -430,7 +436,7 @@ def _negator(words: Sequence[str], chain: Sequence[Found], ctx: Context) -> int 
 
 def _shape(chain: Sequence[Found], *, negated: bool) -> tuple[list[tuple[str, list[Found]]], bool]:
     """The chips of a chain as (shape, parts), and whether the chain's ``or`` and ``not`` words are
-    taken. A chain no rule can hold (an album, a meaning inside an ``or`` or after ``not``) gives no
+    taken. A chain no rule can hold (a meaning inside an ``or`` or after ``not``) gives no
     chip at all: a flat chip would search the opposite of the sentence, so its words stay words."""
     readings = [f.reading for f in chain]
     kinds = {f.reading.chip_kind for f in chain}

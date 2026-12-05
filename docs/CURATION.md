@@ -1945,8 +1945,9 @@ as `q` and that `filter`.
   chooses one. A second date or album chip is an alternative of the first.
 - **Or, not, without.** "Anna or Ben" is one chip with `person_any`. "Italy or France" is two place chips. Any other
   "or" ("cats or dogs"), and "not" or "without" before a chip, is one chip of kind `rule` whose filter is a
-  `library_rule/1` in `filter.rule`. A part with no rule field (an album, a meaning) is not joined: its words
-  stay words.
+  `library_rule/1` in `filter.rule`; "market or garden" (a keyword and an album) is one `any` rule over the `keyword`
+  and `album` fields. A part with no rule field (a meaning) is not joined: its words stay words. The rule field `album`
+  (operator `in`, a list of album ids) is served beside `not_in_album`.
 - **Removing a chip.** `drop=<chip_id>` takes it out; its words go back into `words` and nothing else takes its place.
 - **Little words** ("in", "at", "photos of") stay with the chip they introduce and are never searched; the lists are
   the language file `examples/understand/<language>.json`.

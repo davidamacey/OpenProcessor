@@ -297,6 +297,26 @@ def test_not_in_album_probes_the_photos_memberships_by_the_subject_index(
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
 
 
+def test_an_album_rule_reads_the_albums_by_their_ids_and_probes_memberships_by_the_subject_index(
+    library_planner,
+) -> None:
+    """The ``album`` rule field of the sentence parser's "keyword or album" rule (H026)."""
+    conn, project = library_planner
+    rule = {
+        'match': 'any',
+        'rules': [
+            {'field': 'album', 'op': 'in', 'value': [str(uuid.uuid4()), str(uuid.uuid4())]},
+            {'field': 'keyword', 'op': 'contains_any', 'value': ['market']},
+        ],
+    }
+    scope = LibraryScope(project_id=project, location_policy='store')
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule))
+    sql, params = built.statement('v', None, 201)
+    plan = _explain(conn, sql, params)
+    assert 'uq_entities_entity_id' in plan, plan
+    _assert_probes_by_index(plan, 'ix_membership_state_subject')
+
+
 @pytest.mark.parametrize('value', [True, False])
 def test_has_keyword_probes_the_photos_memberships_by_the_subject_index(
     library_planner, value: bool

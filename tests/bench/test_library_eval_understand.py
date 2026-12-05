@@ -307,24 +307,6 @@ def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
     assert rows['sentences_silent_drops']['silent_drops'] == 1
 
 
-def test_a_known_unbuilt_sentence_is_labelled_not_listed_as_wrong() -> None:
-    texts = {'S1': 'Anna in Italy june 2019 pizza', 'S3': 'rainy Anna', 'H026': 'market or garden'}
-    sets = data.Sets(VOCAB, [{**EXPECTED, 'id': i, 'text': t} for i, t in texts.items()], [], [])
-    api = FakeApi(
-        {
-            lu.UNDERSTAND: lambda q, **_: (
-                answer([ANNA, ITALY, JUNE], 'pizza') if q == texts['S1'] else answer([])
-            )
-        }
-    )
-    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
-    row = lu.row_sentences(ctx, lu.bars_by_name('sentences'))[0]
-    assert row['wrong'] == ['S3']
-    assert row['known_not_built'] == {'H026': 'known not built: album rule field (ch15)'}
-    assert row['servable'] == 3
-    assert row['servable_subset_rate'] == pytest.approx(1 / 3)
-
-
 def fold_typed(chips: list[dict[str, Any]]) -> list[str]:
     return [c['typed'] for c in chips]
 
@@ -1162,14 +1144,12 @@ def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_
             'servable': 67, 'servable_subset_rate': 0.64, 'fully_right_if_those_count_as_wrong': 0.43,
             'not_in_library': {'S2': {'people': ['Tina Fey']}},
             'library_names_that_are_words_of_the_texts': {}, 'right_after_one_pick': 0, 'wrong': [],
-            'known_not_built': {'H026': 'known not built: album rule field (ch15)'},
         }
     )  # fmt: skip
     out = capsys.readouterr().out
     assert 'not measurable: 67 of 100 servable' in out
     assert '"servable_subset_rate": 0.64' in out
     assert '"S2": {"people": ["Tina Fey"]}' in out
-    assert '"H026": "known not built: album rule field (ch15)"' in out
 
 
 def test_a_printed_scored_row_names_the_per_query_hits_file(
