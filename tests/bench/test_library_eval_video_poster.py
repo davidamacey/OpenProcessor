@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import shutil
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -17,8 +18,10 @@ from scripts.bench import (
 from tests.bench import _video_eval_fakes as fx
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
+def measure(
+    ssim: float | None, luma: float | None, offset: int = 0, source_max: float | None = 120.0
+) -> rub.PosterMeasure:
+    return rub.PosterMeasure(ssim, offset, luma, source_max)
 
 
 def test_poster_row_lists_a_file_ffmpeg_cannot_compare_and_scores_the_rest(tmp_path: Path) -> None:
@@ -31,10 +34,12 @@ def test_poster_row_lists_a_file_ffmpeg_cannot_compare_and_scores_the_rest(tmp_p
         }
     )
 
-    def checks(src: Path, poster: Path, t_s: float) -> tuple[float, float]:
+    def checks(
+        src: Path, poster: Path, t_s: float, frame_s: float, dur: float
+    ) -> rub.PosterMeasure:
         if src.name == 'a.mp4':
             raise rub.FfmpegError('ffmpeg exited 234: Nothing was written into output file')
-        return 0.99, 100.0
+        return measure(0.99, 100.0)
 
     ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=checks)
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
@@ -60,8 +65,10 @@ def test_poster_rows_name_the_files_beyond_each_bar_worst_first(tmp_path: Path) 
         'd.mp4': (0.9, 250.0),
     }
 
-    def checks(src: Path, poster: Path, t_s: float) -> tuple[float, float]:
-        return measured[src.name]
+    def checks(
+        src: Path, poster: Path, t_s: float, frame_s: float, dur: float
+    ) -> rub.PosterMeasure:
+        return measure(*measured[src.name])
 
     ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=checks)
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
@@ -128,10 +135,116 @@ def test_poster_row_counts_an_unserved_storyboard_and_scores_the_rest(tmp_path: 
     sb = '/library/videos/i{}/storyboard.vtt'
     fetch = _Missing404Fetch({sb.format(1): 'WEBVTT', sb.format(2): 'WEBVTT'}, sb.format(1))
     ctx = fx.make_ctx(
-        fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda s, p, t: (0.99, 100.0)
+        fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda *a: measure(0.99, 100.0)
     )
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
     rows = {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}
     tiles = rows[ve_bars.STORYBOARD_TILES_WRONG.name]
     assert tiles['files'] == ['a.mp4']
     assert rows[ve_bars.POSTER_SSIM.name]['n'] == 2
+
+
+def _poster_rows(
+    tmp_path: Path, names: list[str], checks: Any, **detail: Any
+) -> dict[str, dict[str, Any]]:
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry(n) for n in names]))
+    gets = fx.library([fx.tile(f'i{n}') for n in names], {f'i{n}': f'{n}.mp4' for n in names})
+    for n in names:
+        gets[f'/library/videos/i{n}'] = fx.detail(f'{n}.mp4', **detail)
+    fetch = fx.FakeFetch({f'/library/videos/i{n}/storyboard.vtt': 'WEBVTT' for n in names})
+    ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=checks)
+    ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
+    return {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}
+
+
+def test_the_best_of_seven_source_frames_wins_and_its_offset_is_reported() -> None:
+    scores = [(-3, 0.80), (-2, 0.82), (-1, 0.85), (0, 0.90), (1, 0.93), (2, 0.99), (3, 0.97)]
+    assert rub.best_candidate(scores) == (2, 0.99)
+    assert rub.best_candidate([(1, 0.9), (-1, 0.9), (0, 0.9)]) == (
+        0,
+        0.9,
+    )  # a tie keeps the nearest
+    times = rub.candidate_times(10.0, 0.5)
+    assert [k for k, _ in times] == [-3, -2, -1, 0, 1, 2, 3]
+    assert times[-1] == (3, 11.5)
+    assert [k for k, _ in rub.candidate_times(0.5, 0.5)] == [
+        -1,
+        0,
+        1,
+        2,
+        3,
+    ]  # none before the start
+
+
+def test_poster_row_scores_the_best_frame_and_reports_each_files_offset(tmp_path: Path) -> None:
+    seen: list[tuple[float, float]] = []
+
+    def checks(
+        src: Path, poster: Path, t_s: float, frame_s: float, dur: float
+    ) -> rub.PosterMeasure:
+        seen.append((frame_s, dur))
+        return measure(0.99, 100.0, offset=2 if src.name == 'a.mp4' else 0)
+
+    rows = _poster_rows(tmp_path, ['a', 'b'], checks, frame_rate=25.0)
+    ssim = rows[ve_bars.POSTER_SSIM.name]
+    assert ssim['per_file'] == [
+        {'file': 'a.mp4', 'ssim': 0.99, 'offset_frames': 2},
+        {'file': 'b.mp4', 'ssim': 0.99, 'offset_frames': 0},
+    ]
+    assert ssim['verdict'] == 'pass'
+    assert seen[0][0] == pytest.approx(0.04)  # the served frame rate, 25 fps
+
+
+def test_a_video_with_only_dark_frames_is_exempt_from_the_luma_floor(tmp_path: Path) -> None:
+    measured = {'a.mp4': measure(0.99, 3.0, source_max=4.0), 'b.mp4': measure(0.99, 100.0)}
+    rows = _poster_rows(tmp_path, ['a', 'b'], lambda src, *a: measured[src.name])
+    low = rows[ve_bars.POSTER_LUMA_MIN.name]
+    assert (low['verdict'], low['n'], low['value']) == ('pass', 1, 100.0)
+    assert low['exempt_no_usable_frame'] == [{'file': 'a.mp4', 'source_max_luma': 4.0}]
+
+
+def test_a_video_with_a_usable_frame_and_a_dark_poster_still_fails(tmp_path: Path) -> None:
+    measured = {'a.mp4': measure(0.99, 3.0, source_max=90.0), 'b.mp4': measure(0.99, 100.0)}
+    rows = _poster_rows(tmp_path, ['a', 'b'], lambda src, *a: measured[src.name])
+    low = rows[ve_bars.POSTER_LUMA_MIN.name]
+    assert (low['verdict'], low['n'], low['value']) == ('fail', 2, 3.0)
+    assert low['beyond'] == [{'file': 'a.mp4', 'value': 3.0}]
+    assert low['exempt_no_usable_frame'] == []
+
+
+def test_the_default_check_runs_seven_comparisons_and_measures_the_sampled_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ssim_of = {'ref-3.png': 0.7, 'ref0.png': 0.8, 'ref2.png': 0.97}  # the other offsets score 0.5
+    seen: list[list[str]] = []
+
+    def fake_ffmpeg(ffmpeg: str, argv: list[str], timeout_s: float = 0.0) -> None:
+        seen.append(argv)
+        graph = argv[argv.index('-lavfi') + 1] if '-lavfi' in argv else ''
+        if 'ssim=stats_file=' in graph:
+            name = Path(argv[3]).name
+            Path(graph.split('stats_file=')[1]).write_text(
+                f'n:1 Y:1 All:{ssim_of.get(name, 0.5)} (9)'
+            )
+        elif 'YAVG:file=' in ' '.join(argv):
+            out = Path(' '.join(argv).split('YAVG:file=')[1].split()[0])
+            out.write_text(
+                'lavfi.signalstats.YAVG=3.0\nlavfi.signalstats.YAVG=70.5\n'
+                if 'source_luma' in out.name
+                else 'lavfi.signalstats.YAVG=40.0\n'
+            )
+
+    monkeypatch.setattr(rub, 'run_ffmpeg', fake_ffmpeg)
+    ctx = fx.make_ctx(fx.FakeApi({}), None, tmp_path)
+    got = ve_rows_intake.default_frame_checks(ctx)(
+        tmp_path / 's.mp4', tmp_path / 'p.jpg', 10.0, 0.5, 8.0
+    )
+    assert (got.ssim, got.offset_frames, got.poster_luma, got.source_max_luma) == (
+        0.97,
+        2,
+        40.0,
+        70.5,
+    )
+    assert sum('-frames:v' in a for a in seen) == 7  # one source frame per candidate offset
+    assert rub.parse_luma_max('lavfi.signalstats.YAVG=1.5\nlavfi.signalstats.YAVG=9.0') == 9.0
+    assert rub.parse_luma_max('') is None

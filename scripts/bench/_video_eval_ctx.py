@@ -115,7 +115,7 @@ class Ctx:
     rescan: Callable[[], None] | None = None
     clock: Callable[[], float] = time.monotonic
     load_average: Callable[[], float] = lambda: os.getloadavg()[0]
-    frame_checks: Callable[[Path, Path, float], tuple[float | None, float | None]] | None = None
+    frame_checks: Callable[[Path, Path, float, float, float], rub.PosterMeasure] | None = None
     storyboard_cues: Callable[[str], list[Cue]] | None = None
     sleep: Callable[[float], None] = time.sleep
     project: str = ''
@@ -129,6 +129,7 @@ class Ctx:
     ref_api: Any = None
     reference_map: Path | None = None
     vtt_cues: Callable[[str], list[SrtCue]] | None = None
+    owner_session: Callable[[], Any] | None = None
 
     def probe(self, argv: list[str]) -> str:
         """ffprobe's stdout for ``argv``: the injected step, else the kit's ffprobe (see ``rub.ffprobe_of``)."""

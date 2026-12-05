@@ -20,10 +20,17 @@ import math
 import re
 import shutil
 import subprocess  # nosec B404  fixed argument lists, no shell
+from dataclasses import dataclass
 from pathlib import Path
 
 
 POSTER_WIDTH_PX = 360  # "the poster's 360 px rendition"
+POSTER_OFFSET_FRAMES = (
+    3  # the engine stamps the poster 1-3 frames late on B-frame sources: compare +-3
+)
+SOURCE_LUMA_SAMPLES = (
+    12  # frames sampled over a video to learn whether it has any frame that is not dark
+)
 FFMPEG_TIMEOUT_S = 300.0
 _BASE = ('-hide_banner', '-loglevel', 'error', '-y', '-nostdin')
 _SSIM_ALL = re.compile(r'\bAll:(?P<all>-?\d+(?:\.\d+)?)')
@@ -72,6 +79,41 @@ def ssim_argv(a: Path, b: Path, stats_file: Path) -> list[str]:
     return ['-i', str(a), '-i', str(b), '-lavfi', graph, '-f', 'null', '-']
 
 
+@dataclass(frozen=True)
+class PosterMeasure:
+    """What one video's poster was compared with: the best SSIM over the source frames within
+    ``POSTER_OFFSET_FRAMES`` of the poster's second, that frame's offset in frames (the engine's lateness is
+    evidence, not hidden), the poster's mean luma, and the brightest mean luma of the source's sampled frames
+    (``None`` when it could not be measured)."""
+
+    ssim: float | None
+    offset_frames: int
+    poster_luma: float | None
+    source_max_luma: float | None
+
+
+def candidate_times(t_s: float, frame_s: float) -> list[tuple[int, float]]:
+    """``(offset in frames, second)`` of the 7 source frames within ``POSTER_OFFSET_FRAMES`` of ``t_s``;
+    a second before the start of the video is left out."""
+    span = range(-POSTER_OFFSET_FRAMES, POSTER_OFFSET_FRAMES + 1)
+    return [(k, t_s + k * frame_s) for k in span if t_s + k * frame_s >= 0.0]
+
+
+def best_candidate(scores: list[tuple[int, float]]) -> tuple[int, float]:
+    """The ``(offset, ssim)`` with the highest SSIM; a tie goes to the offset nearest zero."""
+    return max(scores, key=lambda s: (s[1], -abs(s[0])))
+
+
+def luma_samples_argv(src: Path, duration_s: float, out_file: Path) -> list[str]:
+    """Mean luma (``YAVG``) of ``SOURCE_LUMA_SAMPLES`` frames spread over a video, one per line of ``out_file``."""
+    rate = SOURCE_LUMA_SAMPLES / max(duration_s, 0.1)
+    graph = (
+        f'fps={rate:.6f},scale=64:-2,signalstats,'
+        f'metadata=mode=print:key=lavfi.signalstats.YAVG:file={out_file}'
+    )
+    return ['-i', str(src), '-vf', graph, '-an', '-f', 'null', '-']
+
+
 def luma_argv(picture: Path, out_file: Path) -> list[str]:
     """Mean luma (``YAVG``) of a picture, written to ``out_file`` by ``metadata=mode=print``."""
     graph = f'signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG:file={out_file}'
@@ -88,6 +130,12 @@ def parse_luma(metadata_text: str) -> float | None:
     """The mean of the ``YAVG`` values of a ``metadata=mode=print`` file; ``None`` when it holds none."""
     values = [float(m.group('v')) for m in _YAVG.finditer(metadata_text)]
     return sum(values) / len(values) if values else None
+
+
+def parse_luma_max(metadata_text: str) -> float | None:
+    """The largest ``YAVG`` value of a ``metadata=mode=print`` file; ``None`` when it holds none."""
+    values = [float(m.group('v')) for m in _YAVG.finditer(metadata_text)]
+    return max(values) if values else None
 
 
 # --- ffprobe: colour tags and media facts of a file the kit fetched --------------------------------------

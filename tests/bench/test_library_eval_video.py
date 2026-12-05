@@ -305,7 +305,7 @@ def test_poster_row_fails_a_dark_or_dissimilar_poster(tmp_path: Path) -> None:
         set_v,
         tmp_path,
         fetch=fx.FakeFetch(texts),
-        frame_checks=lambda src, poster, t_s: (0.90, 12.0),
+        frame_checks=lambda *a: rub.PosterMeasure(0.90, 0, 12.0, 120.0),
     )
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
     rows = {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}
@@ -321,7 +321,11 @@ def test_poster_row_counts_an_analysed_video_with_no_poster(tmp_path: Path) -> N
     gets['/library/videos/i1'] = fx.detail('a.mp4', poster_url=None)
     fetch = fx.FakeFetch({'/library/videos/i1/storyboard.vtt': 'WEBVTT'})
     ctx = fx.make_ctx(
-        fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda *a: (1.0, 100.0)
+        fx.FakeApi(gets),
+        set_v,
+        tmp_path,
+        fetch=fetch,
+        frame_checks=lambda *a: rub.PosterMeasure(1.0, 0, 100.0, 120.0),
     )
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
     rows = {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}

@@ -261,6 +261,36 @@ def test_a_motion_photo_whose_still_ends_with_a_stray_byte_has_the_clip_right_af
     assert body[: -len(clip_bytes)][-2:] == b'\xff\xd9'
 
 
+def declared_padding(body: bytes) -> int:
+    """The primary item's ``Item:Padding`` (the first one in the XMP packet)."""
+    return int(re.findall(rb'Item:Padding="([^"]*)"', body)[0])
+
+
+def real_gap(body: bytes, clip_len: int) -> int:
+    """The bytes between the image's last end-of-image marker and the start of the appended clip."""
+    image = body[:-clip_len]
+    return len(image) - (image.rfind(b'\xff\xd9') + 2)
+
+
+def test_every_good_motion_photo_declares_the_padding_it_really_has(tmp_path: Path) -> None:
+    """The Motion Photo format 1.0 (Item:Padding: bytes between the end of the primary image and the next
+    item; items are tightly packed otherwise) and the server's ``image_end`` check both read the gap."""
+    clip = tiny_clip(tmp_path)
+    data = clip.read_bytes()
+    pool = jpegs(tmp_path / 'pool', 21, size=200)
+    for stray in pool[::2]:  # half of the stills end FF D9 0A, as a Commons still can
+        stray.write_bytes(stray.read_bytes() + b'\n')
+    tree = sets.WorkTree(tmp_path / 'w')
+    m = media.make_motion(tree, pool, clip, [SRC], Recorder())
+    files = [tree.under('motion', 'photos', g['file']) for g in m['truth']['good']]
+    files.append(media.write_motion_photo(tree, Recorder(), pool[1], data, 'good08MP.jpg', None))
+    files.append(media.write_motion_photo(tree, Recorder(), pool[0], data, 'good09MP.jpg', None))
+    assert len(files) == 10
+    for path in files:
+        body = path.read_bytes()
+        assert declared_padding(body) == real_gap(body, len(data)), path.name
+
+
 def test_the_crafted_motion_photos_have_the_bad_claims_they_name(tmp_path: Path) -> None:
     clip = tiny_clip(tmp_path)
     m = media.make_motion(

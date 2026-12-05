@@ -255,17 +255,37 @@ def read_storyboard_cues(text: str) -> list[Cue]:
 
 def default_frame_checks(
     ctx: Ctx,
-) -> Callable[[Path, Path, float], tuple[float | None, float | None]]:
-    """(SSIM, mean luma) of a poster against the original's frame at ``t_s`` through the ffmpeg CLI."""
+) -> Callable[[Path, Path, float, float, float], rub.PosterMeasure]:
+    """The poster against the source frames within +-3 frames of ``t_s`` (the best one counts, its offset is
+    kept), the poster's mean luma and the brightest sampled source frame, through the product's ffmpeg CLI."""
 
-    def check(src: Path, poster: Path, t_s: float) -> tuple[float | None, float | None]:
+    def check(
+        src: Path, poster: Path, t_s: float, frame_s: float, duration_s: float
+    ) -> rub.PosterMeasure:
         scratch = ctx.work / 'poster_check'
         scratch.mkdir(parents=True, exist_ok=True)
-        ref, ssim_file, luma_file = scratch / 'ref.png', scratch / 'ssim.txt', scratch / 'luma.txt'
-        rub.run_ffmpeg(ctx.ffmpeg, rub.reference_frame_argv(src, t_s, ref))
-        rub.run_ffmpeg(ctx.ffmpeg, rub.ssim_argv(poster, ref, ssim_file))
+        scores: list[tuple[int, float]] = []
+        for offset, at in rub.candidate_times(t_s, frame_s):
+            ref, stats = scratch / f'ref{offset}.png', scratch / f'ssim{offset}.txt'
+            try:
+                rub.run_ffmpeg(ctx.ffmpeg, rub.reference_frame_argv(src, at, ref))
+                rub.run_ffmpeg(ctx.ffmpeg, rub.ssim_argv(poster, ref, stats))
+            except rub.FfmpegError:
+                continue  # a second past the end of the video has no frame; the others still score
+            value = rub.parse_ssim_all(stats.read_text())
+            if value is not None:
+                scores.append((offset, value))
+        if not scores:
+            raise rub.FfmpegError('no source frame near the poster second could be compared')
+        offset, ssim = rub.best_candidate(scores)
+        luma_file, source_file = scratch / 'luma.txt', scratch / 'source_luma.txt'
         rub.run_ffmpeg(ctx.ffmpeg, rub.luma_argv(poster, luma_file))
-        return rub.parse_ssim_all(ssim_file.read_text()), rub.parse_luma(luma_file.read_text())
+        try:
+            rub.run_ffmpeg(ctx.ffmpeg, rub.luma_samples_argv(src, duration_s, source_file))
+            source_max = rub.parse_luma_max(source_file.read_text())
+        except rub.FfmpegError:
+            source_max = None
+        return rub.PosterMeasure(ssim, offset, rub.parse_luma(luma_file.read_text()), source_max)
 
     return check
 
@@ -293,7 +313,10 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     ]
     no_poster: list[str] = []
     ssims: list[tuple[str, float]] = []
+    offsets: list[dict[str, Any]] = []
     lumas: list[tuple[str, float]] = []
+    low_lumas: list[tuple[str, float]] = []
+    exempt: list[dict[str, Any]] = []
     wrong_tiles: list[str] = []
     unmeasured: list[str] = []
     outside = 0
@@ -307,16 +330,31 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
         if poster is None:
             no_poster.append(f.name)
         else:
+            frame_s = 1.0 / (item.detail.get('frame_rate') or f.fps)
             try:
-                ssim, luma = checks(
-                    set_v.root / f.file, poster, item.detail['analysis']['poster_t_s']
+                got = checks(
+                    set_v.root / f.file,
+                    poster,
+                    item.detail['analysis']['poster_t_s'],
+                    frame_s,
+                    f.duration_s,
                 )
             except rub.FfmpegError as exc:
                 # one file ffmpeg cannot compare is not measurable; the rest are still scored
                 unmeasured.append(f'{f.name}: not measurable: {exc}')
-                ssim = luma = None
-            ssims += [] if ssim is None else [(f.name, ssim)]
-            lumas += [] if luma is None else [(f.name, luma)]
+                got = None
+            if got is not None and got.ssim is not None:
+                ssims.append((f.name, got.ssim))
+                offsets.append(
+                    {'file': f.name, 'ssim': got.ssim, 'offset_frames': got.offset_frames}
+                )
+            if got is not None and got.poster_luma is not None:
+                lumas.append((f.name, got.poster_luma))
+                # a video with no frame at or above the bar has no poster that could pass it: listed, not counted
+                if got.source_max_luma is not None and got.source_max_luma < POSTER_LUMA_MIN.bar:
+                    exempt.append({'file': f.name, 'source_max_luma': got.source_max_luma})
+                else:
+                    low_lumas.append((f.name, got.poster_luma))
         text = _fetch_or_none(ctx.fetch.get_text, ROUTE_STORYBOARD.format(item.image_id))
         if text is None:
             # an analysed video whose storyboard is not served has no tiles: the tile-count check fails
@@ -335,13 +373,17 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
             min((v for _, v in ssims), default=None),
             len(ssims),
             **beyond_bar(POSTER_SSIM, ssims),
+            best_of_frames=2 * rub.POSTER_OFFSET_FRAMES + 1,
+            per_file=offsets,
             **lost,
         ),
         judge_threshold(
             POSTER_LUMA_MIN,
-            min((v for _, v in lumas), default=None),
-            len(lumas),
-            **beyond_bar(POSTER_LUMA_MIN, lumas),
+            min((v for _, v in low_lumas), default=None),
+            len(low_lumas),
+            **beyond_bar(POSTER_LUMA_MIN, low_lumas),
+            exempt_no_usable_frame=exempt,
+            usable_frame_means='the source has a sampled frame of mean luma >= the bar',
             **lost,
         ),
         judge_threshold(
