@@ -83274,6 +83274,143 @@
         "title": "VideoDetail",
         "type": "object"
       },
+      "VideoFaceTrack": {
+        "additionalProperties": false,
+        "description": "One face track of a video: a stretch in which the tracker followed one face, whoever it is.",
+        "examples": [
+          {
+            "end_s": 20.0,
+            "exemplar_face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "start_s": 12.0,
+            "state": "assigned",
+            "track_no": 3
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "description": "Equals `start_s` for a face seen in one sample only.",
+            "minimum": 0.0,
+            "title": "End S",
+            "type": "number"
+          },
+          "exemplar_face_id": {
+            "description": "The face that stands for the track; its tile is `GET {L}/faces/{face_id}/thumbnail`.",
+            "title": "Exemplar Face Id",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person who holds the exemplar (`assigned` or `confirmed`); null otherwise.",
+            "title": "Person Id"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unassigned",
+                  "suggested",
+                  "assigned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the grouping made of the exemplar; null while it has not been placed.",
+            "title": "State"
+          },
+          "track_no": {
+            "description": "The track within this video (with `image_id` it names the track).",
+            "title": "Track No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_no",
+          "start_s",
+          "end_s",
+          "exemplar_face_id",
+          "person_id",
+          "state"
+        ],
+        "title": "VideoFaceTrack",
+        "type": "object"
+      },
+      "VideoFaceTracks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/face_tracks``: the face tracks of one video in track order, a page at a time.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "note": "",
+            "tracks": [
+              {
+                "end_s": 20.0,
+                "exemplar_face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "start_s": 12.0,
+                "state": "assigned",
+                "track_no": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it back as `cursor` for the next page; null on the last page.",
+            "title": "Next Cursor"
+          },
+          "note": {
+            "description": "The served sentence when the first page is empty, e.g. not yet analysed; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "By `track_no`; at most 200 a page.",
+            "items": {
+              "$ref": "#/components/schemas/VideoFaceTrack"
+            },
+            "maxItems": 200,
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "tracks",
+          "next_cursor",
+          "note"
+        ],
+        "title": "VideoFaceTracks",
+        "type": "object"
+      },
       "VideoHighlight": {
         "additionalProperties": false,
         "description": "The best span of a video (3 to 15 seconds), chosen from its pictures and sound.",
@@ -134302,6 +134439,89 @@
           }
         },
         "summary": "Get Video Clip File",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/face_tracks": {
+      "get": {
+        "description": "The face tracks of one video, a person's or not, by track number, a page at a time (`next_cursor` is\nnull on the last page). A track whose exemplar sits in a person a hide rule names, or in a hidden person, is\nleft out, and a video the view leaves out is not found. A video not yet analysed answers no track and says\nwhere its analysis stands; 404 for a video this library does not show (trashed, in the shut locked folder\nor unknown); 400 `cursor_invalid`.",
+        "operationId": "get_video_face_tracks_route_curation_projects__project__library_videos__image_id__face_tracks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoFaceTracks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Face Tracks Route",
         "tags": [
           "Curation",
           "Library video analysis"

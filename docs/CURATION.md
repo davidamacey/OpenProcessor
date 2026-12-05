@@ -443,6 +443,9 @@ start. A face's tile is cut from the kept still of the frame the face was found 
 Forgetting a person removes every face of their tracks and their vectors.
 `GET /curation/projects/{project}/library/videos/{image_id}/people` lists the people of one video with the spans
 of their tracks.
+`GET /curation/projects/{project}/library/videos/{image_id}/face_tracks` lists every face track of the video, whether
+a person holds it or not: its span, the face that stands for it, the person (once placed) and where the grouping
+stands. It is paged with `cursor` and `limit`.
 
 ## Email from sharing
 

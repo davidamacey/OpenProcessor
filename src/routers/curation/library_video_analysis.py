@@ -7,6 +7,7 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 - ``POST {L}/videos/{image_id}/transcript/refresh``  read a transcript again, or send a failed one again (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
 - ``GET  {L}/videos/{image_id}/people``       ``VideoPeople``
+- ``GET  {L}/videos/{image_id}/face_tracks``  ``VideoFaceTracks``: every face track, a person's or not (keyset pages)
 - ``PUT  {L}/videos/{image_id}/trim``         ``VideoTrimEdit`` in, ``VideoDetail`` out
 - ``DELETE {L}/videos/{image_id}/trim``       ``VideoDetail`` out: the video plays whole again
 - ``POST {L}/videos/{image_id}/clip``         ``VideoClipRequest`` in, ``JobRefWire`` out (202)
@@ -30,6 +31,7 @@ from src.core.db_session import DbSessionDep
 from src.core.store_response import store_response
 from src.db.session import async_session_factory, project_tx
 from src.routers.curation._common import router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.routers.curation._search_params import (
     ready_text_tower,
@@ -45,12 +47,15 @@ from src.schemas.curation.library_video import (
     VideoDetail,
 )
 from src.schemas.curation.library_video_analysis import (
+    MAX_FACE_TRACKS_PER_PAGE,
     VideoClipRequest,
     VideoClipState,
+    VideoFaceTracks,
     VideoMoments,
     VideoPeople,
     VideoTrimEdit,
 )
+from src.services.curation.list_cursor import CursorError
 from src.services.library import search
 from src.services.library.scope import require_library
 from src.services.library.video import (
@@ -62,6 +67,7 @@ from src.services.library.video import (
     trims,
 )
 from src.services.library.video.detail import read_detail_for_route
+from src.services.library.video.face_track_list import read_video_face_tracks
 from src.services.library.video.people import read_video_people
 
 
@@ -184,6 +190,36 @@ async def get_video_people_route(image_id: str, session: DbSessionDep) -> VideoP
     project = current_project_id()
     async with project_tx(session, project):
         found = await read_video_people(session, project, wire_uuid('video', image_id))
+    if found is None:
+        raise missing('video', image_id)
+    return found
+
+
+@router.get(
+    '/library/videos/{image_id}/face_tracks',
+    response_model=VideoFaceTracks,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_face_tracks_route(
+    image_id: str,
+    session: DbSessionDep,
+    cursor: CursorQ = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_FACE_TRACKS_PER_PAGE)] = 50,
+) -> VideoFaceTracks:
+    """The face tracks of one video, a person's or not, by track number, a page at a time (`next_cursor` is
+    null on the last page). A track whose exemplar sits in a person a hide rule names, or in a hidden person, is
+    left out, and a video the view leaves out is not found. A video not yet analysed answers no track and says
+    where its analysis stands; 404 for a video this library does not show (trashed, in the shut locked folder
+    or unknown); 400 `cursor_invalid`."""
+    project = current_project_id()
+    try:
+        async with project_tx(session, project):
+            found = await read_video_face_tracks(
+                session, project, wire_uuid('video', image_id), cursor=cursor, limit=limit
+            )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
     if found is None:
         raise missing('video', image_id)
     return found

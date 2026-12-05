@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -22,11 +22,13 @@ from library._video_people_world import VideoWorld
 from src.db import vector_ddl
 from src.db.repos.analysers import LedgerEntry, face_detector_analyser, record_ledger
 from src.db.session import async_session_factory, project_tx
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_curate import ExclusionRuleCreate
 from src.services import engine_inference
 from src.services.erasure import files, runner
 from src.services.face_identity.assignment import assign_new_faces
 from src.services.library import exclusion_filters, exclusions, query
+from src.services.library.video.face_track_list import read_video_face_tracks
 from src.services.library.video.face_tracks import write_tracks
 
 
@@ -170,3 +172,71 @@ def test_forgetting_a_person_removes_every_face_of_their_tracks_and_their_vector
     table = vector_ddl.qualified_of(v.w.record.lock_key, v.w.space)
     left = v.w.sql(f'SELECT count(*) FROM {table} WHERE subject_key = ANY(%s)', faces)
     assert left == [(0,)]
+
+
+# --- GET {L}/videos/{image_id}/face_tracks: a person the library leaves out leaks through no track --------------
+
+
+def _face_tracks(v: VideoWorld) -> Any:
+    return v.w.run(
+        lambda s: read_video_face_tracks(s, v.w.project, v.image_id, cursor=None, limit=50)
+    )
+
+
+def _person_and_a_stranger(v: VideoWorld) -> tuple[int, int, int]:
+    """A person of three stills; a video whose tracks 1 (the person) and 2 (a stranger nobody holds) are written
+    and placed; the person and the exemplar faces of the two tracks."""
+    person = v.w.person()
+    for face in put_faces(v.w, [(look(0), 100 + i) for i in range(3)]):
+        v.w.assign(face, person)
+        v.w.prototype(face, person)
+    ana = v.face(0.0, blend(look(0), look(5), 0.9), 1, quality=0.9)
+    stranger = v.face(30.0, look(9), 2, quality=0.9)
+    v.w.run(lambda s: write_tracks(s, v.w.project, v.video))
+    v.w.run(lambda s: assign_new_faces(s, v.w.project, [v.video]))
+    v.w.sql(
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at, media_kind) '
+        "VALUES (%s, %s, 1, now(), 'video') ON CONFLICT (photo_key) DO UPDATE SET media_kind = 'video'",
+        v.video, v.w.project,
+    )  # fmt: skip
+    assert v.w.state(ana)[0] == person
+    assert v.w.state(stranger)[0] is None
+    return person, ana, stranger
+
+
+def test_the_face_tracks_list_every_track_the_person_or_nobody_holds(v: VideoWorld) -> None:
+    person, ana, stranger = _person_and_a_stranger(v)
+    answer = _face_tracks(v)
+    assert [(t.track_no, t.person_id is not None) for t in answer.tracks] == [(1, True), (2, False)]
+    ids = {
+        f: to_wire(v.w.sql('SELECT face_id FROM faces WHERE face_key = %s', f)[0][0])
+        for f in (ana, stranger)
+    }
+    assert [t.exemplar_face_id for t in answer.tracks] == [ids[ana], ids[stranger]]
+    assert answer.tracks[0].state in ('assigned', 'confirmed')
+    assert person
+
+
+def test_a_hidden_person_leaks_through_no_face_track_but_the_strangers_track_stays(
+    v: VideoWorld,
+) -> None:
+    person, _ana, stranger = _person_and_a_stranger(v)
+    v.w.sql('UPDATE entity_state SET hidden = true WHERE entity_key = %s', person)
+    answer = _face_tracks(v)
+    assert [t.track_no for t in answer.tracks] == [2]
+    assert answer.tracks[0].person_id is None
+    assert stranger
+
+
+def test_a_hide_rule_on_the_person_leaves_the_whole_video_not_found(v: VideoWorld) -> None:
+    person, _ana, _stranger = _person_and_a_stranger(v)
+    _rule(v, person, 'hide')
+    assert _face_tracks(v) is None
+
+
+def test_a_block_rule_on_the_person_keeps_the_video_and_its_tracks_in_the_view(
+    v: VideoWorld,
+) -> None:
+    person, _ana, _stranger = _person_and_a_stranger(v)
+    _rule(v, person, 'block')
+    assert [t.track_no for t in _face_tracks(v).tracks] == [1, 2]

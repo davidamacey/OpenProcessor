@@ -48172,6 +48172,144 @@
         "title": "VideoDetail",
         "type": "object"
       },
+      "VideoFaceTrack": {
+        "additionalProperties": false,
+        "description": "One face track of a video: a stretch in which the tracker followed one face, whoever it is.",
+        "examples": [
+          {
+            "end_s": 20.0,
+            "exemplar_face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "start_s": 12.0,
+            "state": "assigned",
+            "track_no": 3
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "description": "Equals `start_s` for a face seen in one sample only.",
+            "minimum": 0,
+            "title": "End S",
+            "type": "number"
+          },
+          "exemplar_face_id": {
+            "description": "The face that stands for the track; its tile is `GET {L}/faces/{face_id}/thumbnail`.",
+            "title": "Exemplar Face Id",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person who holds the exemplar (`assigned` or `confirmed`); null otherwise.",
+            "title": "Person Id"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unassigned",
+                  "suggested",
+                  "assigned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the grouping made of the exemplar; null while it has not been placed.",
+            "title": "State"
+          },
+          "track_no": {
+            "description": "The track within this video (with `image_id` it names the track).",
+            "title": "Track No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_no",
+          "start_s",
+          "end_s",
+          "exemplar_face_id",
+          "person_id",
+          "state"
+        ],
+        "title": "VideoFaceTrack",
+        "type": "object"
+      },
+      "VideoFaceTracks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/face_tracks``: the face tracks of one video in track order, a page at a time.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "next_cursor": null,
+            "note": "",
+            "tracks": [
+              {
+                "end_s": 20.0,
+                "exemplar_face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "start_s": 12.0,
+                "state": "assigned",
+                "track_no": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it back as `cursor` for the next page; null on the last page.",
+            "title": "Next Cursor"
+          },
+          "note": {
+            "description": "The served sentence when the first page is empty, e.g. not yet analysed; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "By `track_no`; at most 200 a page.",
+            "items": {
+              "$ref": "#/components/schemas/VideoFaceTrack"
+            },
+            "maxItems": 200,
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "tracks",
+          "next_cursor",
+          "note"
+        ],
+        "title": "VideoFaceTracks",
+        "type": "object"
+      },
       "VideoHighlight": {
         "additionalProperties": false,
         "description": "The best span of a video (3 to 15 seconds), chosen from its pictures and sound.",

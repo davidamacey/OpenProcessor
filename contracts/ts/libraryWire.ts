@@ -5256,6 +5256,22 @@ export interface VideoDetail {
   highlight: VideoHighlight | null;
 }
 
+export interface VideoFaceTrack {
+  track_no: number;
+  start_s: number;
+  end_s: number;
+  exemplar_face_id: string;
+  person_id: string | null;
+  state: string | null;
+}
+
+export interface VideoFaceTracks {
+  image_id: string;
+  tracks: VideoFaceTrack[];
+  next_cursor: string | null;
+  note: string;
+}
+
 export interface VideoHighlight {
   start_s: number;
   end_s: number;

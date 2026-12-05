@@ -10,6 +10,7 @@ Routes (``{L}`` is ``/curation/projects/{project}/library``):
 
 ``GET  {L}/videos/{image_id}/moments?q=``     ``VideoMoments``
 ``GET  {L}/videos/{image_id}/people``         ``VideoPeople``
+``GET  {L}/videos/{image_id}/face_tracks``    ``VideoFaceTracks``
 ``PUT  {L}/videos/{image_id}/trim``           body ``VideoTrimEdit``, answers ``VideoDetail``
 ``POST {L}/videos/{image_id}/clip``           body ``VideoClipRequest``, answers ``JobRefWire``
 ``GET  {L}/videos/{image_id}/clip``           ``VideoClipState``
@@ -26,6 +27,7 @@ from pydantic import Field, model_validator
 
 from src.domain.video_words import TRANSCRIPT_STATE_WORDS
 from src.schemas.curation.library_organise import (
+    FACE_ID,
     IMAGE_ID,
     PERSON_ID,
     LibraryResponse,
@@ -34,6 +36,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.library_people import FaceState
 
 
 VideoAnalysisState = Literal['off', 'waiting', 'analysing', 'done', 'refused']
@@ -55,6 +58,7 @@ ClipState = Literal['none', 'waiting', 'running', 'done', 'failed']
 
 MAX_SPANS_PER_VIDEO = 200
 MAX_PEOPLE_PER_VIDEO = 50
+MAX_FACE_TRACKS_PER_PAGE = 200
 MAX_OBJECTS_PER_VIDEO = 50
 MAX_SPEAKERS_PER_TRACK = 50
 MAX_CAPTION_TRACKS = 20
@@ -200,6 +204,59 @@ class VideoPeople(LibraryResponse):
     people: list[VideoPerson] = Field(max_length=MAX_PEOPLE_PER_VIDEO)
     note: str = Field(
         description='The served sentence when no one is listed, e.g. not yet analysed; else empty.'
+    )
+
+
+class VideoFaceTrack(LibraryResponse):
+    """One face track of a video: a stretch in which the tracker followed one face, whoever it is."""
+
+    model_config = example(
+        track_no=3,
+        start_s=12.0,
+        end_s=20.0,
+        exemplar_face_id=FACE_ID,
+        person_id=PERSON_ID,
+        state='assigned',
+    )
+
+    track_no: int = Field(
+        description='The track within this video (with `image_id` it names the track).'
+    )
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0, description='Equals `start_s` for a face seen in one sample only.')
+    exemplar_face_id: str = Field(
+        description='The face that stands for the track; its tile is `GET {L}/faces/{face_id}/thumbnail`.'
+    )
+    person_id: str | None = Field(
+        description='The person who holds the exemplar (`assigned` or `confirmed`); null otherwise.'
+    )
+    state: FaceState | None = Field(
+        description='What the grouping made of the exemplar; null while it has not been placed.'
+    )
+
+    @model_validator(mode='after')
+    def _span(self) -> Self:
+        if self.end_s < self.start_s:
+            raise ValueError('a track does not end before it starts')
+        return self
+
+
+class VideoFaceTracks(LibraryResponse):
+    """``GET {L}/videos/{image_id}/face_tracks``: the face tracks of one video in track order, a page at a time."""
+
+    model_config = example(
+        image_id=IMAGE_ID, tracks=[sample(VideoFaceTrack)], next_cursor=None, note=''
+    )
+
+    image_id: str
+    tracks: list[VideoFaceTrack] = Field(
+        max_length=MAX_FACE_TRACKS_PER_PAGE, description='By `track_no`; at most 200 a page.'
+    )
+    next_cursor: str | None = Field(
+        description='Pass it back as `cursor` for the next page; null on the last page.'
+    )
+    note: str = Field(
+        description='The served sentence when the first page is empty, e.g. not yet analysed; else empty.'
     )
 
 
