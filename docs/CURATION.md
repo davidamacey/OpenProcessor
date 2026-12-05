@@ -1404,7 +1404,7 @@ at least three years; with fewer it names the year or the two years. A person me
 
 A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
 picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
-(`memory_details.generator_version`, `memories/<n>`). When a rebuild of a memory made under older rules is not
+(`memory_details.generator_version`, `memories/<n>`; this release is `memories/7`). When a rebuild of a memory made under older rules is not
 written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
 eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
 made. The same holds for a suggested memory made under older rules that the rules in force do not make at all (an

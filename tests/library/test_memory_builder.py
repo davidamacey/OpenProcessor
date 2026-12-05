@@ -319,7 +319,9 @@ def test_a_memory_stores_the_graph_terms_that_fired_beside_its_reasons() -> None
 
 
 def test_the_generator_version_names_the_graph_titles_and_the_about_rows() -> None:
-    assert builder.GENERATOR_VERSION == 'memories/6'
+    """memories/7 since: a memory of older rules that no candidate makes is retired, and a paperwork day stands
+    out no more, so every stored memory is rebuilt or retired by the next build."""
+    assert builder.GENERATOR_VERSION == 'memories/7'
 
 
 def test_year_by_year_needs_picks_from_three_distinct_years() -> None:
