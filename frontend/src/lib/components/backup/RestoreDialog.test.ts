@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { ApiError } from '$lib/api_errors';
+import { formatInstant } from '$lib/format/date';
 import { mountUi } from '$lib/test/mountUi';
 import { TARGET_ID, testRestorePoint } from '$lib/test/fixtures/backup';
 import { maintenance } from '$stores/maintenance.svelte';
@@ -46,7 +47,7 @@ describe('RestoreDialog', () => {
   it('shows labeled rows: the size, the time, what is lost and what it does meanwhile', () => {
     open();
     const text = document.querySelector('[role="dialog"]')!.textContent!;
-    expect(text).toContain(point.label);
+    expect(text).toContain(formatInstant(point.taken_at));
     expect(text).toContain(point.summary);
     const row = (id: string) =>
       document.querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/\s+/g, ' ');
@@ -57,6 +58,18 @@ describe('RestoreDialog', () => {
     expect(row('restore-lost')).toContain(point.lost_by_restoring!);
     expect(row('restore-while')).toContain('While it runs');
     expect(row('restore-while')).toContain(point.while_running);
+  });
+
+  it('names the copy in the date format of the list, and asks for one short word', () => {
+    open();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const title = `Restore the copy of ${formatInstant(point.taken_at)}`;
+    expect(dialog.querySelector('h2')!.textContent).toBe(title);
+    expect(dialog.getAttribute('aria-label')).toBe(title);
+    expect(dialog.textContent).not.toContain(point.label);
+    expect(
+      document.querySelector('[data-testid="restore-phrase"]')!.textContent!.trim(),
+    ).toBe('restore');
   });
 
   it('leaves out the rows the server did not serve', () => {
@@ -81,7 +94,7 @@ describe('RestoreDialog', () => {
     );
     type(point.confirm_phrase.slice(0, -1));
     expect(button().getAttribute('aria-disabled')).toBe('true');
-    type(point.confirm_phrase.toLowerCase());
+    type(point.confirm_phrase.toUpperCase());
     expect(button().getAttribute('aria-disabled')).toBe('true');
     type(point.confirm_phrase);
     expect(button().disabled).toBe(false);

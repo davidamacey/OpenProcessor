@@ -2,7 +2,7 @@
   /**
    * Restores a copy: the point's served summary, then labelled rows (size, how long it takes, what
    * restoring loses, what the person can do meanwhile; every sentence served), and a field that
-   * must equal the served confirmation phrase before the button works. The button is off until
+   * must equal the served confirmation word before the button works. The button is off until
    * the field equals the phrase, so a person is not sent to a refusal; the server compares the
    * text again and its refusal is shown as served. On start the maintenance store takes over the
    * whole app.
@@ -13,6 +13,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { startRestore } from '$lib/api_backup';
   import { formatBytes } from '$lib/format/bytes';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { maintenance } from '$stores/maintenance.svelte';
 
@@ -27,10 +28,15 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
 
+  // The date of the list's own format, so the copy has one name on the whole page; the served label
+  // is the fallback for a copy that carries no time.
+  const title = $derived(
+    `Restore the copy of ${point.taken_at ? formatInstant(point.taken_at) : point.label}`,
+  );
   const matches = $derived(typed === point.confirm_phrase);
   const reason = $derived(
     maintenance.state.level === 'off'
-      ? 'Type the confirmation exactly as shown to restore.'
+      ? 'Type the confirmation word to restore.'
       : maintenance.state.message,
   );
 
@@ -54,12 +60,8 @@
   }
 </script>
 
-<Modal
-  label={`Restore ${point.label}`}
-  onclose={busy ? undefined : onclose}
-  data-testid="restore-dialog"
->
-  <h2 class="mb-1 text-title font-semibold text-fg-1">Restore {point.label}</h2>
+<Modal label={title} onclose={busy ? undefined : onclose} data-testid="restore-dialog">
+  <h2 class="mb-1 text-title font-semibold text-fg-1">{title}</h2>
   <p class="mb-3 text-body text-fg-2" data-testid="restore-summary">{point.summary}</p>
   <dl class="mb-3 flex flex-col gap-2 text-body">
     <div class="flex flex-col gap-0.5 sm:flex-row sm:gap-3" data-testid="restore-size">
@@ -96,9 +98,10 @@
   >
     <label class="mb-3 block text-body">
       <span class="mb-1 block text-meta text-fg-2">
-        Type <strong class="text-fg-1" data-testid="restore-phrase">
+        Type <code class="text-fg-1" data-testid="restore-phrase">
           {point.confirm_phrase}
-        </strong> to confirm
+        </code>
+        to confirm
       </span>
       <input
         class="input w-full touch:min-h-11"
