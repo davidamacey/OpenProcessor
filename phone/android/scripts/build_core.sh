@@ -14,7 +14,7 @@
 # Output (never committed; both folders are ignored by phone/android/core/.gitignore):
 #   phone/android/core/src/main/jniLibs/<abi>/libop_phone_ffi.so   the library, loaded by JNA
 #   phone/android/core/generated/kotlin/                           the generated bindings (a source folder of :core)
-#   phone/android/core/generated/host/libop_phone_ffi.so           with --host: the library for this machine
+#   phone/android/core/generated/host/libop_phone_ffi.{so,dylib}     with --host: the library for this machine
 #
 # How: `cargo ndk` builds op_phone_ffi (cdylib) per ABI into a jniLibs folder
 # (https://github.com/bbqsrc/cargo-ndk), at API level 30 (the app's minSdk, CARGO_NDK_PLATFORM);
@@ -105,8 +105,11 @@ fi
 if [[ $HOST == 1 ]]; then
   cd "$NATIVE"
   run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
+  # A cdylib is .dylib on macOS and .so elsewhere; JNA finds either by the library's name.
+  HOST_LIB=libop_phone_ffi.so
+  [[ $(uname -s) == Darwin ]] && HOST_LIB=libop_phone_ffi.dylib
   run mkdir -p "$CORE/generated/host"
-  run cp "$CARGO_TARGET_DIR/$PROFILE/libop_phone_ffi.so" "$CORE/generated/host/"
+  run cp "$CARGO_TARGET_DIR/$PROFILE/$HOST_LIB" "$CORE/generated/host/"
   exit 0
 fi
 
