@@ -10731,6 +10731,12 @@
             "default": null,
             "title": "Not In Album"
           },
+          "notable": {
+            "default": true,
+            "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people); `false` lists every event, the routine days too.",
+            "title": "Notable",
+            "type": "boolean"
+          },
           "on_this_day": {
             "anyOf": [
               {

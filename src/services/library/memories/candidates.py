@@ -13,12 +13,13 @@ import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
+from src.domain.event_standout import cap_per_month, event_runs
 from src.services.config_store import research_kinds
+from src.services.library import event_standout
 from src.services.library.meanings import document
 from src.services.library.memories import kinds_more, periods, rediscover, themes, traditions
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
-    PAGE,
     BuildContext,
     Candidate,
     Producer,
@@ -75,44 +76,41 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
     ]
 
 
-async def _event_pages(session: AsyncSession, ctx: BuildContext, kind: str) -> list[reads.EventRow]:
-    rows: list[reads.EventRow] = []
-    after = None
-    while True:
-        page = await reads.event_rows(session, ctx.project, kind, after, PAGE)
-        rows.extend(page)
-        if len(page) < PAGE:
-            return rows
-        after = (page[-1].start_local, page[-1].entity_key)
-
-
 async def _from_entities(
-    session: AsyncSession, ctx: BuildContext, kind: str, rows: list[reads.EventRow], minimum: int
+    session: AsyncSession,
+    ctx: BuildContext,
+    kind: str,
+    groups: list[list[reads.EventRow]],
+    minimum: int,
 ) -> list[Candidate]:
+    """One candidate per group of events or trips (a group of one is the usual case; consecutive days of a
+    stay are one group, named by its first event), when its eligible photos reach ``minimum``."""
     counts = await reads.eligible_counts(
         session,
         ctx.project,
-        [r.entity_key for r in rows],
+        [r.entity_key for g in groups for r in g],
         ctx.eligibility.where,
         ctx.eligibility.params,
     )
     out = []
-    for r in rows:
-        n = counts.get(r.entity_key, 0)
+    for g in groups:
+        first = g[0]
+        n = sum(counts.get(r.entity_key, 0) for r in g)
         if n < minimum:
             continue
-        start, end = r.start_local.date(), r.end_local.date()
+        start, end = min(r.start_local for r in g).date(), max(r.end_local for r in g).date()
         recent = 0 <= (ctx.today - end).days <= RECENT_DAYS
         out.append(
             Candidate(
                 kind,
-                f'{kind}:{r.entity_key}',
+                f'{kind}:{first.entity_key}',
                 start,
                 end,
                 n,
-                span_facts(start, end, r.place_label),
-                entity_key=r.entity_key,
-                away_from_home=r.away_from_home,
+                span_facts(start, end, first.place_label),
+                entity_key=first.entity_key,
+                joined=tuple(r.entity_key for r in g[1:]),
+                away_from_home=any(r.away_from_home for r in g),
                 occasion=1.0 if recent else 0.0,
                 years_ago=anniversary_years(end, ctx.today),
             )
@@ -122,20 +120,35 @@ async def _from_entities(
 
 async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     """Every trip with enough eligible photos; one near an anniversary or its end scores higher."""
-    rows = await _event_pages(session, ctx, 'trip')
-    return await _from_entities(session, ctx, 'trip', rows, ctx.profile.minimums.trip)
+    rows = await event_standout.event_rows(session, ctx.project, 'trip')
+    return await _from_entities(
+        session, ctx, 'trip', [[r] for r in rows], ctx.profile.minimums.trip
+    )
 
 
 async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
-    """Events of at least ``event_photos`` photos and ``event_median_factor`` times the median event."""
+    """The event memories: runs of events that stand out (:mod:`src.domain.event_standout`: an ordinary day
+    is no memory, consecutive days of a stay are one) with at least ``event_photos`` photos and
+    ``event_median_factor`` times the median event."""
     m = ctx.profile.minimums
     median = await reads.median_event_size(session, ctx.project)
-    rows = [
-        r
-        for r in await _event_pages(session, ctx, 'event')
-        if r.photo_count >= max(m.event_photos, m.event_median_factor * median)
+    judged = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
+    by_key = {r.entity_key: r for r in judged.rows}
+    big = max(m.event_photos, m.event_median_factor * median)
+    runs = [
+        run
+        for run in event_runs(judged.facts, judged.found, ctx.profile.standout)
+        if sum(by_key[k].photo_count for k in run) >= big
     ]
-    return await _from_entities(session, ctx, 'event', rows, m.event)
+    capped = cap_per_month(
+        runs,
+        {k: r.start_local for k, r in by_key.items()},
+        {k: s.score for k, s in judged.found.items()},
+        ctx.profile.surfacing.max_events_per_month,
+    )
+    return await _from_entities(
+        session, ctx, 'event', [[by_key[k] for k in run] for run in capped], m.event
+    )
 
 
 async def people(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:

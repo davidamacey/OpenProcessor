@@ -210,10 +210,17 @@ def resolve_limits(
     keep_out_text_min: float | None = None,
 ) -> Limits | None:
     """The limits of a meaning for a model: its own ``(photo, group)`` entry when it has one (with its
-    measured ``keep_out`` and the text gate of that band), else the encoder's phrase floor for both and no keep-out, else ``None`` (the
+    measured ``keep_out`` and the text gate of that band; a threshold under the encoder's phrase floor is
+    raised to it: below the floor a match is noise, 5 percent of a real library matched "camping" at 0.145
+    and 0.5 percent at the floor), else the encoder's phrase floor for both and no keep-out, else ``None`` (the
     meaning is not scored)."""
     if own is not None:
-        return Limits(own[0], own[1], 'measured', keep_out, keep_out_text_min)
+        raised = (
+            own
+            if floor is None
+            else (max(own[0], floor), None if own[1] is None else max(own[1], floor))
+        )
+        return Limits(raised[0], raised[1], 'measured', keep_out, keep_out_text_min)
     if floor is None:
         return None
     return Limits(floor, floor, 'phrase_floor')

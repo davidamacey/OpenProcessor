@@ -36,6 +36,12 @@ class CandidateMinimums(_Strict):
     )
     trip: int = Field(default=15, ge=1, description='Photos of a trip.')
     event: int = Field(default=15, ge=1, description='Photos of an event.')
+    event_moments: int = Field(
+        default=8,
+        ge=1,
+        description='An event or trip memory needs at least this many distinct moments (photos left '
+        'after look-alikes are thinned).',
+    )
     event_photos: int = Field(
         default=30, ge=1, description='An event is a candidate only with at least this many photos.'
     )
@@ -69,14 +75,50 @@ class SelectionNumbers(_Strict):
     """How photos are chosen inside one memory."""
 
     diversity: float = Field(
-        default=0.5, ge=0, le=1, description='The weight of "unlike what is already chosen".'
+        default=0.3, ge=0, le=1, description='The weight of "unlike what is already chosen".'
+    )
+    lookalike_cosine: float = Field(
+        default=0.80,
+        ge=0,
+        le=1,
+        description='Two photos of one memory never have a frame cosine this high (0: no thinning). Not '
+        'the stack cut (0.98): photos 3 s apart have a median cosine of 0.94.',
     )
     photos: int = Field(
-        default=24, ge=3, le=200, description='Photos in a memory (standard length).'
+        default=24,
+        ge=3,
+        le=200,
+        description='Photos in a memory (standard length), at most the distinct moments it has.',
+    )
+    photos_per_extra_day: int = Field(
+        default=1, ge=0, description='A memory of several days holds this many more photos a day.'
+    )
+    photos_max: int = Field(
+        default=30, ge=3, le=200, description='The most photos of a memory of several days.'
     )
     max_chapters: int = Field(default=6, ge=1, le=12, description='The most chapters in a memory.')
     quality_sharpness: float = Field(
-        default=0.45, ge=0, description='Weight of whole-photo sharpness in a photo`s quality.'
+        default=0.15,
+        ge=0,
+        description='Weight of whole-photo sharpness in a photo`s quality (the stored measure is far '
+        'above the blur limit for most photos, so it ranks little).',
+    )
+    quality_look: float = Field(
+        default=0.40,
+        ge=0,
+        description='Weight of the zero-shot look score of the frame vector in a photo`s quality.',
+    )
+    look_floor: float = Field(
+        default=0.30,
+        ge=0,
+        lt=1,
+        description='The lowest share of a memory pool by look score that is dropped before the choice.',
+    )
+    look_floor_face: float = Field(
+        default=0.15,
+        ge=0,
+        lt=1,
+        description='The same share for a photo with a face (people are kept more readily).',
     )
     quality_prominence: float = Field(
         default=0.30, ge=0, description='Weight of how much the faces show in a photo`s quality.'
@@ -100,6 +142,12 @@ class Surfacing(_Strict):
         ge=0,
         le=1,
         description='The most photos a new memory may share with a saved one.',
+    )
+    max_events_per_month: int = Field(
+        default=5,
+        ge=0,
+        description='The most event memories one month keeps, the most notable first (0: no cap). Apple '
+        "Photos' Months view shows up to five significant events a month.",
     )
     shown_days: int = Field(
         default=30, ge=1, description='A memory seen this recently counts as recently shown.'
@@ -149,6 +197,89 @@ class Rediscover(_Strict):
     per_year: int = Field(default=60, ge=1, description='The most photos taken from one year.')
 
 
+class StandoutBar(_Strict):
+    """When an event stands out: an ordinary day is no memory and no entry of the notable Events list
+    (``src/domain/event_standout.py``). Each signal is a term from 0 to 1; the weighted sum must reach
+    ``threshold``."""
+
+    threshold: float = Field(
+        default=0.8,
+        ge=0,
+        description='The score an event needs to stand out (the sum of weight x term).',
+    )
+    weight_away: float = Field(
+        default=1.0,
+        ge=0,
+        description='An outing away from home: a trip, or an event far from home.',
+    )
+    weight_span: float = Field(
+        default=0.6, ge=0, description='An event that spans several calendar days.'
+    )
+    weight_volume: float = Field(
+        default=0.8, ge=0, description="Many more photos than the library's usual day."
+    )
+    weight_place: float = Field(
+        default=0.5, ge=0, description='A place seen rarely, or for the first time.'
+    )
+    weight_people: float = Field(
+        default=0.5,
+        ge=0,
+        description='People in the photos: every person cluster seen in `people_min_photos` photos of '
+        'the event, a named one counting twice.',
+    )
+    span_days_full: int = Field(
+        default=3, ge=2, description='The span term is full at this many calendar days.'
+    )
+    volume_factor: float = Field(
+        default=6.0,
+        gt=1,
+        description="The volume term is full at this many times the library's usual day.",
+    )
+    rare_place_events: int = Field(
+        default=2, ge=1, description='A place label with at most this many events is rare.'
+    )
+    run_member_share: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description='Outings on consecutive days are one memory when each reaches this share of the '
+        'threshold and one reaches the threshold (0: a day is never joined; a library with no GPS has no '
+        'trips, so a stay of several days is found this way).',
+    )
+    people_full: int = Field(
+        default=10,
+        ge=1,
+        description='The people term is full at this many people (a named one counts twice).',
+    )
+    people_min_photos: int = Field(
+        default=2,
+        ge=1,
+        description='A person counts for an event seen in at least this many photos.',
+    )
+
+
+class ThemeEvidence(_Strict):
+    """When a meaning of an event may name it in a title (``src/domain/meaning_evidence.py``): enough of its
+    photos support it, its score is above a floor and it leads the other meanings of its kind. Otherwise the
+    title is the neutral row of the table (the date or the place)."""
+
+    min_share: float = Field(
+        default=0.6,
+        ge=0,
+        le=1,
+        description='The share of the event photos that must match the meaning alone.',
+    )
+    min_score: float = Field(
+        default=0.18,
+        ge=0,
+        description="The lowest match score that names an event: the encoder's phrase floor (0.1795 for "
+        'the PE encoder; set 0.2447 for MobileCLIP).',
+    )
+    margin: float = Field(
+        default=0.02, ge=0, description='The lead over the second best meaning of the same kind.'
+    )
+
+
 class MemoriesProfileBody(_Strict):
     period_min_photos_month: int = Field(
         default=80, ge=1, description='Eligible photos a full calendar month needs to be offered.'
@@ -165,3 +296,5 @@ class MemoriesProfileBody(_Strict):
     surfacing: Surfacing = Field(default_factory=Surfacing)
     lifecycle: Lifecycle = Field(default_factory=Lifecycle)
     rediscover: Rediscover = Field(default_factory=Rediscover)
+    standout: StandoutBar = Field(default_factory=StandoutBar)
+    theme_evidence: ThemeEvidence = Field(default_factory=ThemeEvidence)

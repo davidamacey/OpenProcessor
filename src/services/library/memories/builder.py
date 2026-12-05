@@ -23,7 +23,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import (
-    config as config_repo,
     library_memory_reads as reads,
     library_memory_views as views,
     library_memory_writes as writes,
@@ -32,6 +31,7 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.meaning_evidence import leader, supported
 from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
@@ -46,14 +46,16 @@ from src.domain.memory_titles import (
     why_line,
     years_line,
 )
-from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import clips, periods, shots, supersede
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
+from src.services.library.memories.curate import curate
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.look import look_model
+from src.services.library.memories.profile import load_profile
 from src.services.library.memories.ranking import effective_weights
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import TitleFacts, title_of
@@ -68,21 +70,23 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.meaning_reads import PhotoMeaningRow
+    from src.domain.photo_look import LookModel
+    from src.schemas.curation.memories_profile import MemoriesProfileBody, ThemeEvidence
     from src.services.library.meanings.document import LoadedSet
     from src.services.library.memories.candidates import Producer
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/1'
+GENERATOR_VERSION = 'memories/2'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
 TWIN: Final = 'twin'
+DULL: Final = 'dull'
+"""An event or trip has too few distinct moments (look-alikes thinned) to be a memory."""
 """A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
-PROFILE_KIND = 'memories_profile'
-PROFILE_DOCUMENT = 'default'
 MEANING_KINDS = ('event_kind', 'theme')
 
 
@@ -106,28 +110,6 @@ class KindResult:
     superseded: frozenset[int] = frozenset()
     """The stored memories a candidate of tonight replaces (:mod:`~src.services.library.memories.supersede`):
     the clean-up deletes them whatever their age."""
-
-
-class ProfileError(RuntimeError):
-    """The stored ``memories_profile`` no longer fits its model: nothing is built (fail closed)."""
-
-
-async def load_profile(session: AsyncSession, project: uuid.UUID) -> MemoriesProfileBody:
-    """The library's memories profile, the defaults while it never saved one.
-
-    Raises:
-        ProfileError: the stored document does not fit the body model.
-    """
-    doc = await config_repo.get_config(
-        session, project_id=project, kind=PROFILE_KIND, name=PROFILE_DOCUMENT
-    )
-    if doc is None:
-        return MemoriesProfileBody()
-    try:
-        return MemoriesProfileBody.model_validate(doc.body)
-    except ValueError as exc:
-        msg = f'the stored {PROFILE_KIND} {PROFILE_DOCUMENT!r} no longer fits its model'
-        raise ProfileError(msg) from exc
 
 
 def _weights(profile: MemoriesProfileBody) -> scoring.Weights:
@@ -196,10 +178,15 @@ class MeaningView:
 
 
 async def _meaning_view(
-    session: AsyncSession, loaded: LoadedSet | None, c: Candidate, language: str
+    session: AsyncSession,
+    loaded: LoadedSet | None,
+    c: Candidate,
+    language: str,
+    evidence: ThemeEvidence,
 ) -> MeaningView:
-    """The event kind (the best ``event_kind`` meaning of an event or trip), the moods of the meanings it
-    matches and the labels of its event-kind meanings. A theme memory is made from one meaning: its title
+    """The event kind (the best ``event_kind`` meaning of an event or trip when ``evidence`` supports it: see
+    :mod:`src.domain.meaning_evidence`), the moods of the meanings it matches and the labels of its
+    event-kind meanings, the supported ones only. A theme memory is made from one meaning: its title
     row and mood are that meaning's own. The row's key is the meaning's ``title_family``, else its name."""
     if loaded is None or c.entity_key is None:
         return MeaningView()
@@ -208,19 +195,21 @@ async def _meaning_view(
         if theme is None:
             return MeaningView()
         return MeaningView(theme.title_family or theme.name, ((1.0, theme.mood),))
-    rows = await meaning_reads.meanings_of_events(session, [c.entity_key])
+    keys = [c.entity_key, *c.joined]
+    found = await meaning_reads.meanings_of_events(session, keys)
+    rows = sorted((r for k in keys for r in found.get(k, [])), key=lambda r: (-r.score, r.name))
     moods: list[tuple[float, memory_mood.Mood | None]] = []
     words: list[str] = []
-    event_kind: str | None = None
-    for row in rows.get(c.entity_key, []):
-        if row.meaning_kind not in MEANING_KINDS:
-            continue
+    for row in supported([r for r in rows if r.meaning_kind in MEANING_KINDS], evidence):
         entry = loaded.entry(row.name)
         moods.append((row.score, None if entry is None else entry.mood))
         if row.meaning_kind == 'event_kind':
             words.append(document.label_of(entry, row.name, language))
-            if event_kind is None:
-                event_kind = (entry.title_family if entry else None) or row.name
+    best = leader([r for r in rows if r.meaning_kind == 'event_kind'], evidence)
+    event_kind = None
+    if best is not None:
+        entry = loaded.entry(best.name)
+        event_kind = (entry.title_family if entry else None) or best.name
     return MeaningView(event_kind, tuple(moods), tuple(words))
 
 
@@ -295,6 +284,7 @@ async def _pool(
     e: Eligibility,
     profile: MemoriesProfileBody,
     existing: writes.StoredMemory | None,
+    look: LookModel | None,
 ) -> tuple[shots.Pool, Mapping[int, clips.ClipSpan]]:
     """The candidate's shots and the span each of its videos plays: a video with no span (no trim and no
     highlight chosen) is no clip, so it is left out of the pool rather than shown as a poster still."""
@@ -306,7 +296,7 @@ async def _pool(
         keys = [k for k in keys if k not in gone]
     videos, spans = await clips.video_spans(session, project, keys)
     keys = [k for k in keys if k not in videos or k in spans]
-    return await shots.shots_of(session, project, keys, e, profile), spans
+    return await shots.shots_of(session, project, keys, e, profile, look), spans
 
 
 @dataclass(frozen=True)
@@ -339,9 +329,10 @@ async def _plan(
 ) -> Draft | str:
     """Read the memory of a candidate and choose its photos (the session is inside ``project_tx``);
     :data:`EMPTY` when no eligible photo is left for it, :data:`TWIN` when one of ``earlier`` (the stored
-    memories of the earlier kinds) already holds its photos. :func:`finish` titles it with no session open."""
+    memories of the earlier kinds) already holds its photos, :data:`DULL` when it has too few distinct
+    moments. :func:`finish` titles it with no session open."""
     profile = ctx.profile
-    pool, spans = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
+    pool, spans = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing, ctx.look)
     if not pool.shots:
         return EMPTY
     if _twin(c, pool, earlier, profile.surfacing.max_overlap):
@@ -349,17 +340,20 @@ async def _plan(
     floor = profile.minimums.person_photos
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
+    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile)
+    if cut.dull:
+        return DULL
     chosen = clips.limit_clips(
         select(
-            pool.shots,
-            total=n.photos,
+            cut.moments,
+            total=cut.total,
             diversity=n.diversity,
             max_chapters=n.max_chapters,
             important=important,
         ),
         spans,
     )
-    view = await _meaning_view(session, loaded, c, language)
+    view = await _meaning_view(session, loaded, c, language, profile.theme_evidence)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
     facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
     if vlm_titles == HOSTED and loaded is not None:
@@ -514,7 +508,11 @@ def _split(
 
 
 async def _context(
-    session: AsyncSession, project: uuid.UUID, now: dt.datetime, e: Eligibility
+    session: AsyncSession,
+    project: uuid.UUID,
+    now: dt.datetime,
+    e: Eligibility,
+    look: LookModel | None = None,
 ) -> tuple[BuildContext, library_settings.LibraryValues]:
     """The build context (profile, the library's day, eligibility ``e``) and the library's settings; the
     session is inside ``project_tx``."""
@@ -523,7 +521,8 @@ async def _context(
         update={'weights': await effective_weights(session, project, stored)}
     )
     values = await library_settings.read_values(session, project)
-    return BuildContext(project, profile, library_settings.day_of(values, now), e), values
+    ctx = BuildContext(project, profile, library_settings.day_of(values, now), e, look)
+    return ctx, values
 
 
 def _new_candidates(
@@ -551,6 +550,7 @@ async def _targets(
     now: dt.datetime,
     *,
     only: str | None = None,
+    look: LookModel | None = None,
 ) -> _Targets:
     """Read what a slice needs and decide which candidates it makes: each suggested stored one (a rebuild),
     the saved ones it counts, and every new one, best first; for a kind of the catalogue order also the
@@ -560,7 +560,7 @@ async def _targets(
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):
-        ctx, values = await _context(session, project, now, e)
+        ctx, values = await _context(session, project, now, e, look)
         profile = ctx.profile
         analyser_id = await memories_analyser(
             session, version=GENERATOR_VERSION, params=profile.model_dump(mode='json')
@@ -705,6 +705,7 @@ async def build_kind(
     loaded: LoadedSet | None,
     now: dt.datetime,
     cancelled: Callable[[], bool],
+    look: LookModel | None = None,
 ) -> KindResult:
     """Build the memories of one kind: rebuild the stored ones, then make the new ones best first, at most
     :data:`MAX_NEW_PER_BUILD` of them. A kind whose inputs cannot be read now (:data:`INPUTS_READABLE`) is
@@ -713,9 +714,10 @@ async def build_kind(
     if readable is not None and not await readable():
         _LOG.warning('memories %s: its inputs cannot be read now; not built, not cleaned', kind)
         return KindResult(kind, 0, 0, 0, finished=False)
-    t = await _targets(project, kind, producer, now)
+    t = await _targets(project, kind, producer, now, look=look)
     created = rebuilt = 0
     twins: set[str] = set()
+    dull: set[str] = set()
     bounded = False
     finished = True
     for c in t.todo:
@@ -729,6 +731,8 @@ async def build_kind(
         outcome = await _write_one(project, t, c, existing, loaded=loaded, now=now)
         if outcome == TWIN:
             twins.add(c.subject)
+        elif outcome == DULL:
+            dull.add(c.subject)
         if outcome != WRITTEN:
             continue
         if existing is None:
@@ -741,13 +745,14 @@ async def build_kind(
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
-        'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d saved counted',
+        'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d dull, %d saved counted',
         kind,
         t.n_candidates,
         created,
         ' (the bound: the rest next night)' if bounded else '',
         rebuilt,
         len(twins),
+        len(dull),
         len(t.counting),
     )
     return KindResult(
@@ -758,7 +763,7 @@ async def build_kind(
         bounded,
         len(twins),
         finished,
-        frozenset(t.subjects - twins),
+        frozenset(t.subjects - twins - dull),
         t.superseded,
     )
 
@@ -776,7 +781,7 @@ async def refresh_one(
     ``subject`` (any state), so its title, note, removed and added photos and state are kept as every rebuild
     keeps them and ``n_new_photos`` returns to 0. ``False`` when its candidate does not exist any more or no
     eligible photo is left for it."""
-    t = await _targets(project, kind, producer, now, only=subject)
+    t = await _targets(project, kind, producer, now, only=subject, look=await look_model())
     for c in t.todo:
         outcome = await _write_one(project, t, c, t.stored[c.subject], loaded=loaded, now=now)
         return outcome == WRITTEN

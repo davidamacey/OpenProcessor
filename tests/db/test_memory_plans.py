@@ -343,6 +343,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'ix_membership_state_subject',
                 person_reads.events_spanned(session, project, photos),
             )
+            await step(
+                'people of events',
+                'ix_faces_photo_key',
+                person_reads.people_of_events(session, project, events, 2),
+            )
             stored = await step(
                 'stored page',
                 'ix_memory_details_period',

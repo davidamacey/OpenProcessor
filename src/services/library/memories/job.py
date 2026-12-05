@@ -24,6 +24,7 @@ from src.services.library.meanings import document
 from src.services.library.memories.builder import KindResult, build_kind
 from src.services.library.memories.candidates import PRODUCERS
 from src.services.library.memories.cleanup import clean_memories
+from src.services.library.memories.look import look_model
 from src.services.library.memories.ranking import start_after_pick
 from src.services.rejections import rejection
 
@@ -82,6 +83,7 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
             if not await memories_enabled(session, project):
                 return {**totals, 'skipped': 'memories_disabled'}
         loaded = await document.load_set()
+        look = await look_model()
         slices = [(kind, producer) for kind, producer in PRODUCERS if kind in wanted]
         results: list[KindResult] = []
         for done, (kind, producer) in enumerate(slices):
@@ -94,6 +96,7 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
                 loaded=loaded,
                 now=dt.datetime.now(dt.UTC),
                 cancelled=ctx.cancelled,
+                look=look,
             )
             totals['created'] += result.created
             totals['rebuilt'] += result.rebuilt

@@ -1,0 +1,146 @@
+"""Which events stand out, from made-up libraries (pure, no database)."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+from src.domain.event_standout import (
+    EventFacts,
+    Standout,
+    cap_per_month,
+    event_runs,
+    standouts,
+    usual_day,
+)
+from src.schemas.curation.memories_profile import MemoriesProfileBody, StandoutBar
+
+
+BAR = MemoriesProfileBody().standout
+DAY0 = dt.datetime(2026, 5, 1, 10, 0, tzinfo=dt.UTC)
+
+
+def _event(key: int, day: int, photos: int = 20, **more: object) -> EventFacts:
+    start = DAY0 + dt.timedelta(days=day)
+    return EventFacts(key, 'event', start, start + dt.timedelta(hours=2), photos, **more)  # type: ignore[arg-type]
+
+
+def _routine(n: int = 30) -> list[EventFacts]:
+    return [_event(100 + d, d) for d in range(n)]
+
+
+def test_a_routine_day_is_not_notable() -> None:
+    found = standouts(_routine(), BAR)
+    assert not any(s.notable for s in found.values())
+
+
+def test_an_outing_away_from_home_is_notable() -> None:
+    events = [*_routine(), _event(1, 40, away_from_home=True)]
+    assert standouts(events, BAR)[1].notable
+
+
+def test_a_trip_and_the_events_inside_it_are_notable() -> None:
+    trip = EventFacts(2, 'trip', DAY0, DAY0 + dt.timedelta(days=4), 90)
+    inside = _event(3, 1, in_trip=True)
+    found = standouts([*_routine(), trip, inside], BAR)
+    assert found[2].notable
+    assert found[3].notable
+
+
+def test_a_day_with_far_more_photos_than_the_usual_day_is_notable() -> None:
+    events = [*_routine(), _event(1, 40, photos=20 * 8 + 20)]
+    assert standouts(events, BAR)[1].notable
+
+
+def test_a_slightly_busy_day_is_not_notable() -> None:
+    events = [*_routine(), _event(1, 40, photos=30)]
+    assert not standouts(events, BAR)[1].notable
+
+
+def test_a_rare_place_with_named_people_is_notable_where_either_alone_is_not() -> None:
+    base = _routine()
+    rare = [*base, _event(1, 40, place_label='Somewhere')]
+    people = [*base, _event(1, 40, people=10)]
+    both = [*base, _event(1, 40, place_label='Somewhere', people=10)]
+    assert not standouts(rare, BAR)[1].notable
+    assert not standouts(people, BAR)[1].notable
+    assert standouts(both, BAR)[1].notable
+
+
+def test_a_place_shared_by_many_events_is_not_rare() -> None:
+    home = [_event(200 + d, d, place_label='Home town') for d in range(30)]
+    found = standouts([*home, _event(1, 40, people=10, place_label='Home town')], BAR)
+    assert found[1].terms['place'] == 0.0
+    assert not found[1].notable
+
+
+def test_a_stay_over_several_days_scores_on_its_span() -> None:
+    long = EventFacts(1, 'event', DAY0, DAY0 + dt.timedelta(days=3), 20)
+    found = standouts([*_routine(), long], BAR)
+    assert found[1].terms['span'] == 1.0
+
+
+def test_the_usual_day_is_the_median_of_the_days_with_photos() -> None:
+    events = [_event(1, 0, 10), _event(2, 0, 10), _event(3, 1, 30), _event(4, 2, 40)]
+    assert usual_day(events) == 30.0
+    assert usual_day([]) == 0.0
+
+
+def test_every_number_of_the_bar_changes_the_answer() -> None:
+    events = [*_routine(), _event(1, 40, photos=200)]
+    assert standouts(events, BAR)[1].notable
+    strict = StandoutBar(threshold=5.0)
+    assert not standouts(events, strict)[1].notable
+    flat = StandoutBar(weight_volume=0.0)
+    assert not standouts(events, flat)[1].notable
+
+
+def _run_world(*specs: tuple[int, int, int]) -> tuple[list[EventFacts], dict[int, Standout]]:
+    """Routine days plus the given ``(key, day, photos)`` events."""
+    events = [*_routine(), *(_event(key, day, photos) for key, day, photos in specs)]
+    return events, standouts(events, BAR)
+
+
+def test_notable_days_in_a_row_are_one_run_and_a_lone_one_stays_alone() -> None:
+    events, found = _run_world((1, 40, 400), (2, 41, 80), (3, 42, 400), (4, 60, 400))
+    assert event_runs(events, found, BAR) == [(1, 2, 3), (4,)]
+
+
+def test_a_member_day_without_a_notable_day_is_no_memory() -> None:
+    events, found = _run_world((1, 40, 80), (2, 41, 80))
+    assert event_runs(events, found, BAR) == []
+
+
+def test_a_day_below_the_member_bar_ends_the_run() -> None:
+    events, found = _run_world((1, 40, 400), (2, 41, 30), (3, 42, 400))
+    assert event_runs(events, found, BAR) == [(1,), (3,)]
+
+
+def test_a_gap_of_a_day_ends_the_run() -> None:
+    events, found = _run_world((1, 40, 400), (2, 42, 400))
+    assert event_runs(events, found, BAR) == [(1,), (2,)]
+
+
+def test_with_the_member_share_at_zero_no_day_is_joined() -> None:
+    off = StandoutBar(run_member_share=0.0)
+    events = [*_routine(), _event(1, 40, 400), _event(2, 41, 400)]
+    assert event_runs(events, standouts(events, off), off) == [(1,), (2,)]
+
+
+def test_a_trip_is_not_an_event_run() -> None:
+    trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=4), 90)
+    events = [*_routine(), trip]
+    assert event_runs(events, standouts(events, BAR), BAR) == []
+
+
+def test_a_month_keeps_the_most_notable_runs_up_to_the_cap() -> None:
+    start = {k: DAY0 + dt.timedelta(days=k) for k in (1, 2, 3, 40)}
+    score = {1: 0.9, 2: 1.5, 3: 1.2, 40: 0.85}
+    runs = [(1,), (2,), (3,), (40,)]
+    assert cap_per_month(runs, start, score, 2) == [(2,), (3,), (40,)]
+    assert cap_per_month(runs, start, score, 0) == runs
+
+
+def test_a_run_counts_in_the_month_it_starts_and_scores_by_its_best_day() -> None:
+    start = {1: DAY0, 2: DAY0 + dt.timedelta(days=1), 3: DAY0 + dt.timedelta(days=4)}
+    score = {1: 0.5, 2: 2.0, 3: 1.0}
+    assert cap_per_month([(1, 2), (3,)], start, score, 1) == [(1, 2)]

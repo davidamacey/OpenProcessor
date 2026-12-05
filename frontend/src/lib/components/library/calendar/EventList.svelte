@@ -4,6 +4,7 @@
    * order paged by cursor, and Update events (the new photos) and Search all photos again, which queue a job and follow
    * it. The total, the order and what each card says are the server's.
    */
+  import { SvelteURLSearchParams } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -24,11 +25,14 @@
   import { EVENT_KIND_FILTERS } from './calendarLabels';
   import EventCard from './EventCard.svelte';
 
-  // The kind is the address's `?kind=`; a value the table does not know shows everything.
+  // The kind is the address's `?kind=`; a value the table does not know shows everything. `?every=1`
+  // lists the routine days too: by default only the events that stand out are listed.
   const kind = $derived.by(() => {
     const k = page.url.searchParams.get('kind');
     return k && k in EVENT_KIND_FILTERS ? k : null;
   });
+
+  const every = $derived(page.url.searchParams.get('every') === '1');
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -42,7 +46,10 @@
     if (append) more = true;
     else status = 'loading';
     try {
-      const got = await getEvents({ kind, cursor: append ? cursor : null }, signal);
+      const got = await getEvents(
+        { kind, notable: !every, cursor: append ? cursor : null },
+        signal,
+      );
       events = append ? [...events, ...got.events] : got.events;
       cursor = got.next_cursor;
       total = { n: got.total, capped: got.total_capped, unknown: got.total_unknown };
@@ -58,18 +65,24 @@
 
   $effect(() => {
     void kind;
+    void every;
     const ctrl = new AbortController();
     void load(false, ctrl.signal);
     return () => ctrl.abort();
   });
 
-  function choose(next: string): void {
-    const query = next === '' ? '' : `?kind=${encodeURIComponent(next)}`;
+  function show(nextKind: string, nextEvery: boolean): void {
+    const params = new SvelteURLSearchParams();
+    if (nextKind !== '') params.set('kind', nextKind);
+    if (nextEvery) params.set('every', '1');
+    const query = params.size > 0 ? `?${params}` : '';
     void goto(resolve(`${libraryHref('/library/events')}${query}` as '/'), {
       replace: true,
       reset: false,
     });
   }
+
+  const choose = (next: string): void => show(next, every);
 
   async function rebuild(scope: 'incremental' | 'full'): Promise<void> {
     rebuilding = scope;
@@ -119,6 +132,20 @@
               value,
               label,
             })),
+          ]}
+        />
+        <Segmented
+          label="Days"
+          size="sm"
+          value={every ? 'every' : 'notable'}
+          onchange={(next) => show(kind ?? '', next === 'every')}
+          options={[
+            { value: 'notable', label: 'Notable', title: 'Outings, trips and busy days' },
+            {
+              value: 'every',
+              label: 'Every day',
+              title: 'Every day found, the routine ones too',
+            },
           ]}
         />
         {#if !(empty && !kind)}

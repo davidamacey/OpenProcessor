@@ -1,0 +1,153 @@
+"""Which events stand out: an ordinary day is no memory and no entry of the Events list.
+
+A segmentation cuts every run of photos into an event, and most runs are routine (a few photos of an
+ordinary day). A person wants the events with something about them: an outing away from home, a trip, a
+stay of several days, a day with far more photos than that library's usual day, a place seen rarely or
+for the first time, many people (every person cluster counts and a named one counts twice, since a new
+library has none named). Apple Photos works the same way: its memories favour trips, people and
+meaningful events, not every day (``docs/design/photo_library/01_feature_research.md``, the
+memories rows; ``30_p2c_create.md`` section 4.3, the novelty and importance terms).
+
+Each signal is a term between 0 and 1; the score is their weighted sum and an event is *notable* when it
+reaches ``StandoutBar.threshold``. The numbers are all fields of the ``memories_profile`` (``standout``), so
+a tuning run sweeps them. Pure: no database; the library's usual day and its rare places are read from the
+events handed in, so one call over the whole library is the whole rule (a harness can run it read-only).
+"""
+
+from __future__ import annotations
+
+import statistics
+from collections import Counter
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    from collections.abc import Mapping, Sequence
+
+    from src.schemas.curation.memories_profile import StandoutBar
+
+TERMS: Final = ('away', 'span', 'volume', 'place', 'people')
+"""The signals, in the order a score lists them; each has a ``weight_<name>`` in the bar."""
+TRIP: Final = 'trip'
+
+
+@dataclass(frozen=True)
+class EventFacts:
+    """What the rule reads of one event or trip: the stored facts of its details plus the people in its
+    photos: ``people`` person clusters seen in enough of them, ``named_people`` of those named."""
+
+    key: int
+    kind: str
+    start_local: dt.datetime
+    end_local: dt.datetime
+    photo_count: int
+    away_from_home: bool = False
+    in_trip: bool = False
+    place_label: str | None = None
+    people: int = 0
+    named_people: int = 0
+
+
+@dataclass(frozen=True)
+class Standout:
+    """The terms (0 to 1 each), the weighted score and whether it reaches the bar."""
+
+    terms: Mapping[str, float]
+    score: float
+    notable: bool
+
+
+def _clamp(value: float) -> float:
+    return max(0.0, min(1.0, value))
+
+
+def usual_day(events: Sequence[EventFacts]) -> float:
+    """The photos of a usual day of the library: the median, over the local days that have an event, of
+    the photos of the events that start that day (0 for no event)."""
+    per_day: Counter[dt.date] = Counter()
+    for e in events:
+        per_day[e.start_local.date()] += e.photo_count
+    return float(statistics.median(per_day.values())) if per_day else 0.0
+
+
+def place_counts(events: Sequence[EventFacts]) -> Counter[str]:
+    """How many events (not trips) each place label has."""
+    return Counter(e.place_label for e in events if e.kind != TRIP and e.place_label)
+
+
+def _terms(
+    e: EventFacts, bar: StandoutBar, usual: float, places: Mapping[str, int]
+) -> dict[str, float]:
+    days = (e.end_local.date() - e.start_local.date()).days + 1
+    ratio = e.photo_count / max(usual, 1.0)
+    rare = e.place_label is not None and places.get(e.place_label, 0) <= bar.rare_place_events
+    return {
+        'away': 1.0 if e.kind == TRIP or e.away_from_home or e.in_trip else 0.0,
+        'span': _clamp((days - 1) / max(bar.span_days_full - 1, 1)),
+        'volume': _clamp((ratio - 1.0) / (bar.volume_factor - 1.0)),
+        'place': 1.0 if rare else 0.0,
+        'people': _clamp((e.people + e.named_people) / bar.people_full),
+    }
+
+
+def event_runs(
+    events: Sequence[EventFacts], found: Mapping[int, Standout], bar: StandoutBar
+) -> list[tuple[int, ...]]:
+    """The memories the events make: runs of events, each a tuple of keys in time order. Events (not trips)
+    on the same or on consecutive calendar days join while each reaches ``run_member_share`` of the bar's
+    threshold; a run is kept when one of its events is notable. With ``run_member_share`` 0 every notable
+    event is a run of its own. A library with no GPS has no trips, so a stay of several days is found here."""
+    member = bar.run_member_share * bar.threshold
+    ordered = sorted((e for e in events if e.kind != TRIP), key=lambda e: (e.start_local, e.key))
+    runs: list[list[EventFacts]] = []
+    for e in ordered:
+        score = found[e.key].score
+        joins = (
+            bar.run_member_share > 0
+            and runs
+            and score >= member
+            and found[runs[-1][-1].key].score >= member
+            and (e.start_local.date() - max(x.end_local.date() for x in runs[-1])).days <= 1
+        )
+        if joins:
+            runs[-1].append(e)
+        else:
+            runs.append([e])
+    return [tuple(e.key for e in run) for run in runs if any(found[e.key].notable for e in run)]
+
+
+def cap_per_month(
+    runs: Sequence[tuple[int, ...]],
+    start_of: Mapping[int, dt.datetime],
+    score_of: Mapping[int, float],
+    cap: int,
+) -> list[tuple[int, ...]]:
+    """``runs`` with at most ``cap`` of each calendar month (the month of the run's first event), the
+    highest-scoring first (the best score of a run's events, then the lower key); the order of ``runs`` is
+    kept. A ``cap`` of 0 keeps every run."""
+    if cap <= 0:
+        return list(runs)
+    best = sorted(runs, key=lambda r: (-max(score_of[k] for k in r), r[0]))
+    taken: Counter[tuple[int, int]] = Counter()
+    keep: set[tuple[int, ...]] = set()
+    for run in best:
+        month = (start_of[run[0]].year, start_of[run[0]].month)
+        if taken[month] < cap:
+            taken[month] += 1
+            keep.add(run)
+    return [r for r in runs if r in keep]
+
+
+def standouts(events: Sequence[EventFacts], bar: StandoutBar) -> dict[int, Standout]:
+    """The standout of every event of ``events`` (the library's events and trips together: the usual day
+    and the rare places are read from them)."""
+    usual = usual_day(events)
+    places = place_counts(events)
+    out: dict[int, Standout] = {}
+    for e in events:
+        terms = _terms(e, bar, usual, places)
+        score = sum(getattr(bar, f'weight_{name}') * terms[name] for name in TERMS)
+        out[e.key] = Standout(terms, score, score >= bar.threshold)
+    return out

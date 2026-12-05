@@ -23,7 +23,9 @@ async def events_of(world: dict[str, Any]) -> list[str]:
             project, analyser, events._full_window(), policy='store', home=None
         )
         async with async_session_factory()() as session:
-            page = await event_lists.list_events(session, project, EventsQuery(limit=10))
+            page = await event_lists.list_events(
+                session, project, EventsQuery(limit=10, notable=False)
+            )
     assert page.events
     return [c.event_id for c in page.events]
 

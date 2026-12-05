@@ -30,6 +30,17 @@ def test_a_photo_must_be_shown_dated_processed_sharp_enough_and_the_top_of_its_s
     assert UTILITY_SQL not in text
 
 
+def test_a_video_needs_no_meanings_ledger_row_but_a_photo_does() -> None:
+    ledger = UTILITY_SQL.index('analysis_ledger')
+    assert (
+        UTILITY_SQL.index("s.media_kind = 'video' OR") < ledger
+    )  # the skip is in front of the test
+    assert UTILITY_SQL.count('analysis_ledger') == 1
+    assert (
+        'AND (s.media_kind' in UTILITY_SQL
+    )  # and only for the ledger test, not the utility meanings
+
+
 def test_the_utility_rule_is_added_while_meanings_are_on(monkeypatch: pytest.MonkeyPatch) -> None:
     where = build(monkeypatch, on=True).where
     assert UTILITY_SQL in where

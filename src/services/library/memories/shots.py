@@ -27,6 +27,7 @@ from src.domain.fold_entity import fold_membership
 from src.domain.fold_gallery_state import EdgeView
 from src.domain.memory_scoring import QualityWeights, photo_quality, prominence, sharpness_quality
 from src.domain.memory_selection import Rect, Shot
+from src.domain.photo_look import NEUTRAL, look_scores
 from src.services.library import culling_profile
 from src.services.library.memories.candidate_types import MAX_POOL, Candidate
 
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.photo_look import LookModel
     from src.schemas.curation.memories_profile import MemoriesProfileBody
     from src.services.library.memories.eligibility import Eligibility
 
@@ -68,9 +70,9 @@ async def pool_keys(
         )
     if c.entity_key is not None:
         rows = await reads.eligible_members(
-            session, project, [c.entity_key], e.where, e.params, MAX_POOL
+            session, project, [c.entity_key, *c.joined], e.where, e.params, MAX_POOL
         )
-        return [photo for _entity, photo in rows]
+        return sorted({photo for _entity, photo in rows})
     if c.person_key is not None:
         return await person_reads.person_photos(
             session, project, c.person_key, e.where, e.params, MAX_POOL
@@ -123,6 +125,15 @@ async def _vectors(
     return out
 
 
+def _looks(vectors: Mapping[int, np.ndarray], look: LookModel | None) -> dict[int, float]:
+    """The look score of each photo that has a vector (none without a model)."""
+    if look is None or not vectors:
+        return {}
+    keys = sorted(vectors)
+    scores = look_scores(np.stack([vectors[k] for k in keys]), look)
+    return {k: float(s) for k, s in zip(keys, scores, strict=True)}
+
+
 def _faces(people: Sequence[reads.PersonInPhoto]) -> tuple[Rect, ...]:
     return tuple((p.x1, p.y1, p.x2, p.y2) for p in people)
 
@@ -133,16 +144,22 @@ async def shots_of(
     keys: Sequence[int],
     e: Eligibility,
     profile: MemoriesProfileBody,
+    look: LookModel | None = None,
 ) -> Pool:
     """One :class:`Shot` per photo of ``keys``: its quality (sharpness against the culling profile's blur
     limit, how much its faces show, heart and pick), its weight (less under a show-less rule), its people,
-    face boxes and frame vector. Vectors are used only when every photo has one."""
+    face boxes and frame vector. Vectors are used only when every photo has one; with a ``look`` model each
+    shot also carries its zero-shot look score, and the score is part of its quality."""
     if not keys:
         return Pool((), {})
     blur = await culling_profile.blur_limit(session, project)
     n = profile.selection
     weights = QualityWeights(
-        n.quality_sharpness, n.quality_prominence, n.quality_favourite, n.quality_pick
+        n.quality_sharpness,
+        n.quality_prominence,
+        n.quality_favourite,
+        n.quality_pick,
+        n.quality_look,
     )
     facts = {f.photo_key: f for f in await reads.photo_facts(session, project, keys)}
     weight_of = await reads.photo_weights(session, project, e.weight_sql, e.params, keys)
@@ -153,6 +170,7 @@ async def shots_of(
         people[row.person_key] = row
     vectors = await _vectors(session, project, keys)
     complete = all(k in vectors for k in keys if k in facts)
+    looks = _looks(vectors, look) if complete else {}
     shots: list[Shot] = []
     for key in keys:
         f = facts.get(key)
@@ -167,6 +185,7 @@ async def shots_of(
             favourite=f.favourite,
             picked=f.picked,
             w=weights,
+            look=looks.get(key, NEUTRAL),
         )
         shots.append(
             Shot(
@@ -180,6 +199,7 @@ async def shots_of(
                 _faces(here),
                 vectors.get(key) if complete else None,
                 sharp,
+                looks.get(key),
             )
         )
     return Pool(tuple(shots), people)

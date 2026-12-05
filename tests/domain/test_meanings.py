@@ -202,9 +202,15 @@ def test_a_meaning_with_its_own_entry_uses_it_and_is_measured() -> None:
     assert resolve_limits((0.31, None), floor=0.18) == Limits(0.31, None, 'measured')
 
 
+def test_a_threshold_under_the_encoders_phrase_floor_is_raised_to_it() -> None:
+    assert resolve_limits((0.145, None), floor=0.18) == Limits(0.18, None, 'measured')
+    assert resolve_limits((0.17, 0.15), floor=0.18) == Limits(0.18, 0.18, 'measured')
+    assert resolve_limits((0.17, None), floor=None) == Limits(0.17, None, 'measured')
+
+
 def test_a_measured_keep_out_limit_rides_with_the_meaning_and_the_phrase_floor_has_none() -> None:
-    assert resolve_limits((0.17, None), floor=0.18, keep_out=0.14) == Limits(
-        0.17, None, 'measured', 0.14
+    assert resolve_limits((0.19, None), floor=0.18, keep_out=0.14) == Limits(
+        0.19, None, 'measured', 0.14
     )
     assert resolve_limits(None, floor=0.18, keep_out=0.14) == Limits(0.18, 0.18, 'phrase_floor')
 
@@ -266,8 +272,8 @@ def test_the_text_gate_never_frees_a_listed_match_or_a_photo_below_the_limit() -
 
 def test_the_limits_of_a_meaning_carry_its_text_gate() -> None:
     assert resolve_limits(
-        (0.17, None), floor=0.18, keep_out=0.14, keep_out_text_min=0.01
-    ) == Limits(0.17, None, 'measured', 0.14, 0.01)
+        (0.19, None), floor=0.18, keep_out=0.14, keep_out_text_min=0.01
+    ) == Limits(0.19, None, 'measured', 0.14, 0.01)
     assert resolve_limits(None, floor=0.18, keep_out=0.14, keep_out_text_min=0.01) == Limits(
         0.18, 0.18, 'phrase_floor'
     )
