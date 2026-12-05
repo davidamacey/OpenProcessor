@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import math
+import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from scripts.bench import _video_rubrics as rub
-from scripts.bench._eval_api import refuse, wait_job
+from scripts.bench._eval_api import JOB_POLL_SECONDS, refuse, wait_job
 from scripts.bench._eval_rows_library import health_findings
 from scripts.bench._eval_wire_ch9 import HEALTH_RUN
-from src.domain.video_words import REFUSAL_WORDS
 
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ from scripts.bench._video_eval_bars import (
     judge_threshold,
 )
 from scripts.bench._video_eval_ctx import Ctx, Cue, Item, library_items, library_tiles, video_count
-from scripts.bench._video_eval_names import ROUTE_STORYBOARD
+from scripts.bench._video_eval_names import ROUTE_STORYBOARD, ROUTE_VIDEO
 
 
 def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
@@ -63,7 +64,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     exempt = sum(1 for f in clips if f.name in items and not dated[f.name])
     crafted = set_v.of_kind('crafted_bad')
     refusals = {f.name: crafted_refusal(f, items.get(f.name)) for f in crafted}
-    _read_registration_refusals(ctx, refusals)
+    _read_registration_refusals(ctx, crafted, items, refusals)
     wrong_code = [name for name, r in refusals.items() if r['served_code'] != r['expected']]
     erased = [n for n in ctx.measurements.get('erased', []) if n in items]
     lives = set_v.of_kind('live_still')
@@ -109,35 +110,70 @@ def crafted_refusal(f: VideoFile, item: Item | None) -> dict[str, str | None]:
     }
 
 
-def _refusal_word_of(sentence: str, name: str) -> str | None:
-    """The refusal word whose health sentence ``sentence`` is (the wire carries the sentence, not the word)."""
-    return next(
-        (w for w, why in REFUSAL_WORDS.items() if sentence == f'{name} was not imported. {why}'),
-        None,
-    )
+UNSETTLED = frozenset({'pending', 'waiting', 'analysing'})
+SETTLE_TIMEOUT_S = JOB_TIMEOUT_S
 
 
-def _read_registration_refusals(ctx: Ctx, refusals: dict[str, dict[str, str | None]]) -> None:
-    """A crafted file the library refused at registration has no item; the library health report names it as an
-    ``unknown_file`` finding whose sentence carries the refusal. When any crafted file is ``not_registered`` the
-    health run is started once, and a file such a finding names is recorded ``refused_at_registration`` with the
-    word and the sentence. A file no finding names stays ``not_registered`` (a miss)."""
-    lost = [n for n, r in refusals.items() if r['served_status'] == NOT_REGISTERED]
-    if not lost:
+def _is_expected(r: dict[str, str | None]) -> bool:
+    return r['served_status'] == 'refused' and r['served_code'] == r['expected']
+
+
+def _reread(
+    ctx: Ctx, items: dict[str, Item], f: VideoFile, refusals: dict[str, dict[str, str | None]]
+) -> None:
+    item = items[f.name]
+    items[f.name] = replace(item, detail=ctx.api.get(ROUTE_VIDEO.format(item.image_id)))
+    refusals[f.name] = crafted_refusal(f, items[f.name])
+
+
+def _settle_crafted(
+    ctx: Ctx,
+    crafted: list[VideoFile],
+    items: dict[str, Item],
+    refusals: dict[str, dict[str, str | None]],
+) -> None:
+    """A video analysed before an upgrade goes back to pending on the health run and is re-checked; read each
+    such crafted item's detail again every ``JOB_POLL_SECONDS`` until its analysis is terminal or
+    ``SETTLE_TIMEOUT_S`` ends. One still unsettled at the bound keeps its last state (a miss)."""
+    waiting = [f for f in crafted if refusals[f.name]['served_status'] in UNSETTLED]
+    deadline = time.monotonic() + SETTLE_TIMEOUT_S
+    while waiting and time.monotonic() < deadline:
+        time.sleep(JOB_POLL_SECONDS)
+        for f in list(waiting):
+            _reread(ctx, items, f, refusals)
+            if refusals[f.name]['served_status'] not in UNSETTLED:
+                waiting.remove(f)
+
+
+def _read_registration_refusals(
+    ctx: Ctx,
+    crafted: list[VideoFile],
+    items: dict[str, Item],
+    refusals: dict[str, dict[str, str | None]],
+) -> None:
+    """When any crafted file is not yet in its expected refused state the health run is started once: it
+    re-checks videos analysed before an upgrade (their analysis goes back to pending, awaited here) and its
+    report names a file refused at registration (no item) as an ``unknown_file`` finding carrying the
+    ``refusal`` word, recorded ``refused_at_registration`` with the word and the sentence. A file no finding
+    names stays ``not_registered`` (a miss)."""
+    if all(_is_expected(r) for r in refusals.values()):
         return
     ref = ctx.api.post(HEALTH_RUN, {})
     status = wait_job(ctx.api, ref['id'], JOB_TIMEOUT_S)
     if status != 'completed':
         refuse(f'the health run ended {status}')
-    findings = [f for f in health_findings(ctx.api) if f['kind'] == 'unknown_file']
-    for name in lost:
-        for f in findings:
-            word = _refusal_word_of(f['sentence'], name)
-            if str(f.get('path') or '').endswith(name) and word is not None:
+    for f in crafted:
+        if f.name in items:
+            _reread(ctx, items, f, refusals)
+    _settle_crafted(ctx, crafted, items, refusals)
+    findings = [x for x in health_findings(ctx.api) if x['kind'] == 'unknown_file']
+    for name in (n for n, r in refusals.items() if r['served_status'] == NOT_REGISTERED):
+        for found in findings:
+            if str(found.get('path') or '').endswith(name) and found.get('refusal'):
                 refusals[name].update(
                     served_status=REFUSED_AT_REGISTRATION,
-                    served_code=word,
-                    health_sentence=f['sentence'],
+                    served_code=found['refusal'],
+                    health_sentence=found['sentence'],
                 )
                 break
 

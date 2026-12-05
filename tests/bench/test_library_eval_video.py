@@ -221,12 +221,15 @@ def test_ingest_row_checks_the_code_a_crafted_file_is_refused_with(tmp_path: Pat
     crafted = fx.file_entry('c', kind='crafted_bad', refusal_code='video_unreadable')
     set_v = vin.load_set_v(fx.manifest(tmp_path, [crafted]))
     gets = fx.library([fx.tile('i1')], {'i1': 'c.mp4'})
+    gets['/jobs/h1'] = {'status': 'completed'}
+    gets['/library/health_report'] = {'findings': [], 'next_cursor': None}
+    posts = {'/library/health_report/run': {'id': 'h1'}}
     gets['/library/videos/i1'] = fx.detail(
         'c.mp4', analysis={'state': 'refused', 'refusal': 'video_codec'}
     )
     row = next(
         r
-        for r in ve_rows_intake.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
+        for r in ve_rows_intake.row_ingest(fx.make_ctx(fx.FakeApi(gets, posts), set_v, tmp_path))
         if r['bar'] == ve_bars.INGEST_REFUSAL_CODE_WRONG.name
     )
     assert (row['verdict'], row['value']) == ('fail', 1)
