@@ -15,6 +15,7 @@ vi.mock('$lib/api_libraryThings', () => ({
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./RankingSection.svelte', () => ({ default: () => {} }));
 vi.mock('./HomePlacePicker.svelte', () => ({ default: () => {} }));
+vi.mock('./HolidayPlacePicker.svelte', () => ({ default: () => {} }));
 vi.mock('$components/library/encoder/LibraryEncoderRow.svelte', () => ({
   default: () => {},
 }));
@@ -30,14 +31,11 @@ const q = (el: HTMLElement, id: string) =>
 beforeEach(() => getLibrarySettings.mockResolvedValue(settings));
 
 describe('LibrarySettings fields', () => {
-  it('the time zone shows the format with an example, the holiday fields say they are codes', async () => {
+  it('the time zone shows the format with an example', async () => {
     const el = mountUiSettings();
     await settle();
     expect(q(el, 'setting-time-zone').placeholder).toBe('Europe/Lisbon');
     expect(el.textContent!.replace(/\s+/g, ' ')).toContain('for example Europe/Lisbon');
-    expect(q(el, 'setting-holiday-country').placeholder).toBe('PT');
-    expect(el.textContent).toContain('Holiday country code');
-    expect(el.textContent).toContain('Holiday region code');
   });
 
   it('the loading state shows each section with its fields, not three bars', () => {

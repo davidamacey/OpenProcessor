@@ -14,7 +14,6 @@ import {
   VLM_TITLES_LABELS,
   formatSpan,
   languageName,
-  regionName,
 } from './calendarLabels';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -84,9 +83,7 @@ describe('dates and names', () => {
     );
   });
 
-  it('language and country codes read as names in the viewer locale', () => {
+  it('a language code reads as its name in the viewer locale', () => {
     expect(languageName('en', 'en')).toBe('English');
-    expect(regionName('PT', 'en')).toBe('Portugal');
-    expect(regionName('ZZZ9', 'en')).toBe('ZZZ9');
   });
 });

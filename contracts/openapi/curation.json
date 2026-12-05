@@ -27660,6 +27660,95 @@
         "title": "Holiday",
         "type": "object"
       },
+      "HolidayCountries": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "countries": [
+              {
+                "code": "PT",
+                "name": "Portugal"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "countries": {
+            "description": "Every country with holidays, in name order.",
+            "items": {
+              "$ref": "#/components/schemas/HolidayPlace"
+            },
+            "title": "Countries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "title": "HolidayCountries",
+        "type": "object"
+      },
+      "HolidayPlace": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "code": "PT",
+            "name": "Portugal"
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "What the library setting stores: an ISO 3166-1 alpha-2 country code, or a region code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "description": "What a person reads. A few regions are coded by their name, so the code is the name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "HolidayPlace",
+        "type": "object"
+      },
+      "HolidayRegions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "country": "US",
+            "regions": [
+              {
+                "code": "CA",
+                "name": "California"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "regions": {
+            "description": "The regions of the country with holidays of their own, in name order; empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/HolidayPlace"
+            },
+            "title": "Regions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "country",
+          "regions"
+        ],
+        "title": "HolidayRegions",
+        "type": "object"
+      },
       "Holidays": {
         "additionalProperties": false,
         "examples": [
@@ -116938,6 +117027,103 @@
         "tags": [
           "Curation",
           "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/holiday-countries": {
+      "get": {
+        "description": "The countries the holiday setting can name, with their display names, in name order.",
+        "operationId": "list_holiday_countries_curation_projects__project__library_holiday_countries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayCountries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Holiday Countries",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/holiday-countries/{country}/regions": {
+      "get": {
+        "description": "The regions of `country` with holidays of their own, with display names, in name order (an empty\nlist for a country without any); 422 `holiday_place_unsupported` for a country the holiday data does\nnot know.",
+        "operationId": "list_holiday_regions_curation_projects__project__library_holiday_countries__country__regions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "country",
+            "required": true,
+            "schema": {
+              "title": "Country",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayRegions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Holiday Regions",
+        "tags": [
+          "Curation",
+          "Library calendar"
         ]
       }
     },

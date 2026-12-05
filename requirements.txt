@@ -137,9 +137,11 @@ oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth
 
 # Calendar files and holidays (src/services/library/calendar/ics.py, src/domain/holidays.py): icalendar
 # reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
-# tzdata), holidays knows the public holidays per country.
+# tzdata), holidays knows the public holidays per country and pycountry names its countries and
+# regions (ISO 3166) for the settings picker.
 holidays==0.109
 icalendar==7.3.2
+pycountry==26.2.16
 recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1

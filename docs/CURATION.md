@@ -1342,6 +1342,11 @@ date order, with English names. Moved days ("observed" holidays) are left out: a
 Two holidays on one date are two rows. With no country set the list is empty and `country` is null; a
 country or region the holiday data does not know answers `422 holiday_place_unsupported`. The dates come from
 the open-source `holidays` package; none is written in this repository.
+`GET {L}/holiday-countries` lists the countries the setting can name (`code` and the `name` a person reads, in name
+order) and `GET {L}/holiday-countries/{country}/regions` the regions of one that have holidays of their own (an empty
+list for a country without any; `422 holiday_place_unsupported` for an unknown country). The names come from ISO 3166
+through `pycountry`; a region the standard does not name (a few are coded by name) is listed by its code. The
+settings page uses both lists to pick a country and region by name.
 
 ## Memories
 

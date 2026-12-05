@@ -1682,6 +1682,20 @@ export interface Holiday {
   name: string;
 }
 
+export interface HolidayCountries {
+  countries: HolidayPlace[];
+}
+
+export interface HolidayPlace {
+  code: string;
+  name: string;
+}
+
+export interface HolidayRegions {
+  country: string;
+  regions: HolidayPlace[];
+}
+
 export interface Holidays {
   country: string | null;
   subdivision: string | null;
