@@ -480,6 +480,8 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         return 204, ''
 
     stub.on('DELETE', r'/library/music/([^/]+)$', delete_track)
+    # The player's <audio> element reads this on mount; the stub serves no sound, only the route.
+    stub.on('GET', r'/library/music/([^/]+)/audio$', (200, b'', 'audio/mpeg'))
     stub.on(
         'GET',
         r'/library/memories/([^/]+)/music/suggested$',
