@@ -17,6 +17,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Query, Response
 
 from src.config.project_context import current_project_id
+from src.core.cache_headers import KEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.db.session import async_session_factory
@@ -78,7 +79,7 @@ FACES_ON = [*LIBRARY, Depends(_require_faces_on)]
 """The library guard, then face recognition on for this library (409 `faces_off` while it is off). The
 grouping status, the forget of a person, a face crop and the purge need no recognition: they stay on `LIBRARY`."""
 # the crop is written once under a key of the box and size, so its bytes at a URL never change
-_THUMBNAIL_HEADERS = {'Cache-Control': 'public, max-age=31536000, immutable'}
+_THUMBNAIL_HEADERS = {'Cache-Control': KEYED_PRIVATE}
 
 
 @router.get('/library/people', response_model=People, tags=[TAG], dependencies=FACES_ON)

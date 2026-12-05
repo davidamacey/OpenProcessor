@@ -19,13 +19,13 @@ ORIGINAL = f'store/projects/3/originals/ab/{SHA}'
 
 def test_a_thumbnail_is_an_empty_200_with_the_rust_key_and_the_routes_headers() -> None:
     answer = store_response(
-        StoredFile(THUMB, 'image/jpeg', {'Cache-Control': 'public, max-age=3600', 'ETag': '"t1"'})
+        StoredFile(THUMB, 'image/jpeg', {'Cache-Control': 'private, max-age=3600', 'ETag': '"t1"'})
     )
     assert answer.status_code == 200
     assert answer.body == b''
     assert answer.headers['x-op-store-key'] == 'projects/3/derived/thumbs/0b1c2d3e/grid_360.jpg'
     assert answer.headers['content-type'] == 'image/jpeg'
-    assert answer.headers['cache-control'] == 'public, max-age=3600'
+    assert answer.headers['cache-control'] == 'private, max-age=3600'
     assert answer.headers['etag'] == '"t1"'
 
 

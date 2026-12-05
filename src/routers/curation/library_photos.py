@@ -20,6 +20,7 @@ from fastapi import Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
 from src.config.project_context import current_project_id
+from src.core.cache_headers import KEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
@@ -52,7 +53,7 @@ PREVIEW_SIDE = 1600
 # key names the photo's image id (derived_keys), which is derived from the content at first ingest and stays the
 # photo's id when a folder file is edited in place; the refresh of such a photo deletes its derived files, so they
 # are rendered again from the new bytes.
-_PREVIEW_HEADERS = {'Cache-Control': 'public, max-age=31536000, immutable'}
+_PREVIEW_HEADERS = {'Cache-Control': KEYED_PRIVATE}
 
 
 @router.get('/library', response_model=LibrarySummary, dependencies=_LIBRARY, tags=['Library'])

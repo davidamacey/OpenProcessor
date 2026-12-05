@@ -14,8 +14,8 @@ from src.services.curation.derived_files import DerivedPhoto
 
 
 IMAGE = 'ab' * 16
-KEYED = 'public, max-age=31536000, immutable'
-UNKEYED = 'public, max-age=3600'
+KEYED = 'private, max-age=31536000, immutable'
+UNKEYED = 'private, max-age=3600'
 KEY = 'store/projects/1/derived/thumbs/x/grid_360.jpg'
 
 

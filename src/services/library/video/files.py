@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final
 from src.clients.photo_path_keys import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.storage import storage_root_paths
+from src.core.cache_headers import UNKEYED_PRIVATE
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
 
@@ -35,7 +36,7 @@ _MEDIA_TYPES: Final = {
     '.mov': 'video/mp4',
     '.3gp': 'video/3gpp',
 }
-CACHE_CONTROL: Final = 'private, max-age=3600'
+CACHE_CONTROL: Final = UNKEYED_PRIVATE
 
 
 @dataclass(frozen=True)

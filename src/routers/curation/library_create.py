@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, File, Form, Query, Response, UploadFile
 
 from src.config.project_context import current_project_id
+from src.core.cache_headers import UNKEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error, revision_conflict_error
@@ -295,7 +296,7 @@ async def get_music_audio(session: DbSessionDep, track_id: str) -> Response:
         path,
         media_type=media_type,
         content_disposition_type='inline',
-        headers={'Cache-Control': 'private, max-age=3600'},
+        headers={'Cache-Control': UNKEYED_PRIVATE},
     )
 
 

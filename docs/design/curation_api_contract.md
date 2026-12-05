@@ -1975,7 +1975,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `full` routes) accept an optional `c` query parameter: the photo's content cache key. Every served
   picture url carries it, so a browser or phone that holds the old picture of an edited photo fetches the
   new one. The server ignores the value, except that `GET /images/{image_id}/thumbnail` and `.../file` answer
-  `Cache-Control: public, max-age=31536000, immutable` for a url that carries it (one hour without it).
+  `Cache-Control: private, max-age=31536000, immutable` for a url that carries it (one hour without it).
   The neighbours answer serves `before_thumbnail_urls` and `after_thumbnail_urls` (parallel to `before`
   and `after`) and `before_preview_urls` and `after_preview_urls` (the same order; the viewer loads the
   next and previous photo's preview ahead of a step), and the phone `photo.v2` row serves
