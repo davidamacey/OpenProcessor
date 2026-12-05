@@ -43,12 +43,13 @@
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
   import { ruleSummary } from './ruleSummary';
   import SmartAlbumEditor from './SmartAlbumEditor.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   let { smartAlbumId }: { smartAlbumId: string } = $props();
 
   const isNew = $derived(smartAlbumId === 'new');
   const listHref = libraryHref('/library/smart-albums');
-  const back = { label: 'All smart albums', href: listHref };
+  const back = backTo('/library/smart-albums');
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);

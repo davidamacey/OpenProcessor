@@ -19,6 +19,7 @@
   import SharedGrid from './SharedGrid.svelte';
   import SharedTile from './SharedTile.svelte';
   import SharedViewer from './SharedViewer.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     partnerId: string;
@@ -96,24 +97,17 @@
 
 <PageShell width="full">
   {#if status === 'loading'}
-    <PageHeader
-      title="Shared library"
-      titleLoading
-      back={{ label: 'Shared with me', href: '/shared' }}
-    />
+    <PageHeader title="Shared library" titleLoading back={backTo('/shared')} />
     <Skeleton lines={6} />
   {:else if status === 'failed' || !library}
-    <PageHeader
-      title="Shared library"
-      back={{ label: 'Shared with me', href: '/shared' }}
-    />
+    <PageHeader title="Shared library" back={backTo('/shared')} />
     <ErrorState
       title="This library did not load"
       error={failure}
       onretry={() => attempt++}
     />
   {:else}
-    <PageHeader title={library.title} back={{ label: 'Shared with me', href: '/shared' }}>
+    <PageHeader title={library.title} back={backTo('/shared')}>
       {#snippet meta()}
         <Chip>{library!.owner_name}</Chip>
         <Chip>{plural(library!.n_photos, 'photo')}</Chip>

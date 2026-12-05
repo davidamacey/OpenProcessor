@@ -16,7 +16,7 @@
   import VlmEndpointForm from '$components/vlm/VlmEndpointForm.svelte';
   import VlmProbePanel from '$components/vlm/VlmProbePanel.svelte';
   import { issuesForField } from '$lib/config/validationIssues';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointCreator } from '$lib/vlm/vlmEndpointCreateController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -50,10 +50,7 @@
 </script>
 
 <div class="@container flex flex-col gap-4">
-  <PageHeader
-    title="New VLM endpoint"
-    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
-  />
+  <PageHeader title="New VLM endpoint" back={backTo('/settings/models')} />
 
   <ConfigGate
     store={vlmAvailability}

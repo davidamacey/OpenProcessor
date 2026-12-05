@@ -129,7 +129,7 @@ def test_a_keyword_opens_its_photos_and_all_keywords_goes_back(stub, page, app_u
     expect(page.get_by_role('heading', level=1)).to_have_text('Travel/Portugal')
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert c.lib.photo_requests[-1]['keyword'] == ['Travel/Portugal']
-    page.get_by_test_id('all-keywords').click()
+    page.get_by_test_id('page-back').click()
     expect(page.get_by_test_id('keyword-tree')).to_be_visible()
 
 

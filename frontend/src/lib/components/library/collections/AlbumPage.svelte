@@ -31,10 +31,11 @@
   } from '$components/library/prints/openPrintCreate';
   import { removeFromAlbumAct } from './collectionActs';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   let { albumId }: { albumId: string } = $props();
 
-  const back = { label: 'All albums', href: libraryHref('/library/albums') };
+  const back = backTo('/library/albums');
   const isFavourites = $derived(albumId === 'favourites');
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);

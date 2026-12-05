@@ -34,7 +34,6 @@
   } from '$lib/api_libraryMemories';
   import { plural } from '$lib/format/plural';
   import { followJob } from '$lib/jobs/followJob';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
   import NoteBox from '$components/library/notes/NoteBox.svelte';
   import MemoryAddPhotos from './MemoryAddPhotos.svelte';
@@ -57,6 +56,7 @@
     STATE_HELP,
     STATE_WORDS,
   } from './memoryWords';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     memoryId: string;
@@ -273,7 +273,7 @@
 <PageShell width="full" data-testid="memory-page">
   <PageHeader
     title={memory?.title ?? 'Memory'}
-    back={{ label: 'All memories', href: libraryHref('/library/memories') }}
+    back={backTo('/library/memories')}
     titleLoading={status === 'loading'}
     description={memory ? memoryLine(memory) : undefined}
     describing={status === 'loading'}

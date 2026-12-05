@@ -4,7 +4,7 @@
    *  and the way back to the list. */
   import { page } from '$app/state';
   import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { setCrumbName } from '$stores/crumbName.svelte';
 
   interface Props {
@@ -14,12 +14,11 @@
     doc: ConfigEditorView['doc'];
     /** Project-relative list path, before `resolve`. */
     listPath: Parameters<typeof projectHref>[0];
-    listLabel: string;
     /** Also say when the saved revision is not the active one, and where a clone came from. */
     lineage?: boolean;
   }
 
-  let { name, title, doc: d, listPath, listLabel, lineage = false }: Props = $props();
+  let { name, title, doc: d, listPath, lineage = false }: Props = $props();
 
   // The last breadcrumb is the document's name in words, not its id.
   $effect(() => {
@@ -27,10 +26,7 @@
   });
 </script>
 
-<PageHeader
-  title={title ?? name}
-  back={{ label: listLabel, href: projectHref(listPath) }}
->
+<PageHeader title={title ?? name} back={backTo(listPath)}>
   {#snippet meta()}
     {#if d}
       <span class="text-body text-fg-2" data-testid="config-meta">

@@ -30,7 +30,7 @@
   import { birthButtonLabel } from '$lib/components/library/people/birthText';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { SearchReturn } from '$lib/library/searchReturn.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -49,7 +49,7 @@
 
   const person = $derived(store.person);
   const tab = $derived(page.url.searchParams.get('tab') === 'faces' ? 'faces' : 'photos');
-  const back = { label: 'All people', href: libraryHref('/library/people') };
+  const back = backTo('/library/people');
   const base = $derived<`/library/people/${string}`>(
     `/library/people/${encodeURIComponent(personId)}`,
   );

@@ -26,6 +26,7 @@
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -41,6 +42,7 @@
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
+  import { contextOf, viewerBackWords } from '$lib/library/viewerContext';
   import { viewBeacon } from '$lib/library/viewBeacon';
   import { keymapStore } from '$stores/keymap.svelte';
 
@@ -339,14 +341,11 @@
   <div
     class="flex shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-2 py-1.5 md:gap-2 md:px-3"
   >
-    <Button
-      variant="ghost"
-      icon="arrow-left"
-      aria-label="Back to the photos"
-      title="Back to the photos ({glyph('library.escape')})"
-      class={BAR}
+    <BackButton
+      label={viewerBackWords(contextOf(page.url))}
+      shortcut={glyph('library.escape')}
+      onback={onclose}
       data-testid="viewer-close"
-      onclick={onclose}
     />
     <div class="min-w-0 flex-1">
       <!-- No class on the h1: a page title is PageHeader's, and this frame is the page. -->

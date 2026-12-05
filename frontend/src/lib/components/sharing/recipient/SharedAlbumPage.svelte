@@ -43,6 +43,7 @@
   import SharedGrid from './SharedGrid.svelte';
   import SharedTile from './SharedTile.svelte';
   import SharedViewer from './SharedViewer.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     shareId: string;
@@ -224,17 +225,10 @@
 
 <PageShell width="full">
   {#if status === 'loading'}
-    <PageHeader
-      title="Shared album"
-      titleLoading
-      back={{ label: 'Shared with me', href: '/shared' }}
-    />
+    <PageHeader title="Shared album" titleLoading back={backTo('/shared')} />
     <Skeleton lines={6} />
   {:else if status === 'failed' || !album}
-    <PageHeader
-      title="Shared album"
-      back={{ label: 'Shared with me', href: '/shared' }}
-    />
+    <PageHeader title="Shared album" back={backTo('/shared')} />
     <ErrorState
       title="This album did not load"
       error={failure}
@@ -244,7 +238,7 @@
     <PageHeader
       title={album.title}
       description={album.description ?? undefined}
-      back={{ label: 'Shared with me', href: '/shared' }}
+      back={backTo('/shared')}
     >
       {#snippet meta()}
         <Chip>{album!.owner_name}</Chip>

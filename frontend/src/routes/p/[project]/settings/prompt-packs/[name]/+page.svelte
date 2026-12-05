@@ -87,7 +87,6 @@
     title={ed.doc?.display_name}
     doc={ed.doc}
     listPath="/settings/prompt-packs"
-    listLabel="Prompt packs"
   />
 
   <ConfigGate

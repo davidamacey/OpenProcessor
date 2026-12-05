@@ -22,7 +22,7 @@
   import VlmEndpointForm from '$components/vlm/VlmEndpointForm.svelte';
   import VlmProbePanel from '$components/vlm/VlmProbePanel.svelte';
   import { createVlmModels } from '$lib/vlm/vlmModelsController.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { VLM_ACTIVE_COPY } from '$lib/vlm/vlmCopy';
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
@@ -95,7 +95,7 @@
 <div class="@container flex flex-col gap-4">
   <PageHeader
     title={ed.doc?.display_name ?? endpointName}
-    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
+    back={backTo('/settings/models')}
   >
     {#snippet meta()}
       {#if ed.doc}

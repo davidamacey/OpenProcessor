@@ -15,7 +15,8 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { landmarksOf, trailOf } from '$lib/library/placesTrail';
+  import { landmarksOf, trailOf, trailSearch } from '$lib/library/placesTrail';
+  import { backLabel } from '$lib/projectPaths';
 
   const VIEWS = ['places', 'map', 'tracks'] as const;
   type View = (typeof VIEWS)[number];
@@ -37,6 +38,17 @@
     summary = { scope, text };
   };
 
+  // One step up the trail; the breadcrumb below the title still shows every step.
+  const back = $derived.by(() => {
+    if (view !== 'places' || trail.length === 0) return undefined;
+    const up = trail.slice(0, -1);
+    const search = trailSearch(up);
+    return {
+      label: up.at(-1)?.name ?? backLabel('/library/places'),
+      href: libraryHref('/library/places') + (search ? `?${search}` : ''),
+    };
+  });
+
   function show(next: string): void {
     const query = next === 'places' ? '' : `?view=${next}`;
     void goto(resolve((libraryHref('/library/places') + query) as '/'));
@@ -44,7 +56,7 @@
 </script>
 
 <PageShell width="full">
-  <PageHeader title="Places" {description}>
+  <PageHeader title="Places" {description} {back}>
     {#snippet actions()}
       <Segmented
         label="Show"

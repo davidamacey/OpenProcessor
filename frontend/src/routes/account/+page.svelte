@@ -17,6 +17,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import Tabs, { type TabItem } from '$components/ui/Tabs.svelte';
   import { getAccount, type AccountView } from '$lib/api_account';
+  import { backTo } from '$lib/projectPaths';
 
   const TABS: TabItem[] = [
     { id: 'profile', label: 'Profile', href: '/account' },
@@ -53,7 +54,7 @@
   <PageHeader
     title="Account"
     description="Your profile, how you sign in, and where you are signed in."
-    back={{ label: 'Back to the app', href: '/' }}
+    back={backTo('/')}
   />
   <Tabs items={TABS} value={tab} label="Account sections" />
   <div class="mt-4" data-testid="account-body">

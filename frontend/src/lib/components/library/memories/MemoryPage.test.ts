@@ -109,7 +109,7 @@ describe('the memory page', () => {
   it('goes back to the list by the same back link an album page has', async () => {
     const el = open();
     await settle();
-    expect(byId(el, 'page-back')!.textContent).toContain('All memories');
+    expect(byId(el, 'page-back')!.textContent).toContain('Memories');
   });
 
   it('offers Make a book or calendar with the memory as the source, beside Make video', async () => {

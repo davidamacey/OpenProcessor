@@ -29,6 +29,7 @@
   import UserDeleteDialog from './UserDeleteDialog.svelte';
   import UserEditDrawer from './UserEditDrawer.svelte';
   import UserTable from './UserTable.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   const list = new PagedList<AdminUserView, AdminUserPage>(
     listAdminUsers,
@@ -111,7 +112,7 @@
   <PageHeader
     title="Users"
     description="Everyone who can sign in to this server, their space and what they may do."
-    back={{ label: 'Back to the app', href: '/' }}
+    back={backTo('/')}
   >
     {#snippet actions()}
       <Button

@@ -12,6 +12,7 @@ import type { LibraryFilter, NeighboursQuery } from '$contracts/ts/libraryWire';
 import type { TimelineOrder } from '$lib/api_library';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import { libraryHref } from '$lib/library/libraryUrl';
+import { viewerBackLabel, type ViewerBackKey } from '$lib/projectPaths';
 
 const CONTEXT_KEY = 'context';
 const ORDER_KEY = 'order';
@@ -135,4 +136,31 @@ export function neighboursQuery(ctx: ViewerContext, reach: number): NeighboursQu
     example_image_id: null,
     reach,
   };
+}
+
+/** The list a photo was opened from, as the viewer's back button names it ("Search results",
+ *  "Album", "Photos"): what the context and its filter say the list is. */
+export function viewerBackWords(ctx: ViewerContext): string {
+  return viewerBackLabel(viewerBackKey(ctx));
+}
+
+const has = (terms: readonly string[] | null | undefined): boolean => !!terms?.length;
+
+/** What a context or filter says the list is, first match wins. */
+const BACK_KEYS: ReadonlyArray<
+  readonly [(ctx: ViewerContext) => boolean, ViewerBackKey]
+> = [
+  [(c) => c.context === 'search', 'search'],
+  [(c) => c.context.startsWith('track:'), 'track'],
+  [(c) => c.context.startsWith('smart_album:') || !!c.filter.smart_album, 'smart_album'],
+  [(c) => c.context.startsWith('colour:'), 'colour'],
+  [(c) => !!c.filter.album, 'album'],
+  [(c) => has(c.filter.person) || has(c.filter.person_any), 'person'],
+  [(c) => has(c.filter.keyword), 'keyword'],
+  [(c) => has(c.filter.place), 'place'],
+  [(c) => has(c.filter.event) || has(c.filter.trip), 'event'],
+];
+
+function viewerBackKey(ctx: ViewerContext): ViewerBackKey {
+  return BACK_KEYS.find(([matches]) => matches(ctx))?.[1] ?? 'photos';
 }

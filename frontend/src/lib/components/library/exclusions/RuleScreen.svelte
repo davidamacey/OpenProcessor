@@ -37,8 +37,8 @@
   import { formatDay } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { backClick } from '$lib/navigation/historyBack';
   import { toastStore } from '$stores/toast.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     ruleId: string;
@@ -136,24 +136,23 @@
 
 <PageShell data-testid="rule-screen">
   {#if status === 'loading'}
-    <PageHeader title="Loading the rule" titleLoading describing />
+    <PageHeader
+      title="Loading the rule"
+      titleLoading
+      describing
+      back={backTo('/library/exclusions')}
+    />
     <div data-testid="rule-loading"><Skeleton lines={6} /></div>
   {:else if status === 'failed' || !rule}
-    <PageHeader title="Exclusion rule" />
+    <PageHeader title="Exclusion rule" back={backTo('/library/exclusions')} />
     <ErrorState title="This rule did not load" {error} onretry={() => void load()} />
-    <a
-      class="btn mt-3"
-      href={resolve(libraryHref('/library/exclusions') as '/')}
-      onclick={backClick}
-    >
-      All rules
-    </a>
   {:else}
     <PageHeader
       title={rule.subject_label}
       description="{exclusionWords.kind(rule.subject_kind)} rule, changed {formatDay(
         rule.updated_at,
       )}"
+      back={backTo('/library/exclusions')}
     >
       {#snippet meta()}
         {#if rule!.subject_kind === 'person'}
@@ -163,13 +162,6 @@
         {#if !rule!.enabled}<Chip icon="eye-off">Off</Chip>{/if}
       {/snippet}
       {#snippet actions()}
-        <a
-          class="btn btn-ghost touch:min-h-11"
-          href={resolve(libraryHref('/library/exclusions') as '/')}
-          data-testid="rule-back"
-        >
-          All rules
-        </a>
         {#if rule!.n_candidates > 0}
           <a
             class="btn btn-primary touch:min-h-11"

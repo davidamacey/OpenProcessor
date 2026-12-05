@@ -9,6 +9,7 @@
  */
 
 import { ProjectNotSelectedError } from '$lib/api';
+import { NAV_ENTRIES } from '$lib/library/navEntries';
 import type { ProjectKind } from '$lib/types';
 import { projectsStore } from '$stores/projects.svelte';
 
@@ -310,4 +311,96 @@ export function sectionRedirect(pathname: string, kind: ProjectKind): string | n
   const section = sectionOf(pathname);
   if (kind !== 'library' || !section || sectionsOf(kind).includes(section)) return null;
   return `/p/${pathname.split('/').filter(Boolean)[1]}/${defaultSectionFor(kind)}`;
+}
+
+/** A page above the current one: its words and its address, what a page's back button shows. */
+export interface BackTarget {
+  label: string;
+  href: string;
+}
+
+/** The pages outside a project a back button can name. */
+const APP_BACK_LABELS = {
+  '/': 'Cropwright',
+  '/projects': 'Projects',
+  '/projects/combine': 'Combine projects',
+  '/shared': 'Shared with me',
+} as const;
+export type AppBackPath = keyof typeof APP_BACK_LABELS;
+
+/** Parents that are a view or a tab of a page, so their label is not a sidebar or nav entry's. */
+const VIEW_BACK_LABELS: Readonly<Record<string, string>> = {
+  '/library/places?view=tracks': 'Tracks',
+  '/ingest?tab=import': 'Import dataset',
+  '/workspace?view=clusters': 'Clusters',
+};
+
+/** Parents that are one object's page: named for what they are when the caller has no name. */
+const DETAIL_BACK_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/library\/tracks\/[^/]+$/, 'Track'],
+  [/^\/library\/people\/[^/]+$/, 'Person'],
+  [/^\/library\/exclusions\/[^/]+$/, 'Exclusion rule'],
+];
+
+/** The words of a back button that goes to `path`: for a button with no address of its own (a
+ *  view inside a page), where `backTo` would build an address it does not need. */
+export function backLabel(path: ProjectSubPath | AppBackPath): string {
+  return path in APP_BACK_LABELS
+    ? APP_BACK_LABELS[path as AppBackPath]
+    : backLabelOf(path);
+}
+
+function backLabelOf(path: string): string {
+  const view = VIEW_BACK_LABELS[path];
+  if (view) return view;
+  const bare = path.split(/[?#]/)[0]!;
+  const detail = DETAIL_BACK_LABELS.find(([re]) => re.test(bare));
+  if (detail) return detail[1];
+  const entry = NAV_ENTRIES.find((e) => e.path === bare);
+  if (entry) return entry.label;
+  const parts = bare.split('/').filter(Boolean);
+  const section = parts[0] && isSection(parts[0]) ? parts[0] : null;
+  if (section && parts.length === 1) return sectionLabel(section);
+  const sub = section ? SUBPAGE_LABELS[section]?.[parts[parts.length - 1]!] : undefined;
+  if (sub) return sub;
+  throw new Error(`backTo: no label is known for ${path}`);
+}
+
+/** What the photo viewer's back button calls the list it was opened from (`viewerBackKey` in
+ *  `$lib/library/viewerContext` picks the row). */
+const VIEWER_BACK_LABELS = {
+  photos: 'Photos',
+  search: 'Search results',
+  album: 'Album',
+  smart_album: 'Smart album',
+  person: 'Person',
+  keyword: 'Keyword',
+  place: 'Place',
+  event: 'Event',
+  track: 'Track',
+  colour: 'Colour',
+} as const;
+export type ViewerBackKey = keyof typeof VIEWER_BACK_LABELS;
+
+export function viewerBackLabel(key: ViewerBackKey): string {
+  return VIEWER_BACK_LABELS[key];
+}
+
+/**
+ * The target of a page's back button (`BackButton`, or `PageHeader`'s `back`): the page this one
+ * hangs under. The words come from the navigation tables (the library sidebar's entries, the
+ * section and sub-page labels), so a list is called the same on its own page and on every page
+ * below it; a page never types them. `name` is the served name of the thing the target stands
+ * for when that is what the button should say (a person's name, a project's name). A path inside
+ * a project is built with `projectHref` for `slug` (the active project without one).
+ */
+export function backTo(
+  path: ProjectSubPath | AppBackPath,
+  options: { slug?: string; name?: string } = {},
+): BackTarget {
+  return {
+    label: options.name ?? backLabel(path),
+    href:
+      path in APP_BACK_LABELS ? path : projectHref(path as ProjectSubPath, options.slug),
+  };
 }

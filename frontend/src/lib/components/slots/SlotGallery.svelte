@@ -15,6 +15,8 @@
   import type { SlotGalleryController } from '$lib/slots/slotGalleryController.svelte';
   import { regionVocabularyStore } from '$stores/regionVocabulary.svelte';
   import { regionStatusesStore } from '$stores/regionStatuses.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   interface Props {
     gallery: SlotGalleryController;
@@ -136,13 +138,10 @@
       </div>
 
       {#if gallery.suspectedFpView}
-        <button
-          type="button"
-          class="btn-sm border border-line-strong bg-surface-2 text-fg-1 hover:bg-surface-3"
-          onclick={gallery.backToClusters}
-        >
-          <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Clusters
-        </button>
+        <BackButton
+          label={backLabel('/workspace?view=clusters')}
+          onback={gallery.backToClusters}
+        />
         <span class="font-medium text-danger-text">Suspected false positives</span>
         <label class="flex items-center gap-1 text-caption text-fg-2">
           ≤
@@ -164,13 +163,10 @@
           {gallery.clusterBusy ? 'Loading…' : 'Reload'}
         </button>
       {:else if gallery.viewingAll}
-        <button
-          type="button"
-          class="btn-sm border border-line-strong bg-surface-2 text-fg-1 hover:bg-surface-3"
-          onclick={gallery.backToClusters}
-        >
-          <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Clusters
-        </button>
+        <BackButton
+          label={backLabel('/workspace?view=clusters')}
+          onback={gallery.backToClusters}
+        />
         <span class="font-medium text-fg-1">All {label.plural}</span>
       {:else if gallery.selectedCluster == null}
         <button
@@ -215,13 +211,10 @@
           Browse all {label.plural}
         </button>
       {:else}
-        <button
-          type="button"
-          class="btn-sm border border-line-strong bg-surface-2 text-fg-1 hover:bg-surface-3"
-          onclick={gallery.backToClusters}
-        >
-          <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Clusters
-        </button>
+        <BackButton
+          label={backLabel('/workspace?view=clusters')}
+          onback={gallery.backToClusters}
+        />
         <span class="text-meta text-fg-2" title={gallery.selectedCluster}>
           cluster <code>{gallery.selectedCluster.slice(0, 8)}</code>
         </span>

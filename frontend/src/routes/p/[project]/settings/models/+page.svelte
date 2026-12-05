@@ -19,7 +19,7 @@
   import ModelChoicesTable from '$components/vlm/ModelChoicesTable.svelte';
   import VlmEndpointsTable from '$components/vlm/VlmEndpointsTable.svelte';
   import type { CloneSource } from '$lib/config/configList.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import type { VlmEndpointSummary } from '$lib/types_vlm';
   import { VLM_ACTIVE_COPY } from '$lib/vlm/vlmCopy';
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
@@ -79,10 +79,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader
-    title="Models and VLM"
-    back={{ label: 'Settings', href: projectHref('/settings') }}
-  />
+  <PageHeader title="Models and VLM" back={backTo('/settings')} />
   <p class="text-body text-fg-2">
     The VLM reads crops and proposes labels. Register the endpoints it can run on, test
     them, and choose which one this project uses.

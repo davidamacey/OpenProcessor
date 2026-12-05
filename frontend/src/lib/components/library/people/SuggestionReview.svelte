@@ -10,7 +10,6 @@
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import Kbd from '$components/ui/Kbd.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -36,9 +35,9 @@
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { backClick } from '$lib/navigation/historyBack';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     personId: string;
@@ -159,16 +158,9 @@
   <PageHeader
     title="Same person?"
     description={person.person ? `Check each face against ${who}.` : undefined}
+    back={backTo(backPath, { name: who })}
   >
     {#snippet actions()}
-      <a
-        class="btn touch:min-h-11"
-        href={resolve(libraryHref(backPath) as '/')}
-        onclick={backClick}
-        data-testid="review-back"
-      >
-        <Icon name="arrow-left" size={16} />Back to {who}
-      </a>
       {#if suggestions.status === 'loading'}
         <div class="h-8 w-56 touch:h-11" data-testid="review-toggle-skeleton">
           <Skeleton block />
@@ -213,13 +205,7 @@
       icon="faces"
       title="No suggestions to review"
       description="Every face is sorted for now. New suggestions appear when new photos are grouped."
-    >
-      {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}>
-          Back to {who}
-        </a>
-      {/snippet}
-    </EmptyState>
+    />
   {:else if mode === 'one' && current}
     <p
       class="mb-3 text-body text-fg-2 tabular-nums"

@@ -20,6 +20,7 @@
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { backTo } from '$lib/projectPaths';
 
   const imageId = $derived(page.params.imageId ?? '');
   let status = $state<'loading' | 'failed' | 'ready'>('loading');
@@ -63,12 +64,11 @@
   // A video opens from its track, so the track is where Back goes; a video the server serves no
   // track for hangs under Places.
   const back = $derived(
-    video?.track_id
-      ? {
-          label: 'Track',
-          href: libraryHref(`/library/tracks/${encodeURIComponent(video.track_id)}`),
-        }
-      : { label: 'Places', href: libraryHref('/library/places') },
+    backTo(
+      video?.track_id
+        ? `/library/tracks/${encodeURIComponent(video.track_id)}`
+        : '/library/places',
+    ),
   );
 
   $effect(() => {

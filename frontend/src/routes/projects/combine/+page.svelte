@@ -24,6 +24,7 @@
   import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
@@ -84,7 +85,7 @@
     <PageHeader
       title="Combine projects"
       description="Merge several projects into a new one. The sources are left untouched; the new project is created and filled in the background."
-      back={{ label: 'Projects', href: '/projects' }}
+      back={backTo('/projects')}
     />
 
     <CombineSourcesStep

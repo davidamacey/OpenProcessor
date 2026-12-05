@@ -38,7 +38,7 @@
   import EditProjectDialog from '$components/projects/EditProjectDialog.svelte';
   import PauseProjectDialog from '$components/projects/PauseProjectDialog.svelte';
   import { formatCount } from '$lib/format/count';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { createKindOf } from '$lib/projects/spaceSwitch';
   import {
     createProjectsAdmin,
@@ -187,7 +187,7 @@
     <PageHeader
       title="Projects"
       back={home
-        ? { label: home.display_name, href: projectHref('/dashboard', home.slug) }
+        ? backTo('/dashboard', { slug: home.slug, name: home.display_name })
         : undefined}
     >
       {#snippet actions()}

@@ -3,9 +3,9 @@
    * The editor's top bar: the way back, the file name and position in the list, and the save state,
    * which is always visible. A failed or conflicting save also shows the server's own words.
    */
-  import { resolve } from '$app/paths';
-  import Icon from '$components/ui/Icon.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
   import type { SaveStatus } from '$lib/editor/editorCommands.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   interface Props {
     backHref: string;
@@ -31,13 +31,7 @@
 <header
   class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-3 py-2"
 >
-  <a
-    href={resolve(backHref)}
-    class="inline-flex min-h-6 touch:min-h-11 items-center gap-1 text-body text-info-text hover:underline"
-    data-testid="editor-back"
-  >
-    <Icon name="chevron-left" size={14} />Workspace
-  </a>
+  <BackButton label={backLabel('/workspace')} href={backHref} data-testid="editor-back" />
   <h1 class="sr-only">{fileName}</h1>
   <span
     class="min-w-0 truncate text-body font-medium text-fg-1"

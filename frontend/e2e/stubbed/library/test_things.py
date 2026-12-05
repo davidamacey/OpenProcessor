@@ -137,7 +137,7 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
         'Showing 200 of 420 photos', timeout=ACTION_TIMEOUT_MS
     )
     _no_internal_word(page)
-    page.get_by_test_id('all-things').click()
+    page.get_by_test_id('page-back').click()
     expect(page.get_by_test_id('things-groups')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
@@ -249,7 +249,7 @@ def test_at_430_px_nothing_scrolls_sideways_and_the_acts_are_44px_high(stub, pag
     page.get_by_test_id('thing-card').first.click()
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    assert page.get_by_test_id('all-things').bounding_box()['height'] >= 43.5
+    assert page.get_by_test_id('page-back').bounding_box()['height'] >= 43.5
 
 
 def test_the_not_this_button_is_44px_high_at_430(stub, page, app_url):

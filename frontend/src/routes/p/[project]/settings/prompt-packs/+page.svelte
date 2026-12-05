@@ -14,7 +14,7 @@
   import { createCloneDeleteFlow } from '$lib/config/cloneDeleteFlow.svelte';
   import { formatInstant } from '$lib/format/date';
   import { createPackList } from '$lib/packs/packListController.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import type { PromptPackSummary } from '$lib/types_packs';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
@@ -45,10 +45,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader
-    title="Prompt packs"
-    back={{ label: 'Settings', href: projectHref('/settings') }}
-  />
+  <PageHeader title="Prompt packs" back={backTo('/settings')} />
   <p class="text-body text-fg-2">
     A prompt pack holds the instructions the VLM gets for classifying items and checking
     regions. Open a pack to edit it, test it on a crop and make it the active one.

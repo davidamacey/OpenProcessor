@@ -21,7 +21,7 @@
   import { openVocabAvailability } from '$lib/openVocab/openVocabAvailability.svelte';
   import { OPEN_VOCAB_ACTIVE_COPY } from '$lib/openVocab/openVocabCopy';
   import { createOpenVocabList } from '$lib/openVocab/openVocabListController.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import type { OpenVocabSummary } from '$lib/types_openVocab';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -66,10 +66,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader
-    title="Open-vocabulary sets"
-    back={{ label: 'Settings', href: projectHref('/settings') }}
-  />
+  <PageHeader title="Open-vocabulary sets" back={backTo('/settings')} />
   <p class="text-body text-fg-2">
     An open-vocabulary set lists things to find by describing them in words: each target
     has a prompt, and optionally the class its hits are stored as. One set is active per

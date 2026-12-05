@@ -287,7 +287,7 @@ describe('ConnectDevicePage', () => {
   it('has a way out: a back link and one primary action when the address is incomplete', () => {
     const root = mountUi(ConnectDevicePage, { params, complete: false });
     expect(root.querySelector('[data-testid="page-back"]')?.textContent).toContain(
-      'Back to the app',
+      'Cropwright',
     );
     const primary = root.querySelector('[data-testid="connect-open-app"]');
     expect(primary?.textContent?.trim()).toBe('Open the app');

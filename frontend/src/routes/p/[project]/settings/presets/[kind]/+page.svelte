@@ -22,10 +22,11 @@
     presetKindBySlug,
     presetPath,
   } from '$lib/presets/presetKinds';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import type { PresetBody, PresetDoc } from '$lib/types_presets';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -65,12 +66,9 @@
     <p class="text-body text-fg-2" data-testid="preset-unknown-kind">
       There is no such kind of preset.
     </p>
-    <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
+    <BackButton {...backTo('/settings')} />
   {:else}
-    <PageHeader
-      title={kind.title}
-      back={{ label: 'Settings', href: projectHref('/settings') }}
-    />
+    <PageHeader title={kind.title} back={backTo('/settings')} />
     <p class="text-body text-fg-2">{kind.blurb} {activationReach(kind)}</p>
 
     <PresetActiveSummary active={list.active} />
