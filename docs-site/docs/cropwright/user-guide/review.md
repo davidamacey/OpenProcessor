@@ -24,7 +24,7 @@ the current filter. A click on a queue opens it in the Review view.
 - **Audit sample**: the crops drawn by an [accuracy audit](./quality.md). Listed
   only while a sample is pending; the project's next step points at it
   otherwise.
-- A **region** queue, labelled by the region profile's display name, when a
+- A **region** queue, labeled by the region profile's display name, when a
   region profile is active.
 
 A queue is a preset of the shared [item filter](./item-filter.md), so the
@@ -50,7 +50,7 @@ filter row when the queue has them.
 
 In the Detections view, `Enter` on a focused card opens Review at that item.
 `Esc` returns to the grid with the card you reached focused, so a confirmed
-item's next neighbour is where you land. A Review opened from a link returns
+item's next neighbor is where you land. A Review opened from a link returns
 to the Detections grid. A `focus=item:<id>` in the address jumps straight to
 the item's real position in the queue, or shows the server's reason it is not
 there.
@@ -91,7 +91,7 @@ won't overwrite it.
 
 A [dataset import](./dataset-import.md)'s **Review imported labels** link lists
 the imported items in the Detections view, narrowed to that import (`import_id`
-is part of the shared filter, so Review honours it too). A
+is part of the shared filter, so Review honors it too). A
 [combine job](./combine-projects.md)'s **Review flagged conflicts** opens the
 Check machine labels queue with the combine-conflict filter on.
 

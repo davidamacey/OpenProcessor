@@ -23,7 +23,7 @@ Pipeline health at a glance.
   vector when **Embed missing vectors first** is ticked, optionally runs the VLM over the
   unvalidated items (**Run VLM labeling stage**, off by default), then finalizes. The
   classifier's confident labels and human validations are never overwritten. A run shows its
-  stage progress and can be paused, resumed or cancelled. Grouping items into clusters is the
+  stage progress and can be paused, resumed or canceled. Grouping items into clusters is the
   separate Clusters run above.
 - **Assist scope** (`AssistScopeBar`) — when the backend advertises a usable
   VLM prompt pack, an optional per-class scope lets you point the

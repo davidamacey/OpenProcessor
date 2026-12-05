@@ -124,7 +124,7 @@ curl -s -X POST http://localhost:4603/curation/projects/nas-photos/ingest/policy
   -H 'content-type: application/json' -d '{"embedding": {"mode": "lazy"}}'
 ```
 
-Re-running the same images costs almost nothing: stored images are recognised by content
+Re-running the same images costs almost nothing: stored images are recognized by content
 hash and reported as `duplicate`. If the policy was wrong, delete the project and start
 over, since a policy change does not rewrite stored items.
 
@@ -151,7 +151,7 @@ is `http://localhost:4603/curation`.
 | `--poll-interval S` / `--no-wait` | Progress interval (2 s); start and exit. |
 | `--show-failures N` | Failed images printed at the end (20). |
 
-Exit codes: `0` completed, `1` completed with failed images, `2` failed, `130` cancelled.
+Exit codes: `0` completed, `1` completed with failed images, `2` failed, `130` canceled.
 
 For a share the server cannot mount, `scripts/curation/ingest_upload.py --root DIR`
 uploads the bytes from the client; they are copied into the project's upload root, so
@@ -186,7 +186,7 @@ curl -s "$B/<run_id>/failures?offset=0&limit=100"
   A run with any ends `completed_with_errors`, so an all-symlink folder never looks clean.
 - **Cancel:** stops after the batches in flight; stored images stay. In the script,
   Ctrl-C once cancels, twice detaches.
-- **Resume:** start the **same source** again. An interrupted, failed, cancelled or
+- **Resume:** start the **same source** again. An interrupted, failed, canceled or
   `completed_with_errors` run continues (`resumed: true`); stored images are skipped. A
   cleanly completed source starts a new run.
 - **One run at a time per project:** a second start gets 409 `bulk_ingest_busy`.

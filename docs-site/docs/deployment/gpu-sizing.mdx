@@ -21,7 +21,7 @@ A profile (`minimal`, `small`, `standard` or `full`) is a set of **Triton model 
 does not choose which models exist. `scripts/setup.sh` and the installer detect your
 GPU and pick one from the **free** VRAM of the Triton card. OCR is installed on every profile. The
 library's image encoder is chosen with `--encoder pe|mobileclip|both`: PE-Core where it fits next to the
-profile's models, else MobileCLIP2-S2 (Apple's research licence; the option is your acceptance). The plan
+profile's models, else MobileCLIP2-S2 (Apple's research license; the option is your acceptance). The plan
 the installer prints names it on its `ENC` line and counts the memory of each installed encoder on a `MEM`
 line; PE-Core is installed with the `curation` tier or as the library encoder. Which tiers fit is in
 [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both).
@@ -50,7 +50,7 @@ photo on a 282 MiB pool, the earlier smallest size, ran out of device memory. Th
 photo's decoded frame and the resample scratch of its widest output (`rows` times the widest
 output times 12 bytes; 1,600 pixels, the largest stored rendition): 600 MB, or 572.2 MiB, for a
 square 100 MP photo, the worst shape. With the 10 percent headroom the lane rule uses that is 630 MiB.
-The pool cap holds the budget, the colour tables outside it (2 of 48 MiB, below) and the engine's
+The pool cap holds the budget, the color tables outside it (2 of 48 MiB, below) and the engine's
 weight sets (about 0.2 MiB, counted as 1): 630 + 96 + 1 = 727 MiB. A photo whose frame needs more than the
 budget is refused as `over_budget` and fails alone with that reason; so is a photo the card refuses
 while it holds the whole budget (waiting cannot help it). A card that is only busy with other photos
@@ -80,7 +80,7 @@ needs about 8,970 MiB (about 9 GB): an 8 GB card is not supported for now. The 8
 is the installer's planning figure, not a measurement; it is measured when the model lineup changes.
 `./openprocessor gpu plan` shows the engine's share.
 
-A photo tagged with a wide-gamut colour profile (Display P3, Adobe RGB) is converted to sRGB on
+A photo tagged with a wide-gamut color profile (Display P3, Adobe RGB) is converted to sRGB on
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
@@ -124,7 +124,7 @@ then each one loaded alone and the Triton process read through NVML. Triton with
 | `arcface_w600k_r50` / `_uint8` | 88 MB | 128 | 714 / 700 |
 
 The engine file is not the card memory. A model's share is its weights plus the working memory
-TensorRT reserves for the largest batch of its optimisation profile, and that working memory grows with
+TensorRT reserves for the largest batch of its optimization profile, and that working memory grows with
 the input size and the batch. MobileCLIP2-S2's image tower has few weights (75 MB) but keeps
 high-resolution feature maps in its early convolution stages at batch 32, so it takes more than PE's
 644 MB ViT. Each "alone" figure also holds that model's own share of the TensorRT runtime, so the sum

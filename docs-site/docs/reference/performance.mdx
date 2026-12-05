@@ -63,7 +63,7 @@ with fixes merged; the rerun has not happened.
 | Engine alone on 20 MP photos, after the host-cost changes | set P, 32 in flight, direct to the model server, 32 engine threads | 46 to 48 photos per second, the card 94 to 96 percent busy (26 to 33 and 61 to 76 percent before); COCO 25.9, encoder-bound |
 | Text search tower | engine side, batch 1, synthetic tokens | TensorRT FP16 1.37 ms p50; ONNX Runtime CPU 46.1 ms p50 |
 | Engine memory when idle | 40 GB-profile sizes / the earlier smallest sizes (pool 64 MiB, budget 64 MiB; they failed photos and were replaced on 19 November, the new smallest sizes are to be measured) | 3,340 MiB / 348 MiB |
-| Colour conversion to sRGB | 14.6 MP frame | 0.46 ms on the GPU; 48 MiB per distinct profile (2 kept) |
+| Color conversion to sRGB | 14.6 MP frame | 0.46 ms on the GPU; 48 MiB per distinct profile (2 kept) |
 
 ## Results and robustness of the engine
 

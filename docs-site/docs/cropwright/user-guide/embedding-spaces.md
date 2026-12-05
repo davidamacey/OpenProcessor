@@ -14,7 +14,7 @@ retires spaces. The routes and refusals are in the
 
 - **Spaces.** One table per target that has spaces: the encoder and size, the role (primary,
   optional, candidate), the status, when it became ready and how many documents hold a vector.
-- **Encoders.** The encoders this deployment can serve, with their sizes and licence. One that
+- **Encoders.** The encoders this deployment can serve, with their sizes and license. One that
   cannot be used now says why.
 - **Register a space** picks an encoder and a target (and a smaller size when the encoder offers
   one) and starts the build. Pressing it twice does not start two builds.
@@ -22,7 +22,7 @@ retires spaces. The routes and refusals are in the
   and skipped, as the server reports them, until the job ends, whether it was started on this
   page, from the API or from another tab. A space whose last build has ended shows that run's
   status and mode.
-- **Restart or backfill** starts a failed or cancelled build again, or embeds the documents a
+- **Restart or backfill** starts a failed or canceled build again, or embeds the documents a
   ready space lacks.
 - **Cancel build** stops a running build. Without "abandon" the space stays building and can
   be restarted as a backfill; with it, the space is marked failed and its partial vectors are cleared.

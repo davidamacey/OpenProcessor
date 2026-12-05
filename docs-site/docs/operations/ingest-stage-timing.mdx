@@ -13,7 +13,7 @@ change can be attributed to a stage rather than guessed.
 
 ## The counters
 
-Two counters, both labelled `stage`, on the engine's metrics port (4613 on the
+Two counters, both labeled `stage`, on the engine's metrics port (4613 on the
 host in the default compose file, the `frame-engine` job in Prometheus):
 
 | Series | Meaning |
@@ -89,7 +89,7 @@ stack:
   each time, `--drop-cache` drops the manifest files from the page cache
   before each repetition, and the report records the host load average
   (`noisy` when the 1-minute load at the start is above 16), a GPU
-  utilisation median and a `frame_engine_stages` block (seconds, images, mean
+  utilization median and a `frame_engine_stages` block (seconds, images, mean
   and share per stage, from the engine's counter delta; needs
   `--frame-engine-metrics-url`). `--clients N` posts N batches at once (one batch at a time leaves
   the API under-driven; use 4 for throughput).

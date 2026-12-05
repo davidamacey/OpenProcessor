@@ -7,7 +7,7 @@ title: Memories and calendars (developers)
 
 Routers: `library_events.py`, `library_calendar.py`, `library_create.py` (memories, music, featured),
 `library_places.py`, `library_tracks.py`, `library_videos.py`, `library_video_playback.py`
-(`src/routers/curation/`). Routes are under `/curation/projects/{project}/library` (`{L}`). Behaviour in
+(`src/routers/curation/`). Routes are under `/curation/projects/{project}/library` (`{L}`). Behavior in
 full: [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md),
 sections "Calendars", "Memories", "Featured photos", "Memories from your words", "Memory slideshow
 timeline", "Music and slideshow renders", "Events and trips".
@@ -31,7 +31,7 @@ timeline", "Music and slideshow renders", "Events and trips".
 
 ## Rules a change must keep
 
-- **Catalogue and feed.** The nightly build stores every memory it can make; once a day, in the
+- **Catalog and feed.** The nightly build stores every memory it can make; once a day, in the
   library's day (`time_zone` setting), it picks at most `surfacing.max_new_per_day` (3) for the today
   card, none shown in the last `surfacing.shown_days` (30). The card is read again through the rules at
   every request; a repeat of the job changes nothing already seen.

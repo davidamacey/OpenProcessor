@@ -37,7 +37,7 @@ class-name conflicts are resolved by a mapping you review first. Examples assume
   same disk) under `uploads/combined/<target>/`. Vectors are carried only between embedding spaces
   with the same key; for any other the object is left for re-embedding.
 - **Provenance.** Each item serves `origin_project` (the source whose decision it carries; for an
-  object nobody labelled, the first source that brought the photo), `origin_item_id`,
+  object nobody labeled, the first source that brought the photo), `origin_item_id`,
   `origin_image_id` and `origin_split` (the split that source gave the photo).
   `combine_conflict_origins` lists the `<source>:<item id>` of every disagreeing copy and
   `combine_merged_origins` those merged into the item.
@@ -54,7 +54,7 @@ class-name conflicts are resolved by a mapping you review first. Examples assume
 | `POST /curation/projects/combine/preview` | Dry run; writes nothing |
 | `POST /curation/projects/combine` | Start the job (202) |
 | `GET /curation/projects/combine/{job_id}` | Job status |
-| `POST /curation/projects/combine/{job_id}/cancel`, `/resume` | Cancel a running job / resume an interrupted or cancelled one |
+| `POST /curation/projects/combine/{job_id}/cancel`, `/resume` | Cancel a running job / resume an interrupted or canceled one |
 
 ## Preview
 

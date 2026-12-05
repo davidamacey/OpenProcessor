@@ -74,7 +74,7 @@ The schema route returns every field with ranges; defaults not shown are in
 | Segmenter gating | `gate_hit_rate` (false), `gate_hit_window` (20), `gate_hit_miss_threshold` (15), `gate_hit_sample_floor` (0.1): skip the segmenter for an item class that keeps missing, still sampling it; skipped items are stamped `region_gate_skip` (reprocess filter `region_gate_skipped`); never for a class a human owns |
 | Selection | `max_regions_per_item` (1), `region_nms_iou` (0.5), `auto_confirm_aspect`, `auto_confirm_area_frac` |
 | Text reading | `text_reader` (`vlm_then_ocr`), `text_pattern`, `text_format`, `text_charset`, `text_uppercase`, `text_join`, `text_len_min`, `text_len_max`, `text_stopwords`, `text_min_confidence`, `text_placeholders`, `text_reject_sequences`, `text_crop_margin`, `text_crop_min_height`, `text_min_height_ratio`, `text_border_margin` |
-| OCR | `ocr_rec_model` (the recogniser the engine runs for the profile's text; default `paddleocr_rec_trt_uint8`, checked READY when the profile is saved), `ocr_rec_version`, and the text hint: `text_hint_enabled` (true), `text_hint_aspect_min/max`, `text_hint_len_min/max`, `text_hint_rec_floor`, `text_hint_require_letters_and_digits` |
+| OCR | `ocr_rec_model` (the recognizer the engine runs for the profile's text; default `paddleocr_rec_trt_uint8`, checked READY when the profile is saved), `ocr_rec_version`, and the text hint: `text_hint_enabled` (true), `text_hint_aspect_min/max`, `text_hint_len_min/max`, `text_hint_rec_floor`, `text_hint_require_letters_and_digits` |
 | Other | `human_detector_name`, `human_detector_version`, `secondary_shape_groups`, `assigns_class`, `labels_path` |
 
 The segmenter prompt is one line of plain text, at most 200 characters and 8 comma-separated

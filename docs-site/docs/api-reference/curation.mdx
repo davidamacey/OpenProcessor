@@ -128,7 +128,7 @@ undoable. See [Dataset import](../guides/dataset-import.mdx).
 | GET | `/datasets/imports/{import_id}/issues` | The scan issues, paged |
 | GET | `/datasets/imports/{import_id}/entries` | Per-image ledger rows, paged |
 | POST | `/datasets/imports/{import_id}/cancel` | Stop after the current chunk |
-| POST | `/datasets/imports/{import_id}/resume` | Continue an interrupted or cancelled import (`202`) |
+| POST | `/datasets/imports/{import_id}/resume` | Continue an interrupted or canceled import (`202`) |
 | POST | `/datasets/imports/{import_id}/undo` | Reverse the import |
 
 The mapping is a list of `{dataset_class, action, ...}` rows where `action`
@@ -210,7 +210,7 @@ See [Combine projects](../guides/combine-projects.mdx).
 | POST | `/curation/projects/combine` | Start with the preview body plus `expected_preview_sha` (`409 preview_stale` if a source changed, `422 combine_invalid` with a report). `202 {job_id, target}` |
 | GET | `/curation/projects/combine/{job_id}` | `status`, `phase`, `done` / `total` images, `report`, `next_steps`; also published as `combine.progress` events |
 | POST | `/curation/projects/combine/{job_id}/cancel` | Cancel a running job |
-| POST | `/curation/projects/combine/{job_id}/resume` | Resume an interrupted or cancelled job from its last finished chunk |
+| POST | `/curation/projects/combine/{job_id}/resume` | Resume an interrupted or canceled job from its last finished chunk |
 
 A class is its name. `class_mapping` has one list of `map` / `create` /
 `skip` / `region` rows per source, the same rows a dataset import takes;
@@ -333,7 +333,7 @@ See [Keymaps](../guides/keymaps.mdx).
 | GET | `/review/unmatched_terms` | The same answers, aggregated by term |
 | POST | `/test_holdout/freeze` | Freeze a per-class test split before exporting |
 | GET | `/test_holdout/stats` | Per-class test counts |
-| POST | `/audit/start` | Draw a stratified accuracy-audit sample of machine-labelled crops (`min_per_class`, `sample_size`); `409 audit_no_candidates` when none are eligible |
+| POST | `/audit/start` | Draw a stratified accuracy-audit sample of machine-labeled crops (`min_per_class`, `sample_size`); `409 audit_no_candidates` when none are eligible |
 | GET | `/audit/report` | Detector and VLM precision per class with Wilson 95% intervals, the confusion matrix and `insufficient_sample` flags (`min_per_class`) |
 | POST | `/probe/run` | Active-learning probe predictions (feeds `model_disagreements` and `uncertainty`) |
 | GET | `/probe/status` | Probe status. `/probe/cancel` stops it |
@@ -511,7 +511,7 @@ negative verdict, so the item can be retried.
 | GET | `/export/datasets` | Every export (`kind`, `profile_name`, `export_name`, `dataset_sha`, split counts, `is_current`); an export is named by `{profile_name, export_name}`, never a path |
 | GET | `/export/registry/{artifact}` | Download a frozen artifact of the current export (whitelisted names only) |
 | GET | `/training_cohorts` | Per-class training cohorts (`?class_id=`) |
-| GET | `/training_set` | The project's detectors (name and version) with their switch and counts of objects and labelled objects, and the settings `revision` |
+| GET | `/training_set` | The project's detectors (name and version) with their switch and counts of objects and labeled objects, and the settings `revision` |
 | PUT | `/training_set/detectors` | Save the detectors left out of the training set (`excluded_detectors`, `expected_revision`); the revision is shared with the other settings, so another setting's save makes it `409 revision_conflict` |
 
 ## Training and model comparison
@@ -532,7 +532,7 @@ negative verdict, so the item can be retried.
 | POST | `/train/promote/{job_id}` | Promote a finished run into Triton, behind a quality gate. The model is named for the project (`{slug}__<requested triton_name>`, none for `default`); the final name is returned as `triton_name` in the result and the job status, and is the name `/detect?model_name=` and `DELETE /models/{model_name}` expect. Returns `202` with a `promote_id`: use this job and poll it for UIs and anything behind a reverse proxy (proxies time out near 120 s). `?wait=true` blocks until loaded and warmed (2-3 minutes) and returns `200`; it is for direct API scripting with a client timeout of at least 300 s. A dropped `wait=true` connection abandons the response, not the promote: the load still finishes. The gate-bypass `force` may be sent in the JSON body or as `?force=true` |
 | GET | `/train/promote/{job_id}/jobs/{promote_id}` | Phase of a background promote: `queued`, `exporting`, `loading`, `building`, `warming`, `done` or `failed` |
 | POST | `/train/reload_promoted` | Reload promoted models after a Triton restart |
-| GET | `/bakeoff/eval_datasets` | Eval sets: exports with a labelled test split and frozen external sets. `/bakeoff/trained_models`, `/bakeoff/baseline_models` and `/bakeoff/profiles` list the rest of what can be compared |
+| GET | `/bakeoff/eval_datasets` | Eval sets: exports with a labeled test split and frozen external sets. `/bakeoff/trained_models`, `/bakeoff/baseline_models` and `/bakeoff/profiles` list the rest of what can be compared |
 | POST | `/bakeoff/run` | Queue a comparison for the evaluator |
 | GET | `/bakeoff/runs` | Comparison jobs |
 | GET | `/bakeoff/status/{job_id}` | Job status |

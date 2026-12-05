@@ -82,7 +82,7 @@ answers 202 and finishes in a worker; a delete whose finish never started or fai
 restarted by a sweep (after two minutes, then at most every ten minutes) until the
 project is gone and its slug retired.
 
-A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
+A project is a `workspace` (labeling and training, the default) or a `library` (a photo library).
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
 `PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`. A library hides trashed and hidden
 photos only on its own `/library` routes, so the workspace routes that read photos (images, crops,
@@ -147,7 +147,7 @@ year in every view. With no holiday country set, or a name the place has no holi
 the library's holiday country later does not change a rule already made: delete it and make it again. A text rule needs a word it can match: a text with no word
 (punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
 lists the rules that cover it (`excluded_by`); a photo, its preview, its faces and the things it was
-recognised as still open by id at every level.
+recognized as still open by id at every level.
 
 A second undo of the same delete answers 409 `already_undone`. An undo brings back the rule and refolds
 every photo with a live decision under it, including a decision made while the delete ran; the rule's
@@ -179,7 +179,7 @@ Counts are measured inside a 2 second budget. When one runs over, `n_excluded`, 
 `n_waiting_faces` and the numbers of a preview are `null` (unknown), never 0, and the screen says "Too many
 to count quickly". A person rule's coverage carries `waiting_note` while face detection is off in the
 deployment: the photos wait for faces that will not come until it is turned on. A person rule whose person has
-faces that are hard to recognise (masked, blurred) carries a served sentence, `identity_note`, in the answer of
+faces that are hard to recognize (masked, blurred) carries a served sentence, `identity_note`, in the answer of
 `POST .../library/exclusions` and in its coverage: the rule may bring up more photos than usual to review.
 
 A place rule needs the location policy to store places. Switching the policy to `drop` is refused (409
@@ -202,7 +202,7 @@ the rules again when it copies each page, so a rule turned on after the request 
 photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists, a class rule does so when the
 video holds an object of the class (see Video analysis), and a person rule when a face track of the video is that person's
 (see "People in a video"); a video has no text, place or album rows, so the other kinds do not cover it. The inference API's searches, clusters and
-duplicates over the built-in `core` library honour its rules the same way.
+duplicates over the built-in `core` library honor its rules the same way.
 
 ## Stacks and assisted culling
 
@@ -281,7 +281,7 @@ hundred megabytes): JPEG (also `.jfif`, `.jpe`, `.mpo`
 and Insta360 `.insp`, read as the JPEG they are), PNG, HEIC and HEIF, AVIF, JPEG XL, JPEG 2000
 (`.jp2`, `.j2k`), GIF, BMP, WebP, TIFF, Photoshop (`.psd`) and SVG. A file is decoded by its content, never
 by its name. Limits, each refused by name as an undecodable picture: a Photoshop file is read as its
-merged image only, 8-bit RGB or grey (CMYK, 16-bit and PSB files are refused, and so is a file saved
+merged image only, 8-bit RGB or gray (CMYK, 16-bit and PSB files are refused, and so is a file saved
 without the merged image); an SVG is drawn once at 1600 pixels on white with no script, no external
 reference and no text; an animated JPEG XL, GIF or AVIF shows its first frame.
 `OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table of photo and video types: naming an extension it lacks stops the start.
@@ -386,7 +386,7 @@ longer than 4 hours is not converted, and a server with no working video encoder
 
 ## Video analysis
 
-Every registered video is analysed once by the video engine, newest additions first and across both cards, with no
+Every registered video is analyzed once by the video engine, newest additions first and across both cards, with no
 one watching. A one-minute tick queues as many analysis jobs as the engines have room for: the videos registered in
 the last 24 hours first, then the backlog by capture time, newest first, one library at a time in turn. Each job
 holds one stream to an engine, sends each still the engine keeps to the photo engine (the same models and the
@@ -398,24 +398,24 @@ sharpest still of the first third) becomes the video's thumbnail, and the video 
 A video the engine refuses is final and says why in words: it cannot be read, it is too long (6 hours) or too
 large (8,192 pixels a side), too much of it is damaged, or the engine stopped three times with it in flight.
 A video in a codec the graphics card cannot decode is first copied to a form it can (an analysis copy kept
-beside the prepared versions, never played) and then analysed. An engine that is down is waited for (1, 5 and 15
+beside the prepared versions, never played) and then analyzed. An engine that is down is waited for (1, 5 and 15
 minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
 videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
 you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
 lists the engines. While no engine answers the tick's `Status` call, the video's page and tile say that analysis is
 not running on this server and point to the video engine's install steps (INSTALLATION.md, "Video analysis"),
-instead of "Waiting to be analysed".
+instead of "Waiting to be analyzed".
 
 The objects the engine followed are part of the library. A video's page lists each class it holds by name, most
 seen first, with the stretches of the video in which it is seen ("A dog, seen 3 times."). The Objects filter and a
 typed class name ("dog") list the videos holding that class beside the photos that do, and a class merged into
 another counts as the other. The class facet counts a video once per class. A class exclusion rule hides a video
 that holds the class from every list and search (at `block`, from every output made from the library), a video in
-the locked folder is listed nowhere, and a video that is not analysed yet holds no objects.
+the locked folder is listed nowhere, and a video that is not analyzed yet holds no objects.
 
 ### Searching inside videos
 
-A typed search lists analysed videos beside photos in one ranked list. A video is found three ways: by its pictures
+A typed search lists analyzed videos beside photos in one ranked list. A video is found three ways: by its pictures
 (the sampled frames, ranked by the same text tower and the same floor as photos, in the library's encoder),
 by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file, or
 speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
@@ -428,7 +428,7 @@ of one video, pictures first, then text, then captions, then every stretch of th
 
 ### People in a video
 
-The video engine's tracker follows each face through a video; a track never spans a cut. When a video is analysed,
+The video engine's tracker follows each face through a video; a track never spans a cut. When a video is analyzed,
 the face tracks job (`library_video_tracks`, queued after the last window) makes one track per followed face, picks the
 sharpest face of each track as its **exemplar** and places the exemplars in the people of the library as it places a
 photo's faces. Only exemplars are people-visible: the other faces of a track are stored but are in no count, face
@@ -438,7 +438,7 @@ track applies to its exemplar, so to the whole track. A person in one track of a
 for exclusion rules and for what a created output may use, and a video stays out of created outputs while a person
 rule exists until its tracks are done. A video's people state is pending until its faces are grouped: a video has
 its face rows from registration (`face_detector`) and its grouping row once its analysis finishes, so the library's
-people count includes the videos still waiting for their faces, and analysing a video again puts it back to that
+people count includes the videos still waiting for their faces, and analyzing a video again puts it back to that
 start. A face's tile is cut from the kept still of the frame the face was found in, never from the video's poster.
 Forgetting a person removes every face of their tracks and their vectors.
 `GET /curation/projects/{project}/library/videos/{image_id}/people` lists the people of one video with the spans
@@ -482,7 +482,7 @@ Class identity is the name, never the index. Anything that crosses a boundary (i
 combine, export, train, promote) pairs classes by name.
 
 A project's class registry lives in PostgreSQL (`class_registries` and `project_classes`). Writers
-of one project serialise on its registry row, so concurrent class writes never lose a class or give
+of one project serialize on its registry row, so concurrent class writes never lose a class or give
 two classes one id, and ids are never reused. A class name compares by its normalized key (`Car`,
 `car` and `car ` are one class); a deprecated name can be reused by a new active class, and
 restoring a deprecated class while an active one holds its name answers `409`. There is no class
@@ -648,7 +648,7 @@ locked item's, are stored apart from the labels. Dry run by default.
 
 A run over a cluster also returns a proposal: the class most of the sampled
 answers agree on, shown with the distribution, once at least three answers agree past the
-gate (`min_agreement`, default 0.6). Nothing is labelled until you apply it, with a dry-run
+gate (`min_agreement`, default 0.6). Nothing is labeled until you apply it, with a dry-run
 count first (`POST .../assist/runs/{run_id}/apply`). Apply labels the scope's current
 members as you would by hand, skips every locked or validated one, and refuses
 (`scope_changed`) when a new cluster partition has moved the members since the run.
@@ -772,8 +772,8 @@ watcher, a cron schedule or an S3 event webhook. Covers the allow-list
 #### A file edited in place
 
 A watched-folder file is known by its path. When you save over one (a crop, an exposure change) the library keeps
-**one** photo for it: the photo keeps its `image_id`, albums, favourite, titles and the names of its people, and
-everything derived from the pixels (thumbnails, previews, embeddings, faces, colours, text, place, near-copy
+**one** photo for it: the photo keeps its `image_id`, albums, favorite, titles and the names of its people, and
+everything derived from the pixels (thumbnails, previews, embeddings, faces, colors, text, place, near-copy
 stacks) is computed again from the new bytes. Machine faces the engine finds in the same place (overlap of at least
 0.5) are the same faces and keep their person; machine faces with no counterpart are replaced; faces you drew or
 imported stay as they are and, when a crop or rotation moved the pixels under them, the run counts them in
@@ -906,7 +906,7 @@ manifest, a training file, a VLM request or a log.** The item wire has a `captur
 a position (`has_location` says a fix was in the file); `GET /crops/{crop_id}` adds the camera details.
 `GET /crops` (and every route that takes the shared item filter) accepts `taken_from` and `taken_to`,
 inclusive ISO days, matched on the UTC capture time and, where the offset is unknown, on the wall-clock
-time read as UTC (floating time, so a photo near midnight may land on the neighbouring day).
+time read as UTC (floating time, so a photo near midnight may land on the neighboring day).
 
 ### XMP sidecars
 
@@ -958,7 +958,7 @@ its policy serves them (`GET /map` is `available`). The server aggregates positi
 (one grouped read over the stored position, a marker at each cell's centroid, at most 5000 cells per response),
 so a large project never ships its points: `GET /map/cells` answers a GeoJSON FeatureCollection
 (`application/geo+json`) for a zoom and a bounding box; a cell's photos are listed with `GET /images?geo_bbox=` and
-summarised with `POST /selection/summary`, using the cell's served bounds. Both map routes take the shared item filter and `taken_from` / `taken_to`; an item-level predicate is part of the same
+summarized with `POST /selection/summary`, using the cell's served bounds. Both map routes take the shared item filter and `taken_from` / `taken_to`; an item-level predicate is part of the same
 statement, so it has no cap on the photos it matches.
 
 The browser draws the basemap from `OP_MAP_TILE_URL` (default
@@ -1003,7 +1003,7 @@ is never changed and Undo in the activity list brings the earlier span back. A s
 one second answers 422 `video_trim_range`; a trim changed in another window answers 409 `revision_conflict`
 (with `current_revision`). The video's page also carries its `highlight` once the app has chosen one.
 
-Every analysed video gets a highlight: one span of 3 to 15 seconds chosen from its pictures and its sound, by a job
+Every analyzed video gets a highlight: one span of 3 to 15 seconds chosen from its pictures and its sound, by a job
 (`library_video_highlight`) that runs after the analysis. Each sampled frame is scored on how sharp it is, the faces in
 it (their size, and open eyes), how much it moves, a tracked object in view and the loudness of the sound (measured
 once with ffmpeg's `ebur128` filter); the span with the best frames wins, never crosses a cut, and where the sound at
@@ -1040,7 +1040,7 @@ A video's captions are the subtitle streams inside the file (`mov_text`, the kin
 `.srt` or `.vtt` file with the video's name beside it (`clip.mp4` and `clip.srt`). Each becomes a caption track the
 player offers, stored once as WebVTT and its words searchable. A job on the `media_remux` queue
 (`library_video_captions`) makes them: one ffmpeg run per subtitle stream, parsed and written by webvtt-py, queued when
-a video has been analysed and again when a new subtitle file is found beside it. A video keeps at most 20 tracks; a
+a video has been analyzed and again when a new subtitle file is found beside it. A video keeps at most 20 tracks; a
 subtitle file over 2 MB or 20,000 lines, or one that is not SRT or WebVTT, is left out and the job's result says why
 in a plain sentence. A track the file no longer has is removed with its WebVTT. The tracks are the `captions` of
 `GET /curation/projects/{project}/library/videos/{image_id}`; each `url` is
@@ -1058,10 +1058,10 @@ like) with a confidence of at least 0.5: about 4.4 million places for the world 
 once loaded (the download is a CSV of up to about 375 MB). The data set is never part of an image: it is a download you
 choose, and until you start it a photo names its town only. `GET /curation/projects/{project}/library/points` serves the
 sentence for the state, the offer with its sizes, what is loaded, the last install with its phase and progress, and the
-licence and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
+license and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
 as the job `library_points` (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; `countries` keeps only those two-letter country codes, omitted
-keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
-Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
+keeps the world). The job downloads with a SHA-256 check, refuses a file whose licenses are not CDLA-Permissive-2.0,
+Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or canceled install leaves the set as it was) and
 reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` (the command line of `src/services/points_fetch.py`) then
 `python -m src.services.library.points_load DIR`.
 
@@ -1071,10 +1071,10 @@ Overture bucket as the [Overture DuckDB guide](https://docs.overturemaps.org/get
 the network), keeps the landmark classes and the confidence floor of `src/domain/points_of_interest.py`, and writes
 `points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
 Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
-carries a licence outside the three permissive ones. Publishing the three files as the assets of the GitHub release
+carries a license outside the three permissive ones. Publishing the three files as the assets of the GitHub release
 `points-<release>` is the owner's decision; until it is done, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
 
-The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
+The place job names the nearest landmark within 100 meters, only under the location policy `store` (`store_coarse` and
 `drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
 filter takes `point:<id>`, where `<id>` is the landmark's stable Overture id (a GERS id, a UUID: [Overture GERS](https://docs.overturemaps.org/gers/)), never a row number, so a saved search or a smart album that names a landmark keeps meaning that landmark after the data set is installed again or replaced by a newer release. A filter that names a landmark the loaded data set lacks is refused with a sentence. Treat the key as opaque. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
 landmark was right for 14, wrong for 8 and not verifiable from the picture for 28. House numbers are not part of this
@@ -1092,14 +1092,14 @@ geotagged street photos from Wikimedia Commons:
 ```
 
 The committed manifest pins 52 photos at twelve sites (two of them in Berlin, about six kilometres
-apart, so the map merges cells at city zoom). Each entry records the title, the author, the licence
+apart, so the map merges cells at city zoom). Each entry records the title, the author, the license
 (`LicenseShortName` and its URL), the Commons description page, the file's SHA-256, the camera's own
 GPS position and the capture time from its EXIF. A photo is kept only when it is a JPEG, its
-licence is CC0, public domain, CC BY or CC BY-SA, its EXIF carries `GPSLatitude` and `GPSLongitude`
+license is CC0, public domain, CC BY or CC BY-SA, its EXIF carries `GPSLatitude` and `GPSLongitude`
 within 0.02 degrees of the position Commons lists, and its title names a street scene, so the
 detector finds objects in it. With a manifest present the script downloads exactly the pinned files
 and checks every hash. The images go to the gitignored `data/samples/` directory with a
-`CREDITS.csv`; never commit them. The photos keep their authors' licences: show the credits where
+`CREDITS.csv`; never commit them. The photos keep their authors' licenses: show the credits where
 you show the photos. The fetch needs the network; a recorded Commons answer drives its offline
 tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest), and the Map view
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
@@ -1131,7 +1131,7 @@ finishes the sign-in with `POST {L}/calendar/accounts/google/complete`. If your 
 computer than the one that runs OpenProcessor, that address does not load there: the answer says
 `browser_hint: "paste"`, and you paste the address from the browser's address bar into Cropwright. The sign-in
 is good for ten minutes and for one use (`400 oauth_state_invalid` otherwise); leaving a box unticked is
-`400 oauth_scope_missing` and cancelling is `400 oauth_cancelled`. Your calendars are listed, all switched
+`400 oauth_scope_missing` and canceling is `400 oauth_cancelled`. Your calendars are listed, all switched
 off until you pick.
 
 **Pick calendars and sync.** `GET {L}/calendar/accounts/{account_id}/sources` lists the calendars and
@@ -1168,7 +1168,7 @@ between two dates (inclusive, at most 800 days), in start order, a page at a tim
 at its own local time, an all-day entry as a date. A recurring entry (a birthday that repeats every year) is
 listed by its occurrences: when a calendar is synced, Google is asked for the occurrences of each recurring
 entry from your oldest photo (a year back when the library has none) to a year ahead, and each is stored as an
-entry of its own, so an occurrence you cancelled or moved in Google is as Google lists it. At most 2,000
+entry of its own, so an occurrence you canceled or moved in Google is as Google lists it. At most 2,000
 occurrences are kept per recurring entry; the sync reports a rule that lists more as `capped`. The title of a private entry is shown as "Private". The
 accounts answer carries the words for the account kinds, account states and match states
 (`labels`), so a screen shows no word of its own.
@@ -1284,29 +1284,29 @@ A list can also be narrowed by file size, with a smallest and a largest size in 
 looked for. The album list shows it with its title and no count; opening it is `GET {L}/search?smart_album=<its id>`, which
 searches the words (or finds photos like the example) again on the library's current encoder, so a change of encoder is
 followed. If the example photo was erased the search says so and runs without it. A filter term the saved rule cannot say
-(a map box, an album, stacks or low quality, a folder, a file size, a colour, the trash and hidden lists) is refused by name
+(a map box, an album, stacks or low quality, a folder, a file size, a color, the trash and hidden lists) is refused by name
 rather than dropped.
 
 **Ready-made rules.** `GET {L}/rules/presets` lists rules a person can start an album from, each with a title, a help line
 and the rule itself: photos with no place, photos in no album, photos taken on this day, screenshots, documents and
-receipts, and favourites without a keyword. Saving one is the ordinary smart album save, and its list is the same as the
+receipts, and favorites without a keyword. Saving one is the ordinary smart album save, and its list is the same as the
 rule written by hand. A ready-made rule that needs a field the library does not serve is not offered. Three fields were
 added to the rule grammar for them: `not_in_album` (the photo is in no album), `has_keyword` (the photo has, or lacks,
 a keyword) and `utility` (the photo is a member of an active utility meaning, so it needs the meanings of chapter 5).
 Videos are not a ready-made rule: a photo list holds no videos, they have their own list.
 
-**Colours.** The engine reads the colours of every photo it ingests from the same picture it measures sharpness on, with no
+**Colors.** The engine reads the colors of every photo it ingests from the same picture it measures sharpness on, with no
 extra decode and no model: each pixel is named by a fixed rule on its lightness, chroma and hue in CIELAB (the `lch3` model of
-`docs/design/colour_naming_v2_plan.md`: an achromatic centre, hue sectors split by lightness, and an unnamed class for muted,
-skin-like or beige pixels that counts toward no colour). The eleven colours are black, white, grey, red, orange, yellow,
-green, blue, purple, pink and brown (the terms of Berlin and Kay). A colour's strength in a photo is half its share of the
-whole picture plus half its share of the picture's centre (the middle 60% of each side); the photo keeps up to three colours of
-strength at least 0.08 (black, white and grey need 0.35), strongest first. `GET {L}/colours` serves the colours with their
+`docs/design/colour_naming_v2_plan.md`: an achromatic center, hue sectors split by lightness, and an unnamed class for muted,
+skin-like or beige pixels that counts toward no color). The eleven colors are black, white, gray, red, orange, yellow,
+green, blue, purple, pink and brown (the terms of Berlin and Kay). A color's strength in a photo is half its share of the
+whole picture plus half its share of the picture's center (the middle 60% of each side); the photo keeps up to three colors of
+strength at least 0.08 (black, white and gray need 0.35), strongest first. `GET {L}/colours` serves the colors with their
 labels and swatches and how many photos have none read yet, with a sentence; every list takes `colour`, any of those names,
 and an unknown name is refused with the list. `GET {L}/colours/{colour}/photos` is what a person sees when they pick one
-colour: the photos that clearly show it, strongest first (the newest added first among equals), paged by cursor, narrowed by
-the other filter terms; a name no colour has is `422` with the served list. No job reads colours of a photo already stored (the
-engine's steps have no job to run again), so a photo ingested before colours were read has none until it is ingested again.
+color: the photos that clearly show it, strongest first (the newest added first among equals), paged by cursor, narrowed by
+the other filter terms; a name no color has is `422` with the served list. No job reads colors of a photo already stored (the
+engine's steps have no job to run again), so a photo ingested before colors were read has none until it is ingested again.
 
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
@@ -1378,7 +1378,7 @@ result counts them per kind in `cleaned`. A memory is removed only when all of t
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a
-memory that stays, see above, which is removed whether it was shown or not). A saved, edited or rendered memory is never removed, nor is a recently shown one unless an identical memory you also saw stays in its place. A stopped or cancelled build removes nothing. Each batch
+memory that stays, see above, which is removed whether it was shown or not). A saved, edited or rendered memory is never removed, nor is a recently shown one unless an identical memory you also saw stays in its place. A stopped or canceled build removes nothing. Each batch
 locks the memories it removes and decides again after the lock: an edit that lands first keeps the memory, and an
 edit sent while a batch holds it waits and then answers `404`, so no edit is lost silently.
 
@@ -1467,7 +1467,7 @@ utility photo is in it only when you add it; a photo you took out stays out. It 
 stack test).
 
 `GET {L}/calendar/albums` lists the suggestions, newest entry first. An entry is suggested once it has started
-(not when it ends, so an entry whose photos arrive during the trip is not missed), is not private, not cancelled,
+(not when it ends, so an entry whose photos arrive during the trip is not missed), is not private, not canceled,
 not a working-hours type and from a calendar that is switched on, and holds at least 8 photos. At most 50
 suggestions exist at once; the rest wait. `POST {L}/calendar/albums/{smart_album_id}/save` keeps one and
 `.../dismiss` drops it for good (the entry is never suggested again). `POST {L}/calendar/albums` makes the album of
@@ -1620,20 +1620,20 @@ again after it was killed finds the memory it made and makes no second one; two 
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,
 a cut or a dissolve, a pan and zoom, an optional chapter title and caption), an end card for a track whose
-licence asks for a credit, and the music. The server builds it with pure code from the memory's photos and
+license asks for a credit, and the music. The server builds it with pure code from the memory's photos and
 their stored boxes; no picture is opened.
 
 `GET {L}/memories/{memory_id}/timeline` answers the timeline, its `beats` (the beat times of its track; empty
-when the timeline has no analysed track: cuts are then placed by duration), a `preview_urls` entry per shot
+when the timeline has no analyzed track: cuts are then placed by duration), a `preview_urls` entry per shot
 and its `revision`. A memory nobody has edited answers a timeline built on read at `revision` 0: the
-default track (the analysed track of the memory's mood, closest in length) is decided first and its beat
+default track (the analyzed track of the memory's mood, closest in length) is decided first and its beat
 grid places the cuts, so the timeline names the track and the end card carries its credit; a person's saved
 timeline keeps its own cuts and track. A shot is held for 2, 4 or 8 beats of
 the track, whichever is closest to 2.25 seconds at its tempo (the longer on a tie), so every cut is on a
 beat; with no beats a shot is held 2.4 seconds. Each shot is framed so that no face is cut: a crop of the
 preset's shape that keeps every face with a margin, a slow pan and zoom of at most 12 percent inside it,
 and, when no crop can keep the faces, the whole photo on a blurred fill (`[0, 0, 1, 1]` for `from` and `to`).
-Two neighbouring shots of one chapter that are cut together and both hold a face are framed so the face
+Two neighboring shots of one chapter that are cut together and both hold a face are framed so the face
 stays in place across the cut; a join that cannot line up is a dissolve.
 
 `PUT {L}/memories/{memory_id}/timeline` saves the person's timeline, as one operation `memory_timeline_edit`
@@ -1675,13 +1675,13 @@ music is ducked under it by a sidechain compressor (`sidechaincompress`: about 1
 back 0.6 seconds after the sound ends) and mixed with it. A clip whose video has no sound, or that the timeline
 marks without sound, leaves the music as it is.
 
-- **Music.** A track is a file with its licence (`own`, `public_domain`, `cc0`, `cc_by`, `other`), an optional
-  mood (`calm`, `warm`, `upbeat`) and, once analysed, its beats. The beats come from Beat This! (MIT code,
+- **Music.** A track is a file with its license (`own`, `public_domain`, `cc0`, `cc_by`, `other`), an optional
+  mood (`calm`, `warm`, `upbeat`) and, once analyzed, its beats. The beats come from Beat This! (MIT code,
   CPU, in the render image); the analysis runs once per track as job `library_music_analyse`. A starter set
   of six CC0 tracks (two per mood, from a public archive, each checked against its pinned SHA-1 and size
   before it is stored) is fetched on first use. A memory with no chosen track gets the track of its mood
   whose length is closest to the slideshow's, then the lowest track key; with no track of the mood it falls
-  back to tracks with no mood, and with none at all the video is silent. A track whose licence asks for a
+  back to tracks with no mood, and with none at all the video is silent. A track whose license asks for a
   credit (anything but public domain and CC0) puts its attribution, or `Music: <title> by <artist>, <licence>`,
   on the end card.
 - **The music routes.** `GET {L}/music` lists the library's tracks (at most 500, oldest first, the starter
@@ -1691,12 +1691,12 @@ marks without sound, leaves the music as it is.
   until the beats are found. A `cc_by` track needs its `attribution`. `DELETE {L}/music/{track_id}` removes a
   track and its files (a render already made keeps its file; a starter track answers `409 starter_track`).
   `GET {L}/memories/{memory_id}/music/suggested` answers the track a render of the memory uses when none is
-  chosen, picked among the analysed tracks as described above; it is null until the first starter track is
-  analysed. `GET {L}/memories/{memory_id}/timeline` serves the `beats` of the timeline's track.
+  chosen, picked among the analyzed tracks as described above; it is null until the first starter track is
+  analyzed. `GET {L}/memories/{memory_id}/timeline` serves the `beats` of the timeline's track.
 - **The render routes.** `POST {L}/memories/{memory_id}/renders` (`preset`, optional `length`) freezes the
   timeline the timeline route serves now, framed for the preset, and queues `library_render`; it answers
   `202` with the `render_id` and the job. With no track chosen it uses the suggested track, and a track
-  whose licence asks for a credit puts it on the end card. `GET {L}/renders/{render_id}` serves the
+  whose license asks for a credit puts it on the end card. `GET {L}/renders/{render_id}` serves the
   `status` (`queued`, `running`, `done`, `failed`, `stale`), the `encoder` that ran and, once done, the
   `file_url`; the rules are applied as they stand at the read, so a render that holds a photo that is no
   longer allowed reads `stale` with no `file_url`. `GET {L}/renders/{render_id}/file` sends the MP4 with
@@ -1775,7 +1775,7 @@ over its time budget says `*_unknown` and is never zero.
 
 ## People: draw a face the detector missed
 
-`POST .../library/photos/{image_id}/faces` takes `box` (normalised `x1, y1, x2, y2` of the displayed photo) and
+`POST .../library/photos/{image_id}/faces` takes `box` (normalized `x1, y1, x2, y2` of the displayed photo) and
 either `person_id` (an existing person) or `name` (a new person). The engine looks for a face in the box with one
 call of the face branch at a score floor of 0.05, over the whole photo and over the box itself (grown by 0.4 of its
 side on each side and enlarged to the detector's input); the detection that overlaps the box most (intersection
@@ -1817,7 +1817,7 @@ count is not the number of faces now.
 Lightroom, digiKam and Picasa write the name of a person and the area of the face into the photo, or into the
 `.xmp` sidecar beside it, as a Metadata Working Group region list
 ([ExifTool MWG tags](https://exiftool.org/TagNames/MWG.html): `RegionInfo`, `AppliedToDimensions`, and per region
-`Area` (centre and size, normalised), `Name`, `Type`); Windows Photo Gallery writes Microsoft's
+`Area` (center and size, normalized), `Name`, `Type`); Windows Photo Gallery writes Microsoft's
 `RegionInfoMP`, which is read only from a file that has no MWG list. The library setting `face_regions_import`
 (off by default) brings those names in:
 
@@ -1830,7 +1830,7 @@ Lightroom, digiKam and Picasa write the name of a person and the area of the fac
   any other size, or no size on a photo that needs an orientation, imports **no** region of that file and is
   counted ("region size does not match the photo"). A face in the wrong place is worse than a face not imported.
 - A region goes to the detected face it overlaps best (at least 0.3 intersection over union); a region over no
-  face becomes a face of its own (analyser `face_region_import`, no landmarks and no score, so it is never
+  face becomes a face of its own (analyzer `face_region_import`, no landmarks and no score, so it is never
   grouped). The person is the live person with that name (compared by name key), else a new named person. The
   face is confirmed with a claim of the `import` actor, so grouping never moves it and a person's own decision
   (a rejection, a move, a rename) outranks it; a face the library already confirmed is left alone.
@@ -1872,11 +1872,11 @@ home) by time and place alone, and keeps an event's identity when new photos arr
 The rules: a new event starts after a gap in time that is large against the local shooting rate (the PhotoTOC rule
 with `K = log 17` and a window of 10 photos either side; a gap under 30 minutes never splits and one of 12 hours
 always does), and where consecutive photos with a position are more than 50 km apart with a gap above 30 minutes.
-An event of fewer than 3 photos joins its nearer neighbour when the gap is within 2 hours and no place boundary
+An event of fewer than 3 photos joins its nearer neighbor when the gap is within 2 hours and no place boundary
 lies between. Time zones and daylight saving never split an event: gaps are measured on the UTC time (a photo
 with none takes the clock offset of the photo before it). A trip is a run of events more than 100 km from the home
-place that touches at least two local days. With the location policy `drop` there are no places, centres or trips;
-with `store_coarse` an event's centre is rounded like the positions. The home place is the person's `home_place`;
+place that touches at least two local days. With the location policy `drop` there are no places, centers or trips;
+with `store_coarse` an event's center is rounded like the positions. The home place is the person's `home_place`;
 until one is set the photos suggest it once (the place with most night-time photos, 22:00 to 06:00), shown in the
 settings answer as `home_place_suggestion` and never used as a setting by itself.
 
@@ -1968,10 +1968,10 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
 - **Chinese.** Each ideograph is a word of its own and adjacent ideographs join, so a name such as 安娜 or 北京 is
   matched against the library's names as a run of one to four ideographs. A name of five or more ideographs, and
   words after the sixtieth ideograph, are not matched.
-- **What goes to a model.** The sentence, without what the search recognised as a name, is translated to English by
+- **What goes to a model.** The sentence, without what the search recognized as a name, is translated to English by
   the library's active vision model, asked text only, so the English can be encoded by the same text tower as before.
-  A person, place, album, keyword, camera or date the search recognised is not sent; everything else is sent as you
-  typed it, the small words and a recognised object or meaning included, so the model translates a sentence (an
+  A person, place, album, keyword, camera or date the search recognized is not sent; everything else is sent as you
+  typed it, the small words and a recognized object or meaning included, so the model translates a sentence (an
   unknown nickname, a misspelt name, a person you hide, a place no photo in view holds go as typed too). With
   `local` they go only to a model on this computer; with `hosted_text_only` also to a model elsewhere, as text, never
   a picture. At most 200 characters are sent. Translations are not counted in the model usage table and nothing
@@ -1981,7 +1981,7 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
   the model is not on this computer under `local`, or the translation did not arrive in time (2 seconds for the
   gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
   searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
-- **Limits.** A one- or two-word search in another language is recognised less often than a sentence ("mi perro"
+- **Limits.** A one- or two-word search in another language is recognized less often than a sentence ("mi perro"
   can read as English). The detector (Lingua 2.2.0) first uses a high minimum relative distance, which keeps every
   English word English but leaves most short foreign words unsure; those are read again from Lingua's confidence
   values and counted foreign when the best language is not English and English holds under 0.08 of the probability
@@ -1991,8 +1991,8 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
   are sent on to the translator (before: 21, 30, 35, 21 and 20), 148 of the 223 Latin-script words, in the right
   language in 131 cases; a miss is searched untranslated. 78 of 80 three- to six-word phrases are found. The test
   floors are these rates rounded down to 0.05. A
-  running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
-  Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
+  running labeling batch shares the model, so it can make a translation time out; the search then answers untranslated.
+  Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalog models were
   not measured for it. The language detector adds about 290 MB to the API image.
 
 ## What is this?
@@ -2013,10 +2013,10 @@ cleared within the hour.
   If both slots of the interactive worker stay busy for 60 seconds the job fails and the read says "Busy, try again".
   `GET .../library/photos/{image_id}/lookup/{job_id}` answers `LookUpAnswer`: a `state` (`running`, `done`, `failed`,
   `unavailable`), the `answer` (at most 400 characters: "name (scientific name)" or "not sure"), the served `caveat` and
-  the `model_label` (the catalogue name of the model the endpoint runs). A photo that is trashed or under a hide rule is
+  the `model_label` (the catalog name of the model the endpoint runs). A photo that is trashed or under a hide rule is
   `404`.
 - **No model is recommended.** The look-up uses whatever model the active endpoint runs. On the 300 held-out photos of
-  the evaluation (`docs/research/lookup_eval.md`) no catalogue model was right on 7 of 10 photos or wrong and sure on at
+  the evaluation (`docs/research/lookup_eval.md`) no catalog model was right on 7 of 10 photos or wrong and sure on at
   most 1 of 10 (the larger Qwen model was right on 45 of 100 and wrong and sure on 45 of 100), so the caveat says the
   answer is often wrong and not saved.
 - **Kept an hour.** The answer lives in the job's `result` and the reaper clears it after an hour
@@ -2047,7 +2047,7 @@ not scored. The labels and headings are served in the library's `language`, else
 `kind` says otherwise) with their counts, `GET {L}/meanings/{meaning_id}` is one of them,
 `GET {L}/meanings/{meaning_id}/photos` lists its photos through the library's filter and views (a
 hidden photo never comes back through a thing), `GET {L}/photos/{photo_id}/meanings` lists what one
-photo was recognised as, and `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` takes a wrong
+photo was recognized as, and `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` takes a wrong
 match away as one operation that undo brings back; the removal stays after every re-run. A typed search
 that equals a thing's name, label or phrase also lists that thing's best photos (up to 200). While
 things are on, a photo that is a utility photo (a screenshot, a document, a receipt), or that the
@@ -2066,18 +2066,18 @@ install over the same photos). Snow is true when a caption names snow (a ski or 
 when a cat or dog fills at least 2 % of the frame (a COCO box). Snow's threshold is the lowest cosine whose hits keep a precision of 0.95 on both halves, five points over the 0.90 bar because a visual judge found the caption truth about four points kinder than the eye: 0.175 on PE and 0.22 on MobileCLIP. On the held-out half the PE snow threshold holds precision 61 of 64 (0.95, Wilson 0.87-0.98) and 0.66 of the snow photos (0.14 held 0.88 and 0.88).
 A pet far from the camera or hidden in a dark room scores like a close one, so no cosine keeps it out; pets carry a guard instead: a detected cat, dog, bird or horse whose box covers at least `require_class_min_share` (0.05) of the frame, and two close-up phrases besides the first three. With the guard the threshold falls to the encoder's phrase floor (PE 0.121, MobileCLIP 0.1452), which the rule's 0.95 target reached below the floor, and the guard decides: the box share was chosen on the COCO ground-truth boxes (the detector's own boxes were not read), the fraction with the best PE Wilson lower bound at a recall of 0.9. On the held-out half PE holds precision 112 of 114 (0.98, Wilson 0.94-0.99) and 0.91 of the pets (before: 70 of 76 and 0.48 on the old truth); MobileCLIP 112 of 116 (0.97, 0.92-0.99), 0.91 (before, on the phrase floor, 0.47). Sunset, forest and water are set to 0.20: the
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
-did not accept the caption truth, so they match few photos until a larger labelled set measures
+did not accept the caption truth, so they match few photos until a larger labeled set measures
 them. The five documents and screenshots carry one PE threshold (0.1665), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
-not measured. Screenshots also carry a MobileCLIP2-S2 number: three contrast phrases (a desk with a computer, a room with a TV, a hand holding a phone) keep the photos where a screen is a small part of the frame out of the list, the monitor phrase became "a screenshot of a video game", and a photo is listed at 0.25, the lowest cosine whose hits kept a precision of 0.95 on both halves of the labelled photos (held out 25 of 26, Wilson 0.81-0.99, 0.53 of the screenshots; before, on the phrase floor 0.2447, 22 of 35 and 0.47). Of 50 served MobileCLIP screenshots a visual judge had marked 22 wrong; with the change 4 of the 30 still served are wrong and 18 wrong and 2 right ones drop out. They also carry a keep-out limit (`keep_out`; on PE one limit per meaning, screenshots 0.1205, slides 0.13 and receipts 0.165, and none for documents and whiteboards (their own listing number already holds them), each band only for a photo with at least 1 % of its frame in text (`keep_out_text_min` 0.01), so a photo with less text is let out of it, and a photo whose text was never read keeps today's single limit 0.1374; held out on PE the bands keep out 186 of 189 utility photos (0.984) and 1.15 % of the other photos, where one limit of 0.1374 kept out 2.8 %; on MobileCLIP screenshots 0.178, receipts 0.229 and documents 0.167; held out they keep out 45 of 47 screenshots (Wilson 0.86-0.99, 7.2 % of the other photos), 27 of 30 receipts (0.74-0.97, 1.1 %) and 59 of 60 documents (0.91-1.00, 5.1 %). Whiteboards and slides have none: a whiteboard limit at recall 0.98 is 0.0623, below the search floor, and keeps out 71 % of the other photos, and no labelled slide photo exists to measure one. MobileCLIP lists documents at 0.29 (precision 0.95 on both halves, 20 of 20 held out), whiteboards at 0.33 (13 of 13) and receipts at the phrase floor 0.2447, because no cosine reached 0.95 for them): a photo at or above it that is not
+not measured. Screenshots also carry a MobileCLIP2-S2 number: three contrast phrases (a desk with a computer, a room with a TV, a hand holding a phone) keep the photos where a screen is a small part of the frame out of the list, the monitor phrase became "a screenshot of a video game", and a photo is listed at 0.25, the lowest cosine whose hits kept a precision of 0.95 on both halves of the labeled photos (held out 25 of 26, Wilson 0.81-0.99, 0.53 of the screenshots; before, on the phrase floor 0.2447, 22 of 35 and 0.47). Of 50 served MobileCLIP screenshots a visual judge had marked 22 wrong; with the change 4 of the 30 still served are wrong and 18 wrong and 2 right ones drop out. They also carry a keep-out limit (`keep_out`; on PE one limit per meaning, screenshots 0.1205, slides 0.13 and receipts 0.165, and none for documents and whiteboards (their own listing number already holds them), each band only for a photo with at least 1 % of its frame in text (`keep_out_text_min` 0.01), so a photo with less text is let out of it, and a photo whose text was never read keeps today's single limit 0.1374; held out on PE the bands keep out 186 of 189 utility photos (0.984) and 1.15 % of the other photos, where one limit of 0.1374 kept out 2.8 %; on MobileCLIP screenshots 0.178, receipts 0.229 and documents 0.167; held out they keep out 45 of 47 screenshots (Wilson 0.86-0.99, 7.2 % of the other photos), 27 of 30 receipts (0.74-0.97, 1.1 %) and 59 of 60 documents (0.91-1.00, 5.1 %). Whiteboards and slides have none: a whiteboard limit at recall 0.98 is 0.0623, below the search floor, and keeps out 71 % of the other photos, and no labeled slide photo exists to measure one. MobileCLIP lists documents at 0.29 (precision 0.95 on both halves, 20 of 20 held out), whiteboards at 0.33 (13 of 13) and receipts at the phrase floor 0.2447, because no cosine reached 0.95 for them): a photo at or above it that is not
 listed is still kept out of created outputs. Listing a photo under Receipts is fitted for precision; keeping a
 screenshot out of a memory is fitted for recall, because a memory that loses an ordinary photo still works and one that
 shows a screenshot does not. The limit is the highest cosine that keeps 98 % of the utility photos of the tuning half
 out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); on the held-out half it keeps out
 186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
-2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
+2.9-4.4 %). The truth is the public set above with the labeled photos below 0.1665 judged by eye (an Open Images
 label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
 screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame).
-On MobileCLIP2-S2 receipts are listed at 0.3144, documents at 0.2888 and whiteboards at 0.2991, the lowest cosine reaching precision 0.90 on the tuning half of the labelled photos on the library's stored vectors (held out 9 of 9, 23 of 23 and 19 of 21 listed photos right); screenshots stay at 0.25 because their refit reached 0.884. Event things stay at the encoder's general limit: the one cut the event-meaning research fitted (Fireworks) is withdrawn until it is refitted on the vectors the product stores, and four kinds (picnic, sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
+On MobileCLIP2-S2 receipts are listed at 0.3144, documents at 0.2888 and whiteboards at 0.2991, the lowest cosine reaching precision 0.90 on the tuning half of the labeled photos on the library's stored vectors (held out 9 of 9, 23 of 23 and 19 of 21 listed photos right); screenshots stay at 0.25 because their refit reached 0.884. Event things stay at the encoder's general limit: the one cut the event-meaning research fitted (Fireworks) is withdrawn until it is refitted on the vectors the product stores, and four kinds (picnic, sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
 with it. An unedited copy is saved again from the shipped set when a release changes it; the library then
 finds its things again once (a full pass over its photos). A copy a person edited is left alone.
@@ -2119,7 +2119,7 @@ closed: upload the model again.
 
 When a profile runs several detectors, `GET /curation/projects/{project}/training_set` lists them
 (a detector is a name and a version, so two versions of one model are two switches) with how many
-objects and how many labelled objects each holds, and `PUT .../training_set/detectors` saves which
+objects and how many labeled objects each holds, and `PUT .../training_set/detectors` saves which
 detectors' objects are left out of the training set; the default is every detector in. The choice
 is saved per project and survives a restart. It shares one revision with the project's other
 settings: a save of any other setting makes a stale `expected_revision` answer `409
@@ -2128,7 +2128,7 @@ revision_conflict`, so reload and send again.
 The choice applies to every export. An export (`POST /export/yolo`, its preview and
 `POST /export/single_class`, in item and in region mode) leaves out an object whose box came from
 a detector that is switched off, and its photo's accounting ignores that object as it ignores an
-excluded one, so it never counts as an unlabelled object and `require_fully_labeled_images` never
+excluded one, so it never counts as an unlabeled object and `require_fully_labeled_images` never
 drops a photo for it. A re-detected object follows its current box. Only human-verified objects
 are exported, whatever the choice. A request may send `excluded_detectors` (served ids,
 `name@version`) to replace the saved choice for that one export (`[]` is every detector in; an id
@@ -2142,10 +2142,10 @@ lists filter by `detector_id`, `in_training_set` and `excluded_reason`.
 The readiness counts say what the export would write: `GET .../export/status` serves `can_export`,
 `blocking_reasons` and `n_objects` / `n_objects_capped` (objects a new unfiltered export would
 write with the saved choice, counted to the cap; not `object_count`, the label lines of the last
-export), the dataset checklist counts the exportable and unlabelled objects with the choice, and
+export), the dataset checklist counts the exportable and unlabeled objects with the choice, and
 the training preflight's class balance counts the same objects the export writes. When the choice
 leaves nothing to export but something would be exported without it, the reason says that every
-labelled object belongs to a switched-off detector instead of asking for more labels. A saved
+labeled object belongs to a switched-off detector instead of asking for more labels. A saved
 choice that cannot be read refuses the export, the status and the counts; it never falls back to
 "every detector".
 
@@ -2258,7 +2258,7 @@ environment-variable prefixes are rejected at startup by
 - Text reading and the OCR text hint are not previewed by the profile test route.
 - The trainer needs internet access on first use of a base checkpoint unless you point
   `hyperparameters.model` at a local file.
-- On MobileCLIP2-S2 (the small-card encoder) some events are recognised less reliably than on
+- On MobileCLIP2-S2 (the small-card encoder) some events are recognized less reliably than on
   PE-Core. At the 27 Nov 2026 gate, 7 of 10 made-up event groups got their event meaning, against
   10 of 10 on PE. The three misses were concert, graduation and picnic:
   - Stage-lit concert photos and graduation-ceremony photos score as screenshots, slides or
@@ -2281,7 +2281,7 @@ starts it now; a refresh while one runs answers the running job. A request never
 
 `GET /curation/projects/{project}/library/storage` serves how much room each kind of file takes, per place: the library's
 own folder in the store and each watched folder. The bars are photos, videos, Live Photo clips, thumbnails, prepared
-videos (with the kept stills of analysed frames), saved copies and exports, largest first, with their share of the place's used
+videos (with the kept stills of analyzed frames), saved copies and exports, largest first, with their share of the place's used
 bytes; every label and size is served as words. The same statistics job measures them: the originals from the library's rows, the
 derived files by a walk of the library's folder in the store (a bucket from its listing), one folder at a time within a time
 budget, so a very large store is measured over several runs (a folder the walk could not finish keeps its last figure). The free space
@@ -2348,7 +2348,7 @@ near copy. `GET /curation/projects/{project}/library/cleanup/duplicate_files` li
 by source; the product never removes a file on your folders.
 
 `POST /curation/projects/{project}/library/cleanup/merge` keeps the best photo of each stack of near copies: it takes the
-others' albums, keywords (also those read from the files), favourite, captions and agreed place, and the others go to the
+others' albums, keywords (also those read from the files), favorite, captions and agreed place, and the others go to the
 trash, as one operation one Undo takes back. A dry run says what it would do. A stack is left whole, with its reason, when
 a trained model used one of its photos, when one is in the test holdout, when you marked another photo of it as a pick,
 or when another change holds it.
@@ -2377,7 +2377,7 @@ A Takeout comes in several archives; `--zips` refuses to start when one is missi
 leave the folder or is no zip, and when the export would unpack to more than `--max-unpacked-gb` (default 2,000) or more than
 the free disk; every archive is checked before the first is unpacked. The script reads only the capture time
 (`photoTakenTime`, never the upload time), the position (`geoDataExif`, else `geoData`, marked as a guess), the description,
-and the favourite and archived marks (when the file states them, true or false; a mark it does not state says nothing), and takes albums from the folders (a folder named like `Photos from 2019` is a year,
+and the favorite and archived marks (when the file states them, true or false; a mark it does not state says nothing), and takes albums from the folders (a folder named like `Photos from 2019` is a year,
 `Trash` is skipped). It prints what it could not pair with a metadata file; those photos are still ingested and keep their own
 dates, they just get no details.
 
@@ -2396,7 +2396,7 @@ Make an Immich API key with the permissions `server.about`, `asset.read`, `asset
 in a file; the script sends it only in the `x-api-key` header and never prints it. Nothing is written to Immich. Photos of an
 external library that `--external-path IMMICH_PREFIX=LOCAL_PREFIX` maps are read where this machine sees them; every other original is downloaded
 into `--landing` (a cache: a second run does not download again) and checked against Immich's checksum. Either way the file
-is uploaded to the product. The script reads the local capture time, the position and description Immich holds, the favourite mark and the archive mark (both always stated, so taking one off in Immich takes it off here on the next run),
+is uploaded to the product. The script reads the local capture time, the position and description Immich holds, the favorite mark and the archive mark (both always stated, so taking one off in Immich takes it off here on the next run),
 and the albums (with their descriptions). A time carries a zone only when Immich holds one for the photo;
 otherwise it is a floating wall clock and the batch answer counts it. Videos, Live Photo motion halves, trashed, offline,
 hidden and locked assets, ratings, tags, stacks and Immich's own place names and people are not imported.
@@ -2416,7 +2416,7 @@ re-downloaded `(1)` copy with the same bytes counts once), a folder of unpacked 
 a row of its `Photo Details` CSV pairs only with the file of the same part that has the same name, because the same name
 repeats across parts for different photos. A row that matches two files, or two rows that disagree about one file, pair with
 nothing and are listed; the photo is still brought in and keeps its own dates. The script reads the capture time (the one
-form the note has seen, `Thursday August 29,2013 7:08 AM GMT`; any other zone or form is listed, never guessed), the favourite
+form the note has seen, `Thursday August 29,2013 7:08 AM GMT`; any other zone or form is listed, never guessed), the favorite
 mark (`yes` only; a `no` says nothing) and, from an `Albums` folder, albums named by a CSV with an `imgName` column.
 Hidden photos are skipped and counted; `--include-hidden` brings them in as archived. Photos in Recently Deleted are always
 skipped and counted. Memories, videos and the video half of a Live Photo are not imported. A copy made with Advanced Data
@@ -2432,7 +2432,7 @@ osxphotos export /data/photos-export --sidecar xmp --favorite-rating --directory
 ```
 
 It reads each photo's XMP sidecar (`<name>.jpg.xmp`, or `<name>.xmp`): the description, the capture time (ISO 8601; with a
-zone it is an instant, without one a floating wall clock the answer counts), the position, and the favourite mark (a rating
+zone it is an instant, without one a floating wall clock the answer counts), the position, and the favorite mark (a rating
 of 5, which `--favorite-rating` writes; any other rating says nothing). Each album folder is an album (the last folder name is
 its title; `_`, what osxphotos writes for a photo in no album, is none), and a photo exported into two albums is uploaded
 once. Keywords and named people are counted but not imported: the import has no field for keywords, and a named person comes
@@ -2443,7 +2443,7 @@ albums, memories).
 
 Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
 again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
-place or a favourite you set in the product stays; the batch answer counts it as "kept your change". A Takeout gives times in
+place or a favorite you set in the product stays; the batch answer counts it as "kept your change". A Takeout gives times in
 UTC and no time zone: the library turns them into the photo's own clock by the offset its file holds, and a photo with none
 shows the UTC clock as a floating time (the answer counts those). A position follows the project's location policy, and an
 estimated one never replaces a position the library has. People are not imported by name; a named person comes in through face
@@ -2473,7 +2473,7 @@ To connect it:
 3. In the library's settings, turn on "Send speech to OpenTranscribe" (the library setting `video_transcript`, off by default).
 
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
-that are analysed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or
+that are analyzed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or
 what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
 sent. A video whose transcript is done keeps it while OpenTranscribe is down. A file OpenTranscribe has not finished two days after it
 was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
@@ -2490,7 +2490,7 @@ sweep deletes them when OpenTranscribe answers.
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its
-state now (`on`, `off` or `not_configured`, with the words for the state and the scope): the picture-labelling model endpoint
+state now (`on`, `off` or `not_configured`, with the words for the state and the scope): the picture-labeling model endpoint
 of the library (on only when its address is outside this host and your network), memory titles from a hosted model (the
 library setting `vlm_titles`; text only), Google, CalDAV and web-address calendars (on while an account is connected), the map
 tile server (`OP_MAP_TILE_URL`, fetched by your browser), a bucket for photo storage (`OP_STORAGE_URL`), the starter music
@@ -2519,7 +2519,7 @@ ExifTool: remove deletes the GPS tags and every place name (EXIF GPS, XMP-exif G
 and IPTC), blur rounds the position to two decimals and removes the sublocation and location names; the original in the
 library is never changed, and a photo whose copy could not be made is left out and named in the manifest.
 "Only the picture" (`strip`) is always allowed, because it removes more than any other choice: ExifTool deletes every tag
-(`-all=`) and copies back only the colour profile and the orientation, the copy is read back with every tag listed, and a
+(`-all=`) and copies back only the color profile and the orientation, the copy is read back with every tag listed, and a
 photo whose copy still holds anything else (a format whose details ExifTool cannot remove) is left out and named in the
 manifest, never packed as it was.
 `GET /curation/projects/{project}/library/exports/{export_id}` serves the state, size and expiry and
@@ -2611,7 +2611,7 @@ There is no webhook and no code, and nothing happens that the rule does not say.
   it); `DELETE` removes it; `POST .../automations/{rule_id}/preview` counts the photos the rule in the body would act on now
   and writes nothing; `GET .../automations/{rule_id}/runs` lists what it did; `POST .../automations/{rule_id}/run` runs
   the rule now (one run at a time per library: while one goes on the answer is 409 and says so).
-- A library holds at most 200 rules. A filter may not hold a search by meaning, and an action may not name the Favourites album.
+- A library holds at most 200 rules. A filter may not hold a search by meaning, and an action may not name the Favorites album.
 
 A job (`library_automation`, one at a time per library) starts every five minutes for a library with an enabled rule. For
 each rule it reads at most 10,000 photos after the rule's cursor: the photos in the order they were stored, only those
@@ -2652,20 +2652,20 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
 (`./openprocessor backup target add`): the API has no login and takes no secret.
 
 - `GET /curation/backup` lists every target with its state (`ok`, `never_run`, `failing`, `target_missing`, `target_full`,
-  `wrong_password`, `overdue`, `not_verified`), the sentence and colour (`tone`: `ok`, `warn`, `bad`, `neutral`) the screen shows
+  `wrong_password`, `overdue`, `not_verified`), the sentence and color (`tone`: `ok`, `warn`, `bad`, `neutral`) the screen shows
   for it, what it copies and leaves out and why, its last run, last good backup and size, the library kept from before a
-  restore, and the maintenance state. The words and colours are served; the screen decides none of them.
+  restore, and the maintenance state. The words and colors are served; the screen decides none of them.
 - `PATCH /curation/backup/targets/{target_id}` changes the fields sent: the schedule (`time_zone`, `schedule_hour`,
   `every_hours`), the retention (`keep_daily`, `keep_weekly`, `keep_monthly`), what is copied (`include_originals`,
   `include_state_files`, `include_promoted_models`, `include_install_files`, `include_sources`), `verify_every_days` and
   `enabled`. A time zone this build does not know or a source that does not exist is a 422; originals on a bucket store
   is a 409 with the reason (a bucket's own versioning and replication protect them); a retention that keeps nothing is a 422.
 - `GET /curation/backup/targets/{target_id}/runs` lists what a target did (backups, checks, clean-ups and restore steps), newest
-  first, by `cursor` and `limit`, each with its served sentence and colour. `GET .../restore_points` lists the copies a restore
+  first, by `cursor` and `limit`, each with its served sentence and color. `GET .../restore_points` lists the copies a restore
   can go back to: for each, the phrase a person types to confirm (its date and time in the target's time zone, in words), the
   minutes a restore is expected to take (from the last measured restore, scaled by size; empty before one), and what changed
   in the library since ("about 120 photos and 40 decisions more than then", from the copy's exact counts against the
-  catalogue's estimates now).
+  catalog's estimates now).
 - `POST /curation/backup/targets/{target_id}/run` backs up now and answers the job (`backup_run`); while a backup job is
   already running anywhere in the install, it answers that job. A run copies the database and the files the target includes
   as one consistent copy: the files, then the database read under one snapshot, then the files again, so a photo
@@ -2760,7 +2760,7 @@ when the server can send mail.
 
 What the partner sees is every photo of the library that is shown, in the order it was taken (photos with no date after the
 dated ones): never a photo that is archived, hidden, in the trash, not processed yet, kept out of the library by a rule, or a
-video. There is no favourite, pick, note, text line or person in what they see, and every picture link is under the share's
+video. There is no favorite, pick, note, text line or person in what they see, and every picture link is under the share's
 own address, never the owner's. Counts and months are counted by the same rule as the photos. The partner's side is
 `GET /curation/shared/partners` (the libraries shared with them), `GET /curation/shared/partners/{partner_id}` (title, owner,
 photo count, months), `.../photos` (a page at a time), `.../photos/{image_id}` and its `thumbnail`, `preview`, `full` and
@@ -2768,7 +2768,7 @@ photo count, months), `.../photos` (a page at a time), `.../photos/{image_id}` a
 
 ## Public links
 
-A link lets someone with no account open an album or a few chosen photos: a grandparent, a friend, a neighbour. Only the
+A link lets someone with no account open an album or a few chosen photos: a grandparent, a friend, a neighbor. Only the
 library's owner makes one (`POST {L}/shares/links`). It needs the address this server is reached at (`OP_PUBLIC_URL`):
 beyond this computer that address must be `https`, because a browser keeps the visitor's cookie only over a secure
 connection; on the computer itself plain `http://localhost` is accepted and the answer says the link works there only.

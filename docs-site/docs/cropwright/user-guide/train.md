@@ -24,7 +24,7 @@ Submit a training job against the current export.
 
 ## Past runs
 
-- **Results** — test-split evaluation (labelled by its actual split, "val"
+- **Results** — test-split evaluation (labeled by its actual split, "val"
   vs "test"), per-class table, the confusion matrix image (only when the backend serves its
   URL), an MLflow link (only when the backend serves a public MLflow URL), and
   full lineage (export

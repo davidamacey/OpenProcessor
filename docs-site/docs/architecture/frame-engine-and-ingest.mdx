@@ -31,7 +31,7 @@ encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engi
    under the host decode budget `OP_FRAME_ENGINE_HOST_DECODE_MIB`.
 2. **Reserve the frame's bytes** from the device budget (`photo/budget.rs`, bounded wait; a
    timeout is the overload answer).
-3. **Decode once**; EXIF orientation and the embedded colour profile are applied on the card
+3. **Decode once**; EXIF orientation and the embedded color profile are applied on the card
    (`colour/`): every branch reads an upright sRGB frame. The `decode_route` of the answer says
    which route made it (`src/domain/decode_route.py`).
 4. **Round 1**: branches that need only the frame stage their inputs and all calls go out after
@@ -75,7 +75,7 @@ per detector shape per process and drops it on the first failed call; a probe th
 asked again on another channel before it counts as a verdict (`probe_ready`).
 
 `require_engine_stage` refuses a service with no engine client or a main detector whose letterbox
-fill is not one grey (503 `engine_unavailable`); there is no host stage. **A photo the engine cannot answer is
+fill is not one gray (503 `engine_unavailable`); there is no host stage. **A photo the engine cannot answer is
 decoded nowhere**: it fails with a kind (`engine_unavailable`, `decode_failed`,
 `detector_infer`). The embed reprocess pass is the one place that still falls back per photo.
 
@@ -104,7 +104,7 @@ images document, which **lists its item ids**, is written first, then the items
 (`write_group`, `ingest_writer.py`); (4) once per request, in a `finally` that survives
 cancellation, claims are released and every stored photo is announced in **one** statement. A
 photo is stored whole or not at all: a failure or kill between the images document and its items
-leaves a document the next ingest recognises as incomplete (`incomplete_write`) and repairs, only
+leaves a document the next ingest recognizes as incomplete (`incomplete_write`) and repairs, only
 creating missing items, under a lease.
 
 | Failure point | The photo ends |

@@ -13,9 +13,9 @@ limit of its own; the only cap is the backend's per-write limit, shown as
 
 ## Box states
 
-Boxes are drawn in the colour of their state, using the vocabulary the backend
+Boxes are drawn in the color of their state, using the vocabulary the backend
 serves: accepted boxes are green, proposed boxes amber, and rejected or
-false-positive boxes dashed grey. Cards, the details panel and the source
+false-positive boxes dashed gray. Cards, the details panel and the source
 image overlay all show every box.
 
 ## Reviewing a region item

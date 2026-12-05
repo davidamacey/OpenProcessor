@@ -100,7 +100,7 @@ pulls and TensorRT export. Full prerequisites:
 Eight tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
 port 4603, PostgreSQL, the task queue), `curation`, `segmenter`, `vlm`, `trainer`,
 `cropwright`, `render` (the slideshow render worker) and `video` (video analysis;
-its image is built on your machine after you accept NVIDIA's DeepStream licence,
+its image is built on your machine after you accept NVIDIA's DeepStream license,
 see [Video analysis](INSTALLATION.md#video-analysis)). Each adds images and needs VRAM; `core` needs about 50 GB of disk
 and a 16 GB card (`--profile minimal` for 6-8 GB cards). The size and VRAM
 table per tier is in
@@ -399,7 +399,7 @@ throughput: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 | YOLO11 / YOLO26 | Object detection (both served by one Triton and one API) | TensorRT |
 | SCRFD-10G | Face detection + landmarks | TensorRT |
 | ArcFace | Face embeddings (512-dim) | TensorRT |
-| MobileCLIP | Library and core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research licence, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
+| MobileCLIP | Library and core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research license, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
 | PP-OCRv6 | Text detection + recognition | TensorRT |
 | PE-Core-L14-336 | Curation embeddings and, by default, the library's and the core routes' (1024-dim, image and text) | TensorRT image, Triton CPU text |
 | Segmenter | Region proposals from a text prompt (optional) | HTTP service |
