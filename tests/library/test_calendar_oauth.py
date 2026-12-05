@@ -33,11 +33,11 @@ from _calendar_fakes import (
     TOKEN_URL,
     FakeRepo,
     FakeTx,
-    FakeValkey,
     GoogleWorld,
     install_grants,
     secrets_folder,
 )
+from fixtures.fake_valkey import FakeValkey
 from structlog.testing import capture_logs
 
 from src.core.exceptions import RequestRejectedError
