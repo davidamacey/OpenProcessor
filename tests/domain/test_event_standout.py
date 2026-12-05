@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from src.domain.event_standout import EventFacts, standouts, usual_day
+from src.domain.event_standout import EventFacts, Standout, event_runs, standouts, usual_day
 from src.schemas.curation.memories_profile import MemoriesProfileBody, StandoutBar
 
 
@@ -85,3 +85,41 @@ def test_every_number_of_the_bar_changes_the_answer() -> None:
     assert not standouts(events, strict)[1].notable
     flat = StandoutBar(weight_volume=0.0)
     assert not standouts(events, flat)[1].notable
+
+
+def _run_world(*specs: tuple[int, int, int]) -> tuple[list[EventFacts], dict[int, Standout]]:
+    """Routine days plus the given ``(key, day, photos)`` events."""
+    events = [*_routine(), *(_event(key, day, photos) for key, day, photos in specs)]
+    return events, standouts(events, BAR)
+
+
+def test_notable_days_in_a_row_are_one_run_and_a_lone_one_stays_alone() -> None:
+    events, found = _run_world((1, 40, 400), (2, 41, 80), (3, 42, 400), (4, 60, 400))
+    assert event_runs(events, found, BAR) == [(1, 2, 3), (4,)]
+
+
+def test_a_member_day_without_a_notable_day_is_no_memory() -> None:
+    events, found = _run_world((1, 40, 80), (2, 41, 80))
+    assert event_runs(events, found, BAR) == []
+
+
+def test_a_day_below_the_member_bar_ends_the_run() -> None:
+    events, found = _run_world((1, 40, 400), (2, 41, 30), (3, 42, 400))
+    assert event_runs(events, found, BAR) == [(1,), (3,)]
+
+
+def test_a_gap_of_a_day_ends_the_run() -> None:
+    events, found = _run_world((1, 40, 400), (2, 42, 400))
+    assert event_runs(events, found, BAR) == [(1,), (2,)]
+
+
+def test_with_the_member_share_at_zero_no_day_is_joined() -> None:
+    off = StandoutBar(run_member_share=0.0)
+    events = [*_routine(), _event(1, 40, 400), _event(2, 41, 400)]
+    assert event_runs(events, standouts(events, off), off) == [(1,), (2,)]
+
+
+def test_a_trip_is_not_an_event_run() -> None:
+    trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=4), 90)
+    events = [*_routine(), trip]
+    assert event_runs(events, standouts(events, BAR), BAR) == []

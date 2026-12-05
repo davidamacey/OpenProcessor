@@ -126,8 +126,8 @@ async def _notable_keys(session: AsyncSession, project: uuid.UUID) -> list[int]:
     """The entity keys of the events and trips that stand out (the rule the memories use), by the library's
     memories profile."""
     profile = await load_profile(session, project)
-    _rows, found = await event_standout.standouts_of(session, project, profile.standout)
-    return sorted(key for key, s in found.items() if s.notable)
+    judged = await event_standout.standouts_of(session, project, profile.standout)
+    return sorted(key for key, s in judged.found.items() if s.notable)
 
 
 async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery) -> Events:

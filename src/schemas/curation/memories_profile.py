@@ -190,6 +190,14 @@ class StandoutBar(_Strict):
     rare_place_events: int = Field(
         default=2, ge=1, description='A place label with at most this many events is rare.'
     )
+    run_member_share: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description='Outings on consecutive days are one memory when each reaches this share of the '
+        'threshold and one reaches the threshold (0: a day is never joined; a library with no GPS has no '
+        'trips, so a stay of several days is found this way).',
+    )
     people_full: int = Field(
         default=10,
         ge=1,

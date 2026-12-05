@@ -208,11 +208,13 @@ async def _meaning_view(
         if theme is None:
             return MeaningView()
         return MeaningView(theme.title_family or theme.name, ((1.0, theme.mood),))
-    rows = await meaning_reads.meanings_of_events(session, [c.entity_key])
+    keys = [c.entity_key, *c.joined]
+    found = await meaning_reads.meanings_of_events(session, keys)
+    rows = sorted((r for k in keys for r in found.get(k, [])), key=lambda r: (-r.score, r.name))
     moods: list[tuple[float, memory_mood.Mood | None]] = []
     words: list[str] = []
     event_kind: str | None = None
-    for row in rows.get(c.entity_key, []):
+    for row in rows:
         if row.meaning_kind not in MEANING_KINDS:
             continue
         entry = loaded.entry(row.name)

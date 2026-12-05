@@ -68,9 +68,9 @@ async def pool_keys(
         )
     if c.entity_key is not None:
         rows = await reads.eligible_members(
-            session, project, [c.entity_key], e.where, e.params, MAX_POOL
+            session, project, [c.entity_key, *c.joined], e.where, e.params, MAX_POOL
         )
-        return [photo for _entity, photo in rows]
+        return sorted({photo for _entity, photo in rows})
     if c.person_key is not None:
         return await person_reads.person_photos(
             session, project, c.person_key, e.where, e.params, MAX_POOL

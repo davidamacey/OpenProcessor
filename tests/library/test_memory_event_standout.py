@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.schemas.curation.memories_profile import MemoriesProfileBody
-from src.services.library.memories import candidates
-from src.services.library.memories.candidate_types import BuildContext
+from src.services.library.memories import candidates, shots
+from src.services.library.memories.candidate_types import BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
 
 
@@ -66,3 +66,29 @@ def test_an_outing_among_routine_days_makes_one_event_memory(
 ) -> None:
     rows = [_row(100 + d, d) for d in range(30)] + [_row(1, 40, away=True)]
     assert _run(monkeypatch, rows) == ['event:1']
+
+
+def test_notable_days_in_a_row_are_one_event_memory_named_by_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(100 + d, d) for d in range(30)]
+    rows += [_row(1, 40, photos=400), _row(2, 41, photos=80), _row(3, 42, photos=400)]
+    assert _run(monkeypatch, rows) == ['event:1']
+
+
+def test_the_pool_of_a_joined_memory_reads_every_event_of_the_stay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[Any] = []
+
+    async def members(_s: Any, _p: Any, keys: Any, *_a: Any) -> list[tuple[int, int]]:
+        asked.extend(keys)
+        return [(1, 7), (2, 5), (3, 6)]
+
+    monkeypatch.setattr(shots.reads, 'eligible_members', members)
+    c = Candidate('event', 'event:1', DAY0.date(), DAY0.date(), 3, entity_key=1, joined=(2, 3))
+    found = asyncio.run(
+        shots.pool_keys(SimpleNamespace(), uuid.uuid4(), c, Eligibility(('s.x',), {}))  # type: ignore[arg-type]
+    )
+    assert asked == [1, 2, 3]
+    assert found == [5, 6, 7]

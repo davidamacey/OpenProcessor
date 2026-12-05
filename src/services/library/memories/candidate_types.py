@@ -71,6 +71,8 @@ class Candidate:
     n_eligible: int
     facts: Mapping[str, Any] = field(default_factory=dict)
     entity_key: int | None = None
+    joined: tuple[int, ...] = ()
+    """The further events an event memory holds besides ``entity_key`` (consecutive days of a stay)."""
     ranges: tuple[tuple[dt.datetime, dt.datetime], ...] = ()
     photo_keys: tuple[int, ...] = ()
     """The pool itself, for a candidate whose photos no date range or entity names (the rediscovered ones)."""

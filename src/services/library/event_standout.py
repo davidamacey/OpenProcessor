@@ -8,6 +8,7 @@ and the Events list both ask here, so there is one rule. The session is inside `
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
@@ -50,11 +51,18 @@ async def event_rows(session: AsyncSession, project: uuid.UUID, kind: str) -> li
         after = (page[-1].start_local, page[-1].entity_key)
 
 
-async def standouts_of(
-    session: AsyncSession, project: uuid.UUID, bar: StandoutBar
-) -> tuple[list[reads.EventRow], dict[int, Standout]]:
-    """Every trip and event of the project (trips first, each newest first) and the standout of each, by
-    entity key."""
+@dataclass(frozen=True)
+class Judged:
+    """Every trip and event of the project (trips first, each newest first), what the rule read of each
+    and the standout of each, by entity key."""
+
+    rows: list[reads.EventRow]
+    facts: list[EventFacts]
+    found: dict[int, Standout]
+
+
+async def standouts_of(session: AsyncSession, project: uuid.UUID, bar: StandoutBar) -> Judged:
+    """Read the events and trips of the project and judge them."""
     rows = [
         *await event_rows(session, project, 'trip'),
         *await event_rows(session, project, 'event'),
@@ -81,4 +89,4 @@ async def standouts_of(
         )
         for r in rows
     ]
-    return rows, standouts(facts, bar)
+    return Judged(rows, facts, standouts(facts, bar))
