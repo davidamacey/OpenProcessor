@@ -34,6 +34,7 @@ UPLOAD_TIMEOUT_S = 300.0
 MAX_SHEETS = 20
 SHEET_CROPS = 24
 PHASE_TIMEOUT_S = 900.0
+MAX_SHOT_HEIGHT_PX = 8000
 # The periodic cluster refresh: `OP_CLUSTER_REFRESH_INTERVAL_S` of the backend (default 120 s, the
 # tick in `src/config/cluster_profile.py`). A project never clustered starts a run on the first
 # tick that sees the pool still and no photo stored within one tick (the settle window), so a run
@@ -118,6 +119,29 @@ def run_config(environ: Any) -> RunConfig | None:
         level=environ.get('OP_UI_ACCEPTANCE_LEVEL') or None,
         subject=environ.get('OP_UI_ACCEPTANCE_SUBJECT') or None,
     )
+
+
+_MAIN_OVERFLOW_JS = (
+    "() => { const m = document.querySelector('main'); "
+    'return m ? Math.max(0, m.scrollHeight - m.clientHeight) : 0; }'
+)
+
+
+def shoot_whole_page(page: Any, path: str) -> None:
+    """Screenshot the whole page. A project page scrolls inside the shell's `main`, so Playwright's
+    `full_page` alone stops at the first screen and leaves the rest blank; the viewport is made as
+    tall as the content (up to `MAX_SHOT_HEIGHT_PX`) for the shot and put back."""
+    size = dict(page.viewport_size)
+    extra = int(page.evaluate(_MAIN_OVERFLOW_JS))
+    height = min(size['height'] + extra, MAX_SHOT_HEIGHT_PX)
+    if height == size['height']:
+        page.screenshot(path=path, full_page=True)
+        return
+    page.set_viewport_size({'width': size['width'], 'height': height})
+    try:
+        page.screenshot(path=path, full_page=True)
+    finally:
+        page.set_viewport_size(size)
 
 
 def poll(

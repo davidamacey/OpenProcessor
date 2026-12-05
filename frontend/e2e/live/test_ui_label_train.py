@@ -70,6 +70,7 @@ from ui_acceptance_api import (
     seed_and_auto_label,
     served_class_names,
     served_train_gpu,
+    shoot_whole_page,
     train,
     train_spec,
     trainable_classes,
@@ -205,7 +206,7 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
 
 
 def _shot(page: Any, shots: Path, name: str) -> None:
-    page.screenshot(path=str(shots / f'{name}.png'), full_page=True)
+    shoot_whole_page(page, str(shots / f'{name}.png'))
 
 
 def _open_cluster(page: Any, live_url: str, slug: str, uid: str) -> None:
