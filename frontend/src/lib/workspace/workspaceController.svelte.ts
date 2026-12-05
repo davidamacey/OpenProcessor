@@ -501,6 +501,12 @@ export class WorkspaceController {
     this.railOpen = !this.railOpen;
   }
 
+  /** Close the rail drawer (a pick in it was made). The rail is always shown from `lg` up, so
+   * this changes only what a narrow screen shows. */
+  closeRail(): void {
+    this.railOpen = false;
+  }
+
   get detailsOpen(): boolean {
     return this.#detailsChoice ?? this.#wide?.current ?? false;
   }

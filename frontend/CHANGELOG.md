@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At 430 px the Queues and classes drawer closes when you pick a queue or a class, so the result is not left behind it; you no longer have to press Close first. Wide screens keep the rail in view.
 - Auto-label's confirm step shows the server's count of the objects the AI model would label (or why none), before Start. The VLM scope settings say they set the background worker only; an Auto-label run you start labels the whole project unless you scope it.
 - Loading states: the Review header says "Loading…" instead of a bare dash while its queue opens; a slim progress bar crosses the top while a page is on its way, and the page shows "Loading…" before the app has started, so a slow Models page is no longer a blank screen.
 - "Use the built-in VLM" says that switching it on labels nothing by itself, and the VLM scope settings name `off` as the default; assist and auto-label start only when you start them.

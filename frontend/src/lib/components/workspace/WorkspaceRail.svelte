@@ -58,7 +58,9 @@
             title={reason ?? q.description}
             data-testid="queue-{q.id}"
             onclick={() => {
-              if (!reason) ws.setQueue(ws.url.queue === q.id ? null : q.id);
+              if (reason) return;
+              ws.setQueue(ws.url.queue === q.id ? null : q.id);
+              ws.closeRail();
             }}
           >
             <span class="truncate">{q.label}</span>
