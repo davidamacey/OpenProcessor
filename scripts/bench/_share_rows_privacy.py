@@ -50,14 +50,18 @@ class Reader:
         q = '&'.join(f'{k}={v}' for k, v in params.items() if v is not None)
         return self.caller.send('GET', f'{self.base}{suffix}' + (f'?{q}' if q else ''))
 
-    def pages(self) -> list[dict[str, Any]]:
+    def pages(
+        self, suffix: str = '/photos', key: str = 'photos', **params: Any
+    ) -> list[dict[str, Any]]:
+        """Every row under ``key`` of a cursor list at ``{base}{suffix}``: the first request carries no cursor, each
+        next one the ``next_cursor`` of the page before."""
         rows: list[dict[str, Any]] = []
         cursor: str | None = None
         for n in range(MAX_PAGES):
-            a = self.get('/photos', limit=PAGE_LIMIT, cursor=cursor)
-            self.texts[f'{self.label} page {n}'] = a.text
+            a = self.get(suffix, limit=PAGE_LIMIT, cursor=cursor, **params)
+            self.texts[f'{self.label}{suffix} page {n}'] = a.text
             body = a.json() or {}
-            rows += body.get('photos', [])
+            rows += body.get(key, [])
             cursor = body.get('next_cursor')
             if not cursor:
                 break
