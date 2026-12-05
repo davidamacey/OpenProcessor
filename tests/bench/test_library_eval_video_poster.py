@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -248,3 +249,59 @@ def test_the_default_check_runs_seven_comparisons_and_measures_the_sampled_sourc
     assert sum('-frames:v' in a for a in seen) == 7  # one source frame per candidate offset
     assert rub.parse_luma_max('lavfi.signalstats.YAVG=1.5\nlavfi.signalstats.YAVG=9.0') == 9.0
     assert rub.parse_luma_max('') is None
+
+
+def test_the_source_luma_sampling_converts_limited_range_to_full_range_before_signalstats() -> None:
+    argv = rub.luma_samples_argv(Path('s.mp4'), 8.0, Path('out.txt'))
+    graph = argv[argv.index('-vf') + 1]
+    assert 'in_range=auto:out_range=pc' in graph
+    assert graph.index('out_range=pc') < graph.index('signalstats')
+
+
+def _limited_range_source(lit: bool) -> Callable[..., None]:
+    """A fake ffmpeg: a limited-range source reads Y 16-18 for black and 90 for a lit frame, but 0 for black
+    once the graph converts to full range."""
+
+    def fake(ffmpeg: str, argv: list[str], timeout_s: float = 0.0) -> None:
+        if '-lavfi' in argv:
+            graph = argv[argv.index('-lavfi') + 1]
+            if 'ssim=stats_file=' in graph:
+                Path(graph.split('stats_file=')[1]).write_text('n:1 Y:1 All:0.99 (9)')
+            return
+        graph = argv[argv.index('-vf') + 1] if '-vf' in argv else ''
+        if 'YAVG:file=' not in graph:
+            return
+        out = Path(graph.split('YAVG:file=')[1])
+        converted = 'out_range=pc' in graph
+        if 'source_luma' not in out.name:
+            out.write_text('lavfi.signalstats.YAVG=100.0\n')
+        elif lit:
+            out.write_text('lavfi.signalstats.YAVG=90.0\n')
+        else:
+            out.write_text(f'lavfi.signalstats.YAVG={0.0 if converted else 17.0}\n')
+
+    return fake
+
+
+def _checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lit: bool) -> rub.PosterMeasure:
+    monkeypatch.setattr(rub, 'run_ffmpeg', _limited_range_source(lit))
+    ctx = fx.make_ctx(fx.FakeApi({}), None, tmp_path)
+    return ve_rows_intake.default_frame_checks(ctx)(
+        tmp_path / 's.mp4', tmp_path / 'p.jpg', 10.0, 0.5, 8.0
+    )
+
+
+def test_a_limited_range_black_source_reads_near_zero_and_is_exempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = _checked(tmp_path, monkeypatch, lit=False)
+    assert got.source_max_luma is not None
+    assert got.source_max_luma < ve_bars.POSTER_LUMA_MIN.bar
+
+
+def test_a_limited_range_source_with_a_lit_frame_is_not_exempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = _checked(tmp_path, monkeypatch, lit=True)
+    assert got.source_max_luma is not None
+    assert got.source_max_luma >= ve_bars.POSTER_LUMA_MIN.bar
