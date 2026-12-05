@@ -439,6 +439,13 @@ def test_probe_words_are_the_words_no_other_video_has() -> None:
     assert 'jumps' in probes['a.mp4']
 
 
+def test_probe_words_keep_an_accented_word_whole() -> None:
+    texts = {'a.mp4': "C'est bientôt fini, mon café", 'b.mp4': 'Nothing else here'}
+    probes = ve_rows_search.probe_words(texts)
+    assert 'bientôt' in probes['a.mp4']
+    assert 'bient' not in probes['a.mp4']
+
+
 def test_load_truth_stops_on_a_missing_file_or_key(tmp_path: Path) -> None:
     set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
     with pytest.raises(SystemExit) as exc:
