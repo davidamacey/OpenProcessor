@@ -27,6 +27,13 @@ FRONT_UPLOADS: Final = (
     R + '/albums/{share_id}/upload',
 )  # INTERFACE section 8
 
+MAX_GROUPS_PER_PERSON: Final = (
+    100  # src/domain/share_words.py: the 101st group is refused 409 too_many_groups
+)
+GROUPS_AT_ONCE: Final = (
+    2  # most groups the authz matrix holds beyond the standing one: a spare and one cell's
+)
+
 LINK_ADDRESS_PAGE: Final = '/s/l/{link_id}'
 
 # D9 of the chapter file: on every share answer and page.
