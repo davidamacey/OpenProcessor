@@ -384,7 +384,7 @@ def _n_new(world: dict[str, Any]) -> int:
 
 
 async def _late_photo(world: dict[str, Any], day: int) -> int:
-    key = await add_june_photo(world, day)
+    key = await add_june_photo(world, day, at=dt.time(18))  # a moment of its own, not a burst frame
     _sql(world['pg'], "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = %s", key)
     return key
 

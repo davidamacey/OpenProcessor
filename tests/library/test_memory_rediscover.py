@@ -20,7 +20,7 @@ from _memories_world import bound, meanings_off
 
 from src.db.repos import photo_exposure
 from src.db.session import async_session_factory, project_tx
-from src.schemas.curation.memories_profile import MemoriesProfileBody, Rediscover
+from src.schemas.curation.memories_profile import CandidateMinimums, MemoriesProfileBody, Rediscover
 from src.services.library.memories import builder, rediscover
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.eligibility import Eligibility
@@ -181,7 +181,9 @@ LATER = dt.datetime(2022, 6, 4, 3, 0, tzinfo=dt.UTC)
 
 
 def _profile(monkeypatch: pytest.MonkeyPatch) -> None:
-    body = MemoriesProfileBody(rediscover=Rediscover(min_photos=3))
+    body = MemoriesProfileBody(
+        minimums=CandidateMinimums(event_moments=3), rediscover=Rediscover(min_photos=3)
+    )
 
     async def load(*_a: Any, **_k: Any) -> MemoriesProfileBody:
         return body

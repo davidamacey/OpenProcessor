@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _memories_world import bound, build, days, meanings_off, memory_keys
+from _memories_world import bound, build, days, meanings_off, memory_keys, small_profile
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -22,6 +22,9 @@ async def test_a_stopped_build_leaves_whole_memories_and_the_next_run_finishes_i
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     meanings_off(monkeypatch)
+    small_profile(
+        monkeypatch, moments=2
+    )  # the three spans hold three, three and two of the world's photos
     asked = {'n': 0}
 
     def stop_after_the_first() -> bool:
@@ -48,6 +51,7 @@ async def test_a_memory_is_matched_by_its_subject_not_by_its_photos(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     meanings_off(monkeypatch)
+    small_profile(monkeypatch)
     async with bound(world):
         await build(world, 'period', days((1, 3)))
         (key,) = memory_keys(world)

@@ -127,10 +127,12 @@ def make_world(pg: Any) -> dict[str, Any]:
     return {'project': project, 'keys': keys, 'ids': ids, 'ana': ana_id, 'bo': bo_id, 'pg': pg}
 
 
-async def add_june_photo(world: dict[str, Any], day: int) -> int:
+async def add_june_photo(world: dict[str, Any], day: int, at: dt.time = dt.time(12)) -> int:
     """One more photo of June 2019 (``day``), added the way every library write path adds one
     (``store_new_photos``: its two face ledger rows ``pending``, INTERFACE section 7), so it is not yet
-    checked for faces. Its wire id joins ``world['ids']``."""
+    checked for faces. Its wire id joins ``world['ids']``. ``at`` is its time of day: the world's photos
+    are taken at noon, and a memory keeps one photo of a burst (within seconds), so a photo meant to be a
+    moment of its own is taken at another time."""
     import os
 
     from src.config.project_context import bind_project
@@ -148,7 +150,7 @@ async def add_june_photo(world: dict[str, Any], day: int) -> int:
         async with async_session_factory()() as session, project_tx(session, project):
             answer = await store_new_photos(session, project, record.lock_key or 0, [photo])
     key = answer.stored[image_id]
-    taken = dt.datetime.combine(dt.date(2019, 6, day), dt.time(12))
+    taken = dt.datetime.combine(dt.date(2019, 6, day), at)
     _sql(
         pg,
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, taken_local, '
