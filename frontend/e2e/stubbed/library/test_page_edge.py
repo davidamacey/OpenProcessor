@@ -1,4 +1,4 @@
-"""One page edge: every library screen's title starts at the same x and y (UX rule 1, 6.3), the
+"""One page edge: every library screen's header starts at the same x and y (UX rule 1, 6.3), the
 gutter of `PageShell`, at desktop and at 430 px. The reference is the People screen, which
 already sits in the shell."""
 
@@ -15,8 +15,11 @@ from stub_places_search import serve_map, serve_places, serve_search
 
 
 LIB = LIBRARY_URL
+# The header block holds the title row, which centres the title beside taller buttons, and the one
+# back link of a page below a list; the block's own corner is where the shell puts the page.
 TITLE_BOX = """() => {
-  const r = document.querySelector('h1').getBoundingClientRect();
+  const h1 = document.querySelector('h1');
+  const r = (h1.closest('header') ?? h1).getBoundingClientRect();
   return { x: Math.round(r.left * 10) / 10, y: Math.round(r.top * 10) / 10 };
 }"""
 
