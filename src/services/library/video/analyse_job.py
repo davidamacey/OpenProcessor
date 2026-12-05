@@ -142,7 +142,9 @@ class Ports:
     blobs: Blobs
     analyse_still: Callable[[bytes, float], Awaitable[StillAnalysis | StillFailure]]
     poster_call: Callable[[bytes], Awaitable[PosterResult | None]]
-    follow_ups: Callable[[], Awaitable[dict[str, list[str]]]]
+    follow_ups: Callable[[bool], Awaitable[dict[str, list[str]]]]
+    """``follow_ups(analysed)``: queues the jobs that follow the video; a refused one (``analysed`` false) is
+    followed only by the jobs that read the file and not the analysis (its captions)."""
     class_names: Callable[[Sequence[str]], Awaitable[Mapping[str, str]]]
     media_path: Callable[[str], Any]
     """``media_path(route)``: an async context manager yielding the local file for ``video_gpu`` (the original) or
@@ -450,7 +452,7 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
         jpeg = await asyncio.to_thread(ports.blobs.read, pick.key)
         result = await ports.poster_call(jpeg)
     await ports.db.finish_video(facts.photo_key, pick.t_s, result, state.route)
-    queued = await ports.follow_ups()
+    queued = await ports.follow_ups(True)
     return JobResult(
         {
             'windows': state.windows_done,
@@ -465,7 +467,10 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
 
 async def _refuse(ports: Ports, facts: VideoJobFacts, code: str) -> JobResult:
     await ports.db.refuse(facts.photo_key, code)
-    return JobResult({'refused': code, 'words': REFUSAL_WORDS.get(code, code)})
+    queued = await ports.follow_ups(False)
+    return JobResult(
+        {'refused': code, 'words': REFUSAL_WORDS.get(code, code), 'follow_ups': queued}
+    )
 
 
 async def _conclude(

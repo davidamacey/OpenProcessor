@@ -64,6 +64,9 @@ FOLLOW_UP_KINDS: Final = (
     storyboard_job.KIND,
 )
 """The jobs that follow an analysed video, by the names their lanes register; one not registered is said in the result."""
+REFUSED_FOLLOW_UP_KINDS: Final = ('library_video_captions',)
+"""The jobs that follow a video the analysis refused: the ones that read the file and not the analysis. A video the
+engine cannot read still plays, so the subtitle streams inside it are still read."""
 _FOLLOW_UP_IDEMPOTENCY: Final = '{kind}:{image}:{run}'
 """One follow-up per analysis run: ``run`` is the analysis job's id, so a re-analysis queues its own."""
 
@@ -287,14 +290,15 @@ async def _class_names(names: Sequence[str]) -> dict[str, str]:
 
 
 async def _follow_ups(
-    project: uuid.UUID, image_id: uuid.UUID, run: uuid.UUID
+    project: uuid.UUID, image_id: uuid.UUID, run: uuid.UUID, *, analysed: bool = True
 ) -> dict[str, list[str]]:
-    """Queue the jobs that follow an analysed video, by their registered kind names; a kind no lane registered yet
-    is not queued and is named in the answer, and one whose exclusive group is live is named as busy."""
+    """Queue the jobs that follow an analysed video (a refused one: :data:`REFUSED_FOLLOW_UP_KINDS`), by their
+    registered kind names; a kind no lane registered yet is not queued and is named in the answer, and one whose
+    exclusive group is live is named as busy."""
     queued: list[str] = []
     busy: list[str] = []
     missing: list[str] = []
-    for kind in FOLLOW_UP_KINDS:
+    for kind in FOLLOW_UP_KINDS if analysed else REFUSED_FOLLOW_UP_KINDS:
         if kind not in KINDS:
             missing.append(kind)
             continue
@@ -356,7 +360,7 @@ async def open_ports(
         blobs=_Blobs(store),
         analyse_still=analyser.analyse,
         poster_call=poster,
-        follow_ups=lambda: _follow_ups(project, image_id, ctx.job_id),
+        follow_ups=lambda analysed: _follow_ups(project, image_id, ctx.job_id, analysed=analysed),
         class_names=_class_names,
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),

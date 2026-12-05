@@ -265,6 +265,7 @@ async def test_a_refusal_is_final_it_stores_its_code_and_serves_its_words(
     assert result.result is not None
     assert result.result['refused'] == word
     assert result.result['words'] == analyse_job.REFUSAL_WORDS[word]
+    assert (w.follow_ups_made, w.refused_follow_ups_made) == (0, 1)
 
 
 @pytest.mark.asyncio
@@ -582,6 +583,20 @@ async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal
     monkeypatch.setattr(analyse_ports, 'start_job_or_busy', refuse)
     with pytest.raises(RuntimeError):
         await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+
+
+@pytest.mark.asyncio
+async def test_a_refused_video_is_followed_by_its_captions_job_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The embedded subtitle streams of a video the engine cannot read (the six Sintel ``mov_text`` clips of the
+    ch14 gate, refused ``video_codec``) were never read: the captions job was queued only after a finished
+    analysis. A refusal queues the job that reads the file, not the ones that read the analysis."""
+    starts = _Starts()
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    answer = await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10), analysed=False)
+    assert answer['queued'] == ['library_video_captions']
+    assert [kind for kind, _key, _fields in starts.calls] == ['library_video_captions']
 
 
 class _Session:
