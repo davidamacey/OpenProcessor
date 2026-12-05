@@ -4,10 +4,11 @@ The judges name people by a letter inside one clip, so the truth holds no photo 
 checks that need the person of a video's face in the photo library (a track joins the person of the same
 actor's stills; an exclusion rule on that person) had nothing to look up. This step cuts four stills of each
 person who is alone in at least four judged frames with exactly one judged face (a still can then only hold
-that person), writes them and ``people_stills.json`` into the truth folder, scans the folder into the
-library and runs a full people-grouping run. The people row then finds the library's person of each judged
-person by those stills, and asks a track to join that person only where the appearance holds none of the
-stills' own frames (a still of the same frame would make the join trivial).
+that person), writes them to the ``people_stills`` folder of the ingest root (the truth folder, or the host
+folder ``--ingest-host-root`` names when the API does not see the truth folder) and ``people_stills.json`` into
+the truth folder, scans the stills into the library and runs a full people-grouping run. The people row then
+finds the library's person of each judged person by those stills, and asks a track to join that person only
+where the appearance holds none of the stills' own frames (a still of the same frame would make the join trivial).
 """
 
 from __future__ import annotations
@@ -74,8 +75,9 @@ def cut_argv(src: Path, t_s: float, out: Path) -> list[str]:
 
 
 def prepare_people_stills(ctx: Ctx) -> int:
-    """Cut the stills, write them with ``people_stills.json`` into the truth folder, scan the folder into the
-    library (it is read at ``<ingest root>/people_stills``) and group the people. Exit 3 below ``MIN_PERSONS``."""
+    """Cut the stills into the folder the API scans (``<ingest root>/people_stills``: on this host the folder
+    ``--ingest-host-root`` names, else the truth folder), write ``people_stills.json`` into the truth folder,
+    scan the stills into the library and group the people. Exit 3 below ``MIN_PERSONS``."""
     set_v = ctx.need_set_v()
     if ctx.truth is None or ctx.ingest_root is None:
         refuse('--prepare needs --truth and --ingest-root (the truth folder as the API sees it)')
@@ -83,7 +85,7 @@ def prepare_people_stills(ctx: Ctx) -> int:
         truth_rows(ctx.truth, set_v, 'people_frames'), truth_rows(ctx.truth, set_v, 'people_faces')
     )
     live = {r['video'] for r in truth_rows(ctx.truth, set_v, 'people') if r['live_action']}
-    folder = ctx.truth / STILLS_FOLDER
+    folder = (ctx.ingest_host_root or ctx.truth) / STILLS_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     cut = ctx.run_ffmpeg or (lambda argv: rub.run_ffmpeg(ctx.ffmpeg, argv))
     stills: list[dict[str, Any]] = []

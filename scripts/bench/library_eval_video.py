@@ -270,6 +270,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--ingest-root', help='--prepare: the truth folder as the API sees it')
     ap.add_argument(
+        '--ingest-host-root',
+        type=Path,
+        help='people --prepare: the folder --ingest-root names, as this host sees it; the stills are written to '
+        'its people_stills folder (default: the truth folder, when --ingest-root is the truth folder as the API sees it)',
+    )
+    ap.add_argument(
         '--reference-project',
         help='the reference library prepared by --prepare, for the moment ratio',
     )
@@ -334,6 +340,7 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         truth=args.truth,
         project=args.project,
         ingest_root=args.ingest_root,
+        ingest_host_root=args.ingest_host_root,
         store_root=args.store_root,
         answers=args.answers,
         ref_api=HttpApi(args.api, args.reference_project, headers=headers)
