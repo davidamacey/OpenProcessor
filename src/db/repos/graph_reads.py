@@ -10,9 +10,10 @@ row. The statement and the index each uses:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_memory_person_reads import OWNING
@@ -20,7 +21,9 @@ from src.domain.graph_people import PresenceRow
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,3 +83,56 @@ async def presence_chunk(
         )
         for r in rows
     ]
+
+
+_KEYS = ARRAY(BigInteger())
+
+# The events of a holidays chunk: kind ``event`` only (a trip is not a celebrating occasion), in key order after
+# ``:after``, by the ``event_details`` primary key; the local span of each.
+EVENT_SPANS_SQL = text(
+    """SELECT d.entity_key, d.start_local, d.end_local
+FROM event_details d JOIN entities e ON e.entity_key = d.entity_key
+WHERE d.project_id = :p AND e.kind = 'event' AND d.entity_key > :after
+ORDER BY d.entity_key LIMIT :n"""
+).bindparams(bindparam('p', type_=UUID(as_uuid=True)))
+
+# The persons present at the events: ``present_at`` rows read through ``ix_entity_relations_dst`` (dst = event).
+PRESENT_SQL = text(
+    """SELECT r.dst_key AS event_key, r.src_key AS person_key
+FROM entity_relations r
+WHERE r.project_id = :p AND r.relation = 'present_at' AND r.dst_key = ANY(:events)"""
+).bindparams(bindparam('p', type_=UUID(as_uuid=True)), bindparam('events', type_=_KEYS))
+
+
+class EventSpan(NamedTuple):
+    entity_key: int
+    start_local: dt.datetime
+    end_local: dt.datetime
+
+
+async def event_spans_chunk(
+    session: AsyncSession, project: uuid.UUID, after: int, limit: int
+) -> list[EventSpan]:
+    """The next ``limit`` events after the key ``after``, in key order: their local start and end. An empty list is
+    the end. ``limit`` is bounded by :data:`MAX_EVENTS`."""
+    if not 1 <= limit <= MAX_EVENTS:
+        msg = f'limit must be 1 to {MAX_EVENTS}, not {limit}'
+        raise ValueError(msg)
+    rows = await session.execute(EVENT_SPANS_SQL, {'p': project, 'after': after, 'n': limit})
+    return [EventSpan(r.entity_key, r.start_local, r.end_local) for r in rows]
+
+
+async def present_persons(
+    session: AsyncSession, project: uuid.UUID, event_keys: Sequence[int]
+) -> dict[int, list[int]]:
+    """The persons present at each of the events, in one statement (``ix_entity_relations_dst``)."""
+    if not event_keys:
+        return {}
+    if len(event_keys) > MAX_EVENTS:
+        msg = f'at most {MAX_EVENTS} events at a time, not {len(event_keys)}'
+        raise ValueError(msg)
+    rows = await session.execute(PRESENT_SQL, {'p': project, 'events': sorted(set(event_keys))})
+    present: dict[int, list[int]] = {}
+    for r in rows:
+        present.setdefault(r.event_key, []).append(r.person_key)
+    return present

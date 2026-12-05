@@ -21,7 +21,7 @@ import pytest
 from _app_plan import app_explain, app_plan_with_bodies, as_app, rows_read
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import graph_relations
+from src.db.repos import graph_entities, graph_reads, graph_relations
 from src.domain.graph_model import Relation
 
 
@@ -30,6 +30,7 @@ pytestmark = pytest.mark.db
 PERSONS, EVENTS, DEGREE = 300, 3_000, 60
 PAGE = 100
 LIMIT = 500
+HOLIDAYS = 40
 
 
 @pytest.fixture(scope='module')
@@ -39,7 +40,11 @@ def seeded(pg):
     ) as conn:
         mine = seed.library(conn, 'graph-plan-a', PERSONS, EVENTS, DEGREE)
         theirs = seed.library(conn, 'graph-plan-b', PERSONS, EVENTS, DEGREE)
+        seed.event_details(conn, mine)
+        seed.event_details(conn, theirs)
+        seed.holiday_entities(conn, mine, HOLIDAYS)
         conn.execute('ANALYZE entity_relations')
+        conn.execute('ANALYZE event_details')
         yield conn, mine, theirs
 
 
@@ -217,3 +222,41 @@ def test_g4_the_function_answers_nothing_of_the_neighbour_project(seeded) -> Non
             ('present_at', theirs.events[10:20]),
         ).fetchall()
     assert rows == []
+
+
+def test_holidays_event_spans_are_a_keyset_read_of_the_event_primary_key(seeded) -> None:
+    conn, mine, _theirs = seeded
+    sql, params = _compiled(graph_reads.EVENT_SPANS_SQL, p=mine.project, after=0, n=LIMIT)
+    plan = _plan(conn, mine.project, sql, params)
+    details = _scans(plan, 'event_details')
+    assert details, plan
+    for node in details:
+        assert node['Node Type'] != 'Seq Scan', plan
+    assert rows_read(plan, 'event_details') <= 2 * LIMIT, plan
+    assert 'Limit' in {n['Node Type'] for n in _nodes(plan)}
+
+
+def test_holidays_present_persons_probe_the_reverse_index_of_the_event(seeded) -> None:
+    conn, mine, _theirs = seeded
+    events = mine.events[:50]
+    sql, params = _compiled(graph_reads.PRESENT_SQL, p=mine.project, events=events)
+    plan = _plan(conn, mine.project, sql, params)
+    scans = _scans(plan)
+    assert scans, plan
+    for node in scans:
+        assert node['Node Type'] != 'Seq Scan', plan
+        assert node.get('Index Name') == 'ix_entity_relations_dst', plan
+    # each person is present at DEGREE of the 3,000 events: about PERSONS * DEGREE / EVENTS per event
+    expected = PERSONS * DEGREE * len(events) // EVENTS
+    assert rows_read(plan, 'entity_relations') <= 3 * expected + len(events), plan
+
+
+def test_holidays_holiday_entities_are_read_by_the_project_index(seeded) -> None:
+    conn, mine, _theirs = seeded
+    sql, params = _compiled(graph_entities.HOLIDAY_ENTITIES, p=mine.project)
+    plan = _plan(conn, mine.project, sql, params)
+    scans = _scans(plan, 'holiday_details')
+    assert scans, plan
+    for node in scans:
+        assert node['Node Type'] != 'Seq Scan', plan
+    assert rows_read(plan, 'holiday_details') <= 2 * HOLIDAYS, plan

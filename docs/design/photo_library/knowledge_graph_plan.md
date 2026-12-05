@@ -989,6 +989,14 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
 * **One nightly tick shape.** `src/services/periodic/nightly.py::tick_nightly` is the tick every nightly library job
   shares (the statistics tick uses it too); `library_graph.py` only names the lock, task, job kind, key prefix and hour.
 
+* **Lane 5 (holidays).** The `holidays` stage writes `celebrates` and `birthday_of` through `graph_relations.write_diff`
+  (the merged writer). A holiday's key has no year (`graph_occasions.holiday_key`). A celebration meaning does not name a
+  person: `birthday_of` needs the person present and a day within one day of the birthday, because no meanings document
+  flags a celebration. The eve weight follows 7.7 (the day before or after, 0.5). A holiday entity is created for each key
+  seen and is not removed when the settings change: after a change of holiday country or region the old holiday entities
+  stay as orphans with no relations. Accepted for now; a later cleanup may remove them. Excluded persons get no
+  `birthday_of` rows (fail closed). `occasions_at` (G11) lands with lane 7, its caller.
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load
