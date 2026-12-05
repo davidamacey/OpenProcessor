@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -54,19 +55,59 @@ def test_the_build_goes_to_the_scratch_folder_not_into_the_checkout(tmp_path: Pa
     assert _run('env', env=env).count(f'CARGO_TARGET_DIR={scratch / ROOT.name}') == 1
 
 
-def test_without_a_scratch_folder_the_build_goes_beside_the_git_common_dir() -> None:
+def _checkout(tmp_path: Path) -> Path:
+    """A fresh git repository holding a copy of the wrapper, so the developer's git config cannot leak in."""
+    repo = tmp_path / 'checkout-x'
+    (repo / 'scripts' / 'dev').mkdir(parents=True)
+    (repo / 'native').mkdir()
+    shutil.copy(WRAPPER, repo / 'scripts' / 'dev' / WRAPPER.name)
+    subprocess.run(
+        ['git', 'init', '-q', str(repo)], check=True, env=_clean_env()
+    )  # fixed argument list
+    return repo
+
+
+def _clean_env() -> dict[str, str]:
     env = {
         k: v for k, v in os.environ.items() if k not in {'CARGO_TARGET_DIR', 'NATIVE_CARGO_SCRATCH'}
     }
-    common = subprocess.run(  # fixed argument list, no shell
-        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout.strip()  # fmt: skip
-    target = next(
-        line for line in _run('env', env=env).splitlines() if line.startswith('CARGO_TARGET_DIR=')
+    env.update({'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+    return {k: v for k, v in env.items() if not k.startswith('GIT_') or k.startswith('GIT_CONFIG')}
+
+
+def _target_lines(repo: Path, env: dict[str, str]) -> list[str]:
+    done = subprocess.run(  # fixed argument list, no shell
+        [str(repo / 'scripts' / 'dev' / WRAPPER.name), 'env'],
+        cwd=repo, capture_output=True, text=True, timeout=60, check=True, env=env,
+    )  # fmt: skip
+    return [line for line in done.stdout.splitlines() if line.startswith('CARGO_TARGET_DIR=')]
+
+
+def test_the_git_setting_names_the_parent_of_the_build_folder(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    parent = tmp_path / 'cargo-parent'
+    subprocess.run(  # fixed argument list, no shell
+        ['git', '-C', str(repo), 'config', 'op.cargoScratch', str(parent)],
+        check=True,
+        env=_clean_env(),
     )
-    assert target == f'CARGO_TARGET_DIR={Path(common).resolve() / "native-target" / ROOT.name}'
-    assert ROOT not in Path(target.split('=', 1)[1]).parents
+    assert _target_lines(repo, _clean_env()) == [f'CARGO_TARGET_DIR={parent / repo.name}']
+
+
+def test_with_nothing_set_cargo_keeps_its_default_and_nothing_lands_in_git(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    assert _target_lines(repo, _clean_env()) == []
+    assert not (repo / '.git' / 'native-target').exists()
+
+
+def test_the_environment_scratch_wins_over_the_git_setting(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    subprocess.run(  # fixed argument list, no shell
+        ['git', '-C', str(repo), 'config', 'op.cargoScratch', str(tmp_path / 'from-git')],
+        check=True, env=_clean_env(),
+    )  # fmt: skip
+    env = {**_clean_env(), 'NATIVE_CARGO_SCRATCH': str(tmp_path / 'from-env')}
+    assert _target_lines(repo, env) == [f'CARGO_TARGET_DIR={tmp_path / "from-env" / repo.name}']
 
 
 def test_hook_builds_keep_line_tables_only_unless_the_caller_chose() -> None:

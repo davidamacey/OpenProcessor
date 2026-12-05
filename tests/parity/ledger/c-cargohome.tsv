@@ -1,0 +1,2 @@
+# Lane c-cargohome: the wrapper no longer builds into .git; the old default test is replaced by three tests of the new precedence.
+tests/native/test_native_cargo_wrapper.py::test_without_a_scratch_folder_the_build_goes_beside_the_git_common_dir	python: tests/native/test_native_cargo_wrapper.py::test_with_nothing_set_cargo_keeps_its_default_and_nothing_lands_in_git

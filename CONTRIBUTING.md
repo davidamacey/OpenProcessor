@@ -331,9 +331,13 @@ part) pinned to the toolchain in `native/rust-toolchain.toml`
 (plan: [docs/design/v070_rebuild/17_native_engine_plan.md](docs/design/v070_rebuild/17_native_engine_plan.md)).
 Run cargo from `native/` (rustup resolves `rust-toolchain.toml` from the working directory, so a
 cargo started at the repository root would use another toolchain); the hooks do that through
-`scripts/dev/native_cargo.sh`, which also builds into `$NATIVE_CARGO_SCRATCH/<checkout name>` (default
-`<git common dir>/native-target/<checkout name>`, outside every worktree). Plain cargo in `native/`
-builds into `native/target/` or wherever `CARGO_TARGET_DIR` points. Install `cargo-deny`
+`scripts/dev/native_cargo.sh`, which also builds into `$NATIVE_CARGO_SCRATCH/<checkout name>` or, when
+that is unset, `<op.cargoScratch>/<checkout name>`. Set the folder once with
+`git config op.cargoScratch <folder>` (local config in the common dir, so every worktree sees it);
+without either, cargo builds into `native/target/` in the checkout, which `git worktree remove` deletes.
+Nothing is built inside `.git`. `scripts/dev/check_cargo_targets.py` reports a leftover `.git/native-target`
+or a build folder whose worktree is gone. Plain cargo in `native/` builds into `native/target/` or wherever
+`CARGO_TARGET_DIR` points. Install `cargo-deny`
 once at the version CI uses: `cargo install --locked cargo-deny@0.20.2`. A commit that touches
 `native/` runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
 denied, `cargo test` and `cargo deny check licenses bans sources` (hooks `cargo-fmt`, `cargo-clippy`,
