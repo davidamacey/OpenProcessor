@@ -56,6 +56,7 @@ krilla = { version = "=0.8.2", default-features = false, features = ["simple-tex
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
 lopdf = { version = "=0.47.0", default-features = false }
+mp4-atom = { version = "=0.17.1", default-features = false, features = ["tokio"] }
 murmur3 = "=0.5.2"
 nvml-wrapper = "=0.13.0"
 object_store = { version = "=0.14.2", default-features = false }

@@ -1,29 +1,43 @@
-//! The configuration boxes of a video's first sample entry, read from the file's own boxes.
+//! The configuration boxes of a video's first sample entry, read with `mp4-atom`.
 //!
 //! ExifTool (13.25) lists the boxes inside the video sample entry of an ISO base media file (`hvcC`, `av1C`,
 //! `colr`) but not those of an Apple QuickTime movie: an iPhone `.mov` answers `CompressorID` and no
 //! `Unknown_hvcC` and no `TransferCharacteristics`, so 158 of 228 videos of one library (4K HEVC) had no `codecs`
-//! value and an HLG clip read as SDR. This walks the boxes down to the entry (ISO/IEC 14496-12: a box is a
-//! 4-byte size and a 4-byte type, a size of 1 is followed by an 8-byte size, a size of 0 runs to the end of
-//! the container; `moov` / `trak` / `mdia` / `minf` / `stbl` / `stsd`) and reads only headers and the
-//! few small boxes it wants, by seeking: no sample table and no media data is read.
+//! value and an HLG clip read as SDR. This reads the entry from the file's own boxes.
 //!
-//! The first `vide` track is read. The entry's own fields are 78 bytes after its header
-//! (`VisualSampleEntry`, section 12.1.3); its child boxes follow.
+//! The crate is `mp4-atom` 0.17.1 (MIT OR Apache-2.0, <https://docs.rs/mp4-atom/0.17.1/mp4_atom/>), which decodes
+//! ISO/IEC 14496-12 atoms: its docs say to read a [`Header`] first and read or skip the payload by `kind`, so a
+//! large `mdat` is never loaded. The top-level atoms and the children of `moov` are walked by their headers and
+//! skipped by seeking; only a `trak` of at most [`MAX_TRAK_BYTES`] is decoded (`Trak::read_atom`), and the first
+//! with the `vide` handler gives its first sample entry (`Stsd::codecs`): `avc1`/`avc3`, `hvc1`/`hev1` or `av01`
+//! with their `avcC`, `hvcC` or `av1C` and the `colr` boxes. A `trak` the crate cannot decode (a data track of a
+//! maker) is passed over. The configuration is handed on as the bytes of the box body, which the byte builders of
+//! [`super::codec`] already read, so ExifTool's and this reader's answers are built by the same code.
+//!
+//! The crate has no read of a `colr` as a transfer code; its `Colr::Nclx` and `Colr::Nclc` both hold
+//! `transfer_characteristics`, and that is what is used. An unknown box inside the entry (Apple's `dvvC`, `amve`)
+//! is logged by the crate and ignored.
 
 use std::io::SeekFrom;
 use std::path::Path;
 
+use mp4_atom::{
+    AsyncReadAtom, AsyncReadFrom, Atom, Av1c, Avcc, Codec, Colr, FourCC, Header, Hvcc, Trak,
+};
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::{AsyncSeekExt, BufReader};
 
-/// The most boxes looked at in one container: a file of more is not one this reads.
-const MAX_BOXES: usize = 10_000;
-/// The largest configuration box taken: an `hvcC` with its parameter sets is a few KiB.
-const MAX_BOX_BYTES: u64 = 64 * 1024;
-/// `SampleEntry` (8 bytes) and `VisualSampleEntry` (70 bytes) before the child boxes.
-const ENTRY_FIELDS: u64 = 78;
-const VIDEO_HANDLER: &[u8; 4] = b"vide";
+/// The largest `trak` decoded: its sample tables are decoded with it, so a track of a very long clip is passed
+/// over (the facts stay as ExifTool gave them).
+const MAX_TRAK_BYTES: usize = 24 * 1024 * 1024;
+/// The most children of `moov` looked at: a file of more is not one this reads.
+const MAX_CHILDREN: usize = 1_000;
+/// The most top-level atoms looked at before `moov` is found.
+const MAX_TOP_LEVEL: usize = 10_000;
+
+const MOOV: FourCC = FourCC::new(b"moov");
+const TRAK: FourCC = FourCC::new(b"trak");
+const VIDEO: FourCC = FourCC::new(b"vide");
 
 /// What the first video sample entry holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -34,202 +48,267 @@ pub struct EntryBoxes {
     pub hvcc: Option<Vec<u8>>,
     /// The `av1C` box body.
     pub av1c: Option<Vec<u8>>,
-    /// The transfer characteristics of the `colr` box (`nclc` or `nclx`).
+    /// The transfer characteristics of the entry's first `colr` box (`nclc` or `nclx`).
     pub transfer: Option<u16>,
 }
 
-/// One box: where its body starts and where it ends.
-#[derive(Debug, Clone, Copy)]
-struct Boxed {
-    kind: [u8; 4],
-    body: u64,
-    end: u64,
+/// The reason the boxes could not be read.
+pub type EntryError = mp4_atom::Error;
+
+fn body_of<T: Atom>(config: &T) -> Result<Vec<u8>, EntryError> {
+    let mut bytes = Vec::new();
+    config.encode_body(&mut bytes)?;
+    Ok(bytes)
 }
 
-/// The boxes of `[start, end)`, in file order; a malformed size ends the list.
-async fn boxes(file: &mut File, start: u64, end: u64) -> std::io::Result<Vec<Boxed>> {
-    let mut found = Vec::new();
-    let mut at = start;
-    while at + 8 <= end && found.len() < MAX_BOXES {
-        file.seek(SeekFrom::Start(at)).await?;
-        let mut head = [0u8; 8];
-        file.read_exact(&mut head).await?;
-        let size = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
-        let kind = [head[4], head[5], head[6], head[7]];
-        let (header, size) = match size {
-            0 => (8, end - at),
-            1 => {
-                let mut large = [0u8; 8];
-                file.read_exact(&mut large).await?;
-                (16, u64::from_be_bytes(large))
-            }
-            n => (8, n),
-        };
-        if size < header || at + size > end {
+fn transfer_of(colr: &[Colr]) -> Option<u16> {
+    colr.iter().find_map(|c| match c {
+        Colr::Nclx {
+            transfer_characteristics,
+            ..
+        }
+        | Colr::Nclc {
+            transfer_characteristics,
+            ..
+        } => Some(*transfer_characteristics),
+        _ => None,
+    })
+}
+
+fn entry_of(
+    avcc: Option<&Avcc>,
+    hvcc: Option<&Hvcc>,
+    av1c: Option<&Av1c>,
+    colr: &[Colr],
+) -> Result<EntryBoxes, EntryError> {
+    Ok(EntryBoxes {
+        avcc: avcc.map(body_of).transpose()?,
+        hvcc: hvcc.map(body_of).transpose()?,
+        av1c: av1c.map(body_of).transpose()?,
+        transfer: transfer_of(colr),
+    })
+}
+
+/// The boxes of the first sample entry of a decoded track; `None` for a codec this does not read.
+fn entry_of_codec(codec: &Codec) -> Result<Option<EntryBoxes>, EntryError> {
+    Ok(Some(match codec {
+        Codec::Avc1(c) => entry_of(Some(&c.avcc), None, None, &c.colr)?,
+        Codec::Avc3(c) => entry_of(Some(&c.avcc), None, None, &c.colr)?,
+        Codec::Hvc1(c) => entry_of(None, Some(&c.hvcc), None, &c.colr)?,
+        Codec::Hev1(c) => entry_of(None, Some(&c.hvcc), None, &c.colr)?,
+        Codec::Av01(c) => entry_of(None, None, Some(&c.av1c), &c.colr)?,
+        _ => return Ok(None),
+    }))
+}
+
+/// Where the next box starts after the one whose header was just read at the reader's position.
+async fn skip_body(file: &mut BufReader<File>, header: &Header) -> std::io::Result<()> {
+    let Some(size) = header.size else {
+        return Ok(());
+    };
+    file.seek(SeekFrom::Current(i64::try_from(size).unwrap_or(i64::MAX)))
+        .await
+        .map(|_| ())
+}
+
+/// The first video entry among the children of the `moov` whose header was just read.
+async fn video_entry(
+    file: &mut BufReader<File>,
+    moov: &Header,
+) -> Result<Option<EntryBoxes>, EntryError> {
+    let start = file.stream_position().await?;
+    let end = moov
+        .size
+        .map_or(u64::MAX, |size| start.saturating_add(size as u64));
+    for _ in 0..MAX_CHILDREN {
+        if file.stream_position().await? >= end {
             break;
         }
-        found.push(Boxed {
-            kind,
-            body: at + header,
-            end: at + size,
-        });
-        at += size;
-    }
-    Ok(found)
-}
-
-async fn child(file: &mut File, parent: Boxed, kind: &[u8; 4]) -> std::io::Result<Option<Boxed>> {
-    Ok(boxes(file, parent.body, parent.end)
-        .await?
-        .into_iter()
-        .find(|b| &b.kind == kind))
-}
-
-async fn body(file: &mut File, of: Boxed) -> std::io::Result<Option<Vec<u8>>> {
-    let length = of.end - of.body;
-    if length > MAX_BOX_BYTES {
-        return Ok(None);
-    }
-    file.seek(SeekFrom::Start(of.body)).await?;
-    let mut bytes = vec![0u8; usize::try_from(length).unwrap_or(0)];
-    file.read_exact(&mut bytes).await?;
-    Ok(Some(bytes))
-}
-
-/// The `stsd` of the first `vide` track of `moov`.
-async fn video_stsd(file: &mut File, moov: Boxed) -> std::io::Result<Option<Boxed>> {
-    for trak in boxes(file, moov.body, moov.end).await? {
-        if &trak.kind != b"trak" {
+        let Some(header) = <Option<Header> as AsyncReadFrom>::read_from(file).await? else {
+            break;
+        };
+        let Some(size) = header.size else {
+            break;
+        };
+        if header.kind != TRAK || size > MAX_TRAK_BYTES {
+            skip_body(file, &header).await?;
             continue;
         }
-        let Some(mdia) = child(file, trak, b"mdia").await? else {
+        // the whole body is read before it is decoded, so a track the crate refuses leaves the reader at the next box
+        let Ok(trak) = Trak::read_atom(&header, file).await else {
             continue;
         };
-        let Some(hdlr) = child(file, mdia, b"hdlr").await? else {
-            continue;
-        };
-        // version and flags (4), pre_defined (4), then the handler type
-        let Some(handler) = body(file, hdlr).await? else {
-            continue;
-        };
-        if handler.get(8..12) != Some(VIDEO_HANDLER) {
-            continue;
+        if trak.mdia.hdlr.handler == VIDEO {
+            return match trak.mdia.minf.stbl.stsd.codecs.first() {
+                Some(codec) => entry_of_codec(codec),
+                None => Ok(None),
+            };
         }
-        let Some(minf) = child(file, mdia, b"minf").await? else {
-            return Ok(None);
-        };
-        let Some(stbl) = child(file, minf, b"stbl").await? else {
-            return Ok(None);
-        };
-        return child(file, stbl, b"stsd").await;
     }
     Ok(None)
 }
 
-/// The transfer characteristics of a `colr` body: `nclc` and `nclx` both hold three 16-bit codes
-/// (primaries, transfer, matrix) after the type.
-fn transfer_of(colr: &[u8]) -> Option<u16> {
-    matches!(colr.get(..4)?, b"nclc" | b"nclx")
-        .then(|| colr.get(6..8).map(|b| u16::from_be_bytes([b[0], b[1]])))?
-}
-
-/// The configuration boxes of the first video sample entry of the file at `path`; `None` when the file
-/// has no video entry this can read.
+/// The configuration boxes of the first video sample entry of the file at `path`; `None` when the file has no
+/// `moov`, no video track or a codec this does not read.
 ///
 /// # Errors
 ///
-/// An I/O error of the file (including one that ends in the middle of a box).
-pub async fn read_entry_boxes(path: &Path) -> std::io::Result<Option<EntryBoxes>> {
-    let mut file = File::open(path).await?;
-    let length = file.metadata().await?.len();
-    let Some(moov) = boxes(&mut file, 0, length)
-        .await?
-        .into_iter()
-        .find(|b| &b.kind == b"moov")
-    else {
-        return Ok(None);
-    };
-    let Some(stsd) = video_stsd(&mut file, moov).await? else {
-        return Ok(None);
-    };
-    // version and flags (4), entry count (4), then the first entry
-    let Some(entry) = boxes(&mut file, stsd.body + 8, stsd.end)
-        .await?
-        .into_iter()
-        .next()
-    else {
-        return Ok(None);
-    };
-    let mut found = EntryBoxes::default();
-    for config in boxes(&mut file, entry.body + ENTRY_FIELDS, entry.end).await? {
-        match &config.kind {
-            b"avcC" => found.avcc = body(&mut file, config).await?,
-            b"hvcC" => found.hvcc = body(&mut file, config).await?,
-            b"av1C" => found.av1c = body(&mut file, config).await?,
-            b"colr" => {
-                found.transfer = body(&mut file, config).await?.and_then(|b| transfer_of(&b));
-            }
-            _ => {}
+/// [`EntryError`] for a file that cannot be read or a box that ends the file short.
+pub async fn read_entry_boxes(path: &Path) -> Result<Option<EntryBoxes>, EntryError> {
+    let mut file = BufReader::new(File::open(path).await?);
+    for _ in 0..MAX_TOP_LEVEL {
+        let Some(header) = <Option<Header> as AsyncReadFrom>::read_from(&mut file).await? else {
+            return Ok(None);
+        };
+        if header.kind == MOOV {
+            return video_entry(&mut file, &header).await;
         }
+        if header.size.is_none() {
+            return Ok(None);
+        }
+        skip_body(&mut file, &header).await?;
     }
-    Ok(Some(found))
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
+    use mp4_atom::{
+        Av01, Av1c, Avc1, Avcc, Encode, Hdlr, Hvc1, Mdia, Minf, Moov, Stbl, Stsd, Visual,
+    };
+
     use super::*;
 
-    fn make(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-        let mut out = u32::try_from(body.len() + 8)
-            .unwrap()
-            .to_be_bytes()
-            .to_vec();
-        out.extend_from_slice(kind);
-        out.extend_from_slice(body);
-        out
+    fn track(handler: &[u8; 4], codecs: Vec<Codec>) -> Trak {
+        Trak {
+            mdia: Mdia {
+                hdlr: Hdlr {
+                    handler: FourCC::new(handler),
+                    name: String::new(),
+                },
+                minf: Minf {
+                    stbl: Stbl {
+                        stsd: Stsd { codecs },
+                        ..Stbl::default()
+                    },
+                    ..Minf::default()
+                },
+                ..Mdia::default()
+            },
+            ..Trak::default()
+        }
     }
 
-    /// An iPhone-shaped movie: `mdat` first, then `moov` with an audio track and a video track whose `hvc1`
-    /// entry holds `hvcC`, `dvvC`, `colr nclc` (HLG) and `amve`, as the owner's clips lay them out.
-    fn iphone_movie() -> Vec<u8> {
-        let hvcc = [1u8, 0x22, 0x20, 0, 0, 0, 0xb0];
-        let mut entry_body = vec![0u8; usize::try_from(ENTRY_FIELDS).unwrap()];
-        entry_body.extend(make(b"hvcC", &hvcc));
-        entry_body.extend(make(b"dvvC", &[1, 0, 0x10, 0x4d]));
-        entry_body.extend(make(b"colr", b"nclc\x00\x09\x00\x12\x00\x09"));
-        entry_body.extend(make(b"amve", &[0; 8]));
-        let mut stsd_body = vec![0, 0, 0, 0, 0, 0, 0, 1];
-        stsd_body.extend(make(b"hvc1", &entry_body));
-        let stbl = make(b"stbl", &make(b"stsd", &stsd_body));
-        let handler = |kind: &[u8; 4]| {
-            let mut hdlr = vec![0u8; 8];
-            hdlr.extend_from_slice(kind);
-            make(b"hdlr", &hdlr)
-        };
-        let track = |kind: &[u8; 4], minf: Vec<u8>| {
-            let mut mdia = handler(kind);
-            mdia.extend(make(b"minf", &minf));
-            make(b"trak", &make(b"mdia", &mdia))
-        };
-        let mut moov = track(b"soun", make(b"stbl", &make(b"stsd", &[0; 8])));
-        moov.extend(track(b"vide", stbl));
-        let mut file = make(b"mdat", &[7u8; 100]);
-        file.extend(make(b"moov", &moov));
+    fn movie(tracks: Vec<Trak>) -> Vec<u8> {
+        // `mdat` first, as a phone writes it, then `moov`
+        let mut file = Vec::new();
+        mp4_atom::Mdat {
+            data: vec![7u8; 100],
+        }
+        .encode(&mut file)
+        .unwrap();
+        Moov {
+            trak: tracks,
+            ..Moov::default()
+        }
+        .encode(&mut file)
+        .unwrap();
         file
     }
 
+    fn write(name: &str, bytes: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        (dir, path)
+    }
+
+    /// An iPhone-shaped movie: an audio track, then a video track whose `hvc1` entry holds an `hvcC` and a
+    /// `colr nclc` of HLG (transfer 18).
     #[tokio::test]
     async fn the_video_entry_of_an_apple_movie_gives_its_boxes_and_its_transfer() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iphone.mov");
-        std::fs::write(&path, iphone_movie()).unwrap();
-        let found = read_entry_boxes(&path).await.unwrap().unwrap();
-        assert_eq!(
-            found.hvcc.as_deref(),
-            Some(&[1u8, 0x22, 0x20, 0, 0, 0, 0xb0][..])
+        let hvcc = Hvcc {
+            general_profile_idc: 2,
+            general_level_idc: 153,
+            bit_depth_luma_minus8: 2,
+            ..Hvcc::new()
+        };
+        let video = Codec::Hvc1(Hvc1 {
+            hvcc: hvcc.clone(),
+            colr: vec![Colr::Nclc {
+                colour_primaries: 9,
+                transfer_characteristics: 18,
+                matrix_coefficients: 9,
+            }],
+            ..Hvc1::default()
+        });
+        let (_dir, path) = write(
+            "iphone.mov",
+            &movie(vec![track(b"soun", vec![]), track(b"vide", vec![video])]),
         );
+        let found = read_entry_boxes(&path).await.unwrap().unwrap();
+        assert_eq!(found.hvcc, Some(body_of(&hvcc).unwrap()));
         assert_eq!((found.avcc, found.av1c), (None, None));
         assert_eq!(found.transfer, Some(18), "HLG");
+    }
+
+    #[tokio::test]
+    async fn avc_and_av1_entries_give_their_own_box() {
+        let avcc = Avcc {
+            configuration_version: 1,
+            avc_profile_indication: 0x64,
+            avc_level_indication: 0x0a,
+            length_size: 4,
+            ..Avcc::default()
+        };
+        let avc = Codec::Avc1(Avc1 {
+            visual: Visual::default(),
+            avcc: avcc.clone(),
+            ..Avc1::default()
+        });
+        let (_dir, path) = write("avc.mp4", &movie(vec![track(b"vide", vec![avc])]));
+        let found = read_entry_boxes(&path).await.unwrap().unwrap();
+        assert_eq!(found.avcc, Some(body_of(&avcc).unwrap()));
+        assert_eq!(found.transfer, None);
+        let av1c = Av1c {
+            seq_level_idx_0: 8,
+            chroma_subsampling_x: true,
+            chroma_subsampling_y: true,
+            ..Av1c::default()
+        };
+        let av1 = Codec::Av01(Av01 {
+            av1c: av1c.clone(),
+            colr: vec![Colr::Nclx {
+                colour_primaries: 1,
+                transfer_characteristics: 16,
+                matrix_coefficients: 1,
+                full_range_flag: false,
+            }],
+            ..Av01::default()
+        });
+        let (_dir, path) = write("av1.mp4", &movie(vec![track(b"vide", vec![av1])]));
+        let found = read_entry_boxes(&path).await.unwrap().unwrap();
+        assert_eq!(found.av1c, Some(body_of(&av1c).unwrap()));
+        assert_eq!(found.transfer, Some(16), "PQ");
+    }
+
+    #[tokio::test]
+    async fn a_file_with_no_moov_or_no_video_track_gives_nothing() {
+        let (_dir, none) = write(
+            "none.mp4",
+            &[&[0, 0, 0, 11], b"mdat".as_slice(), &[1, 2, 3]].concat(),
+        );
+        assert_eq!(read_entry_boxes(&none).await.unwrap(), None);
+        let (_dir, audio) = write("audio.mp4", &movie(vec![track(b"soun", vec![])]));
+        assert_eq!(read_entry_boxes(&audio).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_movie_cut_short_in_its_moov_gives_nothing() {
+        let mut bytes = movie(vec![track(b"vide", vec![])]);
+        bytes.truncate(bytes.len() - 6);
+        let (_dir, path) = write("cut.mov", &bytes);
+        assert_eq!(read_entry_boxes(&path).await.unwrap(), None);
     }
 
     /// A real movie written by ffmpeg (the portrait fixture of the tracks reader): its `avcC` is High profile, level 1.0.
@@ -244,41 +323,5 @@ mod tests {
             found.avcc.as_deref().map(|b| &b[..4]),
             Some(&[1u8, 0x64, 0x00, 0x0a][..])
         );
-    }
-
-    #[tokio::test]
-    async fn a_file_with_no_moov_or_no_video_track_gives_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let none = dir.path().join("none.mp4");
-        std::fs::write(&none, make(b"mdat", &[1, 2, 3])).unwrap();
-        assert_eq!(read_entry_boxes(&none).await.unwrap(), None);
-        let audio = dir.path().join("audio.mp4");
-        let track = make(
-            b"trak",
-            &make(
-                b"mdia",
-                &make(b"hdlr", &[0, 0, 0, 0, 0, 0, 0, 0, b's', b'o', b'u', b'n']),
-            ),
-        );
-        std::fs::write(&audio, make(b"moov", &track)).unwrap();
-        assert_eq!(read_entry_boxes(&audio).await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn a_box_that_claims_more_than_the_file_ends_the_walk() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("cut.mov");
-        let mut bytes = make(b"moov", &[0; 40]);
-        bytes[3] = 0xff; // a size larger than the file
-        std::fs::write(&path, bytes).unwrap();
-        assert_eq!(read_entry_boxes(&path).await.unwrap(), None);
-    }
-
-    #[test]
-    fn transfer_is_the_second_code_of_nclc_and_nclx() {
-        assert_eq!(transfer_of(b"nclc\x00\x01\x00\x01\x00\x01"), Some(1));
-        assert_eq!(transfer_of(b"nclx\x00\x09\x00\x10\x00\x09\x80"), Some(16));
-        assert_eq!(transfer_of(b"prof\x00\x09\x00\x10"), None);
-        assert_eq!(transfer_of(b"nclc\x00"), None);
     }
 }
