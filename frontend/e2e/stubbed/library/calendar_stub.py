@@ -286,7 +286,11 @@ def serve_calendar(
             'rejected': [],
         },
         events=events,
-        settings=library_model('LibrarySettings'),
+        settings=library_model(
+            'LibrarySettings',
+            home_inferred=PLACE_NAMES['country:PT'],
+            home_inferred_since='2025-03-04',
+        ),
         things=things_status(things_on),
         google_client_configured=google_client_configured,
         browser_hint=browser_hint,

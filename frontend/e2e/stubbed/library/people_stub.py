@@ -93,6 +93,9 @@ class Person:
     revision: int = 1
     cover_face_id: str | None = None
     birth: dict[str, int | None] | None = None
+    # What the knowledge graph serves of the person: `PersonRelationFact` and `GroupFact` rows.
+    often_with: list[dict[str, Any]] = field(default_factory=list)
+    groups: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -134,6 +137,25 @@ def make_people(n_people: int, faces_per: int, suggested: int) -> dict[str, Pers
             faces.append(Face(f'face-{i}-{j}', i, f'p202406-{j:05d}', state, 0.97 - j * 0.004))
         out[pid] = Person(pid, i, name, max(3, 420 - i * 23), faces)
     return out
+
+
+def relation(other: Person, n_days: int, last_date: str | None = '2026-06-14') -> dict[str, Any]:
+    """One served `PersonRelationFact`: `other` is often with the person of the page."""
+    return {
+        'person_id': other.id,
+        'name': other.name,
+        'n_days': n_days,
+        'last_date': last_date,
+    }
+
+
+def group_of(members: list[Person], n_days: int) -> dict[str, Any]:
+    """One served `GroupFact`; the graph serves every member, the person of the page too."""
+    return {
+        'group_id': 'grp-' + '-'.join(m.id for m in members),
+        'members': [{'person_id': m.id, 'name': m.name} for m in members],
+        'n_days': n_days,
+    }
 
 
 def face_url(face_id: str) -> str:
@@ -183,6 +205,8 @@ def full(p: Person) -> dict[str, Any]:
         'revision': p.revision,
         'birth_date': p.birth,
         'age_years': age_of(p.birth),
+        'often_with': p.often_with,
+        'groups': p.groups,
     }
 
 

@@ -155,8 +155,58 @@ def make_memory(n: int, count: int | None = None) -> tuple[dict[str, Any], dict[
         reasons=[model('ReasonItem', label='Photos from one trip', value='92%')],
         meanings=[],
         revision=4,
+        about=[],
+        why=[],
     )
     return card, detail
+
+
+def graph_memory(
+    n: int, kind: str, title: str, about: list[dict[str, str]], why: list[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A memory the knowledge graph made: its card and its detail, with what it is about and
+    the sentences that say why it was made."""
+    card, detail = make_memory(n)
+    card.update(kind=kind, title=title, subtitle=None, state='suggested', is_new=False)
+    detail.update(card, about=[model('MemoryAboutFact', **a) for a in about], why=why)
+    return card, detail
+
+
+def add_graph_memories(data: Memories, first: int = 100) -> None:
+    """Add a group memory and a last-seen memory, as the graph's nightly build makes them."""
+    rows = [
+        (
+            'group',
+            'Ana, Bruno and Carla together',
+            [
+                {'kind': 'group', 'id': 'grp-1', 'label': 'Ana, Bruno and Carla'},
+                {'kind': 'person', 'id': 'person-000', 'label': 'Ana'},
+                {'kind': 'event', 'id': 'evt-1', 'label': 'Saturday in Sintra'},
+                {'kind': 'place', 'id': 'plc-1', 'label': 'Sintra'},
+            ],
+            ['The three of you were together on 9 days over 4 years.'],
+        ),
+        (
+            'last_seen',
+            'The last time with Ana',
+            [
+                {'kind': 'person', 'id': 'person-000', 'label': 'Ana'},
+                {'kind': 'trip', 'id': 'trip-1', 'label': 'Trip to Porto'},
+            ],
+            [
+                'You last saw Ana 14 months ago.',
+                'You were together on most weekends before that.',
+            ],
+        ),
+    ]
+    for i, (kind, title, about, why) in enumerate(rows):
+        card, detail = graph_memory(first + i, kind, title, about, why)
+        data.cards.append(card)
+        data.details[card['memory_id']] = detail
+        data.timelines[card['memory_id']] = default_timeline(detail, data.tracks)
+        for c in detail['chapters']:
+            for p in c['photos']:
+                data.aspects[p['image_id']] = p['aspect']
 
 
 def default_timeline(detail: dict[str, Any], tracks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -287,6 +337,8 @@ KIND_LABELS = {
     'holiday': 'Holidays',
     'period': 'Years and months',
     'theme': 'Themes',
+    'group': 'Groups',
+    'last_seen': 'Last time together',
 }
 
 FACTS_CHANGED = 'This memory changed since your phone read it, so the suggestion was not used.'
