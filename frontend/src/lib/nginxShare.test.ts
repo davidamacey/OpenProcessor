@@ -136,10 +136,10 @@ describe('every share location', () => {
     }
   });
 
-  it('shows the CSP of the edge when the conf has one (chapter 13), on the pages that serve the shell', () => {
-    if (!conf.includes('edge.d/csp.conf')) return;
+  it('shows its own static CSP, never the edge CSP that names the map tile server (P15-15), on the pages that serve the shell', () => {
     for (const l of locations.filter(isPage)) {
-      expect(l.body, l.selector).toContain('include /etc/nginx/edge.d/csp.conf;');
+      expect(l.body, l.selector).toContain('include /etc/nginx/snippets/csp-share.conf;');
+      expect(l.body, l.selector).not.toContain('edge.d/csp.conf');
     }
   });
 });
