@@ -86,6 +86,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **The AI-labeling popover says the built-in model is active.** After "Use the built-in VLM" the popover showed only the Auto-label card. It now reads "The built-in VLM is active." from the served active-VLM source (`env`), on activation and on every later visit.
 - **An empty Review queue leaves no item open beside it.** Moving to a queue with nothing in it kept the previous queue's item in the details panel; Review now clears the focus when the queue settles empty, so the panel shows nothing next to the served empty state.
 - **A review queue read in a fallback sort lists that sort.** An empty Disagreements queue with no probe run is read in its fallback order, which `sort_options` left out, so the Sort select had nothing to show and read blank. `GET /review/{queue}` now lists the applied sort among `sort_options`.
 - **The live label-and-train run names classes that sit on too few photos.** `trainable_classes` reads the served per-class photo coverage (`GET /quality/readiness`) and trains the most spread classes first; a class whose checked objects sit on fewer than `min_photos_per_class` photos (22 crops from one photo that went to the test set) is named in the report as `classes_too_concentrated` and in the failure message, instead of failing at the export.
