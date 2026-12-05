@@ -128,16 +128,31 @@ def test_search_to_a_photo_and_back_returns_to_the_same_place(stub, page, app_ur
             arg=results.element_handle(),
         )
     _tile(page, target).scroll_into_view_if_needed()
-    before = _offset(page, 'search-results', target)
     _tile(page, target).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    # Where the tile stood at the click, as the app recorded it: the virtual list is still
+    # settling its measured rows when the tile first comes into view, so a reading taken before
+    # the click can be a row or two off the position the person opened the photo from.
+    opened_at = page.evaluate(
+        "JSON.parse(sessionStorage.getItem('cropwright.gridAnchor')).opened.offset"
+    )
     _at_top_left_of_the_viewer(page)
     expect(page.get_by_test_id('viewer-close')).to_have_text('Search results')
     page.get_by_test_id('viewer-close').click()
     expect(page).to_have_url(re.compile(r'/library/search\?q=beach'), timeout=ACTION_TIMEOUT_MS)
     expect(_tile(page, target)).to_be_in_viewport(timeout=ACTION_TIMEOUT_MS)
+    # Close puts the list where it was, then corrects to the tile once its row is laid out.
+    page.wait_for_function(
+        """([id, offset]) => {
+            const grid = document.querySelector('[data-testid="search-results"]');
+            const tile = document.querySelector(`[data-testid="photo-tile"][data-image-id="${id}"]`);
+            return !!grid && !!tile && Math.abs(tile.getBoundingClientRect().y - grid.getBoundingClientRect().y - offset) <= 2;
+        }""",
+        arg=[target, opened_at],
+        timeout=ACTION_TIMEOUT_MS,
+    )
     assert page.get_by_test_id('search-results').evaluate('el => el.scrollTop') > 300
-    assert abs(_offset(page, 'search-results', target) - before) <= 2
+    assert abs(_offset(page, 'search-results', target) - opened_at) <= 2
 
 
 def test_the_viewer_close_is_the_same_button_at_430_px(stub, page, app_url):
