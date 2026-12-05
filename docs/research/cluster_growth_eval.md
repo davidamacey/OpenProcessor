@@ -188,3 +188,7 @@ This is a replay on crop vectors of one encoder (1,024 dimensions); it says noth
 - `faiss-cpu==1.16.0` has `faiss.contrib.e_means`. The package index for a `faiss-gpu-cu12` release with it was not read in this lane (no network step was run), so the line below does not claim that one exists.
 
 e-means: adopt at the next pin move; k-means ships.
+
+## Reproduce
+
+Install `scripts/research/cluster_diag/requirements_e_means.txt` in a venv. The input is the three prepared vector files of section 2 (Stanford Cars test split, CUB-200-2011, FGVC-Aircraft; crop vectors of `pe_core_l14_crop224`, made for `labelling_decisions_m16_0.md`; `fetch_vectors.py` exports stored vectors from a project). Then `scripts/research/cluster_diag/growth_replay.py run --help` gives the replay of the three ways over the batch orders. `fit_timing.py` takes the timing rows; they were not taken because the accuracy bar was missed (section 9.5). Tests: `tests/research_scripts/test_cluster_growth_replay.py`.

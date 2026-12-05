@@ -67,3 +67,7 @@ Unknown words: 50 of 50 answered, 50 of 50 identical to the vector list, none ha
   weak list as much weight as the strong one. Not to be used with this fusion.
 - Limit of this test: long natural-language captions of the same photo are a poor case for exact-word search. Short
   keyword queries (a name, a place, a class word) were not measured here; any claim for them needs its own run.
+
+## Reproduce
+
+Scripts in `scripts/research/hybrid_search/` (pins in `requirements.txt`), run in this order: `queries.py` (the 500 seeded COCO val2017 caption queries and 50 unknown-word queries), `load_postgres.py embed` (vectors from a running product API), `load_postgres.py load` (the `r3` schema of the research PostgreSQL), `score.py` (recall of vector only, text only and fused; each has `--help`). Tests: `tests/research_scripts/test_hybrid_search.py`. Dataset: public COCO val2017 images and captions.
