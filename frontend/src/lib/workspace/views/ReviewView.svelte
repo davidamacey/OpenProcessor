@@ -79,6 +79,20 @@
     })),
   );
 
+  // A queue that settled empty has no item to stand on: the focus left from the queue before it
+  // would keep its details open beside the served empty state.
+  $effect(() => {
+    if (
+      current ||
+      queue.loading ||
+      queue.error ||
+      tabs.defaultPending ||
+      tabs.awaitingDeepLink
+    )
+      return;
+    if (ws.url.focus?.kind === 'item') ws.setReviewFocus(null);
+  });
+
   // A sibling picked in the details panel: the served locate moves Review to it.
   $effect(() => {
     ws.setReviewOpen((cropId) => {
