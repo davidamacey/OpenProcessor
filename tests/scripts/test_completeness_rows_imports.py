@@ -177,9 +177,3 @@ def test_a_photo_the_product_refuses_stops_the_row_before_scoring(work: Path) ->
     with pytest.raises(SystemExit) as stopped:
         verdicts(product, work)
     assert stopped.value.code == EXIT_PRECONDITION
-
-
-def test_the_immich_set_is_not_driven_by_this_row(work: Path) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        intake.row_imports(make_run(LibraryProduct(), work, 'immich'), kit.bars_by_name('imports'))
-    assert stopped.value.code == EXIT_PRECONDITION

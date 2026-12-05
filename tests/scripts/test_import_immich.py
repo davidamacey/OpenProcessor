@@ -190,12 +190,16 @@ class FakeImmich:
         if route[0] == 'PUT' and found:
             put = json.loads(request.content)
             asset = self.assets[found.group(1)]
-            asset['isFavorite'] = put['isFavorite']
-            asset['fileCreatedAt'] = asset['localDateTime'] = put['dateTimeOriginal']
             exif = asset['exifInfo']
-            exif['dateTimeOriginal'] = put['dateTimeOriginal']
-            exif['description'] = put.get('description')
-            exif['latitude'], exif['longitude'] = put.get('latitude'), put.get('longitude')
+            if 'isFavorite' in put:
+                asset['isFavorite'] = put['isFavorite']
+            if 'dateTimeOriginal' in put:
+                asset['fileCreatedAt'] = asset['localDateTime'] = put['dateTimeOriginal']
+                exif['dateTimeOriginal'] = put['dateTimeOriginal']
+            if 'description' in put:
+                exif['description'] = put['description']
+            if 'latitude' in put:
+                exif['latitude'], exif['longitude'] = put['latitude'], put['longitude']
             return httpx.Response(200, json=asset)
         if route == ('POST', '/albums'):
             put = json.loads(request.content)

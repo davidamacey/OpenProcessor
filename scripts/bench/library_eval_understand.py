@@ -66,6 +66,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
+import httpx
+
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -142,6 +144,8 @@ leaves the two bars not measurable; the floor is part of the bar and is never lo
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
+HTTP_NOT_FOUND = 404
+NOT_BUILT_QUESTIONS = 'not built: L-Q2 (POST /library/search/ask answers 404)'
 ASK_POLL_SECONDS = 0.5
 LOOKUP_TIMING_RUNS = 20
 LOOKUP_P95_MAX_SECONDS = 10.0
@@ -412,6 +416,17 @@ def ask(api: Any, question: str) -> tuple[dict[str, Any], float]:
     if 'state' in ref and ref['state'] != 'running':
         return dict(ref), time.monotonic() - started
     return await_answer(api, f'{ASK}/{ref["id"]}'), time.monotonic() - started
+
+
+def questions_built(api: Any) -> bool:
+    """False when the ask route answers 404: the questions feature is not built, so no question exists to send."""
+    try:
+        api.post(ASK, {'question': CONTROL_QUESTION})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == HTTP_NOT_FOUND:
+            return False
+        raise
+    return True
 
 
 def lookup(api: Any, image_id: str) -> tuple[dict[str, Any], float]:
@@ -724,7 +739,9 @@ def score_privacy(
                 f'no {", ".join(empty)} to look for in the requests: the library holds none',
             )
         ]
-    control = [r.body for r in slices['control']]
+    asked = 'questions' in slices
+    questions = slices['questions'] if asked else []
+    control = [r.body for r in slices['control']] if asked else []
     innocent = {
         kind: {
             n
@@ -734,20 +751,20 @@ def score_privacy(
         for kind, names in needles.items()
     }  # words of the fixed prompts, not private text
     needles = {k: [n for n in v if n not in innocent[k]] for k, v in needles.items()}
-    bodies = [r.body for part in ('questions', 'lookups') for r in slices[part]]
+    bodies = [r.body for r in (*questions, *slices['lookups'])]
     leaks = sum(1 for b in bodies if fake.find_needles(b, needles))
     wrong_lookup = sum(
         1
         for r in slices['lookups']
         if len(fake.image_urls(r.body)) != 1 or not fake.has_jpeg(r.body)
     )
-    picture_in_question = sum(1 for r in slices['questions'] if fake.image_urls(r.body))
-    if len(slices['questions']) < PRIVACY_QUESTIONS or len(slices['lookups']) < PRIVACY_LOOKUPS:
+    picture_in_question = sum(1 for r in questions if fake.image_urls(r.body))
+    if (asked and len(questions) < PRIVACY_QUESTIONS) or len(slices['lookups']) < PRIVACY_LOOKUPS:
         return [
             not_measured(
                 bars,
                 'privacy_private_text_in_requests',
-                f'the endpoint recorded {len(slices["questions"])} of {PRIVACY_QUESTIONS} question '
+                f'the endpoint recorded {len(questions)} of {PRIVACY_QUESTIONS} question '
                 f'and {len(slices["lookups"])} of {PRIVACY_LOOKUPS} look-up requests: is it the '
                 'active endpoint?',
             )
@@ -770,35 +787,44 @@ def score_privacy(
             bars,
             'privacy_question_requests_with_a_picture',
             picture_in_question,
-            len(slices['questions']),
-        ),
+            len(questions),
+        )
+        if asked
+        else not_measured(bars, 'privacy_question_requests_with_a_picture', NOT_BUILT_QUESTIONS),
     ]
 
 
 def _privacy_actions(ctx: Ctx) -> dict[str, list[fake.Recorded]]:
-    """Run the control question, the questions and the look-ups; the recorded requests of each part."""
+    """Run the control question, the questions and the look-ups; the recorded requests of each part.
+
+    While the ask route answers 404 the question parts are left out (no key in the result), and the
+    questions setting is not touched: the look-ups are all that can be recorded."""
     assert ctx.recording is not None
     out: dict[str, list[fake.Recorded]] = {}
-    set_questions(ctx.api, 'local')
-    try:
-        for part, action in (
+    parts: list[tuple[str, Callable[[], object]]] = [
+        (
+            'lookups',
+            lambda: [lookup(ctx.api, p['image_id']) for p in _fill_photos(ctx)[:PRIVACY_LOOKUPS]],
+        )
+    ]
+    built = questions_built(ctx.api)
+    if built:
+        parts[:0] = [
             ('control', lambda: ask(ctx.api, CONTROL_QUESTION)),
             (
                 'questions',
                 lambda: [ask(ctx.api, r['text']) for r in ctx.sets.questions[:PRIVACY_QUESTIONS]],
             ),
-            (
-                'lookups',
-                lambda: [
-                    lookup(ctx.api, p['image_id']) for p in _fill_photos(ctx)[:PRIVACY_LOOKUPS]
-                ],
-            ),
-        ):
+        ]
+        set_questions(ctx.api, 'local')
+    try:
+        for part, action in parts:
             before = len(fake.read_recording(ctx.recording))
             action()
             out[part] = fake.read_recording(ctx.recording)[before:]
     finally:
-        set_questions(ctx.api, 'off')
+        if built:
+            set_questions(ctx.api, 'off')
     return out
 
 

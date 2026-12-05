@@ -11,6 +11,7 @@ from scripts.library._import_common import ImportApi
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from scripts.bench._eval_api import Bar
     from scripts.bench._eval_sets_ch9 import WorkTree
@@ -24,6 +25,16 @@ class UnregisteredBarError(LookupError):
     """A row asked for a bar that is not registered: nothing is scored without a bar written first."""
 
 
+@dataclass(frozen=True)
+class ImmichConfig:
+    """Where the Immich import row finds its source: the server, the file holding its API key (read by path,
+    never printed) and the folder the importer downloads originals into."""
+
+    url: str
+    key_file: Path
+    landing: Path
+
+
 @dataclass
 class Run:
     """One library (one ``--project``) being scored against the sets in ``work``.
@@ -32,6 +43,8 @@ class Run:
     not always the path the script sees. ``folder_source`` names the folder source the folders row makes over the
     folders set (empty: the row's default name). ``judge_verdicts`` is the vision judge's answer for the colour row.
     ``edited_api`` is the library that holds the edited-copy stacks (``--edited-project``); ``None``: this one.
+    ``immich`` is the source of the Immich import kind (``--immich-url``, ``--immich-key-file``,
+    ``--immich-landing``); ``None`` for any other kind.
     """
 
     api: KitApi
@@ -44,6 +57,7 @@ class Run:
     import_kind: str = 'takeout'
     edited_api: KitApi | None = None
     edited_project: str = ''
+    immich: ImmichConfig | None = None
 
 
 def score(bars: Mapping[str, Bar], name: str, k: int, n: int, **extra: Any) -> dict[str, Any]:

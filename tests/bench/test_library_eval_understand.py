@@ -7,6 +7,7 @@ import datetime as dt
 import json
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -553,6 +554,110 @@ def test_privacy_is_not_measured_after_only_one_request_of_each_kind() -> None:
         privacy_verdicts(FULL_NEEDLES, short_lookups)['privacy_private_text_in_requests']
         == 'not_measured'
     )
+
+
+def answer_404(*_: Any) -> Any:
+    request = httpx.Request('POST', 'http://api/library/search/ask')
+    raise httpx.HTTPStatusError(
+        'not found', request=request, response=httpx.Response(404, request=request)
+    )
+
+
+def test_the_questions_are_built_unless_the_ask_route_answers_404() -> None:
+    assert lu.questions_built(FakeApi({lu.ASK: {'state': 'off'}}))
+    assert not lu.questions_built(FakeApi({lu.ASK: answer_404}))
+
+    def server_error(*_: Any) -> Any:
+        request = httpx.Request('POST', 'http://api/library/search/ask')
+        raise httpx.HTTPStatusError(
+            'boom', request=request, response=httpx.Response(500, request=request)
+        )
+
+    with pytest.raises(httpx.HTTPStatusError):
+        lu.questions_built(FakeApi({lu.ASK: server_error}))
+
+
+def recording_api(tmp_path: Path, ask_route: Any) -> tuple[FakeApi, lu.Ctx]:
+    """A fake API whose look-ups and questions each append one request to the recording."""
+    recorder = fake.Recorder(tmp_path / 'rec.jsonl')
+
+    def lookup_post(_: dict[str, Any]) -> dict[str, Any]:
+        recorder.append('/v1/chat/completions', jpeg_body())
+        return {'id': 'j1'}
+
+    def ask_post(body: dict[str, Any]) -> dict[str, Any]:
+        recorder.append(
+            '/v1/chat/completions', {'messages': [{'role': 'user', 'content': body['question']}]}
+        )
+        return {'state': 'done'}
+
+    routes: dict[str, Any] = {
+        lu.SETTINGS: {'questions': 'off', 'revision': 1},
+        lu.LOOKUP.format(image_id='i1'): lookup_post,
+        lu.LOOKUP.format(image_id='i1') + '/j1': {'state': 'done'},
+    }
+    routes[lu.ASK] = ask_post if ask_route is None else ask_route
+    api = FakeApi(routes)
+    photos = [{'kind': 'fill', 'image_id': 'i1'}] * (lu.PRIVACY_LOOKUPS + 2)
+    sets = data.Sets(VOCAB, [], [{'id': f'Q{i}', 'text': f'q {i}'} for i in range(40)], [])
+    ctx = lu.Ctx(
+        api,
+        'p',
+        tmp_path,
+        sets,
+        {'held': {'places': []}, 'albums': [], 'photos': photos},
+        recording=tmp_path / 'rec.jsonl',
+    )
+    return api, ctx
+
+
+def test_privacy_records_only_the_lookups_and_leaves_the_questions_setting_while_the_ask_route_is_404(
+    tmp_path: Path,
+) -> None:
+    api, ctx = recording_api(tmp_path, answer_404)
+    (tmp_path / 'rec.jsonl').touch()
+    slices = lu._privacy_actions(ctx)
+    assert list(slices) == ['lookups']
+    assert len(slices['lookups']) == lu.PRIVACY_LOOKUPS
+    assert all(path != lu.SETTINGS for path, _ in api.calls)
+
+
+def test_privacy_asks_the_control_and_the_questions_when_the_ask_route_exists(
+    tmp_path: Path,
+) -> None:
+    _api, ctx = recording_api(tmp_path, None)
+    (tmp_path / 'rec.jsonl').touch()
+    slices = lu._privacy_actions(ctx)
+    assert list(slices) == ['control', 'questions', 'lookups']
+    assert len(slices['questions']) == lu.PRIVACY_QUESTIONS
+    assert len(slices['lookups']) == lu.PRIVACY_LOOKUPS
+
+
+def test_privacy_without_the_questions_scores_the_lookups_and_reads_the_question_bar_not_built() -> (
+    None
+):
+    lookups_only = {'lookups': recorded(lu.PRIVACY_LOOKUPS, jpeg_body())}
+    rows = {
+        r['bar']: r
+        for r in lu.score_privacy(lu.bars_by_name('privacy'), FULL_NEEDLES, lookups_only)
+    }
+    assert rows['privacy_private_text_in_requests']['verdict'] == 'pass'
+    assert rows['privacy_lookup_requests_without_exactly_one_picture']['verdict'] == 'pass'
+    assert rows['privacy_question_requests_with_a_picture']['verdict'] == 'not_measured'
+    assert rows['privacy_question_requests_with_a_picture']['reason'].startswith('not built: L-Q2')
+
+
+def test_privacy_without_the_questions_still_fails_a_name_in_a_lookup_and_needs_every_lookup() -> (
+    None
+):
+    leaking = {'lookups': recorded(lu.PRIVACY_LOOKUPS, jpeg_body('is this Tina Fey?'))}
+    rows = {
+        r['bar']: r for r in lu.score_privacy(lu.bars_by_name('privacy'), FULL_NEEDLES, leaking)
+    }
+    assert rows['privacy_private_text_in_requests']['verdict'] == 'fail'
+    short = {'lookups': recorded(lu.PRIVACY_LOOKUPS - 1, jpeg_body())}
+    verdicts = privacy_verdicts(FULL_NEEDLES, short)
+    assert verdicts['privacy_private_text_in_requests'] == 'not_measured'
 
 
 # ------------------------------------------------------------------ the vocabulary and the library

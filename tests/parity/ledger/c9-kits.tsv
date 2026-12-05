@@ -1,0 +1,2 @@
+# Lane c9-kits: the imports row drives both import kinds, so the test that said the Immich kind is refused is gone
+tests/scripts/test_completeness_rows_imports.py::test_the_immich_set_is_not_driven_by_this_row	gone: the row now runs scripts/library/import_immich.py itself; replaced by tests/scripts/test_completeness_rows_immich.py (the row refuses the Immich kind without its options)

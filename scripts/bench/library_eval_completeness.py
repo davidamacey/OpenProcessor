@@ -50,7 +50,7 @@ from scripts.bench import (
     _eval_sets_people_text as people_sets,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, Bar, HttpApi, exit_code
-from scripts.bench._eval_run_ch9 import Run, UnregisteredBarError
+from scripts.bench._eval_run_ch9 import ImmichConfig, Run, UnregisteredBarError
 from scripts.lib import api_auth
 
 
@@ -404,11 +404,17 @@ def run_rows(args: argparse.Namespace, api_for: Callable[[str], Any] | None = No
         return HttpApi(args.api, project, headers=api_auth.headers_for(args.api, args))
 
     edited_api = connect(args.edited_project) if args.edited_project else None
+    immich = (
+        ImmichConfig(args.immich_url, args.immich_key_file, args.immich_landing)
+        if args.import_kind == 'immich'
+        else None
+    )
     for project in args.project:
         api = connect(project)
         run = Run(
             api, project, sets.WorkTree(args.work), args.ingest_root or str(args.work),
             args.timeout, args.folder_source, judged, args.import_kind, edited_api, args.edited_project,
+            immich,
         )  # fmt: skip
         for name in chosen:
             bars = bars_by_name(name)
@@ -502,6 +508,15 @@ def build_parser() -> argparse.ArgumentParser:
         help='the name of the folder source the folders row makes (default: completeness-folders)',
     )
     parser.add_argument('--import-kind', choices=['takeout', 'immich'], default='takeout')
+    parser.add_argument('--immich-url', help='the Immich address of --import-kind immich')
+    parser.add_argument(
+        '--immich-key-file',
+        type=Path,
+        help="a file holding that Immich's API key (read by path, never printed)",
+    )
+    parser.add_argument(
+        '--immich-landing', type=Path, help='the folder the import downloads Immich originals into'
+    )
     parser.add_argument(
         '--judge-verdicts', type=Path, help='the vision judge answer for the colour row'
     )
@@ -540,6 +555,12 @@ def main(argv: Sequence[str] | None = None, api_for: Callable[[str], Any] | None
         return 0
     if not args.project or not args.row:
         parser.error('scoring needs --project (repeatable) and --row')
+    if args.import_kind == 'immich' and not (
+        args.immich_url and args.immich_key_file and args.immich_landing
+    ):
+        parser.error(
+            '--import-kind immich needs --immich-url, --immich-key-file and --immich-landing'
+        )
     return run_rows(args, api_for)
 
 

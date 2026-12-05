@@ -372,6 +372,7 @@ class Importer:
         place: Placement,
         report: common.Report,
         pause: float,
+        record: list[tuple[dict[str, Any], dict[str, Any]]] | None = None,
     ) -> None:
         self.immich, self.api, self.place, self.report, self.pause = (
             immich,
@@ -380,6 +381,8 @@ class Importer:
             report,
             pause,
         )
+        self.record = record
+        """When given, each photo sent is appended as ``(asset, item)``: the evaluation kit reads what came in."""
 
     def album_refs(self) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         """The album items, and for each asset id the albums it is in (one search per album)."""
@@ -459,6 +462,8 @@ class Importer:
             if refs := member_of.get(str(asset['id'])):
                 item['albums'] = sorted(refs)
             items.append(item)
+            if self.record is not None:
+                self.record.append((asset, item))
         return items
 
     def photos(self, member_of: dict[str, list[str]]) -> bool:
@@ -513,7 +518,8 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _immich_url(text: str) -> str | None:
+def immich_api_url(text: str) -> str | None:
+    """``--url`` as the API root (``.../api``), or ``None`` when it is not an http or https address."""
     parts = urlsplit(text)
     if parts.scheme not in ('http', 'https') or not parts.netloc:
         return None
@@ -528,7 +534,7 @@ def run(
     transport: httpx.BaseTransport | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
-    base = _immich_url(args.url)
+    base = immich_api_url(args.url)
     external = _external_map(args.external_path) if args.external_path else None
     if base is None:
         return common.fail('--url must be an http or https address', EXIT_BAD_OPTION)
