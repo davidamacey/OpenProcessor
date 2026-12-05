@@ -114,14 +114,22 @@ KIND_LABELS = {
 _SORT_ID = 'library_search'
 
 
-def fuse_ranked(lists: Sequence[Sequence[int]], constant: int = RRF_RANK_CONSTANT) -> list[int]:
+def fuse_ranked(
+    lists: Sequence[Sequence[int]],
+    constant: int = RRF_RANK_CONSTANT,
+    weights: Sequence[float] | None = None,
+) -> list[int]:
     """The keys of every list fused by reciprocal rank: a key at rank ``r`` (from 1) of a list adds
-    ``1 / (constant + r)``; best first, ties by key (newest first), each key once. Any number of
-    lists: a list of a meaning joins the fusion as one more."""
+    ``weight / (constant + r)``; best first, ties by key (newest first), each key once. Any number of
+    lists: a list of a meaning joins the fusion as one more. ``weights`` gives each list's factor (1 for
+    every list when omitted): the sum of Cormack, Clarke and Buettcher with a factor per list, which the
+    paper does not have (every list weighs the same there; Elasticsearch's RRF retriever keeps that), used
+    here only for the exact-word video arms (:data:`moments.EXACT_WORD_WEIGHT`)."""
     scores: dict[int, float] = {}
-    for ranked in lists:
+    for n, ranked in enumerate(lists):
+        weight = 1.0 if weights is None else weights[n]
         for rank, key in enumerate(ranked, start=1):
-            scores[key] = scores.get(key, 0.0) + 1.0 / (constant + rank)
+            scores[key] = scores.get(key, 0.0) + weight / (constant + rank)
     return sorted(scores, key=lambda k: (-scores[k], -k))
 
 
@@ -283,6 +291,7 @@ async def rank(
     the picture in ``video_space``, words read in the picture, captions), each a list of videos in the fusion."""
     built = query.build(scope, query.ListSpec(f))
     lists: list[list[int]] = []
+    weights: list[float] = []
     cosines: dict[int, float] = {}
     bounded = False
     if words is not None:
@@ -290,15 +299,18 @@ async def rank(
             session, built.where, built.params, words, limit=SEARCH_DEPTH
         )
         lists.append(keys)
+        weights.append(1.0)
         bounded = bounded or len(keys) >= SEARCH_DEPTH
     if vector is not None:
         hits = await meaning_hits(session, project_id, space, vector, built, excluded)
         lists.append([h.item_key for h in hits])
+        weights.append(1.0)
         cosines = {h.item_key: h.score for h in hits}
         bounded = bounded or len(hits) >= SEARCH_DEPTH
     if stored_name is not None:
         stored = await stored_match_keys(session, project_id, stored_name, built)
         lists.append(stored)
+        weights.append(1.0)
         bounded = bounded or len(stored) >= meaning_reads.TOP_LIMIT
     found: dict[int, moments.Span] = {}
     if words is not None:
@@ -314,10 +326,11 @@ async def rank(
         )
         for arm in arms:
             lists.append(arm.keys)
+            weights.append(arm.weight)
             cosines.update({k: c for k, c in arm.cosines.items() if k not in cosines})
             bounded = bounded or arm.bounded
         found = moments.pick(arms)
-    return Ranked(fuse_ranked(lists), cosines, bounded, found)
+    return Ranked(fuse_ranked(lists, weights=weights), cosines, bounded, found)
 
 
 def _start(cursor: str | None) -> int:

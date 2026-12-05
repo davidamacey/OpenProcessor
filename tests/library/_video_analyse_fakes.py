@@ -263,6 +263,7 @@ class World:
     sleeps: list[float] = field(default_factory=list)
     analyses: dict[float, StillAnalysis | StillFailure] = field(default_factory=dict)
     follow_ups_made: int = 0
+    refused_follow_ups_made: int = 0
     paths: list[str] = field(default_factory=list)
 
     def ports(self) -> Ports:
@@ -272,8 +273,11 @@ class World:
         async def poster(jpeg: bytes) -> PosterResult | None:
             return PosterResult([0.5, 0.5], None, b'hash', 16 / 9, 'grid_360.jpg')
 
-        async def follow_ups() -> dict[str, list[str]]:
-            self.follow_ups_made += 1
+        async def follow_ups(analysed: bool) -> dict[str, list[str]]:
+            if analysed:
+                self.follow_ups_made += 1
+            else:
+                self.refused_follow_ups_made += 1
             return {'queued': [], 'not_registered': ['library_video_tracks']}
 
         async def class_names(names: Sequence[str]) -> dict[str, str]:

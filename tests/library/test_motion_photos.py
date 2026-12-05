@@ -425,3 +425,9 @@ async def test_a_clip_of_a_photo_in_the_shut_locked_folder_is_a_404_on_get_and_p
             cast('Any', session), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
         )
     assert posted.value.status_code == 404
+
+
+def test_a_clip_refused_for_a_place_it_never_held_is_taken_out_again() -> None:
+    """The front answered ``location_remains`` for a clip with no place to remove until ``d3d404402``; the ledger
+    rows written by that build keep the version-2 analyser, so only a new version reopens them."""
+    assert motion_photos.ANALYSER == ('motion_photo', '3')

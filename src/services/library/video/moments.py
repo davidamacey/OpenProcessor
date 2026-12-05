@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 FRAME_DEPTH: Final = 2_000
 """How many nearest frames the picture arm reads. A frame, not a video: one long video can hold hundreds that match,
 so the bound is wider than the search's per-photo depth (500)."""
+EXACT_WORD_WEIGHT: Final = 4.0
+"""What a rank of the text and the caption arm is worth beside a rank of a meaning list in the fusion. Words read in
+a frame or in a caption match exactly; a meaning list ranks every video near the words, so a video it leads in
+three lists (the words, the meaning and the picture) adds 3/61. At weight 4 a video at rank 10 of an exact arm
+(4/70) is above that, and the one video that says "barley" is on the first page, not the 27th (ch14 gate)."""
 WORDS_DEPTH: Final = 2_000
 """How many frames or cues the index may answer to the text and the caption arm."""
 WORDS_ARMS: Final = ('text', 'caption')
@@ -79,6 +84,8 @@ class Arm:
     spans: dict[int, Span] = field(default_factory=dict)
     cosines: dict[int, float] = field(default_factory=dict)
     bounded: bool = False
+    weight: float = 1.0
+    """The factor of the list's reciprocal ranks in the fusion (:data:`EXACT_WORD_WEIGHT` for exact words)."""
 
 
 def spans_of_frames(frames: Iterable[tuple[float, float]], why: str) -> list[Span]:
@@ -151,7 +158,9 @@ async def text_arm(
     same, so the arm has no order of its own beyond the key); the span is the earliest run."""
     frames = await reads.frames_matching(session, project_id, words, where, params, cap=WORDS_DEPTH)
     rows = [(f.photo_key, f.t_s, 1.0) for f in frames]
-    return _arm_of_frames('text', rows, bounded=len(frames) >= WORDS_DEPTH)
+    arm = _arm_of_frames('text', rows, bounded=len(frames) >= WORDS_DEPTH)
+    arm.weight = EXACT_WORD_WEIGHT
+    return arm
 
 
 def _cue_span(cue: reads.CueAt) -> Span:
@@ -166,7 +175,7 @@ def _arm_of_cues(cues: Sequence[reads.CueAt], *, bounded: bool) -> Arm:
         if have is None or cue.rank > have.strength:
             best[cue.photo_key] = _cue_span(cue)
     keys = sorted(best, key=lambda k: (-best[k].strength, -k))
-    return Arm('caption', keys, best, bounded=bounded)
+    return Arm('caption', keys, best, bounded=bounded, weight=EXACT_WORD_WEIGHT)
 
 
 async def caption_arm(

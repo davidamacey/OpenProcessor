@@ -6,18 +6,19 @@
 //! (`Track<n>:`) the visual sample description (`CompressorID`, `SourceImageWidth`,
 //! `SourceImageHeight`, `VideoFrameRate`, `AVCConfiguration`, `ColorRepresentation`'s
 //! `TransferCharacteristics`) and the audio sample description (`AudioFormat`). ExifTool 12.76
-//! does not decode the `hvcC` and `esds` boxes of a track, so they are read as the bytes of
-//! `Unknown_hvcC` and `Unknown_esds` (`-u -b`).
+//! does not decode the `hvcC`, `av1C` and `esds` boxes of a track, so they are read as the bytes of
+//! `Unknown_hvcC`, `Unknown_av1C` and `Unknown_esds` (`-u -b`).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::codec::{audio_codec_string, video_bit_depth, video_codec_string};
+use super::entry::EntryBoxes;
 use crate::exiftool::Tags;
 
 /// The tags of the first pass.
-pub(super) const FIRST_PASS_TAGS: [&str; 19] = [
+pub(super) const FIRST_PASS_TAGS: [&str; 20] = [
     "QuickTime:MajorBrand",
     "QuickTime:Duration",
     "Rotation",
@@ -27,6 +28,7 @@ pub(super) const FIRST_PASS_TAGS: [&str; 19] = [
     "VideoFrameRate",
     "AVCConfiguration",
     "Unknown_hvcC",
+    "Unknown_av1C",
     "TransferCharacteristics",
     "AudioFormat",
     "Unknown_esds",
@@ -126,6 +128,33 @@ pub struct VideoStream {
     pub bit_depth: Option<u8>,
     /// The transfer characteristics, `None` when the file has no `colr` box.
     pub transfer: Option<Transfer>,
+}
+
+impl VideoStream {
+    /// Whether a fact the sample entry's boxes can give is still missing.
+    pub(super) const fn lacks_entry_facts(&self) -> bool {
+        self.codec_string.is_none() || self.bit_depth.is_none() || self.transfer.is_none()
+    }
+
+    /// Fill what ExifTool did not give from the boxes read from the file itself (`entry`); what it did give stays.
+    pub(super) fn fill_from(&mut self, entry: &EntryBoxes) {
+        let (avcc, hvcc, av1c) = (
+            entry.avcc.as_deref(),
+            entry.hvcc.as_deref(),
+            entry.av1c.as_deref(),
+        );
+        if self.codec_string.is_none() {
+            self.codec_string = video_codec_string(&self.fourcc, avcc, hvcc, av1c);
+        }
+        if self.bit_depth.is_none() {
+            self.bit_depth = video_bit_depth(&self.fourcc, avcc, hvcc, av1c);
+        }
+        if self.transfer.is_none() {
+            self.transfer = entry
+                .transfer
+                .map(|code| Transfer::from_characteristics(i64::from(code)));
+        }
+    }
 }
 
 /// The first audio stream of the file.
@@ -243,11 +272,17 @@ fn video_of(tags: &Tags, track: u32) -> Option<VideoStream> {
     let fourcc = of_track(tags, track, "CompressorID").and_then(text)?;
     let avcc = of_track(tags, track, "AVCConfiguration").and_then(bytes_of);
     let hvcc = of_track(tags, track, "Unknown_hvcC").and_then(bytes_of);
+    let av1c = of_track(tags, track, "Unknown_av1C").and_then(bytes_of);
     let transfer = number(of_track(tags, track, "TransferCharacteristics"))
         .map(|v| Transfer::from_characteristics(v.round() as i64));
     Some(VideoStream {
-        codec_string: video_codec_string(&fourcc, avcc.as_deref(), hvcc.as_deref()),
-        bit_depth: video_bit_depth(&fourcc, avcc.as_deref(), hvcc.as_deref()),
+        codec_string: video_codec_string(
+            &fourcc,
+            avcc.as_deref(),
+            hvcc.as_deref(),
+            av1c.as_deref(),
+        ),
+        bit_depth: video_bit_depth(&fourcc, avcc.as_deref(), hvcc.as_deref(), av1c.as_deref()),
         transfer,
         fourcc,
     })
@@ -426,6 +461,61 @@ mod tests {
         assert!(hints.timed_metadata && !hints.gopro);
         assert_eq!(hints.device.as_deref(), Some("Apple iPhone 15"));
         assert_eq!(hints.content_identifier.as_deref(), Some("ABC-1"));
+    }
+
+    /// The tags of `exiftool -j -G1 -n -u -b` on an AV1 clip made by libsvtav1: `Unknown_av1C` is the box as base64.
+    #[test]
+    fn an_av1_clip_gives_its_codecs_value_from_the_av1c_box() {
+        let t = tags(&json!({
+            "QuickTime:MajorBrand": "isom",
+            "Track1:CompressorID": "av01",
+            "Track1:SourceImageWidth": 1920,
+            "Track1:SourceImageHeight": 1080,
+            "Track1:Unknown_av1C": "base64:gQgMAAoPAgAAQpVd/huAXwIEBAII"
+        }));
+        let video = read_streams(&t).0.video.unwrap();
+        assert_eq!(video.codec_string.as_deref(), Some("av01.0.08M.08"));
+        assert_eq!(video.bit_depth, Some(8));
+    }
+
+    /// An iPhone clip: ExifTool answers the compressor and nothing of the entry's boxes (`hvcC`, `colr`), so the
+    /// facts come from the boxes read in the file. The `hvcC` is a Main 10 stream at level 5.1 as Apple writes it.
+    #[test]
+    fn the_entry_boxes_fill_what_exiftool_did_not_give_and_keep_what_it_did() {
+        let mut hvcc = vec![0u8; 23];
+        hvcc[..2].copy_from_slice(&[1, 0x02]);
+        hvcc[2..6].copy_from_slice(&[0x20, 0, 0, 0]);
+        hvcc[6] = 0xb0;
+        hvcc[12] = 153;
+        hvcc[17] = 0xfa;
+        let entry = EntryBoxes {
+            hvcc: Some(hvcc),
+            transfer: Some(18),
+            ..EntryBoxes::default()
+        };
+        let mut video = VideoStream {
+            fourcc: "hvc1".into(),
+            codec_string: None,
+            bit_depth: None,
+            transfer: None,
+        };
+        assert!(video.lacks_entry_facts());
+        video.fill_from(&entry);
+        assert_eq!(video.codec_string.as_deref(), Some("hvc1.2.4.L153.B0"));
+        assert_eq!(
+            (video.bit_depth, video.transfer),
+            (Some(10), Some(Transfer::Hlg))
+        );
+        assert!(!video.lacks_entry_facts());
+        let mut given = VideoStream {
+            fourcc: "hvc1".into(),
+            codec_string: Some("hvc1.1.6.L90.B0".into()),
+            bit_depth: Some(8),
+            transfer: Some(Transfer::Sdr),
+        };
+        given.fill_from(&entry);
+        assert_eq!(given.codec_string.as_deref(), Some("hvc1.1.6.L90.B0"));
+        assert_eq!(given.transfer, Some(Transfer::Sdr));
     }
 
     #[test]
