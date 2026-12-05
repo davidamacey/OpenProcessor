@@ -265,6 +265,18 @@ async def motion_of(session: AsyncSession, photo_key: int) -> PhotoMotion | None
     return None if note is None else PhotoMotion.model_validate({'code': reason, 'note': note})
 
 
+def annotations_of(base: Mapping[str, Any]) -> PhotoAnnotations:
+    """The person's marks on the photo, as the detail serves them."""
+    return PhotoAnnotations(
+        favourite=bool(base['favourite']),
+        pick=base['pick'] or 'none',
+        archived=bool(base['archived']),
+        hidden=bool(base['hidden']),
+        locked=bool(base['locked']),
+        trashed_at=_iso(base['trashed_at']),
+    )
+
+
 async def read_photo_detail(
     session: AsyncSession, project: uuid.UUID, policy: str, photo_key: int
 ) -> PhotoDetail | None:
@@ -321,13 +333,7 @@ async def read_photo_detail(
             for c in collections
             if c['kind'] == 'album'
         ],
-        annotations=PhotoAnnotations(
-            favourite=bool(base['favourite']),
-            pick=base['pick'] or 'none',
-            archived=bool(base['archived']),
-            hidden=bool(base['hidden']),
-            trashed_at=_iso(base['trashed_at']),
-        ),
+        annotations=annotations_of(base),
         signals=await _signals(session, photo_key),
         track_id=None if track is None else str(track),
         near_dup_group_id=None if group is None else str(group.lineage_id),

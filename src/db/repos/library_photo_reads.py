@@ -79,7 +79,7 @@ BASE_SQL = text(
     'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
     'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, c.hdr_kind, '
     's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
-    's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
+    's.favourite, s.pick, s.hidden, s.archived, s.locked, s.trashed_at, s.title, s.caption '
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
     'LEFT JOIN photo_state s ON s.photo_key = p.photo_key '
     'WHERE p.photo_key = :key AND p.project_id = :project'
