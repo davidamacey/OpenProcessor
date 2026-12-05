@@ -25,6 +25,7 @@ from src.db.models.near_dup import (
 from src.db.models.photos import Photo
 from src.db.repos.upserts import any_of
 from src.db.vector_names import checked_table
+from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_wire
 
 
@@ -216,7 +217,7 @@ async def member_facts(
                 height=r.height,
                 size_bytes=r.size_bytes,
                 source_identifier=r.source_identifier,
-                storage_key=r.storage_key,
+                storage_key=make_key(*r.storage_key.split('/')),
                 taken_local=r.taken_local,
                 edited=bool(r.edited),
             ),
