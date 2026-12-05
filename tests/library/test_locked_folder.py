@@ -649,7 +649,7 @@ async def test_a_photo_that_is_not_locked_is_served_to_anyone_and_touches_nothin
 
 
 def test_a_locked_photos_answers_are_never_stored_by_a_browser() -> None:
-    kept = {'Cache-Control': 'public, max-age=31536000, immutable'}
+    kept = {'Cache-Control': 'private, max-age=31536000, immutable'}
     assert derived_send.protected(kept, locked=False) == kept
     shut = derived_send.protected(kept, locked=True)
     assert shut['Cache-Control'] == 'no-store'

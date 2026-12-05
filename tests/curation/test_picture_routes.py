@@ -358,7 +358,7 @@ def test_a_stored_original_is_named_to_the_front_not_sent(
     assert response.status_code == 200
     assert response.content == b''
     assert response.headers['x-op-store-key'] == f'projects/{PROJECT_KEY}/originals/ab/{SHA}'
-    assert response.headers['cache-control'] == 'public, max-age=3600'
+    assert response.headers['cache-control'] == 'private, max-age=3600'
     assert derived_engine.calls == []
 
 

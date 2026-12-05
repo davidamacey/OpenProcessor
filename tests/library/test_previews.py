@@ -95,7 +95,7 @@ async def test_a_miss_renders_once_and_the_second_request_is_a_hit(
         'projects/1/derived/thumbs/x/preview_1600.jpg',
     )
     assert (engine.folder / 'preview_1600.jpg').read_bytes() == b'\xff\xd8preview'
-    assert second.headers['cache-control'] == 'public, max-age=31536000, immutable'
+    assert second.headers['cache-control'] == 'private, max-age=31536000, immutable'
     assert second.media_type == 'image/jpeg'
     assert sessions.opened == 2
     assert sessions.live == 0

@@ -132,7 +132,7 @@ sense needs faces.
 
 | Route | Behaviour | Files |
 |---|---|---|
-| `GET {P}/images/{image_id}/file` | Clean source render, EXIF transpose, optional `max_dim` 128-8192; `Cache-Control: public, max-age=3600` | `src/routers/curation/images.py:103` |
+| `GET {P}/images/{image_id}/file` | Clean source render, EXIF transpose, optional `max_dim` 128-8192; `Cache-Control: private, max-age=3600` | `src/routers/curation/images.py:103` |
 | `GET {P}/images/{image_id}/thumbnail` | Whole frame shrunk to `size` 32-512 (default 256), computed from the original on first request, **per-process** LRU (`THUMBNAIL_CACHE_MAX_ENTRIES = 2000`, about 50 MB) | `images.py:134`, `src/services/curation/image_serving.py:278` |
 | `GET {P}/crops/{crop_id}/thumbnail`, `/preview`, `/region_thumbnail` | Crop thumbnails; tmpfs crop cache written at ingest | `src/services/curation/crop_preview.py`, `source_image_cache.py` |
 | Missing source | Typed `404 source_missing` (`alias`, `root_mounted`), shown on the tile | `docs/CURATION.md` "When the source images are not reachable" |

@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, Response
 
 from src.config import get_curation_config
 from src.config.project_context import current_project_id
+from src.core.cache_headers import KEYED_PRIVATE, UNKEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
@@ -67,14 +68,14 @@ router = APIRouter(
 )
 
 
-# Shared headers for image responses: 1h cache, public, and the headers that keep an SVG original from
+# Shared headers for image responses: 1h private cache, and the headers that keep an SVG original from
 # running script in this origin (a source folder's file is sent as it is, typed by its name).
-_IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600', **UNTRUSTED_FILE_HEADERS}
+_IMAGE_CACHE_HEADERS = {'Cache-Control': UNKEYED_PRIVATE, **UNTRUSTED_FILE_HEADERS}
 # A url that carries ``c`` names the photo's content (``derived_keys.cache_key``): an edit gives a new
 # url, so the bytes of this one never change and a browser may keep them for a year without asking
 # again (RFC 8246; https://web.dev/articles/http-cache#versioned-urls).
 _KEYED_IMAGE_CACHE_HEADERS = {
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cache-Control': KEYED_PRIVATE,
     **UNTRUSTED_FILE_HEADERS,
 }
 
