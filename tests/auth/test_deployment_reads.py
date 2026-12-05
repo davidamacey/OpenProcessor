@@ -365,6 +365,20 @@ async def test_a_job_another_person_started_answers_404_like_a_job_that_does_not
 
 
 @pytest.mark.asyncio
+async def test_a_job_the_deployment_route_cannot_see_says_where_a_project_job_is_read(
+    job_of: Any,
+) -> None:
+    """A project's job (a render, a scan) is not a deployment-level job: the answer names the route."""
+    from src.core.exceptions import RequestRejectedError
+    from src.services.jobs import status
+
+    with pytest.raises(RequestRejectedError) as refused:
+        await status.get_job(_Session(), uuid.uuid4(), project=None, requested_by=PERSON)  # type: ignore[arg-type]
+    assert refused.value.detail['error'] == 'job_not_found'
+    assert '/curation/projects/{project}/jobs/' in refused.value.detail['message']
+
+
+@pytest.mark.asyncio
 async def test_a_person_reads_the_job_they_started_and_the_system_reads_any(job_of: Any) -> None:
     from src.services.jobs import status
 
