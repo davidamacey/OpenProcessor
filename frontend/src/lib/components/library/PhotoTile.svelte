@@ -13,10 +13,14 @@
    * is prepared), plays it muted after a 300 ms hover (a mouse or pen only, and not when less
    * motion is asked for; a Live Photo's clip also not while Live is off). A Live Photo wears a
    * small LIVE badge. The clip is fetched only once the hover has rested; a finger's long press
-   * selects, and the viewer plays the clip on a press. A search hit of a video says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
+   * selects, and the viewer plays the clip on a press. A Live Photo plays the address its served
+   * playback plan gives (`motion/playback`), asked at the first hover, and plays nothing when the
+   * plan has no clip a browser can open as it is; the viewer says why. A search hit of a video says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
    * its poster exists the tile shows a video mark in place of a broken picture.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
+  import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
+  import type { PlaybackController } from '$components/library/video/playbackController.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
   import type { PhotoTile as Tile, VideoMoment } from '$contracts/ts/libraryWire';
@@ -59,6 +63,27 @@
   const isVideo = $derived(photo.media_kind === 'video');
   const moment = $derived(photo.moment ?? null);
   const clip = $derived(photo.motion_url ?? photo.preview_url);
+  // A Live Photo's clip is the plan's address, asked once at the first hover; a video's is its preview.
+  let plan = $state<PlaybackController | null>(null);
+  let asked = false;
+  $effect(() => {
+    if (!hover.playing || !photo.motion_url || asked) return;
+    asked = true;
+    const id = photo.image_id;
+    void openMotionPlayback(id)
+      .then((opened) => (plan = opened))
+      .catch(() => (asked = false));
+  });
+  $effect(() => () => plan?.destroy());
+  const clipSrc = $derived(
+    photo.motion_url
+      ? plan?.media === 'video'
+        ? plan.src
+        : null
+      : photo.preview_url
+        ? resolveApiUrl(photo.preview_url)
+        : null,
+  );
 </script>
 
 <div
@@ -116,11 +141,11 @@
         <Icon name="video" size={28} />
       </span>
     {/if}
-    {#if hover.playing && clip}
+    {#if hover.playing && clipSrc}
       <video
         use:releasesMedia
         class="absolute inset-0 size-full object-cover"
-        src={resolveApiUrl(clip)}
+        src={clipSrc}
         muted
         loop
         autoplay

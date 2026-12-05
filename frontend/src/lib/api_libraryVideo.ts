@@ -9,6 +9,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   MediaTrashResponse,
+  MotionPlayback,
   PlaybackPlan,
   PlaybackQuery,
   PlaybackRequest,
@@ -103,6 +104,32 @@ export function postPlayback(
 ): Promise<PlaybackPlan> {
   return apiFetch<PlaybackPlan>(
     `${scoped()}/library/videos/${id(imageId)}/playback`,
+    { method: 'POST', body: JSON.stringify(body) },
+    signal,
+  );
+}
+
+/** `GET {L}/photos/{image_id}/motion/playback`: the same plan for a Live or motion photo's clip, with its probes. */
+export function getMotionPlayback(
+  imageId: string,
+  query: PlaybackQuery,
+  signal?: AbortSignal,
+): Promise<MotionPlayback> {
+  return apiFetch<MotionPlayback>(
+    `${scoped()}/library/photos/${id(imageId)}/motion/playback${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/photos/{image_id}/motion/playback`: starts or joins the preparation of the clip's copy. */
+export function postMotionPlayback(
+  imageId: string,
+  body: PlaybackRequest,
+  signal?: AbortSignal,
+): Promise<MotionPlayback> {
+  return apiFetch<MotionPlayback>(
+    `${scoped()}/library/photos/${id(imageId)}/motion/playback`,
     { method: 'POST', body: JSON.stringify(body) },
     signal,
   );

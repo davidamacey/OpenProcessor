@@ -26,6 +26,29 @@ vi.mock('$lib/library/viewBeacon', () => ({
 // The text layer reads its own route; its lines are what the person selects.
 const text = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('$lib/api_libraryViewer', () => ({ getPhotoTextLines: text.read }));
+// The clip plays the address its served plan gives.
+const motion = vi.hoisted(() => ({
+  get: vi.fn(async () => ({
+    mode: 'direct',
+    state: 'ready',
+    media: 'video',
+    url: '/p/m',
+    mime: 'video/quicktime',
+    ready_s: null,
+    duration_s: 2,
+    retry_after_s: null,
+    can_retry: false,
+    note: '',
+    image_id: 'p1',
+    probe_types: [],
+  })),
+}));
+vi.mock('$lib/api_libraryVideo', () => ({
+  getPlayback: vi.fn(),
+  postPlayback: vi.fn(),
+  getMotionPlayback: motion.get,
+  postMotionPlayback: vi.fn(),
+}));
 import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
 
 const detail = (favourite: boolean, over: Partial<PhotoDetail> = {}) =>
@@ -147,7 +170,7 @@ describe('the open photo after a flag changes', () => {
     expect(dwell.left).not.toHaveBeenCalled();
   });
 
-  it('keeps a Live Photo clip playing', () => {
+  it('keeps a Live Photo clip playing', async () => {
     const live = {
       files: [
         {
@@ -164,7 +187,9 @@ describe('the open photo after a flag changes', () => {
       .querySelector('[data-testid=motion-player]')!
       .dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     flushSync();
-    expect(document.querySelector('[data-testid=motion-video]')).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid=motion-video]')).not.toBeNull(),
+    );
 
     viewer.detail = detail(true, live as Partial<PhotoDetail>);
     flushSync();

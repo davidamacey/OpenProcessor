@@ -8,6 +8,7 @@ import pytest
 from bundles_stub import motion_clip
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled
+from motion_plan_stub import serve_motion_plan
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL, photo_id
 from viewer9_stub import serve_viewer9
@@ -54,6 +55,7 @@ def _serve_motion(stub, v):
         }
 
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
+    serve_motion_plan(stub)
     stub.on(
         'GET',
         r'/library/files/([^/]+)/motion$',

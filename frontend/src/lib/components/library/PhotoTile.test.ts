@@ -4,7 +4,31 @@ import { HOVER_DELAY_MS } from '$lib/library/hoverPlay.svelte';
 import { livePlayback } from '$lib/library/livePlayback.svelte';
 import { photoTile } from '$lib/test/fixtures/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
+import type { MotionPlayback } from '$contracts/ts/libraryWire';
+import { getMotionPlayback, postMotionPlayback } from '$lib/api_libraryVideo';
 import PhotoTile from './PhotoTile.svelte';
+
+vi.mock('$lib/api_libraryVideo', () => ({
+  getPlayback: vi.fn(),
+  postPlayback: vi.fn(),
+  getMotionPlayback: vi.fn(),
+  postMotionPlayback: vi.fn(),
+}));
+
+const MOTION_READY: MotionPlayback = {
+  mode: 'direct',
+  state: 'ready',
+  media: 'video',
+  url: '/curation/projects/p/library/photos/l1/files/motion',
+  mime: 'video/quicktime',
+  ready_s: null,
+  duration_s: 2.5,
+  retry_after_s: null,
+  can_retry: false,
+  note: '',
+  image_id: 'l1',
+  probe_types: [],
+};
 
 const box = { top: 0, left: 0, width: 240, height: 160 };
 const video = (over: Parameters<typeof photoTile>[1] = {}) =>
@@ -81,16 +105,42 @@ describe('PhotoTile of a video', () => {
     expect(el.querySelector('[data-testid="tile-pending"]')).not.toBeNull();
   });
 
-  it('keeps a Live Photo clip playing from its own motion address', () => {
+  it('plays a Live Photo clip from the address its served plan gives, not the member file', async () => {
+    const REMUX = '/curation/projects/p/library/videos/l1/remux';
+    const remux = { ...MOTION_READY, mode: 'remux', url: REMUX };
+    vi.mocked(getMotionPlayback).mockResolvedValue(remux);
+    vi.mocked(postMotionPlayback).mockResolvedValue(remux);
     const el = mountTile(
-      photoTile('l1', { motion_url: '/curation/projects/p/library/photos/l1/motion' }),
+      photoTile('l1', {
+        motion_url: '/curation/projects/p/library/photos/l1/files/motion',
+      }),
     );
     button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'pen' }));
     vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    await vi.advanceTimersByTimeAsync(0);
     flushSync();
-    expect(el.querySelector('[data-testid="tile-clip"]')!.getAttribute('src')).toContain(
-      '/photos/l1/motion',
+    const src = el.querySelector('[data-testid="tile-clip"]')!.getAttribute('src')!;
+    expect(src).toContain(REMUX);
+    expect(src).not.toContain('/files/motion');
+  });
+
+  it('plays nothing for a Live Photo clip the plan says no browser path exists for', async () => {
+    vi.mocked(getMotionPlayback).mockResolvedValue({
+      ...MOTION_READY,
+      mode: 'none',
+      state: 'unavailable',
+      url: null,
+    });
+    const el = mountTile(
+      photoTile('l1', {
+        motion_url: '/curation/projects/p/library/photos/l1/files/motion',
+      }),
     );
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'pen' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-clip"]')).toBeNull();
   });
 
   it('says the served time and reason of the matched moment of a search hit, and nothing otherwise', () => {

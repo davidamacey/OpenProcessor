@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from bundles_stub import ALL, BROKEN, EDITED, LIVE, ORPHAN, RAW, first_photo, serve_bundles
 from harness.constants import ACTION_TIMEOUT_MS
+from motion_plan_stub import UNPLAYABLE
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -212,13 +213,13 @@ def test_less_motion_asked_for_stops_the_hover_from_playing_a_live_photo(stub, p
     expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
-def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_url):
+def test_a_clip_that_cannot_play_leaves_the_still_and_says_the_served_refusal(stub, page, app_url):
     _open(stub, page, app_url, BROKEN)
     page.get_by_test_id('motion-player').hover()
-    expect(page.get_by_test_id('motion-failed')).to_contain_text('could not be played')
+    expect(page.get_by_test_id('motion-note')).to_contain_text(UNPLAYABLE)
     expect(page.get_by_test_id('viewer-image')).to_be_visible()
     # The line is readable text on a solid surface and stays inside the picture (UX rule 6.4).
-    ratio = page.get_by_test_id('motion-failed').evaluate(CONTRAST)
+    ratio = page.get_by_test_id('motion-note').evaluate(CONTRAST)
     assert ratio >= 4.5, ratio
     expect(page.get_by_test_id('motion-video')).to_have_count(0)
 
@@ -270,7 +271,7 @@ def _play(page):
 
 def _unplayable(page):
     page.get_by_test_id('motion-player').hover()
-    expect(page.get_by_test_id('motion-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('motion-note')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
 def _files(page):
@@ -295,3 +296,28 @@ def test_bundle_screens_have_no_axe_violations(stub, page, app_url, width, index
         for v in result['violations']
     ]
     assert found == [], json.dumps(found, indent=2)
+
+
+def test_an_hevc_clip_plays_the_transcode_the_server_plan_gives_not_the_member_file(
+    stub, page, app_url
+):
+    """The clip's address is the plan's (`motion/playback`): an HEVC clip is played from the HLS
+    version, and the member file route is never requested."""
+    v = serve_bundles(stub, hevc=True)
+    requested = []
+    page.on('request', lambda r: requested.append(r.url))
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/photo/{first_photo(v, LIVE)}')
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('motion-player').hover()
+    expect(page.locator('hlsjs-video[data-testid=motion-video]')).to_have_count(
+        1, timeout=ACTION_TIMEOUT_MS
+    )
+    page.wait_for_function(
+        "() => !!document.querySelector('hlsjs-video[data-testid=motion-video]')?.src",
+        timeout=ACTION_TIMEOUT_MS,
+    )
+    assert any('/motion/playback' in u for u in requested)
+    assert any(u.endswith('/hls/index.m3u8') for u in requested)
+    assert not any(u.endswith('/motion') and '/files/' in u for u in requested)
+    stub.assert_fail_closed()
