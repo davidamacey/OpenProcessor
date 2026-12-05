@@ -7,6 +7,7 @@ import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -1234,3 +1235,13 @@ def test_a_zip_that_ends_with_errors_is_read_not_waited_for(
         'visitor', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler)
     )
     assert privacy.fetch_zip(visitor, 'link-1') == ('z1', b'PK')
+
+
+def test_the_email_row_is_skipped_when_mailpit_cannot_be_reached() -> None:
+    def runner(argv: list[str], stdin: bytes | None, timeout: float) -> bytes:
+        raise RuntimeError('http://mailpit:8025/api/v1/messages exited 127')
+
+    run = SimpleNamespace(stack=Stack('op-live', runner=runner))
+    result = ROWS['email'](run)  # type: ignore[arg-type]
+    assert result.skipped
+    assert 'Mailpit' in result.skipped
