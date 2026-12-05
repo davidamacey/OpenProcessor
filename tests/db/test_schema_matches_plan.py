@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -404,6 +405,15 @@ NAMED_CHECKS |= phone2.NAMED_CHECKS
 FUNCTIONS |= phone2.FUNCTIONS
 POLICIES |= phone2.POLICIES
 FOREIGN_KEYS |= phone2.FOREIGN_KEYS
+
+# 0051: the memories knowledge graph's relations and details, the away evidence of an event, the located-photo index
+TABLES |= graph.TABLES
+PARTIAL_INDEXES |= graph.PARTIAL_INDEXES
+PLAIN_INDEXES |= graph.PLAIN_INDEXES
+NAMED_CHECKS |= graph.NAMED_CHECKS
+FUNCTIONS |= graph.FUNCTIONS
+POLICIES |= graph.POLICIES
+FOREIGN_KEYS |= graph.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

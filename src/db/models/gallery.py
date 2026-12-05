@@ -34,7 +34,10 @@ from src.db.types import NOW, UUIDV7, check, in_list
 from src.domain.claim_payloads import NOTE_MAX_CHARS
 
 
-ENTITY_KINDS = ('person', 'place', 'event', 'trip', 'album', 'keyword', 'memory', 'meaning')
+ENTITY_KINDS = (
+    'person', 'place', 'event', 'trip', 'album', 'keyword', 'memory', 'meaning',
+    'frequent_place', 'social_group', 'holiday',
+)  # fmt: skip
 EDGE_SUBJECT_KINDS = ('photo', 'face', 'item')
 ALBUM_SORTS = ('position', 'taken_asc', 'taken_desc')
 MEMBERSHIP_SOURCES = ('machine', 'human')
@@ -299,6 +302,15 @@ Index(
 Index('ix_photo_state_added', PhotoState.project_id, PhotoState.photo_key.desc())
 # V1 (chapter 14): the Videos view and the media-type filter, the timeline order over the videos only
 Index('ix_photo_state_videos', *_TAKEN, postgresql_where=text("media_kind = 'video'"))
+# the graph's reads of located photos: grouped by local date and cell, and the neighbours in time of an
+# event with no position of its own
+Index(
+    'ix_photo_state_located_taken',
+    PhotoState.project_id,
+    PhotoState.taken_local,
+    PhotoState.photo_key,
+    postgresql_where=text('lat IS NOT NULL'),
+)
 # L-A6: the library map cells and the photos along a track
 Index(
     'ix_photo_state_location',

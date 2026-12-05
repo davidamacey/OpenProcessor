@@ -11,6 +11,16 @@ code as it stands on `int/consolidate` at `2d3ce911b`. The private files are cit
 Apple text, label, threshold or value appears in this file, and no name, face, place or date from the
 owner's library does either: the numbers about that library are aggregates.
 
+**Owner answers to the first batch of questions (4 December 2026; the plan's recommendations were taken).**
+
+* Q1: the library may know which person is the owner, as an optional setting (`me_person`).
+* Q2: a position may be estimated from nearby GPS photos or a GPX track, for memories only (never written
+  to `photo_state`).
+* Q3: standout days without evidence of travel do not become trips.
+
+Q4 to Q6 (section 16, batch 2) are still open; their recommended answers stand until the owner says
+otherwise.
+
 ---------------------------------------------------------------------------------------------------
 
 ## 1. The user's job: what the owner gets
@@ -938,6 +948,46 @@ Checks: `npm run check`, `npm run build`, the component tests, then the browser 
 
 **Never in a lane:** the owner-library rebuild, the public measurements, the scale bench, the vision
 judging. They belong to section 14.
+
+### 13.3 What lane 1 built, and where it differs from the text above
+
+Written by the lane that built it (4 December 2026). The sections above stay the design; this lists the places where the
+code differs, so a later lane starts from the code. The relation writer (`graph_relations.py`, G2 to G4) and `HomeModel`
+(with `SYMMETRIC` and `Relation` of `graph_model.py`) are written and tested but not yet in the tree: the unused-code
+guard needs a caller or a reviewed whitelist entry first. Until they land, `graph_model.py` holds the vocabulary and
+`StageResult` only.
+
+* **Migration number.** `0051_knowledge_graph` (the head was `0050_ingest_source_errors_index`, as the plan expected).
+* **The GIN index and G4.** Array overlap (`&&`) is not leakproof, so under the forced row-level security of the
+  application role the planner cannot use a GIN index through a plain qual (the reason revision 0024 has its definer
+  functions). `ix_entity_relations_support` is therefore `GIN (project_id, relation, support)` (the uuid and text operator
+  classes of `btree_gin`), and G4 is the definer function `op_relations_touching(relation text, events bigint[])`, which
+  reads the bound project and returns `(src_key, dst_key)`. `touched_by_events(session, relation, event_keys)` takes no
+  project: the function reads the transaction's own binding.
+* **G2 pages whole sources.** `stored_chunk(session, project, relation, after_src, limit)` returns the stored keys of the
+  next `limit` source keys after `after_src`, so a source is never split between two pages; continue from the last source of
+  a page, an empty page is the end. A stage that chunks by event reads its stored rows through G4 instead.
+* **The excluded persons (G18)** are read by `src/services/library/graph/exclusion.py::excluded_persons(session,
+  project)`, from the library scope the memories' eligibility reads (the enabled person rules of level `block` or `hide`,
+  the live end of the merge chain). It adds no SQL of its own; lane 2 does not write a second G18.
+* **Stage versions.** `stages.VERSIONS` is a tuple of `(name, version)` (a module-level dict is per-process state the
+  guards refuse; `stages.version_of(name)` reads it); a stage with no version stops the build. The analyser of a stage is `graph.<stage>` with that version and the profile's `graph` numbers, so a version bump
+  or a tuned number rewrites that stage's rows. A stage module registers by adding its `(name, stage)` to `stages.STAGES`
+  and its `(name, version)` to `stages.VERSIONS`.
+* **Scope `people`** runs the stages named in `stages.PEOPLE_STAGES` (`presence`, `copresence`, `groups`).
+* **The nightly tick** runs hourly at minute 10 and starts the day's build once the library's local hour is 2 or later
+  (the same rule as the memories tick: an evening tick starts the day's build for the library's own date). Advisory lock
+  number 68.
+* **Test locations.** Unit tests sit with their kind: `tests/domain/test_graph_model.py`,
+  `tests/library/test_graph_job_frame.py`, `tests/library/test_graph_profile.py`, `tests/library/test_graph_tick.py`;
+  the offline render and plan of the revision are `tests/storage/test_knowledge_graph_offline.py` with the hand-written
+  expectations in `tests/db/_graph_schema_plan.py`.
+* **Job kind and route files.** `library_graph_build` and its route are in `src/config/job_kinds/library_memories.py` and
+  `src/config/task_routes/library_memories.py`, not in files of their own: a new module in both aggregators makes the two
+  import lists a clone of 100 tokens, which the duplication ratchet refuses. The task registration is
+  `src/tasks/library_graph.py`, as planned.
+* **One nightly tick shape.** `src/services/periodic/nightly.py::tick_nightly` is the tick every nightly library job
+  shares (the statistics tick uses it too); `library_graph.py` only names the lock, task, job kind, key prefix and hour.
 
 ## 14. Measurement
 

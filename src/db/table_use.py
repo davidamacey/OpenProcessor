@@ -180,6 +180,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),
+    'entity_relations': (
+        'the graph build, through graph_relations.write_diff (the stages of library_graph_build)',
+        'the graph stages, the memories triggers and the person and memory facts served from the graph',
+        'memories knowledge graph',
+    ),
     'entity_state': (
         'gallery_state.store_entity_states and create_machine_entity (lane GF)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
@@ -254,6 +259,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'none before phase 5 (the photo-library scanner)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
+    ),
+    'place_details': (
+        'the places stage of the graph build',
+        'the events job (the home model), the first-visit term and the trip titles',
+        'memories knowledge graph',
     ),
     'photo_places': (
         'the place job (lane L-A6, src/services/library/places.py)',
@@ -419,6 +429,16 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the meanings build (lane L-C7b)',
         'the event and memory detail answers (lanes L-C7a, L-C3a, L-C3b)',
         'chapter 5',
+    ),
+    'group_details': (
+        'the groups stage of the graph build',
+        'the groups list and the person and memory facts served from the graph',
+        'memories knowledge graph',
+    ),
+    'holiday_details': (
+        'the holidays stage of the graph build',
+        'the occasion terms of the standout bar and the memory titles',
+        'memories knowledge graph',
     ),
     'exclusion_audit': (
         'the exclusion sweep (lane L-B2)',

@@ -32,6 +32,7 @@ from src.db.base import Base
 from src.db.models.accounts import user_key_column
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, check, in_list
+from src.domain.graph_model import AWAY_EVIDENCE
 
 
 RULE_SUBJECT_KINDS = ('person', 'class', 'text', 'date_range', 'annual_date', 'place', 'album')
@@ -41,7 +42,7 @@ EXCLUSION_DECISIONS = ('forced', 'released')
 CANDIDATE_EVIDENCE = ('face', 'context', 'body')
 MEMORY_KINDS = (
     'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme', 'prompt',
-    'period', 'rediscover', 'tradition',
+    'period', 'rediscover', 'tradition', 'group', 'last_seen',
 )  # fmt: skip
 MEMORY_STAGES = ('draft', 'ready')
 MOODS = ('calm', 'warm', 'upbeat')
@@ -198,6 +199,9 @@ class EventDetail(Base):
             text('entity_key DESC'),
         ),
         fk_index('event_details', 'parent_trip_key', partial=True),
+        check(
+            'away_evidence', 'away_evidence IS NULL OR ' + in_list('away_evidence', AWAY_EVIDENCE)
+        ),
     )
 
     entity_key: Mapped[int] = mapped_column(BigInteger, _entity_fk(), primary_key=True)
@@ -212,6 +216,8 @@ class EventDetail(Base):
     parent_trip_key: Mapped[int | None] = mapped_column(BigInteger, _entity_fk(ondelete='SET NULL'))
     segmenter_version: Mapped[str]
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    away_evidence: Mapped[str | None]
+    """Why the event or trip counts as away (``graph_model.AWAY_EVIDENCE``); ``NULL`` when it is not away."""
 
 
 class MemoryDetail(Base):

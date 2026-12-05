@@ -67,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0050_ingest_source_errors_index'
+    assert code_head() == '0051_knowledge_graph'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -135,6 +135,8 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 
 # values revision 0031 added to a closed list of 0026 (the revision's own render keeps the old list)
 LATER_CONFIG_VALUES = {'config_documents': ('library_automation',)}
+# the kinds revision 0051 adds to the list this revision reads from the model
+LATER_RENDERED = {'memory_details': ('group', 'last_seen')}
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
@@ -149,8 +151,13 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         'config_documents': CONFIG_KINDS,
     }
     expected = plan.CLOSED_LISTS[table, name]
-    assert _check_list(upgrade_sql(), table, name) == expected
-    assert models[table] == (*expected, *LATER_CONFIG_VALUES.get(table, ()))
+    # 0026 reads the model's list of memory kinds, so 0051's two kinds are in its render
+    assert _check_list(upgrade_sql(), table, name) == (*expected, *LATER_RENDERED.get(table, ()))
+    assert models[table] == (
+        *expected,
+        *LATER_CONFIG_VALUES.get(table, ()),
+        *LATER_RENDERED.get(table, ()),
+    )
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.COLUMN_CHECKS))

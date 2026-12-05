@@ -228,6 +228,24 @@ async def memories_analyser(
     )
 
 
+GRAPH_ANALYSER_PREFIX = 'graph.'
+
+
+async def graph_analyser(
+    session: AsyncSession, *, stage: str, version: str, params: Mapping[str, Any]
+) -> int:
+    """The analyser of one stage of the memories knowledge graph (``entity_relations.analyser_id`` and the
+    details of the entities it makes): the stage's version is its version and the profile's ``graph`` numbers
+    its parameters, so a bump or a tuned number is a new row and the stage's rows are rewritten."""
+    return await get_or_create_analyser(
+        session,
+        kind='graph',
+        name=f'{GRAPH_ANALYSER_PREFIX}{stage}',
+        version=version,
+        params=params,
+    )
+
+
 SIDECAR_IMPORT_ANALYSER = 'sidecar_import'
 
 

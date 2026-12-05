@@ -10,6 +10,7 @@ from __future__ import annotations
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -394,6 +395,8 @@ ADDED_COLUMNS_0045 = photo_source_version.ADDED_COLUMNS
 ADDED_COLUMNS_0047 = colour.ADDED_COLUMNS
 # revision 0048: the HDR kind of a capture
 ADDED_COLUMNS_0048 = phone2.ADDED_COLUMNS
+# revision 0051: why an event or trip counts as away
+ADDED_COLUMNS_0051 = graph.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -408,6 +411,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0045.get(table, ()),  # 0045
         *ADDED_COLUMNS_0047.get(table, ()),  # 0047
         *ADDED_COLUMNS_0048.get(table, ()),  # 0048
+        *ADDED_COLUMNS_0051.get(table, ()),  # 0051
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
@@ -424,6 +428,7 @@ COLUMNS_NOW = {
     **phone.COLUMNS,  # 0039
     **colour.COLUMNS,  # 0047
     **phone2.COLUMNS,  # 0048
+    **graph.COLUMNS,  # 0051
 }
 TABLES_NOW = (
     TABLES
@@ -442,6 +447,7 @@ TABLES_NOW = (
     | phone.TABLES
     | colour.TABLES
     | phone2.TABLES
+    | graph.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

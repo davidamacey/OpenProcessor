@@ -149,6 +149,7 @@ from src.db.models.library_complete import (
     QueueControl,
     StorageTreeLink,
 )
+from src.db.models.library_graph import EntityRelation, GroupDetail, HolidayDetail, PlaceDetail
 from src.db.models.library_memories import (
     MemorySurfaced,
     PersonDetail,
@@ -290,6 +291,7 @@ __all__ = [
     'EmbeddingSpace',
     'Entity',
     'EntityEdge',
+    'EntityRelation',
     'EntityState',
     'ErasureJob',
     'Event',
@@ -307,8 +309,10 @@ __all__ = [
     'GeoPoint',
     'GpuDevice',
     'GpuReservation',
+    'GroupDetail',
     'HoldoutFreeze',
     'HoldoutNearDupMove',
+    'HolidayDetail',
     'IdentityTextPolicy',
     'IngestSource',
     'IngestSourceFile',
@@ -374,6 +378,7 @@ __all__ = [
     'PhotoSearch',
     'PhotoSignal',
     'PhotoState',
+    'PlaceDetail',
     'PrintDocument',
     'PrintMember',
     'PrintOutput',

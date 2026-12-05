@@ -72,7 +72,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0050_ingest_source_errors_index'
+    assert code_head() == '0051_knowledge_graph'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -161,7 +161,8 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     from src.db.models.jobs import PAUSE_REASONS
 
     models = {
-        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS)],  # 0037 appends the video kinds
+        # 0037 appends the video kinds, 0051 the graph's
+        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS) - 1],
         'config_documents': CONFIG_KINDS,
         'jobs': PAUSE_REASONS,
     }

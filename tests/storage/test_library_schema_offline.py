@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 
 import _colour_plan as colour
+import _graph_schema_plan as graph
 import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
@@ -98,6 +99,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *place_parents.ADDED_COLUMNS.get(table, ()),  # and 0043 to geo_places
             *colour.ADDED_COLUMNS.get(table, ()),  # and 0047 to the signals
             *phone2.ADDED_COLUMNS.get(table, ()),  # and 0048 to the capture
+            *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
@@ -123,6 +125,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *place_parents.ADDED_COLUMNS.get(table, ()),
                 *colour.ADDED_COLUMNS.get(table, ()),
                 *phone2.ADDED_COLUMNS.get(table, ()),
+                *graph.ADDED_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table
@@ -199,6 +202,8 @@ LATER_VALUES = {
         'video_highlight',
         'video_objects',
         'video_transcript',
+        # 0051: the graph build's analyser
+        'graph',
     ),
     # 0037: a library's video-frame space
     ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),

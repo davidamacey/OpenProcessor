@@ -15,6 +15,7 @@ from functools import cache
 from pathlib import Path
 
 import _accounts_plan as accounts
+import _graph_schema_plan as graph
 import _library9_plan as chapter9
 import _library_advanced_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
@@ -86,6 +87,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0029 to one
             *chapter9.ADDED_COLUMNS.get(table, ()),  # and 0031 to several
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
+            *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
         )
         old, new = accounts.SEAM_COLUMNS.get(
             table, ('', '')
@@ -97,7 +99,11 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             c.name
             for c in Base.metadata.tables[table].columns
             if c.name
-            not in (*chapter9.ADDED_COLUMNS.get(table, ()), *chapter14.ADDED_COLUMNS.get(table, ()))
+            not in (
+                *chapter9.ADDED_COLUMNS.get(table, ()),
+                *chapter14.ADDED_COLUMNS.get(table, ()),
+                *graph.ADDED_COLUMNS.get(table, ()),
+            )
         ]
         assert names[-len(added) :] == list(added), table
     for table, dropped in plan.DROPPED_COLUMNS.items():
@@ -173,15 +179,28 @@ LATER_VALUES = {
         'video_highlight',
         'video_objects',
         'video_transcript',
+        'graph',  # 0051: the graph build's analyser
     ),
+}
+
+# values a later revision's kind list put into the render of this one: 0020 reads the model's list of entity
+# kinds, so 0051's three kinds are in its render (a fresh database ends at the same list through 0051)
+LATER_RENDERED = {
+    ('entities', 'ck_entities_kind'): ('frequent_place', 'social_group', 'holiday'),
 }
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
-    assert _check_list(upgrade_sql(), table, name) == expected
-    assert MODEL_LISTS[table, name] == expected + LATER_VALUES.get((table, name), ())
+    assert _check_list(upgrade_sql(), table, name) == expected + LATER_RENDERED.get(
+        (table, name), ()
+    )
+    assert MODEL_LISTS[table, name] == (
+        *expected,
+        *LATER_VALUES.get((table, name), ()),
+        *LATER_RENDERED.get((table, name), ()),
+    )
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.TABLE_CHECKS))

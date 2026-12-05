@@ -76,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0050_ingest_source_errors_index', (
+    assert code_head() == '0051_knowledge_graph', (
         'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
     )
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
@@ -207,7 +207,11 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         # a later revision appends its own queue (0049 ``library_scan``): the list of 0037 is the start of it
         'queue_controls': TaskQueues.ALL[: len(plan.CLOSED_LISTS[table, name])],
     }
-    expected = plan.CLOSED_LISTS[table, name]
+    # 0037 reads the model's list of analyser kinds, so 0051's kind is in its render and in the models
+    expected = (
+        *plan.CLOSED_LISTS[table, name],
+        *(('graph',) if table == 'analysers' else ()),
+    )
     assert _check_list(upgrade_sql(), table, name) == expected
     assert models[table] == expected
     assert name in plan.NAMED_CHECKS
@@ -612,7 +616,7 @@ def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
     assert module.down_revision == '0037_library_video'
     assert len(module.revision) <= 32
     assert (
-        code_head() == '0050_ingest_source_errors_index'
+        code_head() == '0051_knowledge_graph'
     )  # chapter 16 chains 0039 after it, then the 0040 catch-up
 
 

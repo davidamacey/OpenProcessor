@@ -39,6 +39,9 @@ LIBRARY_MEANINGS_BUILD = 63
 LIBRARY_RENDER_SWEEP = 65
 # pg_try_advisory_xact_lock(62, <project lock_key>): the nightly memories tick of one library project.
 LIBRARY_MEMORIES_NIGHTLY = 62
+# pg_try_advisory_xact_lock(68, <project lock_key>): the nightly tick that starts the knowledge graph build of one library
+# project (the job itself is one at a time per project by its exclusive group).
+LIBRARY_GRAPH_NIGHTLY = 68
 # pg_try_advisory_xact_lock(61, <project lock_key>): the 15-minute calendar tick of one library project.
 LIBRARY_CALENDAR_SYNC = 61
 # pg_advisory_xact_lock(60, hashtext(<project id>)): every write of a library's exclusion rules and

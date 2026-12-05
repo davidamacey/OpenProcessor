@@ -8,37 +8,29 @@ with a run in flight waits for the next night.
 
 from __future__ import annotations
 
-import datetime as dt
+from typing import TYPE_CHECKING
 
 from src.config.advisory_locks import LIBRARY_STATISTICS_NIGHTLY
-from src.db.session import async_session_factory
-from src.services.library import settings as library_settings
 from src.services.library.statistics import JOB_KIND
-from src.services.periodic.runner import (
-    TickProject,
-    TickReport,
-    for_each_project,
-    start_job_or_busy,
-)
+from src.services.periodic.nightly import tick_nightly
 
+
+if TYPE_CHECKING:
+    import datetime as dt
+
+    from src.services.periodic.runner import TickReport
 
 TASK = 'op.periodic.library_statistics'
 HOUR = 4
-"""The local hour from which the day's job may start (after the meanings 1, the exclusion check 2, memories 3)."""
+"""The local hour from which the day's job may start (after the meanings 1, the graph and the exclusion check 2, memories 3)."""
 
 
 async def tick(now: dt.datetime | None = None) -> TickReport:
-    at = dt.datetime.now(dt.UTC) if now is None else now
-
-    async def one(project: TickProject) -> None:
-        if project.record.kind != 'library':
-            return
-        async with async_session_factory()() as session:
-            moment = await library_settings.local_moment(session, project.id, at)
-        if moment.hour < HOUR:
-            return
-        await start_job_or_busy(
-            project.id, JOB_KIND, f'{JOB_KIND}:{project.slug}:{moment.day.isoformat()}'
-        )
-
-    return await for_each_project(LIBRARY_STATISTICS_NIGHTLY, one, task=TASK)
+    return await tick_nightly(
+        lock=LIBRARY_STATISTICS_NIGHTLY,
+        task=TASK,
+        job_kind=JOB_KIND,
+        key_prefix=JOB_KIND,
+        hour=HOUR,
+        now=now,
+    )
