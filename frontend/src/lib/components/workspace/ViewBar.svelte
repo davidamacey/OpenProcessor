@@ -93,7 +93,11 @@
   </button>
   <div class="ml-auto flex items-center gap-2">
     {#if GRID_VIEWS.includes(current)}
-      <TileSizeSlider family="workspace" />
+      <!-- Below md the chrome is a title and one row of controls (the view select, filters, queues,
+        AI and details); the slider would wrap it into a second row. -->
+      <div class="max-md:hidden">
+        <TileSizeSlider family="workspace" />
+      </div>
     {/if}
     <VlmMenu {ws} />
     <button
