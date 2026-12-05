@@ -36,6 +36,13 @@ const saveOff = () =>
 afterEach(() => maintenance.reset());
 
 describe('TargetSettings', () => {
+  it('helps with plain words: no deployment term in any help line', () => {
+    open();
+    const help = document.body.textContent!;
+    expect(help).not.toMatch(/compose|overlay|\.env/i);
+    expect(help).toContain('The settings file you set this server up with.');
+  });
+
   it('gives every field one help line and puts its unit beside the input, not in its label', () => {
     open();
     const fields = [

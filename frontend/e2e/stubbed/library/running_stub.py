@@ -346,9 +346,14 @@ def serve_running(
     return data
 
 
-def hold_reads(stub: Any, reads: str, fail: bool = False) -> None:
+def hold_reads(
+    stub: Any,
+    reads: str,
+    fail: bool = False,
+    detail: str = 'This list could not be read. Try again.',
+) -> None:
     """Make the reads whose URL matches `reads` wait forever (the loading state) or answer 500
-    with a served sentence (the failed state); every other request goes on to the stub."""
+    with a served sentence, `detail` (the failed state); every other request goes on to the stub."""
     pattern = re.compile(reads)
 
     def handle(route: Any) -> None:
@@ -358,7 +363,7 @@ def hold_reads(stub: Any, reads: str, fail: bool = False) -> None:
             route.fulfill(
                 status=500,
                 content_type='application/json',
-                body=json.dumps({'detail': 'This list could not be read. Try again.'}),
+                body=json.dumps({'detail': detail}),
             )
 
     stub.page.route(f'**{stub.api_prefix}/**', handle)

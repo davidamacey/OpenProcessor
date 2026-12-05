@@ -91,8 +91,11 @@ RESTORE_NO_ROOM: Final = (
     'The database disk has too little free space to hold the restored copy beside your library. Free some '
     'space and try again. Nothing was changed.'
 )
+RESTORE_CONFIRM_WORD: Final = 'restore'
+"""The one short word a person types to confirm a restore: the copy is named by the dialog's title, the word only
+proves the person meant it, and it is easy to type on a phone."""
 RESTORE_CONFIRM_MISMATCH: Final = (
-    'The words typed do not match the restore point. Type them exactly as shown to confirm.'
+    'The word typed does not match. Type it exactly as shown to confirm.'
 )
 RESTORE_NO_MANIFEST: Final = (
     'This backup has no record of what it holds, so it cannot be restored safely. Choose another restore '
@@ -159,6 +162,20 @@ NEVER_RAN: Final = 'Nothing has been backed up to this place yet.'
 BACKED_UP: Final = 'Backed up {when}.'
 BACKED_UP_CHECKED: Final = 'Backed up {when}. A restore test last passed {checked}.'
 FAILING: Final = 'The last backup did not finish. {reason}'
+FAILING_NEXT: Final = ' Open the recent backups to see what went wrong, then back up again.'
+SEE_RUNS: Final = 'See the recent backups'
+"""The label of the button beside a state that went wrong: it opens the list of runs, where each says why it ended."""
+COPIES_UNAVAILABLE: Final[Mapping[str, str]] = {
+    'never_run': 'Nothing has been backed up here yet, so there is nothing to check or restore.',
+    'target_missing': (
+        'This backup place was not found, so its copies cannot be checked or restored until it is back.'
+    ),
+    'wrong_password': (  # nosec B105  a sentence, not a password
+        'This backup place did not accept its password, so its copies cannot be checked or restored '
+        'until the password file is right.'
+    ),
+}
+"""Why the copies of a place cannot be checked or restored, by the state that says so; any other state has none."""
 OVERDUE: Final = 'The last backup was {when}, and the next one is overdue.'
 NOT_VERIFIED: Final = (
     'Backed up {when}, but no copy has been checked by restoring it in the last {days} days.'
@@ -347,10 +364,25 @@ def state_sentence(
         return ERROR_WORDS[state]
     if state == 'failing':
         reason = ERROR_WORDS.get(error_code or '', INTERRUPTED)
-        return FAILING.format(reason=reason)
+        return FAILING.format(reason=reason) + FAILING_NEXT
     if state == 'overdue':
         return OVERDUE.format(when=when)
     return NOT_VERIFIED.format(when=when, days=verify_every_days)
+
+
+def copies_unavailable(state: str) -> str | None:
+    """Why the copies of a place in ``state`` cannot be checked or restored, or ``None`` when they can."""
+    return COPIES_UNAVAILABLE.get(state)
+
+
+def primary_act(state: str) -> str:
+    """The act a state asks for first: checking a copy when none was checked lately, else backing up."""
+    return 'check' if state == 'not_verified' else 'run'
+
+
+def see_runs_label(tone: str) -> str | None:
+    """The label of the button that opens the runs beside a state coloured ``bad``; no other state has one."""
+    return SEE_RUNS if tone == 'bad' else None
 
 
 def partial_message(left_out: Sequence[str]) -> str:
@@ -422,18 +454,10 @@ def check_passed(subset: str) -> str:
     return f'Part {subset} of the stored backup was read back and nothing was damaged.'
 
 
-def not_restorable(when: str) -> str:
-    return (
-        f'The copy of {when} could not be restored on a scratch server, so it cannot be trusted. '
-        'Back up again.'
-    )
-
-
-def too_new(when: str) -> str:
-    return (
-        f'The copy of {when} was made by a newer version of OpenProcessor than this one, '
-        'so it cannot be checked here.'
-    )
+NOT_RESTORABLE: Final = (
+    'This copy could not be restored on a scratch server, so it cannot be trusted. Back up again.'
+)
+TOO_NEW: Final = 'This copy was made by a newer version of OpenProcessor than this one, so it cannot be checked here.'
 
 
 def _named(items: Sequence[str]) -> str:
@@ -469,11 +493,11 @@ def originals_differ(changed: Sequence[str], missing: Sequence[str]) -> str:
 
 
 def verify_passed(
-    when: str, *, tables: int, sampled: int, matched: int, present_only: bool, copied: bool
+    *, tables: int, sampled: int, matched: int, present_only: bool, copied: bool
 ) -> str:
     """The sentence of a copy that restored and counted equal; ``present_only`` is a bucket store whose photos
     were found, not read; ``copied`` is whether this place copies photos at all."""
-    text = f'The copy of {when} was restored on a scratch server and every count matched ({tables} tables).'
+    text = f'This copy was restored on a scratch server and every count matched ({tables} tables).'
     if present_only:
         return f'{text} Every photo in your bucket was found ({matched:,}).'
     if sampled:

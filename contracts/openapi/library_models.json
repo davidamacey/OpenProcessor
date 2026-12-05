@@ -3560,7 +3560,7 @@
         "properties": {
           "install_files": {
             "default": false,
-            "description": "The install folder's `.env` and compose overlays.",
+            "description": "The install folder's settings file and the files that adjust the install.",
             "title": "Install Files",
             "type": "boolean"
           },
@@ -3623,6 +3623,7 @@
                 "bucket_versioning": null,
                 "bucket_versioning_message": null,
                 "bytes_total": 48000000000,
+                "copies_unavailable": null,
                 "display_name": "This server",
                 "enabled": true,
                 "includes": {
@@ -3650,7 +3651,7 @@
                   "verify": {
                     "error_code": null,
                     "finished_at": "2026-11-30T03:41:00Z",
-                    "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                    "message": "This copy was restored on a scratch server and every count matched.",
                     "originals_matched": 200,
                     "originals_sampled": 200,
                     "passed": true,
@@ -3666,6 +3667,7 @@
                   "Thumbnails are made again when you look at a photo."
                 ],
                 "place_label": "A folder on this server",
+                "primary_act": "run",
                 "repository": "/backup/local/repository",
                 "retention": {
                   "keep_daily": 14,
@@ -3677,6 +3679,7 @@
                   "schedule_hour": 3,
                   "time_zone": "Europe/Lisbon"
                 },
+                "see_runs_label": null,
                 "state": "ok",
                 "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
@@ -3768,7 +3771,7 @@
             "verify": {
               "error_code": null,
               "finished_at": "2026-11-30T03:41:00Z",
-              "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+              "message": "This copy was restored on a scratch server and every count matched.",
               "originals_matched": 200,
               "originals_sampled": 200,
               "passed": true,
@@ -3982,7 +3985,7 @@
                 "verify": {
                   "error_code": null,
                   "finished_at": "2026-11-30T03:41:00Z",
-                  "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                  "message": "This copy was restored on a scratch server and every count matched.",
                   "originals_matched": 200,
                   "originals_sampled": 200,
                   "passed": true,
@@ -4092,6 +4095,7 @@
             "bucket_versioning": null,
             "bucket_versioning_message": null,
             "bytes_total": 48000000000,
+            "copies_unavailable": null,
             "display_name": "This server",
             "enabled": true,
             "includes": {
@@ -4119,7 +4123,7 @@
               "verify": {
                 "error_code": null,
                 "finished_at": "2026-11-30T03:41:00Z",
-                "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                "message": "This copy was restored on a scratch server and every count matched.",
                 "originals_matched": 200,
                 "originals_sampled": 200,
                 "passed": true,
@@ -4135,6 +4139,7 @@
               "Thumbnails are made again when you look at a photo."
             ],
             "place_label": "A folder on this server",
+            "primary_act": "run",
             "repository": "/backup/local/repository",
             "retention": {
               "keep_daily": 14,
@@ -4146,6 +4151,7 @@
               "schedule_hour": 3,
               "time_zone": "Europe/Lisbon"
             },
+            "see_runs_label": null,
             "state": "ok",
             "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
@@ -4201,6 +4207,19 @@
             "default": null,
             "description": "Size of the last run.",
             "title": "Bytes Total"
+          },
+          "copies_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why the copies of this place cannot be checked or restored now (nothing backed up yet, the place not found, its password refused); null when they can. The screen disables \"Check now\", \"Check data now\" and \"Restore\" with this sentence as their reason.",
+            "title": "Copies Unavailable"
           },
           "display_name": {
             "default": "",
@@ -4294,6 +4313,16 @@
             "title": "Place Label",
             "type": "string"
           },
+          "primary_act": {
+            "default": "run",
+            "description": "Served: the act the state asks for first, `run` (back up now) or `check` (restore a copy to test it); the screen makes that one button its main one.",
+            "enum": [
+              "run",
+              "check"
+            ],
+            "title": "Primary Act",
+            "type": "string"
+          },
           "repository": {
             "default": "",
             "description": "The repository string, without credentials.",
@@ -4305,6 +4334,19 @@
           },
           "schedule": {
             "$ref": "#/components/schemas/BackupSchedule"
+          },
+          "see_runs_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served label of the button beside the state sentence that opens the recent backups, where each run says why it ended; null for a state that is not a fault.",
+            "title": "See Runs Label"
           },
           "state": {
             "default": "never_run",
@@ -4371,6 +4413,9 @@
           "state",
           "tone",
           "state_message",
+          "copies_unavailable",
+          "see_runs_label",
+          "primary_act",
           "schedule",
           "retention",
           "includes",
@@ -4623,7 +4668,7 @@
           {
             "error_code": null,
             "finished_at": "2026-11-30T03:41:00Z",
-            "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+            "message": "This copy was restored on a scratch server and every count matched.",
             "originals_matched": 200,
             "originals_sampled": 200,
             "passed": true,
@@ -34642,7 +34687,7 @@
         "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
         "examples": [
           {
-            "confirm_phrase": "Monday 30 November 2026, 03:09",
+            "confirm_phrase": "restore",
             "estimate_minutes": 25,
             "label": "Monday 30 November 2026, 03:09",
             "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
@@ -34659,7 +34704,7 @@
         "properties": {
           "confirm_phrase": {
             "default": "",
-            "description": "The text a person types to confirm; the restore compares it as served.",
+            "description": "The one short word a person types to confirm; the restore compares it as served.",
             "title": "Confirm Phrase",
             "type": "string"
           },
@@ -34780,7 +34825,7 @@
             "next_cursor": null,
             "points": [
               {
-                "confirm_phrase": "Monday 30 November 2026, 03:09",
+                "confirm_phrase": "restore",
                 "estimate_minutes": 25,
                 "label": "Monday 30 November 2026, 03:09",
                 "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",

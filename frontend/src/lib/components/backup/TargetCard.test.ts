@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
-import { TARGET_ID, testRun, testTarget } from '$lib/test/fixtures/backup';
+import {
+  TARGET_ID,
+  testRestorePoint,
+  testRun,
+  testTarget,
+} from '$lib/test/fixtures/backup';
 import { maintenance } from '$stores/maintenance.svelte';
 import * as api from '$lib/api_backup';
 import TargetCard from './TargetCard.svelte';
@@ -214,6 +219,62 @@ describe('TargetCard', () => {
       expect(byId(id).getAttribute('aria-disabled')).toBe('true');
       expect(byId(id).title).toBe('Nothing can be changed until the restore is done.');
     }
+  });
+
+  it('turns the checks off, with the served reason, where the copies cannot be used, and leaves Back up now on', () => {
+    const reason =
+      'Nothing has been backed up here yet, so there is nothing to check or restore.';
+    open({ target: testTarget({ copies_unavailable: reason }) });
+    for (const id of ['target-check', 'target-read']) {
+      expect(byId(id).getAttribute('aria-disabled')).toBe('true');
+      expect(byId(id).title).toBe(reason);
+    }
+    expect(byId('target-run').getAttribute('aria-disabled')).toBeNull();
+    expect(byId('target-run').disabled).toBe(false);
+  });
+
+  it('hands the served reason to the restore points', async () => {
+    const reason = 'This backup place was not found, so its copies cannot be restored.';
+    vi.mocked(api.getRestorePoints).mockResolvedValue({
+      ...empty,
+      points: [testRestorePoint()],
+    });
+    open({ target: testTarget({ copies_unavailable: reason }) });
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+    expect(byId('restore-open').getAttribute('aria-disabled')).toBe('true');
+    expect(byId('restore-open').title).toBe(reason);
+  });
+
+  it('makes the served main act the one filled button', () => {
+    open({ target: testTarget({ primary_act: 'run' }) });
+    expect(byId('target-run').className).toContain('btn-primary');
+    expect(byId('target-check').className).not.toContain('btn-primary');
+    document.body.replaceChildren();
+    open({ target: testTarget({ primary_act: 'check' }) });
+    expect(byId('target-check').className).toContain('btn-primary');
+    expect(byId('target-run').className).not.toContain('btn-primary');
+    const acts = ['target-run', 'target-check', 'target-read'].map((id) => byId(id));
+    expect(acts.filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
+  });
+
+  it('offers the runs beside a state that went wrong, by the served label, and opens them', async () => {
+    open({ target: testTarget({ see_runs_label: 'See the recent backups' }) });
+    const link = byId('target-see-runs');
+    expect(link.textContent!.trim()).toBe('See the recent backups');
+    expect(api.getBackupRuns).not.toHaveBeenCalled();
+    link.click();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getBackupRuns).toHaveBeenCalledTimes(1);
+    expect((byId('target-runs-disclosure') as unknown as HTMLDetailsElement).open).toBe(
+      true,
+    );
+  });
+
+  it('shows no runs button when the server serves no label', () => {
+    open();
+    expect(document.querySelector('[data-testid="target-see-runs"]')).toBeNull();
   });
 
   it('reads the restore points at once and the runs only when asked', async () => {

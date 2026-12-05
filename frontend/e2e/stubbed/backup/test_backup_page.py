@@ -4,17 +4,20 @@ loading and failed states, at 1440 and 430 px. Pictures go to `$OP_E2E_SHOT_DIR`
 
 from __future__ import annotations
 
+import re
+
 import pytest
-from backup_stub import STATES, URL, serve_backup
+from backup_stub import COPIES_UNAVAILABLE, STATES, URL, serve_backup
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
-from harness.waits import scroll_to_end
+from harness.waits import wait_for_paint
 from playwright.sync_api import expect
 from running_stub import hold_reads
 
 
 DESKTOP = {'width': 1440, 'height': 900}
 NARROW = {'width': 430, 'height': 900}
+PAGE_SIZE = 20
 VIEWPORTS = pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
 
 
@@ -67,11 +70,100 @@ def test_a_target_that_never_ran_says_so(stub, page, app_url):
     stub.assert_fail_closed()
 
 
+def _scroll_box_to_end(page):
+    box = page.get_by_test_id('restore-points-box')
+    for _ in range(12):
+        if page.get_by_test_id('restore-points-total').count():
+            return
+        box.evaluate('el => { el.scrollTop = el.scrollHeight; }')
+        wait_for_paint(page)
+    raise AssertionError('the restore points never reached their end')
+
+
 def test_restore_points_load_by_themselves_by_the_served_cursor(stub, page, app_url):
     serve_backup(stub, n_points=25)
     _open(page, app_url)
-    scroll_to_end(page, 'restore-points-more')
+    _scroll_box_to_end(page)
     expect(page.get_by_test_id('restore-point')).to_have_count(25)
+    stub.assert_fail_closed()
+
+
+@VIEWPORTS
+@pytest.mark.parametrize('state', list(COPIES_UNAVAILABLE))
+def test_the_acts_that_cannot_work_are_off_with_the_served_reason(
+    stub, page, app_url, viewport, state
+):
+    serve_backup(stub, states=(state,), n_points=0 if state == 'never_run' else 3)
+    _open(page, app_url, viewport)
+    reason = COPIES_UNAVAILABLE[state]
+    for test_id in ('target-check', 'target-read'):
+        button = page.get_by_test_id(test_id)
+        expect(button).to_have_attribute('aria-disabled', 'true')
+        expect(button).to_have_attribute('title', reason)
+    for button in page.get_by_test_id('restore-open').all():
+        expect(button).to_have_attribute('aria-disabled', 'true')
+        expect(button).to_have_attribute('title', reason)
+    # Back up now stays on: it is how a place that is back is tried again.
+    expect(page.get_by_test_id('target-run')).not_to_have_attribute('aria-disabled', 'true')
+    if viewport == NARROW:
+        for test_id in ('target-run', 'target-check', 'target-read'):
+            assert page.get_by_test_id(test_id).bounding_box()['height'] >= 43
+    stub.assert_fail_closed()
+
+
+def test_a_copy_that_can_be_used_keeps_its_acts_on(stub, page, app_url):
+    serve_backup(stub, n_points=2)
+    _open(page, app_url)
+    for test_id in ('target-check', 'target-read', 'restore-open'):
+        expect(page.get_by_test_id(test_id).first).not_to_have_attribute('aria-disabled', 'true')
+    stub.assert_fail_closed()
+
+
+def test_a_copy_that_was_never_checked_makes_check_now_the_main_act(stub, page, app_url):
+    serve_backup(stub, states=('not_verified',))
+    _open(page, app_url)
+    expect(page.get_by_test_id('target-check')).to_have_class(re.compile(r'btn-primary'))
+    expect(page.get_by_test_id('target-run')).not_to_have_class(re.compile(r'btn-primary'))
+    stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_a_place_that_went_wrong_links_to_the_runs(stub, page, app_url, viewport):
+    serve_backup(stub, states=('failing',), n_runs=3)
+    _open(page, app_url, viewport)
+    see = page.get_by_test_id('target-see-runs')
+    expect(see).to_have_text('See the recent backups')
+    see.click()
+    expect(page.get_by_test_id('backup-run')).to_have_count(3)
+    stub.assert_fail_closed()
+
+
+def test_every_restore_button_is_named_by_its_copy(stub, page, app_url):
+    serve_backup(stub, n_points=3)
+    _open(page, app_url)
+    names = [b.get_attribute('aria-label') for b in page.get_by_test_id('restore-open').all()]
+    assert len(set(names)) == 3
+    assert all(n.startswith('Restore the copy of ') for n in names)
+    expect(page.get_by_role('button', name=names[1], exact=True)).to_have_count(1)
+    stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_sixty_copies_scroll_in_a_box_of_their_own_and_load_by_the_served_cursor(
+    stub, page, app_url, viewport
+):
+    serve_backup(stub, n_points=60)
+    _open(page, app_url, viewport, ready='restore-point')
+    box = page.get_by_test_id('restore-points-box')
+    expect(page.get_by_test_id('restore-point')).to_have_count(PAGE_SIZE)
+    expect(page.get_by_test_id('restore-points-more')).to_contain_text('Showing 20 of 60 copies')
+    assert box.bounding_box()['height'] < 0.75 * page.viewport_size['height']
+    assert page.evaluate('document.documentElement.scrollHeight') < 3 * page.viewport_size['height']
+    _scroll_box_to_end(page)
+    expect(page.get_by_test_id('restore-point')).to_have_count(60)
+    expect(page.get_by_test_id('restore-points-total')).to_have_text('Showing 60 of 60 copies')
+    _no_sideways_scroll(page)
+    shot(page, 'backup-restore-points-many', widths=(viewport['width'],))
     stub.assert_fail_closed()
 
 
@@ -160,9 +252,17 @@ def test_the_page_shows_a_skeleton_while_loading(stub, page, app_url, viewport):
 @VIEWPORTS
 def test_a_failed_read_shows_the_served_sentence_and_retries(stub, page, app_url, viewport):
     serve_backup(stub)
-    hold_reads(stub, r'/backup$', fail=True)
+    hold_reads(
+        stub,
+        r'/backup$',
+        fail=True,
+        detail='The backup page could not be read. Try again in a moment.',
+    )
     page.set_viewport_size(viewport)
     page.goto(f'{app_url}{URL}')
-    expect(page.get_by_test_id('error-state')).to_contain_text('This list could not be read.')
+    expect(page.get_by_test_id('error-state-message')).to_have_text(
+        'The backup page could not be read. Try again in a moment.'
+    )
+    expect(page.get_by_test_id('error-state')).to_contain_text('The backup page did not load')
     shot(page, 'backup-failed', widths=(viewport['width'],))
     stub.assert_fail_closed()

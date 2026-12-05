@@ -336,6 +336,70 @@ def test_a_running_last_run_does_not_hide_the_last_good_backup() -> None:
     assert served.last_run.tone == 'neutral'
 
 
+def test_a_failing_place_says_what_to_do_next_and_offers_the_runs() -> None:
+    failed = _run(status='failed', error_code='dump_failed', manifest=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.state_message.endswith(words.FAILING_NEXT)
+    assert served.see_runs_label == words.SEE_RUNS
+    assert served.copies_unavailable is None
+
+
+@pytest.mark.parametrize('code', ['target_missing', 'target_full', 'wrong_password'])
+def test_a_refused_place_offers_the_runs_where_the_refusal_is_told(code: str) -> None:
+    failed = _run(status='failed', error_code=code, manifest=None, bytes_added=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.see_runs_label == words.SEE_RUNS
+
+
+def test_a_good_place_has_no_runs_link_and_its_copies_can_be_used() -> None:
+    done = _run()
+    served = targets.target_wire(
+        _target(), _facts(last_run=done, last_success=done), bucket=False, now=NOW
+    )
+    assert served.see_runs_label is None
+    assert served.copies_unavailable is None
+
+
+def test_a_place_that_never_ran_says_there_is_nothing_to_check_or_restore() -> None:
+    served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
+    assert served.copies_unavailable == words.COPIES_UNAVAILABLE['never_run']
+    assert 'nothing to check' in (served.copies_unavailable or '')
+
+
+@pytest.mark.parametrize('code', ['target_missing', 'wrong_password'])
+def test_a_place_that_cannot_be_read_says_why_its_copies_cannot_be_used(code: str) -> None:
+    failed = _run(status='failed', error_code=code, manifest=None, bytes_added=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.copies_unavailable == words.COPIES_UNAVAILABLE[code]
+
+
+def test_a_full_place_can_still_be_read() -> None:
+    failed = _run(status='failed', error_code='target_full', manifest=None, bytes_added=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.copies_unavailable is None
+
+
+def test_checking_is_the_main_act_only_when_no_copy_has_been_checked_lately() -> None:
+    done = _run(
+        started_at=NOW - dt.timedelta(minutes=19), finished_at=NOW - dt.timedelta(minutes=9)
+    )
+    unchecked = targets.target_wire(
+        _target(), _facts(last_run=done, last_success=done), bucket=False, now=NOW
+    )
+    assert unchecked.state == 'not_verified'
+    assert unchecked.primary_act == 'check'
+    checked = _run(verified_at=NOW - dt.timedelta(hours=2))
+    healthy = targets.target_wire(
+        _target(),
+        _facts(last_run=done, last_success=done, last_verified=checked),
+        bucket=False,
+        now=NOW,
+    )
+    assert healthy.state == 'ok'
+    assert healthy.primary_act == 'run'
+    assert targets.target_wire(_target(), _facts(), bucket=False, now=NOW).primary_act == 'run'
+
+
 def test_the_repository_is_shown_without_credentials_and_there_is_no_secret_field() -> None:
     served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
     assert served.repository == '/backup/local/repository'

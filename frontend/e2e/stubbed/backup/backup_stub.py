@@ -35,16 +35,32 @@ URL = f'{LIBRARY_URL}/backup'
 PAGE = 20
 TARGET_ID = '7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64'
 
-# The eight states of a target and the sentence the server serves for each.
+# The eight states of a target and the sentence the server serves for each (the words of
+# `src/domain/backup_words.py`).
 STATES = {
-    'ok': 'Backed up 9 minutes ago and checked 2 days ago.',
-    'never_run': 'Nothing has been backed up here yet. The first backup starts at 03:00.',
-    'overdue': 'The last backup was 3 days ago. One was due yesterday.',
-    'failing': 'The last 2 backups did not finish. The folder refused the files.',
-    'target_missing': 'The backup folder is not there. Is the disk plugged in?',
-    'target_full': 'The backup disk is full. Free some space or add another place.',
-    'wrong_password': 'The password this place was made with does not match the one on file.',
-    'not_verified': 'No copy has been checked for 14 days. Check one now.',
+    'ok': 'Backed up 9 minutes ago. A restore test last passed 2 days ago.',
+    'never_run': 'Nothing has been backed up to this place yet.',
+    'overdue': 'The last backup was 3 days ago, and the next one is overdue.',
+    'failing': (
+        'The last backup did not finish. Your library database could not be copied, so this backup '
+        'was not kept. Your library and your earlier backups are untouched. Open the recent backups '
+        'to see what went wrong, then back up again.'
+    ),
+    'target_missing': (
+        'This backup place was not found. If it is a disk, check that it is plugged in and mounted. '
+        'Nothing was copied, and no new backup place was made on another disk.'
+    ),
+    'target_full': (
+        'This backup place has too little free space for another backup. Free some space or choose '
+        'another place. Nothing was copied.'
+    ),
+    'wrong_password': (
+        "This backup place did not accept its password. Check the place's password file on the "
+        'server. Nothing was copied.'
+    ),
+    'not_verified': (
+        'Backed up 9 minutes ago, but no copy has been checked by restoring it in the last 14 days.'
+    ),
 }
 # The served colour of each state, as the server's own table gives it.
 TONES = {
@@ -57,6 +73,18 @@ TONES = {
     'wrong_password': 'bad',
     'not_verified': 'warn',
 }
+# Why a state's copies cannot be checked or restored; the states that are not listed can.
+COPIES_UNAVAILABLE = {
+    'never_run': 'Nothing has been backed up here yet, so there is nothing to check or restore.',
+    'target_missing': (
+        'This backup place was not found, so its copies cannot be checked or restored until it is back.'
+    ),
+    'wrong_password': (
+        'This backup place did not accept its password, so its copies cannot be checked or restored '
+        'until the password file is right.'
+    ),
+}
+SEE_RUNS = 'See the recent backups'
 OFFLINE_WORDS = {
     'label': 'Putting your library back',
     'message': 'Please wait. This page comes back by itself when the copy is in place.',
@@ -85,6 +113,9 @@ def make_target(state: str = 'ok', **over: Any) -> dict[str, Any]:
         'state': state,
         'state_message': STATES[state],
         'tone': TONES[state],
+        'copies_unavailable': COPIES_UNAVAILABLE.get(state),
+        'see_runs_label': SEE_RUNS if TONES[state] == 'bad' else None,
+        'primary_act': 'check' if state == 'not_verified' else 'run',
     }
     if state == 'never_run':
         fields.update(last_run=None, last_success_at=None, last_verified_at=None, bytes_total=None)
@@ -116,7 +147,7 @@ def make_points(n: int, *, checked: bool = True) -> list[dict[str, Any]]:
                 run_id=f'6c0e5a40-92d3-4b6f-8a1c-{i:012d}',
                 taken_at=taken.strftime('%Y-%m-%dT%H:%M:%SZ'),
                 label=label,
-                confirm_phrase=label,
+                confirm_phrase='restore',
                 summary=f'{52_310 - i * 40:,} photos, 1,204 faces named, 3 trained models.',
                 verified=verified,
                 verified_at=(taken + dt.timedelta(minutes=32)).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -299,7 +330,11 @@ def serve_backup(
         return handler
 
     stub.on('POST', r'/backup/restore/undo$', swap('undo', 'Undo the restore'))
-    stub.on('POST', r'/backup/restore/discard_previous$', swap('discard', 'Free the space'))
+    stub.on(
+        'POST',
+        r'/backup/restore/discard_previous$',
+        swap('discard', 'Freeing the previous library'),
+    )
     return data
 
 

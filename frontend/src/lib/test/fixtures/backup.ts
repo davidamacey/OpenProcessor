@@ -23,7 +23,7 @@ export function testRestorePoint(over: Partial<RestorePoint> = {}): RestorePoint
     size_bytes: 48_000_000_000,
     verified: true,
     verified_at: '2026-11-30T03:41:00Z',
-    confirm_phrase: 'Monday 30 November 2026, 03:09',
+    confirm_phrase: 'restore',
     estimate_minutes: 25,
     lost_by_restoring:
       'About 120 photos and 40 decisions you added since this copy was made.',
@@ -81,6 +81,9 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
     state: 'state-served',
     tone: 'ok',
     state_message: 'Backed up 9 minutes ago. A restore test last passed 2 days ago.',
+    copies_unavailable: null,
+    see_runs_label: null,
+    primary_act: 'run',
     schedule: { time_zone: 'Europe/Lisbon', schedule_hour: 3, every_hours: 24 },
     retention: { keep_daily: 14, keep_weekly: 8, keep_monthly: 12 },
     includes: {

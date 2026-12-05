@@ -2,9 +2,11 @@
   /**
    * One backup target: the served sentence about its state, when it last ran, was last checked
    * and runs next, what it copies and leaves out, "Back up now", "Check now" and "Check data now", its editors,
-   * its recent runs and its restore points. Every sentence is the server's; only the layout and
-   * the labels of the fields are here.
+   * its recent runs and its restore points. Every sentence is the server's, and so is which act is
+   * the main one and why the copies cannot be used now (those acts are off with that reason); only
+   * the layout and the labels of the fields are here.
    */
+  import { tick } from 'svelte';
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
@@ -48,6 +50,18 @@
     `${target.retention.keep_daily} daily, ${target.retention.keep_weekly} weekly, ${target.retention.keep_monthly} monthly`,
   );
   const otherBusy = 'Another job of this target is running.';
+  const unavailable = $derived(target.copies_unavailable);
+  // The reason a copy act is off, in the order a person can act on it: the server is closed, the
+  // copies cannot be used, another job runs.
+  const copyReason = $derived(
+    closed ? maintenance.state.message : (unavailable ?? otherBusy),
+  );
+
+  function openRuns(): void {
+    runsOpen = true;
+    void tick().then(() => runsBox?.scrollIntoView?.({ block: 'nearest' }));
+  }
+  let runsBox = $state<HTMLElement | null>(null);
 </script>
 
 <Card data-testid="backup-target" data-state={target.state}>
@@ -60,7 +74,7 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <Button
-        variant="primary"
+        variant={target.primary_act === 'run' ? 'primary' : 'secondary'}
         icon="archived"
         class="touch:min-h-11"
         loading={busy === 'run'}
@@ -72,12 +86,13 @@
         Back up now
       </Button>
       <Button
+        variant={target.primary_act === 'check' ? 'primary' : 'secondary'}
         icon="circle-check"
         class="touch:min-h-11"
         title="Restores the newest backup on a scratch server and counts what came back."
         loading={busy === 'check'}
-        disabled={closed || (busy !== null && busy !== 'check')}
-        disabledReason={closed ? maintenance.state.message : otherBusy}
+        disabled={closed || !!unavailable || (busy !== null && busy !== 'check')}
+        disabledReason={copyReason}
         data-testid="target-check"
         onclick={() => oncheck(target.target_id)}
       >
@@ -88,8 +103,8 @@
         class="touch:min-h-11"
         title="Each check reads the next share of the backup data to find damage, so all of it is read over several checks. Restores nothing."
         loading={busy === 'read'}
-        disabled={closed || (busy !== null && busy !== 'read')}
-        disabledReason={closed ? maintenance.state.message : otherBusy}
+        disabled={closed || !!unavailable || (busy !== null && busy !== 'read')}
+        disabledReason={copyReason}
         data-testid="target-read"
         onclick={() => onread(target.target_id)}
       >
@@ -99,12 +114,23 @@
   </div>
 
   <p
-    class="mb-2 flex items-start gap-2 rounded-control border px-3 py-2 text-body text-fg-1 {look.box}"
+    class="mb-2 flex flex-wrap items-start gap-x-2 gap-y-2 rounded-control border px-3 py-2 text-body text-fg-1 {look.box}"
     data-testid="target-state"
     data-tone={target.tone}
   >
     <Icon name={look.icon} size={16} class="mt-0.5 {look.iconClass}" />
-    <span>{target.state_message}</span>
+    <span class="min-w-0 flex-1 basis-60">{target.state_message}</span>
+    {#if target.see_runs_label}
+      <Button
+        size="sm"
+        icon="recent"
+        class="touch:min-h-11"
+        data-testid="target-see-runs"
+        onclick={openRuns}
+      >
+        {target.see_runs_label}
+      </Button>
+    {/if}
   </p>
   {#if target.warnings.length > 0}
     <ul
@@ -192,7 +218,10 @@
 
   <h3 class="mb-2 text-body font-semibold text-fg-1">Restore points</h3>
   <div class="mb-4">
-    {#key version}<RestorePoints targetId={target.target_id} />{/key}
+    {#key version}<RestorePoints
+        targetId={target.target_id}
+        unavailable={target.copies_unavailable}
+      />{/key}
   </div>
 
   <Disclosure
@@ -211,14 +240,16 @@
     </div>
   </Disclosure>
 
-  <Disclosure
-    bind:open={runsOpen}
-    summaryClass="py-2 touch:min-h-11 text-body font-semibold text-fg-1"
-    data-testid="target-runs-disclosure"
-  >
-    {#snippet summary()}Recent backups{/snippet}
-    <div class="pt-2">
-      {#if runsOpen}<TargetRuns targetId={target.target_id} />{/if}
-    </div>
-  </Disclosure>
+  <div bind:this={runsBox}>
+    <Disclosure
+      bind:open={runsOpen}
+      summaryClass="py-2 touch:min-h-11 text-body font-semibold text-fg-1"
+      data-testid="target-runs-disclosure"
+    >
+      {#snippet summary()}Recent backups{/snippet}
+      <div class="pt-2">
+        {#if runsOpen}<TargetRuns targetId={target.target_id} />{/if}
+      </div>
+    </Disclosure>
+  </div>
 </Card>

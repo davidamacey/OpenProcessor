@@ -69,3 +69,24 @@ def test_the_page_comes_back_by_itself_when_the_server_is_open_again(stub, page,
     )
     expect(page.get_by_test_id('backup-target')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_the_page_under_the_offline_cover_is_out_of_reach(stub, page, app_url, viewport):
+    state = maintenance_state('offline', step=6, steps_total=11, since=SINCE, **OFFLINE_WORDS)
+    serve_backup(stub, maintenance=state)
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{URL}')
+    expect(page.get_by_test_id('maintenance-screen')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    # The refused overview leaves the page's own Retry underneath: it must not be reachable.
+    assert page.evaluate(
+        """() => {
+          const under = [...document.querySelectorAll('button')]
+            .filter((b) => b.textContent.trim() === 'Retry');
+          return under.length > 0 && under.every((b) => !!b.closest('[inert]'));
+        }"""
+    )
+    for _ in range(6):
+        page.keyboard.press('Tab')
+        assert not page.evaluate("() => document.activeElement?.textContent?.trim() === 'Retry'")
+    stub.assert_fail_closed()

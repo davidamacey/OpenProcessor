@@ -243,7 +243,7 @@ def test_an_unreadable_maintenance_file_counts_as_a_restore_under_way(
 
 
 def test_the_confirmation_is_the_phrase_the_screen_serves() -> None:
-    assert restore.confirm_phrase(POINT, TARGET) == words.moment_words(T0, 'UTC')
+    assert restore.confirm_phrase(POINT, TARGET) == words.RESTORE_CONFIRM_WORD
 
 
 def test_every_refusal_the_prepare_raises_has_served_words() -> None:

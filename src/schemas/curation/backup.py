@@ -63,6 +63,7 @@ BackupErrorCode = Literal[
 BackupVerifyMode = Literal['restore', 'check']
 """The two ways a person starts a verify: restore a copy on a scratch server, or read the repository's data.
 The schedule's own way, ``auto``, is never accepted from a person."""
+BackupAct = Literal['run', 'check']
 BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
 """How a screen colors a state: served, so the frontend never names a state to pick a color."""
 MaintenanceLevel = Literal['off', 'read_only', 'offline']
@@ -160,7 +161,7 @@ class BackupIncludes(LibraryResponse):
     promoted_models: bool = policy.DEFAULT_INCLUDE_PROMOTED_MODELS
     install_files: bool = Field(
         default=policy.DEFAULT_INCLUDE_INSTALL_FILES,
-        description="The install folder's `.env` and compose overlays.",
+        description="The install folder's settings file and the files that adjust the install.",
     )
     sources: list[str] = Field(
         default_factory=list, description='Ids of the folder sources copied as well.'
@@ -227,7 +228,7 @@ class BackupVerifyResult(LibraryResponse):
     model_config = example(
         passed=True,
         error_code=None,
-        message='The copy of 4 November was restored on a scratch server and every count matched.',
+        message='This copy was restored on a scratch server and every count matched.',
         finished_at='2026-11-30T03:41:00Z',
         read_subset='3/28',
         tables_checked=84,
@@ -305,7 +306,7 @@ class RestorePoint(LibraryResponse):
         size_bytes=48_000_000_000,
         verified=True,
         verified_at='2026-11-30T03:41:00Z',
-        confirm_phrase='Monday 30 November 2026, 03:09',
+        confirm_phrase='restore',
         estimate_minutes=25,
         lost_by_restoring='About 120 photos and 40 decisions you added since this copy was made.',
         while_running='Your library can be looked at but not changed while the copy is put back, '
@@ -322,7 +323,7 @@ class RestorePoint(LibraryResponse):
     verified_at: str | None = None
     confirm_phrase: str = Field(
         default='',
-        description='The text a person types to confirm; the restore compares it as served.',
+        description='The one short word a person types to confirm; the restore compares it as served.',
     )
     estimate_minutes: int | None = Field(
         default=None,
@@ -414,6 +415,9 @@ class BackupTarget(LibraryResponse):
         state='ok',
         tone='ok',
         state_message='Backed up 9 minutes ago and checked 2 days ago.',
+        copies_unavailable=None,
+        see_runs_label=None,
+        primary_act='run',
         schedule=sample(BackupSchedule),
         retention=sample(RetentionPolicy),
         includes=sample(BackupIncludes),
@@ -450,6 +454,22 @@ class BackupTarget(LibraryResponse):
     state: BackupTargetState = 'never_run'
     tone: BackupTone = Field(default='neutral', description='Served color of `state`.')
     state_message: str = Field(default='', description='Served sentence for `state`.')
+    copies_unavailable: str | None = Field(
+        default=None,
+        description='Served: why the copies of this place cannot be checked or restored now (nothing backed '
+        'up yet, the place not found, its password refused); null when they can. The screen disables '
+        '"Check now", "Check data now" and "Restore" with this sentence as their reason.',
+    )
+    see_runs_label: str | None = Field(
+        default=None,
+        description='Served label of the button beside the state sentence that opens the recent backups, '
+        'where each run says why it ended; null for a state that is not a fault.',
+    )
+    primary_act: BackupAct = Field(
+        default='run',
+        description='Served: the act the state asks for first, `run` (back up now) or `check` (restore a '
+        'copy to test it); the screen makes that one button its main one.',
+    )
     schedule: BackupSchedule = Field(default_factory=BackupSchedule)
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)
     includes: BackupIncludes = Field(default_factory=BackupIncludes)

@@ -75,6 +75,21 @@ describe('KeptDatabaseBanner', () => {
     expect(document.querySelector('[data-testid="kept-lost"]')).toBeNull();
   });
 
+  it('names what the delete act deletes and keeps it off the filled red: the one filled button is not a delete', () => {
+    open();
+    const discard = byId('kept-discard');
+    expect(discard.textContent!.trim()).toBe('Delete the old library');
+    expect(discard.className).not.toContain('btn-danger');
+    expect(discard.className).toContain('text-danger-text');
+    byId('kept-discard').click();
+    flushSync();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('h2')!.textContent).toBe('Delete the old library');
+    expect(dialog.getAttribute('aria-label')).toBe('Delete the old library');
+    expect(byId('kept-confirm').textContent!.trim()).toBe('Delete the old library');
+    expect(dialog.textContent).not.toContain('Free the space');
+  });
+
   it('stacks the text above full-width buttons on a narrow screen', () => {
     open();
     const banner = document.querySelector('[data-testid="kept-database"]')!;

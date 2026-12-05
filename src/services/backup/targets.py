@@ -190,6 +190,9 @@ def target_wire(
         state=state,
         tone=cast('Any', words.TARGET_STATE_TONES[state]),
         state_message=sentence,
+        copies_unavailable=words.copies_unavailable(state),
+        see_runs_label=words.see_runs_label(words.TARGET_STATE_TONES[state]),
+        primary_act=cast('Any', words.primary_act(state)),
         schedule=BackupSchedule(
             time_zone=row.time_zone, schedule_hour=row.schedule_hour, every_hours=row.every_hours
         ),
@@ -507,7 +510,7 @@ def restore_point_wire(
         size_bytes=size_bytes,
         verified=run.verified_at is not None,
         verified_at=_iso(run.verified_at),
-        confirm_phrase=label,
+        confirm_phrase=words.RESTORE_CONFIRM_WORD,
         estimate_minutes=minutes,
         lost_by_restoring=_lost_since(
             _manifest_counts(run), now_counts, since='this copy was made'

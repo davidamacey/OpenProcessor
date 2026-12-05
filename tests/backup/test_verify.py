@@ -350,6 +350,7 @@ async def test_a_copy_that_restores_and_counts_equal_passes_and_the_scratch_data
     assert result.error_code is None
     assert result.tables_checked == 3
     assert 'every count matched' in result.message
+    assert result.message.startswith('This copy was restored on a scratch server')
     assert scratch.dropped == scratch.created
     assert len(scratch.created) == 1
 

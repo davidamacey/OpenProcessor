@@ -38,7 +38,12 @@ def build() -> list[Any]:
     def held(*, fail: bool) -> Callable[[Any], None]:
         def run(stub: Any) -> None:
             stub_mod.serve_backup(stub)
-            running.hold_reads(stub, r'/backup$', fail=fail)
+            running.hold_reads(
+                stub,
+                r'/backup$',
+                fail=fail,
+                detail='The backup page could not be read. Try again in a moment.',
+            )
 
         return run
 

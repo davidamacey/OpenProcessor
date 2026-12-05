@@ -2718,7 +2718,7 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   data but does not make a backup good, and a damaged share stops the job before the restore. `"mode": "check"` starts
   only that read (the target's next share, no restore) when a person asks: a damaged share fails the job with its served
   reason, a pass leaves the backup's `verified_at` as it was.
-- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
+- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase`, one short word, typed
   exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
   is made while a restore is under way (`restore_running`), while a library is kept from the last restore
   (`kept_database_exists`), while the backup queue is paused (`backup_queue_paused`) or when a pooler sits in front of the

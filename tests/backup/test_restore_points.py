@@ -131,7 +131,7 @@ def test_a_restore_point_serves_its_time_label_and_the_phrase_a_person_types() -
     )
     assert point.taken_at == '2026-11-30T03:09:00Z'
     assert point.label == 'Monday 30 November 2026, 12:09'
-    assert point.confirm_phrase == point.label
+    assert point.confirm_phrase == words.RESTORE_CONFIRM_WORD == 'restore'
 
 
 def test_a_restore_point_serves_its_size_and_what_it_holds() -> None:

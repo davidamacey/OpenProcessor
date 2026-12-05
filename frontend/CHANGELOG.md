@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Backup page and its dialogs: Check now, Check data now and Restore are off, with the server's reason, where they cannot work (nothing backed up yet, the place not found, its password refused); a place that went wrong offers "See the recent backups" beside its sentence; when no copy has been checked, Check now is the one filled button; a failed page shows the server's sentence alone; the restore list scrolls in a box of its own with its total and each Restore button is named by the copy it restores; the restore dialog names the copy in the list's date format and asks for the one word "restore"; "Free the space" is "Delete the old library", in the outlined danger style; the Server settings help says what the file is without naming compose.
+- While the server is offline for a restore, the page under the maintenance cover is inert: its buttons leave the keyboard and the reading order.
 - Opening the People screen with the tile size arriving after the first tiles (a slow link) scrolled the page past its title and filters; a list that is still at the top of its screen no longer scrolls when its tile size changes.
 - The loading states of the Trash and Duplicates grids now leave room for the tile-size slider, so the tiles no longer drop by one row of controls when the list arrives.
 - The Workspace's tile-size slider is hidden below the medium width, where the bar is a title and one row of controls and the slider wrapped it into a second row.

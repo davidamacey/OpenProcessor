@@ -1,8 +1,10 @@
 """Restoring a copy on stub data: the dialog with the served words, the button that waits for the
 served phrase, the flow from the dialog to the maintenance screen and back to the page with the
-kept database, undo and free the space, and the same by keyboard alone."""
+kept database, undo and delete the old library, and the same by keyboard alone."""
 
 from __future__ import annotations
+
+import re
 
 import pytest
 from backup_stub import URL, restore_script, serve_backup
@@ -23,6 +25,11 @@ def _open(page, app_url, viewport=DESKTOP, ready='backup-target'):
     expect(page.get_by_test_id(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
+def _listed_date(page):
+    # The date the list shows on the first copy: the dialog names the copy the same way.
+    return page.get_by_test_id('restore-point').first.locator('p').first.inner_text().strip()
+
+
 def _restore_off(page):
     return page.get_by_test_id('restore-start').get_attribute('aria-disabled') == 'true'
 
@@ -36,7 +43,9 @@ def test_the_dialog_shows_the_served_summary_estimate_loss_and_what_happens_mean
     page.get_by_test_id('restore-open').first.click()
     dialog = page.get_by_test_id('restore-dialog')
     point = data.points[0]
-    expect(dialog).to_contain_text(point['label'])
+    expect(dialog).to_contain_text(f'Restore the copy of {_listed_date(page)}')
+    expect(dialog).not_to_contain_text(point['label'])
+    expect(page.get_by_test_id('restore-phrase')).to_have_text('restore')
     expect(dialog).to_contain_text(point['summary'])
     expect(page.get_by_test_id('restore-estimate')).to_contain_text(
         f'About {point["estimate_minutes"]} minutes'
@@ -167,11 +176,17 @@ def test_undoing_the_restore_asks_once_then_hands_over_to_the_maintenance_screen
     stub.assert_fail_closed()
 
 
-def test_freeing_the_space_asks_once_and_the_banner_goes(stub, page, app_url):
+def test_deleting_the_old_library_asks_once_and_the_banner_goes(stub, page, app_url):
     data = serve_backup(stub, kept=True)
     _open(page, app_url, ready='kept-database')
-    page.get_by_test_id('kept-discard').click()
-    expect(page.get_by_test_id('kept-dialog')).to_contain_text(data.kept['discard_message'])
+    discard = page.get_by_test_id('kept-discard')
+    expect(discard).to_have_text('Delete the old library')
+    expect(discard).not_to_have_class(re.compile(r'btn-danger'))
+    discard.click()
+    dialog = page.get_by_test_id('kept-dialog')
+    expect(dialog.get_by_role('heading')).to_have_text('Delete the old library')
+    expect(dialog).to_contain_text(data.kept['discard_message'])
+    expect(page.get_by_test_id('kept-confirm')).to_have_text('Delete the old library')
     page.get_by_test_id('kept-confirm').click()
     expect(page.get_by_test_id('kept-database')).to_have_count(0, timeout=LONG)
     assert ('discard', None) in data.writes

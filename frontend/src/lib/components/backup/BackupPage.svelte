@@ -42,15 +42,15 @@
   let version = $state(0);
   const ctrl = new AbortController();
 
-  const CHECK_SERVER = 'Check that the server is running, then try again.';
-  // The server's own sentence when it sent one; a reply with no reason says so instead of a bare status.
-  const failureText = $derived.by(() => {
-    const served =
-      error instanceof ApiError && !error.detail && !structuredDetail(error)
-        ? 'The server answered with an error but gave no reason.'
-        : apiErrorText(error);
-    return `${served} ${CHECK_SERVER}`;
-  });
+  // The server's own sentence when it sent one, alone: it already says what to do next. A reply
+  // with no reason gets the one fallback sentence.
+  const NO_REASON =
+    'The server answered with an error but gave no reason. Check that the server is running, then try again.';
+  const failureText = $derived(
+    error instanceof ApiError && !error.detail && !structuredDetail(error)
+      ? NO_REASON
+      : apiErrorText(error),
+  );
 
   async function load(quiet = false): Promise<void> {
     if (!quiet) status = 'loading';
