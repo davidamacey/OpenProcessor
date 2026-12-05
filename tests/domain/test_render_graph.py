@@ -131,7 +131,7 @@ def test_a_file_that_is_not_of_the_preset_aspect_is_padded_never_stretched() -> 
     first, second = (0.0, 0.0, 0.4, 0.3), (0.6, 0.7, 1.0, 1.0)
     shot = _shot('p', 0.0, 3.0, photo_aspect=FOUR_THREE, from_=first, to=second)
     graph = g.build_graph(preset=LANDSCAPE, fps=FPS, shots=[shot]).filter_complex
-    assert "pad=w='ceil(ih*1.777777778/2)*2':h=ih:x='(ow-iw)/2':y=0" in graph
+    assert "pad=w='ceil(ih*1.777777778/2)*2':h='ceil(ih/2)*2':x='(ow-iw)/2':y=0" in graph
     # the window starts 0.125 of the padded width in: (1 - 0.75) / 2 of padding, then 0 of the file
     assert "x='iw*(0.125+(" in graph
     assert "z='1/(0.3+(" in graph  # 0.4 of the file's width, 0.75 of it padded
