@@ -175,10 +175,3 @@ async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:
     return await start_job_or_busy(
         project_id, KIND, f'{KIND}:run:{run_id}', requested_by=REQUESTER, parent_job_id=run_id
     )
-
-
-async def start_on_tick(project_id: uuid.UUID, slug: str, slot: int) -> bool:
-    """Start the job on the hourly source-scan tick; ``True`` when one was started. The work list is the
-    ledger's, so a library whose photos came before a change of the analyser (or whose last run left some
-    ``failed``) is read again without a new photo run, and an empty list ends the job at once."""
-    return await start_job_or_busy(project_id, KIND, f'{KIND}:{slug}:{slot}')

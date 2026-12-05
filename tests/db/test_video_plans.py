@@ -1469,3 +1469,16 @@ def test_the_registry_class_of_typed_words_is_read_by_its_active_name_and_its_me
     sql = named(reads.FAMILY_SQL)
     assert_plan(conn, bound, sql, 'project_classes', 'uq_project_classes_active_name')
     assert_plan(conn, bound, sql, 'project_classes', 'pk_project_classes')
+
+
+def test_v44_the_videos_an_older_analysis_made_are_read_by_their_unique_photo_key(world) -> None:
+    """V44: the videos analysed by another method than the current one, for the upgrade backfill of the nightly
+    check: the project's videos by their unique ``photo_key`` after the last page, each photo and state by
+    primary key, at most ``n`` rows."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'version': '2', 'after': 0, 'n': 50}
+    sql = _own(reads.OUTDATED_SQL)
+    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')

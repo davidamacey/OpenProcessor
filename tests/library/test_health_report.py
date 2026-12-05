@@ -120,6 +120,8 @@ class Recorder:
         self.unseen: list[tuple[str, str]] = []
         self.paths: list[tuple[str, list[str]]] = []
         self.requeue_runs = 0
+        self.outdated_runs: list[tuple[Any, int]] = []
+        self.motion_starts: list[Any] = []
         self.known: set[str] = set()
         self.held: set[str] = set()
         self.expected: list[dict[int, bytes | None]] = []
@@ -207,7 +209,17 @@ class Recorder:
             self.requeue_runs += 1
             return 0
 
+        async def outdated(_ctx: Any, project: Any, lock_key: int, *, should_stop: Any) -> int:
+            self.outdated_runs.append((project, lock_key))
+            return 0
+
+        async def motion(_ctx: Any, project: Any) -> bool:
+            self.motion_starts.append(project)
+            return True
+
         monkeypatch.setattr(hr, 'requeue_refusable', requeue)
+        monkeypatch.setattr(hr, 'requeue_outdated', outdated)
+        monkeypatch.setattr(hr, 'start_motion_read', motion)
 
 
 class Front:
@@ -449,8 +461,11 @@ async def test_the_run_takes_only_its_share_of_the_photos(monkeypatch: pytest.Mo
     result = await _run(front, Store(), share=0.05)
     assert sorted(rec.checked) == [1, 2]
     assert result.result['checked'] == 2
-    # the night also puts analysed videos the analysis would refuse back to waiting
+    # the night also puts analysed videos the analysis would refuse back to waiting, opens the videos an older
+    # analysis method made again, and starts the read of the motion photos
     assert rec.requeue_runs == 1
+    assert rec.outdated_runs == [(PROJECT, 7)]
+    assert rec.motion_starts == [PROJECT]
 
 
 @pytest.mark.asyncio
