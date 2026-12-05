@@ -121,13 +121,13 @@ upload is parsed (`src/core/upload_limits.py`). See [File Size Limit](#file-size
 
 ### 4. Performance Monitoring Middleware
 
-The same middleware times every request: it sets `X-Process-Time` on each response, adds the timing
+The same middleware times every request: it sets `X-Process-Time` on each response to a signed-in person or key (not on an answer to a stranger or a link visitor, whose timing would show whether a share link exists), adds the timing
 to the JSON body of the inference routes, and logs a warning for a request slower than
 `slow_request_threshold_ms` (default 100).
 
 ```bash
 curl -I http://localhost:4603/detect
-# Response includes: X-Process-Time: 23.45ms
+# With a credential, the response includes: X-Process-Time: 23.45ms
 ```
 
 ### 5. Optimized Uvicorn Configuration

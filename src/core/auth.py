@@ -35,6 +35,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.config.accounts import account_settings
 from src.config.database import DatabaseConfigError
 from src.core import csrf
+from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.client_ip import client_address, refresh_trusted_fronts
 from src.db.session import bind_user_actor, system_actor
 from src.domain.access import ADMIN_SCOPE, DATABASE_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
@@ -183,9 +184,9 @@ def install_account_access(app: FastAPI, rules: AccessRules) -> None:
     dependency. An app without the table treats every route as ``admin`` (closed)."""
     app.state.access_rules = rules
 
-    async def handler(_request: Request, exc: Exception) -> JSONResponse:
+    async def handler(request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, AccountRefusalError)
-        return refusal_response(exc)
+        return keep_share_refusal_out_of_caches(request, refusal_response(exc))
 
     app.add_exception_handler(AccountRefusalError, handler)
 

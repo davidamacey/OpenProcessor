@@ -127,8 +127,9 @@ surfaces raise a typed body:
 
 Error bodies carry no exception class name: a 500 and the Triton-unavailable 503 hold
 `detail` and `request_id` only (the server log records the class). `/curation` JSON bodies
-carry no `total_time_ms` or `request_id`; the `X-Process-Time` and `X-Request-ID` response
-headers remain, and core inference routes and their `/v1` aliases keep the body keys.
+carry no `total_time_ms` or `request_id`; the `X-Request-ID` response header remains, and `X-Process-Time`
+(sent to a signed-in person or key only, never to a stranger or a link visitor, so an answer's time
+tells nothing about a share link), and core inference routes and their `/v1` aliases keep the body keys.
 
 A singleton job that is already running answers `409` with the family's busy code
 (`reprocess_busy`, `import_busy`, `assist_busy`, `assist_loop_busy`, `label_op_busy`, or a

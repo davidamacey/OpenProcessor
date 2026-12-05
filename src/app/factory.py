@@ -75,6 +75,12 @@ def _read_version() -> str:
         return '0.0.0'
 
 
+def _signed_in(request: Request) -> bool:
+    """Whether a person or a key (not a link visitor, not a stranger) made the request."""
+    principal = getattr(request.state, 'principal', None)
+    return principal is not None and principal.kind != 'link'
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
@@ -136,8 +142,11 @@ def create_app() -> FastAPI:
         # Calculate timing
         duration_ms = (time.time() - start_time) * 1000
 
-        # Add timing header (always)
-        response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
+        # Timing header: only for a signed-in person or key. An answer to a stranger (a share link's
+        # 404, a sign-in) must not vary with the work behind it: the time tells whether a link exists.
+        timed = _signed_in(request)
+        if timed:
+            response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
         # Inject timing into JSON response body for core inference endpoints. Curation
         # has its own serializer and wire names, and no /v1 twin.
@@ -174,7 +183,6 @@ def create_app() -> FastAPI:
                 new_headers = {
                     k: v for k, v in response.headers.items() if k.lower() != 'content-length'
                 }
-                new_headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
                 # Create new response with modified body
                 return Response(

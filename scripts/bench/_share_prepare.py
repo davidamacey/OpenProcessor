@@ -205,6 +205,19 @@ def prepare_shares(
     )
 
 
+def schedule_doomed_deletion(world: sw.World, owner: Caller, doomed: Caller) -> None:
+    """Make the ``owner_deleting`` caller real: the admin schedules the deletion of ``doomed`` once their library
+    and link stand. Their sessions end at once (chapter 13), so the kit keeps the cookie they held and every
+    route must answer it 401 or 404; before this the person stayed active and the row judged an active
+    person's 200s (P15-9)."""
+    world.ids['cookies']['doomed'] = dict(doomed.cookies)
+    sw.step_up(owner, world.accounts['owner']['password'])
+    sw.need(
+        owner.send('DELETE', f'{sw.ADMIN}/users/{world.accounts["doomed"]["user_id"]}'),
+        'schedule deletion',
+    )
+
+
 def prepare_small(
     world: sw.World, caller: Caller, role: str, sources: planted.Sources, work: Path, link: bool
 ) -> None:
@@ -331,6 +344,7 @@ def run_prepare(
     prepare_main(world, owner, m, work)
     prepare_shares(world, owner, m, callers)
     prepare_small(world, callers['doomed'], 'doomed', src, work, link=True)
+    schedule_doomed_deletion(world, owner, callers['doomed'])
     prepare_small(world, callers['other'], 'other', src, work, link=False)
     prepare_people(world, owner, callers['family'], planted.plan_people(src, seed), work)
     make_keys(world, callers['viewer'], owner)

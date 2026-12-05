@@ -15,6 +15,7 @@ import {
   headersConf,
   locations,
   nginxConf,
+  notServedPatterns,
   render,
   tlsConf,
 } from '$lib/test/nginxRender';
@@ -367,6 +368,9 @@ describe('API namespaces never serve the single-page-app shell', () => {
     'ocr',
     'query',
     'connection_pool_info',
+    'jobs',
+    'persons',
+    'internal',
   ];
   const guards = () =>
     [...locations(nginxConf)].filter(([, body]) =>
@@ -386,6 +390,36 @@ describe('API namespaces never serve the single-page-app shell', () => {
     expect(body).not.toContain('proxy_pass');
     expect(body).not.toContain('index.html');
     expect(body).toContain('include /etc/nginx/snippets/security-headers.conf;');
+  });
+
+  it('answers 404 not_served_here to every route of those namespaces in the rendered config, nothing more', () => {
+    // GET /jobs and /persons answered the app shell and their writes 405 (P13-10); the namespaces
+    // are the first path segments of the API's own route table (tests/test_nginx_not_served_namespaces.py)
+    const rendered = render({ API_PREFIX: '/curation' });
+    expect(rendered.status).toBe(0);
+    const patterns = notServedPatterns(rendered.conf);
+    const served = (p: string) => patterns.some((re) => re.test(p));
+    for (const p of [
+      '/jobs',
+      '/jobs/7',
+      '/persons',
+      '/persons/cluster',
+      '/persons/3/name',
+      '/internal/ingest/v1/x',
+      '/metrics',
+      '/curation',
+    ])
+      expect(served(p), p).toBe(true);
+    for (const p of [
+      '/jobsite',
+      '/personal',
+      '/people',
+      '/internals',
+      '/curation/projects',
+      '/',
+      '/library',
+    ])
+      expect(served(p), p).toBe(false);
   });
 
   it('gives /ingest and /models (legacy bookmarks) the shell only for a browser navigation', () => {

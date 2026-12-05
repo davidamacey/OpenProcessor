@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from fastapi.responses import JSONResponse
 
+from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.logging import get_logger, get_request_id
 
 
@@ -153,10 +154,12 @@ async def upstream_unavailable_response(request: Request, exc: UpstreamError) ->
     )
 
 
-async def request_rejected_response(_request: Request, exc: RequestRejectedError) -> JSONResponse:
+async def request_rejected_response(request: Request, exc: RequestRejectedError) -> JSONResponse:
     """A service refused the request -> the status and ``{"detail": ...}`` body it
     carries, the same response an ``HTTPException`` with that status and detail gives."""
-    return JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+    return keep_share_refusal_out_of_caches(
+        request, JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+    )
 
 
 async def wire_id_not_found_response(_request: Request, exc: WireIdError) -> JSONResponse:

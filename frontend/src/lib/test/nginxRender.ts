@@ -110,3 +110,15 @@ export function locations(text: string): Map<string, string> {
     out.set(m[1]!.trim(), m[2]!);
   return out;
 }
+
+/**
+ * The regular expressions nginx matches a request path against for each `location ~ ...` of a
+ * rendered config whose body answers `return 404 ... not_served_here` (the API namespaces the app
+ * origin does not proxy). A path is matched the way nginx does: the first match in file order wins,
+ * and `__API_PREFIX__` has already been replaced by the entrypoint.
+ */
+export function notServedPatterns(renderedConf: string): RegExp[] {
+  return [...renderedConf.matchAll(/^\s*location ~ ([^\n{]+) \{([\s\S]*?)\n\s*\}/gm)]
+    .filter((m) => m[2]!.includes('"code":"not_served_here"'))
+    .map((m) => new RegExp(m[1]!.trim()));
+}
