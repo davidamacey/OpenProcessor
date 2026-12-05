@@ -259,6 +259,13 @@ def _people_api(tmp_path: Path, served: list[dict[str, Any]]) -> ve_ctx.Ctx:
     api = _library(tmp_path, {'if0': COPIES['if0'], 'ia': COPIES['ia']})
     api.gets['/library/videos/if0/people'] = {'people': served}
     api.gets['/library/videos/ia/people'] = {'people': []}
+    tracks = [
+        {'track_no': 0, 'person_id': p['person_id'], 'start_s': sp['start_s'], 'end_s': sp['end_s']}
+        for p in served
+        for sp in p['spans']
+    ]
+    api.gets['/library/videos/if0/face_tracks'] = {'tracks': tracks, 'next_cursor': None}
+    api.gets['/library/videos/ia/face_tracks'] = {'tracks': [], 'next_cursor': None}
     api.gets['/library/people'] = {'people': [], 'next_cursor': None}
     ctx = fx.make_ctx(api, set_v, tmp_path)
     rows = [
