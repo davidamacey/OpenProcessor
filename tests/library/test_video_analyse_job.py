@@ -277,6 +277,17 @@ async def test_the_stored_facts_refuse_a_long_video_without_calling_the_engine()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('duration', [0.0, None])
+async def test_a_video_with_no_duration_is_refused_unreadable_without_calling_the_engine(
+    duration: float | None,
+) -> None:
+    w = world(video=FakeDb(facts(duration_s=duration)))
+    result = await run(w)
+    assert (w.db.ledger, w.engine.requests) == (('failed', 'video_unreadable'), [])
+    assert isinstance(result, JobResult)
+
+
+@pytest.mark.asyncio
 async def test_a_frame_larger_than_the_engine_takes_is_refused_from_the_facts() -> None:
     w = world(video=FakeDb(facts(width=9000)))
     await run(w)
