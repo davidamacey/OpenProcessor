@@ -195,7 +195,8 @@ class EventsQuery(LibraryFilter, PageQuery):
     notable: bool = Field(
         default=True,
         description='Only the events and trips that stand out (an outing, a trip, a stay, a busy day, '
-        'a rare place, named people); `false` lists every event, the routine days too.',
+        'a rare place, named people) and hold at least `minimums.event_moments` photos of the memories profile; '
+        '`false` lists every event, the routine days too.',
     )
 
 

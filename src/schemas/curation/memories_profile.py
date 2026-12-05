@@ -40,7 +40,7 @@ class CandidateMinimums(_Strict):
         default=8,
         ge=1,
         description='An event or trip memory needs at least this many distinct moments (photos left '
-        'after look-alikes are thinned).',
+        'after look-alikes are thinned); the Events list shows no event or trip of fewer photos.',
     )
     event_photos: int = Field(
         default=30, ge=1, description='An event is a candidate only with at least this many photos.'

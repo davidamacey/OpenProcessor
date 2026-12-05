@@ -113847,13 +113847,13 @@
             }
           },
           {
-            "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people); `false` lists every event, the routine days too.",
+            "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people) and hold at least `minimums.event_moments` photos of the memories profile; `false` lists every event, the routine days too.",
             "in": "query",
             "name": "notable",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people); `false` lists every event, the routine days too.",
+              "description": "Only the events and trips that stand out (an outing, a trip, a stay, a busy day, a rare place, named people) and hold at least `minimums.event_moments` photos of the memories profile; `false` lists every event, the routine days too.",
               "title": "Notable",
               "type": "boolean"
             }
