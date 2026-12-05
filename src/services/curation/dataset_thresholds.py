@@ -27,6 +27,11 @@ MIN_VAL_INSTANCES_PER_CLASS = 1
 """Preflight blocks a class the run trains on with fewer val instances in
 the export (no val instance = no validation signal for that class)."""
 
+MIN_PHOTOS_PER_CLASS = 2
+"""An export cuts its splits by photo (every object of one photo shares a split), so a class needs
+photos in two different splits to have a training and a validation example. A class on fewer
+photos than this outside the frozen test set is refused by the preflight whatever its crop count."""
+
 AUG_TARGET_MIN = 500
 AUG_TARGET_MAX = 3000
 """A class's augmentation target is its validated count clamped to
@@ -64,6 +69,7 @@ __all__ = [
     'AUG_TARGET_MAX',
     'AUG_TARGET_MIN',
     'HARD_MIN_CROPS_PER_CLASS',
+    'MIN_PHOTOS_PER_CLASS',
     'MIN_TEST_CROPS_PER_CLASS',
     'MIN_TRAIN_INSTANCES_PER_CLASS',
     'MIN_VAL_INSTANCES_PER_CLASS',

@@ -9,6 +9,7 @@ const row = (n: number) => ({
   machine_only: 0,
   detector_only: 0,
   test: 0,
+  photos: n,
 });
 
 describe('CoverageTable', () => {

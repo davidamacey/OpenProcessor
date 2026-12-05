@@ -11588,6 +11588,11 @@
             "title": "Machine Only",
             "type": "integer"
           },
+          "photos": {
+            "description": "Photos holding a checked object of the class that an export would write, outside the frozen test set (every object of a photo shares one split); at least this many when the count stopped at the counting cap.",
+            "title": "Photos",
+            "type": "integer"
+          },
           "test": {
             "description": "In the frozen test holdout.",
             "title": "Test",
@@ -11605,6 +11610,7 @@
           "machine_only",
           "detector_only",
           "test",
+          "photos",
           "display_name"
         ],
         "title": "ClassCoverage",
@@ -18870,6 +18876,11 @@
             "title": "Coverage",
             "type": "array"
           },
+          "min_photos_per_class": {
+            "description": "The fewest photos a class needs for an export to give it both a training and a validation example (`coverage[].photos` is judged against it).",
+            "title": "Min Photos Per Class",
+            "type": "integer"
+          },
           "verdict": {
             "enum": [
               "ready",
@@ -18884,6 +18895,7 @@
           "verdict",
           "checks",
           "coverage",
+          "min_photos_per_class",
           "computed_at"
         ],
         "title": "DatasetReadiness",

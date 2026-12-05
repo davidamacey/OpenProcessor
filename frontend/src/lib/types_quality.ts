@@ -44,11 +44,15 @@ export interface ClassCoverage {
   machine_only: number;
   detector_only: number;
   test: number;
+  /** Photos holding a checked object of the class an export can split (outside the test set). */
+  photos: number;
 }
 
 export interface DatasetReadiness {
   verdict: ReadinessVerdict;
   checks: ReadinessCheck[];
   coverage: ClassCoverage[];
+  /** The fewest photos a class needs for both a training and a validation example. */
+  min_photos_per_class: number;
   computed_at: string;
 }

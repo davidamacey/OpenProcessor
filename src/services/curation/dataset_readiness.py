@@ -22,6 +22,7 @@ from src.db.repos.dataset_exports import get_export
 from src.db.repos.export_counts import (
     ClassCoverageCounts,
     coverage_per_class,
+    photos_per_class,
     unlabeled_on_exportable,
     validated_counts_per_class,
 )
@@ -38,6 +39,7 @@ from src.schemas.curation.quality import (
     Verdict,
 )
 from src.services.curation.audit import load_report
+from src.services.curation.dataset_thresholds import MIN_PHOTOS_PER_CLASS
 from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.export_manifest import read_export_manifest_of
 from src.services.curation.region_class import item_classes
@@ -162,6 +164,62 @@ def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
     check = class_balance_check(ids, f.exportable, names)
     return _from_preflight(
         check, 'class_balance', _link('Label more objects', 'workspace', 'view=clusters'), f
+    )
+
+
+def _split_coverage(f: ReadinessFacts) -> ReadinessCheck:
+    """The preflight's class-coverage-in-the-splits question, asked before an export exists: an
+    export cuts its splits by photo, so a class whose checked objects sit on fewer than
+    ``MIN_PHOTOS_PER_CLASS`` photos outside the test set cannot get both a training and a
+    validation example, however many objects it has."""
+    check_id = 'export_class_split_coverage'
+    if not f.coverage:
+        return _no_classes(check_id)
+    judged = [c for c in f.coverage if f.exportable.get(f.class_ids[c.class_name], 0) > 0]
+    label = PreflightCheck(name=check_id, severity='ok', message='').label
+    if not judged:
+        return ReadinessCheck(
+            id=check_id,
+            label=label,
+            severity='warn',
+            message='No class has a checked object yet, so there is nothing to split.',
+            count=0,
+            link=_link('Label more objects', 'workspace', 'view=clusters'),
+            classes=[],
+        )
+    short = sorted(
+        (c for c in judged if c.photos < MIN_PHOTOS_PER_CLASS),
+        key=lambda c: (c.photos, c.class_name),
+    )
+    if not short:
+        return ReadinessCheck(
+            id=check_id,
+            label=label,
+            severity='ok',
+            message=(
+                f'All {len(judged)} {"class" if len(judged) == 1 else "classes"} with checked '
+                f'objects sit on at least {MIN_PHOTOS_PER_CLASS} photos outside the test set.'
+            ),
+            count=0,
+            link=None,
+            classes=[],
+        )
+    rows = [ReadinessClassRow(class_name=c.class_name, count=c.photos) for c in short]
+    listed = ', '.join(f'{r.display_name} {r.count:,}' for r in rows[:3])
+    return ReadinessCheck(
+        id=check_id,
+        label=label,
+        severity='block',
+        message=(
+            f'{len(rows)} {"class has" if len(rows) == 1 else "classes have"} checked objects on '
+            f'fewer than {MIN_PHOTOS_PER_CLASS} photos outside the test set ({listed}). An export '
+            'keeps all the objects of a photo in one split, so it cannot give '
+            f'{"it" if len(rows) == 1 else "them"} both training and validation examples. Check '
+            'objects of the class on more photos, or leave it out of the run.'
+        ),
+        count=len(rows),
+        link=_link('Label more objects', 'workspace', 'view=clusters'),
+        classes=rows[:TOP_CLASSES],
     )
 
 
@@ -314,6 +372,7 @@ def build_readiness(f: ReadinessFacts, *, now: datetime | None = None) -> Datase
     names = _Names({f.class_ids[c.class_name]: c.class_name for c in f.coverage})
     checks = [
         _class_balance(f, names),
+        _split_coverage(f),
         _test_set(f, names),
         _machine_labels(f),
         _audit(f),
@@ -332,15 +391,18 @@ def build_readiness(f: ReadinessFacts, *, now: datetime | None = None) -> Datase
         verdict=verdict,
         checks=checks,
         coverage=f.coverage,
+        min_photos_per_class=MIN_PHOTOS_PER_CLASS,
         computed_at=(now or datetime.now(UTC)).astimezone(UTC).isoformat(),
     )
 
 
 def coverage_rows(
-    counts: dict[int, ClassCoverageCounts], classes: list[RegistryClassEntry]
+    counts: dict[int, ClassCoverageCounts],
+    classes: list[RegistryClassEntry],
+    photos: dict[int, int],
 ) -> tuple[list[ClassCoverage], dict[str, int]]:
     """A row per active whole-item class, zeros for a class with no items, and the registry id of
-    each. ``counts`` is by registry class id, as the record holds it."""
+    each. ``counts`` and ``photos`` are by registry class id, as the record holds it."""
     rows: list[ClassCoverage] = []
     ids: dict[str, int] = {}
     for entry in item_classes(classes):
@@ -352,6 +414,7 @@ def coverage_rows(
                 machine_only=max(0, found.unchecked - found.detector_only),
                 detector_only=found.detector_only,
                 test=found.test,
+                photos=photos.get(entry.class_id, 0),
             )
         )
         ids[entry.class_name] = entry.class_id
@@ -407,8 +470,12 @@ async def gather_facts(
         async with project_tx(session, project_id):
             counts = await coverage_per_class(session, project_id)
             held = await holdout_total(session, project_id)
-            coverage, ids = coverage_rows(counts, classes)
             choice = await resolve_export_choice(session, project_id, None)
+            whole_item_ids = [e.class_id for e in item_classes(classes)]
+            photos = await photos_per_class(
+                session, project_id, whole_item_ids, excluded_detector_ids=choice.analyser_ids
+            )
+            coverage, ids = coverage_rows(counts, classes, photos)
             exportable, _held_out = await validated_counts_per_class(
                 session,
                 project_id,

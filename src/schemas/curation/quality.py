@@ -67,6 +67,11 @@ class ClassCoverage(BaseModel):
     machine_only: int = Field(description='A machine set the class (VLM, classifier), unchecked.')
     detector_only: int = Field(description='Only the detector named the class, unchecked.')
     test: int = Field(description='In the frozen test holdout.')
+    photos: int = Field(
+        description='Photos holding a checked object of the class that an export would write, '
+        'outside the frozen test set (every object of a photo shares one split); at least this '
+        'many when the count stopped at the counting cap.'
+    )
 
     @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
     @property
@@ -78,6 +83,10 @@ class DatasetReadiness(BaseModel):
     verdict: Verdict
     checks: list[ReadinessCheck]
     coverage: list[ClassCoverage]
+    min_photos_per_class: int = Field(
+        description='The fewest photos a class needs for an export to give it both a training and '
+        'a validation example (`coverage[].photos` is judged against it).'
+    )
     computed_at: str = Field(description='When the checks were computed (UTC, ISO 8601).')
 
 

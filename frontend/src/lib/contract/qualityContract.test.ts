@@ -23,6 +23,7 @@ const CASES: [string, Record<string, true>][] = [
       verdict: true,
       checks: true,
       coverage: true,
+      min_photos_per_class: true,
       computed_at: true,
     } satisfies Record<keyof DatasetReadiness, true>,
   ],
@@ -66,6 +67,7 @@ const CASES: [string, Record<string, true>][] = [
       machine_only: true,
       detector_only: true,
       test: true,
+      photos: true,
     } satisfies Record<keyof ClassCoverage, true>,
   ],
 ];

@@ -23,6 +23,7 @@ from src.services.curation import dataset_readiness as dr
 from src.services.curation.dataset_readiness import ReadinessFacts, build_readiness
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
+    MIN_PHOTOS_PER_CLASS,
     MIN_TEST_CROPS_PER_CLASS,
     WARN_MIN_CROPS_PER_CLASS,
 )
@@ -51,14 +52,21 @@ GOOD_AUDIT = {
 
 
 def _row(
-    name: str, validated: int, test: int, machine: int = 0, detector: int = 0
+    name: str,
+    validated: int,
+    test: int,
+    machine: int = 0,
+    detector: int = 0,
+    photos: int | None = None,
 ) -> ClassCoverage:
+    """``photos`` defaults to one photo per checked object."""
     return ClassCoverage(
         class_name=name,
         validated=validated,
         machine_only=machine,
         detector_only=detector,
         test=test,
+        photos=validated if photos is None else photos,
     )
 
 
@@ -92,9 +100,10 @@ def _check(readiness: Any, check_id: str) -> Any:
 def test_a_dataset_with_nothing_to_do_is_ready() -> None:
     readiness = build_readiness(_facts())
     assert readiness.verdict == 'ready'
-    assert [c.severity for c in readiness.checks] == ['ok'] * 7
+    assert [c.severity for c in readiness.checks] == ['ok'] * 8
     assert [c.id for c in readiness.checks] == [
         'class_balance',
+        'export_class_split_coverage',
         'test_holdout',
         'machine_labels',
         'accuracy_audit',
@@ -117,6 +126,57 @@ def test_a_project_with_no_classes_is_not_told_its_classes_are_fine() -> None:
     assert 'All 0' not in balance.message
     assert balance.link is not None
     assert balance.link.section == 'classes'
+
+
+def test_a_class_on_one_photo_cannot_be_split_into_training_and_validation() -> None:
+    """21 checked crops that sit on 1 photo (the way a class ended with train 4, val 0): the count
+    of crops says enough, the photos say the export cannot give it both splits."""
+    coverage = [_row('signal_light', 21, 0, photos=1), _row('car', 600, 9, photos=300)]
+    readiness = build_readiness(_facts(coverage=coverage, class_ids={'signal_light': 1, 'car': 2}))
+    check = _check(readiness, 'export_class_split_coverage')
+    assert check.severity == 'block'
+    assert readiness.verdict == 'blocked'
+    assert [(r.class_name, r.count) for r in check.classes] == [('signal_light', 1)]
+    assert check.count == 1
+    assert 'signal light' in check.message.lower()
+    assert str(MIN_PHOTOS_PER_CLASS) in check.message
+    assert check.link is not None
+    assert (check.link.section, check.link.label) == ('workspace', 'Label more objects')
+    assert readiness.min_photos_per_class == MIN_PHOTOS_PER_CLASS
+    assert _check(readiness, 'class_balance').severity != 'block'  # the crop count alone passes
+
+
+def test_the_split_coverage_names_the_worst_classes_first_and_skips_classes_with_no_objects() -> (
+    None
+):
+    coverage = [
+        _row('car', 30, 0, photos=1),
+        _row('bus', 30, 0, photos=0),
+        _row('truck', 0, 0, photos=0),
+        _row('van', 30, 0, photos=MIN_PHOTOS_PER_CLASS),
+    ]
+    ids = {'car': 1, 'bus': 2, 'truck': 3, 'van': 4}
+    check = _check(
+        build_readiness(_facts(coverage=coverage, class_ids=ids)), 'export_class_split_coverage'
+    )
+    assert [(r.class_name, r.count) for r in check.classes] == [('bus', 0), ('car', 1)]
+
+
+def test_a_project_with_no_classes_is_not_told_its_split_coverage_is_fine() -> None:
+    check = _check(
+        build_readiness(_facts(coverage=[], class_ids={})), 'export_class_split_coverage'
+    )
+    assert check.severity == 'warn'
+    assert 'No classes yet' in check.message
+
+
+def test_a_project_with_no_checked_object_is_not_told_its_split_coverage_is_fine() -> None:
+    coverage = [_row('car', 0, 0, machine=4)]
+    check = _check(
+        build_readiness(_facts(coverage=coverage, class_ids={'car': 1})),
+        'export_class_split_coverage',
+    )
+    assert check.severity == 'warn'
 
 
 def test_every_link_names_the_act_it_leads_to() -> None:
@@ -384,7 +444,7 @@ def test_every_link_is_a_page_and_a_query_the_workspace_reads() -> None:
         export=None,
     )
     links = [c.link for c in build_readiness(worst).checks if c.link is not None]
-    assert len(links) == 7
+    assert len(links) == 8
     views = {'gallery', 'clusters', 'detections', 'review', 'table', 'map', 'embedding'}
     for link in links:
         assert link.section in {'workspace', 'export', 'quality/audit', 'classes'}
@@ -413,7 +473,7 @@ def test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items()
         9: ClassCoverageCounts(validated=5, unchecked=0, detector_only=0, test=0),
     }
     classes = cast('Any', [_Entry(1, 'car'), _Entry(2, 'person'), _Entry(3, 'truck')])
-    rows, ids = dr.coverage_rows(counts, classes)
+    rows, ids = dr.coverage_rows(counts, classes, {1: 2, 2: 0})
     assert ids == {'car': 1, 'person': 2, 'truck': 3}
     by_name = {r.class_name: r for r in rows}
     assert (
@@ -422,6 +482,7 @@ def test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items()
         by_name['car'].machine_only,
         by_name['car'].test,
     ) == (2, 1, 1, 1)
+    assert [by_name[n].photos for n in ('car', 'person', 'truck')] == [2, 0, 0]
     assert (by_name['person'].validated, by_name['person'].detector_only) == (0, 1)
     assert by_name['truck'] == _row('truck', 0, 0)
     assert 'bus' not in by_name
@@ -466,5 +527,7 @@ def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None
         'machine_only': 0,
         'detector_only': 0,
         'test': 5,
+        'photos': 500,
     }
+    assert body['min_photos_per_class'] == MIN_PHOTOS_PER_CLASS
     assert body['computed_at'].endswith('+00:00')
