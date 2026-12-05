@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Final
 from src.db.repos import share_links
 from src.db.repos.project_members import owner_key_of
 from src.db.repos.share_directory import LinkSessionRecord
+from src.domain.date_words import day_words
 from src.domain.share_words import LINK_VIEW_SENTENCE, LINK_VIEW_SENTENCE_ANON
 from src.schemas.curation.sharing import LinkGate
 from src.schemas.curation.sharing_reads import LinkView
@@ -224,7 +225,7 @@ async def set_guest_name(found: LinkSessionRecord, name: str) -> LinkGate:
 
 
 def _until(moment: dt.datetime) -> str:
-    return f'{moment.astimezone(dt.UTC):%-d %B %Y}'
+    return day_words(moment.astimezone(dt.UTC))
 
 
 async def link_view(scope: ShareScope, found: LinkSessionRecord) -> LinkView:

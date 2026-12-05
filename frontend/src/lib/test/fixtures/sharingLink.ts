@@ -23,7 +23,7 @@ export function linkView(over: Partial<LinkView> = {}): LinkView {
     guest_name: null,
     upload_files_left: null,
     upload_bytes_left: null,
-    sentence: 'Shared by Sam. This link works until 31 December 2026.',
+    sentence: 'Shared by Sam. This link works until December 31, 2026.',
     ...over,
   };
 }
