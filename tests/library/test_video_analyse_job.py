@@ -250,7 +250,6 @@ async def test_a_window_the_photo_engine_failed_whole_is_not_stored_empty_but_re
 @pytest.mark.parametrize(
     ('code', 'word'),
     [
-        (pb.VIDEO_UNREADABLE, 'video_unreadable'),
         (pb.VIDEO_TOO_LONG, 'video_too_long'),
         (pb.VIDEO_TOO_LARGE, 'video_too_large'),
         (pb.VIDEO_CORRUPT, 'video_corrupt'),
@@ -294,6 +293,32 @@ async def test_video_codec_asks_for_the_analysis_copy_and_reads_it_once_it_is_re
     assert w.paths == ['video_gpu', 'video_prepared']
     assert db.finished is not None
     assert db.finished[2] == 'video_prepared'
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_original_is_read_from_the_analysis_copy_before_it_is_refused() -> None:
+    """An action camera's HEVC with its data tracks was refused ``video_unreadable`` by the engine; the H.264
+    copy of the same file is something it reads."""
+    unreadable = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_UNREADABLE, detail='source bin'))
+    db = FakeDb()
+    db.copy_ready_after_request = True
+    w = world(Script([unreadable]), Script(THREE_WINDOWS), video=db)
+    await run(w)
+    assert db.copy_requests == 1
+    assert w.paths == ['video_gpu', 'video_prepared']
+    assert db.ledger == ('done', None)
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_engine_cannot_read_even_as_a_copy_is_refused_unreadable() -> None:
+    unreadable = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_UNREADABLE, detail='no stream'))
+    db = FakeDb()
+    db.copy_ready = True
+    w = world(Script([unreadable]), video=db)
+    result = await run(w)
+    assert w.paths == ['video_prepared']
+    assert db.ledger == ('failed', 'video_unreadable')
+    assert isinstance(result, JobResult)
 
 
 @pytest.mark.asyncio

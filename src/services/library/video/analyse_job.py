@@ -9,7 +9,9 @@ window the poster is cut from the best still of the first third and the video be
 
 No database session is held across a call to an engine: each write opens its own short transaction through the
 :class:`Ports`. Failures: a refusal of the engine is final (the ledger row is ``failed`` with the code as its
-reason) except ``video_codec``, which asks for the analysis copy and waits for it; an engine that is down or
+reason) except ``video_codec`` and ``video_unreadable`` of the original, which ask for the analysis copy (an H.264
+transcode the engine reads) and wait for it, as the engine's own words for a file it cannot read are not proof that
+no decoder can; an engine that is down or
 draining, or a window that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a call the
 engine still holds for the video from an earlier attempt (this job owns the video's one analysis, so it is stale)
 is cancelled and the video started again within seconds, not counted as a failure; a video in
@@ -74,6 +76,9 @@ BUSY_WAIT_S: Final = 30.0
 SOLO_AFTER: Final = 2
 REFUSE_AFTER: Final = 3
 ANALYSIS_COPY: Final = 'analysis_copy'
+#: Refusals of the original that the analysis copy may cure: no NVDEC decoder for the codec or profile, or a file
+#: (an action camera's HEVC with data tracks) the engine's source bin could not be built for.
+COPY_REFUSALS: Final = frozenset({'video_codec', 'video_unreadable'})
 ENGINE_FAILED: Final = 'video_engine_failed'
 TICK_S: Final = 1.0
 #: Tries to take back a video the engine still holds from an earlier call, and the wait after each Cancel (the
@@ -347,6 +352,12 @@ async def _read_stream(
             if kind == 'still':
                 await window.add(event.still)
             elif kind == 'refusal':
+                logger.warning(
+                    'video_refused',
+                    code=REFUSALS.get(event.refusal.code, 'video_unreadable'),
+                    detail=event.refusal.detail[:300],
+                    route=state.route,
+                )
                 return Refused(REFUSALS.get(event.refusal.code, 'video_unreadable'))
             else:
                 end = event.window_end
@@ -470,7 +481,7 @@ async def _conclude(
         return await _finish(ports, facts, state)
     if not isinstance(outcome, Refused):
         return outcome
-    if outcome.code == 'video_codec' and state.route == VIDEO_GPU:
+    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU:
         if await ports.db.request_analysis_copy():
             state.route = VIDEO_PREPARED
             await ctx.checkpoint(state.wire())
