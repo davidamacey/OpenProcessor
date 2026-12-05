@@ -62,7 +62,7 @@ T0 = _naive(2026, 6, 13, 10, 0)
 
 def test_a_long_quiet_gap_between_two_bursts_is_a_boundary() -> None:
     burst1 = _shots(T0, 20, timedelta(minutes=1))
-    burst2 = _shots(T0 + timedelta(hours=4), 20, timedelta(minutes=1), first_key=100)
+    burst2 = _shots(T0 + timedelta(hours=6), 20, timedelta(minutes=1), first_key=100)
     result = segment(burst1 + burst2)
     assert _keys(result) == [tuple(s.photo_key for s in burst1), tuple(s.photo_key for s in burst2)]
 
@@ -452,4 +452,4 @@ def test_the_merge_gap_is_a_parameter_a_harness_can_sweep() -> None:
     first = _shots(T0, 20, timedelta(minutes=1))
     second = _shots(T0 + timedelta(hours=2), 20, timedelta(minutes=1), first_key=100)
     assert len(segment(first + second, same_day_gap=timedelta(minutes=45)).events) == 2
-    assert len(segment(first + second, same_day_gap=timedelta(hours=3)).events) == 1
+    assert len(segment(first + second, same_day_gap=timedelta(hours=4)).events) == 1

@@ -42,7 +42,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> list[st
     async def median(*_a: Any) -> float:
         return 0.0
 
-    async def named(*_a: Any) -> dict[int, int]:
+    async def named(*_a: Any) -> dict[int, person_reads.EventPeople]:
         return {}
 
     async def counts(_s: Any, _p: Any, keys: Any, *_a: Any) -> dict[int, int]:
@@ -51,7 +51,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> list[st
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(reads, 'median_event_size', median)
     monkeypatch.setattr(reads, 'eligible_counts', counts)
-    monkeypatch.setattr(person_reads, 'named_people_of_events', named)
+    monkeypatch.setattr(person_reads, 'people_of_events', named)
     ctx = BuildContext(uuid.uuid4(), PROFILE, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
     found = asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
     return [c.subject for c in found]

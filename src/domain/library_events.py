@@ -57,7 +57,7 @@ PLACE_JUMP_KM = 50.0
 PLACE_MIN_GAP = timedelta(minutes=30)
 SMALL_EVENT = 3
 SMALL_JOIN = timedelta(hours=2)
-SAME_DAY_MERGE_GAP = timedelta(hours=3)
+SAME_DAY_MERGE_GAP = timedelta(hours=4)
 TRIP_KM = 100.0
 TRIP_MIN_DAYS = 2
 TRIP_MAX_DAYS = 45

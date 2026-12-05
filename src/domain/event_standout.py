@@ -3,8 +3,9 @@
 A segmentation cuts every run of photos into an event, and most runs are routine (a few photos of an
 ordinary day). A person wants the events with something about them: an outing away from home, a trip, a
 stay of several days, a day with far more photos than that library's usual day, a place seen rarely or
-for the first time, people they have named. Apple Photos works the same way: its memories favour trips,
-people and meaningful events, not every day (``docs/design/photo_library/01_feature_research.md``, the
+for the first time, many people (every person cluster counts and a named one counts twice, since a new
+library has none named). Apple Photos works the same way: its memories favour trips, people and
+meaningful events, not every day (``docs/design/photo_library/01_feature_research.md``, the
 memories rows; ``30_p2c_create.md`` section 4.3, the novelty and importance terms).
 
 Each signal is a term between 0 and 1; the score is their weighted sum and an event is *notable* when it
@@ -34,8 +35,8 @@ TRIP: Final = 'trip'
 
 @dataclass(frozen=True)
 class EventFacts:
-    """What the rule reads of one event or trip: the stored facts of its details plus the number of named
-    people in its photos."""
+    """What the rule reads of one event or trip: the stored facts of its details plus the people in its
+    photos: ``people`` person clusters seen in enough of them, ``named_people`` of those named."""
 
     key: int
     kind: str
@@ -45,6 +46,7 @@ class EventFacts:
     away_from_home: bool = False
     in_trip: bool = False
     place_label: str | None = None
+    people: int = 0
     named_people: int = 0
 
 
@@ -86,7 +88,7 @@ def _terms(
         'span': _clamp((days - 1) / max(bar.span_days_full - 1, 1)),
         'volume': _clamp((ratio - 1.0) / (bar.volume_factor - 1.0)),
         'place': 1.0 if rare else 0.0,
-        'people': _clamp(e.named_people / bar.people_full),
+        'people': _clamp((e.people + e.named_people) / bar.people_full),
     }
 
 

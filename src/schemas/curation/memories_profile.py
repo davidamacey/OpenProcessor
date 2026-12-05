@@ -174,13 +174,16 @@ class StandoutBar(_Strict):
         default=0.5, ge=0, description='A place seen rarely, or for the first time.'
     )
     weight_people: float = Field(
-        default=0.5, ge=0, description='People the person has named are in the photos.'
+        default=0.5,
+        ge=0,
+        description='People in the photos: every person cluster seen in `people_min_photos` photos of '
+        'the event, a named one counting twice.',
     )
     span_days_full: int = Field(
         default=3, ge=2, description='The span term is full at this many calendar days.'
     )
     volume_factor: float = Field(
-        default=8.0,
+        default=6.0,
         gt=1,
         description="The volume term is full at this many times the library's usual day.",
     )
@@ -188,7 +191,14 @@ class StandoutBar(_Strict):
         default=2, ge=1, description='A place label with at most this many events is rare.'
     )
     people_full: int = Field(
-        default=2, ge=1, description='The people term is full at this many named people.'
+        default=10,
+        ge=1,
+        description='The people term is full at this many people (a named one counts twice).',
+    )
+    people_min_photos: int = Field(
+        default=2,
+        ge=1,
+        description='A person counts for an event seen in at least this many photos.',
     )
 
 

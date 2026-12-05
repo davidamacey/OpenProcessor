@@ -1,7 +1,7 @@
 """The events and trips of a library that stand out (:mod:`src.domain.event_standout`), read once.
 
 One read of every event and trip of the project (keyset pages of :data:`~src.services.library.memories.candidate_types.PAGE`),
-one grouped read of the named people in them, then the pure rule over all of them together: the usual day
+one grouped read of the people in them, then the pure rule over all of them together: the usual day
 and the rare places belong to the library, so no event can be judged alone. The memories' event producer
 and the Events list both ask here, so there is one rule. The session is inside ``project_tx``.
 """
@@ -59,10 +59,13 @@ async def standouts_of(
         *await event_rows(session, project, 'trip'),
         *await event_rows(session, project, 'event'),
     ]
-    named: dict[int, int] = {}
+    people: dict[int, person_reads.EventPeople] = {}
     for start in range(0, len(rows), PEOPLE_CHUNK):
         part = [r.entity_key for r in rows[start : start + PEOPLE_CHUNK]]
-        named.update(await person_reads.named_people_of_events(session, project, part))
+        people.update(
+            await person_reads.people_of_events(session, project, part, bar.people_min_photos)
+        )
+    none = person_reads.EventPeople(0, 0)
     facts = [
         EventFacts(
             r.entity_key,
@@ -73,7 +76,8 @@ async def standouts_of(
             r.away_from_home,
             r.parent_trip_key is not None,
             r.place_label,
-            named.get(r.entity_key, 0),
+            people.get(r.entity_key, none).people,
+            people.get(r.entity_key, none).named,
         )
         for r in rows
     ]

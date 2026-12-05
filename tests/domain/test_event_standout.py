@@ -52,8 +52,8 @@ def test_a_slightly_busy_day_is_not_notable() -> None:
 def test_a_rare_place_with_named_people_is_notable_where_either_alone_is_not() -> None:
     base = _routine()
     rare = [*base, _event(1, 40, place_label='Somewhere')]
-    people = [*base, _event(1, 40, named_people=2)]
-    both = [*base, _event(1, 40, place_label='Somewhere', named_people=2)]
+    people = [*base, _event(1, 40, people=10)]
+    both = [*base, _event(1, 40, place_label='Somewhere', people=10)]
     assert not standouts(rare, BAR)[1].notable
     assert not standouts(people, BAR)[1].notable
     assert standouts(both, BAR)[1].notable
@@ -61,7 +61,7 @@ def test_a_rare_place_with_named_people_is_notable_where_either_alone_is_not() -
 
 def test_a_place_shared_by_many_events_is_not_rare() -> None:
     home = [_event(200 + d, d, place_label='Home town') for d in range(30)]
-    found = standouts([*home, _event(1, 40, named_people=2, place_label='Home town')], BAR)
+    found = standouts([*home, _event(1, 40, people=10, place_label='Home town')], BAR)
     assert found[1].terms['place'] == 0.0
     assert not found[1].notable
 
