@@ -170,6 +170,20 @@ class Stub:
                 sentence='You have used 48 GB of your 200 GB.',
             ),
         )
+        # The person's interface preferences (tile size per family of grids, folded sidebar groups):
+        # every library screen reads them, and a change is kept for the rest of the test as the
+        # server keeps it, so a reload shows what was chosen. A test that checks the wire reads
+        # `stub.calls`.
+        self.ui_preferences: dict[str, Any] = {
+            'tile_size': dict.fromkeys(
+                ('timeline', 'search', 'collections', 'people', 'duplicates', 'workspace'), 2
+            ),
+            'sidebar': {'collapsed_groups': []},
+        }
+        self.on('GET', rf'^{re.escape(api_prefix)}/account/ui_preferences$', self._read_preferences)
+        self.on(
+            'PATCH', rf'^{re.escape(api_prefix)}/account/ui_preferences$', self._change_preferences
+        )
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
         # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares
@@ -514,6 +528,14 @@ class Stub:
         path = urlparse(request.url).path.rstrip('/')
         slug = path.split('/')[-2]
         return {'project': slug, 'paused': False, 'paused_by': [], 'reason': None}
+
+    def _read_preferences(self, _request: Any, _match: re.Match[str]) -> HandlerResult:
+        return library_model('UiPreferences', **self.ui_preferences)
+
+    def _change_preferences(self, request: Any, _match: re.Match[str]) -> HandlerResult:
+        for area, keys in (request.post_data_json or {}).items():
+            self.ui_preferences[area].update(keys)
+        return library_model('UiPreferences', **self.ui_preferences)
 
     @staticmethod
     def _image(_request: Any, _match: re.Match[str]) -> HandlerResult:

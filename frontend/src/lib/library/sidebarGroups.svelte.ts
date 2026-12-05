@@ -1,33 +1,14 @@
 /**
- * Which library sidebar groups the person collapsed, kept for the tab.
- *
- * `sessionStorage` on purpose, like the other per-tab view state (`lastUsedProject`): the
- * server has no per-person UI preference store yet, and `localStorage` is not allowed for
- * state an API call cannot rebuild. A missing or unreadable value leaves every group open.
+ * Which library sidebar groups the person folded: one of their interface preferences
+ * (`sidebar.collapsed_groups`, `uiPreferencesStore`), so a folded group stays folded on every
+ * device and in every tab. Folding shows at once and is saved when the person lets go.
  */
-const KEY = 'op.librarySidebar.collapsed';
-
-function read(): string[] {
-  try {
-    const raw = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as unknown;
-    return Array.isArray(raw)
-      ? raw.filter((v): v is string => typeof v === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function write(ids: string[]): void {
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: the groups just open again with the next tab
-  }
-}
+import { uiPreferencesStore } from '$lib/uiPreferences.svelte';
 
 class SidebarGroups {
-  collapsed = $state<string[]>(read());
+  get collapsed(): string[] {
+    return uiPreferencesStore.value.sidebar.collapsed_groups;
+  }
 
   isCollapsed(id: string): boolean {
     return this.collapsed.includes(id);
@@ -35,8 +16,9 @@ class SidebarGroups {
 
   setOpen(id: string, open: boolean): void {
     const rest = this.collapsed.filter((c) => c !== id);
-    this.collapsed = open ? rest : [...rest, id];
-    write(this.collapsed);
+    void uiPreferencesStore.commit({
+      sidebar: { collapsed_groups: open ? rest : [...rest, id] },
+    });
   }
 }
 
