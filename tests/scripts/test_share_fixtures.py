@@ -82,3 +82,65 @@ def test_a_sweep_the_group_cap_would_stop_is_refused_before_it_starts(
     assert str(MAX_GROUPS_PER_PERSON) in said
     assert str(MAX_GROUPS_PER_PERSON - 1) in said
     assert not [1 for m, p in fake.calls if m == 'POST' and p.endswith('/groups')]
+
+
+GROUP_ROUTES = [r for r in (*w.ROUTES, *w.FRONT_ROUTES) if r.cls == 'user' and r.fixture == 'group']
+
+
+def test_the_group_routes_are_answered_for_the_group_a_person_made_only() -> None:
+    from scripts.bench import _share_judge as judge
+
+    assert len(GROUP_ROUTES) == 3
+    for route in GROUP_ROUTES:
+        assert judge.expectation(route, 'owner').statuses & judge.ALLOWED_STATUSES
+        for kind in (
+            'viewer', 'contributor', 'editor', 'group_member', 'partner', 'no_share',
+            'admin_not_owner', 'other_library', 'session_on_link_route',
+        ):  # fmt: skip
+            assert judge.expectation(route, kind).statuses == {404}, (route.key, kind)
+        assert judge.expectation(route, 'anonymous').statuses == {401}
+        assert judge.expectation(route, 'key_read').statuses == {401}
+
+
+def test_a_person_still_makes_and_lists_groups_of_their_own() -> None:
+    from scripts.bench import _share_judge as judge
+
+    for key in (f'GET {w.U}/groups', f'POST {w.U}/groups'):
+        route = next(r for r in w.ROUTES if r.key == key)
+        assert judge.expectation(route, 'viewer').statuses & judge.ALLOWED_STATUSES
+
+
+def test_the_photos_link_is_asked_for_a_photo_of_its_own_selection(tmp_path: Path) -> None:
+    run, _ = make_run(tmp_path)
+    table = access.caller_table(run)
+    by = run.manifest.by_file()
+    served = {str(by[f].image_id) for f in run.manifest.link_photos if by[f].shared}
+    assert table['link:photos'][2]['image_id'] in served
+    assert table['link:keep'][2]['image_id'] == access.plain_image(run)
+    assert access.plain_image(run) not in served
+
+
+def test_a_read_key_of_a_viewer_is_told_the_role_it_lacks_on_a_read_route_above_it() -> None:
+    from scripts.bench import _share_judge as judge
+
+    route = next(r for r in w.ROUTES if r.key == f'GET {w.R}/albums/{{share_id}}/copy/{{job_id}}')
+    ex = judge.expectation(route, 'key_read')
+    assert ex.statuses == frozenset()
+    assert ex.codes_403 == {w.ROLE_MISSING_CODE}
+    photos = next(r for r in w.ROUTES if r.key == f'GET {w.R}/albums/{{share_id}}/photos')
+    assert judge.expectation(photos, 'key_read').statuses & judge.ALLOWED_STATUSES
+    write = next(r for r in w.ROUTES if r.key == f'POST {w.R}/albums/{{share_id}}/copy')
+    assert judge.expectation(write, 'key_read').statuses == {404}  # library.read does not write
+
+
+def test_a_wrong_link_password_is_not_a_leaking_403() -> None:
+    cell = {
+        'route': f'POST {w.V}/{{link_id}}/password',
+        'caller': 'gate_session',
+        'status': 403,
+        'code': w.PASSWORD_WRONG_CODE,
+    }
+    assert access.is_leaking_403(cell) is False
+    assert access.is_leaking_403({**cell, 'code': 'forbidden'}) is True
+    other = {**cell, 'route': f'GET {w.V}/{{link_id}}/photos'}
+    assert access.is_leaking_403(other) is True

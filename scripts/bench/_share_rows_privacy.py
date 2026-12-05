@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 from scripts.bench import (
     _share_content as content,
     _share_judge as judge,
+    _share_planted as planted,
     _share_wire as w,
     _share_world as sw,
 )
@@ -412,21 +413,33 @@ def erase(run: Run) -> RowResult:
     )
     stale = visitor.send('GET', f'{w.V}/{link_id}/zip/{old_zip}') if old_zip else None
     res.add('old_zip_refused', f'a zip made before the erasure is refused {w.ZIP_STALE_STATUS} {w.STALE_ZIP_CODE}', None if stale is None else (stale.status, stale.code), stale is not None and stale.status == w.ZIP_STALE_STATUS and stale.code == w.STALE_ZIP_CODE)  # fmt: skip
-    res.checks += stale_zip_variants(run)
+    res.checks += stale_zip_variants(run, erased=set(ids))
     return res
 
 
-def stale_zip_variants(run: Run) -> list[judge.Check]:
+def zip_probe_target(m: planted.Manifest, erased: set[str]) -> planted.Item:
+    """The first photo of the shared album (the ``keep`` link's target) that the link serves and the row has not
+    just erased; a world with none stops the row instead of probing nothing."""
+    by = m.by_file()
+    for name in m.album:
+        item = by[name]
+        if (
+            item.image_id
+            and item.shared
+            and item.kind != 'unprocessed'
+            and item.image_id not in erased
+        ):
+            return item
+    raise sw.StepError('no photo the keep link serves is left in the album for the stale-zip probe')
+
+
+def stale_zip_variants(run: Run, erased: set[str]) -> list[judge.Check]:
     """The same 410 for a zip whose photo was hidden since, or newly covered by a rule."""
     owner, lib = run.person('owner'), run.world.lib()
     link_id = run.world.links['keep']['link_id']
     visitor = run.visitor('keep')
     out = []
-    target = next(
-        i
-        for i in run.manifest.of_kind('plain')
-        if i.image_id and i.file in run.manifest.link_photos
-    )
+    target = zip_probe_target(run.manifest, erased)
     export, _ = fetch_zip(visitor, link_id)
     sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': True}})
     a = visitor.send('GET', f'{w.V}/{link_id}/zip/{export}')

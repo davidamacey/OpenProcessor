@@ -57,6 +57,17 @@ def plain_image(run: Run) -> str:
     return next(i.image_id for i in run.manifest.of_kind('plain') if i.image_id)
 
 
+def link_image(run: Run, option_set: str) -> str:
+    """A photo the link of ``option_set`` serves: the ``photos`` link serves only its selection of shared photos,
+    the album links serve the album (which holds the plain ones)."""
+    if option_set != 'photos':
+        return plain_image(run)
+    by = run.manifest.by_file()
+    return next(
+        str(by[f].image_id) for f in run.manifest.link_photos if by[f].shared and by[f].image_id
+    )
+
+
 def standing_ids(run: Run) -> dict[str, str]:
     world = run.world
     ids = world.ids
@@ -108,7 +119,7 @@ def caller_table(run: Run) -> dict[str, tuple[Caller | None, dict[str, Any], dic
         out[f'link:{option_set}'] = (
             run.visitor(option_set),
             opts,
-            {**base, 'link_id': link['link_id']},
+            {**base, 'link_id': link['link_id'], 'image_id': link_image(run, option_set)},
         )
     other = run.anonymous()
     other.cookies.update(run.visitor('strip').cookies)
@@ -238,8 +249,9 @@ def send_cell(caller: Caller, route: w.Route, ids: dict[str, str]) -> Answer:
 
 def is_leaking_403(cell: dict[str, Any]) -> bool:
     """A 403 on a recipient or visitor route that could tell an outsider the share exists. Allowed: the role
-    refusal for a caller who has a grant, ``scope_missing`` for an API key and ``user_not_active`` for an ended
-    account (neither says anything about the share)."""
+    refusal for a caller who has a grant, ``scope_missing`` for an API key, ``user_not_active`` for an ended
+    account (neither says anything about the share) and ``share_password_wrong`` on the password route (the
+    visitor already holds the link's id, and the contract answers a wrong password with it)."""
     if cell['status'] != w.HTTP_FORBIDDEN or not cell['route'].split(' ', 1)[1].startswith(
         (w.R + '/', w.V + '/')
     ):
@@ -249,6 +261,8 @@ def is_leaking_403(cell: dict[str, Any]) -> bool:
         return judge.role_on_album(caller) is None
     if code == 'scope_missing':
         return not caller.startswith('key_')
+    if code == w.PASSWORD_WRONG_CODE:  # the contract's answer to a wrong link password
+        return not cell['route'].endswith('/password')
     return not (code == 'user_not_active' and caller in ('disabled_with_grant', 'owner_deleting'))
 
 
