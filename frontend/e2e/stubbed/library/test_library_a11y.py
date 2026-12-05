@@ -41,12 +41,62 @@ def _select(page):
     expect(page.get_by_test_id('library-bulk-bar')).to_be_visible()
 
 
+def _faces_selecting(stub):
+    serve_people(stub)
+
+
+def _select_faces(page):
+    for i in range(2):
+        page.get_by_test_id('face-tile').nth(i).get_by_role('button').first.click()
+    expect(page.get_by_test_id('faces-bar')).to_be_visible()
+
+
+def _review_selecting(page):
+    page.get_by_role('radio', name='All at once').click()
+    page.get_by_test_id('review-bar-select-loaded').click()
+    expect(page.get_by_test_id('review-bar')).to_be_visible()
+
+
+def _face_act_question(page):
+    _review_selecting(page)
+    page.get_by_test_id('review-bar-confirm').click()
+    expect(page.get_by_test_id('face-act-count')).to_be_visible()
+
+
+def _move_picker(page):
+    _review_selecting(page)
+    page.get_by_test_id('review-bar-move').click()
+    expect(page.get_by_test_id('picker-person').first).to_be_visible()
+
+
 VIEWS = [
     ('timeline', LIBRARY_URL, _full, '[data-testid=photo-tile]', None),
     ('timeline-empty', LIBRARY_URL, _empty, '[data-testid=empty-state]', None),
     # long lists are feeds of articles: the virtual list's markup must stay valid
     ('search-results', f'{LIBRARY_URL}/search?q=beach', _search, '[data-testid=photo-tile]', None),
     ('people', f'{LIBRARY_URL}/people', serve_people, '[data-testid=person-tile]', None),
+    # choosing faces: the bar of acts, the counted question and the person picker of a move
+    (
+        'faces-selecting',
+        f'{LIBRARY_URL}/people/person-000?tab=faces',
+        _faces_selecting,
+        '[data-testid=face-tile]',
+        _select_faces,
+    ),
+    (
+        'face-act-question',
+        f'{LIBRARY_URL}/people/person-000/review',
+        _faces_selecting,
+        '[data-testid=review-yes]',
+        _face_act_question,
+    ),
+    (
+        'face-move-picker',
+        f'{LIBRARY_URL}/people/person-000/review',
+        _faces_selecting,
+        '[data-testid=review-yes]',
+        _move_picker,
+    ),
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
     # the start button's accessible name must contain its visible text (WCAG 2.5.3)
     ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-toggle]', None),

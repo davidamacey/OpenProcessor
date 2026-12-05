@@ -5,19 +5,18 @@
    * cover. The faces, their order and their states are the server's.
    */
   import { untrack } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
-  import type { FaceCard, Person } from '$contracts/ts/libraryWire';
+  import type { FaceCard, FaceSelect, Person } from '$contracts/ts/libraryWire';
   import { FACES_PAGE_LIMIT, getPersonFaces } from '$lib/api_libraryPeople';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import FaceGrid from '$lib/components/library/people/FaceGrid.svelte';
-  import { judgeFaces } from '$lib/components/library/people/peopleActs';
-  import SelectionBar, {
-    type BarAct,
-  } from '$lib/components/library/people/SelectionBar.svelte';
+  import FaceBulkBar from '$lib/components/library/people/FaceBulkBar.svelte';
+  import { FaceBulk } from '$lib/components/library/people/faceBulk.svelte';
+  import { FaceSelection } from '$lib/components/library/people/faceSelection.svelte';
+  import type { BarAct } from '$lib/components/library/people/SelectionBar.svelte';
   import SplitFacesDialog from '$lib/components/library/people/SplitFacesDialog.svelte';
   import { plural } from '$lib/format/plural';
   import { clearPadding } from '$lib/library/barClearance.svelte';
@@ -61,7 +60,7 @@
   $effect(() => {
     void shown;
     untrack(() => {
-      chosen.clear();
+      selection.clear();
       void list.restore();
     });
   });
@@ -89,64 +88,59 @@
     );
   });
 
-  const chosen = new SvelteSet<string>();
+  const selection = new FaceSelection(
+    () => list.total,
+    () => ({
+      source: 'faces',
+      state: shown === 'all' ? null : (shown as FaceSelect['state']),
+    }),
+  );
+  const bulk = new FaceBulk({
+    personId: () => person.person_id,
+    name: () => person.name,
+    list,
+    selection,
+    // a yes keeps a face in "All" and "Confirmed" (it turns confirmed); "Not confirmed" loses it
+    yesLeaves: () => shown === 'assigned',
+    onchanged: () => onchanged(),
+  });
   let busy = $state<string | null>(null);
   let splitting = $state(false);
 
-  const who = $derived(person.name ?? 'this person');
-  const acts = $derived<BarAct[]>([
-    {
-      id: 'reject',
-      label: `Not ${who}`,
-      icon: 'circle-x',
-      title: `These faces are not ${who}`,
-    },
-    {
-      id: 'confirm',
-      label: 'Confirm',
-      icon: 'circle-check',
-      title: `These faces are ${who}`,
-    },
+  const single = $derived(selection.count === 1 && !selection.whole);
+  const extra = $derived<BarAct[]>([
     {
       id: 'split',
       label: 'Split off',
       icon: 'split',
       title: 'Move these faces to a new person',
+      disabledReason: selection.whole
+        ? 'Choose the faces one by one to split them off'
+        : (selection.tooMany ?? undefined),
     },
     {
       id: 'cover',
       label: 'Use as cover',
       icon: 'cover',
-      disabledReason:
-        chosen.size === 1 ? undefined : 'Select one face to use as the cover',
+      disabledReason: single ? undefined : 'Select one face to use as the cover',
     },
   ]);
 
   function changed(): void {
-    chosen.clear();
+    selection.clear();
     void list.load(true);
     onchanged();
   }
 
   async function act(id: string): Promise<void> {
-    const ids = [...chosen];
     if (id === 'split') {
       splitting = true;
       return;
     }
     busy = id;
     try {
-      if (id === 'cover') await oncover(ids[0]!);
-      else if (
-        await judgeFaces(
-          id as 'confirm' | 'reject',
-          person.person_id,
-          person.name,
-          ids,
-          changed,
-        )
-      )
-        chosen.clear();
+      await oncover([...selection.chosen][0]!);
+      selection.clear();
     } finally {
       busy = null;
     }
@@ -170,26 +164,23 @@
       ]}
       onchange={(v) => (shown = v)}
     />
-    {#if list.status === 'ready' && list.total > 0}
-      <span class="text-body text-fg-2 tabular-nums">{plural(list.total, 'face')}</span>
-    {/if}
   </div>
-  {#if chosen.size > 0}
-    <SelectionBar
-      summary="{plural(chosen.size, 'face')} selected"
-      ariaLabel="Acts on the selected faces"
-      testid="faces-bar"
-      onclear={() => chosen.clear()}
-      {acts}
-      {busy}
-      onact={(id) => void act(id)}
-    />
-  {/if}
+  <FaceBulkBar
+    {list}
+    {selection}
+    {bulk}
+    personId={person.person_id}
+    name={person.name}
+    {extra}
+    {busy}
+    onextra={(id) => void act(id)}
+    testid="faces-bar"
+  />
   <FaceGrid
     bind:this={grid}
     {list}
     label="Faces of {person.name ?? 'this person'}"
-    selected={chosen}
+    {selection}
     onopen={(face) => viewerReturn.opened(face.image_id)}
     failedTitle="The faces did not load"
   >
@@ -228,7 +219,7 @@
 {#if splitting}
   <SplitFacesDialog
     personId={person.person_id}
-    faceIds={[...chosen]}
+    faceIds={[...selection.chosen]}
     onclose={() => (splitting = false)}
     onsplit={changed}
   />

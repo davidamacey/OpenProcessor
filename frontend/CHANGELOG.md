@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Choosing many faces is a gallery. On a person's faces and on "Same person? / All at once" the faces are a scrolling grid of tiles: a click or tap toggles one, Shift-click chooses the range from the last one (across a scroll), "Select all loaded (N)" chooses what is on screen and "Select all N" chooses the whole list by the server's filter (no id is sent; a face turned off inside it is an exception). Space, Shift+Arrow, Ctrl+A and Escape act through the library keymap actions (`library.toggle_select`, `library.extend_*`, `library.select_all`, `library.escape`), no new key listener. The bar of acts stays at the top of the pane while the list scrolls.
+- Confirm as the person, Not this person and Move to another person on chosen faces: each first asks the server to count (faces, photos, faces it leaves as they are) and shows that count in a dialog, then writes in ONE request. The faces leave the grid (or turn confirmed) at once with the scroll position kept, come back with the served reason when the server refuses, and an Undo toast takes the operation back and puts them where they were. Move opens a picker of the named people.
+
 ### Fixed
 
 - Pressing Favourite (or any flag) on a photo open in the viewer no longer blanks the picture or switches off the text layer. The write returns a new detail of the same photo; the viewer treated that as a new photo, faded the picture out (the browser fires no second load for the same address, so it never came back), closed Select text, reset the zoom and counted another view. The view now starts again only when the photo's id changes; the Live Photo clip keeps playing too.

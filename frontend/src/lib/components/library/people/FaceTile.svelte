@@ -14,13 +14,14 @@
   interface Props {
     face: FaceCard;
     selected: boolean;
-    ontoggle: () => void;
+    /** The face was pressed (a Shift press is a range, which the caller reads from the event). */
+    onpress: (e: MouseEvent) => void;
     /** The link to the face's photo is followed. */
     onopen?: () => void;
     /** The tile is on the first screen: its picture is fetched at once and first. */
     eager?: boolean;
   }
-  let { face, selected, ontoggle, onopen, eager = false }: Props = $props();
+  let { face, selected, onpress, onopen, eager = false }: Props = $props();
 
   const STATE_LABEL: Record<string, string> = {
     confirmed: 'Confirmed',
@@ -49,7 +50,7 @@
       : ''}"
     aria-pressed={selected}
     title={selected ? 'Deselect' : 'Select'}
-    onclick={ontoggle}
+    onclick={onpress}
   >
     <FaceImage
       url={face.thumbnail_url}

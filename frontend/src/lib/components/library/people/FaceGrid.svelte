@@ -2,23 +2,26 @@
   /**
    * A grid of faces in the served order with its states: a skeleton while loading, the served
    * reason when the read failed, the caller's empty state, and the next page, which
-   * loads by itself as the foot comes near (`InfiniteFooter`). Selecting is the caller's set; the grid only draws and toggles. Only the rows near the
-   * screen are in the page (`VirtualList`).
+   * loads by itself as the foot comes near (`InfiniteFooter`). Selecting is the caller's
+   * `FaceSelection`: a press toggles, a Shift press chooses the range, and the library's selection
+   * keys (`library.toggle_select`, `library.extend_*`, `library.select_all`, `library.escape`) act
+   * on the face that holds the focus. Only the rows near the screen are in the page (`VirtualList`).
    */
   import type { Snippet } from 'svelte';
-  import type { SvelteSet } from 'svelte/reactivity';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
   import type { FaceCard } from '$contracts/ts/libraryWire';
   import type { CursorList } from '$lib/components/library/people/cursorList.svelte';
+  import type { FaceSelection } from '$lib/components/library/people/faceSelection.svelte';
   import FaceTile from '$lib/components/library/people/FaceTile.svelte';
+  import { listenForFaceKeys } from '$lib/components/library/people/faceKeys';
   import { gridPack } from '$lib/virtual/pack';
 
   interface Props {
     list: CursorList<FaceCard>;
-    selected: SvelteSet<string>;
+    selection: FaceSelection;
     /** The link to a face's photo is followed (a list that returns to the face it opened). */
     onopen?: (face: FaceCard) => void;
     /** Shown when the list is read and has no faces. */
@@ -28,7 +31,7 @@
     /** The feed's accessible name. */
     label: string;
   }
-  let { list, selected, onopen, empty, failedTitle, label }: Props = $props();
+  let { list, selection, onopen, empty, failedTitle, label }: Props = $props();
 
   /** Square faces at least this wide, as many to a row as the pane holds. */
   const FACE_PACK = gridPack<FaceCard>({ min: 120, gap: 8 });
@@ -43,10 +46,9 @@
     if (index >= 0) grid?.scrollToItem(index, 'center');
   }
 
-  function toggle(id: string): void {
-    if (selected.has(id)) selected.delete(id);
-    else selected.add(id);
-  }
+  const shown = $derived(list.items.map((f) => f.face_id));
+
+  $effect(() => listenForFaceKeys(selection, () => shown));
 </script>
 
 {#if list.status === 'loading'}
@@ -82,8 +84,8 @@
       <FaceTile
         {face}
         eager={index < FIRST_SCREEN_FACES}
-        selected={selected.has(face.face_id)}
-        ontoggle={() => toggle(face.face_id)}
+        selected={selection.has(face.face_id)}
+        onpress={(e) => selection.press(face.face_id, e, shown)}
         onopen={onopen && (() => onopen(face))}
       />
     {/snippet}

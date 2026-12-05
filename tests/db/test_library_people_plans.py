@@ -76,6 +76,8 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('a person faces', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.FACE_SORT, None)),
     ('a person faces after', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.FACE_SORT, [1])),
     ('suggestions', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.SUGGESTION_SORT, None)),
+    ('face keys of a list', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(reads.face_keys_statement())),
+    ('face keys of a list on kept photos', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(reads.face_keys_statement(('NOT s.hidden',)))),
     ('face crop', 'uq_faces_face_id', ('faces',), _psycopg(reads._FACE_FOR_CROP)),
     ('person recount', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(gs._RECOUNT)),
     ('person recount over some photos', 'ix_faces_photo_key', ('faces',), _psycopg(gs._RECOUNT_OF_PHOTOS)),

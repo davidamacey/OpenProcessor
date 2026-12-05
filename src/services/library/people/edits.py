@@ -1,7 +1,8 @@
 """A person's edits: name, hide, cover, merge, split, and a yes or a no on a face.
 
 Each is one operation of the gallery's act path (kinds ``person_edit``, ``person_merge``,
-``person_split``, ``face_confirm``), written in one transaction and undone by withdrawing its claims
+``person_split``, ``face_confirm``; a move of faces to another person is a ``face_confirm`` with
+``decision: moved``), written in one transaction and undone by withdrawing its claims
 (``POST {L}/operations/{op_id}/undo``). A name, a hide and a merge are claims on the person's
 entity; a merge folds the faces of the merged person to the end of the chain, so its undo gives them
 back. A yes, a no and a split are claims on faces; a split is a ``face_rejected`` on the person and a
@@ -19,9 +20,8 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_people_reads as reads, person_faces, video_face_tracks
+from src.db.repos import library_people_reads as reads, person_faces
 from src.db.repos.entities import create_entity, entity_id_for
-from src.db.repos.faces import face_keys_by_id, face_refs
 from src.db.repos.person_details import read_birth_dates
 from src.db.session import async_session_factory, project_tx
 from src.domain import people_words as words
@@ -38,6 +38,7 @@ from src.domain.person_age import birthday_in
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import (
     FaceActRequest,
+    FaceMoveRequest,
     PeopleMergeRequest,
     PeopleWriteResponse,
     Person,
@@ -46,7 +47,7 @@ from src.schemas.curation.library_people import (
     SplitResponse,
 )
 from src.services.library import settings
-from src.services.library.people import listing
+from src.services.library.people import face_choice, listing
 from src.services.record import human
 from src.services.rejections import rejection
 
@@ -322,27 +323,6 @@ async def merge_people(project: uuid.UUID, request: PeopleMergeRequest) -> Perso
     return await _page(project, target.person_id)
 
 
-async def _faces_of(
-    project: uuid.UUID, face_ids: Sequence[str]
-) -> tuple[list[int], int, dict[int, tuple[int | None, str]]]:
-    """The keys of the faces (404 for one this library lacks; a video face is its track's exemplar), the
-    number of photos holding them and each face's person and state now."""
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
-            keys = await face_keys_by_id(session, project, face_ids)
-            refs = await face_refs(session, keys.values())
-            # a yes or a no on a video face is one on its track: the exemplar is the face the people see
-            exemplars = await video_face_tracks.exemplars_of(session, list(keys.values()))
-            wanted = sorted({exemplars.get(k, k) for k in keys.values()})
-            owners = await person_faces.people_of_faces(session, project, wanted)
-    except ValueError:
-        raise rejection(404, 'not_found', 'a face id is not an id') from None
-    unknown = sorted({str(uuid.UUID(f)) for f in face_ids} - {str(uuid.UUID(k)) for k in keys})
-    if unknown:
-        raise rejection(404, 'not_found', f'no face {unknown[0]} in this library')
-    return wanted, len({r.photo_key for r in refs.values()}), owners
-
-
 def _decide(
     decide: Callable[..., ClaimDraft], person: reads.PersonRow, op_id: str, seen: human.GallerySeen
 ) -> list[ClaimDraft]:
@@ -357,17 +337,44 @@ def _decide(
     ]
 
 
+def _written(
+    chosen: face_choice.Chosen, person: reads.PersonRow, *, confirm: bool
+) -> tuple[list[int], int]:
+    """The faces an act writes a claim for, and how many it leaves: a yes on a face the person
+    already confirmed changes nothing, so it writes nothing (the claim log keeps no repeated yes)."""
+    kept = [
+        k
+        for k in chosen.keys
+        if not (confirm and chosen.owners.get(k) == (person.entity_key, 'confirmed'))
+    ]
+    return kept, len(chosen.keys) - len(kept)
+
+
 async def decide_faces(
     project: uuid.UUID, person_id: str, request: FaceActRequest, *, confirm: bool
 ) -> PeopleWriteResponse:
     """A yes (``confirm``) or a no on each face for the person: ``face_confirmed`` puts the face in
-    the person for good (a later grouping run keeps it), ``face_rejected`` keeps it out.
+    the person for good (a later grouping run keeps it), ``face_rejected`` keeps it out. The faces are
+    ids or a whole list; a ``dry_run`` answers the counts and writes nothing.
 
     Raises:
-        RequestRejectedError: 404 unknown person or face, 409 ``in_use``.
+        RequestRejectedError: 404 unknown person or face, 409 ``in_use`` or ``confirm_mismatch``, 422
+            for a list over the bound.
     """
     (person,) = await live_people(project, [person_id])
-    keys, n_photos, _owners = await _faces_of(project, request.face_ids)
+    chosen = await face_choice.choose(project, person.entity_key, request)
+    keys, skipped = _written(chosen, person, confirm=confirm)
+    wire = listing.person_wire(person.person_id)
+    answer = PeopleWriteResponse(
+        n_faces=len(keys),
+        n_photos=chosen.n_photos,
+        n_skipped=skipped,
+        dry_run=request.dry_run,
+        person_id=wire,
+        op_id=None,
+    )
+    if request.dry_run or not keys:
+        return answer
     decide = face_confirmed if confirm else face_rejected
 
     async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
@@ -377,17 +384,91 @@ async def decide_faces(
         project,
         kind='face_confirm',
         params={
-            'person': listing.person_wire(person.person_id),
+            'person': wire,
             'decision': 'confirmed' if confirm else 'rejected',
             'n_faces': len(keys),
-            'n_photos': n_photos,
+            'n_photos': chosen.n_photos,
+            'by': 'list' if request.select else 'ids',
         },
         subjects=_people_subjects(faces=keys),
         build_for=make,
     )
-    return PeopleWriteResponse(
-        n_faces=len(keys), person_id=listing.person_wire(person.person_id), op_id=str(done.op_id)
+    return answer.model_copy(update={'op_id': str(done.op_id)})
+
+
+async def move_faces(
+    project: uuid.UUID, person_id: str, request: FaceMoveRequest
+) -> PeopleWriteResponse:
+    """Move faces the person holds (assigned, confirmed or suggested to it) to another person: a
+    ``face_rejected`` on the person, so no run puts them back, and a ``face_confirmed`` on the target.
+    One operation; its undo gives every face back. A ``dry_run`` answers the counts and writes nothing.
+
+    Raises:
+        RequestRejectedError: 404 unknown person or face, 409 ``in_use`` or ``confirm_mismatch``, 422
+            for the same person twice, a face the person does not hold or a list over the bound.
+    """
+    person, target = await live_people(project, [person_id, request.into_person_id])
+    if person.entity_key == target.entity_key:
+        raise rejection(422, 'validation_failed', 'choose another person to move the faces to')
+    chosen = await face_choice.choose(project, person.entity_key, request)
+    if any(chosen.owners.get(k, (None, ''))[0] != person.entity_key for k in chosen.keys):
+        raise rejection(
+            422,
+            'validation_failed',
+            'a move takes only faces the person holds or is suggested',
+        )
+    into = listing.person_wire(target.person_id)
+    answer = PeopleWriteResponse(
+        n_faces=len(chosen.keys),
+        n_photos=chosen.n_photos,
+        n_skipped=0,
+        dry_run=request.dry_run,
+        person_id=into,
+        op_id=None,
     )
+    if request.dry_run or not chosen.keys:
+        return answer
+
+    async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
+        def build(seen: human.GallerySeen) -> list[ClaimDraft]:
+            out: list[ClaimDraft] = []
+            for key in sorted(seen.faces):
+                ref = seen.faces[key]
+                out.append(
+                    face_rejected(
+                        ref,
+                        person_key=person.entity_key,
+                        person_entity_id=person.person_id,
+                        op_id=op_id,
+                    )
+                )
+                out.append(
+                    face_confirmed(
+                        ref,
+                        person_key=target.entity_key,
+                        person_entity_id=target.person_id,
+                        op_id=op_id,
+                    )
+                )
+            return out
+
+        return build
+
+    done = await _one(
+        project,
+        kind='face_confirm',
+        params={
+            'person': listing.person_wire(person.person_id),
+            'into': into,
+            'decision': 'moved',
+            'n_faces': len(chosen.keys),
+            'n_photos': chosen.n_photos,
+            'by': 'list' if request.select else 'ids',
+        },
+        subjects=_people_subjects([person.entity_key, target.entity_key], chosen.keys),
+        build_for=make,
+    )
+    return answer.model_copy(update={'op_id': str(done.op_id)})
 
 
 async def split_person(project: uuid.UUID, person_id: str, request: SplitRequest) -> SplitResponse:
@@ -399,7 +480,8 @@ async def split_person(project: uuid.UUID, person_id: str, request: SplitRequest
             the person's.
     """
     (person,) = await live_people(project, [person_id])
-    keys, n_photos, owners = await _faces_of(project, request.face_ids)
+    chosen = await face_choice.faces_of(project, request.face_ids)
+    keys, n_photos, owners = chosen.keys, chosen.n_photos, chosen.owners
     strangers = [k for k in keys if owners.get(k, (None, ''))[0] != person.entity_key]
     if strangers or any(owners[k][1] not in person_faces.OWNING for k in keys):
         raise rejection(

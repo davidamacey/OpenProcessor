@@ -1356,7 +1356,10 @@ export interface ExpiryChoice {
 }
 
 export interface FaceActRequest {
-  face_ids: string[];
+  face_ids: string[] | null;
+  select: FaceSelect | null;
+  dry_run: boolean;
+  expected_count: number | null;
 }
 
 export interface FaceCard {
@@ -1366,6 +1369,20 @@ export interface FaceCard {
   score: number | null;
   state: string;
   quality: number | null;
+}
+
+export interface FaceMoveRequest {
+  face_ids: string[] | null;
+  select: FaceSelect | null;
+  dry_run: boolean;
+  expected_count: number | null;
+  into_person_id: string;
+}
+
+export interface FaceSelect {
+  source: string;
+  state: string | null;
+  except_face_ids: string[];
 }
 
 export interface FaceThumbnailQuery {
@@ -2792,8 +2809,11 @@ export interface PeopleQuery {
 
 export interface PeopleWriteResponse {
   n_faces: number;
+  n_photos: number;
+  n_skipped: number;
+  dry_run: boolean;
   person_id: string;
-  op_id: string;
+  op_id: string | null;
 }
 
 export interface Person {

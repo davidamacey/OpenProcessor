@@ -547,6 +547,41 @@ async def faces_page(
     return [dict(r._mapping) for r in rows]
 
 
+def face_keys_statement(view: Sequence[str] = ()) -> Any:
+    """The keys of the person's faces in ``:states`` on the photos ``view`` keeps, at most ``:limit``
+    (``ix_face_state_person_entity_key``, then each face's photo by its primary key): the faces of a
+    bulk act that names a whole list instead of ids."""
+    return text(
+        'SELECT fs.face_key FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
+        f'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states){on_kept_photo(view)} '
+        'ORDER BY fs.face_key LIMIT :limit'
+    ).bindparams(_STATES)
+
+
+async def face_keys(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    states: Sequence[str],
+    *,
+    limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> list[int]:
+    """Up to ``limit`` keys of the person's faces in ``states`` on the photos ``view`` keeps, by key."""
+    rows = await session.execute(
+        face_keys_statement(view),
+        {
+            **(view_params or {}),
+            'p': project,
+            'k': person_key,
+            'states': list(states),
+            'limit': limit,
+        },
+    )
+    return [int(r.face_key) for r in rows]
+
+
 async def faces_total(
     session: AsyncSession,
     project: uuid.UUID,

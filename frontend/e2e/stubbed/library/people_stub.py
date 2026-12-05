@@ -105,6 +105,9 @@ class PeopleData:
     grouping_runs: int = 0
     kept_photos: int = 0
     next_op: int = 1
+    bulk_writes: list[tuple[str, str, int, dict[str, Any]]] = field(default_factory=list)
+    moves: dict[str, tuple[str, list[Face]]] = field(default_factory=dict)
+    undone: list[str] = field(default_factory=list)
     next_person: int = 100
 
     def person(self, name: str) -> Person:
@@ -303,27 +306,94 @@ def serve_people(
 
     stub.on('GET', r'/library/people/(person-[0-9]+)/suggestions$', suggestions)
 
+    def chosen(person: Person, body: dict[str, Any]) -> list[Face]:
+        """The faces a bulk act names: its ids, or the list read now less the faces turned off."""
+        if body.get('face_ids') is not None:
+            return [f for f in person.faces if f.id in body['face_ids']]
+        select = body['select']
+        states = (
+            ('suggested',)
+            if select['source'] == 'suggestions'
+            else (select['state'],)
+            if select.get('state')
+            else ('confirmed', 'assigned')
+        )
+        off = set(select.get('except_face_ids') or [])
+        return [f for f in person.faces if f.state in states and f.id not in off]
+
     def judge(request: Any, match: Any) -> Any:
         pid, verdict = match.group(1), match.group(2)
-        ids = request.post_data_json['face_ids']
+        body = request.post_data_json
         person = data.people[pid]
-        before = [(f.id, f.state) for f in person.faces if f.id in ids]
-        for f in person.faces:
-            if f.id in ids:
-                f.state = 'confirmed' if verdict == 'confirm' else 'unassigned'
+        faces_named = chosen(person, body)
+        written = [f for f in faces_named if not (verdict == 'confirm' and f.state == 'confirmed')]
+        answer = {
+            'n_faces': len(written),
+            'n_photos': len(written),
+            'n_skipped': len(faces_named) - len(written),
+            'dry_run': body.get('dry_run', False),
+            'person_id': pid,
+            'op_id': None,
+        }
+        if body.get('dry_run') or not written:
+            return answer
+        if body.get('select') is not None and body.get('expected_count') != len(faces_named):
+            return (409, {'detail': 'The list changed since you looked.'})
+        data.bulk_writes.append((verdict, pid, len(written), body))
+        before = [(f.id, f.state) for f in written]
+        for f in written:
+            f.state = 'confirmed' if verdict == 'confirm' else 'unassigned'
         op = f'op-people-{data.next_op}'
         data.next_op += 1
         data.ops[op] = (verdict, pid, before)
-        return {'n_faces': len(ids), 'person_id': pid, 'op_id': op}
+        return {**answer, 'op_id': op}
 
     stub.on('POST', r'/library/people/(person-[0-9]+)/faces/(confirm|reject)$', judge)
 
+    def move(request: Any, match: Any) -> Any:
+        pid = match.group(1)
+        body = request.post_data_json
+        person, target = data.people[pid], data.people[body['into_person_id']]
+        named = chosen(person, body)
+        answer = {
+            'n_faces': len(named),
+            'n_photos': len(named),
+            'n_skipped': 0,
+            'dry_run': body.get('dry_run', False),
+            'person_id': target.id,
+            'op_id': None,
+        }
+        if body.get('dry_run') or not named:
+            return answer
+        if body.get('select') is not None and body.get('expected_count') != len(named):
+            return (409, {'detail': 'The list changed since you looked.'})
+        data.bulk_writes.append(('move', pid, len(named), body))
+        before = [(f.id, f.state) for f in named]
+        for f in named:
+            person.faces.remove(f)
+            f.state = 'confirmed'
+            target.faces.append(f)
+        op = f'op-people-{data.next_op}'
+        data.next_op += 1
+        data.ops[op] = ('move', pid, before)
+        data.moves[op] = (target.id, list(named))
+        return {**answer, 'op_id': op}
+
+    stub.on('POST', r'/library/people/(person-[0-9]+)/faces/move$', move)
+
     def undo(_request: Any, match: Any) -> Any:
-        _verdict, pid, before = data.ops[match.group(1)]
+        verdict, pid, before = data.ops[match.group(1)]
+        if verdict == 'move':
+            target_id, moved = data.moves[match.group(1)]
+            data.people[target_id].faces = [
+                f for f in data.people[target_id].faces if f not in moved
+            ]
+            data.people[pid].faces.extend(moved)
         states = dict(before)
         for f in data.people[pid].faces:
             if f.id in states:
                 f.state = states[f.id]
+        data.undone.append(match.group(1))
         return {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None}
 
     stub.on('POST', r'/library/operations/(op-people-[0-9]+)/undo$', undo)

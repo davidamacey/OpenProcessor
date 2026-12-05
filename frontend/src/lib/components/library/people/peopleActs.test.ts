@@ -1,21 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/api_libraryPeople', () => ({
-  confirmFaces: vi.fn(),
-  rejectFaces: vi.fn(),
+  actOnFaces: vi.fn(),
   getPerson: vi.fn(),
   patchPerson: vi.fn(),
   mergePeople: vi.fn(),
 }));
 vi.mock('$lib/api_library', () => ({ undoLibraryOperation: vi.fn() }));
 import { undoLibraryOperation } from '$lib/api_library';
-import {
-  confirmFaces,
-  getPerson,
-  mergePeople,
-  patchPerson,
-  rejectFaces,
-} from '$lib/api_libraryPeople';
+import { actOnFaces, getPerson, mergePeople, patchPerson } from '$lib/api_libraryPeople';
 import {
   judgeFaces,
   mergeInto,
@@ -26,12 +19,18 @@ import {
 import { toastStore } from '$stores/toast.svelte';
 import { person } from '$lib/test/fixtures/libraryWire';
 
-const answer = (n: number) => ({ n_faces: n, person_id: 'p1', op_id: 'op-3' });
+const answer = (n: number) => ({
+  n_faces: n,
+  n_photos: n,
+  n_skipped: 0,
+  dry_run: false,
+  person_id: 'p1',
+  op_id: 'op-3',
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.mocked(confirmFaces).mockReset();
-  vi.mocked(rejectFaces).mockReset();
+  vi.mocked(actOnFaces).mockReset();
   vi.mocked(undoLibraryOperation).mockReset();
   vi.mocked(getPerson).mockReset();
   vi.mocked(patchPerson).mockReset();
@@ -48,12 +47,14 @@ describe('personLabel', () => {
 describe('judgeFaces', () => {
   it('confirms, tells the served count and undoes by the recorded operation', async () => {
     const push = vi.spyOn(toastStore, 'push');
-    vi.mocked(confirmFaces).mockResolvedValue(answer(3));
+    vi.mocked(actOnFaces).mockResolvedValue(answer(3));
     const onchanged = vi.fn();
     expect(await judgeFaces('confirm', 'p1', 'Ana', ['a', 'b', 'c'], onchanged)).toBe(
       true,
     );
-    expect(confirmFaces).toHaveBeenCalledWith('p1', ['a', 'b', 'c']);
+    expect(actOnFaces).toHaveBeenCalledWith('confirm', 'p1', {
+      face_ids: ['a', 'b', 'c'],
+    });
     const toast = push.mock.calls[0]![0];
     expect(toast.text).toBe('3 faces confirmed as Ana');
     expect(onchanged).toHaveBeenCalledTimes(1);
@@ -65,16 +66,15 @@ describe('judgeFaces', () => {
 
   it('rejects with its own words and route', async () => {
     const push = vi.spyOn(toastStore, 'push');
-    vi.mocked(rejectFaces).mockResolvedValue(answer(1));
+    vi.mocked(actOnFaces).mockResolvedValue(answer(1));
     await judgeFaces('reject', 'p1', null, ['a'], vi.fn());
-    expect(rejectFaces).toHaveBeenCalledWith('p1', ['a']);
-    expect(confirmFaces).not.toHaveBeenCalled();
+    expect(actOnFaces).toHaveBeenCalledWith('reject', 'p1', { face_ids: ['a'] });
     expect(push.mock.calls[0]![0].text).toBe('1 face marked as not this person');
   });
 
   it('shows the served reason when the write fails', async () => {
     const error = vi.spyOn(toastStore, 'error');
-    vi.mocked(confirmFaces).mockRejectedValue(
+    vi.mocked(actOnFaces).mockRejectedValue(
       new Error('Someone else changed this person.'),
     );
     const onchanged = vi.fn();

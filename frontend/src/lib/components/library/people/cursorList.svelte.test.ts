@@ -130,4 +130,33 @@ describe('CursorList kept for Back', () => {
     plain.remember(5);
     expect(listCache.size).toBe(0);
   });
+
+  it('withdraws rows at once, keeps the next cursor, and puts them back where they were', async () => {
+    const read = vi.fn().mockResolvedValue(page(['a', 'b', 'c', 'd'], 'c1', 40));
+    const list = new CursorList<string>(read);
+    await list.load();
+    const back = list.withdraw((id) => id === 'b' || id === 'd', 12);
+    expect(list.items).toEqual(['a', 'c']);
+    expect(list.total).toBe(28);
+    expect(list.nextCursor).toBe('c1');
+    read.mockResolvedValueOnce(page(['e'], null, 28));
+    await list.more();
+    back();
+    expect(list.items).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(list.total).toBe(40);
+  });
+
+  it('changes the rows a match names at once, and changes them back', async () => {
+    const read = vi.fn().mockResolvedValue(page(['a', 'b', 'c'], null, 3));
+    const list = new CursorList<string>(read);
+    await list.load();
+    const back = list.patch(
+      (id) => id !== 'b',
+      (id) => id.toUpperCase(),
+    );
+    expect(list.items).toEqual(['A', 'b', 'C']);
+    expect(list.total).toBe(3);
+    back();
+    expect(list.items).toEqual(['a', 'b', 'c']);
+  });
 });

@@ -6,7 +6,6 @@
    * to choose from. A verdict applies at once with an Undo. The order and counts are served.
    */
   import { onMount, untrack } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -24,16 +23,15 @@
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import FaceGrid from '$lib/components/library/people/FaceGrid.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
-  import { judgeFaces, personLabel } from '$lib/components/library/people/peopleActs';
+  import FaceBulkBar from '$lib/components/library/people/FaceBulkBar.svelte';
+  import { FaceBulk } from '$lib/components/library/people/faceBulk.svelte';
+  import { FaceSelection } from '$lib/components/library/people/faceSelection.svelte';
+  import { personLabel } from '$lib/components/library/people/peopleActs';
   import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import { PersonStore } from '$lib/components/library/people/personStore.svelte';
-  import SelectionBar, {
-    type BarAct,
-  } from '$lib/components/library/people/SelectionBar.svelte';
   import { SuggestionQueue } from '$lib/components/library/people/suggestionQueue.svelte';
   import { formatTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
-  import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -89,36 +87,21 @@
   const who = $derived(personLabel(name));
   const backPath = $derived(`/library/people/${encodeURIComponent(personId)}` as const);
   let mode = $state('one');
-  const chosen = new SvelteSet<string>();
-  let busy = $state<string | null>(null);
+  const selection = new FaceSelection(
+    () => suggestions.total,
+    () => ({ source: 'suggestions', state: null }),
+  );
+  const bulk = new FaceBulk({
+    personId: () => personId,
+    name: () => person.person?.name ?? null,
+    list: suggestions,
+    selection,
+    yesLeaves: () => true,
+    onchanged: () => void person.load(true),
+  });
   const current = $derived(queue.current);
   const hasReference = $derived(known.status === 'ready' && known.items.length > 0);
   const allConfirmed = $derived(known.items.every((f) => f.state === 'confirmed'));
-
-  function reread(): void {
-    chosen.clear();
-    void suggestions.load(true);
-    void person.load(true);
-    void known.load(true);
-  }
-
-  async function judgeChosen(id: string): Promise<void> {
-    busy = id;
-    const ok = await judgeFaces(
-      id as 'confirm' | 'reject',
-      personId,
-      name,
-      [...chosen],
-      reread,
-    );
-    busy = null;
-    if (ok) chosen.clear();
-  }
-
-  const acts = $derived<BarAct[]>([
-    { id: 'confirm', label: `Yes, ${who}`, icon: 'circle-check', variant: 'primary' },
-    { id: 'reject', label: `Not ${who}`, icon: 'circle-x' },
-  ]);
 
   $effect(() => {
     if (mode !== 'one') return;
@@ -175,7 +158,7 @@
           ]}
           onchange={(v) => {
             mode = v;
-            chosen.clear();
+            selection.clear();
           }}
         />
       {/if}
@@ -320,35 +303,19 @@
       </section>
     </div>
   {:else}
-    <div class="mb-3 flex flex-wrap items-center gap-3">
-      <Button
-        size="sm"
-        icon="circle-check"
-        data-testid="review-select-all"
-        onclick={() => suggestions.items.forEach((f) => chosen.add(f.face_id))}
-      >
-        Select all {plural(suggestions.items.length, 'face')}
-      </Button>
-      <span class="text-body text-fg-2 tabular-nums">
-        {plural(suggestions.total, 'face')} to review
-      </span>
-    </div>
-    {#if chosen.size > 0}
-      <SelectionBar
-        summary="{plural(chosen.size, 'face')} selected"
-        ariaLabel="Acts on the selected faces"
-        testid="review-bar"
-        onclear={() => chosen.clear()}
-        {acts}
-        {busy}
-        onact={(id) => void judgeChosen(id)}
-      />
-    {/if}
+    <FaceBulkBar
+      list={suggestions}
+      {selection}
+      {bulk}
+      {personId}
+      {name}
+      testid="review-bar"
+    />
     <div style:padding-bottom={clearPadding('0px')}>
       <FaceGrid
         list={suggestions}
         label="Suggested faces"
-        selected={chosen}
+        {selection}
         failedTitle="The suggestions did not load"
       >
         {#snippet empty()}<span></span>{/snippet}

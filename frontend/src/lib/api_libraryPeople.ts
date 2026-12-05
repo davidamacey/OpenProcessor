@@ -1,11 +1,12 @@
 /**
  * The library's people routes (`{prefix}/library/people/...`): the people list, one person, the
  * person's faces and the suggestions waiting for a yes or a no, the writes (name, hide, cover,
- * confirm, reject, merge, split, forget) and the grouping run. Wire models are the generated
+ * confirm, reject, move, merge, split, forget) and the grouping run. Wire models are the generated
  * `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  FaceActRequest,
   Faces,
   ForgetRequest,
   ForgetResponse,
@@ -88,22 +89,35 @@ export function getPersonSuggestions(
   );
 }
 
-/** `POST {L}/people/{person_id}/faces/confirm`: these faces are this person. */
-export function confirmFaces(
+/** The faces of a bulk act on a person's faces: by id, or by the list they are in (`select`, with
+ *  the `expected_count` a dry run served when it is written). A dry run writes nothing. */
+export type FaceBatch = Partial<
+  Pick<FaceActRequest, 'face_ids' | 'select' | 'dry_run' | 'expected_count'>
+>;
+
+/** `POST {L}/people/{person_id}/faces/confirm` (these faces are this person) or `.../reject`
+ *  (they are not). */
+export function actOnFaces(
+  verb: 'confirm' | 'reject',
   id: string,
-  faceIds: string[],
+  batch: FaceBatch,
 ): Promise<PeopleWriteResponse> {
+  const person = `${scoped()}/library/people/${encodeURIComponent(id)}`;
   return apiFetch<PeopleWriteResponse>(
-    `${scoped()}/library/people/${encodeURIComponent(id)}/faces/confirm`,
-    { method: 'POST', ...json({ face_ids: faceIds }) },
+    verb === 'confirm' ? `${person}/faces/confirm` : `${person}/faces/reject`,
+    { method: 'POST', ...json(batch) },
   );
 }
 
-/** `POST {L}/people/{person_id}/faces/reject`: these faces are not this person. */
-export function rejectFaces(id: string, faceIds: string[]): Promise<PeopleWriteResponse> {
+/** `POST {L}/people/{person_id}/faces/move`: faces the person holds go to another person. */
+export function moveFaces(
+  id: string,
+  intoPersonId: string,
+  batch: FaceBatch,
+): Promise<PeopleWriteResponse> {
   return apiFetch<PeopleWriteResponse>(
-    `${scoped()}/library/people/${encodeURIComponent(id)}/faces/reject`,
-    { method: 'POST', ...json({ face_ids: faceIds }) },
+    `${scoped()}/library/people/${encodeURIComponent(id)}/faces/move`,
+    { method: 'POST', ...json({ ...batch, into_person_id: intoPersonId }) },
   );
 }
 

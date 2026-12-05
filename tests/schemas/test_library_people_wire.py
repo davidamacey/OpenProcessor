@@ -17,6 +17,8 @@ from src.schemas.curation.library_organise import CountedPage, LibraryResponse, 
 from src.schemas.curation.library_people import (
     WIRE_MODELS,
     FaceActRequest,
+    FaceMoveRequest,
+    FaceSelect,
     ForgetRequest,
     ForgetResponse,
     GroupingRunRequest,
@@ -103,6 +105,37 @@ def test_confirm_reject_and_split_need_faces_and_are_bounded() -> None:
             model(face_ids=[])
         with pytest.raises(ValidationError):
             model(face_ids=[str(i) for i in range(5_001)])
+
+
+def test_a_bulk_act_names_its_faces_by_id_or_by_list_and_a_list_write_needs_the_count_seen() -> (
+    None
+):
+    whole = FaceSelect(source='suggestions')
+    FaceActRequest(select=whole, dry_run=True)
+    FaceActRequest(select=whole, expected_count=40)
+    FaceActRequest(face_ids=['f'], dry_run=True)
+    for bad in (
+        {},  # neither
+        {'face_ids': ['f'], 'select': whole},  # both
+        {'select': whole},  # a write over a list without the count seen
+        {'face_ids': ['f'], 'expected_count': 1},  # a count belongs to a list
+    ):
+        with pytest.raises(ValidationError):
+            FaceActRequest.model_validate(bad)
+
+
+def test_a_list_names_a_state_only_for_the_faces_of_a_person() -> None:
+    FaceSelect(source='faces', state='confirmed')
+    with pytest.raises(ValidationError):
+        FaceSelect(source='suggestions', state='confirmed')
+    with pytest.raises(ValidationError):
+        FaceSelect(source='faces', except_face_ids=[str(i) for i in range(5_001)])
+
+
+def test_a_move_names_the_person_it_goes_to() -> None:
+    FaceMoveRequest(face_ids=['f'], into_person_id='p')
+    with pytest.raises(ValidationError):
+        FaceMoveRequest.model_validate({'face_ids': ['f']})
 
 
 def test_forgetting_a_person_needs_the_count_seen_unless_a_dry_run() -> None:

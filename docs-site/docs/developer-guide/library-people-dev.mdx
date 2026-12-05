@@ -14,7 +14,7 @@ Routes are under `/curation/projects/{project}/library` (`{L}`).
 | Grouping state and a grouping run | `GET {L}/people/grouping/status`, `POST {L}/people/grouping/runs` |
 | One person | `GET`/`PATCH {L}/people/{person_id}` |
 | Their photos and faces | `GET {L}/people/{person_id}/photos`, `GET {L}/people/{person_id}/faces` |
-| Confirm or reject faces | `POST {L}/people/{person_id}/faces/confirm`, `.../faces/reject` |
+| Confirm, reject or move faces (by id or a whole list; a dry run counts first) | `POST {L}/people/{person_id}/faces/confirm`, `.../faces/reject`, `.../faces/move` |
 | Likely faces not yet placed | `GET {L}/people/{person_id}/suggestions` |
 | Merge, split, forget | `POST {L}/people/merge`, `POST {L}/people/{person_id}/split`, `POST {L}/people/{person_id}/forget` |
 | A face crop | `GET {L}/faces/{face_id}/thumbnail` |
