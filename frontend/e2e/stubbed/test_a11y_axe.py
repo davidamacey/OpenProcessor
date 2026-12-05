@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from fixtures.image_editor import Editor
-from fixtures.wire import project, projects_response
+from fixtures.wire import project, projects_response, usage_view
 from harness.constants import ACTION_TIMEOUT_MS
 from library.collections_stub import serve_duplicates
 from library.stub_data import LIBRARY_URL
@@ -47,6 +47,7 @@ from test_presets import serve_presets
 from test_prompt_packs import serve_packs
 from test_quality_ready import _serve as _serve_ready
 from test_review_crop_viewport import review_item
+from test_signin_account import Sessions, SignedIn, _account
 from test_similar_crops import serve_similar
 from test_source_missing import serve_cluster_grid, serve_review_pane
 from test_table_view import serve as serve_table_view
@@ -190,7 +191,19 @@ def open_class_picker(page) -> None:
 REVIEW_PATH = '/p/default/workspace?view=review&queue=to_label'
 REVIEW_REGION_PATH = '/p/default/workspace?view=review&queue=regions'
 
+
 # (id, path, stub setup, selector that proves the data loaded[, step that opens a panel])
+def _serve_account(stub) -> None:
+    SignedIn(stub, signed_in=True)
+    stub.on('GET', r'/account$', _account())
+    stub.on('GET', r'/account/usage$', usage_view())
+
+
+def _serve_sessions(stub) -> None:
+    _serve_account(stub)
+    Sessions(stub)
+
+
 PAGES = [
     ('projects', '/projects', serve_projects_page, '[data-testid="project-row-widgets-a"]'),
     (
@@ -341,6 +354,8 @@ PAGES = [
         '[data-testid="audit-start"]',
     ),
     ('admin-audit', '/admin/audit', Audit, '[data-testid="audit-e1"]'),
+    ('account-profile', '/account', _serve_account, '[data-testid="account-body"]'),
+    ('account-sessions', '/account?tab=sessions', _serve_sessions, '[data-testid="session-phone"]'),
     (
         'library-duplicates-group-compare',
         f'{LIBRARY_URL}/duplicates',
