@@ -18297,11 +18297,12 @@
             "hide_low_quality": false,
             "holiday_country": "PT",
             "holiday_subdivision": null,
-            "home_place": null,
-            "home_place_suggestion": {
+            "home_inferred": {
               "key": "country:PT",
               "name": "Portugal"
             },
+            "home_inferred_since": "2020-02-01",
+            "home_place": null,
             "language": "en",
             "language_options": [
               "en"
@@ -18413,6 +18414,30 @@
             ],
             "title": "Holiday Subdivision"
           },
+          "home_inferred": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place the graph infers home is, valid on the library's day; read only, set only by the person (`PATCH` of `home_place`). Null when the photos give none or a position policy keeps no position."
+          },
+          "home_inferred_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day a photo was taken at the inferred home; null with `home_inferred`.",
+            "title": "Home Inferred Since"
+          },
           "home_place": {
             "anyOf": [
               {
@@ -18422,17 +18447,6 @@
                 "type": "null"
               }
             ]
-          },
-          "home_place_suggestion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlaceRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The most frequent night-time place; read only, set only by the person."
           },
           "language": {
             "description": "A code of `language_options`.",
@@ -18565,7 +18579,8 @@
           "language",
           "language_options",
           "home_place",
-          "home_place_suggestion",
+          "home_inferred",
+          "home_inferred_since",
           "holiday_country",
           "holiday_subdivision",
           "memories_enabled",

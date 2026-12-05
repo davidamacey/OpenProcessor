@@ -3158,7 +3158,7 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | Routes | Request model | Answer model |
 |---|---|---|
 | `GET {L}/events`, `GET {L}/events/{event_id}`, `POST {L}/events/rebuild` | `EventsQuery`, `EventsRebuildRequest` | `Events`, `Event` (carries `meanings`, at most 10), `JobRefWire` |
-| `GET`, `PATCH {L}/settings` | `LibrarySettingsPatch` (`expected_revision`) | `LibrarySettings` (`language`, read-only `language_options` and `home_place_suggestion`) |
+| `GET`, `PATCH {L}/settings` | `LibrarySettingsPatch` (`expected_revision`) | `LibrarySettings` (`language`, read-only `language_options`, `home_inferred` and `home_inferred_since`) |
 | `GET {L}/holidays` | `HolidaysQuery` | `Holidays` |
 | `GET {L}/calendar/accounts`, `POST .../google/start`, `.../google/complete`, `.../{account_id}/reconnect` | `GoogleStartRequest`, `GoogleCompleteRequest` | `CalendarAccounts`, `OAuthStart`, `CalendarAccount` |
 | `POST {L}/calendar/accounts/ics`, `.../caldav` | `IcsUrlRequest` (or a file), `CaldavRequest` | `CalendarAccount` |

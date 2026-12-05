@@ -6,8 +6,8 @@ settings' revision (a write of any settings column moves it). Every other lane r
 scans for it). A key a person never set reads as its default.
 
 ``home_place`` is stored as the ``place`` filter value (``country:PT``, ``admin1:PT.14`` or
-``locality:<geonames_id>``) and served as a ``PlaceRef``. ``home_place_suggestion`` is a machine key
-the events job writes beside the person's keys (it is not a setting a person patches).
+``locality:<geonames_id>``) and served as a ``PlaceRef``. ``home_inferred`` is not a setting: it is the residence the
+graph's places stage found (:func:`home_inferred`), served beside the person's own ``home_place``.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
 from src.db.repos import (
     erasure_purges,
+    graph_entities,
     library_calendar as calendar_repo,
     library_events as events_repo,
     library_place_reads,
@@ -31,6 +32,7 @@ from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
 from src.domain import people_words
 from src.domain.country_names import country_name
+from src.domain.graph_places import HOME, INFERRED, home_model
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
 from src.domain.query_sentence_text import shipped_languages
@@ -85,7 +87,6 @@ class LibraryValues:
     body_link: bool = False
     time_zone: str | None = None
     """An IANA zone name; ``None`` is UTC. :func:`src.domain.library_day.local_day` is the one reader."""
-    home_place_suggestion: str | None = None
     faces_enabled: bool = True
     quarantine: bool = False
     quarantine_days: int = 30
@@ -261,6 +262,33 @@ async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:
     return PlaceRef(key=key, name=found.get(parsed.geonames_id or 0, key))
 
 
+@dataclass(frozen=True)
+class HomeInferred:
+    """The home the photos suggest: the place it lies within (``None`` when no gazetteer place is known) and the
+    first day a photo was taken there."""
+
+    place: PlaceRef | None
+    since: dt.date | None
+
+
+async def home_inferred(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    values: LibraryValues,
+    now: dt.datetime | None = None,
+) -> HomeInferred | None:
+    """The residence the graph inferred that is valid on the library's day, ``None`` when it found none. A home that
+    comes from the ``home_place`` setting is not an inference and is never offered back to the person.
+    ``session`` is inside ``project_tx``."""
+    stored = await graph_entities.frequent_places(session, project_id)
+    inferred = [s.fact for s in stored if s.fact.kind == HOME and s.fact.source == INFERRED]
+    centre = home_model(inferred, None, None).at(day_of(values, now))
+    current = next((f for f in inferred if f.centre == centre), None)
+    if current is None:
+        return None
+    return HomeInferred(await place_ref(session, current.within), current.first_seen)
+
+
 async def labeler_on_this_host(labeler: VlmLabeler) -> bool:
     """Whether the endpoint of ``labeler`` runs on this host (a picture may go there). Its locality is
     computed now, never from the listing cache; an address that is not a URL is not this host."""
@@ -289,13 +317,19 @@ async def lookup_available() -> bool:
 
 
 async def _wire(
-    session: AsyncSession, values: LibraryValues, *, lookup_available: bool = False
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    values: LibraryValues,
+    *,
+    lookup_available: bool = False,
 ) -> LibrarySettings:
+    inferred = await home_inferred(session, project_id, values)
     return LibrarySettings(
         language=values.language,
         language_options=language_options(),
         home_place=await place_ref(session, values.home_place),
-        home_place_suggestion=await place_ref(session, values.home_place_suggestion),
+        home_inferred=None if inferred is None else inferred.place,
+        home_inferred_since=None if inferred is None else inferred.since,
         holiday_country=values.holiday_country,
         holiday_subdivision=values.holiday_subdivision,
         memories_enabled=values.memories_enabled,
@@ -330,7 +364,7 @@ async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> Lib
     available = await lookup_available()
     async with project_tx(session, project_id):
         return await _wire(
-            session, await read_values(session, project_id), lookup_available=available
+            session, project_id, await read_values(session, project_id), lookup_available=available
         )
 
 
@@ -366,5 +400,8 @@ async def patch_settings(
             # data minimisation: entries Google does not resend would keep their text for good
             await calendar_repo.clear_descriptions(session, project_id)
         return await _wire(
-            session, values_of(saved.library, saved.revision), lookup_available=available
+            session,
+            project_id,
+            values_of(saved.library, saved.revision),
+            lookup_available=available,
         )

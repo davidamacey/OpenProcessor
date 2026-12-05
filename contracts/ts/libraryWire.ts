@@ -2026,7 +2026,8 @@ export interface LibrarySettings {
   language: string;
   language_options: string[];
   home_place: PlaceRef | null;
-  home_place_suggestion: PlaceRef | null;
+  home_inferred: PlaceRef | null;
+  home_inferred_since: string | null;
   holiday_country: string | null;
   holiday_subdivision: string | null;
   memories_enabled: boolean;

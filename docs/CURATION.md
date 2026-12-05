@@ -1772,7 +1772,7 @@ queues, the word for each count and the stages that can run again.
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
 The answer gives every key with its default for a key never set: `language` (default `en`; the answer lists the
 codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
-`home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
+`home_inferred` and `home_inferred_since` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
 `vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
 `time_zone` (an IANA name from `time_zone_options`, default none, which means UTC; it decides when the library's
 day starts and the hours of the nightly jobs: meanings from 01:30, the exclusion check at 02:00, the memories
@@ -1908,7 +1908,7 @@ taken on a camera clock 60 minutes or more off the library's `time_zone` at that
 anything about neither breaks nor joins a run. Home is where the memories graph found the person lived (the residences
 of its build; a set `home_place` wins); until the first graph build only the camera clock can say an event is away. With
 the location policy `drop` there are no places, centers or trips; with `store_coarse` an event's center is rounded like
-the positions. The settings answer still serves a stored `home_place_suggestion`, which is no longer written.
+the positions. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
 
 A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or

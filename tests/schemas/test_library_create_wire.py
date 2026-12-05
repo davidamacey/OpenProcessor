@@ -328,11 +328,18 @@ def test_a_timeline_holds_a_bounded_number_of_shots() -> None:
 
 def test_the_settings_answer_serves_the_languages_and_a_home_suggestion() -> None:
     fields = set(LibrarySettings.model_fields)
-    assert {'language', 'language_options', 'home_place_suggestion', 'revision'} <= fields
+    assert {
+        'language',
+        'language_options',
+        'home_inferred',
+        'home_inferred_since',
+        'revision',
+    } <= fields
+    assert 'home_place_suggestion' not in fields
     assert {'home_place', 'holiday_country', 'holiday_subdivision'} <= fields
     assert {'memories_enabled', 'vlm_titles', 'calendar_store_descriptions'} <= fields
     assert {'hide_low_quality', 'body_link'} <= fields
-    assert 'home_place_suggestion' not in LibrarySettingsPatch.model_fields
+    assert 'home_inferred' not in LibrarySettingsPatch.model_fields
     assert 'language_options' not in LibrarySettingsPatch.model_fields
 
 

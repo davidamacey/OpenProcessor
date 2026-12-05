@@ -66,9 +66,8 @@
         subdivision !== (settings.holiday_subdivision ?? '')),
   );
   const suggestion = $derived(
-    settings?.home_place_suggestion &&
-      settings.home_place_suggestion.key !== settings.home_place?.key
-      ? settings.home_place_suggestion
+    settings?.home_inferred && settings.home_inferred.key !== settings.home_place?.key
+      ? settings.home_inferred
       : null,
   );
 
