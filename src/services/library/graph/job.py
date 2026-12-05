@@ -41,7 +41,7 @@ def _wanted(scope: str) -> list[tuple[str, stages.Stage, str]]:
         raise ValueError(msg)
     wanted: list[tuple[str, stages.Stage, str]] = []
     for name, stage in stages.STAGES:
-        if scope == 'people' and name not in stages.PEOPLE_STAGES:
+        if scope == stages.PEOPLE and name not in stages.PEOPLE_STAGES:
             continue
         version = stages.version_of(name)
         if version is None:

@@ -47,6 +47,7 @@ from src.domain.job_failure import JobFailedError
 from src.services.face_identity import graph
 from src.services.face_identity.graph import face_edges, reference_hits, within_face_bound
 from src.services.jobs.bound import bound_job_project
+from src.services.library.graph.start import start_people_build
 from src.services.library.people import face_thumbs
 
 
@@ -61,6 +62,8 @@ if TYPE_CHECKING:
 CHUNK_FACES = 1_000
 CLAIMS_CHUNK = 1_000
 PERSON = 'person'
+REQUESTER = 'library-people-group'
+"""Who asks for the graph build a run that changed persons starts."""
 
 
 class NoFaceSpaceError(JobFailedError):
@@ -610,8 +613,13 @@ async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> di
 
 async def run_group_job(ctx: JobContext) -> dict[str, int | str]:
     """``library_people_group``: group every face of the bound library project. A resumed job runs
-    again from the start: each written chunk is a previous membership the next run keeps."""
+    again from the start: each written chunk is a previous membership the next run keeps. A run that changed
+    memberships starts the graph build of scope ``people`` (:mod:`~src.services.library.graph.start`)."""
     async with bound_job_project(ctx) as project:
         counts = await run_grouping(ctx, project, current_project_key())
         await face_thumbs.start_after_job(project, ctx.job_id)
+        if int(counts['rows_changed']):
+            await start_people_build(
+                project, str(ctx.job_id), requested_by=REQUESTER, parent_job_id=ctx.job_id
+            )
         return counts

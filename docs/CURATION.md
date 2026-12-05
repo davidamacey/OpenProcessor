@@ -1498,7 +1498,12 @@ The graph (`library_graph_build`) is built every night at local hour 2, before t
 any events build that changed the photos of an event or trip, whether its scope was `full` or `incremental`
 (`POST {L}/events/rebuild`; the graph job is its child). An `incremental` events build that finds nothing new to
 regroup changes nothing, so it starts no graph build: the nightly one picks up whatever changed in the graph's own
-rules after an upgrade.
+rules after an upgrade. A `full` events build over photos that did not change cuts the same events again and changes
+no event's photos (`edges` 0 in its result), so it starts no graph build either. A change of persons starts the
+graph build of scope `people` (the presence, co-presence and groups stages) instead: a grouping run
+(`library_people_group`) that changed which person a face belongs to (`rows_changed` above 0), and a merge, a split
+or a yes, no or move of faces. A name, a hide, a cover or a pin starts none: the graph reads names when it serves a
+fact. A start while a graph build runs is refused as busy, and the nightly build reads the persons as they are.
 
 Two kinds come from the graph of who is with whom (built nightly, see the memories knowledge graph). A **group**
 memory ("..., over the years") is made for a group of people who gathered on at least five days (`minimums.group_days`)
