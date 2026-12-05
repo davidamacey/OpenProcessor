@@ -46,6 +46,31 @@ def test_a_track_never_spans_a_cut() -> None:
     assert renumbered == {3: 2, 4: 2}
 
 
+def test_two_faces_of_one_frame_never_share_a_track() -> None:
+    # face path P gives every face of a person box that person's number, so a crowd shot has several faces
+    # on one number; two faces of one frame are two people (the same-frame rule), so the later ones leave
+    faces = [face(1, 5, 0.0), face(2, 5, 0.0), face(3, 5, 0.0), face(4, 5, 2.0)]
+    tracks, renumbered = build_tracks(faces, first_free=6)
+    assert [(t.track_no, t.face_keys) for t in tracks] == [(5, (1, 4)), (6, (2,)), (7, (3,))]
+    assert renumbered == {2: 6, 3: 7}
+
+
+def test_the_face_a_person_confirmed_keeps_the_number_of_its_frame() -> None:
+    faces = [face(1, 5, 0.0), face(2, 5, 0.0, confirmed=True), face(3, 5, 0.0, held=True)]
+    tracks, renumbered = build_tracks(faces, first_free=6)
+    assert [(t.track_no, t.face_keys) for t in tracks] == [(5, (2,)), (6, (1,)), (7, (3,))]
+    assert renumbered == {1: 6, 3: 7}
+
+
+def test_a_crowded_frame_split_is_stable_on_a_second_run() -> None:
+    faces = [face(1, 5, 0.0), face(2, 5, 0.0), face(3, 5, 2.0)]
+    tracks, renumbered = build_tracks(faces, first_free=6)
+    stored = [face(f.face_key, renumbered.get(f.face_key, f.track_no), f.t_s) for f in faces]
+    again, renumbered_again = build_tracks(stored, first_free=8)
+    assert [(t.track_no, t.face_keys) for t in again] == [(t.track_no, t.face_keys) for t in tracks]
+    assert renumbered_again == {}
+
+
 def test_a_face_the_tracker_did_not_follow_is_a_track_of_its_own() -> None:
     faces = [face(1, 1, 0.0), face(2, None, 1.0), face(3, None, 2.0)]
     tracks, renumbered = build_tracks(faces, first_free=2)
