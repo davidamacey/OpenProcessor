@@ -18,7 +18,6 @@ deadpool-postgres = { workspace = true }
 op_config = { path = "../op_config" }
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = { workspace = true }
-serde_json = { workspace = true }
 testcontainers-modules = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }

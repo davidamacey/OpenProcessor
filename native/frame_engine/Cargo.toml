@@ -90,7 +90,6 @@ object_store = { workspace = true, features = ["fs"] }
 tempfile = { workspace = true }
 
 [build-dependencies]
-prost-types = "=0.14.6"
 protox = { workspace = true }
 tonic-prost-build = { workspace = true }
 
