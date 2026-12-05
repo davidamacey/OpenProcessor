@@ -36,6 +36,7 @@ from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.session import project_tx
 from src.domain.library_visibility import created_clauses, show_less_weight
 from src.services.library import query
+from src.services.library.graph.exclusion import persons_of
 from src.services.library.meanings.status import meanings_on
 
 
@@ -71,6 +72,9 @@ class Eligibility:
     exclusion tests of :attr:`where`, without the utility, quality and stack tests."""
     utility: tuple[str, ...] = ()
     """The conjuncts of :attr:`where` a utility photo fails (what a candidate's served mark is read by)."""
+    excluded_persons: frozenset[int] = frozenset()
+    """The persons a ``block`` or ``hide`` rule keeps out as the rules stand now: a memory about one of them, or about
+    a group with one among its members, is neither made, listed nor picked (the knowledge graph's rule 3)."""
 
     @property
     def member_where(self) -> tuple[str, ...]:
@@ -177,5 +181,10 @@ async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
     ]
     weight = show_less_weight(rules_of(scope), ExclusionSql(scope, b))
     return Eligibility(
-        tuple(where), dict(b.params), weight, shown.clauses, tuple(utility_clause(on))
+        tuple(where),
+        dict(b.params),
+        weight,
+        shown.clauses,
+        tuple(utility_clause(on)),
+        persons_of(scope),
     )

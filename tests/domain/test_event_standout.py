@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pytest
+
 from src.domain.event_standout import (
+    TERMS,
     EventFacts,
     Standout,
     cap_per_month,
@@ -170,3 +173,47 @@ def test_the_floor_reads_the_photos_of_a_trip_too() -> None:
     trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=1), 5)
     found = standouts([*_routine(), trip], BAR)
     assert listed_keys([trip], found, 8) == []
+
+
+def test_the_terms_are_the_five_signals_then_the_four_the_graph_adds() -> None:
+    assert TERMS == (
+        'away',
+        'span',
+        'volume',
+        'place',
+        'people',
+        'first',
+        'reunion',
+        'group',
+        'occasion',
+    )
+
+
+def test_a_first_visit_alone_does_not_stand_out_but_with_a_group_it_does() -> None:
+    base = _routine()
+    first = [*base, _event(1, 40, first_place=1.0)]
+    both = [*base, _event(1, 40, first_place=1.0, group_present=1.0, reunion=1.0)]
+    assert not standouts(first, BAR)[1].notable  # 0.5 against the bar of 0.8
+    assert standouts(both, BAR)[1].notable  # 0.5 + 0.3 + 0.5
+
+
+def test_each_graph_term_is_its_fact_clamped_and_weighted() -> None:
+    event = _event(1, 40, first_place=0.6, reunion=1.0, group_present=0.5, occasion=0.5)
+    found = standouts([*_routine(), event], BAR)[1]
+    assert found.terms['first'] == 0.6
+    assert found.terms['reunion'] == 1.0
+    assert found.terms['group'] == 0.5
+    assert found.terms['occasion'] == 0.5
+    expected = 0.5 * 0.6 + 0.5 * 1.0 + 0.3 * 0.5 + 0.3 * 0.5
+    assert found.score == pytest.approx(expected)
+
+
+def test_a_fact_above_one_is_clamped() -> None:
+    found = standouts([*_routine(), _event(1, 40, reunion=3.0)], BAR)[1]
+    assert found.terms['reunion'] == 1.0
+
+
+def test_the_people_weight_is_lower_so_a_crowd_alone_stands_further_below_the_bar() -> None:
+    crowd = standouts([*_routine(), _event(1, 40, people=10)], BAR)[1]
+    assert crowd.terms['people'] == 1.0
+    assert crowd.score == pytest.approx(0.3)

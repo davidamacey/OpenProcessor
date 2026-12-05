@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.services.library import event_standout
 from src.services.library.memories import candidates, shots
 from src.services.library.memories.candidate_types import BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
@@ -52,6 +53,10 @@ def _run(
     async def counts(_s: Any, _p: Any, keys: Any, *_a: Any) -> dict[int, int]:
         return dict.fromkeys(keys, 20)
 
+    async def no_graph(*_a: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(event_standout, 'graph_of', no_graph)
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(reads, 'median_event_size', median)
     monkeypatch.setattr(reads, 'eligible_counts', counts)

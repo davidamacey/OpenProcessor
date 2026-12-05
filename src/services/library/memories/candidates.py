@@ -168,7 +168,9 @@ async def _event_runs(
     ``max_events_per_month`` of each month."""
     m = ctx.profile.minimums
     median = await reads.median_event_size(session, ctx.project)
-    judged = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
+    judged = await event_standout.standouts_of(
+        session, ctx.project, ctx.profile, ctx.eligibility.excluded_persons
+    )
     by_key = {r.entity_key: r for r in judged.rows}
     big = max(m.event_photos, m.event_median_factor * median)
     runs = [
