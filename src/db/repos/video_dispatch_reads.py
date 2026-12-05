@@ -6,7 +6,10 @@ Every statement names its index (plan tests V21 to V24, ``tests/db/test_video_pl
 ``ix_photo_state_videos`` and reads each ledger row by primary key. A list is a keyset page (``photo_key`` or
 ``(taken_local, photo_key)`` after the last row), never ``OFFSET``. A ledger row is ``pending`` until the video is
 analysed; a refused video is ``failed`` and is never listed, and one waiting for its analysis copy is not either
-(``reason = 'analysis_copy'``: the copy's job starts the analysis when it is ready).
+while the copy's job is live (``reason = 'analysis_copy'``: that job starts the analysis when the copy is ready, or
+starts it marked failed so the video is refused). A waiting row whose copy has no live job any more (the job was
+lost, never started the analysis, or the row is a stale one) is listed again, so no video waits for a copy that
+cannot come: the analysis asks the engine again and either reads the copy, makes a new one or refuses the video.
 """
 
 from __future__ import annotations
@@ -38,18 +41,25 @@ class Waiting:
     taken_local: dt.datetime | None = None
 
 
+NOT_WAITING_FOR_A_LIVE_COPY = (
+    "(l.reason IS DISTINCT FROM 'analysis_copy' OR NOT EXISTS (SELECT 1 FROM video_playables y "
+    'JOIN jobs j ON j.id = y.job_id WHERE y.photo_key = l.photo_key '
+    "AND y.mode = 'analysis' AND y.state = 'preparing' AND j.status IN ('queued', 'running', 'paused')))"
+)
+"""The ledger row (``l``) is not held back by a copy that is being made: its reason is not the wait, or the
+wait has no live copy job behind it (the playable row by ``uq_video_playables_photo_mode``, its job by primary key)."""
 FRESH_SQL = text(
-    'SELECT l.photo_key, p.image_id, p.created_at FROM analysis_ledger l '
+    'SELECT l.photo_key, p.image_id, p.created_at FROM analysis_ledger l '  # nosec B608  constant fragment
     'JOIN photos p ON p.photo_key = l.photo_key '
     'JOIN photo_state ps ON ps.photo_key = l.photo_key AND ps.trashed_at IS NULL '
     "WHERE l.project_id = :project AND l.kind = 'video_analysis' AND l.state = 'pending' "
-    "AND l.reason IS DISTINCT FROM 'analysis_copy' AND l.photo_key < :before "
+    f'AND {NOT_WAITING_FOR_A_LIVE_COPY} AND l.photo_key < :before '
     'ORDER BY l.photo_key DESC LIMIT :n'
 )
 _PENDING_VIDEO = (
-    'JOIN LATERAL (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = ps.photo_key '
+    'JOIN LATERAL (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = ps.photo_key '  # nosec B608  constant fragment
     "AND l.kind = 'video_analysis' AND l.state = 'pending' "
-    "AND l.reason IS DISTINCT FROM 'analysis_copy' LIMIT 1) pending ON true "
+    f'AND {NOT_WAITING_FOR_A_LIVE_COPY} LIMIT 1) pending ON true '
 )
 """The video is waiting: its ledger row (the primary key is ``(photo_key, kind)``, so one row; the LIMIT 1 says
 so to the planner, which does not flatten a lateral subquery that has one). Without it the planner prices the

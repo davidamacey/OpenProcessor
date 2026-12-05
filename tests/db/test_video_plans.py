@@ -862,6 +862,9 @@ def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_p
     assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
     assert_plan(conn, bound, sql, 'photos', 'pk_photos')
     assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    # a waiting row is held back only while its copy's job is live: the copy row by its photo and mode, the job by key
+    assert_plan(conn, bound, sql, 'video_playables', 'uq_video_playables_photo_mode')
+    assert_plan(conn, bound, sql, 'jobs', 'pk_jobs')
 
 
 def test_v22_the_backlog_work_list_walks_the_videos_by_capture_time_and_reads_the_ledger_by_key(
