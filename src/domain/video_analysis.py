@@ -41,6 +41,10 @@ WINDOW_MAX_FRAMES: Final = 64
 #: Refusals of section 6: a video longer than this, a frame larger than this on a side, or a window
 #: whose decode errors exceed this share of its frames.
 MAX_DURATION_S: Final = 6 * 3600
+#: The parameter the analysis copy job sets on the analysis it starts when the copy could not be made: the
+#: analysis then refuses the video by the engine's own word instead of asking for the copy again.
+COPY_FAILED_PARAM: Final = 'analysis_copy'
+COPY_FAILED: Final = 'failed'
 MAX_FRAME_SIDE_PX: Final = 8192
 CORRUPT_WINDOW_SHARE: Final = 0.01
 

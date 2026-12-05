@@ -169,6 +169,8 @@ class State:
     """Events of the current stream (not kept): whether the engine had the video in flight when it failed."""
     takeovers: int = 0
     """Stale engine calls cancelled in this delivery (not kept)."""
+    copy_failed: bool = False
+    """The copy job started this run because it could not make the analysis copy (a parameter of the job, not kept)."""
 
     def wire(self) -> dict[str, Any]:
         return {
@@ -486,12 +488,13 @@ async def _conclude(
     outcome: Stop | Finished | Refused,
 ) -> Stop | None:
     """What a finished stream means: the end of the video, a refusal (``None``: the analysis copy is ready,
-    read it) or a stop at a boundary."""
+    read it) or a stop at a boundary. A refusal the copy could cure is refused as it is when the copy job has
+    just failed to make the copy: it started this run to say so, and the engine's word is the cause."""
     if isinstance(outcome, Finished):
         return await _finish(ports, facts, state)
     if not isinstance(outcome, Refused):
         return outcome
-    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU:
+    if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU and not state.copy_failed:
         copy = await ports.db.request_analysis_copy()
         if copy == 'ready':
             state.route = VIDEO_PREPARED
@@ -504,9 +507,12 @@ async def _conclude(
     return await _refuse(ports, facts, outcome.code)
 
 
-async def analyse(ctx: JobContext, ports: Ports, *, priority: str) -> Stop:
+async def analyse(
+    ctx: JobContext, ports: Ports, *, priority: str, copy_failed: bool = False
+) -> Stop:
     """Analyse one video until it is done, refused, paused or the slice ends."""
     state = State.load(ctx.resume_from)
+    state.copy_failed = copy_failed
     if await ports.db.analysis_copy_ready():
         state.route = VIDEO_PREPARED
     while True:
