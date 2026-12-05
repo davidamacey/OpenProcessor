@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _video_rubrics as rub
@@ -20,6 +22,7 @@ from scripts.bench._video_eval_bars import (
 )
 from scripts.bench._video_eval_ctx import Ctx, Item, library_items, library_tiles
 from scripts.bench._video_eval_names import (
+    ROUTE_CAPTURE_TIME,
     ROUTE_MEMORIES,
     ROUTE_MEMORY_TIMELINE,
     ROUTE_RENDER,
@@ -27,6 +30,7 @@ from scripts.bench._video_eval_names import (
 )
 from scripts.bench._video_eval_rows_search import mean_of, overlap_s, persons_of_stills, video_names
 from scripts.bench._video_set_v_input import SetV, truth_rows
+from scripts.bench.library_eval_memories import build as build_memories
 
 
 if TYPE_CHECKING:
@@ -55,6 +59,30 @@ ANSWERS_NAME = 'highlight_answers.jsonl'
 
 
 MEMORIES_NAME = 'memories_prepare.json'
+
+
+DATES_NAME = 'memories_dates.json'
+
+
+# Set V's clips carry no capture date (most Commons files have none in the container, and a file's mtime is
+# never a capture time), so video memories have nothing to build from. The kit dates a fixed selection the way a
+# person would, through the product's capture-time route: the first DATED_CLIPS clips by name, in DATED_DAYS
+# blocks on days DATED_DAY_GAP_DAYS apart (distinct events), DATED_SLOT_MINUTES apart within a day.
+DATED_CLIPS = 24
+
+
+DATED_DAYS = 4
+
+
+DATED_DAY_GAP_DAYS = 7
+
+
+DATED_SLOT_MINUTES = 7
+
+
+DATED_FIRST_LOCAL = datetime.fromisoformat(
+    '2023-06-10T10:00:00'
+)  # local time: the route takes no zone
 
 
 def span_times(start_s: float, end_s: float) -> list[float]:
@@ -216,12 +244,44 @@ def clip_measures(
     }  # fmt: skip
 
 
+def clip_dates(names: list[str]) -> dict[str, str]:
+    """The local capture time (ISO 8601, no zone) of each clip name: contiguous blocks over ``DATED_DAYS`` days."""
+    per_day = max(1, math.ceil(len(names) / DATED_DAYS))
+    return {
+        name: (
+            DATED_FIRST_LOCAL
+            + timedelta(
+                days=DATED_DAY_GAP_DAYS * (n // per_day), minutes=DATED_SLOT_MINUTES * (n % per_day)
+            )
+        ).isoformat()
+        for n, name in enumerate(names)
+    }
+
+
+def date_clips(ctx: Ctx, set_v: SetV, items: dict[str, Item]) -> dict[str, str]:
+    """Give the fixed selection its capture times through the product route and keep them in the work dir."""
+    names = sorted(f.name for f in set_v.of_kind('clip') if f.name in items)[:DATED_CLIPS]
+    if not names:
+        refuse('no clip of set V is in the library: nothing to give a capture time')
+    dates = clip_dates(names)
+    for name, taken in dates.items():
+        ctx.api.post(
+            ROUTE_CAPTURE_TIME,
+            {'selection': {'media_ids': [items[name].image_id]}, 'set_taken_local': taken},
+        )
+    (ctx.work / DATES_NAME).write_text(json.dumps(dates, indent=2, sort_keys=True))
+    return dates
+
+
 def prepare_memories(ctx: Ctx) -> int:
-    """Render up to ten memories that hold clips and measure every clip: frames against the source span
-    (ssim) and the loudness of the speech and of the mix (ebur128); written to ``memories_prepare.json``."""
+    """Date a fixed selection of clips, build events and memories through the product, then render up to ten
+    memories that hold clips and measure every clip: frames against the source span (ssim) and the loudness of
+    the speech and of the mix (ebur128); written to ``memories_prepare.json`` (the dates to ``memories_dates.json``)."""
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     names = video_names(items)
+    date_clips(ctx, set_v, items)
+    build_memories(ctx.api, JOB_TIMEOUT_S)
     judged = truth_rows(ctx.truth, ctx.set_v, 'people') if ctx.truth else []
     label = excluded_label(ctx, items, judged) if judged else None
     records: list[dict[str, Any]] = []
@@ -257,6 +317,8 @@ def row_memories(ctx: Ctx) -> list[dict[str, Any]]:
     """Each clip's frames match its source span, speech is audible and the music sits at least 6 dB below
     it, and no clip is of an excluded person (the worst clip of the 10 memories decides each bar)."""
     records = json.loads((ctx.work / MEMORIES_NAME).read_text())
+    dates_path = ctx.work / DATES_NAME
+    dated = len(json.loads(dates_path.read_text())) if dates_path.is_file() else None
     clips = [c for r in records for c in r['clips']]
     sound = [
         c
@@ -267,7 +329,7 @@ def row_memories(ctx: Ctx) -> list[dict[str, Any]]:
     flagged = [c['in_excluded_span'] for c in clips]
     n = len(records)
     return [
-        judge_threshold(MEMORY_CLIP_SSIM, min((c['ssim'] for c in clips if c['ssim'] is not None), default=None), n, clips=len(clips)),
+        judge_threshold(MEMORY_CLIP_SSIM, min((c['ssim'] for c in clips if c['ssim'] is not None), default=None), n, clips=len(clips), dated_clips=dated),
         judge_threshold(MEMORY_MUSIC_BELOW_SPEECH_DB, min(ducks, default=None), n, clips_with_sound=len(sound)),
         judge_threshold(MEMORY_SPEECH_AUDIBLE, min((c['speech_lufs'] for c in sound), default=None), n),
         judge_threshold(

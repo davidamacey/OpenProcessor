@@ -242,11 +242,62 @@ def _memory_ctx(
         {
             f'/library/memories/m{k}/renders': {'render_id': 'r1', 'job_id': 'j1'}
             for k in range(n_memories)
-        },
+        }
+        | {'/library/media/capture_time': {}},
     )
     ctx = fx.make_ctx(api, set_v, tmp_path)
     ctx.run_ffmpeg = ffmpeg
     return ctx
+
+
+@pytest.fixture(autouse=True)
+def builds(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The product's event and memories builds are the memories kit's ``build``; here it only records."""
+    calls: list[Any] = []
+
+    def record(api: Any, timeout: float) -> int:
+        calls.append(list(api.calls))
+        return 1
+
+    monkeypatch.setattr(ve_rows_judged, 'build_memories', record)
+    return calls
+
+
+def test_clip_dates_are_fixed_and_fall_on_a_few_distinct_days() -> None:
+    names = [f'c{n:02d}.mp4' for n in range(ve_rows_judged.DATED_CLIPS)]
+    dates = ve_rows_judged.clip_dates(names)
+    assert dates == ve_rows_judged.clip_dates(names)  # no clock, no randomness
+    assert len(set(dates.values())) == len(names)
+    assert len({d[:10] for d in dates.values()}) == ve_rows_judged.DATED_DAYS
+    assert all(len(d) == len('2023-06-10T10:00:00') and 'Z' not in d for d in dates.values())
+
+
+def test_prepare_memories_dates_the_clips_then_builds_then_renders(
+    tmp_path: Path, builds: list[Any]
+) -> None:
+    ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg())
+    ve_rows_judged.prepare_memories(ctx)
+    dated = [c for c in ctx.api.calls if c[1] == '/library/media/capture_time']
+    assert dated == [
+        (
+            'POST',
+            '/library/media/capture_time',
+            {'selection': {'media_ids': ['i1']}, 'set_taken_local': '2023-06-10T10:00:00'},
+        )
+    ]
+    assert json.loads((tmp_path / 'memories_dates.json').read_text()) == {
+        'a.mp4': '2023-06-10T10:00:00'
+    }
+    assert len(builds) == 1  # one build, after the dates and before any memory is read
+    assert builds[0][-1][:2] == ('POST', '/library/media/capture_time')
+    assert not any(c[1] == '/library/memories' for c in builds[0])
+
+
+def test_prepare_memories_refuses_when_no_set_v_clip_is_in_the_library(tmp_path: Path) -> None:
+    ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg())
+    ctx.api.gets['/library/timeline/photos'] = {'photos': [], 'next_cursor': None}
+    with pytest.raises(SystemExit):
+        ve_rows_judged.prepare_memories(ctx)
 
 
 def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path) -> None:
@@ -283,6 +334,13 @@ def test_score_memories_passes_matching_frames_audible_speech_and_ducked_music(
     assert {r['verdict'] for r in ve_rows_judged.row_memories(_records(tmp_path, [_clip()]))} == {
         'pass'
     }
+
+
+def test_score_memories_names_how_many_clips_the_kit_dated(tmp_path: Path) -> None:
+    ctx = _records(tmp_path, [_clip()])
+    assert ve_rows_judged.row_memories(ctx)[0]['dated_clips'] is None
+    (tmp_path / 'memories_dates.json').write_text(json.dumps({'a.mp4': 'x', 'b.mp4': 'y'}))
+    assert ve_rows_judged.row_memories(ctx)[0]['dated_clips'] == 2
 
 
 def test_score_memories_fails_each_broken_fact(tmp_path: Path) -> None:
