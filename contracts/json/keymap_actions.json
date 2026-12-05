@@ -24,6 +24,28 @@
       "modifiable": false
     },
     {
+      "context": "global",
+      "default": [
+        "pagedown"
+      ],
+      "description": "Move to the next item of a list that loads as you scroll.",
+      "group": "next",
+      "id": "global.feed_next_item",
+      "label": "Next item in a long list",
+      "modifiable": true
+    },
+    {
+      "context": "global",
+      "default": [
+        "pageup"
+      ],
+      "description": "Move to the previous item of a list that loads as you scroll.",
+      "group": "prev",
+      "id": "global.feed_previous_item",
+      "label": "Previous item in a long list",
+      "modifiable": true
+    },
+    {
       "context": "review",
       "default": [
         "n"

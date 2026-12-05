@@ -15,6 +15,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -406,6 +412,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -799,6 +811,12 @@
    "global.close_overlay": [
     "q"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -1191,6 +1209,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "ctrl+ctrl+x"
@@ -1587,6 +1611,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "q",
@@ -1992,6 +2022,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "tab",
     "shift+tab"
@@ -2372,6 +2408,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -2765,6 +2807,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "escape"
    ],
@@ -3156,6 +3204,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "ctrl+w"
@@ -3549,6 +3603,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "q",
@@ -3944,6 +4004,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -4348,6 +4414,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -4723,6 +4795,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -5137,6 +5215,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "d"
@@ -5615,6 +5699,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "k"
    ],
@@ -6001,6 +6091,12 @@
    "global.shortcuts_overlay": [],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -6394,6 +6490,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "d"
    ],
@@ -6781,6 +6883,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -7196,6 +7304,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -7616,6 +7730,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -7995,6 +8115,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -8383,6 +8509,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -8783,6 +8915,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
@@ -9203,6 +9341,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -9603,6 +9747,12 @@
    "global.close_overlay": [
     "escape"
    ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
+   ],
    "review.skip": [
     "n"
    ],
@@ -9982,6 +10132,12 @@
    ],
    "global.close_overlay": [
     "escape"
+   ],
+   "global.feed_next_item": [
+    "pagedown"
+   ],
+   "global.feed_previous_item": [
+    "pageup"
    ],
    "review.skip": [
     "n"
