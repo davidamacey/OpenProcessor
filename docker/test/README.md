@@ -228,5 +228,9 @@ OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<engine p
     .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 ```
 
+The `video` profile (`video-engine-0`) mounts the source weights from
+`${OP_MODEL_CACHE_DIR:-<checkout>}/pytorch_models/video`, the same variable and folder layout as
+`docker-compose.yml`, so the harness and the stack share one model cache.
+
 The engine's pure-geometry and pipeline checks (`tests/frame_engine_tests/`) stay in the offline
 suite: they run the engine's code against stand-ins for CuPy, nvJPEG and Triton.
