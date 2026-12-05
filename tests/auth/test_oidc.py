@@ -534,6 +534,34 @@ def test_the_role_claim_absent_changes_nothing_without_a_mapping(sso: Sso) -> No
     assert 'oidc_claims_applied' not in sso.world.kinds()
 
 
+def test_an_oidc_sign_in_ends_the_session_it_was_made_with(sso: Sso) -> None:
+    first = sso.sign_in(subject='ann')
+    old = _cookie(first, SESSION_COOKIE)
+    assert old
+    reply, browser = sso.begin()
+    code, state = sso.provider.authorize(reply.headers['location'], subject='ann')
+    headers = {'cookie': f'{oidc.FLOW_COOKIE}={browser}; {SESSION_COOKIE}={old}'}
+    second = sso.client.get(
+        CALLBACK, params={'code': code, 'state': state}, headers=headers, follow_redirects=False
+    )
+    assert second.status_code == 303
+    new = _cookie(second, SESSION_COOKIE)
+    assert new
+    assert new != old
+    assert (
+        sso.client.get(
+            '/curation/auth/session', headers={'cookie': f'{SESSION_COOKIE}={old}'}
+        ).status_code
+        == 401
+    )
+    assert (
+        sso.client.get(
+            '/curation/auth/session', headers={'cookie': f'{SESSION_COOKIE}={new}'}
+        ).status_code
+        == 200
+    )
+
+
 def test_without_a_configured_role_claim_the_admin_group_promotes_nobody(sso: Sso) -> None:
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP]})
     assert _only_person(sso).role == 'user'

@@ -48,8 +48,14 @@ async def _record_failed(
     )
 
 
-async def sign_in_with_password(email: str, password: str, context: audit.AuditContext) -> SignedIn:
-    """Check an email and password; 401 ``login_failed`` for every failure, else a new session."""
+async def sign_in_with_password(
+    email: str,
+    password: str,
+    context: audit.AuditContext,
+    replaces: SessionRecord | None = None,
+) -> SignedIn:
+    """Check an email and password; 401 ``login_failed`` for every failure, else a new session that
+    replaces the one the request presented (``replaces``)."""
     wanted = email.strip()
     if not account_settings().password_sign_in:
         raise AccountRefusalError(401, 'login_failed')
@@ -83,6 +89,7 @@ async def sign_in_with_password(email: str, password: str, context: audit.AuditC
             now=now,
             ip=context.ip,
             user_agent=context.user_agent,
+            replaces=replaces,
         )
         await audit.record_in(
             session,

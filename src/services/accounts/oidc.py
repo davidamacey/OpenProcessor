@@ -231,9 +231,11 @@ async def callback(
     provider_error: str | None,
     browser_secret: str | None,
     request_origin: str | None,
+    replaces: SessionRecord | None = None,
 ) -> Finished:
     """The provider sent the browser back. Every refusal is 4xx ``oidc_failed`` (or a code the sign-in
-    page words): the reason is audited, never shown."""
+    page words): the reason is audited, never shown. A sign-in ends the session the request presented
+    (``replaces``)."""
     settings = account_settings()
     config = _config(settings)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
@@ -277,7 +279,7 @@ async def callback(
         if flow.kind == 'oidc_reauth':
             issued = await _confirm(config, flow, claims, context, now)
         else:
-            issued = await _sign_in(config, settings, claims, context, now)
+            issued = await _sign_in(config, settings, claims, context, now, replaces)
     except AccountRefusalError as refusal:
         await _refuse(context, refusal.code, kind=kind, actor=flow.user_key)
         raise
@@ -418,6 +420,7 @@ async def _sign_in(
     claims: dict[str, Any],
     context: audit.AuditContext,
     now: dt.datetime,
+    replaces: SessionRecord | None,
 ) -> IssuedSession:
     async with credential_tx('oidc sign-in') as session:
         user = await accounts.user_by_oidc(session, config.issuer, str(claims['sub']))
@@ -437,6 +440,7 @@ async def _sign_in(
             now=now,
             ip=context.ip,
             user_agent=context.user_agent,
+            replaces=replaces,
         )
         await oidc_flows.set_session_issuer(session, issued.session_key, config.issuer)
         await audit.record_in(

@@ -162,6 +162,50 @@ def _signed_in(client: TestClient, world: World, **user: object) -> tuple[str, i
     return _token(_login(client, person.email)), person.user_key
 
 
+def test_a_password_sign_in_ends_the_session_it_was_made_with(
+    client: TestClient, world: World
+) -> None:
+    """Session renewal on authentication (OWASP Session Management Cheat Sheet, ASVS 7.2.4): the
+    token presented with a sign-in is refused afterwards and the new one answers."""
+    person = world.add_user()
+    old = _token(_login(client, person.email))
+    renewed = client.post(
+        LOGIN,
+        json={'email': person.email, 'password': PASSWORD},
+        headers={**HEADERS, **cookie_header(old)},
+    )
+    assert renewed.status_code == 200
+    new = _raw_token(set_cookies(renewed)[0])
+    assert new != old
+    refused = client.get('/curation/auth/session', headers=cookie_header(old))
+    assert (refused.status_code, refused.json()['detail']['error']) == (401, 'session_expired')
+    assert client.get('/curation/auth/session', headers=cookie_header(new)).status_code == 200
+
+
+def test_a_failed_sign_in_leaves_the_presented_session_alone(
+    client: TestClient, world: World
+) -> None:
+    person = world.add_user()
+    old = _token(_login(client, person.email))
+    wrong = client.post(
+        LOGIN,
+        json={'email': person.email, 'password': 'not the password at all'},
+        headers={**HEADERS, **cookie_header(old)},
+    )
+    assert wrong.status_code == 401
+    assert client.get('/curation/auth/session', headers=cookie_header(old)).status_code == 200
+
+
+def test_a_sign_in_with_a_dead_cookie_still_signs_in(client: TestClient, world: World) -> None:
+    person = world.add_user()
+    again = client.post(
+        LOGIN,
+        json={'email': person.email, 'password': PASSWORD},
+        headers={**HEADERS, **cookie_header('a-token-nobody-issued')},
+    )
+    assert again.status_code == 200
+
+
 def test_the_session_route_answers_the_person_and_a_missing_cookie_is_401(
     client: TestClient, world: World
 ) -> None:

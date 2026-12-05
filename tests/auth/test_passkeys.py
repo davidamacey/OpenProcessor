@@ -632,6 +632,31 @@ def test_a_valid_sign_in_makes_a_passkey_session_and_records_the_count(
     assert world.users[person.user_key].last_sign_in_at is not None
 
 
+def test_a_passkey_sign_in_ends_the_session_it_was_made_with(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    login = client.post(
+        '/curation/auth/login',
+        json={'email': person.email, 'password': PASSWORD},
+        headers={'origin': LOCAL},
+    )
+    old = set_cookies(login)[0].split(';', 1)[0].split('=', 1)[1]
+    served = _post(client, '/curation/auth/passkey/sign_in/options', old).json()
+    assertion = auth.get(served['options'], user_handle=person.id.bytes, counter=9)
+    answer = _post(
+        client,
+        '/curation/auth/passkey/sign_in/verify',
+        old,
+        flow_id=served['flow_id'],
+        credential=assertion,
+    )
+    assert answer.status_code == 200, answer.text
+    assert client.get('/curation/auth/session', headers=cookie_header(old)).status_code == 401
+    new = set_cookies(answer)[0].split(';', 1)[0].split('=', 1)[1]
+    assert client.get('/curation/auth/session', headers=cookie_header(new)).status_code == 200
+
+
 def test_a_ceremony_signs_in_once(client: TestClient, world: World, store: Store) -> None:
     person, auth = _enrol(client, world)
     served = _post(client, '/curation/auth/passkey/sign_in/options').json()
