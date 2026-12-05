@@ -32,7 +32,7 @@ const locations: Loc[] = [
 ].map((m) => ({ selector: m[1]!, body: m[2]!, index: m.index! }));
 
 const SECURITY = 'include /etc/nginx/snippets/security-headers.conf;';
-const NO_REFERRER = 'add_header Referrer-Policy "no-referrer" always;';
+const NO_REFERRER = 'set $op_referrer_policy "no-referrer";';
 const NO_INDEX = 'add_header X-Robots-Tag "noindex, nofollow, noarchive" always;';
 
 const isPage = (l: Loc) => l.selector === '= /s' || l.selector === '^~ /s/';
@@ -101,16 +101,32 @@ describe('every share location', () => {
     expect(shareLocations.length).toBe(5);
   });
 
-  it('includes the security headers, then keeps the page out of referrers and search engines', () => {
+  it('includes the security headers, keeps the page out of referrers and search engines', () => {
     for (const l of shareLocations) {
       expect(l.body, l.selector).toContain(SECURITY);
       expect(l.body, l.selector).toContain(NO_REFERRER);
       expect(l.body, l.selector).toContain(NO_INDEX);
-      // the snippet sets Referrer-Policy too: the later header is the one a browser keeps
-      expect(l.body.indexOf(SECURITY), l.selector).toBeLessThan(
-        l.body.indexOf(NO_REFERRER),
-      );
     }
+  });
+
+  it('send one Referrer-Policy: the snippet adds it, the location only chooses its value', () => {
+    // two add_header lines of one name are two header fields, which a browser reads as a
+    // comma-joined list (P15-11); a location sets the variable the snippet's single line uses
+    const snippet = frontend('nginx-security-headers.conf');
+    const adds = (text: string) => [
+      ...text.matchAll(/^\s*add_header Referrer-Policy /gm),
+    ];
+    expect(adds(snippet)).toHaveLength(1);
+    expect(snippet).toContain('add_header Referrer-Policy $op_referrer_policy always;');
+    expect(conf).toMatch(
+      /^ {4}set \$op_referrer_policy "strict-origin-when-cross-origin";$/m,
+    );
+    for (const l of shareLocations) {
+      expect(adds(l.body), l.selector).toHaveLength(0);
+      expect(l.body.match(/set \$op_referrer_policy /g), l.selector).toHaveLength(1);
+    }
+    // the variable is defined before the first include of the snippet at the server level
+    expect(conf.indexOf('set $op_referrer_policy')).toBeLessThan(conf.indexOf(SECURITY));
   });
 
   it('adds no Cache-Control to an API answer: the API says no-store for JSON and private for pictures', () => {
