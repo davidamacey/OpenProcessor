@@ -139,7 +139,7 @@ describe('selectIdsInLasso', () => {
 });
 
 describe('colourForIndex', () => {
-  it('maps a served slot to a palette colour and wraps past the palette', () => {
+  it('maps a served slot to a palette color and wraps past the palette', () => {
     expect(colourForIndex(0)).toBe(colourForIndex(PALETTE_SIZE));
     expect(colourForIndex(1)).not.toBe(colourForIndex(0));
     expect(colourForIndex(-1)).toBe(colourForIndex(PALETTE_SIZE - 1));
@@ -210,7 +210,7 @@ describe('classifyRebuildPoll', () => {
     expect(classifyRebuildPoll('running', false)).toBe('running');
   });
 
-  it('keeps polling a queued, paused or cancelling job', () => {
+  it('keeps polling a queued, paused or canceling job', () => {
     for (const s of ['queued', 'paused', 'cancelling']) {
       expect(classifyRebuildPoll(s, true)).toBe('running');
       expect(classifyRebuildPoll(s, false)).toBe('running');

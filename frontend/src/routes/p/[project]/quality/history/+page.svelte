@@ -62,7 +62,7 @@
       >
         {#snippet action()}
           <a class="btn btn-primary" href={resolve(projectHref('/workspace'))}>
-            Start labelling
+            Start labeling
           </a>
         {/snippet}
       </EmptyState>

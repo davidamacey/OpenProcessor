@@ -44,7 +44,7 @@
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
     <p class="text-body text-fg-1" data-testid="audit-pending-summary">
       <span class="tabular-nums">{(audited + pending).toLocaleString()}</span> drawn ·
-      <span class="tabular-nums">{audited.toLocaleString()}</span> labelled ·
+      <span class="tabular-nums">{audited.toLocaleString()}</span> labeled ·
       <span class="tabular-nums">{pending.toLocaleString()}</span> waiting
     </p>
     <span class="grow"></span>

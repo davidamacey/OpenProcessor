@@ -90,12 +90,12 @@ describe('VideoPane', () => {
     await vi.waitFor(() => expect(q(el, 'video-player')).not.toBeNull());
   });
 
-  it('says the served analysis words while the video is analysed', async () => {
+  it('says the served analysis words while the video is analyzed', async () => {
     api.getVideo.mockResolvedValue(
       detail({
         analysis: {
           state: 'analysing',
-          words: 'Analysing this video.',
+          words: 'Analyzing this video.',
           progress: 0.5,
           windows_done: 1,
           windows_total: 2,
@@ -108,7 +108,7 @@ describe('VideoPane', () => {
     );
     const el = mountUi(VideoPane, { imageId: 'i1' });
     await vi.waitFor(() =>
-      expect(q(el, 'video-analysis-words')!.textContent).toBe('Analysing this video.'),
+      expect(q(el, 'video-analysis-words')!.textContent).toBe('Analyzing this video.'),
     );
   });
 

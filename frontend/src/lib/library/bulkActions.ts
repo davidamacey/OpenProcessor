@@ -38,8 +38,8 @@ function annotate(change: Partial<AnnotationSet>, done: Act['done']): Act {
 
 /** The words of the acts every screen shares (the bar, the viewer, the people menu, the toasts). */
 export const ACT_LABELS = {
-  favourite: 'Add to favourites',
-  unfavourite: 'Remove from favourites',
+  favourite: 'Add to favorites',
+  unfavourite: 'Remove from favorites',
   trash: 'Move to trash',
   lock: 'Move to locked folder',
   hidePerson: 'Hide from people',
@@ -48,8 +48,8 @@ export const ACT_LABELS = {
 
 /** The acts the bar and the keys run directly; the More menu lists the rest. */
 export const ACTS = {
-  favourite: annotate({ favourite: true }, (n) => `${n} added to favourites`),
-  unfavourite: annotate({ favourite: false }, (n) => `${n} removed from favourites`),
+  favourite: annotate({ favourite: true }, (n) => `${n} added to favorites`),
+  unfavourite: annotate({ favourite: false }, (n) => `${n} removed from favorites`),
   pick: annotate({ pick: 'pick' }, (n) => `${n} marked as picks`),
   reject: annotate({ pick: 'reject' }, (n) => `${n} marked as rejects`),
   unflag: annotate({ pick: 'none' }, (n) => `${n} no longer marked`),

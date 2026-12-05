@@ -10,7 +10,7 @@ describe('classifyProbePoll', () => {
     expect(classifyProbePoll('running')).toBe('running');
   });
 
-  it('failed and cancelled are terminal, distinct outcomes', () => {
+  it('failed and canceled are terminal, distinct outcomes', () => {
     expect(classifyProbePoll('failed')).toBe('failed');
     expect(classifyProbePoll('cancelled')).toBe('cancelled');
   });
@@ -24,7 +24,7 @@ describe('classifyProbePoll', () => {
     expect(classifyProbePoll('some_future_status')).toBe('failed');
   });
 
-  it('keeps polling a queued, paused or cancelling job and reads the served end states', () => {
+  it('keeps polling a queued, paused or canceling job and reads the served end states', () => {
     for (const s of ['queued', 'paused', 'cancelling']) {
       expect(classifyProbePoll(s)).toBe('running');
     }

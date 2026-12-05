@@ -117,7 +117,7 @@ describe('ObjectList', () => {
     add.mockRestore();
   });
 
-  it('rings a row in the colour of the detector that found its box', () => {
+  it('rings a row in the color of the detector that found its box', () => {
     const detectors = [
       { id: 'a@1', name: 'a', version: '1', label: 'a (1)', n_boxes: 1 },
       { id: 'b', name: 'b', version: null, label: 'b', n_boxes: 1 },
@@ -133,7 +133,7 @@ describe('ObjectList', () => {
     expect(mark('y')).not.toContain('outline-detector');
   });
 
-  it('names the list and says what the square colour means', () => {
+  it('names the list and says what the square color means', () => {
     render([
       row({ cropId: 'a', tone: 'validated' }),
       row({ cropId: 'b', tone: 'machine' }),
@@ -144,9 +144,9 @@ describe('ObjectList', () => {
     const help =
       target.querySelector('[data-testid="object-list-help"]')?.textContent ?? '';
     expect(help).toContain('checked by a person');
-    expect(help).toContain('labelled by the machine');
+    expect(help).toContain('labeled by the machine');
     expect(
       target.querySelector('li[data-crop-id="b"] button')?.getAttribute('title'),
-    ).toBe('Labelled by the machine, not checked yet');
+    ).toBe('Labeled by the machine, not checked yet');
   });
 });

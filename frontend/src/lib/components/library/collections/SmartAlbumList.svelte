@@ -60,7 +60,7 @@
 <PageShell width="full" data-testid="smart-albums-page">
   <PageHeader
     title="Smart albums"
-    description="Albums that fill themselves with every photo matching a rule, such as favourites from last summer."
+    description="Albums that fill themselves with every photo matching a rule, such as favorites from last summer."
   >
     {#snippet actions()}
       {#if !empty}

@@ -17,6 +17,6 @@ export const VLM_ACTIVE_COPY: ActivePanelCopy = {
     label: 'Turn off',
     title: 'Turn off the VLM for this project',
     blurb:
-      'No VLM labelling runs for this project until an endpoint is activated again. Labels already written are kept.',
+      'No VLM labeling runs for this project until an endpoint is activated again. Labels already written are kept.',
   },
 };

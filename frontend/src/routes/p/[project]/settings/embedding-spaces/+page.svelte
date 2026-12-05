@@ -38,7 +38,7 @@
     build: 'Build started',
     promote: 'Promoted',
     retire: 'Retiring',
-    cancel: 'Build cancelled',
+    cancel: 'Build canceled',
   };
 </script>
 

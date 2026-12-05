@@ -205,17 +205,17 @@ describe('the info panel people', () => {
     expect(panel.querySelector('[data-testid=info-face-age]')).toBeNull();
   });
 
-  it('says no one was recognised in a photo with no faces', () => {
+  it('says no one was recognized in a photo with no faces', () => {
     const panel = mountUi(InfoPanel, { photo });
     expect(panel.querySelector('[data-testid=info-people]')?.textContent).toContain(
-      'No people were recognised',
+      'No people were recognized',
     );
   });
 
   it('leaves the people of a video without faces to the list under the player', () => {
     const panel = mountUi(InfoPanel, { photo: { ...photo, media_kind: 'video' } });
     expect(panel.querySelector('[data-testid=info-people]')).toBeNull();
-    expect(panel.textContent).not.toContain('No people were recognised');
+    expect(panel.textContent).not.toContain('No people were recognized');
   });
 });
 

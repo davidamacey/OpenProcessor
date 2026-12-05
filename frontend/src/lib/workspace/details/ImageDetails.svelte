@@ -100,7 +100,7 @@
       </dl>
       <p class="text-meta text-fg-1 tabular-nums" data-testid="image-details-items">
         {counts.items.toLocaleString()} detection{counts.items === 1 ? '' : 's'} · {counts.labeled.toLocaleString()}
-        labelled{#if counts.in_holdout > 0}
+        labeled{#if counts.in_holdout > 0}
           · {counts.in_holdout.toLocaleString()} in the test holdout (not listed){/if}
       </p>
       <div class="flex flex-wrap items-center gap-2">

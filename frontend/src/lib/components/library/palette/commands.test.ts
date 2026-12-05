@@ -11,8 +11,8 @@ const presets = [
   },
   {
     preset_id: 'recent',
-    title: 'Recent favourites',
-    help: 'Favourites from this year.',
+    title: 'Recent favorites',
+    help: 'Favorites from this year.',
     rule: { match: 'all', rules: [] },
   },
 ];
@@ -34,7 +34,7 @@ describe('the commands', () => {
     const made = commands.filter((c) => c.kind === 'preset');
     expect(made.map((c) => c.label)).toEqual([
       'New smart album: Large files',
-      'New smart album: Recent favourites',
+      'New smart album: Recent favorites',
     ]);
     expect(made[0]!.href).toBe('/p/holiday/library/smart-albums/new?preset=big_files');
     expect(made[0]!.hint).toBe('Photos of 20 MB or more.');

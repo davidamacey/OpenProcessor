@@ -3,7 +3,7 @@ import { JOB_STATUSES } from '$lib/types_jobs';
 import { isLatestJobStatus, jobPhase } from './jobPhase';
 
 describe('jobPhase', () => {
-  it('keeps polling while the job is queued, running, paused or cancelling', () => {
+  it('keeps polling while the job is queued, running, paused or canceling', () => {
     for (const s of ['queued', 'running', 'paused', 'cancelling']) {
       expect(jobPhase(s)).toBe('active');
     }
@@ -19,7 +19,7 @@ describe('jobPhase', () => {
     expect(jobPhase('something_new')).toBe('failed');
   });
 
-  it('recognises idle and every job status, nothing else', () => {
+  it('recognizes idle and every job status, nothing else', () => {
     for (const s of ['idle', ...JOB_STATUSES]) expect(isLatestJobStatus(s)).toBe(true);
     expect(isLatestJobStatus('done')).toBe(false);
     expect(isLatestJobStatus(null)).toBe(false);

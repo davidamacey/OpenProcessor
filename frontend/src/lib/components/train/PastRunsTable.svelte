@@ -58,7 +58,7 @@
             <th class="w-24 px-3 py-2 text-left">Status</th>
             <th
               class="w-28 px-3 py-2 text-right"
-              title="The run's served eval.map50, labelled by eval.split (test split when the frozen-holdout pass ran, val when it fell back)"
+              title="The run's served eval.map50, labeled by eval.split (test split when the frozen-holdout pass ran, val when it fell back)"
             >
               mAP50
             </th>

@@ -148,7 +148,7 @@ def _summary():
         )
         for cid, label, total in [
             ('validated', 'Validated', 120),
-            ('needs_labeling', 'Needs labelling', 7),
+            ('needs_labeling', 'Needs labeling', 7),
             ('detector_proposals', 'Detector proposals not decided', 5),
         ]
     ]

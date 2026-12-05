@@ -383,7 +383,7 @@
     <ul
       class="flex max-h-24 flex-wrap items-center gap-x-3 gap-y-1 overflow-y-auto text-caption text-fg-2"
       data-testid="embedding-legend"
-      aria-label="Colour legend: one colour per class"
+      aria-label="Color legend: one color per class"
     >
       {#each legend as e (e.colour_index)}
         <li class="flex items-center gap-1" data-testid="embedding-legend-entry">

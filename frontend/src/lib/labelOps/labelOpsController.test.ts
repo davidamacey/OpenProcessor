@@ -256,7 +256,7 @@ describe('LabelOpsController', () => {
     expect(deps.list).toHaveBeenCalledTimes(2);
   });
 
-  it('cancelling the dry run discards it without writing', async () => {
+  it('canceling the dry run discards it without writing', async () => {
     const { ctl, deps } = make();
     await ctl.load();
     ctl.open('a');

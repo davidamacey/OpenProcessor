@@ -148,7 +148,7 @@ def test_colour_chips_are_the_served_colours_and_one_press_filters(stub, page, a
     expect(_filters(page).get_by_test_id('colour-sentence')).to_have_text(COLOUR_SENTENCE)
     chips.nth(0).click()
     expect(page).to_have_url(re.compile(r'colour=red'))
-    expect(page.get_by_test_id('filter-chip')).to_have_text('Colour: Red')
+    expect(page.get_by_test_id('filter-chip')).to_have_text('Color: Red')
     expect(chips.nth(0)).to_have_attribute('aria-pressed', 'true')
     page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     assert any(q.get('colour') == ['red'] for q in live.timeline_reads)

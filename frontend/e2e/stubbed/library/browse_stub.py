@@ -99,13 +99,13 @@ COLOURS = [
     ('blue', 'Blue', '#1976d2'),
     ('white', 'White', '#f5f5f5'),
 ]
-COLOUR_SENTENCE = '1,200 photos have no colours yet; ingest them again to give them some.'
+COLOUR_SENTENCE = '1,200 photos have no colors yet; ingest them again to give them some.'
 
 PRESETS = [
     (
         'recent_favourites',
-        'Favourites I have not archived',
-        'Photos you marked as favourites that are not archived.',
+        'Favorites I have not archived',
+        'Photos you marked as favorites that are not archived.',
     ),
     ('big_files', 'Large files', 'Photos of 20 MB or more.'),
 ]

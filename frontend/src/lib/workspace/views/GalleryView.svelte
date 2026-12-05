@@ -88,7 +88,7 @@
       data-testid="chip-has-unlabeled"
       onclick={() => (gallery.unlabeledOnly = !gallery.unlabeledOnly)}
     >
-      Has unlabelled objects
+      Has unlabeled objects
     </button>
     <DuplicatesControl value={ws.url.nearDup} onchange={(v) => ws.setNearDup(v)} />
     {#if gallery.sortOptions.length > 0}

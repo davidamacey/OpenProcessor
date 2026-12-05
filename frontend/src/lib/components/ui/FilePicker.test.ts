@@ -87,7 +87,7 @@ describe('FilePicker', () => {
     expect(onchange.mock.lastCall![0]).toHaveLength(2);
   });
 
-  it('a cancelled pick that clears the list says so and reports no files', () => {
+  it('a canceled pick that clears the list says so and reports no files', () => {
     const { el, input, onchange } = mountPicker();
     pick(input, [file('trip.ics')]);
     pick(input, []);

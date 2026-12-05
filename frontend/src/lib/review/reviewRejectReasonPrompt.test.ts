@@ -53,7 +53,7 @@ describe('the reject-reason prompt is real DOM, not a native window.prompt()', (
     );
   });
 
-  it('cancelling resolves null (reject still proceeds with no reason, matching the old Cancel behavior) rather than throwing', () => {
+  it('canceling resolves null (reject still proceeds with no reason, matching the old Cancel behavior) rather than throwing', () => {
     const fn = src.match(/function cancelRejectReasonPrompt\(\)[\s\S]*?\n {2}\}/)?.[0];
     expect(fn).not.toBeUndefined();
     expect(fn).toMatch(/rejectReasonPromptResolve\?\.\(null\)/);

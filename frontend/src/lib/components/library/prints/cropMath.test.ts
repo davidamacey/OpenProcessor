@@ -22,7 +22,7 @@ describe('crop geometry', () => {
     expect(far[2]! - far[0]!).toBeCloseTo(0.4);
   });
 
-  it("zooms about the crop's centre without changing its shape in pixels", () => {
+  it("zooms about the crop's center without changing its shape in pixels", () => {
     const photoAspect = 1.5;
     const crop = [0.2, 0.1, 0.8, 0.9] as const;
     const aspect = pixelAspect(crop, photoAspect);

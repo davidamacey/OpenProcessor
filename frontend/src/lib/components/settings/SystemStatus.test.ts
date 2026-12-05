@@ -82,7 +82,7 @@ const SERVED: ServedStatus = {
     },
     {
       key: 'vlm',
-      label: 'Labelling model (VLM)',
+      label: 'Labeling model (VLM)',
       ok: true,
       level: 'ok',
       level_label: 'OK',
@@ -201,7 +201,7 @@ describe('System status', () => {
               level: 'off' as const,
               level_label: 'Not set up',
               detail:
-                'Needed only for labelling in projects; turn on the vlm tier to use it.',
+                'Needed only for labeling in projects; turn on the vlm tier to use it.',
             }
           : r,
       ),
@@ -212,7 +212,7 @@ describe('System status', () => {
     const vlm = rowOf(el, 'vlm')!;
     expect(vlm.textContent).toContain('Not set up');
     expect(vlm.textContent).not.toContain('Not reachable');
-    expect(vlm.textContent).toContain('Needed only for labelling in projects');
+    expect(vlm.textContent).toContain('Needed only for labeling in projects');
     expect(vlm.querySelector('.chip')!.className).not.toContain('danger');
   });
 

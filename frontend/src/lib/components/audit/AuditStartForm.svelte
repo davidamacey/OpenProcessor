@@ -22,8 +22,8 @@
   <div>
     <h2 class="text-title font-semibold">Draw a sample</h2>
     <p class="text-meta text-fg-2">
-      Picks machine-labelled crops that no human has validated, spread over the detector's
-      classes. Labelling them (in Review or from the list below) is what measures the
+      Picks machine-labeled crops that no human has validated, spread over the detector's
+      classes. Labeling them (in Review or from the list below) is what measures the
       detector and the VLM. Drawing a sample never changes a class.
     </p>
   </div>

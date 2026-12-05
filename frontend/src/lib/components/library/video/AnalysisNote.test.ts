@@ -5,7 +5,7 @@ import AnalysisNote from './AnalysisNote.svelte';
 
 const analysis = (over: Partial<VideoAnalysis>): VideoAnalysis => ({
   state: 'analysing',
-  words: 'Analysing this video.',
+  words: 'Analyzing this video.',
   progress: 0.4,
   windows_done: 2,
   windows_total: 5,
@@ -21,17 +21,17 @@ const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}
 describe('AnalysisNote', () => {
   it('says the served words and shows the share done while it analyses', () => {
     const el = note(analysis({}));
-    expect(q(el, 'video-analysis-words')!.textContent).toBe('Analysing this video.');
+    expect(q(el, 'video-analysis-words')!.textContent).toBe('Analyzing this video.');
     expect(q(el, 'video-analysis-progress')!.getAttribute('aria-valuenow')).toBe('40');
   });
 
   it('shows no bar before the length is known, and none when waiting', () => {
     expect(q(note(analysis({ progress: null })), 'video-analysis-progress')).toBeNull();
     const waiting = note(
-      analysis({ state: 'waiting', words: 'Waiting to be analysed.', progress: null }),
+      analysis({ state: 'waiting', words: 'Waiting to be analyzed.', progress: null }),
     );
     expect(q(waiting, 'video-analysis-words')!.textContent).toBe(
-      'Waiting to be analysed.',
+      'Waiting to be analyzed.',
     );
   });
 

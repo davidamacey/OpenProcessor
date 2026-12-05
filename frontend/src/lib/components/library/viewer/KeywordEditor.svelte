@@ -108,7 +108,7 @@
 
 <EditDialog
   title="Edit keywords"
-  help="Add keywords to organise photos, or take some away. Nothing is written until you apply."
+  help="Add keywords to organize photos, or take some away. Nothing is written until you apply."
   {session}
   applyLabel="Apply keywords"
   valid={request !== null}

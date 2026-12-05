@@ -63,7 +63,7 @@ def test_space_shift_arrows_and_keys_act_on_the_selection(stub, page, app_url):
     expect(page.get_by_test_id('bulk-count')).to_have_text('3 photos selected')
     assert _focused(page) == photo_id(first, 2)
     page.keyboard.press('f')
-    expect(page.get_by_text('3 photos added to favourites')).to_be_visible()
+    expect(page.get_by_text('3 photos added to favorites')).to_be_visible()
     body = [b for m, p, b in stub.calls if p.endswith('/annotations')][-1]
     assert body['selection']['image_ids'] == [photo_id(first, i) for i in range(3)]
 

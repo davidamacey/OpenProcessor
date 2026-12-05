@@ -51,7 +51,7 @@ export const PRESET_KINDS: readonly PresetKind[] = [
     title: 'Near-duplicate profiles',
     noun: 'near-duplicate profile',
     blurb:
-      'The thresholds that decide near-duplicates and leaks for the image and item levels: dedup and leak cosine, largest group, neighbours.',
+      'The thresholds that decide near-duplicates and leaks for the image and item levels: dedup and leak cosine, largest group, neighbors.',
   },
 ];
 

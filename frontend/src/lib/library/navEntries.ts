@@ -51,7 +51,7 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
   },
   {
     id: 'favourites',
-    label: 'Favourites',
+    label: 'Favorites',
     path: '/library/albums/favourites',
     icon: 'favourite',
     group: 'library',

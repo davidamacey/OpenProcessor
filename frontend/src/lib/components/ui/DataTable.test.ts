@@ -123,7 +123,7 @@ describe('DataTable', () => {
     expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
   });
 
-  it('a table with an acts column stacks in a narrow container: blocks, labelled cells, nothing pinned', () => {
+  it('a table with an acts column stacks in a narrow container: blocks, labeled cells, nothing pinned', () => {
     const el = mountUi(DataTableHarness, { withActs: true });
     expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
     expect(el.querySelector('thead')!.className).toContain('@max-4xl:sr-only');

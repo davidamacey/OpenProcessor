@@ -45,7 +45,7 @@ def test_the_create_dialog_posts_the_kind_chosen(stub, page, app_url):
     page.get_by_test_id('project-row-default').wait_for(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('projects-create').click()
     kind = page.get_by_test_id('create-project-kind')
-    expect(kind.get_by_role('radio', name='Labelling workspace')).to_be_checked()
+    expect(kind.get_by_role('radio', name='Labeling workspace')).to_be_checked()
     expect(page.get_by_test_id('create-project-kind-help')).to_contain_text('train a model')
     shot(page, 'create-dialog-workspace', widths=WIDTHS)
 

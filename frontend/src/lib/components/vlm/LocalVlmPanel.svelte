@@ -40,7 +40,7 @@
   const columns: Column<VlmCatalogEntry>[] = [
     { id: 'model', label: 'Model', value: (e) => e.choice.label },
     { id: 'repo', label: 'Source', value: (e) => e.hf_repo, full: (e) => e.hf_repo },
-    { id: 'license', label: 'Licence', value: (e) => e.license },
+    { id: 'license', label: 'License', value: (e) => e.license },
     { id: 'size', label: 'Size', value: (e) => e.params_b ?? 0, numeric: true },
     { id: 'memory', label: 'Memory (GB)', value: (e) => e.vram_gb, numeric: true },
     { id: 'disk', label: 'Disk (GB)', value: (e) => e.disk_gb ?? 0, numeric: true },

@@ -44,7 +44,7 @@ afterEach(() => {
   getTrainManifestMock.mockReset();
 });
 
-describe('RunResults — val vs test labelling', () => {
+describe('RunResults — val vs test labeling', () => {
   it('labels the eval figures by the served eval.split', async () => {
     getTrainManifestMock.mockResolvedValue(trainManifestFixture);
     const el = renderRunResults(trainStatusFixture);
@@ -123,7 +123,7 @@ describe('RunResults — last_epoch_metric/best_checkpoint_metric (OpenProcessor
     expect(overallLine?.textContent).not.toContain('0.936');
   });
 
-  it('renders the served eval.head as a labelled fact', () => {
+  it('renders the served eval.head as a labeled fact', () => {
     getTrainManifestMock.mockResolvedValue(trainManifestFixture);
     const el = renderRunResults(trainStatusFixtureW1);
     expect(el.textContent).toContain('head: end2end');

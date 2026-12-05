@@ -32,7 +32,7 @@ describe('sourceBadge', () => {
     );
   });
 
-  it('gives the open_vocab role its own sky tone, labelled by the catalog', () => {
+  it('gives the open_vocab role its own sky tone, labeled by the catalog', () => {
     const b = sourceBadge(
       'open_vocab_target',
       false,

@@ -78,7 +78,7 @@
       </Button>
     </div>
   {:else if shown.length === 0}
-    <p class="text-body text-fg-3" data-testid="things-none">Nothing recognised</p>
+    <p class="text-body text-fg-3" data-testid="things-none">Nothing recognized</p>
   {:else}
     <ul class="flex flex-col gap-1" data-testid="things-list">
       {#each shown as thing (thing.meaning_id)}

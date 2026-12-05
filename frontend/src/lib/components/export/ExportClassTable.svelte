@@ -52,7 +52,7 @@
     { id: 'class_name', label: 'Class' },
     {
       id: 'count',
-      label: 'Labelled',
+      label: 'Labeled',
       numeric: true,
       title:
         'Photos with an object of this class. Regions are not counted here, so this can differ from the Classes page.',

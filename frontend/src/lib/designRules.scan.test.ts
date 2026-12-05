@@ -250,7 +250,7 @@ describe('the patterns catch each spelling (negative controls)', () => {
     expect(CLOSE_GLYPH.test('<dd>{w}×{h}</dd>')).toBe(false);
     expect(CLOSE_GLYPH.test('{n} model × {m} dataset')).toBe(false);
   });
-  it('pixel text sizes and raw colours', () => {
+  it('pixel text sizes and raw colors', () => {
     expect(PIXEL_TEXT.test('class="text-[10px] p-1"')).toBe(true);
     expect(PIXEL_TEXT.test('class="text-caption"')).toBe(false);
     expect(RAW_COLOUR.test('class="hover:bg-zinc-800"')).toBe(true);
@@ -342,7 +342,7 @@ describe('product source', () => {
     expect(offenders((c) => PIXEL_TEXT.test(c), 'none')).toEqual([]);
   });
 
-  it('colours from the tokens, never a raw palette class', () => {
+  it('colors from the tokens, never a raw palette class', () => {
     expect(offenders((c) => RAW_COLOUR.test(c), 'colour')).toEqual([]);
   });
 

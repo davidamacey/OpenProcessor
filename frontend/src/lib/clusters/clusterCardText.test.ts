@@ -8,7 +8,7 @@ describe('cluster card display text (visual audit C1/K4)', () => {
     expect(displayNoText({})).toBe('');
   });
 
-  it('dominant share reads the label share, labelled as such', () => {
+  it('dominant share reads the label share, labeled as such', () => {
     expect(dominantShareText({ dominant_pct: 1 })).toBe('100% of labeled');
     expect(dominantShareText({ dominant_pct: null })).toBeNull();
   });

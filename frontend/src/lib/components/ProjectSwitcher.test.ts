@@ -259,7 +259,7 @@ describe('ProjectSwitcher', () => {
             ?.textContent === name,
       )!;
 
-    it('splits the list into two labelled groups, libraries first', async () => {
+    it('splits the list into two labeled groups, libraries first', async () => {
       render();
       await open();
       const libs = group('Photo libraries');

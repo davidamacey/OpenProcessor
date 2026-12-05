@@ -129,7 +129,7 @@ FORMATS: dict[str, Any] = {
         'completed': 'Done',
         'completed_with_errors': 'Done with errors',
         'failed': 'Failed',
-        'cancelled': 'Cancelled',
+        'cancelled': 'Canceled',
         'interrupted': 'Interrupted',
         'undoing': 'Undoing',
         'undone': 'Undone',

@@ -115,7 +115,7 @@ describe('gateway sub-path locations', () => {
     }
   });
 
-  it('honours per-service upstream overrides', () => {
+  it('honors per-service upstream overrides', () => {
     const g = render({
       OP_GATEWAY_SUBPATHS: 'true',
       GRAFANA_UPSTREAM: 'http://gf:3001',

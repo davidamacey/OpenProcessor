@@ -31,7 +31,7 @@ def test_albums_list_shows_favourites_first_with_served_counts(stub, page, app_u
     expect(page.get_by_role('heading', level=1)).to_have_text('Albums')
     cards = page.locator('[data-testid=favourites-card], [data-testid=album-card]')
     expect(cards).to_have_count(len(c.albums))
-    expect(cards.first).to_contain_text('Favourites')
+    expect(cards.first).to_contain_text('Favorites')
     expect(cards.first).to_have_attribute('href', f'{ALBUMS}/favourites')
     expect(page.get_by_test_id('album-card').first).to_contain_text('Portugal 2019')
     expect(page.get_by_test_id('album-card').first).to_contain_text('120 photos')
@@ -43,8 +43,8 @@ def test_albums_list_shows_favourites_first_with_served_counts(stub, page, app_u
 def test_the_sidebar_favourites_link_opens_the_served_favourites_album(stub, page, app_url):
     c = serve_collections(stub)
     _open(page, app_url, LIBRARY_URL, 'photo-tile')
-    page.get_by_test_id('sidebar-nav').get_by_role('link', name='Favourites').click()
-    expect(page.get_by_role('heading', level=1)).to_have_text('Favourites')
+    page.get_by_test_id('sidebar-nav').get_by_role('link', name='Favorites').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Favorites')
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     # Favourites reads the favourite photos; it cannot be edited or deleted.
     assert c.lib.photo_requests[-1]['favourite'] == ['true']
@@ -160,13 +160,13 @@ def test_a_failed_favourites_says_favourites_not_album(stub, page, app_url):
         'GET', r'/library/timeline/buckets$', (500, {'detail': 'The photos could not be read.'})
     )
     _open(page, app_url, f'{ALBUMS}/favourites', 'error-state')
-    expect(page.get_by_test_id('error-state')).to_contain_text('Your favourites did not load')
+    expect(page.get_by_test_id('error-state')).to_contain_text('Your favorites did not load')
     stub.on('GET', r'/library/albums$', (500, {'detail': 'The albums could not be read.'}))
     page.goto(f'{app_url}{ALBUMS}/favourites')
     expect(page.get_by_test_id('error-state')).to_contain_text(
-        'Your favourites did not load', timeout=ACTION_TIMEOUT_MS
+        'Your favorites did not load', timeout=ACTION_TIMEOUT_MS
     )
-    expect(page.get_by_role('heading', level=1)).to_have_text('Favourites')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Favorites')
     page.goto(f'{app_url}{ALBUMS}/{PORTUGAL_ID}')
     stub.on('GET', rf'/library/albums/{PORTUGAL_ID}$', (500, {'detail': 'no'}))
     page.reload()
@@ -192,6 +192,6 @@ def test_a_list_with_only_favourites_offers_new_album_and_says_it_is_the_only_al
     # No card says "you have none" above a card: a line says Favourites is the only album so far.
     expect(page.get_by_test_id('empty-state')).to_have_count(0)
     expect(page.get_by_test_id('albums-only-favourites')).to_contain_text(
-        'Favourites is your only album so far'
+        'Favorites is your only album so far'
     )
     expect(page.get_by_test_id('new-album')).to_be_visible()

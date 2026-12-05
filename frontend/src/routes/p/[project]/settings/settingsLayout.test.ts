@@ -130,7 +130,7 @@ describe('Settings layout', () => {
     const el = mountUi(Layout, { children: snip('<p>body</p>') });
     await settle();
     const scope = el.querySelector('[data-testid="settings-scope"]')!;
-    expect(scope.textContent).toContain('Labelling AI');
+    expect(scope.textContent).toContain('Labeling AI');
     expect(scope.textContent).toContain('Project');
   });
 

@@ -599,7 +599,7 @@ describe('PrintEditor: the acts on a page', () => {
     expect(q('remove-dialog')).toBeNull();
   });
 
-  it('keeps the page when the removal is cancelled', async () => {
+  it('keeps the page when the removal is canceled', async () => {
     api.getPrint.mockResolvedValue(three());
     mountUi(PrintEditor, { printId: 'p1' });
     await settle();

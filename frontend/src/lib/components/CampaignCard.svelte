@@ -94,7 +94,7 @@
         onclick={() => onCancel(campaignId)}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel campaign'}
+        {cancelling ? 'Canceling…' : 'Cancel campaign'}
       </button>
     {/if}
   </header>

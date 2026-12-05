@@ -98,7 +98,7 @@
     busy = true;
     const done = await accountAct(
       () => restoreAdminUser(user.user_id),
-      'Deletion cancelled',
+      'Deletion canceled',
     );
     busy = false;
     if (!done) return;

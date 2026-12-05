@@ -409,7 +409,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     const currentState = (): IngestRunState => state;
     if (cancelRequested) {
       if (currentState() !== 'error') state = 'cancelled';
-      toastStore.info('Upload run cancelled');
+      toastStore.info('Upload run canceled');
     } else if (currentState() !== 'error') {
       state = 'done';
       toastStore.success('Upload run complete');

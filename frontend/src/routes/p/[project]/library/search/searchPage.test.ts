@@ -20,7 +20,7 @@ vi.mock('$lib/api_libraryBrowse', () => ({
       colours: [{ name: 'red', label: 'Red', swatch: '#d32f2f' }],
       without_colours: 0,
       without_colours_capped: false,
-      sentence: 'Every photo has its colours.',
+      sentence: 'Every photo has its colors.',
     }),
   ),
   getColourPhotos: vi.fn(),
@@ -77,7 +77,7 @@ async function settle(): Promise<void> {
   }
 }
 
-describe('the search page with one colour picked', () => {
+describe('the search page with one color picked', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'ResizeObserver',
@@ -99,7 +99,7 @@ describe('the search page with one colour picked', () => {
     });
   });
 
-  it("shows the colour's list, strongest first, from its own route", async () => {
+  it("shows the color's list, strongest first, from its own route", async () => {
     visit('/p/demo/library/search?colour=red');
     const el = mountUi(Page);
     await settle();
@@ -112,7 +112,7 @@ describe('the search page with one colour picked', () => {
     expect(el.querySelector('[data-testid="search-echo"]')).toBeNull();
   });
 
-  it('reads the search, not the colour list, once words are typed', async () => {
+  it('reads the search, not the color list, once words are typed', async () => {
     vi.mocked(getSearch).mockResolvedValue({
       photos: [],
       next_cursor: null,

@@ -75,7 +75,7 @@
     </dl>
     {#if ctl.phase === 'done' && ctl.written}
       <p class="mt-3 text-body text-fg-1" role="status" data-testid="adopt-result">
-        Labelled {formatCount(ctl.outcome?.updated ?? 0)} items.
+        Labeled {formatCount(ctl.outcome?.updated ?? 0)} items.
         {#if ctl.written.remaining > 0}
           {formatCount(ctl.written.remaining)} more are left: adopt again.
         {/if}

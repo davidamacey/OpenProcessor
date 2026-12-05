@@ -39,7 +39,7 @@
     [
       `${size.toLocaleString()} items`,
       card?.labelled_share != null
-        ? `${Math.round(card.labelled_share * 100)}% labelled`
+        ? `${Math.round(card.labelled_share * 100)}% labeled`
         : null,
       card?.label_agreement != null
         ? `agreement ${Math.round(card.label_agreement * 100)}%`

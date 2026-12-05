@@ -98,7 +98,7 @@ describe('embedding space wrappers', () => {
     });
   });
 
-  it('a run is read and cancelled by id; abandon is sent only when true', async () => {
+  it('a run is read and canceled by id; abandon is sent only when true', async () => {
     setScopedPrefix(PROJECT);
     const read = capture();
     await getEmbeddingReindexRun('r1');

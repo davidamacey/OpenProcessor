@@ -40,7 +40,7 @@ SUGGESTION_SENTENCE = 'You rejected 9 of 10 matches from this calendar. Turn it 
 ACCEPT_SENTENCE = 'You accepted 10 of 10 matches from this calendar. Accept its matches for you?'
 SENTENCE_STALE_EVENT = 'The event changed since you opened it. Reload and try again.'
 SENTENCE_NO_PHOTOS = 'That entry has no photos to make an album from.'
-SENTENCE_CANCELLED = 'The Google sign-in was cancelled; nothing was connected.'
+SENTENCE_CANCELLED = 'The Google sign-in was canceled; nothing was connected.'
 SENTENCE_STALE_SIGN_IN = 'That sign-in has expired. Press Connect Google Calendar to start again.'
 SENTENCE_STALE_SETTINGS = 'The settings changed since you opened them. Reload and try again.'
 

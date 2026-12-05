@@ -167,7 +167,7 @@ describe('BoxLayer', () => {
     });
   });
 
-  describe('detector colours', () => {
+  describe('detector colors', () => {
     const detectors = [
       { id: 'a@1', name: 'a', version: '1', label: 'a (1)', n_boxes: 1 },
       { id: 'b', name: 'b', version: null, label: 'b', n_boxes: 1 },
@@ -180,7 +180,7 @@ describe('BoxLayer', () => {
     const ring = (el: HTMLElement, id: string) =>
       el.querySelector<HTMLElement>(`[data-crop-id="${id}"]`)!.className;
 
-    it('rings each box in the colour of the detector that found it', () => {
+    it('rings each box in the color of the detector that found it', () => {
       const el = render({ boxes, detectors });
       expect(ring(el, 'fromA')).toContain('outline-detector-1');
       expect(ring(el, 'fromB')).toContain('outline-detector-2');

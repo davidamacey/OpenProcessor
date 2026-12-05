@@ -11,15 +11,15 @@ export function labelOpTitle(op: LabelOp): string {
   const cls = op.class_name;
   switch (op.kind) {
     case 'label':
-      return cls ? `Labelled ${items} as ${cls}` : `Labelled ${items}`;
+      return cls ? `Labeled ${items} as ${cls}` : `Labeled ${items}`;
     case 'move':
       return cls ? `Moved ${items} to ${cls}` : `Moved ${items}`;
     case 'adopt_detector':
       return `Adopted the detector's classes for ${items}`;
     case 'assist_loop_propagate':
       return cls
-        ? `Assist loop labelled ${items} as ${cls}`
-        : `Assist loop labelled ${items}`;
+        ? `Assist loop labeled ${items} as ${cls}`
+        : `Assist loop labeled ${items}`;
     case 'assist_loop_review':
       return `Assist loop review of ${items}`;
     case 'accept_machine':

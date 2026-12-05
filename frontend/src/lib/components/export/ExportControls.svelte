@@ -53,14 +53,14 @@
     </label>
     <label
       class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
-      title="Drop any exported image that still has an unvalidated or otherwise unlabelled object on it, instead of letting the detector learn that object as background."
+      title="Drop any exported image that still has an unvalidated or otherwise unlabeled object on it, instead of letting the detector learn that object as background."
     >
       <input
         type="checkbox"
         bind:checked={run.requireFullyLabeled}
         class="h-4 w-4 cursor-pointer accent-accent"
       />
-      Only images whose every object is labelled
+      Only images whose every object is labeled
     </label>
     <label
       class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
@@ -155,7 +155,7 @@
       objects in
       <span class="text-fg-1 tabular-nums">{formatCount(run.preview.image_count)}</span>
       images{run.preview.images_dropped_not_fully_labeled > 0
-        ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labelled`
+        ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labeled`
         : ''}.
     </p>
     {#if run.preview.warning && !run.blockingReasons.some( (r) => run.preview?.warning?.includes(r) )}
@@ -282,7 +282,7 @@
         data-testid="export-quality"
       >
         {#if run.exportState.require_fully_labeled_images != null}
-          <dt class="text-fg-3">Only fully labelled photos</dt>
+          <dt class="text-fg-3">Only fully labeled photos</dt>
           <dd class="text-fg-1">
             {run.exportState.require_fully_labeled_images ? 'on' : 'off'}
           </dd>
@@ -292,14 +292,14 @@
             class="text-fg-3"
             title="Objects on exported photos the export did not label; they are learned as background."
           >
-            Unlabelled objects on exported photos
+            Unlabeled objects on exported photos
           </dt>
           <dd class="text-fg-1 tabular-nums">
             {formatCount(run.exportState.unlabeled_items_on_exported_images)}
           </dd>
         {/if}
         {#if run.exportState.images_with_unlabeled_items != null}
-          <dt class="text-fg-3">Photos with an unlabelled object</dt>
+          <dt class="text-fg-3">Photos with an unlabeled object</dt>
           <dd class="text-fg-1 tabular-nums">
             {formatCount(run.exportState.images_with_unlabeled_items)}
           </dd>
@@ -307,9 +307,9 @@
         {#if run.exportState.images_dropped_not_fully_labeled != null}
           <dt
             class="text-fg-3"
-            title="Photos left out because only fully labelled photos was on (0 when it was off)."
+            title="Photos left out because only fully labeled photos was on (0 when it was off)."
           >
-            Photos left out (not fully labelled)
+            Photos left out (not fully labeled)
           </dt>
           <dd class="text-fg-1 tabular-nums">
             {formatCount(run.exportState.images_dropped_not_fully_labeled)}

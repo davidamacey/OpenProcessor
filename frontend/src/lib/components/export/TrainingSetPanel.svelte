@@ -71,7 +71,7 @@
           >
             {formatCount(d.n_objects)}{plus(d.counts_capped)} objects, {formatCount(
               d.n_labelled,
-            )}{plus(d.counts_capped)} labelled
+            )}{plus(d.counts_capped)} labeled
           </span>
           <label
             class="flex min-h-6 touch:min-h-11 items-center gap-2 text-meta text-fg-1"

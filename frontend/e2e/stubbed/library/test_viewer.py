@@ -148,7 +148,7 @@ def test_favourite_key_writes_and_offers_undo(stub, page, app_url):
         page.keyboard.press('f')
     expect(fav).to_have_attribute('aria-pressed', 'true')
     assert photo_id(first, 3) in v.favourite
-    expect(page.get_by_text('1 photo added to favourites')).to_be_visible()
+    expect(page.get_by_text('1 photo added to favorites')).to_be_visible()
     page.keyboard.press('f')
     expect(fav).to_have_attribute('aria-pressed', 'false')
 

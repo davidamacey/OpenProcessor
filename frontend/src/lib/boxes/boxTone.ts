@@ -20,7 +20,7 @@ export function boxToneClass(tone: BoxTone, labelKind?: string): string {
 
 const TONE_LABEL: Record<BoxTone, string> = {
   validated: 'Checked by a person',
-  machine: 'Labelled by the machine, not checked yet',
+  machine: 'Labeled by the machine, not checked yet',
   unlabeled: 'No label yet',
   holdout: 'Kept back for testing',
   rejected: 'Rejected',

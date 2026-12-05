@@ -99,7 +99,7 @@ afterEach(() => {
 });
 
 describe('ImageEditor', () => {
-  it('shows the served image, its objects, the position and the neighbours', async () => {
+  it('shows the served image, its objects, the position and the neighbors', async () => {
     await render();
     expect(target.querySelector('h1')!.textContent).toBe('street.jpg');
     expect(

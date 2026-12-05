@@ -65,7 +65,7 @@ def test_a_range_over_months_is_one_write_with_one_undo(stub, page, app_url):
     expected = lib.months[0].count + sum(m.count for m in lib.months[1:12]) + 1
     expect(page.get_by_test_id('bulk-count')).to_have_text(f'{expected:,} photos selected')
     page.get_by_test_id('bulk-favourite').click()
-    expect(page.get_by_text(f'{expected:,} photos added to favourites')).to_be_visible()
+    expect(page.get_by_text(f'{expected:,} photos added to favorites')).to_be_visible()
     # The single photos and the months are one request, so one operation and one undo.
     bodies = _sent(stub, '/library/photos/annotations')
     assert len(bodies) == 1, bodies
@@ -98,7 +98,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
     page.get_by_test_id('bulk-more').click()
     expect(page.get_by_role('menuitem')).to_have_text(
         [
-            'Remove from favourites',
+            'Remove from favorites',
             'Mark as pick',
             'Mark as reject',
             'Clear pick or reject',

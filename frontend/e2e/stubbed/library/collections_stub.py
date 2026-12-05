@@ -109,7 +109,7 @@ PORTUGAL_ID = 'a-portugal'
 RULE_FIELDS = [
     {
         'field': 'favourite',
-        'label': 'Favourite',
+        'label': 'Favorite',
         'value_kind': 'bool',
         'operators': ['is'],
         'value_source_url': None,
@@ -168,13 +168,13 @@ def default_collections(lib: Library) -> Collections:
     return Collections(
         lib=lib,
         albums=[
-            album(FAVOURITES_ID, 'Favourites', lib.total // 9, kind='favourites'),
+            album(FAVOURITES_ID, 'Favorites', lib.total // 9, kind='favourites'),
             album(PORTUGAL_ID, 'Portugal 2019', 120, description='Two weeks in June'),
             album('a-family', 'Family', 48, sort='taken_desc'),
             album('a-empty', 'Road trip', 0),
         ],
         smart_albums=[
-            smart_album('s-summer', 'Summer favourites', 52),
+            smart_album('s-summer', 'Summer favorites', 52),
             smart_album('s-cars', 'Cars in Lisbon', 10_000, count_capped=True, kind='saved_search'),
         ],
         keywords=[

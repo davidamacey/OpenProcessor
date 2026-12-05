@@ -19,7 +19,7 @@ const settle = async () => {
 beforeEach(() => uploadGpx.mockReset());
 
 describe('GpxUploadDialog file field', () => {
-  it('uses the kit file picker: a labelled Upload GPX files button over a hidden multiple input with its accept', async () => {
+  it('uses the kit file picker: a labeled Upload GPX files button over a hidden multiple input with its accept', async () => {
     mountUi(GpxUploadDialog, { mediaIds: ['p1'], onclose: vi.fn(), onchanged: vi.fn() });
     await settle();
     const input = document.querySelector<HTMLInputElement>(

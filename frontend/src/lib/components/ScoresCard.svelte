@@ -204,7 +204,7 @@
     cancelling = true;
     try {
       await cancelScores();
-      toastStore.info('Curation-score compute cancelled.');
+      toastStore.info('Curation-score compute canceled.');
     } catch (e) {
       toastStore.error(`Cancel failed: ${apiErrorText(e)}`);
     } finally {
@@ -314,7 +314,7 @@
         onclick={() => void cancelCompute()}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel'}
+        {cancelling ? 'Canceling…' : 'Cancel'}
       </button>
     {/if}
   </div>

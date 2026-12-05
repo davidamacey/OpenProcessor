@@ -128,7 +128,7 @@ describe('EmbeddingSpacesState follows the runs the list names', () => {
     expect(await st.cancel(done, false)).toBe(false);
   });
 
-  it('follows a queued, paused or cancelling run too, and one run only once', async () => {
+  it('follows a queued, paused or canceling run too, and one run only once', async () => {
     const queued = space({ run_id: 'run-5', run_mode: 'backfill', run_status: 'queued' });
     const { st, deps } = setup({
       getEmbeddingSpaces: vi.fn().mockResolvedValue([queued]),
@@ -214,7 +214,7 @@ describe('EmbeddingSpacesState', () => {
     expect(deps.getEmbeddingSpaces.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('a queued, running, paused or cancelling job keeps being read', async () => {
+  it('a queued, running, paused or canceling job keeps being read', async () => {
     const { st, deps } = setup();
     deps.getEmbeddingReindexRun
       .mockResolvedValueOnce(run({ job_status: 'queued' }))

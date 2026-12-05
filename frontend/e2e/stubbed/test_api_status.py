@@ -46,8 +46,8 @@ SERVICES = {
         _service('disk', 'Disk space', '62.0% of the data volume is free'),
         _service(
             'vlm',
-            'Labelling model (VLM)',
-            'Needed only for labelling in projects; turn on the vlm tier to use it.',
+            'Labeling model (VLM)',
+            'Needed only for labeling in projects; turn on the vlm tier to use it.',
             level='off',
             level_label='Not set up',
         ),

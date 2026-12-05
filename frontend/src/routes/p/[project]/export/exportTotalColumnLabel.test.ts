@@ -15,13 +15,13 @@ const src = readFileSync(
   'utf-8',
 );
 
-describe('the /export Total column is labeled as the labelled (class_id) count', () => {
-  it('the column header says "Labelled", not a bare "Total"', () => {
-    expect(src).toMatch(/id: 'count',\s*label: 'Labelled'/);
+describe('the /export Total column is labeled as the labeled (class_id) count', () => {
+  it('the column header says "Labeled", not a bare "Total"', () => {
+    expect(src).toMatch(/id: 'count',\s*label: 'Labeled'/);
   });
 
   it('carries a tooltip distinguishing it from the sidebar/classes Total column', () => {
-    const idx = src.indexOf("label: 'Labelled'");
+    const idx = src.indexOf("label: 'Labeled'");
     const after = src.slice(idx, idx + 400);
     expect(after).toMatch(/can differ from the Classes page/);
   });

@@ -109,7 +109,7 @@ describe.each(Object.entries(subscribers))('%s subscription', (_name, subscribe)
     expect(FakeEventSource.instances).toHaveLength(n + 2);
   });
 
-  it('stops for good on close(), cancelling a pending reconnect', () => {
+  it('stops for good on close(), canceling a pending reconnect', () => {
     const sub = subscribe();
     last().onerror?.(new Event('error'));
     sub.close();

@@ -24,7 +24,7 @@ from fixtures.wire import library_model as model
 
 SENTENCE_NOT_LOADED = (
     'Not downloaded. A photo names its town only. Downloading adds the nearest landmark within '
-    '100 metres, such as a park, a museum or a station.'
+    '100 meters, such as a park, a museum or a station.'
 )
 SENTENCE_LOADED = 'Loaded: about 310,000 places of interest, 2026-11-18.0.'
 SENTENCE_OFFER = 'Downloads up to 375 MB and uses about 730 MB of database space once loaded.'
@@ -37,7 +37,7 @@ SENTENCE_NOT_PUBLISHED = (
     'downloaded. The places already loaded are unchanged.'
 )
 SENTENCE_UNAVAILABLE = 'The places of interest are not available right now.'
-LICENCE = 'The names come from Overture Maps places, which carry three permissive licences.'
+LICENCE = 'The names come from Overture Maps places, which carry three permissive licenses.'
 CREDIT = 'Places of interest by the Overture Maps Foundation (https://overturemaps.org).'
 JOB_ID = '4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78'
 

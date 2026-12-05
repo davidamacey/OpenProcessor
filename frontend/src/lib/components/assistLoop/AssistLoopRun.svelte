@@ -26,10 +26,10 @@
     queued: 'Queued for the worker',
     running: 'Running',
     paused: 'Paused',
-    cancelling: 'Cancelling (the requests in flight finish first)',
+    cancelling: 'Canceling (the requests in flight finish first)',
     completed: 'Completed',
     completed_with_errors: 'Completed with errors',
-    cancelled: 'Cancelled',
+    cancelled: 'Canceled',
     failed: 'Failed',
     interrupted: 'Interrupted (the worker stopped); resume to continue',
   };

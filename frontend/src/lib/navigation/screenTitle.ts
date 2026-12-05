@@ -59,7 +59,7 @@ function nameOf(pathname: string, routeId: string): string | null {
   if (libraryPath && routeId.includes('/library')) {
     if (routeId.endsWith('/library/[...screen]')) return null;
     if (libraryPath.startsWith('/library/albums/') && routeId.endsWith('[albumId]')) {
-      return entryOf(libraryPath)?.id === 'favourites' ? 'Favourites' : 'Album';
+      return entryOf(libraryPath)?.id === 'favourites' ? 'Favorites' : 'Album';
     }
     return entryOf(libraryPath)?.label ?? null;
   }

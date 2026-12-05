@@ -1,6 +1,6 @@
 # Media fixtures for the stubbed video tests
 
-Generated test patterns (no third-party footage, so no licence applies beyond this repository's):
+Generated test patterns (no third-party footage, so no license applies beyond this repository's):
 ffmpeg's `testsrc2` picture (640x360, 30 fps) with a 440 Hz `sine` tone, 6 seconds, made with ffmpeg 6.1.1.
 
 | File                                                                       | Content                                                                                                                       |

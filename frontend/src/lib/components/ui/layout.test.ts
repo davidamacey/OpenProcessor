@@ -77,7 +77,7 @@ describe('PageHeader', () => {
 });
 
 describe('Card', () => {
-  it('is a padded surface, and a selected card gets a ring and a check, not colour alone', () => {
+  it('is a padded surface, and a selected card gets a ring and a check, not color alone', () => {
     const plain = mountUi(Card, { children: snip('<p>body</p>') }).firstElementChild!;
     expect(plain.className).toContain('surface');
     expect(plain.className).toContain('p-4');

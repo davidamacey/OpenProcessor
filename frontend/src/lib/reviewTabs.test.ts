@@ -33,7 +33,7 @@ describe('REVIEW_TABS', () => {
     expect(tabs.tabForQueue('regions')).toBe('regions');
   });
 
-  it('a served region profile adds one region tab labelled by its display_name', async () => {
+  it('a served region profile adds one region tab labeled by its display_name', async () => {
     const reg = await import('./annotations/registeredSlots');
     const tabs = await import('./reviewTabs');
     reg.installServedRegionProfile(WIDGET_TAG_PROFILE);

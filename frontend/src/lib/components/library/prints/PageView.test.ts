@@ -67,7 +67,7 @@ describe('PageView', () => {
     },
   );
 
-  it('draws the served texts and shapes in their served boxes, fonts and colours', () => {
+  it('draws the served texts and shapes in their served boxes, fonts and colors', () => {
     const root = mountUi(PageView, { page: page(), width: 210 });
     const text = el(root, 'page-text');
     expect(text.textContent).toBe('Alfama at dusk');

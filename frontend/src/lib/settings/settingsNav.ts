@@ -29,7 +29,7 @@ export interface SettingsSection {
 
 export const SETTINGS_GROUP_LABELS: Record<SettingsGroupId, string> = {
   project: 'Project',
-  labelling: 'Labelling AI',
+  labelling: 'Labeling AI',
   deployment: 'All projects',
   personal: 'Personal',
 };

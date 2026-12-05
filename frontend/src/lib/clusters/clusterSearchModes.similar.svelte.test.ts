@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe('runSimilar', () => {
-  it('shows the neighbours with their scores, scoped by the grid filter', async () => {
+  it('shows the neighbors with their scores, scoped by the grid filter', async () => {
     const hit = { id: 'n1', cluster_id: null, similarity_score: 0.8 } as unknown as Crop;
     searchSimilarCrops.mockResolvedValue({
       items: [hit],

@@ -200,7 +200,7 @@ export const PRESET_SCHEMAS = {
             },
             retry_backoff_s: {
               description:
-                'Wait before retrying a run that failed or was cancelled, in seconds.',
+                'Wait before retrying a run that failed or was canceled, in seconds.',
               minimum: 0,
               title: 'Retry Backoff S',
               type: 'integer',
@@ -574,7 +574,7 @@ export const PRESET_SCHEMAS = {
             },
             k: {
               default: 64,
-              description: 'Nearest neighbours searched per image.',
+              description: 'Nearest neighbors searched per image.',
               maximum: 256,
               minimum: 8,
               title: 'K',

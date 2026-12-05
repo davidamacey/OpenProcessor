@@ -144,7 +144,7 @@ describe('MapController', () => {
     expect(d.summary).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the served error when a cell cannot be summarised', async () => {
+  it('shows the served error when a cell cannot be summarized', async () => {
     const ctl = new MapController(
       host(),
       deps({ summary: vi.fn().mockRejectedValue(new Error('nope')) }),

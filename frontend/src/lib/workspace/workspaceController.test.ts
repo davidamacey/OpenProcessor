@@ -453,7 +453,7 @@ describe('WorkspaceController', () => {
       expect(c.lightbox?.imageId).toBe('c');
     });
 
-    it('has no neighbours where the view lists no images', async () => {
+    it('has no neighbors where the view lists no images', async () => {
       const c = make();
       await c.openLightbox('x');
       expect(c.lightboxNeighbour(1)).toBeNull();

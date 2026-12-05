@@ -117,7 +117,7 @@ export const CORE_COHORTS: CohortSpec[] = [
   },
   {
     id: 'needs_labeling',
-    label: 'Needs labelling',
+    label: 'Needs labeling',
     description: 'Assigned to this class but never human-validated',
     query: {
       kind: 'endpoint',

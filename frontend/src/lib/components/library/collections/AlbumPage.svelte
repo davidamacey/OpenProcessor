@@ -50,7 +50,7 @@
       if (isFavourites) {
         const page = await listAlbums(null, signal);
         const found = page.albums.find((a) => a.kind === 'favourites');
-        if (!found) throw new Error('The Favourites album was not served.');
+        if (!found) throw new Error('The Favorites album was not served.');
         album = found;
       } else {
         album = await getAlbum(albumId, signal);
@@ -101,9 +101,9 @@
   </PageShell>
 {:else if status === 'failed' || !album}
   <PageShell width="full">
-    <PageHeader title={isFavourites ? 'Favourites' : 'Album'} {back} />
+    <PageHeader title={isFavourites ? 'Favorites' : 'Album'} {back} />
     <ErrorState
-      title={isFavourites ? 'Your favourites did not load' : 'This album did not load'}
+      title={isFavourites ? 'Your favorites did not load' : 'This album did not load'}
       {error}
       onretry={() => void load()}
     />
@@ -118,7 +118,7 @@
       : (current.description ?? undefined)}
     {filter}
     failedTitle={current.kind === 'favourites'
-      ? 'Your favourites did not load'
+      ? 'Your favorites did not load'
       : 'The photos of this album did not load'}
   >
     {#snippet actions()}
@@ -149,11 +149,9 @@
     {#snippet empty()}
       <EmptyState
         icon={current.kind === 'favourites' ? 'favourite' : 'album'}
-        title={current.kind === 'favourites'
-          ? 'No favourites yet'
-          : 'This album is empty'}
+        title={current.kind === 'favourites' ? 'No favorites yet' : 'This album is empty'}
         description={current.kind === 'favourites'
-          ? 'Press the heart on a photo, or select photos and choose Favourite, and they appear here.'
+          ? 'Press the heart on a photo, or select photos and choose Favorite, and they appear here.'
           : 'Select photos in Photos and add them to this album.'}
       >
         {#snippet action()}

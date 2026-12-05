@@ -225,7 +225,7 @@ describe('getCurationSettings / putCurationDefaults', () => {
     expect(result.defaults).toEqual({});
   });
 
-  it('a stale expected_revision is recognised as the 409 revision_conflict', async () => {
+  it('a stale expected_revision is recognized as the 409 revision_conflict', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -459,7 +459,7 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     expect(job.scorers).toEqual([]);
   });
 
-  it('cancelScores POSTs to /scores/cancel and reports the served cancelled flag', async () => {
+  it('cancelScores POSTs to /scores/cancel and reports the served canceled flag', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         cancelled: true,

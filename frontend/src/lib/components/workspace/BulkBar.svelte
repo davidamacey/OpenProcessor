@@ -63,7 +63,7 @@
               : ''
           }.`
         : 'Mixed: the detector named more than one class here.');
-    return `${top} Labelling all ${actions.selected ?? card.size} as ${cls ?? 'one class'} also labels the others.`;
+    return `${top} Labeling all ${actions.selected ?? card.size} as ${cls ?? 'one class'} also labels the others.`;
   });
 
   const moreItems = $derived<MenuItem[]>([

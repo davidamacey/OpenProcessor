@@ -110,7 +110,7 @@ export function createDiverseSample(host: Host) {
     phase = 'idle';
     try {
       await cancelSelect();
-      message = 'Selection cancelled.';
+      message = 'Selection canceled.';
     } catch (e) {
       message = apiErrorText(e);
     }

@@ -149,8 +149,8 @@
                 {#if r.help}<p class="text-meta text-fg-2">{r.help}</p>{/if}
                 {#if (t.class_name ?? '') === ''}
                   <p class="text-caption text-fg-3" data-testid="discovery-hint">
-                    Empty: discovery mode, hits are stored as unlabelled proposals named
-                    by the prompt.
+                    Empty: discovery mode, hits are stored as unlabeled proposals named by
+                    the prompt.
                   </p>
                 {/if}
                 <input

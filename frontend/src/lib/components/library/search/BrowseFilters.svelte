@@ -42,7 +42,7 @@
 </script>
 
 <div class="px-3 pt-3 md:px-4" data-testid="browse-filters">
-  <Section title="Colour">
+  <Section title="Color">
     {#if colours.status === 'loading'}
       <Skeleton lines={2} />
     {:else if colours.status === 'failed'}

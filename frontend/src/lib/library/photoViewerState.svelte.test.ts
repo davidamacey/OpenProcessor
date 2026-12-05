@@ -78,7 +78,7 @@ describe('PhotoViewerState', () => {
     expect(reads()).toHaveLength(1);
   });
 
-  it('opens a photo with one neighbours read for a 13-tile strip', async () => {
+  it('opens a photo with one neighbors read for a 13-tile strip', async () => {
     const ids = Array.from({ length: 30 }, (_, i) => `p${i}`);
     serveContext(ids);
     const s = new PhotoViewerState();
@@ -151,7 +151,7 @@ describe('PhotoViewerState', () => {
     expect(reads().map((c) => [c[0], c[1].reach])).toEqual([['p6', STRIP_REACH]]);
   });
 
-  it('steps from the photo being opened, never from the last one, while its neighbours are read', async () => {
+  it('steps from the photo being opened, never from the last one, while its neighbors are read', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await s.show('p5', CTX);
@@ -226,7 +226,7 @@ describe('PhotoViewerState', () => {
     expect((s.error as Error).message).toBe('This photo is gone.');
   });
 
-  it('keeps the photo when only its neighbours fail: it opens, stepping is off', async () => {
+  it('keeps the photo when only its neighbors fail: it opens, stepping is off', async () => {
     serveContext(IDS);
     vi.mocked(getPhotoNeighbours).mockRejectedValue(new Error('no'));
     const s = new PhotoViewerState();
@@ -271,7 +271,7 @@ async function settle(s: PhotoViewerState, id: string, order = IDS, ctx = CTX) {
 }
 
 describe('PhotoViewerState: the filmstrip follows the photo that was clicked', () => {
-  it('a click opens exactly that photo, and the strip re-centres on it, tile after tile', async () => {
+  it('a click opens exactly that photo, and the strip re-centers on it, tile after tile', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await settle(s, 'p5');
@@ -309,7 +309,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     expect(s.nextId).toBeNull();
   });
 
-  it('a click on a photo outside the strip shows it in the strip while its neighbours load', async () => {
+  it('a click on a photo outside the strip shows it in the strip while its neighbors load', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await settle(s, 'p1');
@@ -370,7 +370,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     expect(s.nextId).toBe('p7');
   });
 
-  it('neighbours read in another context never fill this one (a filter changed under a read)', async () => {
+  it('neighbors read in another context never fill this one (a filter changed under a read)', async () => {
     serveContext(IDS);
     const FAVOURITES = ['p1', 'p3', 'p5', 'p7'];
     let late: () => void = () => {};
@@ -391,7 +391,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     expect(s.previousId).toBe('p5');
   });
 
-  it('asks every neighbour read in the list the gallery showed, and reads again when it changes', async () => {
+  it('asks every neighbor read in the list the gallery showed, and reads again when it changes', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     const filter = { ...NO_FILTER, favourite: true, keyword: ['trip'] };
@@ -424,7 +424,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
 });
 
 describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
-  it('each neighbour tile carries the URL the neighbours route served, with its c key', async () => {
+  it('each neighbor tile carries the URL the neighbors route served, with its c key', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await s.show('p4', CTX);
@@ -482,7 +482,7 @@ describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
       expect(s.preloadUrls).toEqual([preview('p3'), preview('p5')]);
     });
 
-    it('leave out a video neighbour and the ends of the list', async () => {
+    it('leave out a video neighbor and the ends of the list', async () => {
       serveContext(IDS);
       const s = new PhotoViewerState();
       await s.show('p0', CTX);

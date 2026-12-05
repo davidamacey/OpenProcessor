@@ -55,7 +55,7 @@ describe('ImageCard', () => {
     );
   });
 
-  it('shows no unlabelled chip when every detection has a class', () => {
+  it('shows no unlabeled chip when every detection has a class', () => {
     const el = render({
       card: imageCard({
         counts: { items: 3, labeled: 3, validated: 0, unlabeled: 0, in_holdout: 0 },

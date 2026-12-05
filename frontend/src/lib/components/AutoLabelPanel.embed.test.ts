@@ -180,7 +180,7 @@ describe('AutoLabelPanel queued job states', () => {
     await vi.waitFor(() => expect(pauseAutoLabel).toHaveBeenCalledTimes(1));
   });
 
-  it('shows cancelling without a second Cancel', async () => {
+  it('shows canceling without a second Cancel', async () => {
     vi.mocked(getAutoLabelStatus).mockResolvedValue(state('cancelling') as never);
     instance = mount(AutoLabelPanel, { target, props: {} });
     await vi.waitFor(() => {
