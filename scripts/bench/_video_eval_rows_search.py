@@ -33,6 +33,7 @@ from scripts.bench._video_eval_bars import (
     ratio,
 )
 from scripts.bench._video_eval_ctx import Ctx, Item, library_items, library_tiles
+from scripts.bench._video_eval_locked import check_locked_video
 from scripts.bench._video_eval_names import (
     ROUTE_CAPTION,
     ROUTE_EXCLUSION,
@@ -602,6 +603,42 @@ def _created_names(
     return seen, shots, unanalysed
 
 
+def _locked_row(
+    ctx: Ctx, items: dict[str, Item], names: dict[str, str], queries: list[str]
+) -> dict[str, Any]:
+    """The locked-video leak bar: one analysed video moved into the owner's locked folder, then what a key lists."""
+    if ctx.owner_session is None:
+        return judge_threshold(
+            EXCLUSION_LOCKED_LEAKS, None,
+            note='needs the library owner: pass --owner-email and --owner-password-file',
+        )  # fmt: skip
+    done = sorted(
+        n for n, i in items.items() if i.tile.get('media_kind') == 'video'
+        and i.detail.get('analysis', {}).get('state') == 'done'
+    )  # fmt: skip
+    if not done:
+        return judge_threshold(EXCLUSION_LOCKED_LEAKS, None, note='no analysed video to lock')
+    video = items[done[0]]
+    views = {
+        'timeline': lambda: _tile_names(library_tiles(ctx.api), names),
+        'search': lambda: {
+            n for q in queries for n in _tile_names(search_tiles(ctx.api, q), names)
+        },
+        'memories': lambda: _created_names(ctx, items, names)[0],
+    }
+    facts = check_locked_video(
+        ctx.owner_session(), ctx.project, ctx.api, video.image_id, views, video.name
+    )
+    if not facts.confirmed:
+        return judge_threshold(
+            EXCLUSION_LOCKED_LEAKS, None,
+            note=f'{video.name}: the owner session did not read annotations.locked true after the move',
+        )  # fmt: skip
+    return judge_threshold(
+        EXCLUSION_LOCKED_LEAKS, len(facts.leaked_on), facts.surfaces, file=video.name, leaked_on=facts.leaked_on
+    )  # fmt: skip
+
+
 def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
     """One person excluded at ``hide`` then ``block``: no video of theirs in the views (hide) or in a created
     output (both levels); a video not yet analysed is not in one while the rule exists."""
@@ -648,9 +685,7 @@ def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
         judge_threshold(EXCLUSION_HIDE_LEAKS, _leaks(view, truth_videos), inspected, label_videos=len(truth_videos)),
         judge_threshold(EXCLUSION_BLOCK_LEAKS, created_leaks, shots, level_after_patch=blocked['level']),
         judge_threshold(EXCLUSION_UNTRACKED_ELIGIBLE, len(hide_unanalysed) + len(block_unanalysed), shots),
-        judge_threshold(
-            EXCLUSION_LOCKED_LEAKS, None, note='the locked-video state is not served by a route this kit reads'
-        ),
+        _locked_row(ctx, items, names, queries),
     ]  # fmt: skip
 
 

@@ -82,6 +82,7 @@ if TYPE_CHECKING:
 
 from scripts.bench._video_eval_bars import BARS, row_exit_code
 from scripts.bench._video_eval_ctx import Ctx, HttpFetcher
+from scripts.bench._video_eval_locked import owner_login
 from scripts.bench._video_eval_names import ROUTE_ENCODER, check_names
 from scripts.bench._video_eval_people_stills import prepare_people_stills
 from scripts.bench._video_eval_rows_engine import (
@@ -279,6 +280,16 @@ def build_parser() -> argparse.ArgumentParser:
         '--reference-project',
         help='the reference library prepared by --prepare, for the moment ratio',
     )
+    ap.add_argument(
+        '--owner-email',
+        help='exclusion: the library owner, who signs in for the locked-folder check (a key cannot see locked items)',
+    )
+    ap.add_argument(
+        '--owner-password-file',
+        type=Path,
+        help="exclusion: a file holding the owner's password (read, never printed); the check sets a throwaway "
+        'PIN on the owner, moves one analysed video into the locked folder and back out',
+    )
     ap.add_argument('--timing', action='store_true', help='three repetitions and the load average')
     ap.add_argument('--bars', action='store_true', help='print every registered bar and exit')
     ap.add_argument('--check-names', type=Path, nargs='?', const=Path('contracts/openapi/curation.json'),
@@ -348,6 +359,9 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         else None,
         reference_map=reference_path_of(args.work, args.reference_project)
         if args.reference_project
+        else None,
+        owner_session=owner_login(args.api, args.owner_email, args.owner_password_file)
+        if args.owner_email and args.owner_password_file
         else None,
     )
 

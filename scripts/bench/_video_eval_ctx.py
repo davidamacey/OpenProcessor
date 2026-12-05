@@ -129,6 +129,7 @@ class Ctx:
     ref_api: Any = None
     reference_map: Path | None = None
     vtt_cues: Callable[[str], list[SrtCue]] | None = None
+    owner_session: Callable[[], Any] | None = None
 
     def probe(self, argv: list[str]) -> str:
         """ffprobe's stdout for ``argv``: the injected step, else the kit's ffprobe (see ``rub.ffprobe_of``)."""
