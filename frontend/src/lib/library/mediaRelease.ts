@@ -7,13 +7,16 @@
  * `HTMLMediaElement.load()`): the media element load algorithm then aborts the fetch and
  * empties the element.
  */
-export function releaseMedia(el: HTMLMediaElement): void {
+/** An `<audio>`, a `<video>`, or an element that offers the same (an HLS element). */
+export type MediaLike = Element & Pick<HTMLMediaElement, 'pause' | 'load'>;
+
+export function releaseMedia(el: MediaLike): void {
   el.pause();
   el.removeAttribute('src');
   el.load();
 }
 
 /** `use:releasesMedia` on a `<video>` or `<audio>`: released when the element leaves the page. */
-export function releasesMedia(el: HTMLMediaElement): { destroy: () => void } {
+export function releasesMedia(el: MediaLike): { destroy: () => void } {
   return { destroy: () => releaseMedia(el) };
 }

@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import MemoryPlayer from './MemoryPlayer.svelte';
+import { clipSources } from './clipSources';
 import { cropTransform } from './timelineFrames';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./clipSources', () => ({
-  clipSources: vi.fn().mockResolvedValue({ v1: '/v1/file.mp4' }),
+  clipSources: vi.fn().mockResolvedValue({ v1: { hls: null, file: '/v1/file.mp4' } }),
 }));
 
 const timeline = {
@@ -307,6 +308,74 @@ describe('MemoryPlayer with a served motion plan', () => {
   });
 });
 
+describe('MemoryPlayer plays a clip from the prepared stream, and falls back', () => {
+  const streamTimeline = {
+    ...timeline,
+    music: null,
+    items: [
+      {
+        ...timeline.items[0]!,
+        chapter_card_s: null,
+        split: null,
+        motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
+        image_id: 'v1',
+        start_s: 0,
+        duration_s: 4,
+        clip: { image_id: 'v1', start_s: 10, end_s: 14, with_sound: false },
+      },
+    ],
+  };
+  const props = {
+    timeline: streamTimeline,
+    previewUrls: {},
+    aspects: new Map(),
+    alts: new Map(),
+    musicLabel: null,
+  };
+  const clipEl = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>('[data-testid="stage-clip"]');
+
+  beforeEach(() => {
+    vi.mocked(clipSources).mockResolvedValue({
+      v1: { hls: '/v1/hls/index.m3u8', file: '/v1/file.mp4' },
+    });
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+    HTMLMediaElement.prototype.pause = vi.fn();
+    HTMLMediaElement.prototype.load = vi.fn();
+  });
+
+  it('puts the prepared stream on the stage, not the original file', async () => {
+    const el = mountUi(MemoryPlayer, props);
+    await tick();
+    await Promise.resolve();
+    const slider = el.querySelector<HTMLInputElement>('[data-testid="player-position"]')!;
+    slider.value = '1';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    const clip = clipEl(el)!;
+    expect(clip.tagName.toLowerCase()).toBe('hlsjs-video');
+    expect(clip.getAttribute('src')).toBe('/v1/hls/index.m3u8');
+  });
+
+  it('turns to the plain file when the stream fails, and to the still when the file fails', async () => {
+    const el = mountUi(MemoryPlayer, props);
+    await tick();
+    await Promise.resolve();
+    const slider = el.querySelector<HTMLInputElement>('[data-testid="player-position"]')!;
+    slider.value = '1';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    clipEl(el)!.dispatchEvent(new Event('error'));
+    await tick();
+    const file = clipEl(el)!;
+    expect(file.tagName.toLowerCase()).toBe('video');
+    expect(file.getAttribute('src')).toBe('/v1/file.mp4');
+    file.dispatchEvent(new Event('error'));
+    await tick();
+    expect(clipEl(el)).toBeNull();
+  });
+});
+
 describe('MemoryPlayer leaves nothing playing', () => {
   const live = new WeakSet<HTMLMediaElement>();
   const loads: HTMLMediaElement[] = [];
@@ -316,6 +385,9 @@ describe('MemoryPlayer leaves nothing playing', () => {
     items: [
       {
         ...timeline.items[0]!,
+        chapter_card_s: null,
+        split: null,
+        motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
         image_id: 'v1',
         start_s: 0,
         duration_s: 4,
@@ -332,6 +404,9 @@ describe('MemoryPlayer leaves nothing playing', () => {
   };
 
   beforeEach(() => {
+    vi.mocked(clipSources).mockResolvedValue({
+      v1: { hls: null, file: '/v1/file.mp4' },
+    });
     loads.length = 0;
     HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
       live.add(this);

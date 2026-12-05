@@ -9,12 +9,14 @@
    * nothing is chosen here. With reduced motion the pictures hold still and every change between
    * shots is a crossfade (https://developer.mozilla.org/docs/Web/CSS/@media/prefers-reduced-motion).
    */
+  import '@videojs/html/media/hlsjs-video';
   import { resolveApiUrl } from '$lib/api';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { cropTransform, isWholePhoto, type Frame } from './timelineFrames';
+  import type { ClipElement } from './clipPlayback';
   import { presetFacts } from './memoryWords';
 
   interface Props {
@@ -28,8 +30,12 @@
     reduced?: boolean;
     /** The file a clip shot plays now, or null (the still shows). The player drives the element. */
     clipSrc?: string | null;
-    video?: HTMLVideoElement | undefined;
+    /** What the clip is: a plain file, or the prepared HLS stream. */
+    clipMedia?: 'video' | 'hls';
+    video?: ClipElement | undefined;
     onclipready?: () => void;
+    /** The clip could not be played (the player then tries the next way, or shows the still). */
+    onclipfailed?: () => void;
   }
   let {
     timeline,
@@ -39,14 +45,26 @@
     alts,
     reduced = false,
     clipSrc = null,
+    clipMedia = 'video',
     video = $bindable(),
     onclipready,
+    onclipfailed,
   }: Props = $props();
 
   // One failure state for the stage: a picture that did not load says why, Retry reloads them.
   const picture = new PictureLoad();
   const failed = (e: Event) =>
     void picture.failed((e.currentTarget as HTMLImageElement).src);
+
+  /** Hands the clip element to the player while it is on the stage. */
+  function holdsClip(el: HTMLElement) {
+    video = el as unknown as ClipElement;
+    return {
+      destroy() {
+        if (video === (el as unknown)) video = undefined;
+      },
+    };
+  }
 
   const preset = $derived(presetFacts(timeline.preset));
   const outputAspect = $derived(preset ? preset.width / preset.height : 16 / 9);
@@ -177,18 +195,36 @@
   {/if}
   {#if clipSrc}
     <!-- The element is the player's: it sets the time, the sound and play and pause. -->
-    <video
-      bind:this={video}
-      use:releasesMedia
-      src={clipSrc}
-      class="absolute inset-0 size-full bg-black object-contain"
-      playsinline
-      preload="auto"
-      muted
-      aria-hidden="true"
-      onloadedmetadata={onclipready}
-      data-testid="stage-clip"
-    ></video>
+    {#if clipMedia === 'hls'}
+      <hlsjs-video
+        use:holdsClip
+        use:releasesMedia
+        src={clipSrc}
+        class="absolute inset-0 size-full bg-black object-contain"
+        stream-type="on-demand"
+        playsinline
+        preload="auto"
+        muted
+        aria-hidden="true"
+        onloadedmetadata={onclipready}
+        onerror={onclipfailed}
+        data-testid="stage-clip"
+      ></hlsjs-video>
+    {:else}
+      <video
+        use:holdsClip
+        use:releasesMedia
+        src={clipSrc}
+        class="absolute inset-0 size-full bg-black object-contain"
+        playsinline
+        preload="auto"
+        muted
+        aria-hidden="true"
+        onloadedmetadata={onclipready}
+        onerror={onclipfailed}
+        data-testid="stage-clip"
+      ></video>
+    {/if}
   {/if}
   {#if picture.failure}
     <div

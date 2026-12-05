@@ -15,8 +15,14 @@
   import { musicAudioUrl } from '$lib/api_libraryMemories';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { formatDuration } from '$lib/format/duration';
-  import { clipAt, clipVideoIds } from './clipPlayback';
-  import { clipSources } from './clipSources';
+  import {
+    clipAt,
+    clipTarget,
+    clipVideoIds,
+    type ClipElement,
+    type ClipFailure,
+  } from './clipPlayback';
+  import { clipSources, type ClipSource } from './clipSources';
   import MemoryStage from './MemoryStage.svelte';
   import { MusicDuck } from './musicDuck';
   import { frameAt, totalDuration } from './timelineFrames';
@@ -47,9 +53,22 @@
   let audioFailed = $state(false);
 
   const moment = $derived(clipAt(timeline, player.time));
-  let clipUrls = $state.raw<Record<string, string>>({});
-  let video: HTMLVideoElement | undefined = $state();
-  const clipSrc = $derived(moment ? (clipUrls[moment.imageId] ?? null) : null);
+  let clips = $state.raw<Record<string, ClipSource>>({});
+  let clipFailed = $state.raw<Record<string, ClipFailure>>({});
+  let video: ClipElement | undefined = $state();
+  const clip = $derived(
+    moment ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId]) : null,
+  );
+  const clipSrc = $derived(clip?.url ?? null);
+
+  /** The clip did not play: the stream gives way to the plain file, the file to the still. */
+  function clipDidFail(): void {
+    if (!moment || !clip) return;
+    clipFailed = {
+      ...clipFailed,
+      [moment.imageId]: clip.media === 'hls' ? 'hls' : 'file',
+    };
+  }
   const duck = new MusicDuck((volume) => {
     if (audio) audio.volume = volume;
   });
@@ -60,10 +79,11 @@
   $effect(() => {
     const ids = clipIds === '' ? [] : clipIds.split(',');
     const ctrl = new AbortController();
-    clipUrls = {};
+    clips = {};
+    clipFailed = {};
     if (ids.length > 0) {
       clipSources(ids, ctrl.signal).then(
-        (found) => (clipUrls = found),
+        (found) => (clips = found),
         () => undefined,
       );
     }
@@ -167,8 +187,10 @@
       {alts}
       {reduced}
       {clipSrc}
+      clipMedia={clip?.media}
       bind:video
       onclipready={syncVideo}
+      onclipfailed={clipDidFail}
     />
   </div>
   <div class="flex items-center gap-3">

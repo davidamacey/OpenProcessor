@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineDocument, TimelineShot } from '$contracts/ts/libraryWire';
-import { clipAt, clipVideoIds } from './clipPlayback';
+import { clipAt, clipTarget, clipVideoIds } from './clipPlayback';
 
 const still = (image_id: string, start_s: number, duration_s: number): TimelineShot => ({
   image_id,
@@ -71,5 +71,27 @@ describe('the clip shot on screen', () => {
     ]);
     expect(clipVideoIds(twice)).toEqual(['v1']);
     expect(clipVideoIds(doc([still('p', 0, 1)]))).toEqual([]);
+  });
+});
+
+describe('clipTarget', () => {
+  const both = { hls: '/v/hls/index.m3u8', file: '/v/file' };
+
+  it('plays the prepared stream first, then the plain file after a failed stream', () => {
+    expect(clipTarget(both, undefined)).toEqual({
+      url: '/v/hls/index.m3u8',
+      media: 'hls',
+    });
+    expect(clipTarget(both, 'hls')).toEqual({ url: '/v/file', media: 'video' });
+  });
+
+  it('plays the plain file when no stream is ready, and nothing after the file failed', () => {
+    expect(clipTarget({ hls: null, file: '/v/file' }, undefined)).toEqual({
+      url: '/v/file',
+      media: 'video',
+    });
+    expect(clipTarget(both, 'file')).toBeNull();
+    expect(clipTarget({ hls: '/v/hls/index.m3u8', file: null }, 'hls')).toBeNull();
+    expect(clipTarget(undefined, undefined)).toBeNull();
   });
 });
