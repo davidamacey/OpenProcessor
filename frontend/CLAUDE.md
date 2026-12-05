@@ -341,15 +341,15 @@ Under `src/lib/contract/`:
   horizontal overflow at 800 px, and that the UI agrees with the API. Its screenshots are
   not a substitute for a human looking at them.
 - **UI acceptance (`e2e/live/test_ui_label_train.py`, marker `ui_acceptance`):** the click-through
-  label-and-train check on a throwaway project, at a chapter gate; never on by default (`-m` in
-  `e2e/pytest.ini` excludes it) and not read-only, so it drives the plain `page`, not
-  `guarded_page`. Two stages chosen by `OP_UI_ACCEPTANCE_STAGE` (`prepare` or `apply`; anything else
-  skips): prepare ingests the sample and writes one contact sheet per cluster to
-  `<run>/pending/`; a hosted model writes `<run>/verdicts/<sheet_id>.json` (`class_name`,
-  `outliers`, `split`); apply labels the clusters by clicks, trains on the created classes,
-  promotes, infers and deletes. Needs `OP_CROPWRIGHT_LIVE_URL`, `OP_UI_ACCEPTANCE_RUN`,
-  `OP_UI_ACCEPTANCE_DIR` and, to prepare, `OP_UI_ACCEPTANCE_DATA_ROOT`; the report holds numbers
-  only. Its pure helpers are tested in `e2e/stubbed/test_ui_acceptance_sheets.py`.
+  label-and-train check on a throwaway project, at a chapter gate; off by default (`e2e/pytest.ini`)
+  and not read-only, so it drives the plain `page`, not `guarded_page`. Stages by
+  `OP_UI_ACCEPTANCE_STAGE` (`prepare` or `apply`; else skips): prepare ingests the sample and writes one contact sheet per cluster to
+  `<run>/pending/`; a hosted model writes `<run>/verdicts/<sheet_id>.json`; apply labels the clusters by clicks, trains on the created classes,
+  promotes, infers, checks the served model's class names equal the trained classes by name, and
+  deletes. Needs `OP_CROPWRIGHT_LIVE_URL`, `OP_UI_ACCEPTANCE_RUN`, `OP_UI_ACCEPTANCE_DIR` and, to
+  prepare, `OP_UI_ACCEPTANCE_DATA_ROOT`. Optional: `_TRAIN_GPU` (default: what `GET /train/gpus`
+  serves), `_KEEP_ON_FAIL=1` (a failed stage keeps the project), `_LEVEL` / `_SUBJECT` (neutral
+  judge prompt words). Split-coverage-blocked classes are left out and named in the report.
 - **Mutation testing:** `npm run test:mutation` checks that the tests notice a broken line.
 - **Visual check:** a fresh-start run on public datasets only (COCO, license-checked Open
   Images); never a private dataset or deployment detail in a screenshot.

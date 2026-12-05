@@ -257,6 +257,100 @@ def test_the_training_gpu_one_is_refused():
         api.run_config(environ)
 
 
+# -- the training GPU, split coverage and class names --------------------------
+
+
+def _gpus(*options: tuple[str, bool]) -> dict:
+    return {
+        'options': [
+            {'value': v, 'gpu_ids': [int(x) for x in v.split(',')], 'default': d}
+            for v, d in options
+        ],
+        'allowed_ids': [],
+        'unrestricted': False,
+    }
+
+
+def test_the_training_gpu_is_the_served_default_when_none_is_asked_for():
+    served = _gpus(('0', False), ('2', True))
+    assert api.choose_train_gpu(None, served) == '2'
+
+
+def test_an_asked_for_gpu_wins_and_the_first_served_one_is_used_without_a_default():
+    assert api.choose_train_gpu('0', _gpus(('2', True))) == '0'
+    assert api.choose_train_gpu(None, _gpus(('2', False), ('0', False))) == '2'
+
+
+def test_no_served_gpu_or_only_gpu_one_is_refused_with_a_clear_message():
+    with pytest.raises(api.ConfigError, match='serves no GPU'):
+        api.choose_train_gpu(None, _gpus())
+    with pytest.raises(api.ConfigError, match='serves no GPU'):
+        api.choose_train_gpu(None, _gpus(('1', True)))
+
+
+def _report(*gaps: tuple[int, str]) -> dict:
+    return {
+        'blocked': bool(gaps),
+        'checks': [
+            {'name': 'export_has_val', 'severity': 'ok', 'message': 'fine', 'detail': None},
+            {
+                'name': 'export_class_split_coverage',
+                'severity': 'block' if gaps else 'ok',
+                'message': 'too few validation examples',
+                'detail': {'classes': [{'class_id': i, 'class_name': n} for i, n in gaps]},
+            },
+        ],
+    }
+
+
+def test_split_coverage_block_drops_only_the_named_classes_and_keeps_the_reason():
+    spec = {'include_classes': [3, 4, 5], 'single_cls': False, 'profile': 'probe'}
+    kept, dropped, reason = api.drop_uncovered_classes(spec, _report((4, 'bus')))
+
+    assert kept['include_classes'] == [3, 5]
+    assert dropped == [{'class_id': 4, 'class_name': 'bus'}]
+    assert reason == 'too few validation examples'
+    assert spec['include_classes'] == [3, 4, 5]
+
+
+def test_no_block_changes_nothing_and_every_class_blocked_is_refused():
+    spec = {'include_classes': [3], 'single_cls': True}
+    assert api.drop_uncovered_classes(spec, _report()) == (spec, [], '')
+    with pytest.raises(AssertionError, match='no class'):
+        api.drop_uncovered_classes(spec, _report((3, 'bus')))
+
+
+def test_one_class_left_after_dropping_trains_as_a_single_class():
+    spec = {'include_classes': [3, 4], 'single_cls': False}
+    kept, _, _ = api.drop_uncovered_classes(spec, _report((4, 'bus')))
+    assert kept['single_cls'] is True
+
+
+def test_served_model_classes_are_compared_by_name_not_by_position():
+    assert api.check_model_class_names(['truck', 'bus'], ['bus', 'truck']) == 2
+    with pytest.raises(AssertionError, match='car'):
+        api.check_model_class_names(['truck', 'bus'], ['bus', 'car'])
+    with pytest.raises(AssertionError, match='bus'):
+        api.check_model_class_names(['truck'], ['bus', 'truck'])
+
+
+def test_keep_on_fail_and_level_are_read_from_the_environment():
+    base = {
+        'OP_UI_ACCEPTANCE_STAGE': 'apply',
+        'OP_UI_ACCEPTANCE_RUN': 'w4-run',
+        'OP_UI_ACCEPTANCE_DIR': '/x',
+    }
+    plain = api.run_config(base)
+    assert plain.train_gpu is None
+    assert plain.keep_on_fail is False
+    assert plain.level is None
+    custom = api.run_config(
+        {**base, 'OP_UI_ACCEPTANCE_KEEP_ON_FAIL': '1', 'OP_UI_ACCEPTANCE_LEVEL': 'species'}
+    )
+    assert custom.keep_on_fail is True
+    assert custom.level == 'species'
+
+
 # -- the ingest call -------------------------------------------------------------
 
 

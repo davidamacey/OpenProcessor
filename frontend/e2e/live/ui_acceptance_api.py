@@ -49,9 +49,12 @@ class RunConfig:
     data_root: Path | None
     manifest: Path | None
     base_url: str
-    train_gpu: str
+    train_gpu: str | None
     train_epochs: int
     train_timeout_s: float
+    keep_on_fail: bool
+    level: str | None
+    subject: str | None
 
 
 def _required_dir(environ: Any, key: str) -> Path:
@@ -69,6 +72,11 @@ def run_config(environ: Any) -> RunConfig | None:
     `OP_UI_ACCEPTANCE_DIR`, the private folder that holds run folders (no path is built in). The
     prepare stage also needs `OP_UI_ACCEPTANCE_DATA_ROOT`, the folder of the sample photos; its
     manifest is `OP_UI_ACCEPTANCE_MANIFEST` or `manifests/setp200.txt` under it.
+
+    `OP_UI_ACCEPTANCE_TRAIN_GPU` is optional: unset, the apply stage trains on the GPU the
+    trainer serves (`choose_train_gpu`). `OP_UI_ACCEPTANCE_KEEP_ON_FAIL=1` keeps the project when
+    a stage fails. `OP_UI_ACCEPTANCE_LEVEL` and `OP_UI_ACCEPTANCE_SUBJECT` word the judge prompt
+    (unset: the sheet module's neutral defaults).
     """
     stage = environ.get('OP_UI_ACCEPTANCE_STAGE', '')
     if stage not in ('prepare', 'apply'):
@@ -78,8 +86,8 @@ def run_config(environ: Any) -> RunConfig | None:
         raise ConfigError(
             'OP_UI_ACCEPTANCE_RUN must name the run folder: 3 to 41 characters of a-z, 0-9, _ or -'
         )
-    gpu = environ.get('OP_UI_ACCEPTANCE_TRAIN_GPU', '0')
-    if '1' in gpu.split(','):
+    gpu = environ.get('OP_UI_ACCEPTANCE_TRAIN_GPU') or None
+    if gpu is not None and '1' in gpu.split(','):
         raise ConfigError('GPU 1 belongs to other projects; train on 0 and/or 2')
     root = _required_dir(environ, 'OP_UI_ACCEPTANCE_DIR')
     data_root = environ.get('OP_UI_ACCEPTANCE_DATA_ROOT')
@@ -98,6 +106,9 @@ def run_config(environ: Any) -> RunConfig | None:
         train_gpu=gpu,
         train_epochs=int(environ.get('OP_UI_ACCEPTANCE_TRAIN_EPOCHS', '2')),
         train_timeout_s=float(environ.get('OP_UI_ACCEPTANCE_TRAIN_TIMEOUT_S', '3600')),
+        keep_on_fail=environ.get('OP_UI_ACCEPTANCE_KEEP_ON_FAIL', '') == '1',
+        level=environ.get('OP_UI_ACCEPTANCE_LEVEL') or None,
+        subject=environ.get('OP_UI_ACCEPTANCE_SUBJECT') or None,
     )
 
 
@@ -408,11 +419,35 @@ def export_yolo(api: Any, prefix: str) -> None:
     _json(api.post(f'{prefix}/export/yolo', data={'version_tag': 'ui-acceptance'}), 'export', 200)
 
 
-def train_spec(cfg: RunConfig, class_ids: list[int]) -> dict[str, Any]:
+def choose_train_gpu(requested: str | None, served: dict[str, Any]) -> str:
+    """The GPU value the run trains on.
+
+    An asked-for value wins. Otherwise the default option of the served `GET /train/gpus`
+    answer, else its first option; GPU 1 belongs to other projects and is never chosen.
+    """
+    if requested:
+        return requested
+    options = [o for o in served.get('options', []) if 1 not in o.get('gpu_ids', [])]
+    if not options:
+        raise ConfigError(
+            'the trainer serves no GPU this run may use (GET /train/gpus has no option '
+            'without GPU 1); set OP_UI_ACCEPTANCE_TRAIN_GPU or attach a GPU to the trainer'
+        )
+    chosen = next((o for o in options if o.get('default')), options[0])
+    return str(chosen['value'])
+
+
+def served_train_gpu(api: Any, prefix: str, cfg: RunConfig) -> str:
+    if cfg.train_gpu:
+        return cfg.train_gpu
+    return choose_train_gpu(None, _json(api.get(f'{prefix}/train/gpus'), 'train gpus', 200))
+
+
+def train_spec(cfg: RunConfig, class_ids: list[int], gpu: str) -> dict[str, Any]:
     spec: dict[str, Any] = {
         'profile': 'probe',
         'model_size': 'n',
-        'cuda_visible_devices': cfg.train_gpu,
+        'cuda_visible_devices': gpu,
         'hyperparameters': {'epochs': cfg.train_epochs},
         'submitted_by': 'ui-acceptance',
         'include_classes': class_ids,
@@ -420,6 +455,61 @@ def train_spec(cfg: RunConfig, class_ids: list[int]) -> dict[str, Any]:
     if len(class_ids) == 1:
         spec['single_cls'] = True
     return spec
+
+
+def drop_uncovered_classes(
+    spec: dict[str, Any], report: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    """The spec without the classes the split-coverage check blocks, those classes, its message.
+
+    Class identity here is the registry id the check names; nothing is matched by position.
+    """
+    check = next(
+        (
+            c
+            for c in report['checks']
+            if c['name'] == 'export_class_split_coverage' and c['severity'] == 'block'
+        ),
+        None,
+    )
+    if check is None:
+        return spec, [], ''
+    gaps = [
+        {'class_id': g['class_id'], 'class_name': g['class_name']}
+        for g in (check.get('detail') or {}).get('classes', [])
+    ]
+    dropped_ids = {g['class_id'] for g in gaps}
+    kept = [i for i in spec['include_classes'] if i not in dropped_ids]
+    if not kept:
+        raise AssertionError(
+            f'no class is left to train after the split-coverage block: {check["message"]}'
+        )
+    return {**spec, 'include_classes': kept, 'single_cls': len(kept) == 1}, gaps, check['message']
+
+
+def check_model_class_names(served: Sequence[str], expected: Sequence[str]) -> int:
+    """Assert the served model's classes are the trained classes, by name; the count."""
+    missing, extra = sorted(set(expected) - set(served)), sorted(set(served) - set(expected))
+    if missing or extra:
+        raise AssertionError(
+            f'the promoted model serves classes {sorted(served)}; the run trained on '
+            f'{sorted(expected)} (not served: {missing}; not trained: {extra})'
+        )
+    return len(served)
+
+
+def served_class_names(api: Any, prefix: str, model: str) -> list[str]:
+    """The class names the served model reports (`GET /models/{model}/class_mapping`)."""
+    doc = _json(api.get(f'{prefix}/models/{model}/class_mapping'), 'model class mapping', 200)
+    return [str(e['model_name']) for e in doc['entries']]
+
+
+def preflight_spec(
+    api: Any, prefix: str, spec: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    """Preflight the spec; a split-coverage block removes the classes it names, once."""
+    report = _json(api.post(f'{prefix}/train/preflight', data=spec), 'train preflight', 200)
+    return drop_uncovered_classes(spec, report) if report['blocked'] else (spec, [], '')
 
 
 def train(api: Any, prefix: str, spec: dict[str, Any], timeout_s: float) -> dict[str, Any]:
