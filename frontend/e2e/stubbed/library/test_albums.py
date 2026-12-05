@@ -43,7 +43,7 @@ def test_albums_list_shows_favourites_first_with_served_counts(stub, page, app_u
 def test_the_sidebar_favourites_link_opens_the_served_favourites_album(stub, page, app_url):
     c = serve_collections(stub)
     _open(page, app_url, LIBRARY_URL, 'photo-tile')
-    page.get_by_test_id('sidebar-nav').get_by_role('link', name='Favourites').click()
+    page.get_by_test_id('sidebar-nav').get_by_role('link', name='Favorites').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Favourites')
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     # Favourites reads the favourite photos; it cannot be edited or deleted.

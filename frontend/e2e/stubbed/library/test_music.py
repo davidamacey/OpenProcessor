@@ -144,7 +144,7 @@ def test_a_failed_music_read_shows_its_error(stub, page, app_url):
     expect(page.get_by_test_id('error-state')).to_contain_text('The music did not load')
 
 
-def test_the_sidebar_lists_memories_and_music_under_create(stub, page, app_url):
+def test_the_sidebar_lists_music_under_create(stub, page, app_url):
     serve_memories(stub)
     _open(page, app_url)
     nav = page.get_by_test_id('sidebar-nav')

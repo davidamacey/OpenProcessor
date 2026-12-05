@@ -27,7 +27,7 @@ def _writes(stub, method):
     return [(path, body) for (m, path, body) in stub.calls if m == method]
 
 
-def test_the_sidebar_lists_events_and_trips_in_the_create_group(stub, page, app_url):
+def test_the_sidebar_lists_events_and_trips_in_the_collections_group(stub, page, app_url):
     serve_calendar(stub)
     _open(page, app_url)
     nav = page.get_by_test_id('sidebar-nav')
