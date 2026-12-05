@@ -26,7 +26,7 @@ from src.db.repos.photos import NewPhoto
 from src.db.repos.state import store_states
 from src.domain.decode_route import VIDEO_GPU
 from src.domain.video_analysis import ANALYSIS_VERSION
-from src.domain.video_codec import VideoFacts, display_size
+from src.domain.video_codec import VideoFacts, readable_size
 from src.services.curation.ingest_index import store_new_photos
 from src.services.erasure.runner import ClipPhotos, erase_photos
 from src.services.near_duplicates.content_key import content_image_id
@@ -93,8 +93,7 @@ def displayed_size(row: NewVideo) -> tuple[int, int] | None:
         size_bytes=row.size_bytes,
         duration_s=row.duration_s,
     )
-    size = display_size(facts)
-    return size if size is not None and min(size) > 0 else None
+    return readable_size(facts)
 
 
 def new_photo(video: VideoToRegister, size: tuple[int, int], source: str) -> NewPhoto:

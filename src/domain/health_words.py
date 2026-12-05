@@ -10,6 +10,8 @@ from __future__ import annotations
 import posixpath
 from typing import TYPE_CHECKING, Final
 
+from src.domain.video_words import REFUSAL_WORDS
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -36,6 +38,8 @@ DETAIL_FOUND: Final = 'found'
 DETAIL_AREA: Final = 'area'
 DETAIL_SAME_AS: Final = 'same_as'
 DETAIL_WAITING: Final = 'waiting'
+DETAIL_REFUSED: Final = 'refused'
+"""The refusal word (``REFUSAL_WORDS``) of a video the library could not take in."""
 FOLDER: Final = 'folder'
 STORE: Final = 'store'
 SHORT_HASH: Final = 12
@@ -56,16 +60,22 @@ def _name(path: str | None, detail: Mapping[str, Any]) -> str:
     return str(named) if named else file_name(path)
 
 
+def _unknown_sentence(name: str, detail: Mapping[str, Any]) -> str:
+    if (why := REFUSAL_WORDS.get(str(detail.get(DETAIL_REFUSED)))) is not None:
+        return f'{name} was not imported. {why}'
+    if detail.get(DETAIL_WAITING):
+        return (
+            f'{name} is waiting to be imported: it was changed a moment ago, so the library '
+            'leaves it until it stops changing.'
+        )
+    return f'{name} is in your folder but not in your library.'
+
+
 def sentence_of(kind: str, path: str | None, detail: Mapping[str, Any]) -> str:
     """The sentence of one finding, from what the check stored."""
     name = _name(path, detail)
     if kind == 'unknown_file':
-        if detail.get(DETAIL_WAITING):
-            return (
-                f'{name} is waiting to be imported: it was changed a moment ago, so the library '
-                'leaves it until it stops changing.'
-            )
-        return f'{name} is in your folder but not in your library.'
+        return _unknown_sentence(name, detail)
     if kind == 'missing_original':
         place = 'the library store' if detail.get(DETAIL_WHERE) == STORE else 'your folder'
         return f'The original of {name} is not in {place} any more.'

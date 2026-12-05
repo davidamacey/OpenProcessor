@@ -30,6 +30,7 @@ import base64
 import binascii
 import datetime as dt
 import math
+import posixpath
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,6 +55,7 @@ from src.db.session import project_tx
 from src.domain import health_words
 from src.domain.derived_keys import CROPS, IMAGE_ID, THUMBS, derived_dir
 from src.domain.storage_keys import STORE_ROOT, make_key
+from src.domain.video_codec import facts_of_streams, readable_size
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
@@ -62,6 +64,9 @@ from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.library import settings
+from src.services.library.metadata.scan import read_videos
+from src.services.library.video.register import UNREADABLE
+from src.services.library.video.uploads import is_video
 from src.services.rejections import rejection
 from src.tasks.runtime.context import JobResult
 
@@ -152,6 +157,8 @@ class UnknownFile:
 
     key: str
     settling: bool
+    refused: str | None = None
+    """The refusal word of a video the library could not read as one (``video_unreadable``)."""
 
 
 async def _unknown_files(
@@ -174,12 +181,36 @@ async def _unknown_files(
             known = await repo.ingest_known(
                 session, root.source_id, [v for v, _ in versions.values()]
             )
-        out.extend(
-            UnknownFile(k, found[1] > now - SETTLE_S)
+        listed = [
+            (k, found)
             for k in chunk
             if (found := versions.get(_abs_path(root, k))) and found[0] not in known
-        )
+        ]
+        videos = [
+            (k, int(found[0].rsplit(':', 1)[1]))
+            for k, found in listed
+            if found[1] <= now - SETTLE_S and is_video(posixpath.splitext(k)[1])
+        ]
+        refused = await video_refusals(get_photo_path_client(), videos) if videos else {}
+        out.extend(UnknownFile(k, found[1] > now - SETTLE_S, refused.get(k)) for k, found in listed)
     return out
+
+
+async def video_refusals(
+    client: PhotoPathClient, files: Sequence[tuple[str, int]]
+) -> dict[str, str]:
+    """The refusal word of each ``(file key, size)`` the library cannot read as a video: its streams give no
+    picture size (no video track, no ``moov``, not a video at all), the test registration applies. A file the
+    front could not read at all (an outage) says nothing; the next night looks again."""
+    if not files:
+        return {}
+    reads = await read_videos(client, files)
+    return {
+        key: UNREADABLE
+        for (key, size), read in zip(files, reads, strict=True)
+        if not isinstance(read, PhotoPathError)
+        and readable_size(facts_of_streams(read.tracks.streams, size)) is None
+    }
 
 
 def _name_of(key: str) -> dict[str, Any]:
@@ -190,6 +221,8 @@ def _unknown_finding(file: UnknownFile) -> repo.NewFinding:
     detail = _name_of(file.key)
     if file.settling:
         detail[health_words.DETAIL_WAITING] = True
+    elif file.refused is not None:
+        detail[health_words.DETAIL_REFUSED] = file.refused
     return repo.NewFinding('unknown_file', file.key, None, detail)
 
 
