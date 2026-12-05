@@ -20,7 +20,7 @@ import asyncio
 from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -39,7 +39,7 @@ from src.utils.maintenance_state import tick_held
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 
     from src.config.projects import ProjectRecord
 
@@ -128,7 +128,7 @@ async def start_job_or_busy(
     kind: str,
     key: str,
     *,
-    params: dict[str, str] | None = None,
+    params: Mapping[str, Any] | None = None,
     requested_by: str = BEAT_REQUESTER,
     parent_job_id: uuid.UUID | None = None,
 ) -> bool:

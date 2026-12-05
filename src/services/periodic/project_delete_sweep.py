@@ -5,7 +5,7 @@ transaction. A process that dies between the two, or a finish that failed (a mod
 unload, a store that was down), leaves the row ``deleting`` and the slug reserved with nothing to
 finish it. A running finish that loses its worker is the reaper's (lease, then ``auto_resume``);
 this tick covers the rest: a project ``deleting`` for longer than :data:`GRACE_S` gets a new finish,
-started as the system. A live finish answers ``job_busy`` and is left alone; the idempotency key
+started as the system and forced: a person already confirmed the delete, so the finish never rolls it back for a slow job. A live finish answers ``job_busy`` and is left alone; the idempotency key
 carries the time slot, so a message delivered twice starts one job and a finish that keeps
 failing is tried once per slot.
 """
@@ -57,7 +57,7 @@ async def tick(now: float | None = None) -> TickReport:
         try:
             with system_actor(f'periodic {TASK}'):
                 started = await start_job_or_busy(
-                    None, KIND, f'{KIND}_sweep:{slug}:{slot}', params={'slug': slug}
+                    None, KIND, f'{KIND}_sweep:{slug}:{slot}', params={'slug': slug, 'force': True}
                 )
         except (SQLAlchemyError, RequestRejectedError, OSError) as exc:
             logger.warning('project_delete_sweep_failed', project=slug, error=str(exc))
