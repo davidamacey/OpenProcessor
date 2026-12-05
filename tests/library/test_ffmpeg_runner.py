@@ -159,8 +159,11 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    stat = Path(f'/proc/{pid}/stat')
-    return not stat.exists() or stat.read_text().split(')')[-1].split()[0] != 'Z'
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return False  # exited between the signal check and the read
+    return stat.split(')')[-1].split()[0] != 'Z'
 
 
 def _wait_gone(pid: int, within_s: float = 3.0) -> bool:
