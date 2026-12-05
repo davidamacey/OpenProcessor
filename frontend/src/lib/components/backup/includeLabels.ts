@@ -43,7 +43,7 @@ export const INCLUDES: {
     key: 'include_install_files',
     id: 'install-files',
     label: 'Server settings',
-    help: 'The settings file of this server and its compose overlays. Keep these copies private.',
+    help: 'The settings file you set this server up with. Keep these copies private.',
     copied: (t) => t.includes.install_files,
   },
 ];
