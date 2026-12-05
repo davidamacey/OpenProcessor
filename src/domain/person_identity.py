@@ -30,6 +30,10 @@ REVIEW_COSINE = 0.30  # a "same person?" question from here up to AUTO_COSINE (n
 GROUPING_FLOOR = 0.45  # the merge floor of the batch grouping (note lines 15, 37)
 REFERENCE_FACE_LIMIT = 10  # reference faces per person; 20 scored the same (note lines 38, 184-185)
 MIN_PERSON_FACES = 3  # a group is a person from three faces (note lines 37-38)
+PERSON_MERGE_COSINE = 0.50
+"""Two persons of the grouping's first pass whose mean face vectors reach this cosine are one person
+(the note's "Follow-up: a centroid pass over the persons": no wrong pair added on ``commons_faces``,
+0.105 above the highest impostor pair)."""
 GATE_MIN_DET_SCORE = 0.7  # the quality gate of faces that form a person (note lines 57-58)
 GATE_MIN_SIDE_PX = 40  # longest box side in pixels, the same gate (note lines 57-58)
 STABLE_OVERLAP = (1, 2)

@@ -178,10 +178,11 @@ _OPEN_OF_PHOTOS = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
     "AND state <> 'done' AND photo_key = ANY(:photos)"
 ).bindparams(bindparam('photos', type_=_KEYS))
-# The newest finished full run's face mark (ix_jobs_project_recent: project, kind, created_at DESC; the
+# The newest finished full run's face mark and grouping digest (ix_jobs_project_recent: project, kind, created_at DESC; the
 # first finished row ends the walk). A run before the mark existed counts as mark 0.
 _LAST_FULL_RUN = text(
-    "SELECT COALESCE((result->>'face_key_max')::bigint, 0) AS mark FROM jobs "
+    "SELECT COALESCE((result->>'face_key_max')::bigint, 0) AS mark, "
+    "result->>'grouping_config' AS config FROM jobs "
     "WHERE project_id = :p AND kind = :kind AND status IN ('completed', 'completed_with_errors') "
     'ORDER BY created_at DESC LIMIT 1'
 )
@@ -230,11 +231,26 @@ async def count_faces(session: AsyncSession, project: uuid.UUID, *, cap: int) ->
     return int((await session.execute(_COUNT_FACES, {'p': project, 'cap': cap})).scalar_one())
 
 
+@dataclass(frozen=True)
+class FullRun:
+    """The newest finished job of a kind: the highest face key it read (``0`` when it recorded none)
+    and the grouping configuration digest it recorded (``None``: none)."""
+
+    mark: int
+    config: str | None
+
+
+async def last_full_run(session: AsyncSession, project: uuid.UUID, kind: str) -> FullRun | None:
+    """The newest finished job of ``kind``, ``None`` when no such job has finished."""
+    row = (await session.execute(_LAST_FULL_RUN, {'p': project, 'kind': kind})).first()
+    return None if row is None else FullRun(int(row.mark), row.config)
+
+
 async def last_full_run_mark(session: AsyncSession, project: uuid.UUID, kind: str) -> int | None:
     """The highest face key the newest finished job of ``kind`` read, ``0`` for a run that recorded
     none, ``None`` when no such job has finished."""
-    row = (await session.execute(_LAST_FULL_RUN, {'p': project, 'kind': kind})).first()
-    return None if row is None else int(row.mark)
+    run = await last_full_run(session, project, kind)
+    return None if run is None else run.mark
 
 
 async def unheld_faces_since(

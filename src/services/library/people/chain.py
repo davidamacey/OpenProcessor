@@ -7,8 +7,11 @@ the faces of someone new never form a person. A full run starts
 * when a library's photo run ends (:func:`start_after_run`) and the library has faces but no
   finished full run: the idempotency key is the run's job id, so a redelivered run starts one;
 * on the assignment tick (:func:`start_on_tick`) for the same case (a start after a run that was
-  refused, photos that came by another path, a run that failed), and when
-  :data:`REGROUP_UNHELD_FACES` faces newer than the last full run's read are held by no person.
+  refused, photos that came by another path, a run that failed), when
+  :data:`REGROUP_UNHELD_FACES` faces newer than the last full run's read are held by no person, and
+  when the last full run was made under another grouping configuration
+  (:data:`~src.db.repos.analysers.FACE_GROUPING_CONFIG`, recorded by every run): a library grouped
+  before the grouping's rules changed is grouped again once, on the next tick after the upgrade.
 
 A full run never starts while face recognition is off for the library
 (:mod:`~src.services.library.people.face_switch`).
@@ -27,6 +30,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from src.config.project_context import current_project
 from src.db.repos import person_faces
+from src.db.repos.analysers import FACE_GROUPING_CONFIG
 from src.db.session import async_session_factory, project_tx
 from src.services.library import settings
 from src.services.library.people import face_switch
@@ -48,7 +52,7 @@ GROWTH_CHECK_SLOTS: Final = 20
 RETRY_S: Final = 3600
 """A start that made a job is not repeated for this long, so a failing run is not retried every tick."""
 
-Reason = Literal['first', 'grown']
+Reason = Literal['first', 'grown', 'method']
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,8 @@ class GroupingState:
     faces_on: bool = True
     """Face recognition is on for the library (:func:`~src.services.library.people.face_switch.faces_on`):
     off, no full run starts, whatever the faces say."""
+    current_method: bool = True
+    """The last finished full run recorded today's grouping configuration."""
 
 
 def reason(state: GroupingState) -> Reason | None:
@@ -70,6 +76,8 @@ def reason(state: GroupingState) -> Reason | None:
         return None
     if state.last_full_run_mark is None:
         return 'first' if state.faces else None
+    if not state.current_method:
+        return 'method'
     return 'grown' if state.unheld_since >= REGROUP_UNHELD_FACES else None
 
 
@@ -78,16 +86,17 @@ async def read_state(project_id: uuid.UUID, *, count_growth: bool) -> GroupingSt
     async with async_session_factory()() as session, project_tx(session, project_id):
         if not face_switch.faces_on(await settings.read_values(session, project_id)):
             return GroupingState(False, None, 0, faces_on=False)
-        mark = await person_faces.last_full_run_mark(session, project_id, GROUP_KIND)
-        if mark is None:
+        run = await person_faces.last_full_run(session, project_id, GROUP_KIND)
+        if run is None:
             has = await person_faces.count_faces(session, project_id, cap=1) > 0
             return GroupingState(has, None, 0)
         unheld = 0
         if count_growth:
             unheld = await person_faces.unheld_faces_since(
-                session, project_id, mark, cap=REGROUP_UNHELD_FACES
+                session, project_id, run.mark, cap=REGROUP_UNHELD_FACES
             )
-        return GroupingState(True, mark, unheld)
+        current = run.config == FACE_GROUPING_CONFIG
+        return GroupingState(True, run.mark, unheld, current_method=current)
 
 
 async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:
@@ -115,9 +124,10 @@ async def start_on_tick(
     if why is None:
         return False
     hour = int(now // RETRY_S)
-    key = (
-        f'{GROUP_KIND}:first:{slug}:{hour}'
-        if why == 'first'
-        else f'{GROUP_KIND}:grown:{slug}:{state.last_full_run_mark}:{hour}'
-    )
+    keys = {
+        'first': f'{GROUP_KIND}:first:{slug}:{hour}',
+        'method': f'{GROUP_KIND}:method:{slug}:{FACE_GROUPING_CONFIG[:16]}:{hour}',
+        'grown': f'{GROUP_KIND}:grown:{slug}:{state.last_full_run_mark}:{hour}',
+    }
+    key = keys[why]
     return await start_job_or_busy(project_id, GROUP_KIND, key)

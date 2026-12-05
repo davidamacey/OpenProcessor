@@ -1,5 +1,6 @@
 """A library's people appear on their own: a full grouping run starts when the library has faces and
-no finished full run, and when enough faces no person holds have built up since the last one.
+no finished full run, when enough faces no person holds have built up since the last one, and once
+when the last one was made under other grouping rules.
 
 Offline: the job queue is a recorder and the database reads are stubbed; the statements are planned in
 ``tests/db/test_library_people_plans.py``. Human decisions survive a run started this way because it
@@ -9,15 +10,21 @@ is the same job with the same (empty) parameters the route starts (``test_people
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.db.repos import person_faces
+from src.db.repos.analysers import FACE_GROUPING_CONFIG
+from src.services.library import settings
 from src.services.library.people import chain, face_thumbs
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from src.config.projects import ProjectRecord
 
 PROJECT = uuid.uuid4()
@@ -70,6 +77,46 @@ def test_a_finished_full_run_asks_for_nothing_below_the_threshold() -> None:
 
 def test_unheld_faces_at_the_threshold_ask_for_a_run() -> None:
     assert chain.reason(_state(mark=500, unheld=chain.REGROUP_UNHELD_FACES)) == 'grown'
+
+
+def test_a_full_run_made_under_other_grouping_rules_asks_for_a_run() -> None:
+    old = chain.GroupingState(True, 500, 0, current_method=False)
+    assert chain.reason(old) == 'method'
+    off = chain.GroupingState(True, 500, 0, faces_on=False, current_method=False)
+    assert chain.reason(off) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('recorded', 'current'),
+    [(None, False), ('0' * 64, False), (FACE_GROUPING_CONFIG, True)],
+)
+async def test_the_state_compares_the_last_runs_grouping_digest_with_todays(
+    monkeypatch: pytest.MonkeyPatch, recorded: str | None, current: bool
+) -> None:
+    @asynccontextmanager
+    async def no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[None]:
+        yield
+
+    async def values(_session: Any, _project: Any) -> Any:
+        return settings.LibraryValues()
+
+    async def last(_session: Any, _project: Any, kind: str) -> person_faces.FullRun:
+        assert kind == 'library_people_group'
+        return person_faces.FullRun(500, recorded)
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    monkeypatch.setattr(chain, 'project_tx', no_tx)
+    monkeypatch.setattr(chain, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(settings, 'read_values', values)
+    monkeypatch.setattr(chain.person_faces, 'last_full_run', last)
+    state = await chain.read_state(PROJECT, count_growth=False)
+    assert (state.last_full_run_mark, state.current_method) == (500, current)
+    assert chain.reason(state) == (None if current else 'method')
 
 
 # --- after a photo run ---------------------------------------------------------------------------
@@ -159,6 +206,19 @@ async def test_the_tick_starts_a_run_when_unheld_faces_have_built_up(
         (PROJECT, 'library_people_group', f'library_people_group:grown:memories:900:{HOUR}', {})
     ]
     assert asked == [True]
+
+
+@pytest.mark.asyncio
+async def test_the_tick_groups_a_library_again_once_after_the_grouping_rules_change(
+    monkeypatch: pytest.MonkeyPatch, started: list[tuple[Any, ...]]
+) -> None:
+    _reads(monkeypatch, chain.GroupingState(True, 900, 0, current_method=False))
+
+    assert await chain.start_on_tick(PROJECT, 'memories', NOW, count_growth=False)
+    assert await chain.start_on_tick(PROJECT, 'memories', NOW + 15, count_growth=False)
+
+    config = FACE_GROUPING_CONFIG[:16]
+    assert {c[2] for c in started} == {f'library_people_group:method:memories:{config}:{HOUR}'}
 
 
 @pytest.mark.asyncio
