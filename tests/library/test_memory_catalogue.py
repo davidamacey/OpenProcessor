@@ -547,6 +547,9 @@ def _job_world(
     monkeypatch.setattr(job, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(job, 'bound_job_project', bound_project)
     monkeypatch.setattr(job.document, 'load_set', no_meanings)
+    monkeypatch.setattr(
+        job, 'look_model', no_meanings
+    )  # the look model needs the text tower; tested apart
     monkeypatch.setattr(job, 'build_kind', build)
     monkeypatch.setattr(job, 'clean_memories', clean)
     return cleaned
