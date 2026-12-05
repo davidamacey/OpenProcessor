@@ -87,7 +87,7 @@ def _card(
     language: str,
     ref: match_reads.MatchRef | None = None,
 ) -> EventCard:
-    cover = covers.get(summary.cover_photo_key)
+    cover = None if summary.cover_photo_key is None else covers.get(summary.cover_photo_key)
     return EventCard(
         event_id=str(row.entity_id),
         kind=row.kind,

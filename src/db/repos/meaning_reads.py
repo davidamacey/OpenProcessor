@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 from sqlalchemy import ARRAY, BigInteger, String, bindparam, text
 
+from src.db.queries.cover_ready import COVER_READY
 from src.db.vector_names import checked_table
 from src.domain.meanings import PhotoFacts
 
@@ -290,7 +291,7 @@ async def cover_photos(
         'CROSS JOIN LATERAL (SELECT m.subject_key FROM membership_state m '
         'JOIN photo_state s ON s.photo_key = m.subject_key '
         "WHERE m.entity_key = k.entity_key AND m.subject_kind = 'photo' "
-        f'AND s.project_id = :project{conjuncts} '
+        f'AND s.project_id = :project AND {COVER_READY}{conjuncts} '
         'ORDER BY m.weight DESC, m.subject_key LIMIT 1) c'
     )
     found = await session.execute(statement, {**params, 'project': project, 'meaning_keys': wanted})

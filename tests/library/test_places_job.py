@@ -251,6 +251,40 @@ def test_the_place_lists_count_each_level_and_page_by_cursor(w: PeopleWorld) -> 
     assert second.next_cursor is None
 
 
+def _make_video(w: PeopleWorld, key: int, *, analysed: bool) -> None:
+    w.sql("UPDATE photos SET media_kind = 'video' WHERE photo_key = %s", key)
+    w.sql("UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", key)
+    w.sql(
+        'INSERT INTO library_videos (project_id, photo_key, content_key, path, size_bytes, '
+        "source_state, analysed_at) VALUES (%s, %s, %s, %s, 1000, 'present', "
+        "CASE WHEN %s THEN now() END)",
+        w.project, key, f'v{key}', f'source/clips/{key}.mov', analysed,
+    )  # fmt: skip
+
+
+def _image_id(w: PeopleWorld, key: int) -> str:
+    return w.sql("SELECT replace(image_id::text, '-', '') FROM photos WHERE photo_key = %s", key)[
+        0
+    ][0]
+
+
+def _country(w: PeopleWorld, key: str) -> Any:
+    return next(p for p in _list(w, level='country').places if p.key == key)
+
+
+def test_a_cover_is_never_a_video_that_has_no_poster(w: PeopleWorld) -> None:
+    still, queued, only_video = (_located(w, n, la, lo) for n, (la, lo) in enumerate(
+        [(38.7, -9.1), (38.8, -9.2), (48.9, 2.4)], 1
+    ))  # fmt: skip
+    _run_batch(w, [still, queued, only_video], 'store')
+    _make_video(w, queued, analysed=False)  # the newest photo of the country, with no poster
+    _make_video(w, only_video, analysed=False)
+    assert _image_id(w, still) in _country(w, 'country:PT').cover_url
+    assert _country(w, 'country:FR').cover_url is None
+    w.sql('UPDATE library_videos SET analysed_at = now() WHERE photo_key = %s', only_video)
+    assert _image_id(w, only_video) in _country(w, 'country:FR').cover_url
+
+
 def test_a_filter_narrows_the_counts_and_a_wrong_parent_is_refused(w: PeopleWorld) -> None:
     keys = [_located(w, 1, 38.7, -9.1), _located(w, 2, 48.9, 2.4)]
     _run_batch(w, keys, 'store')
