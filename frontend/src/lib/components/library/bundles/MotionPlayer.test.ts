@@ -92,4 +92,14 @@ describe('MotionPlayer', () => {
     flushSync();
     expect(livePlayback.on).toBe(true);
   });
+
+  it('stops a clip the hover already started when Live is turned off under the pointer', () => {
+    // The button sits inside the picture, so reaching it is a hover: the clip is already playing.
+    const el = mountUi(MotionPlayer, { photo: photo() });
+    pointer(el, 'pointerenter', 'mouse');
+    expect(video(el)).not.toBeNull();
+    off(el).click();
+    flushSync();
+    expect(video(el)).toBeNull();
+  });
 });
