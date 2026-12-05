@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The library as it was just before the last restore, kept on the server until the person
-   * decides: "Undo the restore" puts it back, "Free the space" deletes it. Each act asks once
+   * decides: "Undo the restore" puts it back, "Delete the old library" removes it. Each act asks once
    * with the served sentence and the size. The product never drops it on its own.
    */
   import Modal from '$components/Modal.svelte';
@@ -20,6 +20,7 @@
   }
   let { kept, onundo, ondiscard }: Props = $props();
 
+  const DELETE_LABEL = 'Delete the old library';
   let asking = $state<'undo' | 'discard' | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -71,15 +72,14 @@
       Undo the restore
     </Button>
     <Button
-      variant="danger"
       icon="trash"
-      class="w-full touch:min-h-11 lg:w-auto"
+      class="w-full border-danger-line text-danger-text touch:min-h-11 lg:w-auto"
       disabled={closed}
       disabledReason={maintenance.state.message}
       data-testid="kept-discard"
       onclick={() => ask('discard')}
     >
-      Free the space
+      Delete the old library
     </Button>
   </div>
 </div>
@@ -87,12 +87,12 @@
 {#if asking}
   {@const undoing = asking === 'undo'}
   <Modal
-    label={undoing ? 'Undo the restore' : 'Free the space'}
+    label={undoing ? 'Undo the restore' : DELETE_LABEL}
     onclose={busy ? undefined : () => (asking = null)}
     data-testid="kept-dialog"
   >
     <h2 class="mb-2 text-title font-semibold text-fg-1">
-      {undoing ? 'Undo the restore' : 'Free the space'}
+      {undoing ? 'Undo the restore' : DELETE_LABEL}
     </h2>
     <p class="mb-2 text-body text-fg-1">
       {undoing ? kept.undo_message : kept.discard_message}
@@ -125,7 +125,7 @@
         data-testid="kept-confirm"
         onclick={() => void confirm()}
       >
-        {undoing ? 'Undo the restore' : 'Free the space'}
+        {undoing ? 'Undo the restore' : DELETE_LABEL}
       </Button>
     </div>
   </Modal>
