@@ -1,7 +1,7 @@
 """The engine's quality sums (branch ``signals``) against numpy and against run R5's script.
 
 Run like ``test_gpu_renditions.py`` (GPU tier; ``OP_TEST_FRAME_ENGINE_GRPC`` names the engine).
-Exact part: PNG pictures with a long edge of at most 2048 px are decoded losslessly and need no
+Exact part: PNG pictures with a long edge of at most 1024 px are decoded losslessly and need no
 resize, so the five integers equal numpy's (``scripts/codegen/frame_engine_signals_goldens.sums``,
 R5's definitions). Measured part: real photos larger than that are resampled by the engine
 (Lanczos on the card) and by R5's script (PIL ``draft`` and LANCZOS); the median relative
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.gpu
 SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
 LARGER_PHOTOS = 20
 #: PNG pictures: the sample photo, and seeded patterns up to the long edge, one of each exposure.
-SIZES = ((2048, 96), (641, 7), (64, 48), (33, 17), (3, 2))
+SIZES = ((1024, 96), (641, 7), (64, 48), (33, 17), (3, 2))
 
 
 @pytest.fixture(scope='module')

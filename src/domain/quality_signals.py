@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     import numpy as np
 
 #: The long edge of the picture the sums are taken from; a smaller frame is used as it is.
-LONG_EDGE = 2048
+LONG_EDGE = 1024
 #: A grey value at or below this is dark, at or above :data:`EXPOSURE_HIGH` bright.
 EXPOSURE_LOW = 5
 EXPOSURE_HIGH = 250

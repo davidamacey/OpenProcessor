@@ -45,7 +45,7 @@ SIGNALS_OUT = OUT_DIR / 'signals_picture.json'
 #: ``native/frame_engine/src/photo/derived_files.rs`` ``RENDITIONS``: the long sides.
 RENDITION_SIDES = (360, 720, 1600)
 #: ``branches/signals.rs`` ``LONG_EDGE``.
-SIGNALS_LONG_EDGE = 2048
+SIGNALS_LONG_EDGE = 1024
 #: Source size of the signals picture: past ``LONG_EDGE``, so the frame is resampled.
 SIGNALS_SOURCE = (2200, 1100)
 

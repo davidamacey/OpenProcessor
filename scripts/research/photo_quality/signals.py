@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-LONG_EDGE = 2048
+LONG_EDGE = 1024
 EXPOSURE_LOW = 5
 EXPOSURE_HIGH = 250
 EXPOSURE_SHARE = 0.25

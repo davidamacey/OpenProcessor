@@ -72,7 +72,7 @@ pub struct Regions {
     pub counts: Vec<i32>,
 }
 
-/// `signals`: the five integers of the photo's quality picture, at a long edge of at most 2048 px,
+/// `signals`: the five integers of the photo's quality picture, at a long edge of at most 1024 px,
 /// and the pixels of that picture in each of the eleven basic colours and unnamed, counted for the
 /// whole picture and for its centre box.
 /// A sharpness and an exposure follow from them (the reduction is the reader's, not the engine's):

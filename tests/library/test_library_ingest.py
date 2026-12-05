@@ -73,9 +73,9 @@ def _vectors(n: int) -> np.ndarray:
 
 PLACEHOLDER = b'\x11\x22\x33'
 
-# the sums of the 2048 x 1536 picture a 4000 x 3000 frame is fitted to: pixels, Laplacian sum and
+# the sums of the 1024 x 768 picture a 4000 x 3000 frame is fitted to: pixels, Laplacian sum and
 # sum of squares (sharpness 25.0), dark and bright counts (an eighth and three eighths: exposure 0.375)
-_QUALITY_PIXELS = 2048 * 1536
+_QUALITY_PIXELS = 1024 * 768
 QUALITY_SUMS = np.array(
     [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
     np.int64,

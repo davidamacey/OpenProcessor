@@ -117,7 +117,7 @@ DERIVED_NAMES = 'derived_names'
 THUMBHASH = 'thumbhash'
 #: INT64 ``[1, 5]`` of the branch ``signals``: pixels, Laplacian sum, Laplacian sum of squares, dark
 #: count (grey <= 5) and bright count (grey >= 250) of the photo's picture at a long edge of at
-#: most 2048 px (run R5's definitions, the grey of ``lap_sums``). The reader reduces it: sharpness =
+#: most 1024 px (run R5's definitions, the grey of ``lap_sums``). The reader reduces it: sharpness =
 #: ``(n * squares - sum^2) / n^2`` (0.0 under 2 pixels on a side, as R5's ``laplacian_variance``);
 #: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
 #: "exposure bad".

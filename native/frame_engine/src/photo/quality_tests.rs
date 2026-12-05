@@ -55,7 +55,7 @@ async fn a_failed_signals_branch_answers_no_colours_either() {
 }
 
 #[tokio::test]
-async fn a_larger_frame_is_measured_resampled_to_2048() {
+async fn a_larger_frame_is_measured_resampled_to_1024() {
     let b = bed();
     let answer = b
         .flow
@@ -63,9 +63,9 @@ async fn a_larger_frame_is_measured_resampled_to_2048() {
         .await
         .expect("answer");
     assert_eq!(answer.branches.get("signals"), Some(&BranchState::Ok));
-    assert_eq!(pictures(&b), [((2048, 1536), true)]);
+    assert_eq!(pictures(&b), [((1024, 768), true)]);
     let (_, sums) = int64(output(&answer, "quality_sums"));
-    assert_eq!(sums[0], 2048 * 1536);
+    assert_eq!(sums[0], 1024 * 768);
 }
 
 #[tokio::test]
@@ -137,8 +137,8 @@ async fn memory_and_a_lost_context_fail_the_photo_as_in_every_other_job() {
 fn the_pictures_width_joins_the_scratch_only_when_a_resample_makes_it() {
     let plan = parse_plan(SIGNALS.as_bytes(), false, false).expect("plan");
     let runs = Runs::of(&plan, None);
-    assert_eq!(runs.widths(&plan, (4000, 3000)), [2048]);
-    assert_eq!(runs.widths(&plan, (2048, 1500)), Vec::<u32>::new());
+    assert_eq!(runs.widths(&plan, (4000, 3000)), [1024]);
+    assert_eq!(runs.widths(&plan, (1024, 750)), Vec::<u32>::new());
     let other = parse_plan(FRAME.as_bytes(), false, false).expect("plan");
     assert_eq!(
         Runs::of(&other, None).widths(&other, (4000, 3000)),
