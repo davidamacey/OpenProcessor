@@ -63,11 +63,7 @@
             data-person-id={p.person_id}
             onclick={() => onpick(p)}
           >
-            <FaceImage
-              url={p.cover_url}
-              size={96}
-              class="size-10 shrink-0 rounded-full"
-            />
+            <FaceImage url={p.cover_url} class="size-10 shrink-0 rounded-full" />
             <span
               class="min-w-0 flex-1 truncate text-body text-fg-1"
               title={p.name ?? ''}

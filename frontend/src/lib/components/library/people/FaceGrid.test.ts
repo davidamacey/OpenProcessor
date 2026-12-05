@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SvelteSet } from 'svelte/reactivity';
 import type { FaceCard } from '$contracts/ts/libraryWire';
 import { CursorList } from '$lib/components/library/people/cursorList.svelte';
 import FaceGrid from '$lib/components/library/people/FaceGrid.svelte';
+import { FaceSelection } from '$lib/components/library/people/faceSelection.svelte';
 import { laidOut, settle } from '$lib/test/layout';
 import { mountUi, snip } from '$lib/test/mountUi';
 
@@ -28,7 +28,10 @@ async function grid(count: number): Promise<HTMLElement> {
   await list.load();
   const host = mountUi(FaceGrid, {
     list,
-    selected: new SvelteSet<string>(),
+    selection: new FaceSelection(
+      () => list.total,
+      () => ({ source: 'suggestions', state: null }),
+    ),
     empty: snip('<p>none</p>'),
     failedTitle: 'Faces did not load',
     label: 'Faces',
