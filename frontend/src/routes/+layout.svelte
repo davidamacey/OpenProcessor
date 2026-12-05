@@ -23,6 +23,7 @@
   import { screenTitle } from '$lib/navigation/screenTitle';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
+  import { maintenance } from '$stores/maintenance.svelte';
 
   interface Props {
     children?: Snippet;
@@ -81,25 +82,29 @@
     </button>
   </div>
 {:else}
-  {@render children?.()}
-  <ReauthDialog />
-  {#if updated.current}
-    <div
-      class="fixed right-3 bottom-3 z-80 flex items-center gap-3 rounded border border-line-strong bg-surface-1 px-3 py-2 text-body text-fg-1"
-      role="status"
-      data-testid="new-version-banner"
-    >
-      <span>A new version is available.</span>
-      <button
-        type="button"
-        class="rounded border border-line-strong px-2 py-0.5 hover:border-fg-3"
-        onclick={() => window.location.reload()}
+  <!-- The maintenance screen covers the page while the server is offline; inert takes what is under it
+       out of the keyboard and the reading order too. `contents` keeps the page's own layout. -->
+  <div class="contents" inert={maintenance.offline}>
+    {@render children?.()}
+    <ReauthDialog />
+    {#if updated.current}
+      <div
+        class="fixed right-3 bottom-3 z-80 flex items-center gap-3 rounded border border-line-strong bg-surface-1 px-3 py-2 text-body text-fg-1"
+        role="status"
+        data-testid="new-version-banner"
       >
-        Reload
-      </button>
-    </div>
-  {/if}
-  <Toast />
+        <span>A new version is available.</span>
+        <button
+          type="button"
+          class="rounded border border-line-strong px-2 py-0.5 hover:border-fg-3"
+          onclick={() => window.location.reload()}
+        >
+          Reload
+        </button>
+      </div>
+    {/if}
+    <Toast />
+  </div>
 {/if}
 
 <!-- Outside the branch above: while the server is offline for a restore even the project list

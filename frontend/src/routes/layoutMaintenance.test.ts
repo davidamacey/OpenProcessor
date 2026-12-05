@@ -5,7 +5,22 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { flushSync } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPEN_SERVER } from '$lib/test/fixtures/backup';
+import { mountUi, snip } from '$lib/test/mountUi';
+import { maintenance } from '$stores/maintenance.svelte';
+
+vi.mock('$app/state', () => ({
+  page: { url: new URL('http://x/p/default/library/backup'), route: { id: null } },
+  updated: { current: false },
+}));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
+vi.mock('$lib/sse', () => ({
+  subscribeGlobalEvents: vi.fn(() => ({ close: vi.fn() })),
+}));
+
+import Layout from './+layout.svelte';
 
 const layout = readFileSync(
   path.join(path.dirname(fileURLToPath(import.meta.url)), '+layout.svelte'),
@@ -26,5 +41,48 @@ describe('the root layout', () => {
     expect(layout).toContain('data-testid="new-version-banner"');
     expect(layout).toContain('<Toast />');
     expect(layout).toContain('data-testid="projects-blocking-error"');
+  });
+});
+
+// jsdom does not reflect the `inert` property to an attribute, a browser does: accept both.
+const underInert = (node: Element | null): boolean => {
+  for (let el = node; el; el = el.parentElement) {
+    if ((el as HTMLElement).inert || el.hasAttribute('inert')) return true;
+  }
+  return false;
+};
+
+describe('the page behind the maintenance screen', () => {
+  afterEach(() => maintenance.reset());
+  const mountLayout = () =>
+    mountUi(Layout, {
+      children: snip('<button data-testid="page-retry">Retry</button>'),
+      data: { apiBase: '', session: { user: {} }, projectsError: null },
+    });
+  const OFFLINE = {
+    ...OPEN_SERVER,
+    level: 'offline' as const,
+    label: 'Putting your library back',
+    message: 'Please wait.',
+  };
+
+  it('is inert while the server is offline, so its controls leave the keyboard and the reading order', () => {
+    maintenance.accept(OFFLINE);
+    const el = mountLayout();
+    flushSync();
+    expect(underInert(el.querySelector('[data-testid="page-retry"]'))).toBe(true);
+    expect(underInert(el.querySelector('[data-testid="maintenance-screen"]'))).toBe(
+      false,
+    );
+  });
+
+  it('is live again when the server is open, and while it only refuses writes', () => {
+    maintenance.accept({ ...OFFLINE, level: 'read_only' });
+    const el = mountLayout();
+    flushSync();
+    expect(underInert(el.querySelector('[data-testid="page-retry"]'))).toBe(false);
+    maintenance.accept(OPEN_SERVER);
+    flushSync();
+    expect(underInert(el.querySelector('[data-testid="page-retry"]'))).toBe(false);
   });
 });
