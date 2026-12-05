@@ -381,6 +381,10 @@ def _registry_row(validated: int, adequacy: str) -> dict:
     return {'validated_count': validated, 'adequacy': adequacy}
 
 
+def _coverage(**photos: int) -> dict[str, dict]:
+    return {name: {'class_name': name, 'photos': n} for name, n in photos.items()}
+
+
 def test_a_labeled_class_the_registry_already_held_is_trained_by_name():
     """A workspace seeds the detector's classes, so a verdict naming `car` labels a class that was
     not created by the run; it is trained all the same, and a class under the floor is not."""
@@ -390,9 +394,30 @@ def test_a_labeled_class_the_registry_already_held_is_trained_by_name():
         'blue_sign': _registry_row(25, 'warn'),
         'airplane': _registry_row(0, 'block'),
     }
-    trained, counts = api.trainable_classes(held, {'car', 'person', 'blue_sign', 'missing'})
+    trained, counts, concentrated = api.trainable_classes(
+        held, {'car', 'person', 'blue_sign', 'missing'}, _coverage(car=12, blue_sign=9), 2
+    )
     assert sorted(c['validated_count'] for c in trained) == [25, 39]
     assert counts == {'car': 39, 'person': 3, 'blue_sign': 25}
+    assert concentrated == {}
+
+
+def test_classes_spread_over_more_photos_come_first_and_a_concentrated_one_is_named():
+    """22 broccoli crops from one photo cannot give a training and a validation photo: the run
+    names the class now and trains the ones that are spread out, the most spread first."""
+    held = {
+        'broccoli': _registry_row(22, 'warn'),
+        'car': _registry_row(30, 'warn'),
+        'pedestrian': _registry_row(54, 'warn'),
+    }
+    trained, _counts, concentrated = api.trainable_classes(
+        held,
+        {'broccoli', 'car', 'pedestrian'},
+        _coverage(broccoli=1, car=6, pedestrian=31),
+        2,
+    )
+    assert [c['validated_count'] for c in trained] == [54, 30]
+    assert concentrated == {'broccoli': 1}
 
 
 def test_the_cluster_wait_covers_the_settle_window_a_tick_and_a_run():

@@ -392,13 +392,34 @@ def registry(api: Any, prefix: str) -> dict[str, dict[str, Any]]:
     return {c['class_name']: c for c in listed['classes'] if not c.get('deprecated')}
 
 
+def class_photo_spread(api: Any, prefix: str) -> tuple[dict[str, dict[str, Any]], int]:
+    """The served per-class coverage by class name and the fewest photos a class needs
+    (`GET /quality/readiness`: `coverage[].photos`, `min_photos_per_class`)."""
+    doc = _json(api.get(f'{prefix}/quality/readiness'), 'quality readiness', 200)
+    return {c['class_name']: c for c in doc['coverage']}, int(doc['min_photos_per_class'])
+
+
 def trainable_classes(
-    classes: dict[str, dict[str, Any]], names: set[str]
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Of the named classes, those the trainer will take (adequacy is not `block`), and the
-    validated count of each one the registry holds. Classes are matched by name."""
+    classes: dict[str, dict[str, Any]],
+    names: set[str],
+    coverage: dict[str, dict[str, Any]],
+    min_photos: int,
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
+    """Of the named classes, those the trainer will take: adequacy is not `block` and the checked
+    objects sit on at least `min_photos` photos, the most spread class first (an export cuts its
+    splits by photo, so 22 crops of one photo can never be both trained and validated on).
+
+    Returns the trained classes, the validated count of each named class the registry holds, and
+    the too-concentrated classes with their photo counts. Classes are matched by name.
+    """
     counts = {n: int(classes[n]['validated_count']) for n in names if n in classes}
-    return [classes[n] for n in names if n in classes and classes[n]['adequacy'] != 'block'], counts
+    photos = {n: int(coverage[n]['photos']) if n in coverage else 0 for n in counts}
+    concentrated = {
+        n: photos[n] for n in counts if classes[n]['adequacy'] != 'block' and photos[n] < min_photos
+    }
+    kept = [n for n in counts if classes[n]['adequacy'] != 'block' and n not in concentrated]
+    kept.sort(key=lambda n: (-photos[n], -counts[n], n))
+    return [classes[n] for n in kept], counts, concentrated
 
 
 def validated_in_cluster(api: Any, prefix: str, uid: str) -> int:

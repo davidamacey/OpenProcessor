@@ -47,6 +47,7 @@ from playwright.sync_api import expect
 from ui_acceptance_api import (
     MAX_SHEETS,
     check_model_class_names,
+    class_photo_spread,
     cluster_crops,
     create_project,
     crop_image,
@@ -343,9 +344,11 @@ def _train_and_use(
 
 def _trainable(
     api: Any, prefix: str, names: set[str]
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The labeled classes the trainer will take, and every labeled class's validated count."""
-    return trainable_classes(registry(api, prefix), names)
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
+    """The labeled classes the trainer will take (the most spread over photos first), every
+    labeled class's validated count and the classes whose objects sit on too few photos."""
+    coverage, min_photos = class_photo_spread(api, prefix)
+    return trainable_classes(registry(api, prefix), names, coverage, min_photos)
 
 
 def _verdicts(cfg: RunConfig, state: dict[str, Any]) -> list[tuple[dict[str, Any], Verdict]]:
@@ -382,7 +385,7 @@ def test_apply(
         # seeds the detector's classes) is trained like one the run created.
         labelled = {v.class_slug for _, v in verdicts}
         created = labelled - known
-        trained, validated = _trainable(api, prefix, labelled)
+        trained, validated, concentrated = _trainable(api, prefix, labelled)
         report.update(
             clusters_labelled_by_clicks=len(applied),
             classes_created=len(created),
@@ -391,9 +394,14 @@ def test_apply(
             crops_labelled=sum(a['labelled'] for a in applied),
             validated_per_labelled_class=sorted(validated.values(), reverse=True),
             classes_trained=len(trained),
+            classes_too_concentrated=concentrated,
         )
         assert not page_errors, f'page errors during the clicks: {page_errors[:3]}'
-        assert trained, f'no labeled class reaches the trainer floor; validated counts: {validated}'
+        assert trained, (
+            'no labeled class reaches the trainer floor; validated counts: '
+            f'{validated}; classes on too few photos for a training and a validation split: '
+            f'{concentrated}'
+        )
         used, _ = _train_and_use(api, cfg, state, trained, clock)
         report.update(used)
         report['training_seconds'] = clock.seconds['train']
