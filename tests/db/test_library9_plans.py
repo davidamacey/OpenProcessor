@@ -297,10 +297,13 @@ def test_not_in_album_probes_the_photos_memberships_by_the_subject_index(
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
 
 
-def test_an_album_rule_reads_the_albums_by_their_ids_and_probes_memberships_by_the_subject_index(
+def test_an_album_rule_reads_the_albums_by_their_ids_and_the_memberships_through_an_index(
     library_planner,
 ) -> None:
-    """The ``album`` rule field of the sentence parser's "keyword or album" rule (H026)."""
+    """The ``album`` rule field of the sentence parser's "keyword or album" rule (H026). The work is bounded,
+    not the join shape: an ``or`` of two membership tests cannot be driven by one index, so the planner hashes
+    each side once (the memberships of the named albums and of the keyword, read by ``entity_key``) and walks
+    the timeline index under the ``Limit``; probing the memberships once per photo is the dearer plan here."""
     conn, project = library_planner
     rule = {
         'match': 'any',
@@ -314,7 +317,10 @@ def test_an_album_rule_reads_the_albums_by_their_ids_and_probes_memberships_by_t
     sql, params = built.statement('v', None, 201)
     plan = _explain(conn, sql, params)
     assert 'uq_entities_entity_id' in plan, plan
-    _assert_probes_by_index(plan, 'ix_membership_state_subject')
+    assert 'ix_photo_state_taken' in plan, plan
+    assert re.search(r'ix_membership_state_(subject|weight)', plan), plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on membership_state' not in plan, plan
 
 
 @pytest.mark.parametrize('value', [True, False])

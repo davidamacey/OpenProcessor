@@ -49,6 +49,48 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     _seed_prints(conn, project)
     _seed_phone(conn, project)
     _seed_video(conn, project)
+    _seed_graph(conn, project)
+
+
+def _seed_graph(conn: Any, project: uuid.UUID) -> None:
+    """The knowledge graph's four tables (revision 0051): a person present at an event, a frequent place, a
+    social group and a holiday, each with its details row (no route of the sweep fills them)."""
+    conn.execute(  # an analyser row is immutable and shared by the projects: the first insert stays
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('graph', 'graph.sweep', '1', %s) "
+        'ON CONFLICT DO NOTHING',
+        ('b' * 64,),
+    )
+    analyser = _one(conn.execute("SELECT analyser_id FROM analysers WHERE name = 'graph.sweep'"))
+    keys = {
+        kind: _one(
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id, machine_name) '
+                'VALUES (%s, %s, %s, %s) RETURNING entity_key',
+                (project, kind, analyser, f'sweep {kind}'),
+            )
+        )
+        for kind in ('person', 'event', 'frequent_place', 'social_group', 'holiday')
+    }
+    conn.execute(
+        'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, analyser_id, built_on) '
+        "VALUES (%s, %s, 'present_at', %s, 0.5, %s, current_date)",
+        (project, keys['person'], keys['event'], analyser),
+    )
+    conn.execute(
+        'INSERT INTO place_details (entity_key, project_id, analyser_id, place_kind, source) '
+        "VALUES (%s, %s, %s, 'frequent', 'inferred')",
+        (keys['frequent_place'], project, analyser),
+    )
+    conn.execute(
+        'INSERT INTO group_details (entity_key, project_id, analyser_id, member_count, n_gatherings, n_days, level) '
+        'VALUES (%s, %s, %s, 3, 2, 2, 1)',
+        (keys['social_group'], project, analyser),
+    )
+    conn.execute(
+        'INSERT INTO holiday_details (entity_key, project_id, analyser_id, holiday_key, country_code) '
+        "VALUES (%s, %s, %s, 'holiday:US:sweep', 'US')",
+        (keys['holiday'], project, analyser),
+    )
 
 
 def _seed_phone(conn: Any, project: uuid.UUID) -> None:

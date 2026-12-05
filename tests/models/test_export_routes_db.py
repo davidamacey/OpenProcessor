@@ -51,7 +51,9 @@ def _checkpoint(marker: bytes) -> bytes:
     """A file with the structure of a ``torch.save`` archive: one ``<archive>/data.pkl`` member."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as archive:
-        archive.writestr('archive/data.pkl', marker * 1200)
+        # a fixed stamp: the archive's bytes are the same on every call, however long the test has run
+        member = zipfile.ZipInfo('archive/data.pkl', date_time=(2026, 1, 1, 0, 0, 0))
+        archive.writestr(member, marker * 1200)
     return buffer.getvalue()
 
 

@@ -107,6 +107,9 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        # 0052 follows 0051: its own downgrade (the check, then the column)
+        op.execute('ALTER TABLE users DROP CONSTRAINT ck_users_ui_preferences')
+        op.execute('ALTER TABLE users DROP COLUMN ui_preferences')
         # 0051 follows 0050: its own downgrade without the concurrent drop, which cannot run in this transaction
         op.execute(graph_definer.DROP_STATEMENT)
         for table in reversed(graph_tables.TABLES):
