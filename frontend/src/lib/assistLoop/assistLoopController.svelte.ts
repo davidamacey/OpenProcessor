@@ -107,6 +107,7 @@ export class AssistLoopController {
   memberThumbnails = $state<(string | null)[]>([]);
   membersNext = $state<string | null>(null);
   membersError = $state<string | null>(null);
+  membersLoading = $state(false);
 
   rollbackPlan = $state<LoopRollbackResponse | null>(null);
   rollbackResult = $state<LoopRollbackResponse | null>(null);
@@ -307,7 +308,7 @@ export class AssistLoopController {
 
   async loadNodes(reset: boolean): Promise<void> {
     const id = this.loop?.loop_id;
-    if (!id) return;
+    if (!id || (!reset && this.nodesLoading)) return;
     this.nodesLoading = true;
     try {
       // A reset re-reads from the top as many pages as are shown, so a live
@@ -344,13 +345,16 @@ export class AssistLoopController {
     this.memberThumbnails = [];
     this.membersNext = null;
     this.membersError = null;
+    this.membersLoading = false;
     await this.moreMembers();
   }
 
   async moreMembers(): Promise<void> {
     const id = this.loop?.loop_id;
     const path = this.openNode;
-    if (!id || !path) return;
+    if (!id || !path || this.membersLoading) return;
+    this.membersLoading = true;
+    this.membersError = null;
     try {
       const page = await this.#deps.members(id, path, {
         cursor: this.membersNext,
@@ -362,6 +366,8 @@ export class AssistLoopController {
       this.membersNext = page.next_cursor;
     } catch (e) {
       this.membersError = vlmRunErrorText(e);
+    } finally {
+      if (this.openNode === path) this.membersLoading = false;
     }
   }
 

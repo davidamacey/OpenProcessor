@@ -6,6 +6,8 @@
    * rule kept out included). Rollback of one node starts from its row.
    */
   import type { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { formatCount } from '$lib/format/count';
   import type { AssistLoopDecision } from '$lib/types_assistLoop';
@@ -25,7 +27,6 @@
     { id: 'unvisited', label: 'Not visited' },
   ];
   const LABEL = Object.fromEntries(DECISIONS.map((d) => [d.id, d.label]));
-  const THUMBS_SHOWN = 48;
 </script>
 
 <div class="flex flex-col gap-2 text-meta" data-testid="loop-nodes">
@@ -48,7 +49,7 @@
     </label>
   </div>
 
-  {#if ctl.nodesError}
+  {#if ctl.nodesError && !ctl.nodesNext}
     <p class="text-danger-text" role="alert" data-testid="loop-nodes-error">
       {ctl.nodesError}
     </p>
@@ -138,40 +139,44 @@
                 {#if ctl.membersError}
                   <p class="text-danger-text" role="alert">{ctl.membersError}</p>
                 {/if}
-                <ul class="flex flex-wrap gap-1" aria-label="Members of {n.path}">
-                  {#each ctl.members.slice(0, THUMBS_SHOWN) as id, i (id)}
-                    {@const url = ctl.memberThumbnails[i]}
-                    {#if url}
-                      <li>
-                        <img
-                          src={getThumbUrl(url, 96)}
-                          alt="Crop {id}"
-                          loading="lazy"
-                          width="64"
-                          height="64"
-                          class="h-16 w-16 rounded bg-surface-2 object-cover"
-                        />
-                      </li>
-                    {/if}
-                  {/each}
-                </ul>
+                <ScrollRegion label="Members of {n.path}" class="max-h-48">
+                  <ul class="flex flex-wrap gap-1">
+                    {#each ctl.members as id, i (id)}
+                      {@const url = ctl.memberThumbnails[i]}
+                      {#if url}
+                        <li>
+                          <img
+                            src={getThumbUrl(url, 96)}
+                            alt="Crop {id}"
+                            loading="lazy"
+                            width="64"
+                            height="64"
+                            class="h-16 w-16 rounded bg-surface-2 object-cover"
+                          />
+                        </li>
+                      {/if}
+                    {/each}
+                  </ul>
+                  {#if ctl.membersNext}
+                    <InfiniteFooter
+                      compact
+                      shown={ctl.members.length}
+                      total={ctl.members.length}
+                      capped={false}
+                      unknown
+                      noun="members"
+                      loading={ctl.membersLoading}
+                      error={ctl.membersError}
+                      testid="loop-members-more"
+                      onmore={() => ctl.moreMembers()}
+                    />
+                  {/if}
+                </ScrollRegion>
                 <p class="mt-1 text-fg-3" data-testid="loop-members-count">
                   {formatCount(ctl.members.length)} member ids loaded{ctl.membersNext
                     ? ' (more available)'
-                    : ''}{ctl.members.length > THUMBS_SHOWN
-                    ? `, first ${THUMBS_SHOWN} shown`
                     : ''}.
                 </p>
-                {#if ctl.membersNext}
-                  <button
-                    type="button"
-                    class="btn btn-sm mt-1"
-                    onclick={() => void ctl.moreMembers()}
-                    data-testid="loop-members-more"
-                  >
-                    Load more members
-                  </button>
-                {/if}
               </td>
             </tr>
           {/if}
@@ -186,16 +191,16 @@
     </table>
   </div>
   {#if ctl.nodesNext}
-    <div>
-      <button
-        type="button"
-        class="btn btn-sm"
-        disabled={ctl.nodesLoading}
-        onclick={() => void ctl.loadNodes(false)}
-        data-testid="loop-nodes-more"
-      >
-        Load more
-      </button>
-    </div>
+    <InfiniteFooter
+      shown={ctl.nodes.length}
+      total={ctl.nodes.length}
+      capped={false}
+      unknown
+      noun="clusters"
+      loading={ctl.nodesLoading}
+      error={ctl.nodesError}
+      testid="loop-nodes-more"
+      onmore={() => ctl.loadNodes(false)}
+    />
   {/if}
 </div>

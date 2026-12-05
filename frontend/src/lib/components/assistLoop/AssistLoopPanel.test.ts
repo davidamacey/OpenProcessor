@@ -9,8 +9,11 @@ import {
   loopState,
 } from '$lib/test/fixtures/assistLoop';
 import { EMPTY_METHODS } from '$lib/strategies';
+import { stubSentinels } from '$lib/test/sentinel';
 import { strategiesStore } from '$stores/strategies.svelte';
 import AssistLoopPanel from '$components/assistLoop/AssistLoopPanel.svelte';
+
+const sentinels = stubSentinels();
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -285,6 +288,27 @@ describe('AssistLoopPanel', () => {
       'aaaaaaaaaaaa',
       'aaaaaaaaaaaa',
     ]);
+  });
+
+  it('reads the next nodes by itself, one page at a time, with nothing to press', async () => {
+    let release: (v: unknown) => void = () => {};
+    const nodes = vi
+      .fn()
+      .mockResolvedValueOnce({ nodes: [loopNode()], next_cursor: 'r2' })
+      .mockImplementationOnce(() => new Promise((r) => (release = r)));
+    await render(loopDeps({ nodes }));
+    await settle();
+    expect(q('loop-nodes-more')).not.toBeNull();
+    expect(q('loop-nodes-more')?.querySelector('button')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
+    expect(nodes).toHaveBeenCalledTimes(2);
+    release({ nodes: [loopNode({ path: 'r2' })], next_cursor: null });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelectorAll('[data-testid="loop-node-row"]')).toHaveLength(2);
+    });
+    expect(q('loop-nodes-more')).toBeNull();
   });
 
   it('rolls back in two steps: the served dry run, then a confirmation', async () => {
