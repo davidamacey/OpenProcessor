@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.db.repos.video_frames import VideoJobFacts, WindowWrite, frame_time
-from src.services.library.video.analyse_job import Ports
+from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.analyse_stills import PosterResult, StillAnalysis, StillFailure
 
 
@@ -139,6 +139,7 @@ class FakeDb:
         self.copy_ready = False
         self.copy_requests = 0
         self.copy_ready_after_request = False
+        self.copy_failed = False
 
     async def facts(self) -> VideoJobFacts | None:
         return self.video
@@ -172,10 +173,12 @@ class FakeDb:
     async def analysis_copy_ready(self) -> bool:
         return self.copy_ready
 
-    async def request_analysis_copy(self) -> bool:
+    async def request_analysis_copy(self) -> CopyState:
         self.copy_requests += 1
         self.copy_ready = self.copy_ready_after_request
-        return self.copy_ready
+        if self.copy_failed:
+            return 'failed'
+        return 'ready' if self.copy_ready else 'preparing'
 
     async def finish_video(
         self, photo_key: int, poster_t_s: float | None, poster: PosterResult | None, route: str

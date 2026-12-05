@@ -22,7 +22,11 @@ PREPARED_MODES = ('remux', 'transcode')
 #: NVDEC cannot decode the original (stored, never served) and the ``preview`` a grid tile plays on hover (served by
 #: its own route, never chosen for playback).
 STORED_MODES = (*PREPARED_MODES, 'analysis', 'preview')
-ANALYSIS_NAME = 'analysis.mp4'
+#: The recipe of the ``analysis`` copy (``analysis_copy.analysis_argv``) is part of its file name, so a copy made by an
+#: older recipe (the first, unnumbered one wrote ``analysis.mp4``) is never the file a reader finds: it is replaced, once
+#: per recipe. Raise it with every change of the copy's argv that changes what the video engine can read.
+ANALYSIS_RECIPE = 1
+ANALYSIS_NAME = f'analysis-r{ANALYSIS_RECIPE}.mp4'
 PREVIEW_NAME = 'preview.mp4'
 REMUX_NAME = 'remux.mp4'
 #: What a client may ask of an HLS folder; the route checks a name against this before any key is built.
@@ -92,7 +96,7 @@ def remux_part_file(folder: str) -> str:
 
 
 def analysis_file(folder: str) -> str:
-    """The progressive H.264 MP4 inside an ``analysis`` folder."""
+    """The progressive H.264 MP4 of the current recipe inside an ``analysis`` folder."""
     return _in_folder(folder, ANALYSIS_NAME)
 
 

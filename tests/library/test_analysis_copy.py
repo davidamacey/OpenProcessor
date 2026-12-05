@@ -3,12 +3,20 @@ H.264 file the video engine reads when NVDEC cannot decode the original, and wha
 
 from __future__ import annotations
 
+import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import analysis_copy, ffmpeg
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 def facts(**kw: object) -> VideoFacts:
@@ -51,3 +59,51 @@ def test_a_quarter_turn_is_applied_to_the_pixels_and_the_display_matrix_neutrali
 def test_a_file_the_scan_did_not_name_a_container_for_is_refused() -> None:
     with pytest.raises(ffmpeg.InputRefusedError):
         argv(facts(container=None))
+
+
+def test_the_source_films_chapters_are_not_copied_into_the_file_the_engine_reads() -> None:
+    """ffmpeg's mp4 muxer turns the input's chapters into a text track as long as the film; GStreamer's qtdemux
+    then drops the short video track as a "preview" and the engine refuses the copy ("no playable streams"). ffmpeg
+    docs, ``-map_chapters``: a negative input index disables chapter copying."""
+    args = argv(facts())
+    assert args[args.index('-map_chapters') + 1] == '-1'
+
+
+@pytest.mark.asyncio
+async def test_a_copy_that_cannot_be_made_refuses_the_video_by_its_wire_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job's ``image_id`` parameter is a dashed UUID; the photo lookup takes wire ids (32 hex digits). A
+    refusal that passed the dashed text raised and left the ledger row ``pending`` for good."""
+    image = uuid.UUID('a0089191-8a29-caad-3338-d8dde51b2549')
+    asked: list[list[str]] = []
+    written: list[Any] = []
+
+    async def photo_keys(_session: object, _project: object, ids: list[str]) -> dict[str, int]:
+        asked.append(list(ids))
+        return {ids[0]: 7}
+
+    async def analyser(_session: object) -> int:
+        return 3
+
+    async def record(_session: object, _project: object, entries: list[Any]) -> None:
+        written.extend(entries)
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[object]:
+        yield object()
+
+    @asynccontextmanager
+    async def bound(_ctx: object) -> AsyncIterator[uuid.UUID]:
+        yield uuid.UUID(int=1)
+
+    monkeypatch.setattr(analysis_copy, 'photo_keys_by_image_id', photo_keys)
+    monkeypatch.setattr(analysis_copy, 'video_analyser', analyser)
+    monkeypatch.setattr(analysis_copy, 'record_ledger', record)
+    monkeypatch.setattr(analysis_copy, 'bound_job_project', bound)
+    ctx = SimpleNamespace(params={'image_id': str(image)}, session=session)
+
+    await analysis_copy._refuse(ctx)  # type: ignore[arg-type]
+
+    assert asked == [['a00891918a29caad3338d8dde51b2549']]
+    assert [(e.photo_key, e.state, e.reason) for e in written] == [(7, 'failed', 'video_codec')]

@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from src.clients import video_engine as engine_client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
@@ -76,6 +76,7 @@ BUSY_WAIT_S: Final = 30.0
 SOLO_AFTER: Final = 2
 REFUSE_AFTER: Final = 3
 ANALYSIS_COPY: Final = 'analysis_copy'
+CopyState = Literal['ready', 'preparing', 'failed']
 #: Refusals of the original that the analysis copy may cure: no NVDEC decoder for the codec or profile, or a file
 #: (an action camera's HEVC with data tracks) the engine's source bin could not be built for.
 COPY_REFUSALS: Final = frozenset({'video_codec', 'video_unreadable'})
@@ -116,8 +117,9 @@ class VideoDb(Protocol):
         analysis."""
         ...
 
-    async def request_analysis_copy(self) -> bool:
-        """Ask for the progressive copy (a no-op while it prepares); ``True`` when it is ready to read."""
+    async def request_analysis_copy(self) -> CopyState:
+        """Ask for the progressive copy (a no-op while it prepares) and say where it stands: ``failed`` is a copy
+        that could not be made and is not tried again yet, so no job is coming to start the analysis."""
         ...
 
     async def finish_video(
@@ -487,10 +489,13 @@ async def _conclude(
     if not isinstance(outcome, Refused):
         return outcome
     if outcome.code in COPY_REFUSALS and state.route == VIDEO_GPU:
-        if await ports.db.request_analysis_copy():
+        copy = await ports.db.request_analysis_copy()
+        if copy == 'ready':
             state.route = VIDEO_PREPARED
             await ctx.checkpoint(state.wire())
             return None
+        if copy == 'failed':
+            return await _refuse(ports, facts, outcome.code)
         await ports.db.mark_waiting_for_copy(facts.photo_key)
         return JobResult({'waiting': ANALYSIS_COPY})
     return await _refuse(ports, facts, outcome.code)

@@ -318,6 +318,7 @@ async def test_a_file_the_engine_cannot_read_even_as_a_copy_is_refused_unreadabl
     w = world(Script([unreadable]), video=db)
     result = await run(w)
     assert w.paths == ['video_prepared']
+    assert db.copy_requests == 0  # the copy is not made again for the recipe that made it
     assert db.ledger == ('failed', 'video_unreadable')
     assert isinstance(result, JobResult)
 
@@ -330,6 +331,19 @@ async def test_video_codec_with_the_copy_still_preparing_waits_for_it_and_stays_
     assert isinstance(result, JobResult)
     assert result.result == {'waiting': 'analysis_copy'}
     assert w.db.ledger == ('pending', 'analysis_copy')
+
+
+@pytest.mark.asyncio
+async def test_video_codec_with_a_failed_copy_refuses_the_video_instead_of_waiting_for_it() -> None:
+    """A copy row that failed (and is not yet tried again) starts no job, so nothing would ever end the wait."""
+    codec = pb.AnalyseEvent(refusal=pb.Refusal(code=pb.VIDEO_CODEC, detail='prores'))
+    db = FakeDb()
+    db.copy_failed = True
+    w = world(Script([codec]), video=db)
+    result = await run(w)
+    assert isinstance(result, JobResult)
+    assert (result.result or {}).get('refused') == 'video_codec'
+    assert db.ledger == ('failed', 'video_codec')
 
 
 @pytest.mark.asyncio
