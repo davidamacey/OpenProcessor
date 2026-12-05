@@ -933,3 +933,15 @@ def test_the_scripts_take_an_output_folder_and_an_optional_route(argv):
     args = collect_controls.parse_args('t', argv)
     assert args.out == Path('out')
     assert args.route == ([argv[2]] if len(argv) > 2 else None)
+
+
+def test_a_control_under_an_inert_branch_is_not_collected(page):
+    # The page under a dialog overlay sits in an `inert` wrapper: nothing in it can be reached or
+    # pressed, so it is not a control of the view.
+    page.set_content(
+        '<main><div inert><button style="width:90px;height:44px">Retry</button></div>'
+        '<button style="width:90px;height:44px">Open</button></main>'
+    )
+    for lean in (False, True):
+        found = collect_controls.inspect_page(page, focus_reveal=False, lean=lean)['controls']
+        assert [c['name'] for c in found] == ['Open']

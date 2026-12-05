@@ -150,6 +150,11 @@ CHOSEN_JS = """
 }
 """
 
+# The `<details>` a heading (`<summary>`) opens and shuts: null for any other control.
+SECTION_OPEN_JS = (
+    "(el) => (el.tagName === 'SUMMARY' && el.parentElement ? el.parentElement.open : null)"
+)
+SECTION_REOPEN_JS = '(el) => { el.parentElement.open = true; }'
 DISABLED_NOW_JS = "(el) => el.disabled === true || el.getAttribute('aria-disabled') === 'true'"
 FOCUS_ON_A_CONTROL_JS = (
     '() => !!document.activeElement && document.activeElement !== document.body '
@@ -226,14 +231,24 @@ def press_failures(record: dict[str, Any], *, expects_failures: bool = False) ->
     return found
 
 
+def _gone_now(target: Any) -> str:
+    """Why `target` cannot be pressed on the page as it is now, or ''. The page now, not the reading
+    from before the first press: an earlier press can disable a control (a save button once the form
+    is incomplete) or hide it (the section it sits in shut), and neither can be clicked."""
+    if target.evaluate(DISABLED_NOW_JS):
+        return 'disabled'
+    if not target.is_visible():
+        return 'hidden: an earlier press shut or removed what it sits in'
+    return ''
+
+
 def _skip_reason(page: Any, target: Any, control: dict[str, Any]) -> str:
     """Why `control` is not pressed now, or '' when it is pressed."""
     if not control['enabled'] or control['role'] in NOT_PRESSED:
         return 'disabled' if not control['enabled'] else 'a field, not pressed'
-    # The page now, not the reading from before the first press: an earlier press can disable a
-    # control (a save button once the form is incomplete), and a disabled control cannot be clicked.
-    if target.evaluate(DISABLED_NOW_JS):
-        return 'disabled'
+    gone = _gone_now(target)
+    if gone:
+        return gone
     href = target.get_attribute('href') or ''
     if (
         href.startswith(('http://', 'https://'))
@@ -295,6 +310,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
+    section_was_open = target.evaluate(SECTION_OPEN_JS) is True
     log_before = len(log.failures())
     gaps_before = len(log.stub_gaps)
     blocked_before = len(log.blocked_writes)
@@ -357,6 +373,8 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         )
     )
     record['new_log_failures'] = _failures_after(log, log_before, bool(record['blocked_writes']))
+    if section_was_open:
+        _reopen_section(target)
     if record['dialog_opened']:
         if record['left_screen']:
             # The destination's late reads (a viewer's neighbours) are in before it is closed; the
@@ -364,6 +382,14 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             record['left_screen_gaps'] += log.park_gaps(gaps_before)
         _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
+
+
+def _reopen_section(target: Any) -> None:
+    """Open again the section whose heading was just pressed shut. The controls collected from
+    inside it are still to be pressed, and a shut section hides them."""
+    with contextlib.suppress(collect_controls.PlaywrightError):
+        if target.evaluate(SECTION_OPEN_JS) is False:
+            target.evaluate(SECTION_REOPEN_JS)
 
 
 def _end_downloads(downloads: list[Any]) -> str:

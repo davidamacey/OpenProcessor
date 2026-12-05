@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import time
 from pathlib import Path
 
 
@@ -209,3 +210,40 @@ def test_after_leaving_the_screen_focus_on_the_page_is_still_a_failure():
 def test_on_the_same_screen_focus_on_another_control_is_not_the_opener():
     record = _closed_record(left_screen=False, focus_on_control=True)
     assert record['focus_returned'] is False
+
+
+OPEN_SECTION_PAGE = """
+<main>
+  <details open>
+    <summary style="height:32px">Schedule and what is copied</summary>
+    <label><input type="checkbox"> Back up on schedule</label>
+    <label>Hour <input type="number" value="3"></label>
+    <label><input type="checkbox"> Photos you uploaded</label>
+    <button style="width:100px;height:32px" onclick="this.textContent = 'Saved'">Save</button>
+  </details>
+</main>
+"""
+
+
+def test_pressing_the_heading_of_an_open_section_leaves_its_controls_there_to_press(page):
+    # The heading of a section that starts open collapses it when pressed, and every control
+    # collected from inside was then skipped as "covered" after a five second wait.
+    records = press(page, OPEN_SECTION_PAGE)
+    assert records['Schedule and what is copied']['changed']
+    assert page.locator('details').evaluate('(d) => d.open') is True
+    for name in ('Back up on schedule', 'Photos you uploaded', 'Save'):
+        assert records[name]['skipped'] == '', name
+        assert records[name]['changed'], name
+
+
+def test_a_control_an_earlier_press_hid_is_skipped_as_hidden_at_once(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(
+        '<main><button style="width:140px;height:32px" '
+        'onclick="document.getElementById(\'gone\').hidden = true">Hide it</button>'
+        '<button id="gone" style="width:100px;height:32px">Gone</button></main>'
+    )
+    started = time.monotonic()
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert records['Gone']['skipped'].startswith('hidden')
+    assert time.monotonic() - started < press_controls.DESTINATION_WAIT_MS / 1000
