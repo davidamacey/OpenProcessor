@@ -145,6 +145,33 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     asyncio.run(_run())
 
 
+def test_delete_with_force_starts_past_running_jobs_and_leaves_the_cancel_to_the_drain(
+    monkeypatch,
+) -> None:
+    """``force`` no longer answers 409 ``project_busy`` for running jobs: the delete flips to
+    ``deleting`` and the finish cancels them through the job system (``_wait_for_drain``)."""
+    from src.services.projects import busy
+
+    async def _run() -> None:
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [busy.JobRef(kind='vlm_label_batch', job_id='job-1')],
+        )
+        with pytest.raises(RequestRejectedError) as refused:
+            await delete_mod.delete_project(slug='cars', confirm='cars')
+        assert refused.value.detail['error'] == 'project_busy'
+
+        record = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
+        assert record.status == 'deleting'
+
+    asyncio.run(_run())
+
+
 def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch) -> None:
     """#249: a 409 right after an ingest says which job is busy, and that a
     detection worker's in-flight batch clears on its own within seconds."""
