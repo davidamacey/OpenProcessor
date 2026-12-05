@@ -92,7 +92,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/5'
+GENERATOR_VERSION = 'memories/6'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -440,6 +440,7 @@ async def _plan(
         ),
         spans,
     )
+    c = _spanning_picks(c, chosen)
     view = await _meaning_view(session, loaded, c, language, profile.theme_evidence)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
     facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
@@ -456,6 +457,15 @@ async def _plan(
     return Draft(
         c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms, subjects
     )
+
+
+def _spanning_picks(c: Candidate, chosen: Selection) -> Candidate:
+    """The candidate of a person's memory is made on the build day (it is about all the years of the person); the
+    memory's period is the days its picks span. Every other kind's period is a fact of its candidate."""
+    if c.kind != 'person' or not chosen.picks:
+        return c
+    days = [p.shot.taken.date() for p in chosen.picks]
+    return replace(c, period_start=min(days), period_end=max(days))
 
 
 def _routine(c: Candidate) -> bool:

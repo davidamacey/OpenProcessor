@@ -1399,7 +1399,8 @@ the event, calendar and theme memories do not already hold as picks (and from th
 order), so a photo is shown once. Such a memory with fewer than eight other moments is not made, so a month in
 which every highlight is already an event memory has no month memory. A trip holds the photos of the days it was
 away from home only. A person or group title says "year by year" or "over the years" only when its picks come from
-at least three years; with fewer it names the year or the two years.
+at least three years; with fewer it names the year or the two years. A person memory's period (`period_start`,
+`period_end`) is the first and last day of its picks, not the day it was built.
 
 A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
 picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
