@@ -46,6 +46,7 @@ from src.services.curation.region_class import item_classes
 from src.services.training.preflight_checks import (
     PreflightCheck,
     class_balance_check,
+    classes_to_judge,
     test_holdout_check,
 )
 
@@ -160,7 +161,9 @@ def _no_classes(check_id: str) -> ReadinessCheck:
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
     if not f.coverage:
         return _no_classes('class_balance')
-    ids = [f.class_ids[c.class_name] for c in f.coverage]
+    ids = classes_to_judge(
+        [f.class_ids[c.class_name] for c in f.coverage], f.exportable, chosen=False
+    )
     check = class_balance_check(ids, f.exportable, names)
     return _from_preflight(
         check, 'class_balance', _link('Label more objects', 'workspace', 'view=clusters'), f
@@ -175,7 +178,12 @@ def _split_coverage(f: ReadinessFacts) -> ReadinessCheck:
     check_id = 'export_class_split_coverage'
     if not f.coverage:
         return _no_classes(check_id)
-    judged = [c for c in f.coverage if f.exportable.get(f.class_ids[c.class_name], 0) > 0]
+    with_objects = set(
+        classes_to_judge(
+            [f.class_ids[c.class_name] for c in f.coverage], f.exportable, chosen=False
+        )
+    )
+    judged = [c for c in f.coverage if f.class_ids[c.class_name] in with_objects]
     label = PreflightCheck(name=check_id, severity='ok', message='').label
     if not judged:
         return ReadinessCheck(
@@ -236,10 +244,12 @@ def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
             link=_link('Freeze the test set', 'export'),
             classes=[],
         )
-    ids = [f.class_ids[c.class_name] for c in f.coverage]
+    ids = classes_to_judge(
+        [f.class_ids[c.class_name] for c in f.coverage], f.exportable, chosen=False
+    )
     test = {f.class_ids[c.class_name]: c.test for c in f.coverage}
     return _from_preflight(
-        test_holdout_check(ids, test, names),
+        test_holdout_check(ids, test, names, frozen=True),
         'test_holdout',
         _link('Freeze the test set', 'export'),
         f,

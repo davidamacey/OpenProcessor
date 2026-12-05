@@ -116,7 +116,7 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(train_jobs, 'get_active_job', get_active_job)
 
     # The preflight counts the project's items in the database: here no class has a validated item
-    # and no ingest is pending.
+    # no ingest is pending and no test set is frozen.
     async def no_items(
         _session: Any, _project: Any, class_ids: list[int], **_kwargs: Any
     ) -> tuple[dict[int, int], dict[int, int]]:
@@ -132,11 +132,15 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def no_pending(_session: Any, _project: Any) -> int:
         return 0
 
+    async def no_holdout(_session: Any, _project: Any) -> int:
+        return 0
+
     monkeypatch.setattr(preflight_run, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(preflight_run, 'project_tx', no_tx)
     monkeypatch.setattr(preflight_run, 'validated_counts_per_class', no_items)
     monkeypatch.setattr(preflight_run, 'resolve_export_choice', no_choice)
     monkeypatch.setattr(preflight_run, 'pending_region_items', no_pending)
+    monkeypatch.setattr(preflight_run, 'holdout_total', no_holdout)
     monkeypatch.setattr(preflight_run, 'probe_trainer_reachable', probe)
     monkeypatch.setattr(preflight_run, 'read_trainer_gpu_order', gpu_order)
     monkeypatch.setattr(trainer_reachability, 'read_trainer_gpu_order', gpu_order)
