@@ -319,7 +319,7 @@ def test_a_memory_stores_the_graph_terms_that_fired_beside_its_reasons() -> None
 
 
 def test_the_generator_version_names_the_graph_titles_and_the_about_rows() -> None:
-    assert builder.GENERATOR_VERSION == 'memories/4'
+    assert builder.GENERATOR_VERSION == 'memories/5'
 
 
 def test_year_by_year_needs_picks_from_three_distinct_years() -> None:

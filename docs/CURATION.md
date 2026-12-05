@@ -1379,6 +1379,25 @@ build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `
 `anniversary`, `recently_shown` and the `show_less` penalty); a memory comes back on the anniversaries of
 `lifecycle.anniversary_years` (1, 2, 5 and 10 years).
 
+A memory is made of distinct moments, never filled up. Before the photos are chosen the pool loses its weakest
+frames by the look score (the lowest 30 percent, 15 percent for a photo with a face), then two photos of one
+moment are never both kept: a frame cosine of `selection.lookalike_cosine` (0.80) or more, or a shot taken within
+`selection.burst_seconds` (10 s) of a kept one, makes one moment. A memory of any kind holds at most the standard
+length (24, one more a day for a stay, at most 30) and never more than its distinct moments, and one with fewer
+than `minimums.event_moments` (8) is not made. A photo with no frame vector yet (a library still being embedded)
+is judged by the clock alone and does not switch the rules off for the others. A single ordinary day (no trip, no
+first visit, reunion, group or occasion behind it) must show `minimums.day_moments` (24) moments, a full
+memory's worth; days on consecutive calendar days that stand out are one memory, and a small event on the evening
+of one of them does not split them. The cover shows people, is a favorite or is a clear picture (look score at
+least 0.5), never a hazy frame with nobody in it, and one photo covers one memory.
+
+A person, a group, a last time together, a trip, the rediscovered photos and a month or year are made from photos
+the event, calendar and theme memories do not already hold as picks (and from the aggregates before them in that
+order), so a photo is shown once. Such a memory with fewer than eight other moments is not made, so a month in
+which every highlight is already an event memory has no month memory. A trip holds the photos of the days it was
+away from home only. A person or group title says "year by year" or "over the years" only when its picks come from
+at least three years; with fewer it names the year or the two years.
+
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
 of those of a suggested memory nobody touched takes that memory over: the memory is rebuilt under the new
