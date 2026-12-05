@@ -269,7 +269,7 @@ def prepare_people(
     world.ids['never_share'] = split.never_share
 
 
-def make_keys(world: sw.World, viewer: Caller) -> None:
+def make_keys(world: sw.World, owner: Caller, viewer: Caller) -> None:
     """Keys of the viewer: one with ``library.read`` and one limited to the main library."""
     sw.step_up(viewer, world.accounts['viewer']['password'])
     plain = sw.need(
@@ -279,9 +279,9 @@ def make_keys(world: sw.World, viewer: Caller) -> None:
         'read key',
     )
     options = (
-        sw.need(viewer.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
+        sw.need(owner.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
         or []
-    )  # the project list carries no wire id; the key page names each library the person may limit a key to
+    )  # the project list carries no wire id; the owner's key page names each library by its wire id
     main = next(o['value'] for o in options if o.get('label') == world.projects['main'])
     limited = sw.need(
         viewer.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': main}),
@@ -330,6 +330,6 @@ def run_prepare(
     prepare_small(world, callers['doomed'], 'doomed', src, work, link=True)
     prepare_small(world, callers['other'], 'other', src, work, link=False)
     prepare_people(world, owner, callers['family'], planted.plan_people(src, seed), work)
-    make_keys(world, callers['viewer'])
+    make_keys(world, owner, callers['viewer'])
     world.save(work)
     return world
