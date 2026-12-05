@@ -379,6 +379,27 @@ def test_a_full_place_can_still_be_read() -> None:
     assert served.copies_unavailable is None
 
 
+def test_checking_is_the_main_act_only_when_no_copy_has_been_checked_lately() -> None:
+    done = _run(
+        started_at=NOW - dt.timedelta(minutes=19), finished_at=NOW - dt.timedelta(minutes=9)
+    )
+    unchecked = targets.target_wire(
+        _target(), _facts(last_run=done, last_success=done), bucket=False, now=NOW
+    )
+    assert unchecked.state == 'not_verified'
+    assert unchecked.primary_act == 'check'
+    checked = _run(verified_at=NOW - dt.timedelta(hours=2))
+    healthy = targets.target_wire(
+        _target(),
+        _facts(last_run=done, last_success=done, last_verified=checked),
+        bucket=False,
+        now=NOW,
+    )
+    assert healthy.state == 'ok'
+    assert healthy.primary_act == 'run'
+    assert targets.target_wire(_target(), _facts(), bucket=False, now=NOW).primary_act == 'run'
+
+
 def test_the_repository_is_shown_without_credentials_and_there_is_no_secret_field() -> None:
     served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
     assert served.repository == '/backup/local/repository'

@@ -375,6 +375,11 @@ def copies_unavailable(state: str) -> str | None:
     return COPIES_UNAVAILABLE.get(state)
 
 
+def primary_act(state: str) -> str:
+    """The act a state asks for first: checking a copy when none was checked lately, else backing up."""
+    return 'check' if state == 'not_verified' else 'run'
+
+
 def see_runs_label(tone: str) -> str | None:
     """The label of the button that opens the runs beside a state coloured ``bad``; no other state has one."""
     return SEE_RUNS if tone == 'bad' else None

@@ -3667,6 +3667,7 @@
                   "Thumbnails are made again when you look at a photo."
                 ],
                 "place_label": "A folder on this server",
+                "primary_act": "run",
                 "repository": "/backup/local/repository",
                 "retention": {
                   "keep_daily": 14,
@@ -4138,6 +4139,7 @@
               "Thumbnails are made again when you look at a photo."
             ],
             "place_label": "A folder on this server",
+            "primary_act": "run",
             "repository": "/backup/local/repository",
             "retention": {
               "keep_daily": 14,
@@ -4311,6 +4313,16 @@
             "title": "Place Label",
             "type": "string"
           },
+          "primary_act": {
+            "default": "run",
+            "description": "Served: the act the state asks for first, `run` (back up now) or `check` (restore a copy to test it); the screen makes that one button its main one.",
+            "enum": [
+              "run",
+              "check"
+            ],
+            "title": "Primary Act",
+            "type": "string"
+          },
           "repository": {
             "default": "",
             "description": "The repository string, without credentials.",
@@ -4403,6 +4415,7 @@
           "state_message",
           "copies_unavailable",
           "see_runs_label",
+          "primary_act",
           "schedule",
           "retention",
           "includes",

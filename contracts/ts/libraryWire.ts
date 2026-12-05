@@ -469,6 +469,7 @@ export interface BackupTarget {
   state_message: string;
   copies_unavailable: string | null;
   see_runs_label: string | null;
+  primary_act: string;
   schedule: BackupSchedule;
   retention: RetentionPolicy;
   includes: BackupIncludes;

@@ -192,6 +192,7 @@ def target_wire(
         state_message=sentence,
         copies_unavailable=words.copies_unavailable(state),
         see_runs_label=words.see_runs_label(words.TARGET_STATE_TONES[state]),
+        primary_act=cast('Any', words.primary_act(state)),
         schedule=BackupSchedule(
             time_zone=row.time_zone, schedule_hour=row.schedule_hour, every_hours=row.every_hours
         ),
