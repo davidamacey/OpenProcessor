@@ -185,8 +185,15 @@ class Person:
     def library(self, method: str, path: str, **kw: Any) -> httpx.Response:
         return self.front(method, f'{PROJECTS}/{self.project}/library{path}', **kw)
 
+    def get(self, path: str, **params: Any) -> Any:
+        """Library GET with a failed status raising, in the shape ``timeline_view`` reads: the owner's own web
+        session reads the timeline (a device key is the second person's, never the owner's)."""
+        answer = self.library('GET', path, params=params or None)
+        answer.raise_for_status()
+        return answer.json()
+
     def step_up(self) -> None:
-        self.front('POST', f'{AUTH}/reauth', json={'password': self.password}).raise_for_status()
+        self.browser.step_up(self.password)
 
 
 def need(answer: httpx.Response, what: str) -> httpx.Response:
@@ -286,9 +293,10 @@ class World:
     grant_id: str
 
 
-def choose_photos(kit: Kit) -> dict[str, list[str]]:
-    """The 16 photos of the owner's phone view, split by what happens to them (first by id, so a re-run repeats)."""
-    ids = sorted(timeline_view(kit.http))
+def choose_photos(reader: Any) -> dict[str, list[str]]:
+    """The 16 photos of the owner's library view (``reader`` has the library's ``get``), split by what happens to
+    them (first by id, so a re-run repeats)."""
+    ids = sorted(timeline_view(reader))
     if len(ids) < PHOTOS_NEEDED:
         raise SetupError(f'the library has {len(ids)} photos, the row needs {PHOTOS_NEEDED}')
     plan = {'plain': ids[:PLAIN]}
@@ -460,7 +468,7 @@ def row_shared(
         owner = Person(
             Browser(base, origin, email, password, transport), email, password, '', kit.project
         )
-    plan = choose_photos(kit)
+    plan = choose_photos(owner)
     second = make_person(owner, base, origin or '', transport)
     make_library(second, f'ek17-second-{uuid.uuid4().hex[:6]}')
     http, device = phone_of(second, base, transport)

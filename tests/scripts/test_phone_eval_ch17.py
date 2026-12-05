@@ -768,8 +768,7 @@ def test_the_sixteen_photos_are_split_by_what_happens_to_them_and_a_small_librar
 ) -> None:
     server = FakeLibrary(n_photos=40)
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
-    kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
-    plan = shared_rows.choose_photos(kit)
+    plan = shared_rows.choose_photos(http)
     assert [len(plan[k]) for k in ('plain', *shared_rows.WITHHELD_KINDS)] == [6, 2, 2, 2, 2, 2]
     assert len({i for ids in plan.values() for i in ids}) == shared_rows.PHOTOS_NEEDED
     small = kit_mod.Kit(
@@ -777,7 +776,7 @@ def test_the_sixteen_photos_are_split_by_what_happens_to_them_and_a_small_librar
         'p', sets.WorkTree(tmp_path), 0, {}, timeout=5,
     )  # fmt: skip
     with pytest.raises(kit_mod.SetupError):
-        shared_rows.choose_photos(small)
+        shared_rows.choose_photos(small.http)
 
 
 def test_the_shared_row_names_what_it_waits_for_and_every_withdrawal_of_the_gate_is_a_case(
@@ -1029,3 +1028,47 @@ def test_a_sample_download_that_stays_busy_gives_up_with_the_429_after_its_tries
         hdr_set.download('https://h.test/a', sleep=waits.append)
     assert len(waits) == hdr_set.FETCH_TRIES - 1
     assert max(waits) == hdr_set.BACKOFF_MAX_SECONDS
+
+
+def test_the_owner_session_follows_each_step_up_and_reads_the_library_without_a_device_key() -> (
+    None
+):
+    """Step-up issues a new session token and kills the old one: a later admin call that still sent the old one
+    answered 401 (ch17 shared row on w20). The owner's own session also reads the timeline (no key needed)."""
+    live: dict[str, Any] = {'token': 'tok0', 'n': 0}
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        cookie = request.headers.get('cookie', '')
+        if path.endswith('/auth/login'):
+            return httpx.Response(
+                200, json={}, headers={'set-cookie': '__Host-op_session=tok0; Secure'}
+            )
+        if cookie != f'__Host-op_session={live["token"]}':
+            return httpx.Response(401)
+        if path.endswith('/auth/reauth'):
+            live['n'] += 1
+            live['token'] = f'tok{live["n"]}'
+            return httpx.Response(
+                204, headers={'set-cookie': f'__Host-op_session={live["token"]}; Secure'}
+            )
+        seen.append(path)
+        if path.endswith('/timeline/buckets'):
+            return httpx.Response(200, json={'buckets': [{'key': 'b1'}], 'undated_count': 0})
+        if path.endswith('/timeline/photos'):
+            return httpx.Response(
+                200, json={'photos': [{'image_id': f'i{n:02d}'} for n in range(20)]}
+            )
+        return httpx.Response(204)
+
+    owner = shared_rows.Person(
+        shared_rows.Browser('http://t', 'https://x', 'o@example.test', 'pw', httpx.MockTransport(handler)),
+        'o@example.test', 'pw', 'u', 'lib',
+    )  # fmt: skip
+    owner.step_up()
+    owner.step_up()
+    assert owner.front('POST', '/curation/admin/users', json={}).status_code == 204
+    plan = shared_rows.choose_photos(owner)
+    assert len(plan['plain']) == shared_rows.PLAIN
+    assert any(path.endswith('/library/timeline/buckets') for path in seen)
