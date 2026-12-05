@@ -2376,6 +2376,14 @@ export interface Memory {
   n_added: number;
   score_terms: Record<string, number> | null;
   title_draft: TitleDraftView | null;
+  about: MemoryAboutFact[];
+  why: string[];
+}
+
+export interface MemoryAboutFact {
+  kind: string;
+  id: string;
+  label: string;
 }
 
 export interface MemoryCandidate {

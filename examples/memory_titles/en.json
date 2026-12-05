@@ -28,6 +28,12 @@
     "group": "Made from the photos of people who often get together, over the years.",
     "last_seen": "Made from the last time you were with someone, a year or more ago."
   },
+  "why_terms": {
+    "first": "It includes a place you had never been to before.",
+    "reunion": "It brings together people you had not been with for a long time.",
+    "group": "A group of people who often get together was there.",
+    "occasion": "It falls on a holiday or a birthday."
+  },
   "years": {
     "list": "Photos from {years}",
     "range": "Photos from {first} to {last}"

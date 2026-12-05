@@ -18,6 +18,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
+from src.domain.graph_served import ABOUT_MAX, AboutKind
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     MAX_SELECTION_IDS,
@@ -503,6 +504,18 @@ class MemoryPhoto(PhotoTile):
     reasons: list[ReasonItem]
 
 
+class MemoryAboutFact(LibraryResponse):
+    """One thing a memory is about: a person, a group, an event or a trip, a holiday or a place."""
+
+    model_config = example(kind='person', id='1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22', label='Ana')
+
+    kind: AboutKind
+    id: str = Field(description='The wire id of the person, group, event, trip, holiday or place.')
+    label: str = Field(
+        description='The name to show: a person by name, a group by its named members.'
+    )
+
+
 class MemoryChapter(LibraryResponse):
     model_config = example(idx=0, title='Arrival', caption=None, photos=[sample(MemoryPhoto)])
 
@@ -539,6 +552,8 @@ class Memory(MemoryCard):
         n_added=0,
         score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
         title_draft=None,
+        about=[sample(MemoryAboutFact)],
+        why=['Made from the photos of one person over the years.'],
     )
 
     chapters: list[MemoryChapter]
@@ -561,6 +576,17 @@ class Memory(MemoryCard):
     )
     title_draft: TitleDraftView | None = Field(
         default=None, description='The draft a phone offered for the title; null when none is live.'
+    )
+    about: list[MemoryAboutFact] = Field(
+        default_factory=list,
+        max_length=ABOUT_MAX,
+        description='What the memory is about, strongest first; a subject with no name is left out. '
+        '`[]` for a memory built before the graph.',
+    )
+    why: list[str] = Field(
+        default_factory=list,
+        description='Why the memory exists, as sentences: what it is made from, then one for each '
+        'thing the graph found that made it stand out.',
     )
 
 

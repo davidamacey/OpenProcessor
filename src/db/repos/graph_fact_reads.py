@@ -1,5 +1,5 @@
 """The set reads behind the facts the library serves of the graph (``knowledge_graph_plan.md`` sections 9 and 12): a
-person's "often with" and groups. Every function takes a session already inside
+person's "often with" and groups, the labels of what a memory is about. Every function takes a session already inside
 ``project_tx``; reads are by set or by a bounded top-N, never one statement per row. The statement and the index each
 uses:
 
@@ -10,6 +10,7 @@ uses:
   prefix) for an excluded member.
 * :func:`group_members`: the ``member`` rows of a set of groups (the primary key prefix), each member's ``entities`` and
   ``entity_state`` rows by primary key.
+* :func:`entity_labels`: ``entities`` and ``entity_state`` by primary key for a set of keys.
 
 A person who is excluded (a ``block`` or ``hide`` rule), merged into another or hidden is never read as a fact.
 """
@@ -68,6 +69,14 @@ GROUP_MEMBERS_SQL = text(
 ).bindparams(_P, bindparam('groups', type_=_KEYS))
 
 
+# the identity and the name of each entity of a set
+ENTITY_LABELS_SQL = text(
+    'SELECT en.entity_key, en.entity_id, en.kind, COALESCE(es.name, en.machine_name) AS name '
+    'FROM entities en LEFT JOIN entity_state es ON es.entity_key = en.entity_key '
+    'WHERE en.project_id = :p AND en.entity_key = ANY(:keys)'
+).bindparams(_P, bindparam('keys', type_=_KEYS))
+
+
 class OftenWith(NamedTuple):
     person_id: uuid.UUID
     name: str | None
@@ -84,6 +93,13 @@ class PersonGroup(NamedTuple):
 class GroupMember(NamedTuple):
     group_key: int
     person_id: uuid.UUID
+    name: str | None
+
+
+class EntityLabel(NamedTuple):
+    entity_key: int
+    entity_id: uuid.UUID
+    kind: str
     name: str | None
 
 
@@ -138,3 +154,19 @@ async def group_members(
         return []
     rows = await session.execute(GROUP_MEMBERS_SQL, {'p': project, 'groups': keys})
     return [GroupMember(int(r.group_key), r.person_id, r.name) for r in rows]
+
+
+async def entity_labels(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
+) -> list[EntityLabel]:
+    """The wire id, kind and name of each of the entities (a person's name, else the name a machine gave); a key that
+    is not an entity of the project is absent.
+
+    Raises:
+        ValueError: more than :data:`MAX_KEYS` entities.
+    """
+    keys = _bounded(entity_keys, 'entities')
+    if not keys:
+        return []
+    rows = await session.execute(ENTITY_LABELS_SQL, {'p': project, 'keys': keys})
+    return [EntityLabel(int(r.entity_key), r.entity_id, r.kind, r.name) for r in rows]

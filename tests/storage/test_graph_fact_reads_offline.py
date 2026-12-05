@@ -52,6 +52,9 @@ async def test_the_groups_of_a_person_drop_a_group_with_an_excluded_member() -> 
 async def test_a_read_by_set_refuses_more_than_its_bound_and_asks_nothing_of_nothing() -> None:
     session = FakeSession()
     assert await reads.group_members(_db(session), PROJECT, []) == []
+    assert await reads.entity_labels(_db(session), PROJECT, []) == []
     assert session.calls == []
     with pytest.raises(ValueError, match='at most'):
         await reads.group_members(_db(session), PROJECT, list(range(reads.MAX_KEYS + 1)))
+    with pytest.raises(ValueError, match='at most'):
+        await reads.entity_labels(_db(session), PROJECT, list(range(reads.MAX_KEYS + 1)))

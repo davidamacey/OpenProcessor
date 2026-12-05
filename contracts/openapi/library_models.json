@@ -21283,6 +21283,13 @@
         "description": "``GET {L}/memories/{memory_id}``.",
         "examples": [
           {
+            "about": [
+              {
+                "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
+                "kind": "person",
+                "label": "Ana"
+              }
+            ],
             "chapters": [
               {
                 "caption": null,
@@ -21364,10 +21371,22 @@
             "title": "Lisbon, June 2026",
             "title_draft": null,
             "title_is_date": false,
-            "title_source": "template"
+            "title_source": "template",
+            "why": [
+              "Made from the photos of one person over the years."
+            ]
           }
         ],
         "properties": {
+          "about": {
+            "description": "What the memory is about, strongest first; a subject with no name is left out. `[]` for a memory built before the graph.",
+            "items": {
+              "$ref": "#/components/schemas/MemoryAboutFact"
+            },
+            "maxItems": 12,
+            "title": "About",
+            "type": "array"
+          },
           "chapters": {
             "items": {
               "$ref": "#/components/schemas/MemoryChapter"
@@ -21590,6 +21609,14 @@
             ],
             "title": "Title Source",
             "type": "string"
+          },
+          "why": {
+            "description": "Why the memory exists, as sentences: what it is made from, then one for each thing the graph found that made it stand out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [
@@ -21618,9 +21645,53 @@
           "facts",
           "n_added",
           "score_terms",
-          "title_draft"
+          "title_draft",
+          "about",
+          "why"
         ],
         "title": "Memory",
+        "type": "object"
+      },
+      "MemoryAboutFact": {
+        "additionalProperties": false,
+        "description": "One thing a memory is about: a person, a group, an event or a trip, a holiday or a place.",
+        "examples": [
+          {
+            "id": "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22",
+            "kind": "person",
+            "label": "Ana"
+          }
+        ],
+        "properties": {
+          "id": {
+            "description": "The wire id of the person, group, event, trip, holiday or place.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "group",
+              "event",
+              "trip",
+              "holiday",
+              "place"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The name to show: a person by name, a group by its named members.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "title": "MemoryAboutFact",
         "type": "object"
       },
       "MemoryCandidate": {

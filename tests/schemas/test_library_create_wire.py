@@ -80,6 +80,7 @@ EXPECTED = {
     # memories and the slideshow timeline
     'MemoryCard',
     'MemoryPhoto',
+    'MemoryAboutFact',
     'MemoryChapter',
     'TitleDraftView',
     'Memory',

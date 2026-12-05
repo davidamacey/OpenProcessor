@@ -1,5 +1,5 @@
 """Plans of the reads behind the facts served of the graph (G13 often-with, G14 groups of a person, the members of
-groups; pending the wave run: needs PostgreSQL 18).
+groups, the labels of entities; pending the wave run: needs PostgreSQL 18).
 
 Explained as the application role under row-level security (``_app_plan``), against two projects of the same shape
 (300 persons, 3,000 events, the persons' ``with`` rows, 40 groups of 6 with 30 gatherings): a plan that reads the
@@ -116,3 +116,11 @@ def test_the_members_of_a_few_groups_are_the_primary_key_prefix(seeded) -> None:
     assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
     assert rows_read(plan, 'entity_relations') <= 4 * len(groups) * SIZE, plan
     assert 'JIT' not in json.dumps(plan)
+
+
+def test_the_labels_of_a_set_of_entities_are_primary_key_probes(seeded) -> None:
+    conn, mine, _theirs = seeded
+    keys = mine.persons[:12]
+    plan = _plan(conn, mine.project, reads.ENTITY_LABELS_SQL, p=mine.project, keys=keys)
+    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'entities')), plan
+    assert rows_read(plan, 'entities') <= 2 * len(keys), plan
