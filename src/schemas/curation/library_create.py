@@ -51,6 +51,8 @@ MemoryKind = Literal[
     'period',
     'rediscover',
     'tradition',
+    'group',
+    'last_seen',
 ]
 MemoryState = Literal['suggested', 'saved', 'dismissed']
 MemoryLifecycleStage = Literal['draft', 'ready']

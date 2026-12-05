@@ -34,13 +34,13 @@ from sqlalchemy import text
 
 from src.db.queries.cover_ready import COVER_READY
 from src.db.repos.entity_words import title_match
-from src.db.repos.library_memory_reads import and_conjuncts
+from src.db.repos.library_memory_reads import NOT_ABOUT_EXCLUDED, and_conjuncts
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,15 +109,18 @@ async def list_page(
     stage: str,
     after: tuple[dt.date, int] | None,
     limit: int,
+    excluded: Collection[int],
     title_q: str | None = None,
 ) -> list[MemoryRow]:
     """A page of the memories of one ``stage``, newest period first, after a keyset position. ``title_q``
     (:func:`src.domain.title_words.title_prefix_query`) keeps the memories whose title begins with its
-    words (through ``ix_entity_state_words``)."""
+    words (through ``ix_entity_state_words``). A memory about one of the ``excluded`` persons, or about a group
+    with one among its members, is left out (:data:`NOT_ABOUT_EXCLUDED`)."""
     titled = f'AND {title_match("d.entity_key", "es.name")} ' if title_q is not None else ''
     rows = await session.execute(
         text(
             f'{_CARD}WHERE d.project_id = :project {_FILTERS}{titled}'  # nosec B608  constant fragments; values are bound
+            f'{NOT_ABOUT_EXCLUDED} '
             'AND (CAST(:after_start AS date) IS NULL '
             'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '
             'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT :limit'
@@ -130,6 +133,7 @@ async def list_page(
             'after_start': None if after is None else after[0],
             'after_key': 0 if after is None else after[1],
             'limit': limit,
+            'excluded_persons': sorted(set(excluded)),
             **({} if title_q is None else {'title_q': title_q}),
         },
     )
@@ -153,7 +157,7 @@ def _served(state: str | None, where: Sequence[str], *, titled: bool = False) ->
         "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
         f'{and_conjuncts(where)} LIMIT 1) shown ON true '
         'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
-        'AND d.stage = :stage LIMIT :cap'
+        f'AND d.stage = :stage {NOT_ABOUT_EXCLUDED} LIMIT :cap'
     )
 
 
@@ -163,10 +167,12 @@ def _served_params(
     kind: str | None,
     stage: str,
     params: Mapping[str, Any],
+    excluded: Collection[int],
     title_q: str | None = None,
 ) -> dict[str, Any]:
     return {
         **params,
+        'excluded_persons': sorted(set(excluded)),
         **({} if title_q is None else {'title_q': title_q}),
         'project': project,
         'kind': kind,
@@ -185,6 +191,7 @@ async def total(
     stage: str,
     where: Sequence[str],
     params: Mapping[str, Any],
+    excluded: Collection[int],
     title_q: str | None = None,
 ) -> tuple[int, bool]:
     """How many memories the list would serve, counted up to :data:`TOTAL_CAP`; whether there are more.
@@ -196,7 +203,7 @@ async def total(
     sql = f'SELECT count(*) FROM ({_served(state, where, titled=title_q is not None)}) c'  # nosec B608  constant fragments; values are bound
     value = (
         await session.execute(
-            text(sql), _served_params(project, state, kind, stage, params, title_q)
+            text(sql), _served_params(project, state, kind, stage, params, excluded, title_q)
         )
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
@@ -210,11 +217,14 @@ async def kind_counts(
     stage: str,
     where: Sequence[str],
     params: Mapping[str, Any],
+    excluded: Collection[int],
 ) -> dict[str, int]:
     """The memories the list would serve for ``state`` and ``stage``, counted per kind: the statement of
     :func:`total` (every kind, the same cap over all of them), grouped."""
     sql = f'SELECT c.kind, count(*) AS n FROM ({_served(state, where)}) c GROUP BY c.kind'  # nosec B608  constant fragments; values are bound
-    rows = await session.execute(text(sql), _served_params(project, state, None, stage, params))
+    rows = await session.execute(
+        text(sql), _served_params(project, state, None, stage, params, excluded)
+    )
     return {str(r.kind): int(r.n) for r in rows}
 
 

@@ -233,3 +233,16 @@ def named_shares(pool: Pool, chosen: Collection[int]) -> dict[str, float]:
         if n:
             shares[person.name] = n / len(shots)
     return shares
+
+
+def member_names(pool: Pool, members: Collection[int], chosen: Collection[int]) -> list[str]:
+    """The names of the named ``members`` seen in the chosen photos, the one in most of them first: only people the
+    group names are named in its title, whoever else is in the photos."""
+    shots = [s for s in pool.shots if s.photo_key in chosen]
+    seen = {
+        key: sum(1 for s in shots if key in s.people)
+        for key in members
+        if (person := pool.people.get(key)) is not None and person.name is not None
+    }
+    ranked = sorted((k for k, n in seen.items() if n), key=lambda k: (-seen[k], k))
+    return [str(pool.people[k].name) for k in ranked]

@@ -1079,6 +1079,59 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
   zone name or offset per event, and an offset alone maps to several countries; a trip with no majority place gets a
   date title. Ask the owner whether it is worth a stored offset.
 
+**Lane 7 (`c-kg-triggers`) differences.**
+
+* **Where the reads are.** G8 to G12, G15, G23 and G25 are in a new module `src/db/repos/graph_trigger_reads.py` (not
+  `graph_reads.py`, which holds the stage reads and is long): one module for what the triggers and the memories ask of the
+  stored relations. G26 `group_photos` and G27 `person_photos_at` (the pools of the two new kinds) are in
+  `library_memory_person_reads.py`, beside `person_photos`. Plan tests: `tests/db/test_graph_trigger_plans.py` (G8 to G12,
+  G15, G23, G25) and two steps in `tests/db/test_memory_plans.py` (G26, G27).
+* **The reads differ from the table.** G8 `event_places` returns, for each event, the places it is `at` and up to two
+  places above each (`within`: a recursive step over the same primary key), each as a `PlaceSight` with its name, its first
+  day and its centre, so the first-visit rule can name the country of a town. G9 `reunions` and G23 `gap_medians` take the
+  relation (`present_at` for a person, `gathered_at` for a group): the reunion rule of 8.1 reads the previous row and the
+  median gap of the same source in both cases. G10 `groups_at` and G11 `occasions_at` drop a group with an excluded member
+  and a birthday of an excluded person (section 11, rule 2). G12 also returns the event's start. G15 `about_of_memories`
+  is used by lane 7 (the diff of a memory's `about` rows reads the stored ones) and is the read lane 8 serves "about" from.
+  New: G23 (median days between a person's or group's days together, `percentile_cont`), G25 `group_candidates`
+  (`group_details` by days and span, members, no excluded member, at least two), G26, G27.
+* **Standout terms.** `standouts_of(session, project, profile, excluded)` takes the profile and the excluded persons (the
+  Events list reads them from its library scope, the producers from `Eligibility.excluded_persons`). The facts are read in
+  `services/library/event_graph_facts.py` (one chunk of 2,000 events at a time, one statement per kind of fact) and judged by
+  the pure rules of `domain/graph_triggers.py`. `Judged.graph` carries them per event. A trip has no graph facts (no `at`,
+  `present_at` or `gathered_at` row points at a trip). The first-visit rule needs a home (`HomeModel`, as the events job
+  builds it) and claims nothing without one: a country other than home's needs the home's country, a town needs a residence
+  valid on the day; the first day is the event's start day against `place_details.first_seen`; a position known only by the
+  camera's clock is no first visit. "Important" is `important_people` (named, or present on `graph.person_min_days` days,
+  with `minimums.person_photos` photos); a group is a trigger only through `groups_at`.
+* **Numbers.** `minimums.group_span_days` (180) is a field (the plan wrote the number into the text); the last-seen gap of 365
+  days and window of 7 days are constants of `domain/graph_triggers.py` (the numbers of Ente's `LastTimeYouSawThem`).
+  `weight_people` is 0.3.
+* **Kinds.** `group` and `last_seen` are added to `MemoryKind`, the mood, ranking-noun and list-label tables and the title
+  table (`why`, rows); the pool of each is read by its producer (`Candidate.photo_keys`, as the rediscovered photos are), and
+  `Candidate` gains `group_key`, `members`, `about_event`, `about_persons`, `holiday_key` and `graph`. Neither is in
+  `CATALOGUE_ORDER`: the pick's overlap rule (`max_overlap`) decides between them and an event memory of the same photos.
+* **Titles.** "Together again" and "First time in" are three new variants (`reunion`, `reunion_people`, `first_place`) of the
+  `event` row, not the `person` and `group` variants of the plan: those variants are chosen for any event whose photos
+  show a named person, and a title claim needs its own fact. They are chosen only from the event's graph facts; for them the
+  meaning's own title row is dropped, because the row of an event kind would hide the claim. A reunion names the important
+  persons who are together again when they are named; without a name it is "Together again". A group memory is titled by its
+  named members (the plain "Together over the years" without one); a last-seen memory by the person ("The last time with ...",
+  its plain row is the date and is never used: the producer needs a name).
+* **About.** The build writes the `about` rows in the transaction that stores the memory (`store.write_about`, through
+  `write_diff`; the stored rows are read by G15, the subjects are locked first and an erased one is left out). Subjects: the
+  memory's person, group (`group_key`), event or trip (and the events of a stay), the event of a last-seen memory, the
+  holiday (through `graph_occasions.holiday_key`), a birthday's person, and the places an event is `at` with basis `located`.
+  A trip has no place subject (its events' places are not read for it). The weight is the subject's share of the pool's photos
+  (a group's: the photos that show two of its members), 1 for an entity the memory is made of. `memory_details.reasons` gains
+  `terms` (the graph terms that fired, with their values) when any fired. `GENERATOR_VERSION` is `memories/4`.
+* **Excluded subjects.** `Eligibility.excluded_persons` (from the library scope, as the rules stand now) reaches
+  `list_page`, `total`, `kind_counts` and the pick's `candidate_page` as one anti-join (`NOT_ABOUT_EXCLUDED`): a memory with an
+  `about` row to an excluded person, or to a group with one among its members, is not served. A memory by its id
+  (`memory_row`: the detail, the render, the music) is not filtered; lane 8 decides whether the detail refuses it.
+* **Not done.** Section 16 Q4 to Q6 are unasked, so no relationship labels, no groups screen and no sensitive-day detection.
+  A reunion needs presence, which only events have: a trip is never "Together again".
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load

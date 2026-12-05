@@ -28,7 +28,17 @@ if TYPE_CHECKING:
 
     from src.schemas.curation.memories_profile import StandoutBar
 
-TERMS: Final = ('away', 'span', 'volume', 'place', 'people')
+TERMS: Final = (
+    'away',
+    'span',
+    'volume',
+    'place',
+    'people',
+    'first',
+    'reunion',
+    'group',
+    'occasion',
+)
 """The signals, in the order a score lists them; each has a ``weight_<name>`` in the bar."""
 TRIP: Final = 'trip'
 
@@ -48,6 +58,14 @@ class EventFacts:
     place_label: str | None = None
     people: int = 0
     named_people: int = 0
+    first_place: float = 0.0
+    """1.0 for the first visit to a country other than home's, 0.6 for a town far from home, else 0."""
+    reunion: float = 0.0
+    """1.0 when an important person or a group is together again after a long gap."""
+    group_present: float = 0.0
+    """The members of the strongest group at the event over three, at most 1."""
+    occasion: float = 0.0
+    """1.0 on a holiday or a present person's birthday, 0.5 on an eve."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +107,10 @@ def _terms(
         'volume': _clamp((ratio - 1.0) / (bar.volume_factor - 1.0)),
         'place': 1.0 if rare else 0.0,
         'people': _clamp((e.people + e.named_people) / bar.people_full),
+        'first': _clamp(e.first_place),
+        'reunion': _clamp(e.reunion),
+        'group': _clamp(e.group_present),
+        'occasion': _clamp(e.occasion),
     }
 
 

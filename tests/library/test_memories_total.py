@@ -26,7 +26,9 @@ from src.services.library.memories.eligibility import Eligibility
 
 
 PROJECT = uuid.UUID(int=9)
-RULES = Eligibility(('s.first_rule', 's.second_rule'), {'xe_1': 11})
+RULES = Eligibility(
+    ('s.first_rule', 's.second_rule'), {'xe_1': 11}, excluded_persons=frozenset({7})
+)
 
 
 class FakeSession:
@@ -51,6 +53,7 @@ def test_the_count_probes_one_eligible_photo_per_memory_with_the_engines_conjunc
             stage='ready',
             where=RULES.where,
             params=RULES.params,
+            excluded=RULES.excluded_persons,
         )
     )
     assert counted == (3, False)
@@ -65,7 +68,16 @@ def test_the_count_probes_one_eligible_photo_per_memory_with_the_engines_conjunc
 def test_a_count_past_the_cap_is_a_lower_bound() -> None:
     session = FakeSession(views.TOTAL_CAP + 1)
     counted = asyncio.run(
-        views.total(session, PROJECT, state=None, kind=None, stage='ready', where=(), params={})  # type: ignore[arg-type]
+        views.total(
+            session,  # type: ignore[arg-type]
+            PROJECT,
+            state=None,
+            kind=None,
+            stage='ready',
+            where=(),
+            params={},
+            excluded=(),
+        )
     )
     assert counted == (views.TOTAL_CAP, True)
 
@@ -96,7 +108,8 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     async def eligibility(_session: Any, _project: uuid.UUID) -> Eligibility:
         return RULES
 
-    async def list_page(*_a: Any, **_k: Any) -> list[Any]:
+    async def list_page(*_a: Any, excluded: Any, **_k: Any) -> list[Any]:
+        seen['list_excluded'] = excluded
         return [_row(1), _row(2)]
 
     async def counts(_s: Any, _p: Any, keys: list[int], where: Any, params: Any) -> dict[int, int]:
@@ -118,9 +131,11 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         stage: Any,
         where: Any,
         params: Any,
+        excluded: Any,
         title_q: Any,
     ) -> tuple[int, bool]:
         seen['total'] = (tuple(where), dict(params))
+        seen['total_excluded'] = excluded
         seen['title_q'] = title_q
         return 1, False
 
@@ -128,9 +143,10 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         return None
 
     async def kind_counts(
-        _s: Any, _p: Any, *, state: Any, stage: Any, where: Any, params: Any
+        _s: Any, _p: Any, *, state: Any, stage: Any, where: Any, params: Any, excluded: Any
     ) -> dict[str, int]:
         seen['kinds'] = (state, stage, tuple(where), dict(params))
+        seen['kinds_excluded'] = excluded
         return {'period': 1, 'trip': 0}
 
     async def no_picks(*_a: Any) -> list[Any]:
@@ -161,6 +177,8 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     assert seen['total'] == seen['counts'] == (RULES.member_where, RULES.params)
     assert seen['kinds'] == (None, 'ready', RULES.member_where, RULES.params)
     assert [(k.kind, k.label, k.count) for k in answer.kinds] == [('period', 'Months and years', 1)]
+    # the excluded persons the rules name reach the page, the count and the kinds alike
+    assert seen['list_excluded'] == seen['total_excluded'] == seen['kinds_excluded'] == {7}
 
 
 class RowsSession:
@@ -183,6 +201,7 @@ def test_the_kinds_are_the_counted_statement_grouped_by_kind() -> None:
             stage='ready',
             where=RULES.where,
             params=RULES.params,
+            excluded=RULES.excluded_persons,
         )
     )
     assert counted == {'trip': 4, 'event': 2}
@@ -197,6 +216,7 @@ def test_the_kinds_are_the_counted_statement_grouped_by_kind() -> None:
             stage='ready',
             where=RULES.where,
             params=RULES.params,
+            excluded=RULES.excluded_persons,
         )
     )
     ((total_sql, total_params),) = counting.statements

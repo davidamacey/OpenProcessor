@@ -41203,7 +41203,9 @@
                     "prompt",
                     "period",
                     "rediscover",
-                    "tradition"
+                    "tradition",
+                    "group",
+                    "last_seen"
                   ],
                   "type": "string"
                 },
@@ -41334,7 +41336,9 @@
               "prompt",
               "period",
               "rediscover",
-              "tradition"
+              "tradition",
+              "group",
+              "last_seen"
             ],
             "title": "Kind",
             "type": "string"
@@ -41872,7 +41876,9 @@
               "prompt",
               "period",
               "rediscover",
-              "tradition"
+              "tradition",
+              "group",
+              "last_seen"
             ],
             "title": "Kind",
             "type": "string"
@@ -42127,7 +42133,9 @@
               "prompt",
               "period",
               "rediscover",
-              "tradition"
+              "tradition",
+              "group",
+              "last_seen"
             ],
             "title": "Kind",
             "type": "string"
@@ -78813,7 +78821,9 @@
               "prompt",
               "period",
               "rediscover",
-              "tradition"
+              "tradition",
+              "group",
+              "last_seen"
             ],
             "title": "Kind",
             "type": "string"
@@ -118734,7 +118744,9 @@
                     "prompt",
                     "period",
                     "rediscover",
-                    "tradition"
+                    "tradition",
+                    "group",
+                    "last_seen"
                   ],
                   "type": "string"
                 },

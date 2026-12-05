@@ -1448,6 +1448,23 @@ switched off, an entry you linked to a person (that is the birthday memory) and 
 as a birthday that is not linked yet make none; a yearly all-day entry of several days is a tradition. A tradition is
 titled by the entry's own words, or "Year after year" when the entry is private.
 
+Two kinds come from the graph of who is with whom (built nightly, see the memories knowledge graph). A **group**
+memory ("..., over the years") is made for a group of people who gathered on at least five days (`minimums.group_days`)
+spanning at least 180 days (`minimums.group_span_days`), from the photos of those gatherings that show at least two
+of them, when there are at least 12 (`minimums.group`); no group with a member a person rule keeps out is made. A
+**last seen** memory ("The last time with ...") is made for a named, important person whose latest event ended a
+year or more ago, in the week around that event's anniversary, from the photos of that event that show the person,
+when there are at least 4 (`minimums.last_seen`). Neither has a daily slot of its own: both compete in the daily
+pick. A memory about a person a `block` or `hide` rule keeps out, or about a group that has such a person among its
+members, is neither listed, counted nor picked.
+
+An event also stands out (the profile's `standout` bar) for a first visit to a country other than home's or to a town far
+from home (`weight_first`), for an important person or a group that is together again after a long gap
+(`weight_reunion`, `reunion_gap_days`), for a group that is there (`weight_group`) and for a holiday or a present
+person's birthday (`weight_occasion`). Such an event is titled "Together again" (with the names of the people who are,
+when they are named) or "First time in <place>" (only for a place a photo or an estimate put it at); each claim stands on
+a stored fact, and without one the title is the date.
+
 A memory's title comes from the first of these that has one: your own title (an edit is never replaced), the title
 of an accepted calendar entry (or a repeating one, for a tradition) that is not private, the name of the holiday, the name of the birthday person, a
 hosted text model (only when the library setting `vlm_titles` is `hosted_text_only`; the default is `off`), then

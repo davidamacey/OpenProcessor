@@ -21,8 +21,16 @@ from src.domain.event_standout import cap_per_month, event_runs
 from src.domain.graph_trips import title_place
 from src.services.config_store import research_kinds
 from src.services.library import event_standout
+from src.services.library.event_graph_facts import GraphFacts, merged
 from src.services.library.meanings import document
-from src.services.library.memories import kinds_more, periods, rediscover, themes, traditions
+from src.services.library.memories import (
+    kinds_graph,
+    kinds_more,
+    periods,
+    rediscover,
+    themes,
+    traditions,
+)
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
     BuildContext,
@@ -90,6 +98,7 @@ async def _from_entities(
     groups: list[list[reads.EventRow]],
     minimum: int,
     places: Mapping[int, str | None] | None = None,
+    graph: Mapping[int, GraphFacts] | None = None,
 ) -> list[Candidate]:
     """One candidate per group of events or trips (a group of one is the usual case; consecutive days of a
     stay are one group, named by its first event), when its eligible photos reach ``minimum``. The place of a
@@ -126,6 +135,9 @@ async def _from_entities(
                 away_from_home=any(r.away_from_home for r in g),
                 occasion=1.0 if recent else 0.0,
                 years_ago=anniversary_years(end, ctx.today),
+                graph=None
+                if graph is None
+                else merged(graph.get(r.entity_key, GraphFacts()) for r in g),
             )
         )
     return out
@@ -161,14 +173,16 @@ async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
 
 async def _event_runs(
     session: AsyncSession, ctx: BuildContext
-) -> tuple[dict[int, reads.EventRow], list[tuple[int, ...]]]:
+) -> tuple[dict[int, reads.EventRow], list[tuple[int, ...]], dict[int, GraphFacts]]:
     """Every event and trip of the library by key, and the runs of events that stand out
     (:mod:`src.domain.event_standout`: an ordinary day is no memory, consecutive days of a stay are one) with
     at least ``event_photos`` photos and ``event_median_factor`` times the median event, at most
     ``max_events_per_month`` of each month."""
     m = ctx.profile.minimums
     median = await reads.median_event_size(session, ctx.project)
-    judged = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
+    judged = await event_standout.standouts_of(
+        session, ctx.project, ctx.profile, ctx.eligibility.excluded_persons
+    )
     by_key = {r.entity_key: r for r in judged.rows}
     big = max(m.event_photos, m.event_median_factor * median)
     runs = [
@@ -182,18 +196,19 @@ async def _event_runs(
         {k: s.score for k, s in judged.found.items()},
         ctx.profile.surfacing.max_events_per_month,
     )
-    return by_key, capped
+    return by_key, capped, judged.graph
 
 
 async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     """The event memories: the runs of :func:`_event_runs`, one candidate each."""
-    by_key, runs = await _event_runs(session, ctx)
+    by_key, runs, graph = await _event_runs(session, ctx)
     return await _from_entities(
         session,
         ctx,
         'event',
         [[by_key[k] for k in run] for run in runs],
         ctx.profile.minimums.event,
+        graph=graph,
     )
 
 
@@ -250,7 +265,7 @@ async def period_candidates(session: AsyncSession, ctx: BuildContext) -> list[Ca
         min_month=p.period_min_photos_month,
         min_year=p.period_min_photos_year,
     )
-    by_key, runs = await _event_runs(session, ctx) if found else ({}, [])
+    by_key, runs, _graph = await _event_runs(session, ctx) if found else ({}, [], {})
     return [
         Candidate(
             'period',
@@ -304,6 +319,8 @@ PRODUCERS: tuple[tuple[str, Producer], ...] = (
     ('event', events),
     ('on_this_day', on_this_day),
     ('person', people),
+    ('group', kinds_graph.groups),
+    ('last_seen', kinds_graph.last_seen),
     ('theme', themes.theme_candidates),
     ('rediscover', rediscover.rediscover),
     ('tradition', traditions.traditions),

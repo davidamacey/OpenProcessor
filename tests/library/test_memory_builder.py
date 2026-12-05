@@ -15,6 +15,7 @@ from src.db.repos import library_memory_reads as reads, library_memory_writes as
 from src.domain.memory_selection import Pick, Reason, Selection, Shot
 from src.domain.memory_titles import fill_title, load_templates
 from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.services.library.event_graph_facts import GraphFacts
 from src.services.library.memories import builder, detail, shots, store, title_sources
 from src.services.library.memories.candidate_types import on_this_day_window, span_facts
 from src.services.library.memories.candidates import Candidate
@@ -224,3 +225,81 @@ def test_the_facts_of_a_span_name_the_day_it_starts_so_two_events_of_a_month_dif
     assert (first['day'], first['month'], first['year'], first['days']) == (6, 4, 2021, 3)
     assert fill_title('event', None, 'plain', first, TEMPLATES, 'en') == 'April 6, 2021'
     assert fill_title('event', None, 'plain', second, TEMPLATES, 'en') == 'April 21, 2021'
+
+
+def test_a_group_memory_is_titled_by_its_named_members_and_a_last_seen_one_by_the_person() -> None:
+    chosen = Selection((pick(shot(1, 1, people=frozenset({1, 2})), 0),), 1)
+    pool = shots.Pool(
+        (shot(1, 1, people=frozenset({1, 2, 3})),),
+        pool_of((1, 'Ana', 9), (2, 'Ben', 9), (3, 'Kai', 9)).people,
+    )
+    group = replace(candidate('group'), members=(1, 2), entity_key=None)
+    found = builder.title_facts(group, pool, chosen, None, TEMPLATES, 'en')
+    assert found.variant == 'group'
+    assert sorted(found.facts['people']) == ['Ana', 'Ben'], 'Kai is no member of the group'
+    nobody = {1: reads.PersonInPhoto(0, 1, None, 9, 0.1, 0.0, 0.0, 0.1, 0.1)}
+    nameless = shots.Pool(pool.shots, nobody)
+    unnamed = builder.title_facts(group, nameless, chosen, None, TEMPLATES, 'en')
+    assert unnamed.variant == 'plain'
+    last = replace(candidate('last_seen', person='Ana'), entity_key=None)
+    assert builder.title_facts(last, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
+
+
+def _event_with(graph: GraphFacts) -> Candidate:
+    return replace(candidate('event'), graph=graph)
+
+
+def test_a_reunion_names_the_persons_who_are_together_again_and_drops_the_meanings_own_row() -> (
+    None
+):
+    chosen = Selection((pick(shot(1, 1, people=frozenset({1})), 0),), 1)
+    pool = pool_of((1, 'Ana', 9), (2, 'Ben', 9))
+    reunion = _event_with(GraphFacts(reunion=1.0, reunion_persons=(1,)))
+    found = builder.title_facts(reunion, pool, chosen, 'hiking', TEMPLATES, 'en')
+    assert (found.variant, found.event_kind, found.facts['people']) == (
+        'reunion_people',
+        None,
+        ['Ana'],
+    )
+    unnamed = _event_with(GraphFacts(reunion=1.0, reunion_persons=(7,)))
+    again = builder.title_facts(unnamed, pool, chosen, 'hiking', TEMPLATES, 'en')
+    assert (again.variant, again.event_kind) == ('reunion', None)
+
+
+def test_a_first_visit_needs_its_place_name_and_a_basis_a_photo_or_an_estimate_gave() -> None:
+    chosen = Selection((pick(shot(1, 1), 0),), 1)
+    pool = pool_of()
+    first = _event_with(GraphFacts(first_place=1.0, first_name='France', first_basis='located'))
+    found = builder.title_facts(first, pool, chosen, None, TEMPLATES, 'en')
+    assert (found.variant, found.facts['place']) == ('first_place', 'France')
+    by_clock = _event_with(GraphFacts(first_place=1.0, first_name='France', first_basis='timezone'))
+    assert builder.title_facts(by_clock, pool, chosen, None, TEMPLATES, 'en').variant == 'plain'
+    nameless = _event_with(GraphFacts(first_place=1.0, first_name=None, first_basis='located'))
+    assert builder.title_facts(nameless, pool, chosen, None, TEMPLATES, 'en').variant == 'plain'
+
+
+def test_a_reunion_is_named_before_a_first_visit_and_a_trip_has_neither() -> None:
+    chosen = Selection((pick(shot(1, 1), 0),), 1)
+    both = _event_with(
+        GraphFacts(reunion=1.0, first_place=1.0, first_name='France', first_basis='located')
+    )
+    assert builder.title_facts(both, pool_of(), chosen, None, TEMPLATES, 'en').variant == 'reunion'
+    trip = replace(candidate('trip'), graph=GraphFacts(reunion=1.0))
+    assert builder.title_facts(trip, pool_of(), chosen, None, TEMPLATES, 'en').variant == 'plain'
+
+
+def test_a_memory_stores_the_graph_terms_that_fired_beside_its_reasons() -> None:
+    chosen = Selection((pick(shot(1, 1), 0, 0, 'cover'),), 1)
+    plan = store.MemoryPlan(
+        candidate('event'), 'T', 'template', None, 'warm', 1.0, chosen, ('T',), (('Why', 'w'),),
+        reason_terms={'reunion': 1.0, 'first': 0.6},
+    )  # fmt: skip
+    assert store._details(plan, 9, 3, 'memories/4', None)['reasons'] == {
+        'subject': 'event:7',
+        'items': [{'label': 'Why', 'value': 'w'}],
+        'terms': {'reunion': 1.0, 'first': 0.6},
+    }
+
+
+def test_the_generator_version_names_the_graph_titles_and_the_about_rows() -> None:
+    assert builder.GENERATOR_VERSION == 'memories/4'

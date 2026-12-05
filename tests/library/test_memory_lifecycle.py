@@ -124,7 +124,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
         return []
 
     async def eligible(*_a: Any) -> Any:
-        return SimpleNamespace(where=(), member_where=(), params={})
+        return SimpleNamespace(where=(), member_where=(), params={}, excluded_persons=frozenset())
 
     async def total(*_a: Any, **_k: Any) -> tuple[int, bool]:
         return 0, False

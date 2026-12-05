@@ -20,12 +20,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.library_filter.objects import LibraryScope
 
-async def excluded_persons(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
-    """The ``entity_key`` of every person under an enabled person rule of level ``block`` or ``hide`` (the live end
-    of the person's merge chain); ``session`` is not inside ``project_tx``."""
-    async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+
+def persons_of(scope: LibraryScope) -> frozenset[int]:
+    """The ``entity_key`` of every person under an enabled person rule of level ``block`` or ``hide`` in ``scope``
+    (the live end of the person's merge chain)."""
     return frozenset(
         rule.person_key
         for rule in rules_of(scope)
@@ -33,3 +33,11 @@ async def excluded_persons(session: AsyncSession, project: uuid.UUID) -> frozens
         and rule.level in CREATED_LEVELS
         and rule.person_key is not None
     )
+
+
+async def excluded_persons(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
+    """The ``entity_key`` of every person under an enabled person rule of level ``block`` or ``hide`` (the live end
+    of the person's merge chain); ``session`` is not inside ``project_tx``."""
+    async with project_tx(session, project):
+        scope = await query.library_scope(session, project, positions=False)
+    return persons_of(scope)

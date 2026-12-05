@@ -38,13 +38,14 @@ from src.schemas.curation.library_today import EventPatch
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import event_standout, list_pages, notes, query, settings, timeline
+from src.services.library.graph.exclusion import persons_of
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.profile import load_profile
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,11 +124,13 @@ async def cards_of(
     }
 
 
-async def _notable_keys(session: AsyncSession, project: uuid.UUID) -> list[int]:
+async def _notable_keys(
+    session: AsyncSession, project: uuid.UUID, excluded: Collection[int]
+) -> list[int]:
     """The entity keys of the events and trips that stand out (the rule the memories use) and hold at least
     ``minimums.event_moments`` photos, by the library's memories profile."""
     profile = await load_profile(session, project)
-    judged = await event_standout.standouts_of(session, project, profile.standout)
+    judged = await event_standout.standouts_of(session, project, profile, excluded)
     return listed_keys(judged.facts, judged.found, profile.minimums.event_moments)
 
 
@@ -145,7 +148,7 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         scope = await timeline.scope_for(session, project, f)
         built = query.build(scope, query.ListSpec(f))
         language = (await settings.read_values(session, project)).language
-        only = await _notable_keys(session, project) if q.notable else None
+        only = await _notable_keys(session, project, persons_of(scope)) if q.notable else None
         if only is not None and not only:
             return Events(events=[], next_cursor=None, total=0, total_capped=False)
         rows = await reads.event_page(

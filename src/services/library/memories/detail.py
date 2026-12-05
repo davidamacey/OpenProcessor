@@ -132,6 +132,8 @@ KIND_LABELS: dict[str, dict[str, str]] = {
         'prompt': 'Your own',
         'rediscover': 'Rediscovered',
         'tradition': 'Traditions',
+        'group': 'Groups',
+        'last_seen': 'Last time together',
     },
 }
 """The served label of each memory kind in the library's language (the languages of
@@ -167,6 +169,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             stage=stage,
             after=after,
             limit=q.limit + 1,
+            excluded=e.excluded_persons,
             title_q=title_q,
         )
         page = rows[: q.limit]
@@ -184,10 +187,17 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             stage=stage,
             where=e.member_where,
             params=e.params,
+            excluded=e.excluded_persons,
             title_q=title_q,
         )
         by_kind = await views.kind_counts(
-            session, project, state=q.state, stage=stage, where=e.member_where, params=e.params
+            session,
+            project,
+            state=q.state,
+            stage=stage,
+            where=e.member_where,
+            params=e.params,
+            excluded=e.excluded_persons,
         )
         values = await library_settings.read_values(session, project)
         language = values.language

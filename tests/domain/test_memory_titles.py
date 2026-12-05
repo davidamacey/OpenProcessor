@@ -261,3 +261,39 @@ def test_every_memory_kind_says_what_it_is_made_from() -> None:
 
 def test_a_day_is_written_in_the_tables_own_date_style() -> None:
     assert day_line(dt.date(2020, 12, 13), EN) == 'December 13, 2020'
+
+
+def test_the_graph_kinds_are_titled_by_the_group_and_by_the_last_time_with_a_person() -> None:
+    names = ['Ana', 'Ben', 'Kai', 'Lia', 'Max']
+    assert fill_title('group', None, 'group', {**ALWAYS, 'people': names}, EN, 'en') == (
+        'Ana, Ben and 3 more, over the years'
+    )
+    assert fill_title('group', None, 'plain', ALWAYS, EN, 'en') == 'Together over the years'
+    assert fill_title('last_seen', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en') == (
+        'The last time with Ana'
+    )
+
+
+def test_a_group_with_no_named_member_falls_to_the_plain_title_never_to_a_guess() -> None:
+    assert fill_title('group', None, 'group', {**ALWAYS, 'people': []}, EN, 'en') == (
+        'Together over the years'
+    )
+
+
+def test_a_reunion_and_a_first_visit_are_titled_by_their_fact_and_no_other_event_is() -> None:
+    assert {'reunion', 'reunion_people', 'first_place'} <= set(VARIANTS)
+    ana = {**ALWAYS, 'people': ['Ana', 'Ben']}
+    assert (
+        fill_title('event', None, 'reunion_people', ana, EN, 'en')
+        == 'Together again with Ana and Ben'
+    )
+    assert fill_title('event', None, 'reunion', ALWAYS, EN, 'en') == 'Together again'
+    place = {**ALWAYS, 'place': 'Porto'}
+    assert fill_title('event', None, 'first_place', place, EN, 'en') == 'First time in Porto'
+    # a missing name or place falls to the plain date title, never to a guess
+    assert fill_title('event', None, 'first_place', ALWAYS, EN, 'en') == 'May 6, 2024'
+    assert fill_title('event', None, 'reunion_people', ALWAYS, EN, 'en') == 'May 6, 2024'
+    # an ordinary event with a named person is not a reunion
+    assert 'Together' not in fill_title(
+        'event', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en'
+    )

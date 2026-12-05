@@ -71,6 +71,8 @@ RANKING_KIND_NOUNS: Final = {
         'prompt': 'own',
         'rediscover': 'rediscovered',
         'tradition': 'tradition',
+        'group': 'group',
+        'last_seen': 'last time',
     }
 }
 """The noun a kind of memory takes in "You saved 12 of 14 trip memories"."""

@@ -494,6 +494,7 @@ def test_the_candidate_page_walks_the_period_index_and_probes_the_members_by_ent
         {
             'project': base['p'],
             'excluded': list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 91)),
+            'excluded_persons': [9_000_001, 9_000_002],
             'after_start': '2015-06-01',
             'after_key': MEMORY_KEYS + 5_000,
             'limit': 500,
