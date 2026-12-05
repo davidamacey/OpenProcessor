@@ -4,7 +4,7 @@
  * confirm, reject, merge, split, forget) and the grouping run. Wire models are the generated
  * `contracts/ts/libraryWire.ts`.
  */
-import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   Faces,
   ForgetRequest,
@@ -161,14 +161,4 @@ export function startGrouping(): Promise<JobRefWire> {
  *  faces in no group), each count as the list it opens counts. */
 export function getReviewCounts(signal?: AbortSignal): Promise<ReviewCounts> {
   return apiFetch<ReviewCounts>(`${scoped()}/library/people/review_counts`, {}, signal);
-}
-
-/** The edge range the face thumbnail route serves (`size`, pinned to the contract by a test). */
-export const FACE_SIZE_MIN = 32;
-export const FACE_SIZE_MAX = 512;
-
-/** The picture of a face at `size` px, kept inside the range the route serves (it answers 422 outside). */
-export function faceSrc(url: string, size: number): string {
-  const edge = Math.min(FACE_SIZE_MAX, Math.max(FACE_SIZE_MIN, size));
-  return resolveApiUrl(`${url}${qs({ size: edge })}`);
 }

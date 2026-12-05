@@ -14,25 +14,12 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_key
 from src.domain.storage_keys import crop_key
-from src.services.curation.derived_files import CropCut, derived_bytes
-from src.services.library.people.faces import FACE_CROP_PAD
+from src.services.curation.derived_files import derived_bytes
+from src.services.library.people.faces import face_cut
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-FACE_THUMBNAIL_SIDE = 160
-"""The long side of the crop: the default of the library face thumbnail route."""
-
-
-def _crop_name(box: Sequence[float]) -> str:
-    cut = CropCut(
-        (float(box[0]), float(box[1]), float(box[2]), float(box[3])),
-        FACE_CROP_PAD,
-        0,
-        FACE_THUMBNAIL_SIDE,
-    )
-    return cut.name
 
 
 def _read_all(keys: Sequence[tuple[str, str]]) -> dict[str, str]:
@@ -51,7 +38,7 @@ async def stored_thumbnails(faces: Sequence[tuple[str, str, Sequence[float]]]) -
     ``faces`` are ``(face wire id, photo wire id, box)``; a face without a stored crop is absent.
     """
     project = current_project_key()
-    keys = [(face, crop_key(project, image, _crop_name(box))) for face, image, box in faces]
+    keys = [(face, crop_key(project, image, face_cut(box).name)) for face, image, box in faces]
     if not keys:
         return {}
     return await asyncio.to_thread(_read_all, keys)

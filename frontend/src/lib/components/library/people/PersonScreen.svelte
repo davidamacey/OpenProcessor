@@ -152,11 +152,7 @@
         )}"
       >
         {#snippet meta()}
-          <FaceImage
-            url={person.cover_url}
-            size={112}
-            class="size-10 shrink-0 rounded-full"
-          />
+          <FaceImage url={person.cover_url} class="size-10 shrink-0 rounded-full" />
           {#if person.hidden}<Chip icon="eye-off">Hidden</Chip>{/if}
           {#if person.pinned}<Chip icon="pin">Pinned</Chip>{/if}
         {/snippet}

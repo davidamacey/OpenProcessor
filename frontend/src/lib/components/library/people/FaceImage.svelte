@@ -2,21 +2,41 @@
   /**
    * A face picture in a box the caller sizes: the served face thumbnail over a plain person
    * glyph, which shows while the picture loads and stays for a person with no cover. The
-   * picture is decoration; the control around it carries the name.
+   * picture is decoration; the control around it carries the name. The url is used as served
+   * (its `c=` content key makes the answer immutable); a failed load is asked again twice.
    */
   import Icon from '$components/ui/Icon.svelte';
-  import { faceSrc } from '$lib/api_libraryPeople';
+  import { resolveApiUrl } from '$lib/api';
+
+  /** Waits before each new ask after a failed load (the face's crop is cut on its first request
+   *  when the thumbnail job has not reached it, and a busy image engine answers 503). */
+  const RETRY_DELAYS_MS = [1_500, 4_000];
 
   interface Props {
-    /** The served thumbnail route of the face; null shows the glyph only. */
+    /** The served thumbnail route of the face, content key included; null shows the glyph only. */
     url: string | null;
-    /** The edge in pixels asked of the server (twice the box, for sharp screens). */
-    size?: number;
+    /** On the first screen: fetched at once and first, not when it scrolls near. */
+    eager?: boolean;
     class?: string;
   }
-  let { url, size = 320, class: className = '' }: Props = $props();
+  let { url, eager = false, class: className = '' }: Props = $props();
 
   let loaded = $state(false);
+  let attempt = $state(0);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    void url;
+    loaded = false;
+    attempt = 0;
+    return () => clearTimeout(timer);
+  });
+
+  function failed(): void {
+    const wait = RETRY_DELAYS_MS[attempt];
+    if (wait === undefined) return;
+    timer = setTimeout(() => (attempt += 1), wait);
+  }
 </script>
 
 <span class="relative block overflow-hidden bg-surface-2 text-fg-3 {className}">
@@ -26,16 +46,20 @@
     </span>
   {/if}
   {#if url}
-    <img
-      src={faceSrc(url, size)}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable="false"
-      class="absolute inset-0 size-full object-cover transition-opacity duration-200 {loaded
-        ? 'opacity-100'
-        : 'opacity-0'}"
-      onload={() => (loaded = true)}
-    />
+    {#key attempt}
+      <img
+        src={resolveApiUrl(url)}
+        alt=""
+        loading={eager ? 'eager' : 'lazy'}
+        fetchpriority={eager ? 'high' : undefined}
+        decoding="async"
+        draggable="false"
+        class="absolute inset-0 size-full object-cover transition-opacity duration-200 {loaded
+          ? 'opacity-100'
+          : 'opacity-0'}"
+        onload={() => (loaded = true)}
+        onerror={failed}
+      />
+    {/key}
   {/if}
 </span>

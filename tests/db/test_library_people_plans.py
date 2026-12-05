@@ -32,6 +32,7 @@ from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import capped_count_sql, facet_sql
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import (
+    face_cut_reads,
     gallery_state as gs,
     library_people_reads as reads,
     library_search_reads,
@@ -175,6 +176,13 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         ('jobs',),
         _psycopg(person_faces._LAST_FULL_RUN),
         {'kind': 'library_people_group'},
+    ),
+    (
+        'faces to cut a tile for',
+        'pk_face_state',
+        ('face_state', 'faces', 'photos'),
+        _psycopg(face_cut_reads._FACES_TO_CUT),
+        {'after': 0},
     ),
     (
         'faces no person holds since the mark',

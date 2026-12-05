@@ -40,7 +40,7 @@
   data-rule-id={rule.rule_id}
 >
   {#if rule.subject_kind === 'person'}
-    <FaceImage url={rule.cover_url} size={96} class="size-12 shrink-0 rounded-full" />
+    <FaceImage url={rule.cover_url} class="size-12 shrink-0 rounded-full" />
   {/if}
   <div class="min-w-0 grow basis-60">
     <div class="flex flex-wrap items-center gap-2">

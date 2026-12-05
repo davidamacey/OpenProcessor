@@ -165,11 +165,7 @@
           {#each current.evidence as ev, i (i)}
             <li class="flex items-start gap-3 text-body">
               {#if ev.face_url}
-                <FaceImage
-                  url={ev.face_url}
-                  size={160}
-                  class="size-16 shrink-0 rounded-control"
-                />
+                <FaceImage url={ev.face_url} class="size-16 shrink-0 rounded-control" />
               {/if}
               <div class="min-w-0 grow">
                 <p class="flex items-baseline justify-between gap-4">

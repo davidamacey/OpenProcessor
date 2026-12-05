@@ -157,11 +157,7 @@
     >
       {#snippet meta()}
         {#if rule!.subject_kind === 'person'}
-          <FaceImage
-            url={rule!.cover_url}
-            size={96}
-            class="size-12 shrink-0 rounded-full"
-          />
+          <FaceImage url={rule!.cover_url} class="size-12 shrink-0 rounded-full" />
         {/if}
         <Chip tone={levelTone(rule!.level)}>{exclusionWords.level(rule!.level)}</Chip>
         {#if !rule!.enabled}<Chip icon="eye-off">Off</Chip>{/if}

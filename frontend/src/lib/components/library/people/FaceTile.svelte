@@ -17,8 +17,10 @@
     ontoggle: () => void;
     /** The link to the face's photo is followed. */
     onopen?: () => void;
+    /** The tile is on the first screen: its picture is fetched at once and first. */
+    eager?: boolean;
   }
-  let { face, selected, ontoggle, onopen }: Props = $props();
+  let { face, selected, ontoggle, onopen, eager = false }: Props = $props();
 
   const STATE_LABEL: Record<string, string> = {
     confirmed: 'Confirmed',
@@ -51,7 +53,7 @@
   >
     <FaceImage
       url={face.thumbnail_url}
-      size={320}
+      {eager}
       class="aspect-square w-full rounded-control"
     />
   </button>

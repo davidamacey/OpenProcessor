@@ -239,7 +239,6 @@
         </h2>
         <FaceImage
           url={current.thumbnail_url}
-          size={640}
           class="aspect-square w-full max-w-xs rounded-card"
         />
         <a
@@ -326,7 +325,6 @@
               <li>
                 <FaceImage
                   url={face.thumbnail_url}
-                  size={240}
                   class="aspect-square w-full rounded-control"
                 />
               </li>
