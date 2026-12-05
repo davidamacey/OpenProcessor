@@ -606,10 +606,19 @@ def chaos_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
 def person_votes(
     person: Caller, library: str, person_id: str, truth: dict[str, str]
 ) -> dict[str, int]:
-    """How many of a person's photos belong to each planted identity."""
+    """How many of a person's photos belong to each planted identity, from the person's own photo list
+    (``GET {L}/people/{person_id}/photos``). An answer that is no 200 stops the row with its status and code: an
+    unreadable list must not read as a person with no photo (``/timeline/photos`` has no person filter and
+    answers 422 without a ``bucket``, which read as no person for any identity)."""
+    base = f'{library}/people/{person_id}'
+    first = person.send('GET', f'{base}/photos?limit=1')
+    if first.status != w.HTTP_OK:
+        raise sw.StepError(
+            f'the photos of person {person_id} in {library} answered {first.status} {first.code or ""}'.strip()
+        )
     votes: dict[str, int] = {}
     known = {w.wire_id(k): v for k, v in truth.items()}
-    for p in Reader(person, library, 'person').pages('/timeline/photos', person=person_id):
+    for p in Reader(person, base, 'person').pages('/photos'):
         who = known.get(w.wire_id(p['image_id']))
         if who:
             votes[who] = votes.get(who, 0) + 1

@@ -27,7 +27,7 @@ def people_front(optouts: list[str], *, refuse: bool = False) -> Caller:
         path = request.url.path
         if path.endswith('/faces_a/people'):
             return httpx.Response(200, json={'people': [{'person_id': 'pa'}], 'next_cursor': None})
-        if path.endswith('/faces_a/timeline/photos'):
+        if path.endswith('/faces_a/people/pa/photos'):
             return httpx.Response(200, json={'photos': [{'image_id': 'ia'}], 'next_cursor': None})
         if path.endswith('/people/pa/share_optout') and request.method == 'PUT':
             try:
@@ -137,7 +137,7 @@ def test_a_readable_partner_timeline_comes_with_the_library_card() -> None:
 
 
 def hyphenated_front(optouts: list[str]) -> Caller:
-    """A library whose one person is hidden (listed only with ``include_hidden=true``) and whose timeline serves
+    """A library whose one person is hidden (listed only with ``include_hidden=true``) and whose person photo list serves
     a photo id hyphenated, the form of a person id, while the kit's truth holds 32 hex digits."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -147,7 +147,7 @@ def hyphenated_front(optouts: list[str]) -> Caller:
             return httpx.Response(
                 200, json={'people': [{'person_id': 'pa'}] if shown else [], 'next_cursor': None}
             )
-        if path.endswith('/faces_a/timeline/photos'):
+        if path.endswith('/faces_a/people/pa/photos'):
             return httpx.Response(
                 200,
                 json={
@@ -173,3 +173,42 @@ def test_a_hidden_person_and_a_hyphenated_photo_id_still_find_the_person() -> No
 def test_the_refusal_counts_how_many_identities_have_a_person() -> None:
     with pytest.raises(sw.StepError, match=r'for 2 planted identities of which 1 appear'):
         roles.mark_never_share(people_front([]), '/faces_a', {'ia': 'Ana', 'ib': 'Bo'}, ['Bo'])
+
+
+def product_people_front(optouts: list[str], *, photos_status: int = 200) -> Caller:
+    """Routes as the product answers them: ``/timeline/photos`` needs a ``bucket`` (422 without one) and has no
+    person filter; a person's photos are ``GET {L}/people/{person_id}/photos``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith('/faces_a/people'):
+            return httpx.Response(200, json={'people': [{'person_id': 'pa'}], 'next_cursor': None})
+        if path.endswith('/faces_a/timeline/photos') and 'bucket' not in request.url.params:
+            return httpx.Response(
+                422, json={'detail': [{'type': 'missing', 'loc': ['query', 'bucket']}]}
+            )
+        if path.endswith('/faces_a/people/pa/photos'):
+            if photos_status != 200:
+                return httpx.Response(photos_status, json={'detail': {'error': 'faces_off'}})
+            return httpx.Response(200, json={'photos': [{'image_id': 'ia'}], 'next_cursor': None})
+        if path.endswith('/people/pa/share_optout') and request.method == 'PUT':
+            optouts.append('pa')
+            return httpx.Response(200, json={'links': []})
+        return httpx.Response(404, json={})
+
+    return stub_front(handler)
+
+
+def test_the_votes_of_a_person_come_from_the_person_photo_list_of_the_product() -> None:
+    optouts: list[str] = []
+    roles.mark_never_share(product_people_front(optouts), '/faces_a', {'ia': 'Ana'}, ['Ana'])
+    assert optouts == ['pa']
+
+
+def test_an_unreadable_person_photo_list_stops_the_row_instead_of_reading_as_no_photo() -> None:
+    with pytest.raises(
+        sw.StepError, match=r'photos of person pa in /faces_a answered 403 faces_off'
+    ):
+        roles.person_votes(
+            product_people_front([], photos_status=403), '/faces_a', 'pa', {'ia': 'Ana'}
+        )
