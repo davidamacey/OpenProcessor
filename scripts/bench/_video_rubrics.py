@@ -25,9 +25,7 @@ from pathlib import Path
 
 
 POSTER_WIDTH_PX = 360  # "the poster's 360 px rendition"
-POSTER_OFFSET_FRAMES = (
-    3  # the engine stamps the poster 1-3 frames late on B-frame sources: compare +-3
-)
+POSTER_OFFSET_FRAMES = 1  # the engine stamps the shown frame's own time; +-1 is the slack of ffmpeg's -ss on a float32 second
 SOURCE_LUMA_SAMPLES = (
     12  # frames sampled over a video to learn whether it has any frame that is not dark
 )
@@ -82,8 +80,8 @@ def ssim_argv(a: Path, b: Path, stats_file: Path) -> list[str]:
 @dataclass(frozen=True)
 class PosterMeasure:
     """What one video's poster was compared with: the best SSIM over the source frames within
-    ``POSTER_OFFSET_FRAMES`` of the poster's second, that frame's offset in frames (the engine's lateness is
-    evidence, not hidden), the poster's mean luma, and the brightest mean luma of the source's sampled frames
+    ``POSTER_OFFSET_FRAMES`` of the poster's second, that frame's offset in frames (the engine's own time is 0; any other
+    offset is evidence, not hidden), the poster's mean luma, and the brightest mean luma of the source's sampled frames
     (``None`` when it could not be measured)."""
 
     ssim: float | None
@@ -93,7 +91,7 @@ class PosterMeasure:
 
 
 def candidate_times(t_s: float, frame_s: float) -> list[tuple[int, float]]:
-    """``(offset in frames, second)`` of the 7 source frames within ``POSTER_OFFSET_FRAMES`` of ``t_s``;
+    """``(offset in frames, second)`` of the 3 source frames within ``POSTER_OFFSET_FRAMES`` of ``t_s``;
     a second before the start of the video is left out."""
     span = range(-POSTER_OFFSET_FRAMES, POSTER_OFFSET_FRAMES + 1)
     return [(k, t_s + k * frame_s) for k in span if t_s + k * frame_s >= 0.0]

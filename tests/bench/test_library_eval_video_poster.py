@@ -157,23 +157,17 @@ def _poster_rows(
     return {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}
 
 
-def test_the_best_of_seven_source_frames_wins_and_its_offset_is_reported() -> None:
-    scores = [(-3, 0.80), (-2, 0.82), (-1, 0.85), (0, 0.90), (1, 0.93), (2, 0.99), (3, 0.97)]
-    assert rub.best_candidate(scores) == (2, 0.99)
+def test_the_best_of_three_source_frames_wins_and_its_offset_is_reported() -> None:
+    scores = [(-1, 0.85), (0, 0.90), (1, 0.93)]
+    assert rub.best_candidate(scores) == (1, 0.93)
     assert rub.best_candidate([(1, 0.9), (-1, 0.9), (0, 0.9)]) == (
         0,
         0.9,
     )  # a tie keeps the nearest
     times = rub.candidate_times(10.0, 0.5)
-    assert [k for k, _ in times] == [-3, -2, -1, 0, 1, 2, 3]
-    assert times[-1] == (3, 11.5)
-    assert [k for k, _ in rub.candidate_times(0.5, 0.5)] == [
-        -1,
-        0,
-        1,
-        2,
-        3,
-    ]  # none before the start
+    assert [k for k, _ in times] == [-1, 0, 1]
+    assert times[-1] == (1, 10.5)
+    assert [k for k, _ in rub.candidate_times(0.25, 0.5)] == [0, 1]  # none before the start
 
 
 def test_poster_row_scores_the_best_frame_and_reports_each_files_offset(tmp_path: Path) -> None:
@@ -183,12 +177,12 @@ def test_poster_row_scores_the_best_frame_and_reports_each_files_offset(tmp_path
         src: Path, poster: Path, t_s: float, frame_s: float, dur: float
     ) -> rub.PosterMeasure:
         seen.append((frame_s, dur))
-        return measure(0.99, 100.0, offset=2 if src.name == 'a.mp4' else 0)
+        return measure(0.99, 100.0, offset=1 if src.name == 'a.mp4' else 0)
 
     rows = _poster_rows(tmp_path, ['a', 'b'], checks, frame_rate=25.0)
     ssim = rows[ve_bars.POSTER_SSIM.name]
     assert ssim['per_file'] == [
-        {'file': 'a.mp4', 'ssim': 0.99, 'offset_frames': 2},
+        {'file': 'a.mp4', 'ssim': 0.99, 'offset_frames': 1},
         {'file': 'b.mp4', 'ssim': 0.99, 'offset_frames': 0},
     ]
     assert ssim['verdict'] == 'pass'
@@ -212,10 +206,10 @@ def test_a_video_with_a_usable_frame_and_a_dark_poster_still_fails(tmp_path: Pat
     assert low['exempt_no_usable_frame'] == []
 
 
-def test_the_default_check_runs_seven_comparisons_and_measures_the_sampled_source(
+def test_the_default_check_runs_three_comparisons_and_measures_the_sampled_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ssim_of = {'ref-3.png': 0.7, 'ref0.png': 0.8, 'ref2.png': 0.97}  # the other offsets score 0.5
+    ssim_of = {'ref-1.png': 0.7, 'ref0.png': 0.8, 'ref1.png': 0.97}  # the other offsets score 0.5
     seen: list[list[str]] = []
 
     def fake_ffmpeg(ffmpeg: str, argv: list[str], timeout_s: float = 0.0) -> None:
@@ -241,10 +235,10 @@ def test_the_default_check_runs_seven_comparisons_and_measures_the_sampled_sourc
     )
     assert (got.ssim, got.offset_frames, got.poster_luma, got.source_max_luma) == (
         0.97,
-        2,
+        1,
         40.0,
         70.5,
     )
-    assert sum('-frames:v' in a for a in seen) == 7  # one source frame per candidate offset
+    assert sum('-frames:v' in a for a in seen) == 3  # one source frame per candidate offset
     assert rub.parse_luma_max('lavfi.signalstats.YAVG=1.5\nlavfi.signalstats.YAVG=9.0') == 9.0
     assert rub.parse_luma_max('') is None

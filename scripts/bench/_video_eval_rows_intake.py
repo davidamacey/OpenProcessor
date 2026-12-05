@@ -256,7 +256,7 @@ def read_storyboard_cues(text: str) -> list[Cue]:
 def default_frame_checks(
     ctx: Ctx,
 ) -> Callable[[Path, Path, float, float, float], rub.PosterMeasure]:
-    """The poster against the source frames within +-3 frames of ``t_s`` (the best one counts, its offset is
+    """The poster against the source frames within +-1 frame of ``t_s`` (the best one counts, its offset is
     kept), the poster's mean luma and the brightest sampled source frame, through the product's ffmpeg CLI."""
 
     def check(
