@@ -226,7 +226,15 @@ def test_a_long_import_list_pages_with_a_count(stub, page, app_url):
     serve_tidy(stub, many=True)
     _open(page, app_url, IMPORTS, ready='import-row')
     page.set_viewport_size(DESKTOP)
-    expect(page.get_by_test_id('import-row')).to_have_count(30)
+    # Only the rows near the screen are drawn; the served count says how many there are, and
+    # scrolling to the end reaches the last one.
+    expect(page.get_by_text('30 items brought in from other services.')).to_be_visible()
+    feed = page.get_by_role('feed', name='Imported items')
+    expect(feed.get_by_role('article').first).to_have_attribute('aria-setsize', '30')
+    assert page.get_by_test_id('import-row').count() < 30
+    page.mouse.move(DESKTOP['width'] / 2, DESKTOP['height'] / 2)
+    page.mouse.wheel(0, 100000)
+    expect(page.get_by_text('Google Photos/Trip/IMG_0029.JPG')).to_be_visible()
 
 
 def test_no_imports_says_why_and_what_to_do(stub, page, app_url):

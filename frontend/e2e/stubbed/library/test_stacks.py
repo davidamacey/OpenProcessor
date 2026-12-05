@@ -198,7 +198,7 @@ def test_keeping_the_top_trashes_the_rest_with_the_served_count_and_undo(stub, p
     gid = data.first().group_id
     with page.expect_request(lambda r: r.url.endswith('/keep_top')) as sent:
         page.get_by_test_id('keep-top').click()
-    assert json.loads(sent.value.post_data) == {'dry_run': False}
+    assert json.loads(sent.value.post_data) == {'dry_run': False, 'image_id': None}
     expect(page).to_have_url(re.compile(r'/library/stacks$'))
     toast = page.get_by_text('2 photos moved to trash, the top photo kept')
     expect(toast).to_be_visible()

@@ -6,7 +6,7 @@
  * that follow an await.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { API_PREFIX, setScopedPrefix } from '$lib/api';
 import { projectsStore } from '$stores/projects.svelte';
@@ -90,6 +90,25 @@ describe('the dashboard of a library', () => {
     await settle();
     expect(reads().length).toBeGreaterThan(0);
     const before = fetched.length;
+    projectsStore.select(LIBRARY);
+    release?.();
+    await settle();
+    await settle();
+    expect(fetched.slice(before).filter((url) => WORKSPACE_READS.test(url))).toEqual([]);
+  });
+
+  it('reads nothing when its page is gone and the project switched to a library meanwhile', async () => {
+    stubFetch(true);
+    projectsStore.select(WORKSPACE);
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const page = mount(Dashboard, { target });
+    flushSync();
+    await settle();
+    expect(reads().length).toBeGreaterThan(0);
+    const before = fetched.length;
+    unmount(page);
+    target.remove();
     projectsStore.select(LIBRARY);
     release?.();
     await settle();
