@@ -1,24 +1,23 @@
 """A job context over the real database for handler tests: only the Celery wrapper is replaced.
 
-``FakeCtx`` has the surface of ``src.tasks.runtime.context.JobContext`` that the family handlers
-use. Its ``session()`` is a real project-scoped session, so ``job_items`` and records are real
-rows; ``checkpoint`` and ``progress`` are recorded.
+``FakeCtx`` is :class:`jobs_fakes.DbJobContext` with the signature the family handler tests build it
+with: its ``session()`` is a real project-scoped session, so ``job_items`` and records are real rows;
+``checkpoint`` and ``progress`` are recorded (``progresses`` keeps ``(done, total, stage, counters)``).
 """
 
 from __future__ import annotations
 
-import uuid
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
-from src.db.session import async_session_factory, project_tx
+from jobs_fakes import DbJobContext
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping
+    import uuid
+    from collections.abc import Mapping
 
 
-class FakeCtx:
+class FakeCtx(DbJobContext):
     def __init__(
         self,
         project: uuid.UUID,
@@ -28,27 +27,14 @@ class FakeCtx:
         resume_from: Any = None,
         cancel_after_checkpoints: int | None = None,
     ) -> None:
-        self.project_id = project
-        self.job_id = job_id
-        self.params = params
-        self.resume_from = resume_from
-        self.project_slug = 'p'
-        self.server = 'test-host'
-        self.checkpoints: list[Any] = []
+        super().__init__(
+            params,
+            job_id=job_id,
+            project_id=project,
+            resume_from=resume_from,
+            cancel_after=cancel_after_checkpoints,
+        )
         self.progresses: list[tuple[Any, ...]] = []
-        self._cancel_after = cancel_after_checkpoints
-        self._cancel = False
-
-    def cancelled(self) -> bool:
-        return self._cancel
-
-    def cancel_now(self) -> None:
-        self._cancel = True
-
-    async def checkpoint(self, cursor: Any) -> None:
-        self.checkpoints.append(cursor)
-        if self._cancel_after is not None and len(self.checkpoints) >= self._cancel_after:
-            self._cancel = True
 
     async def progress(
         self,
@@ -59,11 +45,3 @@ class FakeCtx:
         **_: Any,
     ) -> None:
         self.progresses.append((done, total, stage, dict(counters or {})))
-
-    @asynccontextmanager
-    async def session(self) -> AsyncIterator[Any]:
-        async with async_session_factory()() as session, project_tx(session, self.project_id):
-            yield session
-
-    async def request_pause(self, reason: str) -> None:
-        self.paused_for = reason

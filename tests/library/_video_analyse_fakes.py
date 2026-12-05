@@ -9,6 +9,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from jobs_fakes import FakeJobContext
+
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.db.repos.video_frames import VideoJobFacts, WindowWrite, frame_time
@@ -203,33 +205,14 @@ class FakeBlobs:
         self.files.pop(key, None)
 
 
-class FakeCtx:
+class FakeCtx(FakeJobContext):
     """A job context whose control flags a test sets; the checkpoint is kept as written."""
 
     def __init__(self, resume_from: dict[str, Any] | None = None) -> None:
-        self.resume_from = resume_from
-        self.checkpoints: list[dict[str, Any]] = []
-        self.pause_after: int | None = None
-        self.slice_after: int | None = None
-        self.cancel_after: int | None = None
-
-    def _after(self, n: int | None) -> bool:
-        return n is not None and len(self.checkpoints) >= n
-
-    def cancelled(self) -> bool:
-        return self._after(self.cancel_after)
-
-    def paused(self) -> bool:
-        return self._after(self.pause_after)
-
-    def slice_due(self) -> bool:
-        return self._after(self.slice_after)
+        super().__init__(resume_from=resume_from)
 
     async def checkpoint(self, cursor: Any) -> None:
         self.checkpoints.append(dict(cursor))
-
-    async def progress(self, *args: Any, **kw: Any) -> None:
-        return None
 
 
 def analysis(
