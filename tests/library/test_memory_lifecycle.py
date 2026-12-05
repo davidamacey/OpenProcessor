@@ -293,7 +293,7 @@ async def test_a_late_photo_of_an_old_trip_leaves_it_ready_and_joins_at_the_next
     async with bound(world):
         await _build(world, OLD)
         before = (await _cards(world))[0].photo_count
-        late = await add_june_photo(world, 5)
+        late = await add_june_photo(world, 5, at=dt.time(18))
         _sql(world['pg'], "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = %s", late)
         await _build(world, OLD)
         (card,) = await _cards(world)

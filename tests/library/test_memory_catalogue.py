@@ -472,7 +472,9 @@ async def test_one_build_stores_every_trip_and_event_and_a_second_makes_none_new
         assert (await _make(world, 'trip', trips_)).created == 12
         assert (await _make(world, 'event', events_)).created == 40
         again = [await _make(world, 'trip', trips_), await _make(world, 'event', events_)]
-    assert [(r.created, r.rebuilt) for r in again] == [(0, 12), (0, 40)]
+    # the events are primary and hold the photos the trips were made from (the same eight of the world), and
+    # a trip is an aggregate that does not reuse a picked photo: so no trip is rewritten, and none is lost
+    assert [(r.created, r.rebuilt) for r in again] == [(0, 0), (0, 40)]
     assert _kinds(world).count('trip') == 12
     assert _kinds(world).count('event') == 40
 

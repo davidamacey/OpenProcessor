@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.clients.hardened_child import RunResult
     from src.clients.storage.roots import RootedStore
     from src.services.library.memories.eligibility import Eligibility
     from src.tasks.runtime.context import JobContext
@@ -85,6 +86,8 @@ SENTENCES: Final = {
     'music_missing': 'the music track of this slideshow was deleted',
     'source_unreadable': 'a file the render needs could not be read',
     'unsupported_input': 'a picture the render needs is not one FFmpeg can read',
+    'filter_failed': 'the render could not put its pictures, clips and transitions together; try again, '
+    'and report it if it fails again',
     'out_of_space': 'there is no space left to write the render',
     'timeout': 'rendering took too long',
     'encoder_unavailable': 'the render service has no working video encoder',
@@ -206,6 +209,17 @@ class _Progress:
             written.cancel()
 
 
+def _reason(result: RunResult) -> str:
+    """The reason of a failed run: ffmpeg's own classification, except that a failure of the filter graph is
+    ours (the graph is built here), not the input's."""
+    reason = ffmpeg.classify(
+        result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+    )
+    if reason == 'unsupported_input' and ffmpeg.failed_in_filter_graph(result.stderr_tail):
+        return 'filter_failed'
+    return reason
+
+
 async def _encode(
     ctx: JobContext, graph: BuiltGraph, graph_file: Path, output: Path, encoder: Encoder
 ) -> Encoder:
@@ -235,9 +249,7 @@ async def _encode(
             returncode=result.returncode,
             stderr=result.stderr_tail[-LOGGED_STDERR_CHARS:],
         )
-        reason = ffmpeg.classify(
-            result.returncode, result.stderr_tail, result.timed_out, result.cancelled
-        )
+        reason = _reason(result)
         if reason in CPU_CANNOT_CURE:
             break
     raise _failure(reason)

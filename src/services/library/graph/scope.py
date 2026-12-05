@@ -50,6 +50,6 @@ def cancelled_stage(stage: str) -> JobFailedError:
     text. Nothing is lost: a stage is idempotent, the next build runs it again."""
     return JobFailedError(
         QUERY_CANCELED,
-        f'The database cancelled a statement of the {stage} stage (it ran over {STATEMENT_TIMEOUT_S} s, or an '
+        f'The database canceled a statement of the {stage} stage (it ran over {STATEMENT_TIMEOUT_S} s, or an '
         'administrator stopped it). The stage starts again with the next build.',
     )

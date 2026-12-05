@@ -291,7 +291,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     gate = _gateway(args)
     target = _choose(gate, args.target)
     say(f'Checking the copy in {target.name}...')
-    return _follow(gate, gate.start_verify(target, args.run), 'check')
+    return _follow(gate, gate.start_verify(target, args.run_id), 'check')
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -412,7 +412,9 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument('--direct', action='store_true')
         sub.set_defaults(run=run)
         if name == 'verify':
-            sub.add_argument('--run', help='The restore point to check (default: the newest).')
+            sub.add_argument(
+                '--run', dest='run_id', help='The restore point to check (default: the newest).'
+            )
         if name == 'restore':
             sub.add_argument('point', help='A backup run id, or `latest`.')
     maintenance = commands.add_parser('maintenance')

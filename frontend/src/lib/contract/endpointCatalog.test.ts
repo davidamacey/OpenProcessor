@@ -183,7 +183,7 @@ const LIBRARY_FILTER_KEYS = [
   'media_kind',
 ];
 
-/** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,
+/** The query keys `getPlayback` and `getMotionPlayback` send: the generated `PlaybackQuery`, repeated keys (`supported`,
  *  `failed`). A test pins this list to the generated type. */
 const PLAYBACK_KEYS = ['supported', 'failed'];
 
@@ -329,6 +329,12 @@ const MANUAL_OVERRIDES: Array<{
   {
     file: 'lib/api_libraryVideo.ts',
     marker: 'export function getPlayback(',
+    queryParams: PLAYBACK_KEYS,
+  },
+  {
+    // The same `PlaybackQuery` as `getPlayback`, for the clip of a Live or motion photo.
+    file: 'lib/api_libraryVideo.ts',
+    marker: 'export function getMotionPlayback(',
     queryParams: PLAYBACK_KEYS,
   },
   {

@@ -193,7 +193,9 @@ def _profile_body(w: World, target: str, activation: str) -> dict[str, Any]:
     space = w.item_space if target == 'item' else w.box_space
     body = default_profile_body(target, space.vector_field)
     if target == 'item':
-        body['params'] = {'n_clusters': GROUPS}
+        # FAISS starts from random rows; one start can put two centroids in one group and split another, and
+        # the order of the pool decides which rows start (restarts keep the best, as the other cluster tests ask)
+        body['params'] = {'n_clusters': GROUPS, 'nredo': 5}
     else:
         body['params'] = {'target_bucket_size': ITEMS // GROUPS}
     return {**body, 'activation': activation}

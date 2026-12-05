@@ -45,10 +45,10 @@ async def pool(world: dict[str, Any]) -> set[int]:
     return set(keys)
 
 
-def small_profile(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Three photos make an "on this day" memory and three distinct moments an event or trip one, so the
-    eight photos of the world are enough."""
-    body = MemoriesProfileBody(minimums=CandidateMinimums(on_this_day=3, event_moments=3))
+def small_profile(monkeypatch: pytest.MonkeyPatch, moments: int = 3) -> None:
+    """Three photos make an "on this day" memory and ``moments`` distinct moments an event, trip or period
+    one, so the eight photos of the world (one a day, hours apart) are enough."""
+    body = MemoriesProfileBody(minimums=CandidateMinimums(on_this_day=3, event_moments=moments))
 
     async def load(*_a: Any, **_k: Any) -> MemoriesProfileBody:
         return body

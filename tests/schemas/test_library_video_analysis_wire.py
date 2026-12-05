@@ -309,7 +309,10 @@ def test_a_clip_shot_names_the_video_span_and_whether_its_sound_plays() -> None:
 
 def test_a_motion_playback_is_the_playback_plan_of_a_clip_with_the_still_it_belongs_to() -> None:
     assert issubclass(MotionPlayback, PlaybackPlan)
-    assert set(MotionPlayback.model_fields) == set(PlaybackPlan.model_fields) | {'image_id'}
+    assert set(MotionPlayback.model_fields) == set(PlaybackPlan.model_fields) | {
+        'image_id',
+        'probe_types',  # 8dd2c5cc6: the clip's probe types, as a video serves them
+    }
     MotionPlayback.model_validate(_example(MotionPlayback))
 
 

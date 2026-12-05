@@ -108,3 +108,25 @@ def test_offline_is_not_an_option_of_restore() -> None:
 def test_direct_selects_the_direct_gateway_and_needs_no_api_key() -> None:
     args = cli.build_parser().parse_args(['now', '--direct'])
     assert isinstance(cli._gateway(args), gateway.DirectGateway)
+
+
+@pytest.mark.parametrize(('given', 'expected'), [(['--run', 'run-7'], 'run-7'), ([], None)])
+def test_verify_asks_for_the_restore_point_named_by_run(
+    monkeypatch: pytest.MonkeyPatch, given: list[str], expected: str | None
+) -> None:
+    """``--run`` once shared its name with the handler the parser stores (``run=cmd_verify``), so the
+    gateway was handed the function."""
+    asked: list[Any] = []
+
+    class _Gate:
+        def start_verify(self, target: Any, run_id: str | None) -> str:
+            asked.append(run_id)
+            return 'job-1'
+
+    monkeypatch.setattr(cli, '_gateway', lambda _args: _Gate())
+    monkeypatch.setattr(cli, '_choose', lambda _gate, _name: _Row('local'))
+    monkeypatch.setattr(cli, '_follow', lambda _gate, _job, _what: 0)
+    args = cli.build_parser().parse_args(['verify', '--direct', *given])
+    assert args.run is cli.cmd_verify
+    assert cli.cmd_verify(args) == 0
+    assert asked == [expected]

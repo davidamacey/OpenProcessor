@@ -111,6 +111,17 @@ async def list_jobs(
     return JobPage(items=[to_view(j) for j in page], next_cursor=next_cursor)
 
 
+def _no_job_words(job_id: uuid.UUID, project: uuid.UUID | None) -> str:
+    """The sentence of a job that is not found. The deployment route (no project) reads only the jobs that
+    belong to no project, so it says where a project's job is read instead of a bare "no job"."""
+    if project is not None:
+        return f'no job {job_id}'
+    return (
+        f'no deployment-level job {job_id}; a project job is read at '
+        f'GET /curation/projects/{{project}}/jobs/{job_id}'
+    )
+
+
 async def get_job(
     session: AsyncSession,
     job_id: uuid.UUID,
@@ -127,7 +138,7 @@ async def get_job(
     if found is None or (
         requested_by is not None and found.row.requested_by_user_key != requested_by
     ):
-        raise rejection(404, 'job_not_found', f'no job {job_id}')
+        raise rejection(404, 'job_not_found', _no_job_words(job_id, project))
     row = found.row
     queued_at = row.queued_at
     ahead = None

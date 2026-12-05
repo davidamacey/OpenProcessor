@@ -27,11 +27,22 @@ _BACKUP_USAGE="usage: openprocessor backup init
 
 _BACKUP_STARTED=()
 
+# `-e OP_API_KEY` without a value hands the container the caller's own OP_API_KEY (docker compose run:
+# https://docs.docker.com/reference/cli/docker/compose/run/), so the key is in neither argv nor a file; it is
+# left out when the shell has none, and the command then says it needs one.
+_backup_key_args() { _BACKUP_KEY_ARGS=(); [[ -z "${OP_API_KEY:-}" ]] || _BACKUP_KEY_ARGS=(-e OP_API_KEY); }
+
 # The server half, with its dependencies (postgres, valkey, the migration) started by compose.
-_backup_py() { dc run --rm -T backup-worker python -m scripts.backup.cli "$@"; }
+_backup_py() {
+    _backup_key_args
+    dc run --rm -T ${_BACKUP_KEY_ARGS[@]+"${_BACKUP_KEY_ARGS[@]}"} backup-worker python -m scripts.backup.cli "$@"
+}
 
 # The server half for commands that only call the API: nothing else is started.
-_backup_py_online() { dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@"; }
+_backup_py_online() {
+    _backup_key_args
+    dc run --rm --no-deps -T ${_BACKUP_KEY_ARGS[@]+"${_BACKUP_KEY_ARGS[@]}"} backup-worker python -m scripts.backup.cli "$@"
+}
 
 # The API answers when its container of this project runs and gives any HTTP answer, even a 503 in
 # maintenance; 000 means nothing answers (another stack on the port does not count).

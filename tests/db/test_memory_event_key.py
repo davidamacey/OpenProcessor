@@ -86,9 +86,9 @@ def _reference(world: dict[str, Any], kind: str) -> list[tuple[Any, ...]]:
 async def test_the_build_writes_the_event_of_an_event_and_of_a_trip_memory(
     world: dict[str, Any],
 ) -> None:
-    keys = world['keys'][:4]
-    event = _event_over_photos(world, 'event', keys)
-    trip = _event_over_photos(world, 'trip', keys)
+    # a trip is an aggregate: it is made from photos no event memory already holds, so each has its own four
+    event = _event_over_photos(world, 'event', world['keys'][:4])
+    trip = _event_over_photos(world, 'trip', world['keys'][4:8])
     async with bound(world):
         for kind, entity in (('event', event), ('trip', trip)):
             result = await builder.build_kind(
