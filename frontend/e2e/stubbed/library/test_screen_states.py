@@ -86,7 +86,9 @@ def test_a_long_keyword_list_shows_its_total_and_a_filter(stub, page, app_url):
     total = page.get_by_test_id('keywords-total')
     expect(total).to_have_text('65 keywords', timeout=ACTION_TIMEOUT_MS)
     rows = page.get_by_test_id('keyword-row')
-    expect(rows).to_have_count(65)
+    # Only the rows near the screen are in the page; the feed says how many there are.
+    feed = page.get_by_role('feed', name='Keywords')
+    expect(feed.get_by_role('article').first).to_have_attribute('aria-setsize', '65')
     page.get_by_test_id('keywords-filter').fill('topic 5')
     expect(rows).to_have_count(11)
     expect(page.get_by_role('status').filter(has_text='11 keywords shown')).to_be_visible()
