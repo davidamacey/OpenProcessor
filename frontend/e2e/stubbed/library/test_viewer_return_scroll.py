@@ -98,6 +98,21 @@ def _search_tile(page: Page, index: int):
     return page.locator(f'[data-testid="photo-tile"][data-image-id="{photo_id("2019-06", index)}"]')
 
 
+def _bring_into_view(page: Page, index: int) -> None:
+    """Scrolls the results until the tile is in the page: a long list draws only the rows near the
+    screen, so a tile far down is not there to scroll to until the rows around it are."""
+    results = page.get_by_test_id('search-results')
+    for _ in range(40):
+        if _search_tile(page, index).count():
+            break
+        results.evaluate('el => { el.scrollTop += el.clientHeight * 0.6; }')
+        page.wait_for_function(
+            'el => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+            arg=results.element_handle(),
+        )
+    _search_tile(page, index).scroll_into_view_if_needed()
+
+
 def _open_search(stub, page: Page, app_url: str) -> None:
     """The results of a search for `beach`, which the viewer walks in the same ranked order."""
     v = serve_viewer(stub)
@@ -117,7 +132,7 @@ def _search_offset(page: Page, index: int) -> float:
 
 def test_back_returns_the_search_results_to_the_photo_that_was_opened(stub, page, app_url):
     _open_search(stub, page, app_url)
-    _search_tile(page, 30).scroll_into_view_if_needed()
+    _bring_into_view(page, 30)
     before = _search_offset(page, 30)
     _search_tile(page, 30).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
@@ -131,7 +146,7 @@ def test_the_search_results_read_on_to_a_photo_stepped_to_beyond_the_first_page(
     stub, page, app_url
 ):
     _open_search(stub, page, app_url)
-    _search_tile(page, 95).scroll_into_view_if_needed()
+    _bring_into_view(page, 95)
     _search_tile(page, 95).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     for _ in range(12):

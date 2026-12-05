@@ -104,7 +104,6 @@
   });
 
   function capture(): void {
-    if (scroller) lastTop = scroller.scrollTop;
     lastLayout = virt?.getCache() ?? lastLayout;
   }
 
@@ -120,7 +119,19 @@
         scrollTop: 0,
       });
     }
+    // The position is the last one scrolled to: leaving the screen shrinks the pane, which clamps
+    // `scrollTop` before this runs.
     kept?.remember(lastTop);
+  });
+
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    const note = (): void => {
+      lastTop = el.scrollTop;
+    };
+    el.addEventListener('scroll', note, { passive: true });
+    return () => el.removeEventListener('scroll', note);
   });
 
   // The scroller is the screen's own: the nearest ancestor that scrolls.

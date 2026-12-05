@@ -155,6 +155,8 @@ describe('VirtualList', () => {
     scroller.scrollTop = 1200;
     scroller.dispatchEvent(new Event('scroll'));
     await settle();
+    // Leaving the screen shrinks the pane, which clamps its scroll position before the list goes.
+    scroller.scrollTop = 0;
     unmount();
     expect(left).toBe(1200);
     const entry = layoutCache.get('k|numbers|');

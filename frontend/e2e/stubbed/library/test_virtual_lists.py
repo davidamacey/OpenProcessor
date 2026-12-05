@@ -68,6 +68,11 @@ def test_two_thousand_results_keep_the_page_small_and_read_their_pages_by_scroll
     assert most < TOTAL
     feed = page.get_by_role('feed', name='Search results')
     last = feed.locator('[role="article"]').last
+    # The rows laid out after the last page keep the end moving: scroll until it is reached.
+    for _ in range(20):
+        _scroll_to(page, None)
+        if last.get_attribute('aria-posinset') == str(TOTAL):
+            break
     expect(last).to_have_attribute('aria-posinset', str(TOTAL), timeout=ACTION_TIMEOUT_MS)
     expect(last).to_have_attribute('aria-setsize', str(TOTAL))
 
