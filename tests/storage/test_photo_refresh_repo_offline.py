@@ -372,3 +372,11 @@ async def test_faces_that_held_no_person_recount_nothing() -> None:
     await repo.delete_faces(_db(session), PROJECT, [3])
 
     assert not any('UPDATE entity_state' in str(c[0]) for c in session.calls)
+
+
+def test_a_refresh_reopens_every_ledger_kind_not_a_list_of_them() -> None:
+    """The motion-photo read and every analyser added later keep a ledger row; a kind named in a list would be
+    forgotten by the next one, and the photo would keep the verdict of its old bytes (live: ek14-v, 5 Dec)."""
+    sql = ' '.join(str(repo.CLEAR_LEDGER_SQL).lower().split())
+
+    assert sql == 'delete from analysis_ledger where photo_key = any(:keys)'
