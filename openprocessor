@@ -257,10 +257,12 @@ cmd_restart() {
     local service="${1:-}"
 
     if [[ -n "$service" ]]; then
-        log_step "Restarting $service..."
+        log_step "Recreating $service from the current configuration..."
         cd "$PROJECT_DIR"
-        dc restart "$service"
-        log_success "$service restarted"
+        # `docker compose restart` keeps the old container, so a changed .env key or mount is not
+        # applied; recreating the one service (its dependencies untouched) reads the config again.
+        dc up -d --force-recreate --no-deps "$service"
+        log_success "$service restarted with the current configuration"
     else
         log_step "Restarting all services..."
         cd "$PROJECT_DIR"

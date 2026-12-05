@@ -374,9 +374,15 @@ class MotionPlayback(PlaybackPlan):
     """``GET {L}/photos/{image_id}/motion/playback``: how to play a Live Photo's clip. The plan is
     the one a video gets (same decision, same sentences); `image_id` is the still it belongs to."""
 
-    model_config = example(**sample(PlaybackPlan), image_id=IMAGE_ID)
+    model_config = example(
+        **sample(PlaybackPlan), image_id=IMAGE_ID, probe_types=[sample(ProbeType)]
+    )
 
     image_id: str
+    probe_types: list[ProbeType] = Field(
+        description='What the browser tests to answer the GET query, as a video serves them; '
+        'empty for a clip whose facts were never stored and in the POST answer.'
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

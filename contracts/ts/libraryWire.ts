@@ -2550,6 +2550,7 @@ export interface MotionPlayback {
   can_retry: boolean;
   note: string;
   image_id: string;
+  probe_types: ProbeType[];
 }
 
 export interface MusicSuggested {

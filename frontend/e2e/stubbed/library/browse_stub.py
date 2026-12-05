@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bundles_stub import motion_clip
 from collections_stub import serve_collections, smart_album
 from fixtures.wire import library_model as model
+from motion_plan_stub import serve_motion_plan
 from stub_data import LIBRARY_PREFIX, Library, photo_id, tile
 from stub_places_search import serve_search
 
@@ -351,3 +352,4 @@ def serve_clips(stub: Any) -> None:
 
     _wrap(stub, r'/library/timeline/photos$', with_clips)
     stub.on('GET', r'/library/files/[^/]+/motion$', (200, motion_clip(), 'video/webm'))
+    serve_motion_plan(stub)

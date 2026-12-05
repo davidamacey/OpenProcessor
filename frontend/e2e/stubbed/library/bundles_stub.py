@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from motion_plan_stub import serve_motion_plan
 from stub_data import LIBRARY_PREFIX, photo_id, photos_page
 from viewer_stub import Viewer, picture, serve_viewer, split_id
 
@@ -85,9 +86,11 @@ def motion_clip() -> bytes:
     return _CLIP[0]
 
 
-def serve_bundles(stub: Any) -> Viewer:
-    """The viewer's stub with the bundle photos: tiles carry badges, details carry files."""
+def serve_bundles(stub: Any, *, hevc: bool = False) -> Viewer:
+    """The viewer's stub with the bundle photos: tiles carry badges, details carry files, and a clip
+    has its served playback plan (`hevc`: one the browser only plays as a transcode)."""
     v = serve_viewer(stub)
+    v.media = serve_motion_plan(stub, hevc=hevc)
 
     def timeline(request: Any, _match: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)

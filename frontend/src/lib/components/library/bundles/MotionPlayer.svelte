@@ -8,12 +8,18 @@
    * so and the button tries again. Live off (kept for the tab, `livePlayback`) and less motion asked
    * for (`prefers-reduced-motion`) stop the hover and the press from playing; the Live button
    * still does. A photo with no motion file draws nothing.
+   *
+   * What plays is what the server's plan says (`motion/playback`, the video player's own
+   * controller): the clip as it is, or a remuxed or transcoded copy for a browser that cannot open
+   * it. While a copy is prepared, or when none can be made, the served sentence is shown instead.
    */
+  import '@videojs/html/media/hlsjs-video';
   import Icon from '$components/ui/Icon.svelte';
-  import { resolveApiUrl } from '$lib/api';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
   import { motionFile } from '$components/library/bundles/bundleView';
+  import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
+  import type { PlaybackController } from '$components/library/video/playbackController.svelte';
   import { livePlayback } from '$lib/library/livePlayback.svelte';
 
   let { photo }: { photo: PhotoDetail } = $props();
@@ -29,8 +35,39 @@
 
   const active = $derived((hovering || pressing || pinned) && !failed && !ended);
 
-  // A different photo starts from rest; a new detail of the same photo (a flag changed) does not.
+  // The plan is asked for when the clip is first wanted, never with the page; a different photo
+  // lets go of the plan and asks again.
+  let controller = $state<PlaybackController | null>(null);
+  let asking: AbortController | null = null;
   const photoId = $derived(photo.image_id);
+  $effect(() => {
+    void photoId;
+    return () => {
+      asking?.abort();
+      asking = null;
+      controller?.destroy();
+      controller = null;
+      brokenSrc = null;
+    };
+  });
+  $effect(() => {
+    if (!motion || !active || asking) return;
+    const mine = (asking = new AbortController());
+    void openMotionPlayback(photoId, { signal: mine.signal })
+      .then((opened) => {
+        if (mine.signal.aborted) opened.destroy();
+        else controller = opened;
+      })
+      .catch(() => {
+        if (mine.signal.aborted) return;
+        asking = null;
+        failed = true;
+      });
+  });
+  const src = $derived(controller?.src ?? null);
+  const note = $derived(controller && !src ? controller.note : '');
+
+  // A different photo starts from rest; a new detail of the same photo (a flag changed) does not.
   $effect(() => {
     void photoId;
     hovering = pressing = pinned = playing = failed = ended = false;
@@ -80,8 +117,16 @@
     ended = true;
     pinned = false;
   }
+  // A clip that gives no picture is asked about again once, naming the way that failed; the same
+  // address failing twice ends the attempt.
+  let brokenSrc: string | null = null;
   function broke() {
     playing = false;
+    if (controller && src !== null && src !== brokenSrc) {
+      brokenSrc = src;
+      controller.onfailed();
+      return;
+    }
     failed = true;
     pinned = false;
   }
@@ -99,22 +144,39 @@
     oncontextmenu={(e) => e.preventDefault()}
     data-testid="motion-player"
   >
-    {#if active}
-      <video
-        use:releasesMedia
-        src={resolveApiUrl(motion.path)}
-        class="absolute inset-0 size-full bg-surface-2 object-contain transition-opacity duration-150 {playing
-          ? 'opacity-100'
-          : 'opacity-0'}"
-        autoplay
-        muted
-        playsinline
-        aria-hidden="true"
-        data-testid="motion-video"
-        onplaying={() => (playing = true)}
-        onended={stopped}
-        onerror={broke}
-      ></video>
+    {#if active && src}
+      {#if controller?.media === 'hls'}
+        <hlsjs-video
+          {src}
+          class="absolute inset-0 size-full bg-surface-2 transition-opacity duration-150 {playing
+            ? 'opacity-100'
+            : 'opacity-0'}"
+          autoplay
+          muted
+          playsinline
+          aria-hidden="true"
+          data-testid="motion-video"
+          onplaying={() => (playing = true)}
+          onended={stopped}
+          onerror={broke}
+        ></hlsjs-video>
+      {:else}
+        <video
+          use:releasesMedia
+          {src}
+          class="absolute inset-0 size-full bg-surface-2 object-contain transition-opacity duration-150 {playing
+            ? 'opacity-100'
+            : 'opacity-0'}"
+          autoplay
+          muted
+          playsinline
+          aria-hidden="true"
+          data-testid="motion-video"
+          onplaying={() => (playing = true)}
+          onended={stopped}
+          onerror={broke}
+        ></video>
+      {/if}
     {/if}
     <button
       type="button"
@@ -146,7 +208,22 @@
       <Icon name="ban" size={16} />
       Live off
     </button>
-    {#if failed}
+    {#if active && note}
+      <p
+        class="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-chip border border-info-line bg-surface-3 px-2 py-1 text-meta text-fg-1"
+        role="status"
+        data-testid="motion-note"
+      >
+        <Icon
+          name={controller?.plan?.state === 'unavailable'
+            ? 'triangle-alert'
+            : 'loader-circle'}
+          size={14}
+          class={controller?.plan?.state === 'unavailable' ? '' : 'animate-spin'}
+        />
+        {note}
+      </p>
+    {:else if failed}
       <p
         class="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-chip border border-warn-line bg-surface-3 px-2 py-1 text-meta text-warn-text"
         role="status"

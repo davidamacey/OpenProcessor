@@ -46,7 +46,8 @@ export interface PlayerHandle {
 }
 
 export interface PlaybackOptions {
-  video: VideoDetail;
+  /** What the controller reads of the file: the served probes and the picture width. */
+  video: Pick<VideoDetail, 'probe_types' | 'width'>;
   /** The id the playback routes take: the item's `image_id` (the address of the page). */
   imageId: string;
   api?: PlaybackApi;
@@ -143,7 +144,7 @@ export class PlaybackController {
   /** Polling gave up; `note` still holds the last served sentence. */
   timedOut = $state(false);
 
-  readonly #video: VideoDetail;
+  readonly #video: PlaybackOptions['video'];
   readonly #imageId: string;
   readonly #api: PlaybackApi;
   readonly #env: ProbeEnv | undefined;
