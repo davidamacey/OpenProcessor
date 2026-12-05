@@ -143,6 +143,12 @@ describe('the memory page', () => {
     );
   });
 
+  it('words keeping a suggestion as Keep, so Save is only for the title and the slideshow', async () => {
+    const el = open({ stage: 'ready', state: 'suggested' });
+    await settle();
+    expect(byId(el, 'memory-save')!.textContent!.trim()).toBe('Keep this memory');
+  });
+
   it('offers Finish now on a draft, once, and shows the finished memory', async () => {
     const el = open({ stage: 'draft', state: 'suggested' });
     await settle();

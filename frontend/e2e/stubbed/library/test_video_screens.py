@@ -127,6 +127,15 @@ def test_a_video_with_no_people_says_the_served_sentence(stub, page, app_url):
     )
 
 
+def test_a_video_still_being_analyzed_does_not_say_no_one_was_found(stub, page, app_url):
+    serve_video_viewer(stub, state='analysing', people=False)
+    page.set_viewport_size(WIDTHS[0])
+    page.goto(f'{app_url}{VIEWER_URL}')
+    expect(page.get_by_test_id('video-people-note')).to_have_text(
+        'People will show here when the analysis has finished.', timeout=ACTION_TIMEOUT_MS
+    )
+
+
 def test_the_moments_of_the_search_that_opened_a_video_are_listed_and_not_otherwise(
     stub, page, app_url
 ):

@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Choosing many faces is a gallery. On a person's faces and on "Same person? / All at once" the faces are a scrolling grid of tiles: a click or tap toggles one, Shift-click chooses the range from the last one (across a scroll), "Select all loaded (N)" chooses what is on screen and "Select all N" chooses the whole list by the server's filter (no id is sent; a face turned off inside it is an exception). Space, Shift+Arrow, Ctrl+A and Escape act through the library keymap actions (`library.toggle_select`, `library.extend_*`, `library.select_all`, `library.escape`), no new key listener. The bar of acts stays at the top of the pane while the list scrolls.
 - Confirm as the person, Not this person and Move to another person on chosen faces: each first asks the server to count (faces, photos, faces it leaves as they are) and shows that count in a dialog, then writes in ONE request. The faces leave the grid (or turn confirmed) at once with the scroll position kept, come back with the served reason when the server refuses, and an Undo toast takes the operation back and puts them where they were. Move opens a picker of the named people.
 
+### Fixed
+
+- Video page: Back goes to the Videos list for a video with no track; the people section waits for the analysis (the server's sentence) instead of saying no one was found.
+- "Why this memory": an "About" heading over the subject chips, link chips end in an arrow, reasons on one line with their value, "Keep this memory" for a suggestion. Back to the app start reads "Home".
+- Person faces: while faces are chosen the header link is secondary; at 430 px the bar's Confirm and Not acts carry a short word.
+
 ### Changed
 
 - The AI labeling popover says in plain words what the run does (labels the items nobody has confirmed yet), what stays (labels you confirmed and labels the model is already sure of) and how it runs (queued, pausable, safe to cancel). The two checkboxes and the stage names lost their developer wording.

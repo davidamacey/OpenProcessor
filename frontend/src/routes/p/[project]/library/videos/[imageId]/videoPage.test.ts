@@ -1,6 +1,6 @@
 /**
  * The video page's back link names the page the person came from: the video's own track when
- * the server serves one, otherwise Places. It is never the track list's "All tracks".
+ * the server serves one, otherwise the Videos list. It is never the track list's "All tracks".
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
@@ -44,12 +44,12 @@ describe('video page back link', () => {
     expect(back.getAttribute('href')).toBe('/p/default/library/tracks/t9');
   });
 
-  it('goes to Places when the video has no track', async () => {
+  it('goes to the Videos list when the video has no track', async () => {
     vi.mocked(getVideo).mockResolvedValue(video(null) as never);
     const el = mountUi(Page);
     await settle();
     const back = el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]')!;
-    expect(back.textContent).toContain('Places');
-    expect(back.getAttribute('href')).toBe('/p/default/library/places');
+    expect(back.textContent).toContain('Videos');
+    expect(back.getAttribute('href')).toBe('/p/default/library/videos');
   });
 });

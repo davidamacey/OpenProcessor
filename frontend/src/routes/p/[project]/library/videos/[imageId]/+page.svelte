@@ -2,7 +2,7 @@
   /**
    * One video of the library, played beside its route on the map. The page reads the video;
    * `VideoOnMap` asks what to play, reads the route and joins the player to the dot. Videos stay
-   * out of the timeline: this page opens from a track.
+   * out of the timeline: this page opens from the Videos list, a track or the map.
    */
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -61,13 +61,12 @@
     }
   }
 
-  // A video opens from its track, so the track is where Back goes; a video the server serves no
-  // track for hangs under Places.
+  // A video with a served track goes back to that track; one without hangs under the Videos list.
   const back = $derived(
     backTo(
       video?.track_id
         ? `/library/tracks/${encodeURIComponent(video.track_id)}`
-        : '/library/places',
+        : '/library/videos',
     ),
   );
 

@@ -3,7 +3,7 @@
 A person is in a video when the exemplar of one of the video's face tracks is placed in them (``INTERFACE.md``
 section 8). A person a hide rule names, or a hidden person, is left out as the people list leaves them out; a video
 that is trashed or in the shut locked folder is not found. A video not yet analysed answers no one and the served
-sentence of where its analysis stands.
+sentence of where its analysis stands (that no one was found only once it ended).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from src.db.repos import (
     video_people_reads as people_reads,
 )
 from src.db.repos.photo_reads import pin_pictures
+from src.domain import video_words
 from src.domain.video_analysis import shown_span
 from src.domain.video_words import span_words
 from src.domain.wire_ids import to_wire
@@ -63,6 +64,15 @@ async def analysis_note(session: AsyncSession, project: uuid.UUID, image_id: uui
     return '' if analysis is None or analysis.state == 'done' else analysis.words
 
 
+async def _people_note(session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID) -> str:
+    """What the empty people list says, from where the video's analysis stands (empty for a video never queued)."""
+    row = await dispatch_reads.analysis_row(session, project, image_id)
+    if row is None:
+        return ''
+    analysis = build_analysis(row, on=await analysis_running())
+    return video_words.people_note(analysis.state, analysis.words)
+
+
 async def read_video_people(
     session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
 ) -> VideoPeople | None:
@@ -90,5 +100,5 @@ async def read_video_people(
         )
         for key, card in cards.items()
     ][:MAX_PEOPLE_PER_VIDEO]
-    note = '' if people else await analysis_note(session, project, image_id)
+    note = '' if people else await _people_note(session, project, image_id)
     return VideoPeople(image_id=str(image_id), people=people, note=note)

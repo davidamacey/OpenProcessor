@@ -92,6 +92,17 @@ describe('FaceBulkBar', () => {
     );
   });
 
+  it('shows the two main acts in words on a phone, where an icon has no tooltip', async () => {
+    const { target, selection } = await bar(3, null);
+    selection.toggle('f1');
+    flushSync();
+    const phone = (id: string) =>
+      q(target, id)!.querySelector('.md\\:hidden')?.textContent?.trim();
+    expect(phone('bar-confirm')).toBe('Confirm');
+    expect(phone('bar-reject')).toBe('Not Ana');
+    expect(phone('bar-move')).toBeUndefined();
+  });
+
   it('a press on an act opens the counted question: it asks the server to count, it writes nothing', async () => {
     vi.mocked(actOnFaces).mockResolvedValue({
       n_faces: 1,

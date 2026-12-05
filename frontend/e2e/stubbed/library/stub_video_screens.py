@@ -57,6 +57,16 @@ def serve_video_list(stub: Any, total: int = 6) -> Any:
     return lib
 
 
+# What the server says for an empty list of people, by where the analysis stands
+# (`video_words.people_note`): nobody was found only once the analysis ended.
+PEOPLE_NOTE = {
+    'analysing': 'People will show here when the analysis has finished.',
+    'waiting': 'People will show here when the analysis has finished.',
+    'refused': 'This video could not be analyzed.',
+    'done': 'No one has been found in this video.',
+}
+
+
 def analysis(state: str = 'analysing') -> dict[str, Any]:
     words = {
         'analysing': 'Analyzing this video.',
@@ -122,7 +132,7 @@ def serve_video_viewer(
             'VideoPeople',
             image_id=VIDEO_ID,
             people=[library_model('VideoPerson', name='Ana')] if people else [],
-            note='' if people else 'No one has been found in this video.',
+            note='' if people else PEOPLE_NOTE[state],
         ),
     )
     stub.on('GET', r'/library/people/[^/]+/cover$', (200, TRANSPARENT_GIF, 'image/gif'))
