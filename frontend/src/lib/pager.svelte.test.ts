@@ -313,3 +313,84 @@ describe('createPager', () => {
     });
   });
 });
+
+describe('prefetch', () => {
+  const served = async (cursor: string | null) =>
+    cursor === null
+      ? page(rows('a', 'b'), 'c1')
+      : cursor === 'c1'
+        ? page(rows('c', 'd'), 'c2')
+        : page(rows('e'), null);
+
+  it('reads the next page once, without adding it, and loadMore uses it', async () => {
+    const fetchPage = vi.fn(served);
+    const pager = createPager<Row>({ fetchPage, keyOf: (r) => r.id });
+    await pager.loadFirst();
+    pager.prefetch();
+    pager.prefetch();
+    expect(fetchPage.mock.calls.map((c) => c[0])).toEqual([null, 'c1']);
+    expect(pager.items.map((r) => r.id)).toEqual(['a', 'b']);
+    await pager.loadMore();
+    expect(fetchPage.mock.calls.map((c) => c[0])).toEqual([null, 'c1']);
+    expect(pager.items.map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(pager.hasMore).toBe(true);
+  });
+
+  it('does nothing at the end of the list or while a page is on its way', async () => {
+    const fetchPage = vi.fn(served);
+    const pager = createPager<Row>({ fetchPage, keyOf: (r) => r.id });
+    pager.prefetch();
+    expect(fetchPage).not.toHaveBeenCalled();
+    await pager.loadFirst();
+    await pager.loadMore();
+    await pager.loadMore();
+    fetchPage.mockClear();
+    pager.prefetch();
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('is dropped by a reset: the page read for the old buffer is not applied to the new one', async () => {
+    let version = 1;
+    const fetchPage = vi.fn(async (cursor: string | null) =>
+      cursor === null
+        ? page(rows(`first${version}`), 'c1')
+        : page(rows(`second${version}`), null),
+    );
+    const pager = createPager<Row>({ fetchPage, keyOf: (r) => r.id });
+    await pager.loadFirst();
+    pager.prefetch();
+    version = 2;
+    await pager.loadFirst();
+    await pager.loadMore();
+    expect(pager.items.map((r) => r.id)).toEqual(['first2', 'second2']);
+  });
+
+  it('leaves a failed read to loadMore, which reads the page again and shows its own failure', async () => {
+    let calls = 0;
+    const fetchPage = vi.fn(async (cursor: string | null) => {
+      if (cursor === null) return page(rows('a'), 'c1');
+      calls += 1;
+      if (calls === 1) throw new Error('offline');
+      return page(rows('b'), null);
+    });
+    const pager = createPager<Row>({ fetchPage, keyOf: (r) => r.id });
+    await pager.loadFirst();
+    pager.prefetch();
+    await pager.loadMore();
+    expect(pager.error).toBeNull();
+    expect(pager.items.map((r) => r.id)).toEqual(['a', 'b']);
+  });
+
+  it('is a no-op on a failed read nobody asks for', async () => {
+    const fetchPage = vi.fn(async (cursor: string | null) => {
+      if (cursor === null) return page(rows('a'), 'c1');
+      throw new Error('offline');
+    });
+    const pager = createPager<Row>({ fetchPage, keyOf: (r) => r.id });
+    await pager.loadFirst();
+    pager.prefetch();
+    await Promise.resolve();
+    expect(pager.error).toBeNull();
+    expect(pager.items).toHaveLength(1);
+  });
+});

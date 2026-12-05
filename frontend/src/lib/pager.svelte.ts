@@ -63,6 +63,13 @@ export interface Pager<T> {
   /** Append the next page; no-op while a fetch is in flight or at the end. */
   loadMore(): Promise<void>;
   /**
+   * Starts reading the page after the buffer without adding it, so the `loadMore` that follows is
+   * answered from it and the rows appear at once. One page at most is held; a reset, a page
+   * that failed to read or a cursor that moved on drops it, and `loadMore` then reads as before.
+   * Called while the browser is idle.
+   */
+  prefetch(): void;
+  /**
    * Reset the buffer and fetch the page that starts at `cursor`, skipping
    * everything before it. For a deep link that resolves to an item deep in a
    * large list (rank 3000), `loadMore()` in a loop would mean one request
@@ -145,6 +152,26 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
   // can resolve *after* the reload and silently append its stale page onto
   // the freshly loaded buffer.
   let epoch = 0;
+
+  // The page after the buffer, read ahead while idle. `cursor` and `epoch` say which buffer it
+  // belongs to: a page read for another one is never applied.
+  let ahead: {
+    cursor: string;
+    epoch: number;
+    page: Promise<PageResult<T> | null | undefined>;
+  } | null = null;
+
+  /** The page after the buffer: the one read ahead for this buffer (a failed read ahead is read
+   *  again, so the failure shown is this read's), else read now. */
+  function pageAfter(
+    cursor: string,
+    forEpoch: number,
+  ): Promise<PageResult<T> | null | undefined> {
+    const staged =
+      ahead?.cursor === cursor && ahead.epoch === forEpoch ? ahead.page : null;
+    ahead = null;
+    return staged ? staged.catch(() => opts.fetchPage(cursor)) : opts.fetchPage(cursor);
+  }
 
   /** Makes a served first page (or the page at `cursor`) the whole buffer. */
   function applyFirstPage(
@@ -290,13 +317,24 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
     loadAt: (cursor, index = 0) => reset(cursor, index),
     reload: () => reset(startCursor, firstIndex),
 
+    prefetch(): void {
+      const cursor = nextCursor;
+      if (cursor === null || loading || loadingMore) return;
+      if (ahead?.cursor === cursor && ahead.epoch === epoch) return;
+      const page = opts.fetchPage(cursor);
+      // A failed read ahead is not shown: `loadMore` reads the page again and shows that failure.
+      page.catch(() => {});
+      ahead = { cursor, epoch, page };
+    },
+
     async loadMore(): Promise<void> {
       if (loading || loadingMore || nextCursor === null) return;
       const myEpoch = epoch;
+      const cursor = nextCursor;
       loadingMore = true;
       error = null;
       try {
-        const res = await opts.fetchPage(nextCursor);
+        const res = await pageAfter(cursor, myEpoch);
         // A reset replaced the buffer while this page was in flight; applying
         // it now would splice a stale page onto the fresh load, so drop it.
         if (myEpoch !== epoch) return;
