@@ -522,7 +522,11 @@ class Imports(CountedPage):
     """``GET {L}/imports``, newest first."""
 
     model_config = page_example(
-        imports=[sample(ImportedItem)], sentence='Run the import script again to bring in changes.'
+        imports=[sample(ImportedItem)],
+        sentence=(
+            'Imports run from the command line, outside this page. Run an import again to bring in '
+            'changes: what is already in stays as it is, and what you changed here is kept.'
+        ),
     )
 
     imports: list[ImportedItem]

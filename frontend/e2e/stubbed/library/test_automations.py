@@ -12,7 +12,15 @@ from harness.constants import ACTION_TIMEOUT_MS
 from held_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
-from tidy_stub import KEYWORD_RULE_ID, RECEIPTS_ID, SENTENCE_RULE_OFF, SENTENCE_RUN_BUSY, serve_tidy
+from tidy_stub import (
+    KEYWORD_RULE_ID,
+    RECEIPTS_ID,
+    SENTENCE_IMPORTS_EMPTY,
+    SENTENCE_IMPORTS_LIST,
+    SENTENCE_RULE_OFF,
+    SENTENCE_RUN_BUSY,
+    serve_tidy,
+)
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -213,9 +221,7 @@ def test_imports_show_the_served_sentence_and_what_came_in(stub, page, app_url):
     serve_tidy(stub)
     _open(page, app_url, IMPORTS, ready='import-row')
     expect(page.get_by_role('heading', level=1)).to_have_text('Imports')
-    expect(page.get_by_test_id('imports-sentence')).to_have_text(
-        'Run the import script again to bring in changes.'
-    )
+    expect(page.get_by_test_id('imports-sentence')).to_have_text(SENTENCE_IMPORTS_LIST)
     expect(page.get_by_test_id('import-row')).to_have_count(6)
     expect(page.get_by_test_id('import-row').first).to_contain_text(
         'Google Photos/Trip/IMG_0000.JPG'
@@ -244,7 +250,8 @@ def test_no_imports_says_why_and_what_to_do(stub, page, app_url):
     page.goto(f'{app_url}{IMPORTS}')
     state = page.get_by_test_id('empty-state')
     expect(state).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(state).to_contain_text('Run the import script again to bring in changes.')
+    expect(state).to_contain_text(SENTENCE_IMPORTS_EMPTY)
+    expect(state).not_to_contain_text('again')
 
 
 def test_imports_fail_with_the_served_sentence(stub, page, app_url):

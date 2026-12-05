@@ -33,6 +33,14 @@ SENTENCE_READ_ONLY = (
     'install, then try again.'
 )
 SENTENCE_RULE_OFF = 'This rule is off; turn it on before you run it.'
+SENTENCE_IMPORTS_LIST = (
+    'Imports run from the command line, outside this page. Run an import again to bring in '
+    'changes: what is already in stays as it is, and what you changed here is kept.'
+)
+SENTENCE_IMPORTS_EMPTY = (
+    'Bring in a Google Takeout or an Immich library from the command line; the guide shows '
+    'the steps.'
+)
 SENTENCE_RUN_BUSY = "A run of this library's rules is going on. Try again when it is done."
 SENTENCE_NO_RULE = 'The library holds no such rule.'
 SENTENCE_MERGE_REFUSED = 'The merge could not start: another operation holds these stacks.'
@@ -541,7 +549,7 @@ def serve_tidy(
             d.imports,
             _query(r),
             'imports',
-            sentence='Run the import script again to bring in changes.',
+            sentence=SENTENCE_IMPORTS_LIST if d.imports else SENTENCE_IMPORTS_EMPTY,
         ),
     )
 
