@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.clients import frame_engine
 from src.core.exceptions import EngineUnavailableError
@@ -63,10 +63,22 @@ def still_plan(values: LibraryValues) -> wire.EnginePlan:
     return engine_inference.engine_plan(branches)
 
 
+#: A still whose dark or bright share is above this (run R5's "exposure bad") or whose Laplacian variance is
+#: below :data:`POSTER_MIN_SHARPNESS` (a near-uniform frame) is never preferred as a poster to a usable one.
+POSTER_MAX_EXPOSURE: Final = 0.25
+POSTER_MIN_SHARPNESS: Final = 1.0
+
+
 def frame_quality(sharpness: float, exposure: float) -> float:
-    """The quality of a still for choosing a poster: its sharpness (Laplacian variance) less the share of
-    its pixels that are too dark or too bright. Larger is better; only comparisons within a video matter."""
-    return sharpness * (1.0 - min(max(exposure, 0.0), 1.0))
+    """The quality of a still for choosing a poster. A usable still (lit, not near-uniform) scores its
+    sharpness (Laplacian variance) less the share of its pixels that are too dark or too bright, always above
+    zero; an unusable one scores below zero, ordered by the same product, so the best available is still
+    known when no still is usable. Larger is better; only comparisons within a video matter."""
+    exposure = min(max(exposure, 0.0), 1.0)
+    raw = max(sharpness, 0.0) * (1.0 - exposure)
+    if exposure <= POSTER_MAX_EXPOSURE and sharpness >= POSTER_MIN_SHARPNESS:
+        return raw
+    return raw / (1.0 + raw) - 1.0
 
 
 def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:

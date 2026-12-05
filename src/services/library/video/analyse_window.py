@@ -5,7 +5,8 @@ list of stills to keep on disk.
 Pure of the database and the engines: the job gives it the analysed stills and it decides the segment and
 motion of each frame (``still_shapes``), the track of each face (``join_faces``), which stills are kept and
 which poster candidate falls. A still is kept when it holds a face or is the best-quality still so far in the
-first third of the video (the poster candidate); every other still never reaches the store.
+first third of the video (the poster candidate) or the best-quality still anywhere (the fallback, for a video
+without a usable still early); every other still never reaches the store.
 """
 
 from __future__ import annotations
@@ -85,8 +86,8 @@ class Pick:
 @dataclass
 class Carry:
     """What one window passes to the next: the last vector (for motion) and segment of the run, the poster
-    candidate (the best still of the first third), the fallback (the best kept still anywhere, for a video
-    whose first third had no analysed still) and how many stills had no analysis."""
+    candidate (the best still of the first third), the fallback (the best still anywhere, kept for a video
+    whose first third had no usable still) and how many stills had no analysis."""
 
     last_vector: Sequence[float] | None = None
     segment_no: int = 0
@@ -95,7 +96,7 @@ class Carry:
     failed_stills: int = 0
 
     def poster_pick(self) -> Pick:
-        """The poster: the best of the first third, else the best kept still."""
+        """The poster: the best usable still of the first third, else the best still anywhere."""
         return self.poster if self.poster.key is not None else self.fallback
 
 
@@ -191,24 +192,29 @@ def _keep(
 ) -> str | None:
     """The key to keep this still under, or ``None``.
 
-    A still is kept for a face, or as the best-quality still of the first third so far (the poster candidate;
-    the candidate it replaces is deleted after the commit unless it was kept for a face too).
+    A still is kept for a face, as the best usable still of the first third so far (the poster candidate), or
+    as the best still so far anywhere (the fallback: a dark or near-uniform still has a quality of zero or
+    less, so it is only ever the fallback). A pick it replaces is deleted after the commit unless it was
+    kept for a face too or is still the other pick.
     """
     quality = analysis.quality
     candidate = (
         quality is not None
+        and quality > 0.0
         and still.t_s <= duration_s * FIRST_THIRD
         and carry.poster.beats(quality)
     )
-    if not faces and not candidate:
+    fallback = quality is not None and carry.fallback.beats(quality)
+    if not faces and not candidate and not fallback:
         return None
     key = still_key(still.t_s)
     if quality is not None:
-        if candidate:
-            old = carry.poster
-            if old.key is not None and old.key != key and not old.face:
-                to_delete.append(old.key)
-            old.take(still.t_s, quality, key, face=bool(faces))
-        if carry.fallback.beats(quality):
-            carry.fallback.take(still.t_s, quality, key, face=bool(faces))
+        superseded: list[Pick] = []
+        for taken, pick in ((candidate, carry.poster), (fallback, carry.fallback)):
+            if taken:
+                superseded.append(Pick(pick.t_s, pick.quality, pick.key, pick.face))
+                pick.take(still.t_s, quality, key, face=bool(faces))
+        held = {carry.poster.key, carry.fallback.key}
+        gone = {old.key for old in superseded if not old.face} - held - {None}
+        to_delete.extend(sorted(k for k in gone if k is not None and k not in to_delete))
     return key
