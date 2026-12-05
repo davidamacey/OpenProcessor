@@ -191,6 +191,28 @@ def test_the_floor_case_resets_once_and_fails_when_the_prune_sets_no_floor(tmp_p
     assert got['feed_pruned_checkpoint_reset_once'] == 'fail'
 
 
+def test_the_floor_case_ages_the_scripted_phones_before_the_prune_when_it_has_a_psql(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The prune holds its cutoff back to the lowest ack seen within the retention, so the scripted phone that
+    acked a moment ago keeps the tombstones above its ack: the row ages the checkpoints of its own phones first."""
+    order: list[str] = []
+
+    def fake_psql(command: str, sql: str) -> list[list[str]]:
+        order.append(f'sql {command}: {sql}')
+        return [['2']]
+
+    monkeypatch.setattr(sync_rows, 'psql', fake_psql)
+    monkeypatch.setattr(sync_rows.subprocess, 'run', lambda argv, **kw: order.append(f'run {argv}'))
+    kit = make_kit(library(), tmp_path, prune_cmd='prune now', psql_cmd='psql -h db')
+    got = sync_rows.feed_floor(kit, relaxed('feed'))
+    assert [o.split(':')[0] for o in order] == ['sql psql -h db', "run ['prune', 'now']"]
+    sql = order[0]
+    assert 'UPDATE phone_sync_checkpoints' in sql
+    assert f"'{kit_mod.SCRIPTED_PHONE_NAME}'" in sql
+    assert got['aged_checkpoints'] == 2
+
+
 def test_a_red_store_comparison_names_the_photo_and_the_column_that_differ(tmp_path: Path) -> None:
     server = library()
     server.photos['img001'] = {

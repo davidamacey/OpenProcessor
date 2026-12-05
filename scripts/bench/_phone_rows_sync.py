@@ -22,7 +22,16 @@ from scripts.bench._phone_api import (
     error_code,
     sync_once,
 )
-from scripts.bench._phone_kit import Kit, new_phone, not_measured, recorded, score, timed
+from scripts.bench._phone_kit import (
+    SCRIPTED_PHONE_NAME,
+    Kit,
+    new_phone,
+    not_measured,
+    psql,
+    recorded,
+    score,
+    timed,
+)
 from scripts.bench._phone_store import KINDS, PhoneStore
 
 
@@ -158,14 +167,38 @@ def feed_ahead(bars: Mapping[str, Bar], http: PhoneHttp) -> dict[str, Any]:
     return score(bars, 'feed_ahead_checkpoint_reset_once', int(ok), 1)
 
 
+AGED_DAYS = 3650
+
+
+def age_scripted_checkpoints(psql_cmd: str | None) -> int | None:
+    """Make the checkpoints of the kit's own phones older than any retention; how many, or ``None`` without a psql.
+
+    The prune cuts at the lowest ack of every checkpoint that moved within ``OP_PHONE_TOMBSTONE_DAYS``
+    (``S8_CUTOFF``), so a phone that acked a moment ago keeps every later tombstone above its ack and the floor never
+    rises past it. A phone away longer than the retention is the case the floor exists for; this makes the
+    scripted ones that phone.
+    """
+    if not psql_cmd:
+        return None
+    rows = psql(
+        psql_cmd,
+        'WITH aged AS (UPDATE phone_sync_checkpoints c '  # nosec B608  constants only
+        f"SET updated_at = now() - interval '{AGED_DAYS} days' FROM phone_devices d "
+        f"WHERE d.device_key = c.device_key AND d.name = '{SCRIPTED_PHONE_NAME}' RETURNING 1) "
+        'SELECT count(*) FROM aged',
+    )
+    return int(rows[0][0])
+
+
 def feed_floor(kit: Kit, bars: Mapping[str, Bar]) -> dict[str, Any]:
-    """A checkpoint below the prune floor is reset: erase photos (tombstones), run the operator's prune, read."""
+    """A checkpoint below the prune floor is reset: erase photos (tombstones), age the scripted phones when a
+    ``--psql-cmd`` is given, run the operator's prune, read."""
     command = kit.option('prune_cmd')
     if not command:
         return not_measured(
             bars,
             'feed_pruned_checkpoint_reset_once',
-            'needs --prune-cmd (runs op.periodic.phone_sync_prune)',
+            'needs --prune-cmd (runs op.periodic.phone_sync_prune) and --psql-cmd (ages the scripted phones)',
         )
     http = kit.http
     store, device = new_phone(http)
@@ -188,6 +221,7 @@ def feed_floor(kit: Kit, bars: Mapping[str, Bar]) -> dict[str, Any]:
         return not_measured(
             bars, 'feed_pruned_checkpoint_reset_once', 'the empty-trash job did not complete'
         )
+    aged = age_scripted_checkpoints(kit.option('psql_cmd'))
     subprocess.run(shlex.split(command), check=True, timeout=PRUNE_TIMEOUT_SECONDS)  # nosec B603  the operator's own command, argv list, no shell
     first = sync_once(http, store, device)
     nxt = sync_once(http, store, device)
@@ -197,7 +231,7 @@ def feed_floor(kit: Kit, bars: Mapping[str, Bar]) -> dict[str, Any]:
         and compare_store(http, store).differences == 0
         and nxt.first_type != 'sync.reset.v1'
     )
-    return score(bars, 'feed_pruned_checkpoint_reset_once', int(ok), 1)
+    return score(bars, 'feed_pruned_checkpoint_reset_once', int(ok), 1, aged_checkpoints=aged)
 
 
 def feed_unknown_kind(bars: Mapping[str, Bar], http: PhoneHttp) -> dict[str, Any]:

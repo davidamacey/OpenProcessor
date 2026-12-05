@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import random
+import shlex
+import subprocess  # nosec B404  the operator's own psql command, an argv list
 import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -20,12 +22,14 @@ if TYPE_CHECKING:
     from scripts.bench._eval_sets_ch9 import WorkTree
 
 __all__ = [
+    'SCRIPTED_PHONE_NAME',
     'BarTable',
     'Kit',
     'SetupError',
     'UnregisteredBarError',
     'new_phone',
     'not_measured',
+    'psql',
     'recorded',
     'score',
     'score_value',
@@ -106,7 +110,20 @@ class _JobApi:
         return r.json()
 
 
-def new_phone(http: PhoneHttp, name: str = 'EK16 scripted phone') -> tuple[PhoneStore, str]:
+SCRIPTED_PHONE_NAME = 'EK16 scripted phone'
+SQL_TIMEOUT_SECONDS = 120
+
+
+def psql(command: str, sql: str) -> list[list[str]]:
+    """Run one statement with the operator's psql command (``-At`` output): rows of ``|``-separated fields."""
+    argv = [*shlex.split(command), '-At', '-c', sql]
+    done = subprocess.run(
+        argv, capture_output=True, text=True, timeout=SQL_TIMEOUT_SECONDS, check=True
+    )  # nosec B603  the operator's own command
+    return [line.split('|') for line in done.stdout.splitlines() if line]
+
+
+def new_phone(http: PhoneHttp, name: str = SCRIPTED_PHONE_NAME) -> tuple[PhoneStore, str]:
     """A fresh phone: an empty store and a device registered with the server."""
     device = new_device_id()
     answer = http.register(device, name)

@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shlex
 import subprocess  # nosec B404  the operator's own commands and the repo's loader, argv lists, no shell
 import sys
 from pathlib import Path
@@ -25,6 +24,7 @@ from scripts.bench._phone_kit import (
     SetupError,
     new_phone,
     not_measured,
+    psql,
     recorded,
     score,
     score_value,
@@ -58,7 +58,6 @@ ABSENT = 'absent'
 RESULT_KEYS = ('status', 'state', 'result')
 LOADER = Path('scripts/validation/ch4_load_library.py')
 LOADER_TIMEOUT_SECONDS = 4 * 3600
-SQL_TIMEOUT_SECONDS = 120
 SAFE_LIKE = re.compile(r'^[a-z0-9_%]+$')
 PHOTOS_PER_RECORD = 100_000
 
@@ -345,15 +344,6 @@ def run_loader(project: str, folder: str, api: str) -> dict[str, Any]:
             f'the loader failed for {project}: {done.stdout[-300:]} {done.stderr[-300:]}'
         )
     return dict(json.loads(done.stdout))
-
-
-def psql(command: str, sql: str) -> list[list[str]]:
-    """Run one statement with the operator's psql command (``-At`` output): rows of ``|``-separated fields."""
-    argv = [*shlex.split(command), '-At', '-c', sql]
-    done = subprocess.run(
-        argv, capture_output=True, text=True, timeout=SQL_TIMEOUT_SECONDS, check=True
-    )  # nosec B603  the operator's own command
-    return [line.split('|') for line in done.stdout.splitlines() if line]
 
 
 def mark_triggers(command: str, like: str) -> list[tuple[str, str]]:

@@ -22,7 +22,7 @@ streams and uploads at random points, and compares what it holds with the server
 COCO photos, ``--data-root``). Every write is inside ``--work``.
 
 Rows that need something the run cannot make are ``not_measured`` with the one thing they wait for (exit code 8):
-``feed`` the floor case needs ``--prune-cmd``; ``upload`` needs ``--data-root`` and the served upload URL (or
+``feed`` the floor case needs ``--prune-cmd`` and ``--psql-cmd`` (see ``--help``); ``upload`` needs ``--data-root`` and the served upload URL (or
 ``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
 the simulator's or, with ``--platform android``, the Android app's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
@@ -268,7 +268,9 @@ def build_parser() -> argparse.ArgumentParser:
         '--page-lines', type=int, help='lines the phone stores before it posts an ack (default 500)'
     )
     feed.add_argument(
-        '--prune-cmd', help='runs the daily prune (op.periodic.phone_sync_prune) for the floor case'
+        '--prune-cmd',
+        help='runs the daily prune (op.periodic.phone_sync_prune) for the floor case; with --psql-cmd the'
+        " kit first ages its own phones' checkpoints past the retention, which the prune needs to move the floor",
     )
     upload = parser.add_argument_group('upload')
     upload.add_argument('--data-root', type=Path, help='the folder that holds the public sets')
