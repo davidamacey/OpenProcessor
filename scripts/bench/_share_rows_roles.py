@@ -360,6 +360,8 @@ def contributor_copy(run: Run) -> list[judge.Check]:
     seen: dict[str, Any] = {'start': (ref.status, ref.code)}
     if ref.pick('id'):
         seen |= wait_copy(family, fx['share_id'], str(ref.pick('id')))
+        if seen.get('status') == 'failed':
+            seen['job_error'] = job_error(owner, run.world.lib(), str(ref.pick('id')))
     sw.act(
         family,
         run.world.lib('faces_b'),
@@ -368,6 +370,18 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         {'set': {'hidden': False}},
     )
     return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", seen, judge.copy_refusal_counted(seen.get('result') or {}))]  # fmt: skip
+
+
+def job_error(owner: Caller, library: str, job_id: str) -> dict[str, Any]:
+    """Why a job failed, as the album library's owner reads it (``JobView`` ``error_code``, ``error_message``): the
+    contributor's copy route says only that the copy did not finish, and the job runs in the owner's library."""
+    a = owner.send('GET', f'{library.removesuffix("/library")}/jobs/{job_id}')
+    body = a.json() or {}
+    return {
+        'answered': a.status,
+        'error_code': body.get('error_code'),
+        'error_message': body.get('error_message'),
+    }
 
 
 def wait_copy(
