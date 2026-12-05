@@ -103,6 +103,14 @@ def _curve(
     return rub.parse_momentary(out_file.read_text())
 
 
+def _curve_if_audio(
+    ctx: Ctx, src: Path, start_s: float, duration_s: float, out_file: Path
+) -> list[tuple[float, float]] | None:
+    """``_curve``, or ``None`` for a file with no audio stream: ebur128 has no input there, so ffmpeg opens no
+    output and stops; its loudness is not measured."""
+    return _curve(ctx, src, start_s, duration_s, out_file) if _has_audio(ctx, src) else None
+
+
 def _file_has_pause(ctx: Ctx, src: Path, folder: Path) -> bool:
     """Whether the whole file dips to the speech threshold or below somewhere (one ebur128 run over the file)."""
     out = folder / 'loudness_file.txt'
@@ -161,16 +169,12 @@ def prepare_highlight(ctx: Ctx) -> int:
             _ffmpeg(ctx, rub.reference_frame_argv(src, t, out, JUDGE_FRAME_WIDTH_PX))
             frames.append(str(out))
         # a clip with no audio stream has nothing for ebur128 to write: its loudness is not measured
-        curve = (
-            _curve(
-                ctx,
-                src,
-                max(0.0, span['start_s'] - 1.0),
-                span['end_s'] - span['start_s'] + 2.0,
-                folder / f.id / 'loudness.txt',
-            )
-            if _has_audio(ctx, src)
-            else None
+        curve = _curve_if_audio(
+            ctx,
+            src,
+            max(0.0, span['start_s'] - 1.0),
+            span['end_s'] - span['start_s'] + 2.0,
+            folder / f.id / 'loudness.txt',
         )
         has_audio = curve is not None
         has_pause = _file_has_pause(ctx, src, folder / f.id) if has_audio else False
@@ -245,17 +249,15 @@ def clip_measures(
         _ffmpeg(ctx, rub.reference_frame_argv(render, t_render, b))
         _ffmpeg(ctx, rub.ssim_argv(a, b, stats))
         ssims.append(rub.parse_ssim_all(stats.read_text()))
-    speech = rub.energy_mean_lufs(
-        [
-            v
-            for _, v in _curve(
-                ctx, src, clip['start_s'], clip['end_s'] - clip['start_s'], folder / 'speech.txt'
-            )
-        ]
+    # a silent source or render is recorded as not measurable (None), never a stop of the row
+    speech_curve = _curve_if_audio(
+        ctx, src, clip['start_s'], clip['end_s'] - clip['start_s'], folder / 'speech.txt'
     )
-    mix = rub.energy_mean_lufs(
-        [v for _, v in _curve(ctx, render, item['start_s'], item['duration_s'], folder / 'mix.txt')]
+    mix_curve = _curve_if_audio(
+        ctx, render, item['start_s'], item['duration_s'], folder / 'mix.txt'
     )
+    speech = None if speech_curve is None else rub.energy_mean_lufs([v for _, v in speech_curve])
+    mix = None if mix_curve is None else rub.energy_mean_lufs([v for _, v in mix_curve])
     return {
         'video': name, 'with_sound': bool(clip.get('with_sound')),
         'ssim': mean_of(ssims), 'speech_lufs': speech, 'mix_lufs': mix,

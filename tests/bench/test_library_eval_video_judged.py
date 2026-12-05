@@ -427,6 +427,17 @@ def test_prepare_memories_stop_message_carries_the_last_served_job_state(
     assert 'attempt=1/1' in err
 
 
+def test_prepare_memories_records_a_silent_render_as_not_measurable(tmp_path: Path) -> None:
+    fake = fx.FakeFfmpeg()
+    ctx = _memory_ctx(tmp_path, fake)
+    ctx.run_ffprobe = fx.FakeFfprobe(silent=('render.mp4',))
+    assert ve_rows_judged.prepare_memories(ctx) == 3
+    clip = json.loads((tmp_path / 'memories_prepare.json').read_text())[0]['clips'][0]
+    assert clip['mix_lufs'] is None
+    assert clip['speech_lufs'] == pytest.approx(-20.0)
+    assert not any('render.mp4' in ' '.join(a) and 'ebur128' in ' '.join(a) for a in fake.calls)
+
+
 def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path) -> None:
     ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg(speech='-20', mix='-26', ssim=0.97))
     assert ve_rows_judged.prepare_memories(ctx) == 3  # one memory: fewer than ten
