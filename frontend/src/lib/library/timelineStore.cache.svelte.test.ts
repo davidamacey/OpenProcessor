@@ -18,6 +18,7 @@ const bucket = (key: string, count: number) => ({
   key,
   label: key,
   short_label: key,
+  noun: 'photo',
   count,
   first_taken_local: null,
   last_taken_local: null,

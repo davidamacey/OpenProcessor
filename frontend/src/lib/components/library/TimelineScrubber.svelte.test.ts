@@ -43,6 +43,7 @@ function months(year: number, month: number, count: number): TimelineBucket[] {
       key: `${y}-${String(mi + 1).padStart(2, '0')}`,
       label: `${FULL[mi]} ${y}`,
       short_label: SHORT[mi]!,
+      noun: 'photo',
       count: 10,
       first_taken_local: null,
       last_taken_local: null,
