@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { adminUser, usersPage } from './testSupport';
 
 const api = vi.hoisted(() => ({ listAudit: vi.fn(), listAdminUsers: vi.fn() }));
@@ -10,6 +11,8 @@ vi.mock('$lib/api_admin', async (orig) => ({
 }));
 
 import AuditTable from './AuditTable.svelte';
+
+const sentinels = stubSentinels();
 
 const event = (over: Record<string, unknown> = {}) => ({
   event_id: 'e1',
@@ -66,7 +69,7 @@ describe('AuditTable', () => {
     await vi.waitFor(() => expect(q('audit-e1')).not.toBeNull());
     expect(q('audit-e1')!.textContent).toContain('Ben signed in with a password.');
     expect(q('audit-e1')!.textContent).toContain('Done');
-    q('list-more')!.click();
+    sentinels.enter();
     await vi.waitFor(() => expect(q('audit-e2')).not.toBeNull());
     expect(api.listAudit.mock.calls[1]![1]).toBe('c2');
   });

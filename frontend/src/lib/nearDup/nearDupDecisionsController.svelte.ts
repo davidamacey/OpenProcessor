@@ -16,12 +16,15 @@ export function createNearDupDecisionsController(onchanged: () => void = () => {
   let loading = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** The next page failed; the pins read so far stay. */
+  let moreError = $state<string | null>(null);
   const abort = new AbortController();
 
   async function load(append = false): Promise<void> {
-    if (append && !nextCursor) return;
+    if (append && (!nextCursor || loading)) return;
     loading = true;
     error = null;
+    moreError = null;
     try {
       const page = await listNearDupDecisions(
         { limit: PAGE, ...(append && nextCursor ? { cursor: nextCursor } : {}) },
@@ -31,7 +34,10 @@ export function createNearDupDecisionsController(onchanged: () => void = () => {
       nextCursor = page.next_cursor;
       loaded = true;
     } catch (e) {
-      if (!abort.signal.aborted) error = apiErrorText(e);
+      if (!abort.signal.aborted) {
+        if (append) moreError = apiErrorText(e);
+        else error = apiErrorText(e);
+      }
     } finally {
       loading = false;
     }
@@ -74,6 +80,9 @@ export function createNearDupDecisionsController(onchanged: () => void = () => {
     },
     get error() {
       return error;
+    },
+    get moreError() {
+      return moreError;
     },
     load,
     undo,

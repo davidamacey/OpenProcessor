@@ -137,6 +137,7 @@
   {/snippet}
   <PagedFrame
     {list}
+    noun="passkeys"
     emptyTitle="No passkeys yet"
     emptyDescription="A passkey signs you in without typing a password."
     emptyIcon="lock"

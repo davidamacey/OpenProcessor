@@ -4,6 +4,7 @@
   `GET /near_duplicates/decisions`; a pin applies from the next run.
 -->
 <script lang="ts">
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import NearDupThumb from '$lib/components/nearDup/NearDupThumb.svelte';
   import type { NearDupDecisionsController } from '$lib/nearDup/nearDupDecisionsController.svelte';
 
@@ -70,15 +71,17 @@
       {/each}
     </ul>
     {#if ctl.hasMore}
-      <button
-        type="button"
-        class="btn w-fit"
-        disabled={ctl.loading}
-        data-testid="near-dup-decisions-more"
-        onclick={() => void ctl.load(true)}
-      >
-        {ctl.loading ? 'Loading…' : 'Load more'}
-      </button>
+      <InfiniteFooter
+        shown={ctl.items.length}
+        total={ctl.items.length}
+        capped={false}
+        unknown
+        noun="decisions"
+        loading={ctl.loading}
+        error={ctl.moreError}
+        testid="near-dup-decisions-more"
+        onmore={() => ctl.load(true)}
+      />
     {/if}
   {/if}
 </section>

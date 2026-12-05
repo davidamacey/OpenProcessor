@@ -89,6 +89,7 @@
   {/snippet}
   <PagedFrame
     {list}
+    noun="API keys"
     emptyTitle="No API keys yet"
     emptyDescription="Create a key to let a script use your library."
     emptyIcon="lock"

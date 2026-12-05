@@ -1,5 +1,5 @@
 """The Backup page on stub data: every state of a target in the server's own words, the facts of
-a target, the restore points with Show more, Back up now and Check now, the editors, the empty,
+a target, the restore points that load as you scroll, Back up now and Check now, the editors, the empty,
 loading and failed states, at 1440 and 430 px. Pictures go to `$OP_E2E_SHOT_DIR` when it is set."""
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ import pytest
 from backup_stub import STATES, URL, serve_backup
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
+from harness.waits import scroll_to_end
 from playwright.sync_api import expect
 from running_stub import hold_reads
 
@@ -66,13 +67,11 @@ def test_a_target_that_never_ran_says_so(stub, page, app_url):
     stub.assert_fail_closed()
 
 
-def test_restore_points_show_more_by_the_served_cursor(stub, page, app_url):
+def test_restore_points_load_by_themselves_by_the_served_cursor(stub, page, app_url):
     serve_backup(stub, n_points=25)
     _open(page, app_url)
-    expect(page.get_by_test_id('restore-point')).to_have_count(20)
-    page.get_by_test_id('restore-points-more').click()
+    scroll_to_end(page, 'restore-points-more')
     expect(page.get_by_test_id('restore-point')).to_have_count(25)
-    expect(page.get_by_test_id('restore-points-more')).to_have_count(0)
     stub.assert_fail_closed()
 
 

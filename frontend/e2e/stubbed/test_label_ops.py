@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from fixtures.contract import fill, job, label_op_accepted, undo_response
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
+from harness.waits import scroll_to_end
 from playwright.sync_api import expect
 
 
@@ -255,7 +256,7 @@ def test_empty_and_error_states(stub, page, app_url):
     )
 
 
-def test_load_older_pages_to_the_end(stub, page, app_url):
+def test_older_operations_load_by_themselves_to_the_end(stub, page, app_url):
     queries: list[str] = []
     serve(stub, ops=many_ops(25), queries=queries)
     for tag, size in (
@@ -266,12 +267,8 @@ def test_load_older_pages_to_the_end(stub, page, app_url):
         page.set_viewport_size(size)
         page.goto(f'{app_url}/p/default/quality/history')
         rows = page.get_by_test_id('label-op-row')
-        expect(rows).to_have_count(20, timeout=ACTION_TIMEOUT_MS)
-        expect(page.get_by_test_id('label-ops-end')).to_have_count(0)
-        page.get_by_test_id('label-ops-older').scroll_into_view_if_needed()
-        shot(page, f'older-before-{tag}', env_var='LABEL_OPS_SHOTS')
-
-        page.get_by_test_id('label-ops-older').click()
+        expect(rows.first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+        scroll_to_end(page, 'label-ops-older')
         expect(rows).to_have_count(25, timeout=ACTION_TIMEOUT_MS)
         assert 'cursor=op-05' in queries[-1]
         expect(page.get_by_test_id('label-ops-older')).to_have_count(0)
@@ -285,20 +282,26 @@ def test_load_older_pages_to_the_end(stub, page, app_url):
         shot(page, f'older-{tag}', env_var='LABEL_OPS_SHOTS')
 
 
-def test_load_older_failure_is_shown_and_retries(stub, page, app_url):
+def test_older_failure_is_shown_and_retries(stub, page, app_url):
     rows = many_ops(25)
     serve(stub, ops=rows)
-    page.goto(f'{app_url}/p/default/quality/history')
-    expect(page.get_by_test_id('label-op-row')).to_have_count(20, timeout=ACTION_TIMEOUT_MS)
+    failing = {'on': True}
 
-    stub.on('GET', r'/label_ops(\?|$)', (500, {'detail': 'index unavailable'}))
-    page.get_by_test_id('label-ops-older').click()
-    expect(page.get_by_test_id('label-ops-older-error')).to_have_text(
-        'index unavailable', timeout=ACTION_TIMEOUT_MS
-    )
+    def listing(request, _m):
+        if failing['on'] and 'cursor=' in request.url:
+            return (500, {'detail': 'index unavailable'})
+        return list_page(rows, request)
+
+    stub.on('GET', r'/label_ops(\?|$)', listing)
+    page.goto(f'{app_url}/p/default/quality/history')
+    foot = page.get_by_test_id('label-ops-older')
+    expect(foot).to_be_attached(timeout=ACTION_TIMEOUT_MS)
+    foot.scroll_into_view_if_needed()
+    error = foot.get_by_role('alert')
+    expect(error).to_contain_text('index unavailable', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('label-op-row')).to_have_count(20)
 
-    stub.on('GET', r'/label_ops(\?|$)', lambda request, _m: list_page(rows, request))
-    page.get_by_test_id('label-ops-older').click()
+    failing['on'] = False
+    page.get_by_test_id('label-ops-older').get_by_role('button', name='Retry').click()
     expect(page.get_by_test_id('label-op-row')).to_have_count(25, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('label-ops-older-error')).to_have_count(0)
+    expect(page.get_by_test_id('label-ops-older')).to_have_count(0)

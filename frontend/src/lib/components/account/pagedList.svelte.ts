@@ -16,6 +16,8 @@ export class PagedList<T, P extends PageShape> {
   error = $state<unknown>(null);
   next = $state<string | null>(null);
   loadingMore = $state(false);
+  /** The last next page failed; the rows read so far stay and the foot offers a retry. */
+  moreError = $state<unknown>(null);
   private controller: AbortController | null = null;
   private readonly fetchPage: (cursor: string | null, signal: AbortSignal) => Promise<P>;
   private readonly rowsOf: (page: P) => T[];
@@ -34,6 +36,7 @@ export class PagedList<T, P extends PageShape> {
     this.controller = controller;
     this.status = 'loading';
     this.error = null;
+    this.moreError = null;
     try {
       const page = await this.fetchPage(null, controller.signal);
       if (controller.signal.aborted) return;
@@ -53,6 +56,7 @@ export class PagedList<T, P extends PageShape> {
     const controller = this.controller;
     if (!controller) return;
     this.loadingMore = true;
+    this.moreError = null;
     try {
       const page = await this.fetchPage(this.next, controller.signal);
       if (controller.signal.aborted) return;
@@ -60,8 +64,7 @@ export class PagedList<T, P extends PageShape> {
       this.next = page.next_cursor;
     } catch (e) {
       if (controller.signal.aborted) return;
-      this.error = e;
-      this.status = 'failed';
+      this.moreError = e;
     } finally {
       this.loadingMore = false;
     }

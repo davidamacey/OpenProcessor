@@ -6,15 +6,12 @@
   import { onMount } from 'svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { BackupRuns } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
   import { getBackupRuns } from '$lib/api_backup';
-  import { shownOfTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
-  import { toastStore } from '$stores/toast.svelte';
   import { CHIP_TONES } from './targetTones';
 
   const STATUS_WORDS: Record<string, string> = {
@@ -33,6 +30,7 @@
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let moreBusy = $state(false);
+  let moreError = $state<unknown>(null);
   const ctrl = new AbortController();
 
   async function load(): Promise<void> {
@@ -50,11 +48,12 @@
   async function more(): Promise<void> {
     if (!list?.next_cursor || moreBusy) return;
     moreBusy = true;
+    moreError = null;
     try {
       const next = await getBackupRuns(targetId, list.next_cursor, ctrl.signal);
       list = { ...next, runs: [...list.runs, ...next.runs] };
     } catch (e) {
-      if (!ctrl.signal.aborted) toastStore.error(apiErrorText(e));
+      if (!ctrl.signal.aborted) moreError = e;
     } finally {
       moreBusy = false;
     }
@@ -105,20 +104,18 @@
         </li>
       {/each}
     </ul>
-    <p class="mt-2 text-meta text-fg-3 tabular-nums">
-      {shownOfTotal(list.runs.length, list.total, list.total_capped, list.total_unknown)}
-    </p>
     {#if list.next_cursor}
-      <div class="mt-3 flex justify-center">
-        <Button
-          loading={moreBusy}
-          class="touch:min-h-11"
-          data-testid="runs-more"
-          onclick={() => void more()}
-        >
-          Show more
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={list.runs.length}
+        total={list.total}
+        capped={list.total_capped}
+        unknown={list.total_unknown}
+        noun="runs"
+        loading={moreBusy}
+        error={moreError}
+        testid="runs-more"
+        onmore={more}
+      />
     {/if}
   {/if}
 </div>
