@@ -2,3 +2,5 @@ tests/db/test_graph_plans.py
 tests/db/test_graph_groups_plans.py
 tests/db/test_graph_places_plans.py
 tests/db/test_graph_trips_plans.py
+tests/db/test_graph_fact_plans.py
+tests/db/test_graph_trigger_plans.py
