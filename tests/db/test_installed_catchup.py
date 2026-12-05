@@ -32,6 +32,7 @@ from src.db.migrations.schema_0051 import (
     definer as graph_definer,
     tables as graph_tables,
 )
+from src.db.migrations.schema_0053 import apply as autovacuum_tuning
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0052_ui_preferences'
+HEAD = '0053_autovacuum_tuning'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -107,6 +108,7 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        autovacuum_tuning.downgrade_all()  # 0053 follows 0052
         # 0052 follows 0051: its own downgrade (the check, then the column)
         op.execute('ALTER TABLE users DROP CONSTRAINT ck_users_ui_preferences')
         op.execute('ALTER TABLE users DROP COLUMN ui_preferences')
