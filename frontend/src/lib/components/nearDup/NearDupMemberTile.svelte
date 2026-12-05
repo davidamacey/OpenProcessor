@@ -69,7 +69,7 @@
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center gap-1.5">
+  <div class="flex min-h-6 flex-wrap items-center gap-1.5" data-testid="near-dup-chips">
     {#if suggested}<Chip tone="accent" icon="circle-check">Suggested keep</Chip>{/if}
     {#if member.is_representative}<Chip>Representative</Chip>{/if}
     {#if photo?.edited}<Chip tone="info">Edited</Chip>{/if}

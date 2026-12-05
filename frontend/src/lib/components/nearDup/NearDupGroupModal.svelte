@@ -63,6 +63,8 @@
 
   const rep = $derived(ctl.detail?.members.find((m) => m.is_representative) ?? null);
   const members = $derived(ctl.detail?.members ?? []);
+  /** The title counts the cards below it once they are loaded, so it never promises more than it shows. */
+  const memberCount = $derived(members.length > 0 ? members.length : group.size);
   const kind = $derived(group.purpose === 'dedup' ? 'Duplicate group' : 'Leak group');
 
   async function decide(memberId: string, kind: 'same' | 'different'): Promise<void> {
@@ -91,7 +93,7 @@
 >
   <header class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-2">
     <h2 class="text-title font-semibold">
-      {kind}{group.size == null ? '' : `, ${group.size} members`}
+      {kind}{memberCount == null ? '' : `, ${memberCount} members`}
     </h2>
     <span class="grow"></span>
     <a
