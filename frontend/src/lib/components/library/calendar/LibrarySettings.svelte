@@ -13,6 +13,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
+  import HomeSuggestion from '$components/library/settings/HomeSuggestion.svelte';
   import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
   import PointsSettings from '$components/library/settings/PointsSettings.svelte';
   import TidySettings from '$components/library/settings/TidySettings.svelte';
@@ -65,10 +66,9 @@
       (country !== (settings.holiday_country ?? '') ||
         subdivision !== (settings.holiday_subdivision ?? '')),
   );
+  /** The inferred home is offered only while no home is set. */
   const suggestion = $derived(
-    settings?.home_inferred && settings.home_inferred.key !== settings.home_place?.key
-      ? settings.home_inferred
-      : null,
+    settings && !settings.home_place ? settings.home_inferred : null,
   );
 
   function adopt(next: LibrarySettingsView): void {
@@ -393,20 +393,12 @@
             {settings.home_place?.name ?? 'Not set'}
           </p>
           {#if suggestion}
-            <div class="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                class="touch:min-h-11"
-                icon="location"
-                disabled={busy}
-                data-testid="use-suggested-home"
-                onclick={() => setHome(suggestion.key, suggestion.name)}
-              >
-                Use {suggestion.name} as home
-              </Button>
-              <span class="text-meta text-fg-2">
-                Where most of your photos are taken at night.
-              </span>
-            </div>
+            <HomeSuggestion
+              place={suggestion}
+              since={settings.home_inferred_since}
+              {busy}
+              onconfirm={(place) => setHome(place.key, place.name)}
+            />
           {/if}
           {#if settings.home_place}
             <Button
