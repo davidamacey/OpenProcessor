@@ -36,6 +36,7 @@
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
+  import { preloadPictures } from '$lib/library/preloadPictures';
   import { isVideoDetail } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
@@ -162,6 +163,12 @@
     void showOriginal;
     picture.reset();
     loaded = false;
+  });
+
+  // The photos beside this one are loaded once its own picture is in, so a step shows its picture at
+  // once without the two ever competing for the connection.
+  $effect(() => {
+    if (loaded) preloadPictures(viewer.preloadUrls.map(resolveApiUrl));
   });
 
   // Why the acts that need a photo are off: it is still loading, or it could not be read.
@@ -540,6 +547,8 @@
                   class="size-full object-contain transition-opacity duration-150 {loaded
                     ? 'opacity-100'
                     : 'opacity-0'}"
+                  fetchpriority="high"
+                  decoding="async"
                   data-testid="viewer-image"
                   onload={() => (loaded = true)}
                   onerror={() => void picture.failed(pictureUrl)}

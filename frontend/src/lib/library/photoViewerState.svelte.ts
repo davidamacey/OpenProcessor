@@ -69,6 +69,17 @@ export class PhotoViewerState {
   get nextId(): string | null {
     return this.#neighbours?.after[0] ?? null;
   }
+  /** The served previews of the previous and the next photo, which the viewer loads while the
+   *  open one is looked at so a step shows its picture at once. A video has no picture worth
+   *  loading ahead, and a side with nothing served (the list's end) adds none. */
+  get preloadUrls(): string[] {
+    const n = this.#neighbours;
+    if (!n) return [];
+    return [
+      n.before_kinds[0] === 'video' ? '' : (n.before_preview_urls[0] ?? ''),
+      n.after_kinds[0] === 'video' ? '' : (n.after_preview_urls[0] ?? ''),
+    ].filter((url) => url !== '');
+  }
   /** The photo a step towards `side` opens. A photo at the edge of the window read for its
    *  neighbour has no neighbour on that side until its own read is in, so a key pressed in that
    *  gap waits for the read instead of being dropped; null at the list's own end. */

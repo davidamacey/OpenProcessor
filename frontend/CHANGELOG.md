@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The photo viewer loads the previews of the previous and the next photo (the urls the neighbours route serves) once the open picture is in, at low priority, so a step shows its picture at once; the open picture is fetched with `fetchpriority="high"` and decoded asynchronously.
+
 - The info panel's note on a motion photo whose clip was refused reads `photo.motion.note` (the detail's `motion_note` is gone; `motion` carries the refusal `code` as well).
 
 ### Added

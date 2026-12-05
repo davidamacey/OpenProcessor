@@ -13,6 +13,7 @@ import {
 const LIST = Array.from({ length: 20 }, (_, i) => `p${i}`);
 
 const served = (id: string) => `/t/${id}?c=${id}`;
+const previewOf = (id: string) => `/p/${id}?c=${id}`;
 
 /** What the route answers for `id` at `reach`, from the whole list. */
 function serve(id: string, reach: number): PhotoNeighbours {
@@ -28,6 +29,10 @@ function serve(id: string, reach: number): PhotoNeighbours {
       .reverse()
       .map(served),
     after_thumbnail_urls: LIST.slice(at + 1, at + 1 + reach).map(served),
+    before_preview_urls: LIST.slice(Math.max(0, at - reach), at)
+      .reverse()
+      .map(previewOf),
+    after_preview_urls: LIST.slice(at + 1, at + 1 + reach).map(previewOf),
     position: at,
     total: LIST.length,
     total_capped: false,
@@ -88,6 +93,9 @@ describe('around', () => {
       after_kinds: ['photo', 'photo'],
       before_thumbnail_urls: ['p10', 'p9', 'p8', 'p7'].map(served),
       after_thumbnail_urls: ['p12', 'p13'].map(served),
+      // the preview of the photo the window was read for is not served: it is the one on screen
+      before_preview_urls: ['', 'p9', 'p8', 'p7'].map((id) => (id ? previewOf(id) : '')),
+      after_preview_urls: ['p12', 'p13'].map(previewOf),
     });
     expect(next).toMatchObject({ before: 4, after: 2 });
     expect(next.n.position).toBe(11);
