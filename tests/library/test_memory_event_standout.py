@@ -40,6 +40,7 @@ def _candidates(
     rows: list[reads.EventRow],
     profile: MemoriesProfileBody = PROFILE,
     graph: dict[int, GraphFacts] | None = None,
+    utility: dict[int, int] | None = None,
 ) -> list[Candidate]:
     async def event_rows(
         _s: Any, _p: Any, kind: str, after: Any, _limit: int
@@ -58,11 +59,15 @@ def _candidates(
     async def the_graph(*_a: Any) -> dict[int, Any]:
         return graph or {}
 
+    async def utility_of(_s: Any, _p: Any, keys: Any) -> dict[int, int]:
+        return {k: n for k, n in (utility or {}).items() if k in keys}
+
     monkeypatch.setattr(event_standout, 'graph_of', the_graph)
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(reads, 'median_event_size', median)
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(person_reads, 'people_of_events', named)
+    monkeypatch.setattr(reads, 'utility_counts', utility_of)
     ctx = BuildContext(uuid.uuid4(), profile, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
     return asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
 
@@ -206,3 +211,17 @@ def test_a_trip_with_no_away_event_is_no_candidate_and_one_with_some_spans_them(
     )
     assert only.facts['days'] == 2, 'the days away, not the span'
     assert only.away_days == frozenset(DAY0.date() + dt.timedelta(days=d) for d in (5, 7))
+
+
+def test_a_day_at_home_of_screenshots_and_receipts_is_no_event_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The utility counts of the events reach the rule: a busy day at home whose photos are mostly screenshots,
+    documents or receipts makes no memory, while a busy day of the same size with none does."""
+    rows = [
+        *(_row(100 + d, d) for d in range(30)),
+        _row(1, 40, photos=400),
+        _row(2, 42, photos=400),
+    ]
+    made = [c.subject for c in _candidates(monkeypatch, rows, utility={2: 300})]
+    assert made == ['event:1']

@@ -47,6 +47,7 @@ from src.schemas.curation.library_people import (
     SplitResponse,
 )
 from src.services.library import settings
+from src.services.library.graph.start import start_people_build
 from src.services.library.people import face_choice, listing
 from src.services.record import human
 from src.services.rejections import rejection
@@ -62,6 +63,11 @@ if TYPE_CHECKING:
 
 SPLIT_SLOT = 'split'
 """The slot of the person a split creates (``create_entity``): one new person per operation."""
+REGRAPH_KINDS = frozenset({'person_merge', 'person_split', 'face_confirm'})
+"""The acts that change which person a face belongs to, so the graph's people stages; a name, a hide, a cover or a
+pin changes no relation (the graph reads names when it serves a fact), and a birth date feeds the holidays stage,
+which the nightly full build runs."""
+GRAPH_REQUESTER = 'library-people-edit'
 
 
 def _people_subjects(
@@ -117,6 +123,8 @@ async def _one(
         ) from exc
     if done.status == 'missing':
         raise rejection(404, 'not_found', 'a person or face of this act is gone')
+    if done.status == 'written' and kind in REGRAPH_KINDS:
+        await start_people_build(project, str(done.op_id), requested_by=GRAPH_REQUESTER)
     return done
 
 

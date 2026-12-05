@@ -9,7 +9,10 @@ meaningful events, not every day (``docs/design/photo_library/01_feature_researc
 memories rows; ``30_p2c_create.md`` section 4.3, the novelty and importance terms).
 
 Each signal is a term between 0 and 1; the score is their weighted sum and an event is *notable* when it
-reaches ``StandoutBar.threshold``. The numbers are all fields of the ``memories_profile`` (``standout``), so
+reaches ``StandoutBar.threshold``. Screenshots, documents and receipts (the utility photos: a utility meaning, its
+keep-out band, or the file's metadata) are kept out of every memory, so they count toward no day's volume and no
+usual day, and a single day at home that is mostly such photos (``StandoutBar.utility_day_share``) is paperwork,
+not a memory, whatever else lifts its score. The numbers are all fields of the ``memories_profile`` (``standout``), so
 a tuning run sweeps them. Pure: no database; the library's usual day and its rare places are read from the
 events handed in, so one call over the whole library is the whole rule (a harness can run it read-only).
 """
@@ -66,6 +69,17 @@ class EventFacts:
     """The members of the strongest group at the event over three, at most 1."""
     occasion: float = 0.0
     """1.0 on a holiday or a present person's birthday, 0.5 on an eve."""
+    utility_photos: int = 0
+    """Photos of the event that are screenshots, documents or receipts (no memory holds them)."""
+
+    @property
+    def shown_photos(self) -> int:
+        """The photos a memory could show: all of them but the utility photos."""
+        return max(self.photo_count - self.utility_photos, 0)
+
+    @property
+    def utility_share(self) -> float:
+        return self.utility_photos / self.photo_count if self.photo_count else 0.0
 
 
 @dataclass(frozen=True)
@@ -83,10 +97,10 @@ def _clamp(value: float) -> float:
 
 def usual_day(events: Sequence[EventFacts]) -> float:
     """The photos of a usual day of the library: the median, over the local days that have an event, of
-    the photos of the events that start that day (0 for no event)."""
+    the photos a memory could show of the events that start that day (0 for no event)."""
     per_day: Counter[dt.date] = Counter()
     for e in events:
-        per_day[e.start_local.date()] += e.photo_count
+        per_day[e.start_local.date()] += e.shown_photos
     return float(statistics.median(per_day.values())) if per_day else 0.0
 
 
@@ -99,7 +113,7 @@ def _terms(
     e: EventFacts, bar: StandoutBar, usual: float, places: Mapping[str, int]
 ) -> dict[str, float]:
     days = (e.end_local.date() - e.start_local.date()).days + 1
-    ratio = e.photo_count / max(usual, 1.0)
+    ratio = e.shown_photos / max(usual, 1.0)
     rare = e.place_label is not None and places.get(e.place_label, 0) <= bar.rare_place_events
     return {
         'away': 1.0 if e.kind == TRIP or e.away_from_home or e.in_trip else 0.0,
@@ -112,6 +126,15 @@ def _terms(
         'group': _clamp(e.group_present),
         'occasion': _clamp(e.occasion),
     }
+
+
+def paperwork(e: EventFacts, terms: Mapping[str, float], bar: StandoutBar) -> bool:
+    """Whether ``e`` is a single day at home (not away, not in a trip, one calendar day) whose photos are at
+    least ``bar.utility_day_share`` utility photos: the day someone photographed papers, receipts or screens.
+    Away from home or over a stay the odd ticket or map belongs to the outing."""
+    return (
+        terms['away'] == 0.0 and terms['span'] == 0.0 and e.utility_share >= bar.utility_day_share
+    )
 
 
 def event_runs(
@@ -182,5 +205,5 @@ def standouts(events: Sequence[EventFacts], bar: StandoutBar) -> dict[int, Stand
     for e in events:
         terms = _terms(e, bar, usual, places)
         score = sum(getattr(bar, f'weight_{name}') * terms[name] for name in TERMS)
-        out[e.key] = Standout(terms, score, score >= bar.threshold)
+        out[e.key] = Standout(terms, score, score >= bar.threshold and not paperwork(e, terms, bar))
     return out

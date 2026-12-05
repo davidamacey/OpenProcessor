@@ -62,9 +62,10 @@ VERSIONS: Final[tuple[tuple[str, str], ...]] = (
 """The version of each registered stage: ``(name, version)``."""
 
 PEOPLE_STAGES: Final = ('presence', 'copresence', 'groups')
-"""The stages a change of persons (an edit, a merge, a forget, an erasure chunk) can change: the build of scope
-``people`` runs only these."""
-SCOPES: Final = ('full', 'people')
+"""The stages a change of persons (a grouping run, a merge, a split, a face decision, a forget, an erasure chunk)
+can change: the build of scope ``people`` runs only these (:mod:`~src.services.library.graph.start`)."""
+PEOPLE: Final = 'people'
+SCOPES: Final = ('full', PEOPLE)
 
 
 def version_of(name: str) -> str | None:

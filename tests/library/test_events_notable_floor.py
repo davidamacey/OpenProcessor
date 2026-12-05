@@ -44,6 +44,7 @@ def _keys(monkeypatch: pytest.MonkeyPatch, body: MemoriesProfileBody) -> list[in
 
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(person_reads, 'people_of_events', nobody)
+    monkeypatch.setattr(reads, 'utility_counts', nobody)
 
     async def no_graph(*_a: Any) -> dict[int, Any]:
         return {}

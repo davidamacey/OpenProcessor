@@ -11,7 +11,8 @@ to the cap of suggested ones, every other candidate best first by its own facts,
 holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). A stored
 memory whose rebuild is not written (a twin, too few distinct moments, no eligible photo) and that was made under
 an older version of the rules (:data:`GENERATOR_VERSION`) is retired at once, with its reason, instead of keeping
-the picks the old rules made. A trip
+the picks the old rules made; so is a suggested one of older rules whose subject no candidate carries any more
+(:func:`_absent`), which nothing would rebuild. A trip
 or an event whose stored memory carries a subject no candidate has any more (the events were cut anew) is
 reconciled first (:mod:`~src.services.library.memories.supersede`): a new candidate takes the untouched memory
 over, a duplicate is handed to the clean-up. Making is not offering: which memories are shown on a day is the daily
@@ -39,6 +40,7 @@ from src.domain.meaning_evidence import leader, supported
 from src.domain.memory_catalogue import (
     DUPLICATE,
     NO_PHOTOS,
+    NOT_MADE_ANY_MORE,
     RE_CUT_KINDS,
     SHARES_PHOTOS,
     TOO_FEW_MOMENTS,
@@ -92,7 +94,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/6'
+GENERATOR_VERSION = 'memories/7'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -130,7 +132,8 @@ class KindResult:
     retired: Mapping[int, str] = field(default_factory=dict)
     """``entity key: reason`` of the stored memories the clean-up deletes whatever their age: the ones a candidate
     of tonight replaces (:mod:`~src.services.library.memories.supersede`) and the ones made under older rules
-    that the rules in force no longer make (:data:`RETIRING`)."""
+    that the rules in force no longer make (:data:`RETIRING`, and :func:`_absent` when no candidate has their
+    subject)."""
 
 
 def _weights(profile: MemoriesProfileBody) -> scoring.Weights:
@@ -811,6 +814,21 @@ async def _count_new(
             await writes.mark_ready(session, project, existing.entity_key, now)
 
 
+def _absent(t: _Targets) -> list[int]:
+    """The stored suggested memories made under older rules whose subject no candidate of tonight carries: the
+    rules in force do not make them, and nothing rebuilds them, so without this they would keep the old rules'
+    picks until the clean-up's age rule. A memory made under the current rules waits for that rule (a candidate
+    that drops out for a night comes back the next with the same picks); one a person touched is kept by the
+    clean-up's own test."""
+    return [
+        s.entity_key
+        for s in t.stored.values()
+        if s.subject not in t.subjects
+        and s.state == 'suggested'
+        and rules_are_older(s.generator_version, GENERATOR_VERSION)
+    ]
+
+
 async def build_kind(
     project: uuid.UUID,
     kind: str,
@@ -865,6 +883,9 @@ async def build_kind(
             finished = False
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
+    if finished:
+        for key in _absent(t):
+            retired.setdefault(key, NOT_MADE_ANY_MORE)
     _LOG.info(
         'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d dull, %d saved counted',
         kind,

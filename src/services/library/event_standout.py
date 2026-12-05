@@ -1,7 +1,7 @@
 """The events and trips of a library that stand out (:mod:`src.domain.event_standout`), read once.
 
 One read of every event and trip of the project (keyset pages of :data:`~src.services.library.memories.candidate_types.PAGE`),
-one grouped read of the people in them, the graph's facts of the events (:mod:`src.services.library.event_graph_facts`),
+one grouped read of the people in them and one of their screenshots, documents and receipts, the graph's facts of the events (:mod:`src.services.library.event_graph_facts`),
 then the pure rule over all of them together: the usual day and the rare places belong to the library, so no event
 can be judged alone. The memories' event producer
 and the Events list both ask here, so there is one rule. The session is inside ``project_tx``.
@@ -97,11 +97,13 @@ async def standouts_of(
         *await event_rows(session, project, 'event'),
     ]
     people: dict[int, person_reads.EventPeople] = {}
+    utility: dict[int, int] = {}
     for start in range(0, len(rows), PEOPLE_CHUNK):
         part = [r.entity_key for r in rows[start : start + PEOPLE_CHUNK]]
         people.update(
             await person_reads.people_of_events(session, project, part, bar.people_min_photos)
         )
+        utility.update(await reads.utility_counts(session, project, part))
     graph = await graph_of(session, project, rows, profile, excluded)
     none = person_reads.EventPeople(0, 0)
     quiet = GraphFacts()
@@ -121,6 +123,7 @@ async def standouts_of(
             graph.get(r.entity_key, quiet).reunion,
             graph.get(r.entity_key, quiet).group_present,
             graph.get(r.entity_key, quiet).occasion,
+            utility.get(r.entity_key, 0),
         )
         for r in rows
     ]

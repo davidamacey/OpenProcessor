@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.db.queries.library_filter.meanings import UTILITY_MEMBER_SQL
+from src.db.queries.library_filter.meanings import KEEP_OUT_SQL, UTILITY_MEMBER_SQL
 from src.domain.library_rules_schema import RuleFieldSpecRow
 
 
@@ -26,6 +26,9 @@ FIELDS: frozenset[str] = frozenset()
 RULE_FIELDS = (RuleFieldSpecRow('utility', 'Screenshot, document or receipt', 'bool', ('is',)),)
 UTILITY_ANY_SQL = f'({UTILITY_MEMBER_SQL} OR s.utility_by_metadata)'
 """A utility photo by its meaning or by its file's metadata."""
+UTILITY_EVIDENCE_SQL = f'({UTILITY_ANY_SQL} OR NOT ({KEEP_OUT_SQL}))'
+"""A utility photo by any evidence the created-output rule keeps it out on: its meaning, its file's metadata, or a
+score in a utility meaning's keep-out band (what an event's share of screenshots, documents and receipts counts)."""
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:

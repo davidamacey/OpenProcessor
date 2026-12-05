@@ -1404,10 +1404,13 @@ at least three years; with fewer it names the year or the two years. A person me
 
 A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
 picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
-(`memory_details.generator_version`, `memories/<n>`). When a rebuild of a memory made under older rules is not
+(`memory_details.generator_version`, `memories/<n>`; this release is `memories/7`). When a rebuild of a memory made under older rules is not
 written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
 eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
-made. A memory you saved, edited or rendered is never changed or removed by a change of the rules.
+made. The same holds for a suggested memory made under older rules that the rules in force do not make at all (an
+ordinary day that is no standout event any more, say): no build would rebuild it, so it is removed at the end of
+the build rather than waiting `stale_days` with its old picks. A memory you saved, edited or rendered is never
+changed or removed by a change of the rules.
 
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
@@ -1420,7 +1423,7 @@ never taken over or removed: a new trip or event that holds more than `surfacing
 made, as with the memories of an earlier kind.
 
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
-result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
+result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was made under older rules or last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a
@@ -1495,7 +1498,12 @@ The graph (`library_graph_build`) is built every night at local hour 2, before t
 any events build that changed the photos of an event or trip, whether its scope was `full` or `incremental`
 (`POST {L}/events/rebuild`; the graph job is its child). An `incremental` events build that finds nothing new to
 regroup changes nothing, so it starts no graph build: the nightly one picks up whatever changed in the graph's own
-rules after an upgrade.
+rules after an upgrade. A `full` events build over photos that did not change cuts the same events again and changes
+no event's photos (`edges` 0 in its result), so it starts no graph build either. A change of persons starts the
+graph build of scope `people` (the presence, co-presence and groups stages) instead: a grouping run
+(`library_people_group`) that changed which person a face belongs to (`rows_changed` above 0), and a merge, a split
+or a yes, no or move of faces. A name, a hide, a cover or a pin starts none: the graph reads names when it serves a
+fact. A start while a graph build runs is refused as busy, and the nightly build reads the persons as they are.
 
 Two kinds come from the graph of who is with whom (built nightly, see the memories knowledge graph). A **group**
 memory ("..., over the years") is made for a group of people who gathered on at least five days (`minimums.group_days`)
@@ -1513,6 +1521,14 @@ from home (`weight_first`), for an important person or a group that is together 
 person's birthday (`weight_occasion`). Such an event is titled "Together again" (with the names of the people who are,
 when they are named) or "First time in <place>" (only for a place a photo or an estimate put it at); each claim stands on
 a stored fact, and without one the title is the date.
+
+Screenshots, documents and receipts never make a day stand out. A photo counts as one when a utility thing holds it,
+when its score lies in a utility thing's keep-out band, or when its file says so (a screen capture or a scan); such
+photos are kept out of every memory anyway, so they count toward neither an event's volume nor the library's usual
+day. A single day at home whose photos are at least `standout.utility_day_share` (0.3) such photos does not stand
+out at all, whatever else it has: a day of paperwork, receipts or screen captures makes no memory and no entry of
+the Events list. Away from home or over a stay of several days the odd ticket or map belongs to the outing. A photo
+of that kind you add to a memory yourself stays in it.
 
 A memory's title comes from the first of these that has one: your own title (an edit is never replaced), the title
 of an accepted calendar entry (or a repeating one, for a tradition) that is not private, the name of the holiday, the name of the birthday person, a

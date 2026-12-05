@@ -223,3 +223,56 @@ def test_the_people_weight_is_lower_so_a_crowd_alone_stands_further_below_the_ba
     crowd = standouts([*_routine(), _event(1, 40, people=10)], BAR)[1]
     assert crowd.terms['people'] == 1.0
     assert crowd.score == pytest.approx(0.3)
+
+
+def test_the_volume_term_counts_no_screenshot_document_or_receipt() -> None:
+    """A day of 180 photos of which 160 are utility photos (screenshots, documents, receipts: kept out of every
+    memory anyway) is a usual day of 20 photos a memory could show, not a day of eight times the usual."""
+    busy = _event(1, 40, photos=180)
+    paperwork = _event(2, 41, photos=180, utility_photos=160)
+    found = standouts([*_routine(), busy, paperwork], BAR)
+    assert found[1].notable
+    assert found[2].terms['volume'] == 0.0
+    assert not found[2].notable
+
+
+def test_a_documentation_day_at_home_is_not_notable() -> None:
+    """A single day at home whose photos are a ``utility_day_share`` or more utility photos is paperwork, a
+    receipt run or screenshots, whatever else lifts its score (a reunion on a holiday here): no memory, no list
+    entry."""
+    people = {'people': 12, 'named_people': 2, 'reunion': 1.0, 'occasion': 1.0}
+    share = BAR.utility_day_share
+    documented = _event(1, 40, photos=40, utility_photos=round(40 * share), **people)
+    lighter = _event(2, 42, photos=40, utility_photos=round(40 * share) - 2, **people)
+    found = standouts([*_routine(), documented, lighter], BAR)
+    assert found[1].score >= BAR.threshold
+    assert not found[1].notable
+    assert found[2].notable
+
+
+def test_utility_photos_do_not_unmake_an_outing_or_a_stay() -> None:
+    """Away from home or over several days the photos of a ticket or a map belong to the outing: the share rule
+    is for a single day at home only."""
+    away = _event(1, 40, photos=40, utility_photos=30, away_from_home=True)
+    stay = EventFacts(
+        2,
+        'event',
+        DAY0 + dt.timedelta(days=50),
+        DAY0 + dt.timedelta(days=52),
+        200,
+        utility_photos=60,
+    )
+    found = standouts([*_routine(), away, stay], BAR)
+    assert found[1].notable
+    assert found[2].notable
+
+
+def test_a_documentation_day_moves_no_usual_day() -> None:
+    """The usual day is read from the photos a memory could show, so a library's paperwork days do not raise
+    it."""
+    plain = _routine()
+    with_paperwork = [
+        *plain,
+        *(_event(200 + d, 40 + d, photos=400, utility_photos=380) for d in range(60)),
+    ]
+    assert usual_day(with_paperwork) == usual_day(plain)

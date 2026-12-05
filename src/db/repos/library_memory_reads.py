@@ -5,7 +5,7 @@ their bound ``params``), so no statement here decides eligibility itself.
 
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
-* ``eligible_counts`` and ``eligible_members``: ``membership_state`` by ``entity_key`` (its primary key, or
+* ``eligible_counts``, ``utility_counts`` and ``eligible_members``: ``membership_state`` by ``entity_key`` (its primary key, or
   the partial index ``ix_membership_state_weight``, which leads with it and carries ``subject_kind =
   'photo'``), then ``photo_state`` primary key.
 * ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key), with the
@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
+
+from src.db.queries.library_filter.utility import UTILITY_EVIDENCE_SQL
 
 
 if TYPE_CHECKING:
@@ -124,6 +126,24 @@ async def eligible_counts(
     params: Mapping[str, Any],
 ) -> dict[int, int]:
     """The eligible photos of each entity (an event or a trip), grouped in one statement."""
+    return await _member_counts(session, project, entity_keys, where, params)
+
+
+async def utility_counts(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
+) -> dict[int, int]:
+    """The photos of each entity (an event or a trip) that are screenshots, documents or receipts by any evidence
+    (``UTILITY_EVIDENCE_SQL``), grouped in one statement; an entity with none is left out."""
+    return await _member_counts(session, project, entity_keys, (UTILITY_EVIDENCE_SQL,), {})
+
+
+async def _member_counts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[int, int]:
     if not entity_keys:
         return {}
     sql = (
