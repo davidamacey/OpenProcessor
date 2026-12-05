@@ -472,7 +472,7 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
         for r in judged
         if r['live_action']
         for c in set_v.covering(r['video'], r['start_s'], r['end_s'])
-        if c.key in tracks
+        if c.key in tracks and c.upright
     ]
     found = sum(appearance_found(r, tracks[key]) for r, key in live)
     joinable = [(r, key) for r, key in live if r['label'] in person_of]

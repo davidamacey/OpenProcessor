@@ -55,6 +55,12 @@ INTERMEDIATE_OPS = frozenset(
     {'motion_clip', 'live_clip'}
 )  # clips cut only to be packed into a motion or Live photo
 SIDECAR_SOURCES = frozenset({'srt', 'vtt'})
+LOOPED_OPS = frozenset(
+    {'speech'}
+)  # the picture loops until the sound ends: the copy holds the original's time only as far as both reach
+SIDEWAYS_OPS = frozenset(
+    {'rot90'}
+)  # a display matrix over unchanged pixels: every person is shown sideways
 UHD_WIDTH = 3840
 ISO_CONTAINERS = frozenset(
     {'mp4', 'm4v', 'mov', '3gp'}
@@ -100,6 +106,9 @@ class Copy:
     key: str
     offset_s: float = 0.0
     end_s: float | None = None
+    upright: bool = True
+    """``False``: the copy shows the picture turned (people lie sideways), so truth judged on the upright original
+    does not hold for faces."""
 
     def covers(self, start_s: float, end_s: float) -> bool:
         """The span (original's seconds) shares time with the copy; a whole copy covers every span."""
@@ -240,19 +249,21 @@ def _roots(
     by_id: dict[str, dict[str, Any]],
     offset_s: float = 0.0,
     cut: bool = False,
-) -> list[tuple[str, float, bool]]:
-    """(id, seconds the file's time zero sits after the root's, whether a seek cut it) of each video file
-    ``entry`` derives from, following ``derived_from`` through derived files; an audio file is no source of
-    the picture."""
+    ops: frozenset[str] = frozenset(),
+) -> list[tuple[str, float, bool, frozenset[str]]]:
+    """(id, seconds the file's time zero sits after the root's, whether a seek cut it, the derive operations on
+    the way) of each video file ``entry`` derives from, following ``derived_from`` through derived files; an
+    audio file is no source of the picture."""
     if entry['kind'] != 'derived':
-        return [(entry['id'], offset_s, cut)]
+        return [(entry['id'], offset_s, cut, ops)]
     seek = _seek_s(entry)
+    here = ops | {entry.get('derive', {}).get('op', '')}
     return [
         root
         for parent_id in entry['derived_from']
         if by_id[parent_id]['kind'] in {'source', 'derived'}
         for root in _roots(
-            by_id[parent_id], by_id, offset_s + (seek or 0.0), cut or seek is not None
+            by_id[parent_id], by_id, offset_s + (seek or 0.0), cut or seek is not None, here
         )
     ]
 
@@ -269,9 +280,21 @@ def _copies(
         if _kind_of(e) != 'clip':
             continue
         length = float(e['facts'].get('duration_s', 0.0))
-        for root, offset, cut in _roots(e, by_id):
-            if root in found:
-                found[root].append(Copy(names[e['path']], offset, offset + length if cut else None))
+        for root, offset, cut, ops in _roots(e, by_id):
+            if root not in found:
+                continue
+            held = length
+            looped = bool(ops & LOOPED_OPS)  # the picture repeats after the original's end
+            if looped:
+                held = min(length, float(by_id[root]['facts'].get('duration_s', length)) - offset)
+            found[root].append(
+                Copy(
+                    names[e['path']],
+                    offset,
+                    offset + held if cut or looped else None,
+                    upright=not ops & SIDEWAYS_OPS,
+                )
+            )
     return {names[by_id[i]['path']]: tuple(c) for i, c in found.items()}
 
 
