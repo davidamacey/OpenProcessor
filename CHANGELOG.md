@@ -64,6 +64,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **The app origin answers 404 `not_served_here` to `/jobs`, `/persons` and `/internal`, as it does to the other core routes it does not proxy.** They answered the app page (GET) or 405 (writes). A test now reads the namespaces from the API's route table, so a new router cannot be left out of the list.
 - **The video engine's models mount follows `OP_MODEL_CACHE_DIR`.** It was bound from `./pytorch_models/video` while the export wrote under the model cache folder.
 - **A video can be in a memory while meanings are on.** The utility rule asked for a meanings ledger row that no video has, so no video was eligible; the test is skipped for a video.
 - **No video counts as a photo still to be processed.** `GET {L}` `coverage` (`faces`, `people`) gave `pending` equal to the number of videos waiting for their analysis, which never fell on a server with no video engine, and counted the videos among the photos. The open ledger rows it counts are now the photos' only, and the stored total is the photos' (the registered videos are taken off it); the videos' analysis is the jobs page's `video_backlog`.
