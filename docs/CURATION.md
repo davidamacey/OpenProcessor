@@ -1399,7 +1399,15 @@ the event, calendar and theme memories do not already hold as picks (and from th
 order), so a photo is shown once. Such a memory with fewer than eight other moments is not made, so a month in
 which every highlight is already an event memory has no month memory. A trip holds the photos of the days it was
 away from home only. A person or group title says "year by year" or "over the years" only when its picks come from
-at least three years; with fewer it names the year or the two years.
+at least three years; with fewer it names the year or the two years. A person memory's period (`period_start`,
+`period_end`) is the first and last day of its picks, not the day it was built.
+
+A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
+picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
+(`memory_details.generator_version`, `memories/<n>`). When a rebuild of a memory made under older rules is not
+written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
+eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
+made. A memory you saved, edited or rendered is never changed or removed by a change of the rules.
 
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
@@ -1412,7 +1420,7 @@ never taken over or removed: a new trip or event that holds more than `surfacing
 made, as with the memories of an earlier kind.
 
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
-result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
+result counts them per kind in `cleaned` and names each one in `removed` (`memory_id`, `kind` and `reason`, at most 500; `reason` is `too_few_moments`, `shares_photos` or `no_photos` for a memory made under older rules that the rules in force no longer make, `duplicate` for the twin of a memory that stays, or `not_made_any_more` when the library no longer makes it and it was last built more than `stale_days` ago). A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a
@@ -1482,6 +1490,12 @@ different years; one that repeats more often needs 6 such occurrences (the newes
 switched off, an entry you linked to a person (that is the birthday memory) and a yearly one-day all-day entry typed
 as a birthday that is not linked yet make none; a yearly all-day entry of several days is a tradition. A tradition is
 titled by the entry's own words, or "Year after year" when the entry is private.
+
+The graph (`library_graph_build`) is built every night at local hour 2, before the memories at hour 3, and straight after
+any events build that changed the photos of an event or trip, whether its scope was `full` or `incremental`
+(`POST {L}/events/rebuild`; the graph job is its child). An `incremental` events build that finds nothing new to
+regroup changes nothing, so it starts no graph build: the nightly one picks up whatever changed in the graph's own
+rules after an upgrade.
 
 Two kinds come from the graph of who is with whom (built nightly, see the memories knowledge graph). A **group**
 memory ("..., over the years") is made for a group of people who gathered on at least five days (`minimums.group_days`)

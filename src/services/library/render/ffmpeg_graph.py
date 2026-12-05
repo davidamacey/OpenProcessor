@@ -243,12 +243,16 @@ def _window(rect: Rect, box: Rect, photo_aspect: float, target: float) -> tuple[
 
 
 def _pad_filter(box: Rect, photo_aspect: float, target: float) -> str:
+    """The pad that gives the file the preset's aspect. Every side of the padded picture is rounded up to
+    an even number: ``pad`` rounds its output down to the chroma grid of the (4:2:0) file, so an odd side
+    kept as it is (``h=ih`` of a crop cut to the pixel) came out smaller than the input and FFmpeg refused
+    the graph ("Padded dimensions cannot be smaller than input dimensions")."""
     file_aspect = (box[2] - box[0]) / (box[3] - box[1]) * photo_aspect
     if abs(file_aspect / target - 1) <= ASPECT_TOLERANCE:
         return ''
     if file_aspect > target:
-        return f"pad=w=iw:h='ceil(iw/{_n(target)}/2)*2':x=0:y='(oh-ih)/2',"
-    return f"pad=w='ceil(ih*{_n(target)}/2)*2':h=ih:x='(ow-iw)/2':y=0,"
+        return f"pad=w='ceil(iw/2)*2':h='ceil(iw/{_n(target)}/2)*2':x=0:y='(oh-ih)/2',"
+    return f"pad=w='ceil(ih*{_n(target)}/2)*2':h='ceil(ih/2)*2':x='(ow-iw)/2':y=0,"
 
 
 def _motion_chain(src: str, shot: ShotInput, preset: Preset, fps: int, n: int) -> str:

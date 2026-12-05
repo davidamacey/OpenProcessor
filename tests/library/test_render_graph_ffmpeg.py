@@ -61,6 +61,25 @@ def _ffmpeg_major() -> int:
     return int(found.group(1)) if found else 0
 
 
+def _encode(built: g.BuiltGraph, tmp_path: Path) -> str:
+    """Encode ``built`` on the CPU into ``tmp_path / 'out.mp4'`` and return its path."""
+    graph_file = tmp_path / 'graph.txt'
+    graph_file.write_text(built.filter_complex, encoding='utf-8')
+    out = str(tmp_path / 'out.mp4')
+    command = [
+        'ffmpeg',
+        '-v',
+        'error',
+        *g.ffmpeg_arguments(built, graph_file=str(graph_file), output=out, encoder='cpu'),
+    ]
+    if _ffmpeg_major() < 7:  # `-/filter_complex` is FFmpeg 7.0; the graph text is the same
+        at = command.index('-/filter_complex')
+        command[at : at + 2] = ['-filter_complex', built.filter_complex]
+    done = _run(command)
+    assert done.returncode == 0, done.stderr
+    return out
+
+
 def test_a_four_shot_slideshow_with_cards_and_music_encodes_to_the_timeline_length(
     tmp_path: Path,
 ) -> None:
@@ -88,20 +107,7 @@ def test_a_four_shot_slideshow_with_cards_and_music_encodes_to_the_timeline_leng
         end_card=g.CardInput(card, 3.0),
         music=g.MusicInput(music, 0.0, -3.0, 1.0, 2.5),
     )
-    graph_file = tmp_path / 'graph.txt'
-    graph_file.write_text(built.filter_complex, encoding='utf-8')
-    out = str(tmp_path / 'out.mp4')
-    command = [
-        'ffmpeg',
-        '-v',
-        'error',
-        *g.ffmpeg_arguments(built, graph_file=str(graph_file), output=out, encoder='cpu'),
-    ]
-    if _ffmpeg_major() < 7:  # `-/filter_complex` is FFmpeg 7.0; the graph text is the same
-        at = command.index('-/filter_complex')
-        command[at : at + 2] = ['-filter_complex', built.filter_complex]
-    done = _run(command)
-    assert done.returncode == 0, done.stderr
+    out = _encode(built, tmp_path)
     probe = _run(
         [
             'ffprobe',
@@ -119,3 +125,56 @@ def test_a_four_shot_slideshow_with_cards_and_music_encodes_to_the_timeline_leng
     assert 'codec_name=aac' in probe.stdout
     duration = float(re.search(r'duration=([\d.]+)', probe.stdout).group(1))  # type: ignore[union-attr]
     assert duration == pytest.approx(built.total_s, abs=0.15)
+
+
+@pytest.mark.parametrize(
+    ('size', 'aspect', 'start', 'end', 'box'),
+    [
+        # the shots of the live render that failed: a crop the engine cut to the pixel has an odd side, and
+        # its aspect is not the preset's, so it is padded to it
+        ('1600x1177', 4 / 3, (0, 0, 1, 0.75), (0, 0.1, 1, 0.85), (0, 0, 1, 0.85)),
+        (
+            '1719x1305',
+            0.6876,
+            (0, 0.1744, 1, 0.5612),
+            (0, 0.3098, 1, 0.6966),
+            (0, 0.1744, 1, 0.6966),
+        ),
+        ('2151x895', 7.018, (0.4254, 0, 0.6788, 1), (0.5141, 0, 0.7674, 1), (0.4254, 0, 0.7674, 1)),
+    ],
+)
+def test_a_picture_of_odd_size_that_needs_padding_to_the_preset_encodes(
+    tmp_path: Path,
+    size: str,
+    aspect: float,
+    start: Rect,
+    end: Rect,
+    box: Rect,
+) -> None:
+    """``pad`` rounds its output down to the chroma grid, so an odd size kept as one side of the padded
+    picture was refused with "Padded dimensions cannot be smaller than input dimensions"."""
+    width, height = (int(n) for n in size.split('x'))
+    # the source is cut to the odd size afterwards: testsrc2 and the JPEG encoder round an odd size down
+    picture = _make(
+        tmp_path,
+        'odd.jpg',
+        f'testsrc2=size={width + 2}x{height + 2},format=yuvj420p,crop={width}:{height}:exact=1',
+    )
+    shot = g.ShotInput(
+        image=picture,
+        start_s=0.0,
+        duration_s=1.0,
+        transition='cut',
+        transition_s=0.0,
+        from_=start,
+        to=end,
+        photo_aspect=aspect,
+        crop_box=box,
+    )
+    built = g.build_graph(preset='landscape_1080p', fps=30, shots=[shot])
+    assert 'pad=' in built.filter_complex
+    out = _encode(built, tmp_path)
+    probe = _run(
+        ['ffprobe', '-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out]
+    )
+    assert probe.stdout.strip() == '1920,1080'

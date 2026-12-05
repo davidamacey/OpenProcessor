@@ -179,3 +179,22 @@ def test_a_routine_single_day_needs_a_full_memory_of_moments(
     assert _plan(monkeypatch, stay, day) != builder.DULL
     full = [_shot(k, hours=k * 0.2) for k in range(40)]
     assert _plan(monkeypatch, _candidate('event'), full) != builder.DULL
+
+
+def test_a_person_memory_spans_its_picks_not_the_day_it_was_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The candidate of a person is made on the build day, but the memory is about the years its picks span."""
+    long_ago = [_shot(k, hours=-24.0 * 20 * k) for k in range(60)]  # a photo every twenty days back
+    built_today = replace(_candidate('person', person_key=3), period_start=TODAY, period_end=TODAY)
+    draft = _plan(monkeypatch, built_today, long_ago)
+    days = sorted(p.shot.taken.date() for p in draft.chosen.picks)
+    assert (draft.candidate.period_start, draft.candidate.period_end) == (days[0], days[-1])
+    assert draft.candidate.period_start < draft.candidate.period_end < TODAY
+
+
+def test_every_other_kind_keeps_the_period_its_candidate_has(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = _candidate('event')
+    assert _plan(monkeypatch, c, POOL).candidate.period_start == c.period_start

@@ -263,3 +263,30 @@ async def test_an_incremental_run_with_changed_edges_starts_the_graph_build(
     ctx.progress = progress
     await events.run_events_job(ctx)
     assert [k for _p, k, _key, _kw in job.starts] == ['library_graph_build']
+
+
+@pytest.mark.asyncio
+async def test_an_incremental_run_that_regroups_nothing_starts_no_graph_build(
+    job: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing new to regroup changes no photo of an event, so the graph has nothing to read again; the nightly
+    graph build covers a change of its own rules."""
+    job.edges = 0
+    batches: list[Sequence[int]] = [[1, 2], []]
+
+    async def waiting(*_a: Any, **_k: Any) -> Sequence[int]:
+        return batches.pop(0)
+
+    async def span(*_a: Any) -> tuple[dt.datetime, dt.datetime]:
+        moment = dt.datetime(2026, 6, 1, 12, 0, tzinfo=dt.UTC).replace(tzinfo=None)
+        return moment, moment
+
+    async def progress(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(events, 'photos_waiting', waiting)
+    monkeypatch.setattr(events.repo, 'span_of', span)
+    ctx = _ctx('incremental', job)
+    ctx.progress = progress
+    await events.run_events_job(ctx)
+    assert job.starts == []

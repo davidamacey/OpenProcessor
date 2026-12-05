@@ -120,6 +120,7 @@ class Ctx:
     sleep: Callable[[float], None] = time.sleep
     project: str = ''
     ingest_root: str | None = None
+    ingest_host_root: Path | None = None
     run_ffmpeg: Callable[[list[str]], None] | None = None
     run_ffprobe: Callable[[list[str]], str] | None = None
     answers: Path | None = None

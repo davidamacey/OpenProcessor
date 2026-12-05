@@ -1,0 +1,2 @@
+# Lane c14-crafted: the analysis copy job no longer writes the ledger refusal; the analysis refuses by the engine word.
+tests/library/test_analysis_copy.py::test_a_copy_that_cannot_be_made_refuses_the_video_by_its_wire_id	python: tests/library/test_analysis_copy.py::test_a_copy_that_cannot_be_made_hands_the_video_back_to_the_analysis_to_be_refused

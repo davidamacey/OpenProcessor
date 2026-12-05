@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -105,3 +106,32 @@ def test_ssim_scores_two_pictures_whose_scaled_heights_differ_by_a_pixel(tmp_pat
     stats = tmp_path / 'ssim.txt'
     rub.run_ffmpeg('ffmpeg', rub.ssim_argv(poster, frame, stats))
     assert (rub.parse_ssim_all(stats.read_text()) or 0.0) > 0.9
+
+
+class _Missing404Fetch(fx.FakeFetch):
+    def __init__(self, texts: dict[str, str], missing: str) -> None:
+        super().__init__(texts)
+        self.missing = missing
+
+    def get_text(self, path: str) -> str:
+        if path == self.missing:
+            req = httpx.Request('GET', 'http://x' + path)
+            raise httpx.HTTPStatusError(
+                '404', request=req, response=httpx.Response(404, request=req)
+            )
+        return super().get_text(path)
+
+
+def test_poster_row_counts_an_unserved_storyboard_and_scores_the_rest(tmp_path: Path) -> None:
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a'), fx.file_entry('b')]))
+    gets = fx.library([fx.tile('i1'), fx.tile('i2')], {'i1': 'a.mp4', 'i2': 'b.mp4'})
+    sb = '/library/videos/i{}/storyboard.vtt'
+    fetch = _Missing404Fetch({sb.format(1): 'WEBVTT', sb.format(2): 'WEBVTT'}, sb.format(1))
+    ctx = fx.make_ctx(
+        fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda s, p, t: (0.99, 100.0)
+    )
+    ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
+    rows = {r['bar']: r for r in ve_rows_intake.row_poster(ctx)}
+    tiles = rows[ve_bars.STORYBOARD_TILES_WRONG.name]
+    assert tiles['files'] == ['a.mp4']
+    assert rows[ve_bars.POSTER_SSIM.name]['n'] == 2

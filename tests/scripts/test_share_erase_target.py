@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
 import pytest
 
+from scripts.bench._share_http import Caller
 from scripts.bench._share_planted import Item, Manifest
-from scripts.bench._share_rows_privacy import zip_probe_target, zip_rule_target
+from scripts.bench._share_rows_privacy import stale_zip_variants, zip_probe_target, zip_rule_target
 from scripts.bench._share_world import StepError
 
 
@@ -64,3 +69,60 @@ def test_the_rule_probe_without_a_second_served_photo_stops_the_row_with_a_reaso
     m = _manifest(items, ['g1.jpg'])
     with pytest.raises(StepError, match='second photo the keep link serves'):
         zip_rule_target(m, set(), zip_probe_target(m, erased=set()))
+
+
+def _zip_run(handler: Any) -> Any:
+    items = [
+        Item('g1.jpg', 's', 'geo', image_id='i-g1', taken='2020:01:02 10:00:00'),
+        Item('g2.jpg', 's', 'geo', image_id='i-g2', taken='2021:03:04 10:00:00'),
+    ]
+    front = Caller(
+        'front', 'https://front.test', 'https://front.test', transport=httpx.MockTransport(handler)
+    )
+    return SimpleNamespace(
+        manifest=_manifest(items, ['g1.jpg', 'g2.jpg']),
+        person=lambda _n: front,
+        visitor=lambda _c: front,
+        world=SimpleNamespace(
+            lib=lambda _r='main': '/lib',
+            links={c: {'link_id': f'l-{c}'} for c in ('keep', 'coarse', 'drop')},
+        ),
+    )
+
+
+def test_a_zip_the_product_would_not_start_fails_the_probe_with_the_start_answer() -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(f'{request.method} {request.url.path}')
+        if request.method == 'POST' and request.url.path.endswith('/zip'):
+            return httpx.Response(429, json={'detail': {'error': 'share_zip_limit'}})
+        return httpx.Response(200, json={})
+
+    checks = stale_zip_variants(_zip_run(handler), erased=set())
+    assert [(c.name, c.ok, c.measured) for c in checks] == [
+        ('zip_after_hide', False, {'zip_start': (429, 'share_zip_limit')}),
+        ('zip_after_rule', False, {'zip_start': (429, 'share_zip_limit')}),
+    ]
+    assert not [a for a in asked if '/zip/' in a]
+
+
+def test_a_stale_zip_made_on_its_own_link_is_judged_by_its_status() -> None:
+    hidden: list[bool] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == 'POST' and path.endswith('/zip'):
+            return httpx.Response(202, json={'id': 'z1'})
+        if path.endswith('/file'):
+            return httpx.Response(200, content=b'PK')
+        if '/zip/z1' in path:
+            return httpx.Response(410 if hidden else 200, json={'state': 'completed'})
+        if path.endswith('/photos/annotations') and request.method == 'POST':
+            hidden.append(True)
+        return httpx.Response(200, json={})
+
+    checks = stale_zip_variants(_zip_run(handler), erased=set())
+    assert [c.name for c in checks] == ['zip_after_hide', 'zip_after_rule']
+    assert checks[0].measured == 410
+    assert checks[0].ok

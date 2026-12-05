@@ -147,3 +147,50 @@ def test_a_finished_copy_carries_its_result() -> None:
 
     got = roles.wait_copy(stub_front(handler), 'share-1', 'job-1', 600.0)
     assert got['result'] == result
+
+
+def test_a_failed_copy_names_the_error_the_owner_reads_on_the_job() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == '/curation/projects/main/jobs/job-1'
+        return httpx.Response(
+            200, json={'status': 'failed', 'error_code': 'photo_path', 'error_message': 'front 503'}
+        )
+
+    got = roles.job_error(stub_front(handler), '/curation/projects/main/library', 'job-1')
+    assert got == {'answered': 200, 'error_code': 'photo_path', 'error_message': 'front 503'}
+
+
+def test_the_copy_step_adds_the_job_error_only_when_the_copy_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        calls.append(f'{request.method} {path}')
+        if path.endswith('/copy') and request.method == 'POST':
+            return httpx.Response(202, json={'id': 'job-1'})
+        if '/copy/job-1' in path:
+            return httpx.Response(200, json={'status': 'failed', 'message': 'did not finish'})
+        if path.endswith('/jobs/job-1'):
+            return httpx.Response(200, json={'error_code': 'boom', 'error_message': 'why'})
+        return httpx.Response(200, json={'album_id': 'a', 'share_id': 's'})
+
+    front = stub_front(handler)
+    run = SimpleNamespace(
+        person=lambda _n: front,
+        fresh_album=lambda: {'album_id': 'a', 'share_id': 's'},
+        world=SimpleNamespace(
+            lib=lambda role='main': f'/curation/projects/{role}/library',
+            accounts={'family': {'user_id': 'u'}},
+            ids={'faces_b_images': {'x': {'image_id': 'i1'}, 'y': {'image_id': 'i2'}}},
+            projects={'faces_b': 'fb'},
+        ),
+    )
+    (check,) = roles.contributor_copy(run)  # type: ignore[arg-type]
+    assert check.measured['job_error'] == {
+        'answered': 200,
+        'error_code': 'boom',
+        'error_message': 'why',
+    }
+    assert check.ok is False

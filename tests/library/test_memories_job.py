@@ -18,6 +18,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.library import settings
 from src.services.library.memories import job
 from src.services.library.memories.builder import KindResult
+from src.services.library.memories.cleanup import Cleaned
 from src.services.periodic import library_memories as tick_module
 from src.services.periodic.runner import TickProject, TickReport
 
@@ -76,8 +77,10 @@ def _builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         made.append(kind)
         return KindResult(kind, 3, 1, 2)
 
-    async def no_clean(*_a: Any, **_k: Any) -> dict[str, int]:
-        return {}  # the clean-up's own tests: tests/library/test_memory_catalogue.py, tests/db/test_memory_cleanup.py
+    async def no_clean(*_a: Any, **_k: Any) -> Cleaned:
+        return Cleaned(
+            {}, []
+        )  # the clean-up's own tests: tests/library/test_memory_catalogue.py, tests/db/test_memory_cleanup.py
 
     monkeypatch.setattr(job, 'build_kind', build)
     monkeypatch.setattr(job, 'clean_memories', no_clean)

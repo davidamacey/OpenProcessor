@@ -4,19 +4,15 @@ H.264 file the video engine reads when NVDEC cannot decode the original, and wha
 from __future__ import annotations
 
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
+from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import analysis_copy, ffmpeg
-
-
-if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
 
 
 def facts(**kw: object) -> VideoFacts:
@@ -69,41 +65,69 @@ def test_the_source_films_chapters_are_not_copied_into_the_file_the_engine_reads
     assert args[args.index('-map_chapters') + 1] == '-1'
 
 
+def _run_with(monkeypatch: pytest.MonkeyPatch, outcome: object) -> list[dict[str, Any]]:
+    """Run the copy job with ``run_bound`` giving ``outcome`` (an exception is raised); the follow-up starts."""
+    started: list[dict[str, Any]] = []
+
+    async def run_bound(_ctx: object, **_kw: object) -> dict[str, Any]:
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome  # type: ignore[return-value]
+
+    async def start(
+        project: object, kind: str, key: str, *, params: dict[str, str], **kw: Any
+    ) -> bool:
+        started.append({'kind': kind, 'key': key, 'params': params, **kw})
+        return True
+
+    monkeypatch.setattr(analysis_copy.job_common, 'run_bound', run_bound)
+    monkeypatch.setattr(analysis_copy, 'start_job_or_busy', start)
+    return started
+
+
+def _ctx() -> Any:
+    return SimpleNamespace(
+        params={'image_id': 'a0089191-8a29-caad-3338-d8dde51b2549'},
+        project_id=uuid.UUID(int=1),
+        job_id=uuid.UUID(int=2),
+    )
+
+
 @pytest.mark.asyncio
-async def test_a_copy_that_cannot_be_made_refuses_the_video_by_its_wire_id(
+async def test_a_copy_that_cannot_be_made_hands_the_video_back_to_the_analysis_to_be_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The job's ``image_id`` parameter is a dashed UUID; the photo lookup takes wire ids (32 hex digits). A
-    refusal that passed the dashed text raised and left the ledger row ``pending`` for good."""
-    image = uuid.UUID('a0089191-8a29-caad-3338-d8dde51b2549')
-    asked: list[list[str]] = []
-    written: list[Any] = []
+    """The copy job does not write the refusal itself (it cannot know why the engine turned the original away,
+    ``video_unreadable`` or ``video_codec``, and a refusal it wrote by guess named the wrong cause for a damaged
+    file). The analysis starts again, asks the engine, finds the copy failed and refuses by the engine's code."""
+    started = _run_with(monkeypatch, JobFailedError('unsupported_input', 'cannot convert'))
+    with pytest.raises(JobFailedError):
+        await analysis_copy.run(_ctx())
+    (call,) = started
+    assert call['kind'] == 'library_video_analyse'
+    assert call['params'] == {
+        'image_id': 'a0089191-8a29-caad-3338-d8dde51b2549',
+        'priority': 'fresh',
+        'analysis_copy': 'failed',
+    }
+    assert call['parent_job_id'] == uuid.UUID(int=2)
 
-    async def photo_keys(_session: object, _project: object, ids: list[str]) -> dict[str, int]:
-        asked.append(list(ids))
-        return {ids[0]: 7}
 
-    async def analyser(_session: object) -> int:
-        return 3
+@pytest.mark.asyncio
+async def test_a_copy_job_that_crashes_also_hands_the_video_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A handler error left the ledger row waiting for a copy that would never come (the wire id slip)."""
+    started = _run_with(monkeypatch, ValueError('boom'))
+    with pytest.raises(ValueError, match='boom'):
+        await analysis_copy.run(_ctx())
+    assert [c['params']['analysis_copy'] for c in started] == ['failed']
 
-    async def record(_session: object, _project: object, entries: list[Any]) -> None:
-        written.extend(entries)
 
-    @asynccontextmanager
-    async def session() -> AsyncIterator[object]:
-        yield object()
-
-    @asynccontextmanager
-    async def bound(_ctx: object) -> AsyncIterator[uuid.UUID]:
-        yield uuid.UUID(int=1)
-
-    monkeypatch.setattr(analysis_copy, 'photo_keys_by_image_id', photo_keys)
-    monkeypatch.setattr(analysis_copy, 'video_analyser', analyser)
-    monkeypatch.setattr(analysis_copy, 'record_ledger', record)
-    monkeypatch.setattr(analysis_copy, 'bound_job_project', bound)
-    ctx = SimpleNamespace(params={'image_id': str(image)}, session=session)
-
-    await analysis_copy._refuse(ctx)  # type: ignore[arg-type]
-
-    assert asked == [['a00891918a29caad3338d8dde51b2549']]
-    assert [(e.photo_key, e.state, e.reason) for e in written] == [(7, 'failed', 'video_codec')]
+@pytest.mark.asyncio
+async def test_a_copy_that_is_made_starts_the_analysis_with_no_failure_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = _run_with(monkeypatch, {'bytes': 10, 'ready_s': 2.0})
+    await analysis_copy.run(_ctx())
+    assert 'analysis_copy' not in started[0]['params']

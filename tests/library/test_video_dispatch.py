@@ -267,6 +267,18 @@ def test_a_refused_or_waiting_video_is_never_in_a_work_list() -> None:
         assert 'trashed_at IS NULL' in sql
 
 
+def test_a_video_waiting_for_a_copy_is_held_back_only_while_the_copys_job_is_live() -> None:
+    """The copy's job starts the analysis (or marks it failed); a job lost or a start that never came must not
+    leave the video waiting for good, so a waiting row with no queued, running or paused copy job is listed."""
+    for statement in (reads.FRESH_SQL, reads.BACKLOG_SQL, reads.UNDATED_SQL):
+        sql = ' '.join(statement.text.split())
+        assert reads.NOT_WAITING_FOR_A_LIVE_COPY in sql
+    fragment = ' '.join(reads.NOT_WAITING_FOR_A_LIVE_COPY.split())
+    assert 'NOT EXISTS (SELECT 1 FROM video_playables y JOIN jobs j ON j.id = y.job_id' in fragment
+    assert "y.mode = 'analysis' AND y.state = 'preparing'" in fragment
+    assert "j.status IN ('queued', 'running', 'paused')" in fragment
+
+
 @pytest.mark.asyncio
 async def test_the_tick_queues_nothing_with_analysis_off(
     monkeypatch: pytest.MonkeyPatch, started: Harness

@@ -4,23 +4,20 @@ codec or profile NVDEC lacks), made by the transcode worker (kind ``library_vide
 The copy is stored beside a video's prepared versions (``video_keys.STORED_MODES``) and never served: the engine
 reads it by path (route ``video_prepared``). It is made like the HLS version, without the audio and in one file,
 with the rotation and the tone mapping applied to the pixels (so the analysis asks the engine for rotation 0).
-When it is ready the analysis of the video starts; when it cannot be made the video is refused ``video_codec``,
-for good (the ledger row is ``failed``).
+When it is ready the analysis of the video starts; when it cannot be made (the job fails or crashes) the analysis
+starts too, marked ``analysis_copy: failed``: it asks the engine about the original again and refuses the video
+by the engine's own word, ``video_unreadable`` for a damaged file and ``video_codec`` for a codec nothing reads,
+which this job cannot tell apart from ffmpeg's text alone.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos.analysers import LedgerEntry, record_ledger
-from src.db.repos.photos import photo_keys_by_image_id
 from src.domain import video_keys
-from src.domain.job_failure import JobFailedError
+from src.domain.video_analysis import COPY_FAILED, COPY_FAILED_PARAM
 from src.domain.video_codec import TRANSCODE_BITRATE, VideoFacts
-from src.domain.wire_ids import to_wire
-from src.services.jobs.bound import bound_job_project
 from src.services.library.video import ffmpeg, job_common, mp4_copy, transcode
-from src.services.library.video.register import ANALYSER_KIND, video_analyser
 from src.services.periodic.runner import start_job_or_busy
 
 
@@ -32,7 +29,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 MODE: Final = 'analysis'
-REFUSAL: Final = 'video_codec'
 #: The copy is for the machine: a lower quality than the one a person watches, with a key frame every two seconds
 #: of a 30 frame video so the engine's seek lands near any resume point.
 CQ: Final = '30'
@@ -84,22 +80,26 @@ async def _convert(
     return {'bytes': size, 'ready_s': playable.facts.duration_s or 0.0}
 
 
-async def _refuse(ctx: JobContext) -> None:
-    """The copy could not be made: the video is refused ``video_codec``, for good."""
-    async with bound_job_project(ctx) as project, ctx.session() as session:
-        image_id = to_wire(job_common.image_id_of(ctx))
-        photo = (await photo_keys_by_image_id(session, project, [image_id])).get(image_id)
-        if photo is None:
-            return
-        analyser = await video_analyser(session)
-        await record_ledger(
-            session, project, [LedgerEntry(photo, ANALYSER_KIND, analyser, 'failed', REFUSAL)]
-        )
+async def _analyse_again(ctx: JobContext, *, copy_failed: bool) -> None:
+    """Start the analysis of the video once more (the copy job is its follow-up either way)."""
+    if ctx.project_id is None:
+        return
+    params = {'image_id': str(ctx.params['image_id']), 'priority': 'fresh'}
+    if copy_failed:
+        params[COPY_FAILED_PARAM] = COPY_FAILED
+    await start_job_or_busy(
+        ctx.project_id,
+        'library_video_analyse',
+        f'video-analyse-copy{"-failed" if copy_failed else ""}:{ctx.params["image_id"]}:{ctx.job_id}',
+        params=params,
+        requested_by='analysis_copy',
+        parent_job_id=ctx.job_id,
+    )
 
 
 async def run(ctx: JobContext) -> dict[str, Any]:
     """The body of job kind ``library_video_transcode`` for mode ``analysis``: make the copy, then start the
-    analysis of the video; a copy that cannot be made refuses the video."""
+    analysis of the video; a copy that cannot be made starts it marked failed, so the video is refused."""
     try:
         outcome = await job_common.run_bound(
             ctx,
@@ -108,16 +108,10 @@ async def run(ctx: JobContext) -> dict[str, Any]:
                 ctx, playable, folder, store, ffmpeg.run
             ),
         )
-    except JobFailedError:
-        await _refuse(ctx)
+    except Exception:
+        # any end but a copy (a failed conversion, a crash) must reach the video's ledger row, which waits for this job
+        await _analyse_again(ctx, copy_failed=True)
         raise
-    if ctx.project_id is not None and outcome.get('bytes'):
-        await start_job_or_busy(
-            ctx.project_id,
-            'library_video_analyse',
-            f'video-analyse-copy:{ctx.params["image_id"]}:{ctx.job_id}',
-            params={'image_id': str(ctx.params['image_id']), 'priority': 'fresh'},
-            requested_by='analysis_copy',
-            parent_job_id=ctx.job_id,
-        )
+    if outcome.get('bytes'):
+        await _analyse_again(ctx, copy_failed=False)
     return outcome
