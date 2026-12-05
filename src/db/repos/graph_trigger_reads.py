@@ -9,6 +9,7 @@ are by set, never one statement per row. The statement and the index each uses:
   of the same source's previous row (``ix_entity_relations_src``, newest end first, ``LIMIT 1``).
 * G23 :func:`gap_medians`: the days of the given sources by ``ix_entity_relations_src``, the median gap between them.
 * G12 :func:`last_seen_candidates`: one probe per person of the latest ``present_at`` row (``ix_entity_relations_src``).
+* G15 :func:`about_of_memories`: the ``about`` rows of the memories (the primary key, source first).
 * G25 :func:`group_candidates`: ``ix_group_details_list`` by days, the ``member`` rows of each group (the primary key).
 * G10 :func:`groups_at`: the ``gathered_at`` rows of the events (``ix_entity_relations_dst``) with the primary key of
   ``group_details``; a group with an excluded member is dropped by a probe of the primary key.
@@ -123,6 +124,13 @@ LAST_SEEN_SQL = text(
     'AND es.entity_key <> ALL(:excluded) ORDER BY es.entity_key'
 ).bindparams(_P, bindparam('persons', type_=_KEYS), bindparam('excluded', type_=_KEYS))
 
+# G15: the subjects each memory is about
+ABOUT_SQL = text(
+    'SELECT r.src_key AS memory_key, r.dst_key AS subject_key, r.weight FROM entity_relations r '
+    "WHERE r.project_id = :p AND r.relation = 'about' AND r.src_key = ANY(:memories) "
+    'ORDER BY r.src_key, r.dst_key'
+).bindparams(_P, bindparam('memories', type_=_KEYS))
+
 # G25: the groups that gathered on enough days over a long enough span, with their members, never one with an excluded
 # member and never one with fewer than two members
 GROUP_CANDIDATES_SQL = text(
@@ -156,6 +164,12 @@ class GroupSummary(NamedTuple):
     first_at: dt.date | None
     last_at: dt.date | None
     members: tuple[int, ...]
+
+
+class About(NamedTuple):
+    memory_key: int
+    subject_key: int
+    weight: float
 
 
 class GroupAt(NamedTuple):
@@ -357,3 +371,18 @@ async def group_candidates(
         )
         for r in rows
     ]
+
+
+async def about_of_memories(
+    session: AsyncSession, project: uuid.UUID, memory_keys: Sequence[int]
+) -> list[About]:
+    """G15: the stored ``about`` rows of the memories.
+
+    Raises:
+        ValueError: more than :data:`MAX_KEYS` memories.
+    """
+    keys = _bounded(memory_keys, 'memories')
+    if not keys:
+        return []
+    rows = await session.execute(ABOUT_SQL, {'p': project, 'memories': keys})
+    return [About(int(r.memory_key), int(r.subject_key), float(r.weight)) for r in rows]

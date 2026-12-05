@@ -14,10 +14,11 @@ Locks follow the storage design: the entity (rank 4), then the photos (rank 5).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import datetime as dt
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_memory_writes as writes
+from src.db.repos import graph_relations, graph_trigger_reads, library_memory_writes as writes
 from src.db.repos.entities import lock_entities
 from src.db.repos.gallery_state import (
     create_machine_entities,
@@ -27,17 +28,20 @@ from src.db.repos.gallery_state import (
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
+from src.domain.graph_model import Relation
 from src.services.library.memories.candidate_types import ENTITY_KINDS
 
 
+ABOUT = 'about'
+
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.memory_selection import Pick, Selection
+    from src.services.library.memories.about import Subject
     from src.services.library.memories.candidates import Candidate
 
 
@@ -65,6 +69,10 @@ class MemoryPlan:
     score_terms: Mapping[str, float] | None = None
     """The named terms of ``score`` as they were at build time (the ones that depend on the day too); ``None``
     leaves a stored value alone (a memory made from a person's words has no score of the build)."""
+    about: tuple[Subject, ...] = ()
+    """What the memory is about (:mod:`~src.services.library.memories.about`): its ``about`` relations."""
+    reason_terms: Mapping[str, float] = field(default_factory=dict)
+    """The graph terms that lifted the memory's event over the standout bar, with their values."""
 
 
 def refreshed_title(plan: MemoryPlan) -> str | None:
@@ -97,7 +105,11 @@ def _details(
         'mood': plan.mood,
         'title_source': plan.title_source,
         'subtitle': plan.subtitle,
-        'reasons': {'subject': c.subject, 'items': _items(plan.reasons)},
+        'reasons': {
+            'subject': c.subject,
+            'items': _items(plan.reasons),
+            **({'terms': dict(plan.reason_terms)} if plan.reason_terms else {}),
+        },
         'event_entity_key': event_key,
         'generator_version': version,
         'analyser_id': analyser_id,
@@ -162,6 +174,28 @@ async def _edges(
     return [(key, p) for p in sorted(touched | set(add))]
 
 
+async def write_about(
+    session: AsyncSession,
+    project: uuid.UUID,
+    key: int,
+    analyser_id: int,
+    built_on: dt.date,
+    subjects: tuple[Subject, ...],
+) -> None:
+    """Make the ``about`` rows of the memory exactly ``subjects``: the stored ones are read in one statement and the
+    diff is written through the one relation writer. A subject erased meanwhile is left out (the subjects are
+    locked first, in key order)."""
+    stored = [
+        (r.memory_key, r.subject_key)
+        for r in await graph_trigger_reads.about_of_memories(session, project, [key])
+    ]
+    held = set(await lock_entities(session, [s.entity_key for s in subjects]))
+    wanted = [
+        Relation(key, ABOUT, s.entity_key, s.weight) for s in subjects if s.entity_key in held
+    ]
+    await graph_relations.write_diff(session, project, ABOUT, analyser_id, built_on, wanted, stored)
+
+
 async def write_memory(
     project: uuid.UUID,
     plan: MemoryPlan,
@@ -202,5 +236,8 @@ async def write_memory(
         await writes.replace_members(session, project, [key], [_member_row(key, p) for p in picks])
         pairs = await _edges(session, project, key, analyser_id, {p.shot.photo_key for p in picks})
         await store_memberships(session, project, pairs)
+        if existing is not None or plan.about:
+            built = (plan.built_at or dt.datetime.now(dt.UTC)).date()
+            await write_about(session, project, key, analyser_id, built, plan.about)
         await store_entity_states(session, project, [key])
     return key

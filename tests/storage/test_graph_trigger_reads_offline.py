@@ -129,3 +129,12 @@ async def test_the_occasions_read_only_the_two_occasion_relations() -> None:
 async def test_a_gap_median_is_a_float_per_source() -> None:
     session = FakeSession(FakeResult([Row(source_key=5, median_gap=120)]))
     assert await reads.gap_medians(_db(session), PROJECT, 'present_at', [5]) == {5: 120.0}
+
+
+async def test_the_about_rows_of_a_memory_are_one_statement_by_source_key() -> None:
+    session = FakeSession(FakeResult([Row(memory_key=5, subject_key=9, weight=0.5)]))
+    found = await reads.about_of_memories(_db(session), PROJECT, [5, 5])
+    assert [(a.memory_key, a.subject_key, a.weight) for a in found] == [(5, 9, 0.5)]
+    assert session.calls[0][1] == {'p': PROJECT, 'memories': [5]}
+    assert await reads.about_of_memories(_db(session), PROJECT, []) == []
+    assert len(session.calls) == 1

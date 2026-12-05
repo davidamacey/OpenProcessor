@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.core.logging import get_logger
 from src.db.repos import library_memory_reads as reads, library_occasion_reads as occasions
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
 from src.domain.fold_gallery_state import BirthDateRow
+from src.domain.graph_occasions import holiday_key
 from src.domain.holidays import MAX_YEARS, UnknownPlaceError, holidays_in
 from src.domain.person_age import birthday_in, turns_on
 from src.services.library import settings as library_settings
@@ -114,12 +116,19 @@ async def holidays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     except UnknownPlaceError:
         logger.info('holiday_memories_place_unknown', country=values.holiday_country)
         return []
+    past = [h for h in found if h.day < ctx.today]
     days: list[tuple[str, dt.date, dict[str, object]]] = [
         (f'holiday:{h.day.year}:{h.name.casefold()}', h.day, {'event': h.name, 'holiday': h.name})
-        for h in found
-        if h.day < ctx.today
+        for h in past
     ]
-    return await _occasion_candidates(session, ctx, days, 'holiday')
+    keys = {
+        f'holiday:{h.day.year}:{h.name.casefold()}': holiday_key(
+            values.holiday_country, values.holiday_subdivision, h.name
+        )
+        for h in past
+    }
+    made = await _occasion_candidates(session, ctx, days, 'holiday')
+    return [replace(c, holiday_key=keys[c.subject]) for c in made]
 
 
 async def birthdays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
@@ -129,6 +138,7 @@ async def birthdays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]
     if years is None:
         return []
     days: list[tuple[str, dt.date, dict[str, object]]] = []
+    whose: dict[str, int] = {}
     for person in await occasions.birthday_days(session, ctx.project, BIRTHDAY):
         for year in years:
             day = birthday_in(year, person.month, person.day)
@@ -139,8 +149,11 @@ async def birthdays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]
                     continue
                 facts['age'] = age
             if day < ctx.today:
-                days.append((f'birthday:{person.person_key}:{year}', day, facts))
-    return await _occasion_candidates(session, ctx, days, 'birthday')
+                subject = f'birthday:{person.person_key}:{year}'
+                days.append((subject, day, facts))
+                whose[subject] = person.person_key
+    made = await _occasion_candidates(session, ctx, days, 'birthday')
+    return [replace(c, about_persons=(whose[c.subject],)) for c in made]
 
 
 def calendar_title(summary: str, visibility: str) -> str | None:

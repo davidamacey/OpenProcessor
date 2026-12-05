@@ -278,3 +278,22 @@ def test_a_group_with_no_named_member_falls_to_the_plain_title_never_to_a_guess(
     assert fill_title('group', None, 'group', {**ALWAYS, 'people': []}, EN, 'en') == (
         'Together over the years'
     )
+
+
+def test_a_reunion_and_a_first_visit_are_titled_by_their_fact_and_no_other_event_is() -> None:
+    assert {'reunion', 'reunion_people', 'first_place'} <= set(VARIANTS)
+    ana = {**ALWAYS, 'people': ['Ana', 'Ben']}
+    assert (
+        fill_title('event', None, 'reunion_people', ana, EN, 'en')
+        == 'Together again with Ana and Ben'
+    )
+    assert fill_title('event', None, 'reunion', ALWAYS, EN, 'en') == 'Together again'
+    place = {**ALWAYS, 'place': 'Porto'}
+    assert fill_title('event', None, 'first_place', place, EN, 'en') == 'First time in Porto'
+    # a missing name or place falls to the plain date title, never to a guess
+    assert fill_title('event', None, 'first_place', ALWAYS, EN, 'en') == 'May 6, 2024'
+    assert fill_title('event', None, 'reunion_people', ALWAYS, EN, 'en') == 'May 6, 2024'
+    # an ordinary event with a named person is not a reunion
+    assert 'Together' not in fill_title(
+        'event', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en'
+    )

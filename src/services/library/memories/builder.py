@@ -31,6 +31,7 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.graph_triggers import KNOWN_BASES
 from src.domain.meaning_evidence import leader, supported
 from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
 from src.domain.memory_selection import Selection, select
@@ -48,7 +49,7 @@ from src.domain.memory_titles import (
 )
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
-from src.services.library.memories import clips, periods, shots, supersede
+from src.services.library.memories import about, clips, periods, shots, supersede
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
@@ -77,7 +78,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/3'
+GENERATOR_VERSION = 'memories/4'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -213,6 +214,28 @@ async def _meaning_view(
     return MeaningView(event_kind, tuple(moods), tuple(words))
 
 
+def _graph_variant(c: Candidate, pool: shots.Pool, facts: dict[str, Any]) -> str | None:
+    """The title variant an event's graph facts earn, with the facts it fills: "Together again" (with the names of the
+    persons who are together again, when they are named), else "First time in" a place a photo or an estimate put
+    the event at. Each claim stands on a fact; with none, ``None``. A meaning's own title row would hide the claim,
+    so the caller drops the event kind for these variants."""
+    if c.kind != 'event' or c.graph is None:
+        return None
+    if c.graph.reunion > 0:
+        names = [
+            str(pool.people[k].name)
+            for k in c.graph.reunion_persons
+            if k in pool.people and pool.people[k].name is not None
+        ]
+        if names:
+            facts['people'] = names
+        return 'reunion_people' if names else 'reunion'
+    if c.graph.first_place > 0 and c.graph.first_name and c.graph.first_basis in KNOWN_BASES:
+        facts['place'] = c.graph.first_name
+        return 'first_place'
+    return None
+
+
 def title_facts(
     c: Candidate,
     pool: shots.Pool,
@@ -244,6 +267,9 @@ def title_facts(
     top = [name for name, share in shares.items() if share >= PERSON_SHARE]
     if top and 'person' not in facts:
         facts['person'] = top[0]
+    graph_variant = _graph_variant(c, pool, facts)
+    if graph_variant is not None:
+        variant, event_kind = graph_variant, None
     return TitleFacts(facts, variant, event_kind, templates, language)
 
 
@@ -316,6 +342,8 @@ class Draft:
     meanings: Mapping[int, Sequence[PhotoMeaningRow]]
     terms: Mapping[str, float]
     """The terms of ``score`` (``memory_details.score_terms``)."""
+    about: tuple[about.Subject, ...] = ()
+    """What the memory is about (its ``about`` relations)."""
 
 
 async def _plan(
@@ -371,7 +399,10 @@ async def _plan(
         )
         facts = replace(facts, vlm_titles=vlm_titles, sheet=sheet)
     terms = _terms(_scoring_facts(c, history, now, pool), profile)
-    return Draft(c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms)
+    subjects = await about.subjects_of(session, ctx.project, c, pool)
+    return Draft(
+        c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms, subjects
+    )
 
 
 def _twin(
@@ -442,6 +473,8 @@ async def finish(
             language=language,
         ),
         reasons=made_reasons(c, templates),
+        about=d.about,
+        reason_terms={} if c.graph is None else c.graph.terms(),
     )
 
 

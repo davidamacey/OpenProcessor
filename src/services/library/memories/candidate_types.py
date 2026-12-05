@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from src.domain.photo_look import LookModel
     from src.schemas.curation.memories_profile import MemoriesProfileBody
+    from src.services.library.event_graph_facts import GraphFacts
     from src.services.library.memories.eligibility import Eligibility
 
 PAGE: Final = 500
@@ -87,6 +88,12 @@ class Candidate:
     """The social group a ``group`` memory is made of."""
     members: tuple[int, ...] = ()
     """The persons of that group: the named ones title the memory."""
+    about_persons: tuple[int, ...] = ()
+    """The persons a memory is about besides ``person_key`` (a birthday's person)."""
+    holiday_key: str | None = None
+    """The key of the holiday a ``holiday`` memory is for (:func:`~src.domain.graph_occasions.holiday_key`)."""
+    graph: GraphFacts | None = None
+    """What the knowledge graph says of the event or events of an event memory."""
     about_event: int | None = None
     """The event a ``last_seen`` memory is about (its photos are the person's at that event)."""
     scope: Scope | None = None

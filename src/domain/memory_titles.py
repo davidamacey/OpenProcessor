@@ -38,6 +38,9 @@ VARIANTS: Final = (
     'month',
     'year',
     'age',
+    'reunion',
+    'reunion_people',
+    'first_place',
 )
 PAIR = 2
 MAX_GROUP = 3

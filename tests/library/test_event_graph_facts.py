@@ -139,7 +139,6 @@ def test_a_group_together_again_is_a_reunion_and_a_group_present(
     found = r.run([_event(1)])[1]
     assert found.reunion == 1.0
     assert found.group_present == pytest.approx(2 / 3)
-    assert found.groups == (GROUP,)
 
 
 def test_a_group_not_gathered_at_the_event_is_no_reunion(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,3 +169,31 @@ def test_the_fired_terms_are_the_ones_above_zero(monkeypatch: pytest.MonkeyPatch
     r = _Reads(monkeypatch)
     r.occasions[1] = [('celebrates', 1.0)]
     assert r.run([_event(1)])[1].terms() == {'occasion': 1.0}
+
+
+def test_a_run_of_events_has_the_strongest_term_of_each_and_every_person_and_place_once() -> None:
+    a = facts.GraphFacts(
+        first_place=0.6,
+        first_name='Porto',
+        first_basis='located',
+        reunion_persons=(ANA,),
+        places=((900, 0.5, 'located'),),
+    )
+    b = facts.GraphFacts(
+        first_place=1.0,
+        reunion=1.0,
+        first_name='France',
+        first_basis='estimated',
+        reunion_persons=(BO, ANA),
+        places=((900, 0.9, 'located'), (901, 1.0, 'estimated')),
+    )
+    run = facts.merged([a, b])
+    assert (run.first_place, run.reunion, run.first_name, run.first_basis) == (
+        1.0,
+        1.0,
+        'France',
+        'estimated',
+    )
+    assert run.reunion_persons == (ANA, BO)
+    assert run.places == ((900, 0.9, 'located'), (901, 1.0, 'estimated'))
+    assert facts.merged([]) == facts.GraphFacts()

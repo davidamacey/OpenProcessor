@@ -1,4 +1,4 @@
-"""Plans of the reads of the graph's triggers (G8 to G12, G23, G25; pending the wave run: needs PostgreSQL 18).
+"""Plans of the reads of the graph's triggers (G8 to G12, G15, G23, G25; pending the wave run: needs PostgreSQL 18).
 
 Explained as the application role under row-level security (``_app_plan``), against two projects of the same shape
 (300 persons, 3,000 events, 18,000 ``present_at`` rows each, 40 groups of 6 with 30 gatherings, trips with ``at`` rows
@@ -203,3 +203,11 @@ def test_g25_the_group_candidates_read_the_days_index_and_the_members_by_key(see
     assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
     assert rows_read(plan, 'entity_relations') <= 4 * GROUPS * SIZE, plan
     assert 'JIT' not in json.dumps(plan)
+
+
+def test_g15_the_about_rows_of_a_set_of_memories_are_the_primary_key_prefix(seeded) -> None:
+    conn, mine, _theirs = seeded
+    memories = mine.events[:ASKED]  # any entity keys: the statement reads by source key
+    plan = _plan(conn, mine.project, reads.ABOUT_SQL, p=mine.project, memories=memories)
+    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
+    assert rows_read(plan, 'entity_relations') <= 4 * len(memories), plan

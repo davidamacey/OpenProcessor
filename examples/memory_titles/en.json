@@ -53,7 +53,10 @@
         "plain": "{month} {day}, {year}",
         "place": "{place}, {month} {year}",
         "two_places": "{place_a} and {place_b}",
-        "home": "Close to home, {month}"
+        "home": "Close to home, {month}",
+        "reunion": "Together again",
+        "reunion_people": "Together again with {people}",
+        "first_place": "First time in {place}"
       },
       "hiking": {
         "plain": "Up the trail",

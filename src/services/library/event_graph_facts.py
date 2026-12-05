@@ -20,7 +20,7 @@ from src.domain.library_events import TRIP_KM
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,8 +48,6 @@ class GraphFacts:
     """The name of the place first visited and how the position was known."""
     places: tuple[tuple[int, float, str | None], ...] = field(default=())
     """``(place entity key, share of the event's evidence, basis)`` of each place the event is at."""
-    groups: tuple[int, ...] = ()
-    """The groups that gathered at the event, strongest first."""
 
     def terms(self) -> dict[str, float]:
         """The graph terms that fired (more than 0) with their values: the ``reasons`` a memory stores."""
@@ -60,6 +58,28 @@ class GraphFacts:
             'occasion': self.occasion,
         }
         return {name: value for name, value in fired.items() if value > 0}
+
+
+def merged(found: Iterable[GraphFacts]) -> GraphFacts:
+    """The facts of a run of events that make one memory: the strongest of each term, the first visit with the
+    greater term, the persons and places of every event (a place once, the share the best)."""
+    parts = list(found)
+    first = max(parts, key=lambda f: f.first_place, default=GraphFacts())
+    places: dict[int, tuple[float, str | None]] = {}
+    for f in parts:
+        for key, share, basis in f.places:
+            if key not in places or share > places[key][0]:
+                places[key] = (share, basis)
+    return GraphFacts(
+        first_place=first.first_place,
+        reunion=max((f.reunion for f in parts), default=0.0),
+        group_present=max((f.group_present for f in parts), default=0.0),
+        occasion=max((f.occasion for f in parts), default=0.0),
+        reunion_persons=tuple(sorted({p for f in parts for p in f.reunion_persons})),
+        first_name=first.first_name,
+        first_basis=first.first_basis,
+        places=tuple((k, share, basis) for k, (share, basis) in sorted(places.items())),
+    )
 
 
 async def _reunited(
@@ -164,7 +184,6 @@ async def graph_facts(
                 first_name=None if first is None else first.name,
                 first_basis=None if first is None else first.basis,
                 places=tuple((p.place_entity, p.weight, p.sight.basis) for p in at if p.depth == 0),
-                groups=tuple(g.group_key for g in groups_here),
             )
             if facts != GraphFacts():
                 out[r.entity_key] = facts

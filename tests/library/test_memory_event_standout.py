@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import event_standout
+from src.services.library.event_graph_facts import GraphFacts
 from src.services.library.memories import candidates, shots
 from src.services.library.memories.candidate_types import BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
@@ -34,11 +35,12 @@ def _row(key: int, day: int, *, away: bool = False, photos: int = 20) -> reads.E
     )
 
 
-def _run(
+def _candidates(
     monkeypatch: pytest.MonkeyPatch,
     rows: list[reads.EventRow],
     profile: MemoriesProfileBody = PROFILE,
-) -> list[str]:
+    graph: dict[int, GraphFacts] | None = None,
+) -> list[Candidate]:
     async def event_rows(
         _s: Any, _p: Any, kind: str, after: Any, _limit: int
     ) -> list[reads.EventRow]:
@@ -53,17 +55,24 @@ def _run(
     async def counts(_s: Any, _p: Any, keys: Any, *_a: Any) -> dict[int, int]:
         return dict.fromkeys(keys, 20)
 
-    async def no_graph(*_a: Any) -> dict[int, Any]:
-        return {}
+    async def the_graph(*_a: Any) -> dict[int, Any]:
+        return graph or {}
 
-    monkeypatch.setattr(event_standout, 'graph_of', no_graph)
+    monkeypatch.setattr(event_standout, 'graph_of', the_graph)
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(reads, 'median_event_size', median)
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(person_reads, 'people_of_events', named)
     ctx = BuildContext(uuid.uuid4(), profile, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
-    found = asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
-    return [c.subject for c in found]
+    return asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+
+
+def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[reads.EventRow],
+    profile: MemoriesProfileBody = PROFILE,
+) -> list[str]:
+    return [c.subject for c in _candidates(monkeypatch, rows, profile)]
 
 
 def test_a_library_of_routine_days_makes_no_event_memory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,3 +123,32 @@ def test_a_month_keeps_only_its_most_notable_event_memories(
     assert 'event:2' in _run(monkeypatch, rows, capped)  # away from home: the best score
     assert len(_run(monkeypatch, rows, capped)) == 2
     assert sorted(_run(monkeypatch, rows)) == ['event:1', 'event:2', 'event:3']
+
+
+def test_an_event_memory_carries_what_the_graph_says_of_its_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(100 + d, d) for d in range(30)] + [
+        _row(1, 40, photos=400),
+        _row(2, 41, photos=400),
+    ]
+    graph = {
+        1: GraphFacts(first_place=1.0, first_name='France', first_basis='located'),
+        2: GraphFacts(reunion=1.0),
+    }
+    (event,) = _candidates(monkeypatch, rows, graph=graph)
+    assert (event.subject, event.joined) == ('event:1', (2,))
+    assert event.graph is not None
+    assert (event.graph.first_place, event.graph.reunion, event.graph.first_name) == (
+        1.0,
+        1.0,
+        'France',
+    )
+
+
+def test_the_graph_alone_can_lift_a_quiet_day_into_a_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(100 + d, d) for d in range(30)] + [_row(1, 40, photos=20)]
+    graph = {1: GraphFacts(first_place=1.0, reunion=1.0)}  # 0.5 + 0.5 against the bar of 0.8
+    assert [c.subject for c in _candidates(monkeypatch, rows, graph=graph)] == ['event:1']
