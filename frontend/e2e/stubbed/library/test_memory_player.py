@@ -101,6 +101,52 @@ def test_a_dissolve_draws_two_layers_and_a_caption_shows_on_its_shot(stub, page,
     expect(page.get_by_test_id('stage-caption')).to_have_text('Golden hour by the river')
 
 
+def _serve_a_motion_plan(stub):
+    """The served timeline of mem-1 with the plan's variety: a pan, a slide, a chapter card and a pair
+    of photos that share the frame (cells cropped to half of the 16:9 frame)."""
+    data = serve_memories(stub)
+    items = data.timelines['mem-1']['timeline']['items']
+    items[0].update(chapter_title='Arrival', chapter_card_s=1.5)
+    items[1]['motion'] = {
+        'from': [0.0, 0.0, 1.0, 1.0],
+        'to': [0.1, 0.1, 0.9, 0.9],
+        'kind': 'push_in',
+    }
+    items[3].update(transition='slide', transition_s=0.5)
+    photos = [p for c in data.details['mem-1']['chapters'] for p in c['photos']]
+    cell = (1920 / 1080) / 2
+    for slot, i in enumerate((4, 5)):
+        w = min(1.0, cell / photos[i]['aspect'])  # full height, the middle of the photo
+        rect = [round((1 - w) / 2, 4), 0.0, round((1 + w) / 2, 4), 1.0]
+        items[i].update(split={'slot': slot, 'of': 2}, transition='cut', transition_s=0.0)
+        items[i]['motion'] = {'from': rect, 'to': rect, 'kind': 'still'}
+    return data
+
+
+def test_the_served_motion_plan_is_drawn_as_served(stub, page, app_url):
+    # pending wave run
+    _serve_a_motion_plan(stub)
+    _open(page, app_url)
+    stage = page.get_by_test_id('memory-stage')
+    _seek(page, 3.8)  # inside the chapter card's 1.5 s over the first shot
+    expect(stage.get_by_test_id('stage-chapter-card')).to_contain_text('Arrival')
+    _seek(page, 5.0)
+    expect(stage.get_by_test_id('stage-chapter-card')).to_have_count(0)
+    _seek(page, 6.0)
+    expect(stage.locator('img[data-motion=push_in]')).to_have_count(1)
+    _seek(page, 10.45)  # 0.25 s into the slide of the fourth photo: both pictures are moving
+    expect(stage.locator('[data-layer=shot]')).to_have_count(2)
+    expect(stage.locator('[data-layer=shot]').nth(1)).to_have_attribute(
+        'style', re.compile(r'translateX\(50')
+    )
+    _seek(page, 13.0)  # the fifth and sixth photos side by side
+    expect(stage.get_by_test_id('stage-cell')).to_have_count(2)
+    _seek(page, 16.0)
+    expect(stage.get_by_test_id('stage-cell')).to_have_count(2)
+    _seek(page, 18.0)
+    expect(stage.get_by_test_id('stage-cell')).to_have_count(0)
+
+
 def test_play_runs_the_clock_and_pause_holds_it(stub, page, app_url):
     serve_memories(stub)
     _open(page, app_url)
