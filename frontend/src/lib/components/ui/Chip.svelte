@@ -1,10 +1,12 @@
 <script lang="ts">
   /**
    * A small tag (the xs control tier). Static by default; with `onclick` it is a button, and
-   * `pressed` makes it a filter toggle (accent when on). `onremove` adds a close button named
+   * `pressed` makes it a filter toggle (accent when on); with `href` (an app path, such as
+   * `libraryHref` gives) it is a link to that page. `onremove` adds a close button named
    * by `removeLabel`. Tones are the `.chip-*` classes in app.css; `suggested` is a dashed outline for something offered, not yet applied.
    */
   import type { Snippet } from 'svelte';
+  import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import type { IconName } from './iconRegistry';
 
@@ -24,6 +26,7 @@
     pressed?: boolean;
     disabled?: boolean;
     title?: string;
+    href?: string;
     onclick?: () => void;
     onremove?: () => void;
     removeLabel?: string;
@@ -35,6 +38,7 @@
     pressed,
     disabled,
     title,
+    href,
     onclick,
     onremove,
     removeLabel = 'Remove',
@@ -50,7 +54,11 @@
   {@render children()}
 {/snippet}
 
-{#if onclick}
+{#if href}
+  <a class={cls} href={resolve(href as '/')} {title}>
+    {@render content()}
+  </a>
+{:else if onclick}
   <button type="button" class={cls} aria-pressed={pressed} {disabled} {title} {onclick}>
     {@render content()}
   </button>

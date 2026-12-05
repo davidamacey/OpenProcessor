@@ -92,6 +92,19 @@ function escape(): void {
 }
 
 describe('PersonScreen', () => {
+  it('shows who the person is often with above the photos', async () => {
+    vi.mocked(getPerson).mockResolvedValue({
+      ...person,
+      often_with: [
+        { person_id: 'p2', name: 'Bruno', n_days: 4, last_date: '2026-06-14' },
+      ],
+    });
+    mountUi(PersonScreen, { personId: 'p1' });
+    await settle();
+    expect(q('person-often-with')!.textContent).toContain('Bruno');
+    expect(q('person-groups')).toBeNull();
+  });
+
   it('puts focus back on the birth-date button when its dialog closes', async () => {
     mountUi(PersonScreen, { personId: 'p1' });
     await settle();

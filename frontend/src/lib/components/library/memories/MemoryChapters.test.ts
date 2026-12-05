@@ -11,6 +11,8 @@ describe('MemoryChapters', () => {
       memory: {
         chapters: [],
         meanings: [],
+        why: [],
+        about: [],
         reasons: [{ label: 'Why', value: 'Made from an event: a busy day' }],
       } as unknown as Memory,
     });
@@ -35,6 +37,8 @@ describe('MemoryChapters', () => {
           { idx: 1, title: 'Central Park', caption: null, photos: [] },
         ],
         meanings: [],
+        why: [],
+        about: [],
         reasons: [],
       } as unknown as Memory,
     });

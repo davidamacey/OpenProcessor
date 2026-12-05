@@ -63,6 +63,8 @@ function memory(over: Record<string, unknown> = {}) {
     surfaced: null,
     note: null,
     facts: [],
+    about: [],
+    why: [],
     revision: 3,
     period_start: '2026-06-10',
     period_end: '2026-06-14',
@@ -193,6 +195,21 @@ describe('the memory page', () => {
     expect(el.querySelector('[data-testid="memory-surfaced"]')!.textContent!.trim()).toBe(
       'Shown today: 5 years ago this week',
     );
+  });
+
+  it('says why the memory was made and what it is about, as the server worded it', async () => {
+    const el = open({
+      why: ['Made from one trip.'],
+      about: [{ kind: 'person', id: 'p1', label: 'Ana' }],
+      reasons: [{ label: 'Photos from one trip', value: '92%' }],
+    });
+    await settle();
+    expect(byId(el, 'memory-why')!.textContent).toContain('Made from one trip.');
+    expect(byId(el, 'memory-about')!.textContent!.trim()).toBe('Ana');
+    expect(byId(el, 'memory-reasons')!.textContent).toContain('92%');
+    expect(
+      [...el.querySelectorAll('h2')].filter((h) => h.textContent === 'Why this memory'),
+    ).toHaveLength(1);
   });
 
   it('saves the note against the revision on screen', async () => {

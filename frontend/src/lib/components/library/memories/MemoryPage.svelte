@@ -4,8 +4,8 @@
    * place of the chapters and the preview plays the draft. Save, Dismiss and Restore change the
    * memory's state with an Undo; Make video opens the render dialog. A memory still collecting
    * photos can be finished now; a saved one that has new photos is refreshed on request, as a
-   * job. The person's note, the facts, the reason it is shown today, titles, times and order are
-   * the server's.
+   * job. The person's note, the facts, why it was made and what it is about, the reason it is shown
+   * today, titles, times and order are the server's.
    */
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';

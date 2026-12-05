@@ -4,6 +4,8 @@ import Badge from './Badge.svelte';
 import Chip from './Chip.svelte';
 import Kbd from './Kbd.svelte';
 
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+
 const text = snip('<b>tag</b>');
 
 describe('Chip', () => {
@@ -11,6 +13,17 @@ describe('Chip', () => {
     const el = mountUi(Chip, { children: text }).firstElementChild!;
     expect(el.tagName).toBe('SPAN');
     expect(el.className).toBe('chip ');
+  });
+
+  it('with href is a link carrying the chip classes and its title', () => {
+    const a = mountUi(Chip, {
+      href: '/library/people/p-1',
+      title: 'Last together Jun 14, 2026',
+      children: text,
+    }).querySelector('a')!;
+    expect(a.getAttribute('href')).toBe('/library/people/p-1');
+    expect(a.className).toContain('chip');
+    expect(a.title).toBe('Last together Jun 14, 2026');
   });
 
   it('takes its tone from the chip-* classes', () => {

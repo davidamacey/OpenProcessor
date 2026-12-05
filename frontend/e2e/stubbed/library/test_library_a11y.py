@@ -8,11 +8,12 @@ import json
 from pathlib import Path
 
 import pytest
+from calendar_stub import serve_calendar
 from harness.constants import ACTION_TIMEOUT_MS
-from memories_stub import MEMORY_URL, serve_memories
-from people_stub import serve_people
+from memories_stub import MEMORY_URL, add_graph_memories, default_memories, serve_memories
+from people_stub import group_of, relation, serve_people
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL, serve_library, serve_writes
+from stub_data import LIBRARY_URL, serve_library, serve_ranking, serve_writes
 from stub_places_search import serve_search
 
 
@@ -34,6 +35,24 @@ def _selecting(stub):
 def _search(stub):
     serve_library(stub)
     serve_search(stub)
+
+
+def _related_person(stub):
+    data = serve_people(stub)
+    ana, bruno = data.person('Ana'), data.person('Bruno')
+    ana.often_with = [relation(bruno, 12), relation(data.people['person-002'], 1, None)]
+    ana.groups = [group_of([ana, bruno, data.person('Carla')], 9)]
+
+
+def _graph_memory(stub):
+    data = default_memories()
+    add_graph_memories(data)
+    serve_memories(stub, data)
+
+
+def _settings_with_inferred_home(stub):
+    serve_calendar(stub)
+    serve_ranking(stub)
 
 
 def _select(page):
@@ -100,6 +119,22 @@ VIEWS = [
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
     # the start button's accessible name must contain its visible text (WCAG 2.5.3)
     ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-toggle]', None),
+    # the knowledge graph's facts: who a person is with, why a memory was made, the inferred home
+    (
+        'person-relations',
+        f'{LIBRARY_URL}/people/person-000',
+        _related_person,
+        '[data-testid=person-relations]',
+        None,
+    ),
+    ('memory-why', f'{MEMORY_URL}/mem-101', _graph_memory, '[data-testid=memory-why]', None),
+    (
+        'home-suggestion',
+        f'{LIBRARY_URL}/settings',
+        _settings_with_inferred_home,
+        '[data-testid=home-suggestion]',
+        None,
+    ),
     ('no-such-page', f'{LIBRARY_URL}/no-such-page', _full, '[data-testid=empty-state]', None),
 ]
 

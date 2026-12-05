@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * What the memory holds: its chapters with their photos (each opens in the viewer), the cover
-   * marked, and the reasons the memory was made, as the server serves them.
+   * What the memory holds: why the memory was made and what it is about, its chapters with their photos (each opens
+   * in the viewer) and the cover marked, as the server serves them.
    */
   import { resolve } from '$app/paths';
   import Chip from '$components/ui/Chip.svelte';
@@ -9,6 +9,7 @@
   import type { Memory } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import MemoryWhy from './MemoryWhy.svelte';
 
   interface Props {
     memory: Memory;
@@ -20,6 +21,8 @@
 </script>
 
 <div class="flex flex-col gap-2" data-testid="memory-chapters">
+  <MemoryWhy why={memory.why} about={memory.about} reasons={memory.reasons} />
+
   {#each memory.chapters as chapter (chapter.idx)}
     <Section
       title={chapterHeading(chapter.title)}
@@ -59,22 +62,6 @@
       </ul>
     </Section>
   {/each}
-
-  {#if memory.reasons.length > 0}
-    <Section
-      title="Why this memory"
-      description="What it was made from and how many photos it holds."
-    >
-      <dl class="flex flex-col gap-2 text-body" data-testid="memory-reasons">
-        {#each memory.reasons as reason, i (i)}
-          <div class="min-w-0">
-            <dt class="text-meta text-fg-2">{reason.label}</dt>
-            <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
-          </div>
-        {/each}
-      </dl>
-    </Section>
-  {/if}
 
   {#if memory.meanings.length > 0}
     <Section title="What is in it">
