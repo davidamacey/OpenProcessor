@@ -27,6 +27,7 @@ from src.db.repos.library_memory_views import CARDS_BY_KEYS_SQL
 from src.db.repos.library_memory_writes import (
     DELETE_CLEANABLE_SQL,
     EARLIER_SETS_SQL,
+    HELD_BY_PHOTOS_SQL,
     LOCK_CLEANABLE_SQL,
     ORPHANS_SQL,
     TWIN_MARKS_SQL,
@@ -385,6 +386,18 @@ def test_c1_c3_the_twin_read_and_the_clean_up_probe_by_key(planner) -> None:
     for found in (twins, lock, delete):
         for table in ('membership_state', 'photo_state', 'claims', 'memory_member_details'):
             assert f'Seq Scan on {table}' not in found, found
+
+
+def test_h1_the_picks_other_memories_hold_of_a_pool_are_found_by_the_photo_index(planner) -> None:
+    """The plan of a memory reads which of its pool's photos other stored memories hold as picks (an
+    aggregate yields them, a cover is not reused): ``ix_memory_member_details_photo`` finds them by photo key,
+    ``memory_details`` and ``entity_state`` are read by their primary keys, no table whole."""
+    conn, base = planner
+    keys = list(range(MEMORY_KEYS + 21, MEMORY_KEYS + 21 + 500))
+    found = explain(conn, _bound(HELD_BY_PHOTOS_SQL.text), {'project': base['p'], 'keys': keys})
+    assert 'ix_memory_member_details_photo' in found, found
+    for table in ('memory_member_details', 'memory_details', 'entity_state'):
+        assert f'Seq Scan on {table}' not in found, found
 
 
 def test_o1_the_orphans_of_a_kind_read_the_period_index_and_probe_claims_and_renders_by_key(

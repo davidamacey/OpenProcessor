@@ -1,0 +1,163 @@
+"""What the plan of one memory leaves out: the photos other memories hold (an aggregate yields, a cover is not
+reused), the days at home of a trip, the single routine day. The build is read through fakes; no database."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from src.db.repos import library_memory_writes as writes
+from src.domain.memory_selection import Shot
+from src.domain.memory_titles import load_templates
+from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.services.library.event_graph_facts import GraphFacts
+from src.services.library.memories import builder, shots
+from src.services.library.memories.candidate_types import BuildContext
+from src.services.library.memories.candidates import Candidate
+from src.services.library.memories.eligibility import Eligibility
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import pytest
+
+TODAY = dt.date(2026, 6, 20)
+NOW = dt.datetime(2026, 6, 20, 3, tzinfo=dt.UTC)
+FIRST = dt.datetime(2026, 5, 1, 9, tzinfo=dt.UTC)
+SCENES = 64
+CTX = BuildContext(None, MemoriesProfileBody(), TODAY, Eligibility((), {}))
+HISTORY = writes.KindHistory(0, None)
+
+
+def _shot(key: int, *, hours: float | None = None, look: float = 0.8) -> Shot:
+    """Photo ``key``: a scene of its own, ``hours`` after the first (one a half hour by default)."""
+    vector = np.zeros(SCENES, dtype=np.float32)
+    vector[key % SCENES] = 1.0
+    at = FIRST + dt.timedelta(hours=key * 0.5 if hours is None else hours)
+    return Shot(key, at, 0.6, vector=vector, look=look)
+
+
+def _candidate(kind: str, **more: Any) -> Candidate:
+    facts = {'day': 1, 'month': 5, 'year': 2026, 'days': 1} | more.pop('facts', {})
+    return Candidate(
+        kind, f'{kind}:1', dt.date(2026, 5, 1), dt.date(2026, 5, 1), 40, facts, entity_key=1, **more
+    )
+
+
+def _plan(
+    monkeypatch: pytest.MonkeyPatch,
+    c: Candidate,
+    pool: Sequence[Shot],
+    held: Sequence[writes.HeldPhoto] = (),
+    existing: Any = None,
+) -> Any:
+    async def pool_of(*_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
+        return shots.Pool(tuple(pool), {}), {}
+
+    async def featured(*_a: Any) -> None:
+        return None
+
+    async def held_by(*_a: Any) -> list[writes.HeldPhoto]:
+        return list(held)
+
+    async def nothing(*_a: Any, **_k: Any) -> dict[int, list[Any]]:
+        return {}
+
+    async def no_subjects(*_a: Any, **_k: Any) -> tuple[()]:
+        return ()
+
+    monkeypatch.setattr(builder, '_pool', pool_of)
+    monkeypatch.setattr(builder.shots, 'featured_photos', featured)
+    monkeypatch.setattr(builder.writes, 'held_by_photos', held_by)
+    monkeypatch.setattr(builder, 'read_meanings', nothing)
+    monkeypatch.setattr(builder.about, 'subjects_of', no_subjects)
+    return asyncio.run(
+        builder._plan(
+            None,  # type: ignore[arg-type]
+            CTX,
+            c,
+            existing,
+            history=HISTORY,
+            loaded=None,
+            templates=load_templates('en'),
+            language='en',
+            vlm_titles='off',
+            now=NOW,
+        )
+    )
+
+
+def _held(
+    kind: str, keys: range, cover: int | None = None, entity: int = 90
+) -> list[writes.HeldPhoto]:
+    return [writes.HeldPhoto(entity, kind, k, k == cover) for k in keys]
+
+
+def _keys(draft: Any) -> set[int]:
+    return {p.shot.photo_key for p in draft.chosen.picks}
+
+
+POOL = [_shot(k) for k in range(60)]
+
+
+def test_an_aggregate_is_chosen_without_the_photos_an_event_memory_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    draft = _plan(monkeypatch, _candidate('person', person_key=3), POOL, _held('event', range(30)))
+    assert _keys(draft)
+    assert _keys(draft).isdisjoint(range(30))
+
+
+def test_a_month_yields_to_the_event_and_the_person_before_it_in_the_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _held('event', range(10)) + _held('person', range(10, 20), entity=91)
+    draft = _plan(
+        monkeypatch, _candidate('period', facts={'unit': 'month', 'days': 31}), POOL, held
+    )
+    assert _keys(draft).isdisjoint(range(20))
+
+
+def test_an_aggregate_with_too_few_other_photos_is_not_made(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _held('event', range(54))  # six photos are left, the floor is eight
+    assert _plan(monkeypatch, _candidate('person', person_key=3), POOL, held) == builder.DULL
+
+
+def test_an_event_keeps_the_photos_an_aggregate_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    draft = _plan(monkeypatch, _candidate('event'), POOL, _held('person', range(30)))
+    assert _keys(draft) & set(range(30))
+
+
+def test_a_memory_does_not_yield_to_its_own_stored_picks(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = _held('event', range(30), entity=7)  # the stored memory of this very candidate
+    draft = _plan(
+        monkeypatch,
+        _candidate('person', person_key=3),
+        POOL,
+        held,
+        existing=SimpleNamespace(entity_key=7),
+    )
+    assert _keys(draft) & set(range(30))
+
+
+def test_a_routine_single_day_needs_a_full_memory_of_moments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    day = [_shot(k, hours=k * 0.2) for k in range(30)]  # 21 moments are left after the look floor
+    assert _plan(monkeypatch, _candidate('event'), day) == builder.DULL
+    away = replace(_candidate('event'), away_from_home=True)
+    assert _plan(monkeypatch, away, day) != builder.DULL
+    reunion = replace(_candidate('event'), graph=GraphFacts(reunion=1.0))
+    assert _plan(monkeypatch, reunion, day) != builder.DULL
+    stay = _candidate('event', facts={'days': 3})
+    assert _plan(monkeypatch, stay, day) != builder.DULL
+    full = [_shot(k, hours=k * 0.2) for k in range(40)]
+    assert _plan(monkeypatch, _candidate('event'), full) != builder.DULL

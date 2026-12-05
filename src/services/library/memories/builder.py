@@ -33,7 +33,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
 from src.domain.graph_triggers import KNOWN_BASES
 from src.domain.meaning_evidence import leader, supported
-from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
+from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin, yields_to
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
@@ -374,8 +374,12 @@ async def _plan(
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
     featured = await shots.featured_photos(session, ctx.project, c, ctx.eligibility)
+    held = await writes.held_by_photos(session, ctx.project, [s.photo_key for s in pool.shots])
+    mine = None if existing is None else existing.entity_key
+    held = [h for h in held if h.entity_key != mine]
+    yielded = {h.photo_key for h in held if h.kind in yields_to(c.kind)}
     cut = curate(
-        pool.shots,
+        [s for s in pool.shots if s.photo_key not in yielded],
         int(c.facts.get('days', 1)),
         profile,
         featured,
