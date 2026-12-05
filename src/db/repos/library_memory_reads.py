@@ -39,6 +39,19 @@ if TYPE_CHECKING:
 OWNING = ('assigned', 'confirmed')
 
 
+NOT_ABOUT_EXCLUDED = (
+    'AND NOT EXISTS (SELECT 1 FROM entity_relations a WHERE a.project_id = :project '
+    "AND a.relation = 'about' AND a.src_key = d.entity_key "
+    'AND (a.dst_key = ANY(CAST(:excluded_persons AS bigint[])) '
+    "OR EXISTS (SELECT 1 FROM entity_relations g WHERE g.project_id = :project AND g.relation = 'member' "
+    'AND g.src_key = a.dst_key AND g.dst_key = ANY(CAST(:excluded_persons AS bigint[])))))'
+)
+"""The one anti-join of every memory list and pick (``knowledge_graph_plan.md`` section 11, rule 3): a memory is not
+served when it is about a person a ``block`` or ``hide`` rule keeps out, or about a group with one among its members.
+Appended to a ``WHERE`` over ``memory_details d`` with the bound values ``project`` and ``excluded_persons``; the
+``about`` rows are the primary key's prefix (the memory, the relation), and the members of a group its prefix too."""
+
+
 def and_conjuncts(where: Sequence[str]) -> str:
     """The eligibility conjuncts as `` AND a AND b`` to append to a ``WHERE``; every statement of the
     memories engine joins them this one way."""

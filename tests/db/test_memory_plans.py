@@ -76,6 +76,8 @@ bounded by the entity, and the planner takes whichever its statistics make cheap
 MEMORIES = 2_000
 EVENTS = 300
 PEOPLE = 100
+EXCLUDED = [9_000_001, 9_000_002]
+"""Persons a rule keeps out (keys no entity holds): the anti-join of every list and pick statement takes them."""
 FACE_EVERY = 5
 """One photo in five holds a face."""
 
@@ -125,6 +127,14 @@ def library(pg):
                 "e.project_id, g, 'chapter ' || g FROM entities e, generate_series(0, 3) g "
                 "WHERE e.project_id = %s AND e.kind = 'memory'",
                 (project,),
+            )
+            conn.execute(
+                'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, support, '
+                "analyser_id, built_on) SELECT m.project_id, m.entity_key, 'about', p.entity_key, 1, '{}', %s, "
+                'current_date FROM entities m JOIN LATERAL (SELECT entity_key FROM entities WHERE project_id = %s '
+                "AND kind = 'person' ORDER BY entity_key LIMIT 1) p ON true "
+                "WHERE m.project_id = %s AND m.kind = 'memory'",
+                (gen, project, project),
             )
             for kind, count in (('memory', MEMORIES), ('event', EVENTS)):
                 conn.execute(
@@ -444,6 +454,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     after=None,
                     limit=51,
+                    excluded=EXCLUDED,
                 ),
             )
             # a title query: the keys come from the word index through ``op_collections_matching``
@@ -458,6 +469,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     after=None,
                     limit=51,
+                    excluded=EXCLUDED,
                     title_q=title_prefix_query('n1'),
                 ),
             )
@@ -475,6 +487,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     where=members_where,
                     params=params,
+                    excluded=EXCLUDED,
                 ),
             )
             await step(
@@ -488,6 +501,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     where=members_where,
                     params=params,
+                    excluded=EXCLUDED,
                     title_q=title_prefix_query('n1'),
                 ),
             )
@@ -495,7 +509,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'list kinds',
                 MEMBERS_OF_ENTITY,
                 views.kind_counts(
-                    session, project, state=None, stage='ready', where=members_where, params=params
+                    session,
+                    project,
+                    state=None,
+                    stage='ready',
+                    where=members_where,
+                    params=params,
+                    excluded=EXCLUDED,
                 ),
             )
             await step(
@@ -509,6 +529,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='draft',
                     where=members_where,
                     params=params,
+                    excluded=EXCLUDED,
                 ),
             )
             await step(

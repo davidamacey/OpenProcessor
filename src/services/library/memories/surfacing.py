@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from src.schemas.curation.memories_profile import MemoriesProfileBody
+    from src.services.library.memories.eligibility import Eligibility
     from src.tasks.runtime.context import JobContext
 
 REACH: Final = 8
@@ -114,8 +115,7 @@ async def _best(
     day: dt.date,
     profile: MemoriesProfileBody,
     recent: set[int],
-    where: Any,
-    params: Mapping[str, Any],
+    e: Eligibility,
 ) -> list[Scored]:
     """The best ``REACH x max_new_per_day`` memories with a reason, best first, from a keyset walk of the
     catalogue that keeps only that many."""
@@ -125,7 +125,13 @@ async def _best(
     after: tuple[dt.date, int] | None = None
     while True:
         page = await repo.candidate_page(
-            session, project, excluded=sorted(recent), where=where, params=params, after=after
+            session,
+            project,
+            excluded=sorted(recent),
+            excluded_persons=e.excluded_persons,
+            where=e.member_where,
+            params=e.params,
+            after=after,
         )
         found = await _score_page(session, project, day, page, walk)
         best = heapq.nsmallest(keep, [*best, *found], key=lambda s: (-s.score, s.entity_key))
@@ -157,7 +163,7 @@ async def pick_day(project: uuid.UUID, day: dt.date) -> int:
         recent = await repo.recent_picks(
             session, project, day - dt.timedelta(days=surfacing.shown_days)
         )
-        best = await _best(session, project, day, profile, recent, e.member_where, e.params)
+        best = await _best(session, project, day, profile, recent, e)
         sets = await repo.photo_sets(session, project, [*(s.entity_key for s in best), *recent])
         seen_since = dt.datetime.combine(
             day - dt.timedelta(days=surfacing.shown_days), dt.time.min, tzinfo=dt.UTC

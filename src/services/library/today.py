@@ -83,7 +83,14 @@ async def get_today(session: AsyncSession, project: uuid.UUID) -> Today:
         }
         served = [p for p in served if p.entity_key in picked]
         drafts = await views.list_page(
-            session, project, state=None, kind=None, stage=DRAFT, after=None, limit=DRAFTS_LOOKED_AT
+            session,
+            project,
+            state=None,
+            kind=None,
+            stage=DRAFT,
+            after=None,
+            limit=DRAFTS_LOOKED_AT,
+            excluded=e.excluded_persons,
         )
         collecting = [d for d in drafts if d.state != 'dismissed']
         sentences = {

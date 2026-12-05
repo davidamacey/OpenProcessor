@@ -11,8 +11,9 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memories8
 * T2, ``recent_picks``: the same primary key, ``surfaced_on`` greater than a day, for the keys shown lately.
 * T3, ``last_surfaced``: ``ix_memory_surfaced_entity (entity_key, surfaced_on DESC)``, one probe per key.
 * ``candidate_page``: ``ix_memory_details_period`` (project, newest period first, keyset), the primary key of
-  ``entity_state``, and a probe of ``membership_state`` by entity per memory (``LIMIT 1``) so a memory with no
-  eligible photo is not a candidate.
+  ``entity_state``, a probe of ``membership_state`` by entity per memory (``LIMIT 1``) so a memory with no
+  eligible photo is not a candidate, and a probe of the memory's ``about`` rows (the primary key of
+  ``entity_relations``) so a memory about an excluded person is not.
 * ``photo_sets``: the primary key of ``memory_member_details`` (it leads with ``entity_key``).
 * ``insert_picks``: the primary key of ``memory_surfaced``. ``mark_opened``: ``uq_entities_entity_id``, then
   the primary key of ``memory_surfaced``.
@@ -26,13 +27,13 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import text
 
 from src.config.advisory_locks import LIBRARY_TODAY_PICK
-from src.db.repos.library_memory_reads import and_conjuncts
+from src.db.repos.library_memory_reads import NOT_ABOUT_EXCLUDED, and_conjuncts
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +107,7 @@ def candidate_sql(where: Sequence[str]) -> str:
         f'{and_conjuncts(where)} LIMIT 1) shown ON true '
         "WHERE d.project_id = :project AND d.stage = 'ready' AND es.state <> 'dismissed' "
         'AND d.entity_key <> ALL(CAST(:excluded AS bigint[])) '
+        f'{NOT_ABOUT_EXCLUDED} '
         'AND (CAST(:after_start AS date) IS NULL '
         'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '
         'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT :limit'
@@ -147,18 +149,21 @@ async def candidate_page(
     project: uuid.UUID,
     *,
     excluded: Sequence[int],
+    excluded_persons: Collection[int],
     where: Sequence[str],
     params: Mapping[str, Any],
     after: tuple[dt.date, int] | None,
 ) -> list[CandidateRow]:
     """A page of at most :data:`CANDIDATE_PAGE` memories the pick may choose, newest period first, after a
-    keyset position; ``excluded`` are the memories shown lately."""
+    keyset position; ``excluded`` are the memories shown lately and ``excluded_persons`` the persons no memory
+    about them (or about a group with one of them) may be picked for."""
     rows = await session.execute(
         text(candidate_sql(where)),
         {
             **params,
             'project': project,
             'excluded': sorted(set(excluded)),
+            'excluded_persons': sorted(set(excluded_persons)),
             'after_start': None if after is None else after[0],
             'after_key': 0 if after is None else after[1],
             'limit': CANDIDATE_PAGE,
