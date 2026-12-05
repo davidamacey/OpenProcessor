@@ -71,7 +71,7 @@ async def list_duplicate_files(
 )
 async def merge_near_copies(body: CleanupMergeRequest) -> CleanupMergeResult:
     """Keep the best photo of each named stack of near copies (or of all of them): it takes the others'
-    albums, keywords, favourite, captions and agreed place, and they go to the trash, as one operation
+    albums, keywords, favorite, captions and agreed place, and they go to the trash, as one operation
     (`op_id` undoes it). A stack a trained model used, in the test holdout, holding a pick on another
     photo or held by another change is left whole and listed with its reason. `dry_run` changes
     nothing; more than 200 stacks run as a job (`job_id`; 409 `job_busy` while one runs)."""

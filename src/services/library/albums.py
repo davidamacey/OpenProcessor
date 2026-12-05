@@ -75,7 +75,7 @@ def is_favourites(project: uuid.UUID, album_id: str) -> bool:
 
 def read_only_album() -> Exception:
     return rejection(
-        409, 'read_only', 'the Favourites album is the hearted photos: it cannot be changed'
+        409, 'read_only', 'the Favorites album is the hearted photos: it cannot be changed'
     )
 
 
@@ -160,7 +160,7 @@ async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
     return Album(
         album_id=favourites_album_id(project),
         kind='favourites',
-        title='Favourites',
+        title='Favorites',
         description=None,
         cover_url=None if first is None else picture_thumbnail_url(project_api_base(), first),
         sort='taken_desc',

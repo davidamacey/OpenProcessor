@@ -144,7 +144,7 @@
   "json_schema": {
     "$defs": {
       "AssistAttributeWire": {
-        "description": "One suggested attribute: a pack-declared ``key``, its normalised\n``value`` and the VLM's confidence.",
+        "description": "One suggested attribute: a pack-declared ``key``, its normalized\n``value`` and the VLM's confidence.",
         "properties": {
           "confidence": {
             "enum": [

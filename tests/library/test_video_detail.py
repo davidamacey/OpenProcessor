@@ -58,7 +58,7 @@ async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words
     got = await _detail()
     assert got.analysis is not None
     assert (got.analysis.state, got.analysis.windows_total) == ('waiting', 10)
-    assert got.analysis.words == 'Waiting to be analysed.'
+    assert got.analysis.words == 'Waiting to be analyzed.'
 
 
 async def test_with_no_video_engine_ready_the_detail_says_analysis_is_not_running_and_what_to_do(

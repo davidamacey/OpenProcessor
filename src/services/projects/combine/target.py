@@ -60,7 +60,7 @@ async def require_existing_target(slug: str) -> ProjectRecord:
         raise rejection(
             422,
             'target_is_library',
-            f"'{slug}' is a library: photos are sent to a labelling project",
+            f"'{slug}' is a library: photos are sent to a labeling project",
             project=slug,
         )
     made_by_send = record.status == 'building' and (record.origin or {}).get('kind') == SEND_ORIGIN

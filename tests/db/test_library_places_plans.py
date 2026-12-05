@@ -119,7 +119,7 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('nearest town of 50 positions', 'ix_geo_places_point', _nearest),
     ('country outline of 50 positions', 'ix_geo_country_shapes_box', _country),
     ('open geocoder rows', 'ix_analysis_ledger_open', _pending),
-    ('countries of the favourites', 'ix_photo_state_favourite', _places('country', None, favourite=True)),
+    ('countries of the favorites', 'ix_photo_state_favourite', _places('country', None, favourite=True)),
     ('regions of a country', 'ix_photo_places_filter|ix_photo_state_favourite', _places('admin1', 'country', favourite=True)),
     ('towns of a region', 'ix_photo_places_filter', _places('locality', 'admin1')),
     ('the place filter', 'ix_photo_places_filter', _filter_where),

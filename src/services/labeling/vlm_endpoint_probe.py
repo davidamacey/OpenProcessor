@@ -275,7 +275,7 @@ class _Probe:
             self.issue(
                 'vlm_vision_answer_wrong',
                 'warning',
-                message='The endpoint accepted an image but did not name its colour.',
+                message='The endpoint accepted an image but did not name its color.',
             )
 
     async def many_images(self) -> None:

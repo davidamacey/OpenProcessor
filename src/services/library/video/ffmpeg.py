@@ -62,7 +62,7 @@ _ENCODER = (
     'OpenEncodeSessionEx failed',
     'Cannot load libcuda',
     'Cannot load libnvcuvid',
-    'Failed to initialise CUDA',
+    'Failed to initialise CUDA',  # uk-ok: ffmpeg's own stderr text
     'CUDA_ERROR_NO_DEVICE',
     'Error while opening encoder',
     'Encoder not found',

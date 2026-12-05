@@ -1,7 +1,7 @@
 """Curation router sub-module: the library's albums (``{L}`` is ``/library`` of a project).
 
 Thin adapters over :mod:`src.services.library.albums` and :mod:`src.services.library.album_members`.
-The Favourites album is served in the list and by id and answers every change with ``409 read_only``.
+The Favorites album is served in the list and by id and answers every change with ``409 read_only``.
 Every route needs a library project (``409 project_not_library``).
 """
 
@@ -51,7 +51,7 @@ def _conflict(album_id: str, exc: RevisionConflictError) -> HTTPException:
 
 @router.get('/library/albums', response_model=Albums, tags=[TAG], dependencies=LIBRARY)
 async def list_albums(session: DbSessionDep, page: Annotated[PageQuery, Query()]) -> Albums:
-    """The albums: the Favourites album first (on the first page, besides `limit` albums), then the
+    """The albums: the Favorites album first (on the first page, besides `limit` albums), then the
     albums with the most photos."""
     try:
         return await albums.list_albums(session, current_project_id(), page.cursor, page.limit)
@@ -76,7 +76,7 @@ async def get_album(session: DbSessionDep, album_id: str) -> Album:
 @router.patch('/library/albums/{album_id}', response_model=Album, tags=[TAG], dependencies=LIBRARY)
 async def patch_album(album_id: str, body: AlbumPatch) -> Album:
     """Rename, describe, set the cover (one of its photos) or the sort. 409 `revision_conflict` when
-    `expected_revision` is behind; 409 `read_only` for the Favourites album."""
+    `expected_revision` is behind; 409 `read_only` for the Favorites album."""
     try:
         return await albums.patch_album(current_project_id(), album_id, body)
     except RevisionConflictError as exc:

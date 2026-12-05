@@ -252,6 +252,6 @@ def test_from_project_clone_is_read_only_and_never_writes_to_source(
 def test_the_schema_names_the_jobs_a_field_serves_in_words(app_client: TestClient) -> None:
     fields = app_client.get(f'{PREFIX}/schema').json()['fields']
     used = {f['field']: f['used_by'] for f in fields if f['used_by']}
-    assert used['class_system'] == ['Auto-labelling', 'Labelling runs']
+    assert used['class_system'] == ['Auto-labeling', 'Labeling runs']
     for jobs in used.values():
         assert all('_' not in job and job[0].isupper() for job in jobs), jobs

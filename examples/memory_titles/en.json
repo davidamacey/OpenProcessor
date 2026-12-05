@@ -193,7 +193,7 @@
       "-": {"plain": "{month} {year}"}
     },
     "theme": {
-      "-": {"plain": "Favourite moments"},
+      "-": {"plain": "Favorite moments"},
       "snow": {
         "plain": "Snow days",
         "place": "Snow in {place}, over the years",

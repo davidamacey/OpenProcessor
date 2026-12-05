@@ -84,7 +84,9 @@ def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str)
 
 def test_licence_and_gating_agree() -> None:
     for entry in load_catalog():
-        assert _bash(f'vlm_catalog_field {entry.id} licence').strip() == entry.license
+        assert (
+            _bash(f'vlm_catalog_field {entry.id} licence').strip() == entry.license
+        )  # uk-ok: the catalog column
         assert (_bash(f'vlm_catalog_field {entry.id} gated').strip() == 'true') is entry.gated
 
 

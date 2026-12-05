@@ -1,6 +1,6 @@
 """Curation router sub-module: the accuracy audit.
 
-``POST /audit/start`` draws a stratified sample of machine-labelled crops, the
+``POST /audit/start`` draws a stratified sample of machine-labeled crops, the
 ``audit`` review queue (``GET /review/audit``) lists the drawn crops still waiting for a
 human (who labels them through the normal label routes) and ``GET /audit/report`` reports
 how often the detector and the VLM agreed with those human labels. See
@@ -38,7 +38,7 @@ async def audit_start(body: AuditStartRequest, session: DbSessionDep) -> dict[st
         raise api_error(
             409,
             'audit_no_candidates',
-            'no machine-labelled crop with a detector answer is eligible',
+            'no machine-labeled crop with a detector answer is eligible',
         )
     return result
 

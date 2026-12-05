@@ -200,7 +200,7 @@ _TEXT_READER_LABELS: dict[str, str] = {
     'both': 'VLM and OCR',
 }
 _TEXT_RECOGNIZER_LABELS: dict[str, str] = {
-    'ocr': 'Text detector and recogniser',
+    'ocr': 'Text detector and recognizer',
     'line_reader': 'Line reader (the whole cut is one line)',
 }
 _TEXT_READER_NEEDS_VLM: frozenset[str] = frozenset({'vlm', 'vlm_then_ocr', 'both'})

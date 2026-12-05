@@ -186,7 +186,7 @@ SHARE_UNKNOWN_USER_WORDS: Final = (
     'That person is not on this server, has not set up their sign-in yet, or cannot be added.'
 )
 SHARE_UNKNOWN_GROUP_WORDS: Final = 'That group does not exist, or it is not yours.'
-SHARE_FAVOURITES_WORDS: Final = 'The Favourites album is your hearted photos and cannot be shared. Make an album of them to share.'
+SHARE_FAVOURITES_WORDS: Final = 'The Favorites album is your hearted photos and cannot be shared. Make an album of them to share.'
 SHARE_TOO_MANY_GRANTS_WORDS: Final = 'An album can be shared with at most {grants} people and groups. Remove one before adding another.'
 GRANT_NOT_FOUND_WORDS: Final = 'This album is not shared with that person or group.'
 NOTHING_SHARED_WITH_ME_WORDS: Final = 'No one has shared an album with you yet.'

@@ -52,7 +52,7 @@ LIBRARY_OPEN_ROUTES: dict[str, str] = {
     '/assist_loop_presets': 'assist loop preset documents (settings)',
     '/vlm/endpoints': 'the VLM activation of the project (settings)',
     '/vlm/policy': 'the VLM policy of the project (settings)',
-    '/models': 'the model catalogue and sharing (the Models page)',
+    '/models': 'the model catalog and sharing (the Models page)',
     '/embedding': 'the embedding spaces of the project (settings)',
     '/meaning_sets': 'meaning set documents of the library things (settings)',
     '/culling_profiles': 'culling profile documents of the library (settings)',

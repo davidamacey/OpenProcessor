@@ -203,7 +203,7 @@ def test_a_resume_works_from_the_stored_set_even_when_the_cohort_changed(
     resumed = client.post(URL, json={'percent': 20})
 
     assert resumed.json()['n_frozen'] == 3
-    assert _held(cohort) == [0, 1, 2], 'the item labelled after the freeze began is not held out'
+    assert _held(cohort) == [0, 1, 2], 'the item labeled after the freeze began is not held out'
 
 
 def test_a_concurrent_post_is_refused_while_the_first_holds_the_freeze(

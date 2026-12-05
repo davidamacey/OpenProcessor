@@ -101,7 +101,7 @@ def _crops(api_client: Any, count: int) -> list[str]:
             found.append(crop_id)
         if len(found) == count:
             return found
-    raise AssertionError('the harness has too few unlabelled noise crops left')
+    raise AssertionError('the harness has too few unlabeled noise crops left')
 
 
 @pytest.fixture

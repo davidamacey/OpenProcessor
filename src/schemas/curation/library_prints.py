@@ -3,7 +3,7 @@
 Spec: chapter 12's ``INTERFACE.md`` sections 5, 6, 10, 11 and 12 (the stored document, the layout
 rules, the served words, the routes and these models). Ids are wire ids, never integer keys; every
 geometry is in millimetres from the top-left corner of the trim box (a slot's ``crop`` is a
-normalised rectangle of the oriented photo); every colour is opaque ``#rrggbb`` (no alpha: the shops
+normalized rectangle of the oriented photo); every color is opaque ``#rrggbb`` (no alpha: the shops
 want no transparency). A job route answers ``JobRefWire`` (``config_common``); the base classes and
 example helpers come from ``library_organise`` (one copy).
 
@@ -505,7 +505,7 @@ class PrintText(LibraryResponse):
 
 
 class PrintShape(LibraryResponse):
-    """A filled or stroked rectangle (a page colour, a calendar grid line)."""
+    """A filled or stroked rectangle (a page color, a calendar grid line)."""
 
     model_config = example(
         box_mm=[0.0, 0.0, 210.0, 210.0], fill='#ffffff', stroke=None, stroke_pt=0.0

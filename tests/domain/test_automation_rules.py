@@ -171,7 +171,7 @@ def test_a_run_is_one_library_operation_with_a_sentence_for_each_action() -> Non
     assert line({**base, 'action': 'add_keyword', 'target': 'Paperwork'}).endswith(
         'keyword Paperwork'
     )
-    assert line({**base, 'action': 'set_favourite'}).endswith('Made 12 photos favourites')
+    assert line({**base, 'action': 'set_favourite'}).endswith('Made 12 photos favorites')
     assert line({'n_photos': 1, 'action': 'archive'}) == 'Rule: Archived 1 photo'
 
 

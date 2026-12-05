@@ -56,7 +56,7 @@ JOB_STATUS_LABELS: dict[str, str] = {
     'completed': 'Completed',
     'completed_with_errors': 'Completed with errors',
     'failed': 'Failed',
-    'cancelled': 'Cancelled',
+    'cancelled': 'Canceled',
 }
 
 #: Why an item counts toward ``locked_skipped`` (the rule is

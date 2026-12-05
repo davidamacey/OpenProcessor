@@ -138,7 +138,7 @@ class RepresentativeBox(LibraryResponse):
     bbox_norm: list[float] = Field(
         min_length=4,
         max_length=4,
-        description='[x1, y1, x2, y2], normalised 0..1 in the source image.',
+        description='[x1, y1, x2, y2], normalized 0..1 in the source image.',
     )
     thumbnail_url: str
     same_text_as: str = Field(

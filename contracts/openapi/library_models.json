@@ -2177,7 +2177,7 @@
                 "type": "null"
               }
             ],
-            "description": "The catalogue name of the model, or null.",
+            "description": "The catalog name of the model, or null.",
             "title": "Model Label"
           },
           "note": {
@@ -3905,7 +3905,7 @@
           },
           "tone": {
             "default": "neutral",
-            "description": "Served colour of `status`.",
+            "description": "Served color of `status`.",
             "enum": [
               "ok",
               "warn",
@@ -4334,7 +4334,7 @@
           },
           "tone": {
             "default": "neutral",
-            "description": "Served colour of `state`.",
+            "description": "Served color of `state`.",
             "enum": [
               "ok",
               "warn",
@@ -7565,7 +7565,7 @@
       },
       "ColourChoice": {
         "additionalProperties": false,
-        "description": "One colour of the `colour` filter. The names are served; none is fixed in the client.",
+        "description": "One color of the `colour` filter. The names are served; none is fixed in the client.",
         "examples": [
           {
             "label": "Red",
@@ -7584,7 +7584,7 @@
             "type": "string"
           },
           "swatch": {
-            "description": "A CSS colour for the chip.",
+            "description": "A CSS color for the chip.",
             "title": "Swatch",
             "type": "string"
           }
@@ -7599,7 +7599,7 @@
       },
       "ColourChoices": {
         "additionalProperties": false,
-        "description": "The colours the library can be filtered by, with how many photos have none read yet\n(photos ingested before colours were read keep none until they are ingested again).",
+        "description": "The colors the library can be filtered by, with how many photos have none read yet\n(photos ingested before colors were read keep none until they are ingested again).",
         "examples": [
           {
             "colours": [
@@ -7609,7 +7609,7 @@
                 "swatch": "#d32f2f"
               }
             ],
-            "sentence": "1,200 photos have no colours yet; ingest them again to give them some.",
+            "sentence": "1,200 photos have no colors yet; ingest them again to give them some.",
             "without_colours": 1200,
             "without_colours_capped": false
           }
@@ -7647,7 +7647,7 @@
       },
       "ColourPhotos": {
         "additionalProperties": false,
-        "description": "The photos that clearly show one colour, strongest first (a photo of equal strength, the newest added).",
+        "description": "The photos that clearly show one color, strongest first (a photo of equal strength, the newest added).",
         "examples": [
           {
             "colour": "red",
@@ -7683,7 +7683,7 @@
         ],
         "properties": {
           "colour": {
-            "description": "The colour name, as `GET {L}/colours` serves it.",
+            "description": "The color name, as `GET {L}/colours` serves it.",
             "title": "Colour",
             "type": "string"
           },
@@ -7737,7 +7737,7 @@
       },
       "ColourPhotosQuery": {
         "additionalProperties": false,
-        "description": "The other library filter terms narrow the list; its `colour` term must stay empty, the colour is the path.",
+        "description": "The other library filter terms narrow the list; its `colour` term must stay empty, the color is the path.",
         "examples": [
           {
             "limit": 100,
@@ -7815,7 +7815,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -9068,7 +9068,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -10559,7 +10559,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -11437,7 +11437,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sentence when the rule's person has faces that are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "description": "A sentence when the rule's person has faces that are hard to recognize (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
             "title": "Identity Note"
           },
           "last_sweep_at": {
@@ -11569,7 +11569,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sentence when the person's faces are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "description": "A sentence when the person's faces are hard to recognize (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
             "title": "Identity Note"
           },
           "rule": {
@@ -12757,7 +12757,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "event": {
@@ -17329,7 +17329,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "event": {
@@ -18237,7 +18237,7 @@
           },
           "questions": {
             "default": "off",
-            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognise are sent as typed.",
+            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognize are sent as typed.",
             "enum": [
               "off",
               "local",
@@ -18268,7 +18268,7 @@
           },
           "search_translation": {
             "default": "local",
-            "description": "What may translate the words a search leaves after its chips: `off`; `local`: the words are translated by the model on this computer; a name, place or date the search recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as text; a name, place or date the search recognised is not sent; words it did not recognise are sent as typed.",
+            "description": "What may translate the words a search leaves after its chips: `off`; `local`: the words are translated by the model on this computer; a name, place or date the search recognized is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as text; a name, place or date the search recognized is not sent; words it did not recognize are sent as typed.",
             "enum": [
               "off",
               "local",
@@ -23018,7 +23018,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the library has no analysed track yet (the starter tracks are fetched and analysed on first use)."
+            "description": "Null when the library has no analyzed track yet (the starter tracks are fetched and analyzed on first use)."
           }
         },
         "required": [
@@ -23299,12 +23299,12 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "context": {
             "default": "timeline",
-            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one colour, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "title": "Context",
             "type": "string"
           },
@@ -25779,7 +25779,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -29029,7 +29029,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -29855,7 +29855,7 @@
           {
             "attribution_sentence": "Places of interest by the Overture Maps Foundation (https://overturemaps.org).",
             "install": null,
-            "licence_sentence": "The names come from Overture Maps places, which carry three permissive licences.",
+            "licence_sentence": "The names come from Overture Maps places, which carry three permissive licenses.",
             "loaded": null,
             "offer": {
               "download_label": "about 150 MB",
@@ -31738,7 +31738,7 @@
       },
       "PrintShape": {
         "additionalProperties": false,
-        "description": "A filled or stroked rectangle (a page colour, a calendar grid line).",
+        "description": "A filled or stroked rectangle (a page color, a calendar grid line).",
         "examples": [
           {
             "box_mm": [
@@ -33234,7 +33234,7 @@
               }
             ],
             "default": null,
-            "description": "The video analysis backlog; null when there are no videos to analyse."
+            "description": "The video analysis backlog; null when there are no videos to analyze."
           }
         },
         "required": [
@@ -34068,7 +34068,7 @@
         ],
         "properties": {
           "bbox_norm": {
-            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "description": "[x1, y1, x2, y2], normalized 0..1 in the source image.",
             "items": {
               "type": "number"
             },
@@ -35157,7 +35157,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -38599,7 +38599,7 @@
       },
       "SharedPhoto": {
         "additionalProperties": false,
-        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
         "examples": [
           {
             "added_by": {
@@ -39266,7 +39266,7 @@
             },
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
             "state": "saved",
-            "title": "Summer favourites"
+            "title": "Summer favorites"
           },
           {
             "calendar_event": {
@@ -39583,7 +39583,7 @@
               },
               "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
               "state": "saved",
-              "title": "Summer favourites"
+              "title": "Summer favorites"
             },
             "n_photos": 3,
             "op_id": "op-7"
@@ -39644,7 +39644,7 @@
                 }
               ]
             },
-            "title": "Summer favourites"
+            "title": "Summer favorites"
           }
         ],
         "properties": {
@@ -39717,7 +39717,7 @@
                 },
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "saved",
-                "title": "Summer favourites"
+                "title": "Summer favorites"
               }
             ],
             "total": 1,
@@ -40731,7 +40731,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -41853,7 +41853,7 @@
       },
       "TextHintLine": {
         "additionalProperties": false,
-        "description": "One line of text the phone read, with its box (normalised ``x1, y1, x2, y2``).",
+        "description": "One line of text the phone read, with its box (normalized ``x1, y1, x2, y2``).",
         "examples": [
           {
             "box": [
@@ -42221,7 +42221,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "event": {
@@ -42892,7 +42892,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "date": {
@@ -43284,7 +43284,7 @@
       },
       "TimelineMotion": {
         "additionalProperties": false,
-        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised.",
+        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalized.",
         "examples": [
           {
             "from": [
@@ -43546,7 +43546,7 @@
               }
             ],
             "default": null,
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "cursor": {
@@ -46878,7 +46878,7 @@
             "state": "analysing",
             "windows_done": 2,
             "windows_total": 5,
-            "words": "Analysing this video."
+            "words": "Analyzing this video."
           }
         ],
         "properties": {
@@ -46904,7 +46904,7 @@
               }
             ],
             "default": null,
-            "description": "Served words for the time left on this video while it is analysed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
+            "description": "Served words for the time left on this video while it is analyzed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
             "title": "Eta Words"
           },
           "poster_t_s": {
@@ -47169,7 +47169,7 @@
               "state": "analysing",
               "windows_done": 2,
               "windows_total": 5,
-              "words": "Analysing this video."
+              "words": "Analyzing this video."
             },
             "bitrate_bps": 45000000,
             "captions": [
@@ -47788,7 +47788,7 @@
             "type": "string"
           },
           "note": {
-            "description": "The served sentence when no one is listed, e.g. not yet analysed; else empty.",
+            "description": "The served sentence when no one is listed, e.g. not yet analyzed; else empty.",
             "title": "Note",
             "type": "string"
           },

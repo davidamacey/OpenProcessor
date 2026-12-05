@@ -130,12 +130,12 @@ def test_a_video_tile_says_why_it_has_no_poster_and_a_photo_or_an_analysed_video
         }
         return cast('RowMapping', {**base, **kw})
 
-    assert _analysis_words(tile(), analysing_on=True) == 'Waiting to be analysed'
-    assert _analysis_words(tile(analysis_started=True), analysing_on=True) == 'Analysing'
+    assert _analysis_words(tile(), analysing_on=True) == 'Waiting to be analyzed'
+    assert _analysis_words(tile(analysis_started=True), analysing_on=True) == 'Analyzing'
     assert (
-        _analysis_words(tile(analysis_state='failed'), analysing_on=True) == 'Could not be analysed'
+        _analysis_words(tile(analysis_state='failed'), analysing_on=True) == 'Could not be analyzed'
     )
-    assert _analysis_words(tile(), analysing_on=False) == 'Not analysed'
+    assert _analysis_words(tile(), analysing_on=False) == 'Not analyzed'
     assert _analysis_words(tile(analysed=True, analysis_state='done'), analysing_on=True) is None
     assert _analysis_words(tile(media_kind='photo'), analysing_on=True) is None
 

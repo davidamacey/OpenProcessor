@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 CLASS_SORT_LABELS: dict[str, str] = {
     'class_name': 'Class',
     'class_id': 'ID',
-    'count': 'Total (labelled)',
+    'count': 'Total (labeled)',
     'validated_count': 'Validated',
     'trainable': 'Trainable',
     'aug_target': 'Aug target',

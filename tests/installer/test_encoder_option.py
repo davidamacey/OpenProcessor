@@ -327,7 +327,7 @@ def test_any_other_answer_refuses(shimmed: Shimmed) -> None:
     args = [a for a in TTY_ARGS if a not in ('--bind', '0.0.0.0')]
     rc, _, err = run_with_tty(shimmed, args, 'yes', b"Type 'accept' to use MobileCLIP2-S2: ")
     assert rc == 9
-    assert 'licence not accepted' in err
+    assert 'license not accepted' in err
 
 
 def test_a_rerun_keeps_the_encoder_and_the_other_option_says_each_library_needs_a_re_embed(

@@ -42,7 +42,7 @@ STATUS_LABELS: dict[str, str] = {
     'completed': 'Completed',
     'completed_with_errors': 'Completed with errors',
     'failed': 'Failed',
-    'cancelled': 'Cancelled',
+    'cancelled': 'Canceled',
     'interrupted': 'Interrupted',
     'undoing': 'Undoing',
     'undone': 'Undone',

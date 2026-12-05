@@ -688,7 +688,7 @@ def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_co
     assert (row['analyser_id'], row['sharpness'], row['exposure'], row['colours_read']) == (
         4, None, None, False,
     )  # fmt: skip
-    assert _rows_of(answer).colours == {7: ()}, 'a failed branch leaves the photo no colour rows'
+    assert _rows_of(answer).colours == {7: ()}, 'a failed branch leaves the photo no color rows'
 
 
 def test_a_signals_branch_that_ran_or_was_not_asked_for_writes_no_failure_row() -> None:

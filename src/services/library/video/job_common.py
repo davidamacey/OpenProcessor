@@ -51,7 +51,7 @@ SENTENCES: Final = {
     'out_of_space': 'there was no room to prepare the video',
     'timeout': 'preparing the video took too long',
     'encoder_unavailable': 'the media service cannot convert video here',
-    'cancelled': 'preparing the video was cancelled',
+    'cancelled': 'preparing the video was canceled',
     'store_unavailable': 'the file store could not be reached to prepare the video',
 }
 

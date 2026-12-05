@@ -31,7 +31,7 @@ SENTENCES: Final = {
     'unsupported_audio': 'the music file is not audio the server can read',
     'model_unavailable': 'the beat model is not in this image',
     'encoder_unavailable': 'the render service cannot decode audio here',
-    'timeout': 'analysing the music took too long',
+    'timeout': 'analyzing the music took too long',
 }
 
 
@@ -82,5 +82,5 @@ async def run(ctx: JobContext) -> dict[str, Any]:
         )
     if not stored:
         await asyncio.to_thread(store.delete_prefix, beats_key)
-        return {'skipped': 'the track was deleted while it was analysed'}
+        return {'skipped': 'the track was deleted while it was analyzed'}
     return {'bpm': analysis.bpm, 'beats': len(analysis.beats), 'duration_s': analysis.duration_s}

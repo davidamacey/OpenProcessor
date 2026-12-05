@@ -267,7 +267,7 @@ async def build_embedding_space(
     capacity: CapacityDep,
     idempotency_key: IdempotencyKey = None,
 ) -> EmbeddingSpaceStartResponse:
-    """Re-start a failed or cancelled build, or backfill documents a ready space lacks. 409
+    """Re-start a failed or canceled build, or backfill documents a ready space lacks. 409
     `job_busy` while another job works on the space."""
     result = await start.build_again(
         session,

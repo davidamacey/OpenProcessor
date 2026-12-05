@@ -21,7 +21,7 @@ from src.services.curation.training_set import RevisionConflictError, UnknownDet
 @router.get('/training_set', response_model=TrainingSetResponse, tags=['Training set'])
 async def get_training_set_route(session: DbSessionDep) -> TrainingSetResponse:
     """The detectors of the project, whether each one's objects are in the training set, and how
-    many objects and labelled objects each holds."""
+    many objects and labeled objects each holds."""
     return await service.read_training_set(session, current_project_id())
 
 

@@ -386,7 +386,7 @@ async def pause_job(
         if not _kind(before.kind).pausable:
             raise rejection(409, 'job_not_pausable', f'{before.kind} jobs cannot be paused')
         if before.status == js.CANCELLING:
-            raise rejection(409, 'job_cancelling', f'job {job_id} is being cancelled')
+            raise rejection(409, 'job_cancelling', f'job {job_id} is being canceled')
         if before.status in js.TERMINAL:
             raise rejection(409, 'job_finished', f'job {job_id} already {before.status}')
         moved = await session.run_sync(lambda sync: repo.pause(sync, job_id, reason))

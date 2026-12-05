@@ -1,7 +1,7 @@
 """Albums shared with the person, as the phone feed carries them (chapter 17, INTERFACE sections 0 and 8).
 
 A shared row carries only what chapter 15's ``SharedAlbum`` and ``SharedPhoto`` carry under the share's
-``details`` choice: never a text line, a face box, a favourite flag, a pick, a note or a person's name. A
+``details`` choice: never a text line, a face box, a favorite flag, a pick, a note or a person's name. A
 field a choice withholds is null, never a placeholder. The rows are read-only on the phone; they are filled
 by chapter 15's read path, not by the owner's phone view. ``SharedAlbumSet`` is the snapshot sent first on
 every stream: the app drops every shared album, member and cached file whose ``share_id`` is not in it

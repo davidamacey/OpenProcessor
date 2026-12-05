@@ -645,7 +645,7 @@ class BookPlanner:
             found = self._valid_sequence(valid, strict=strict)
             if found is not None:
                 return found
-        msg = 'the programme found no page sequence'
+        msg = 'the program found no page sequence'
         raise PrintLayoutError('print_too_few_photos', msg)
 
     def _valid_sequence(

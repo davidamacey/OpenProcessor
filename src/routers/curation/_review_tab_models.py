@@ -55,12 +55,12 @@ class ReviewTab(BaseModel):
     id: str
     label: str
     description: str
-    filters: list[str] = Field(description='Query parameters the tab honours.')
+    filters: list[str] = Field(description='Query parameters the tab honors.')
     filter_defaults: dict[str, Any] = Field(
         description='Value the tab applies when a parameter is omitted.'
     )
     filter_specs: list[ReviewFilterSpec] = Field(
-        description='Self-describing spec for each honoured filter with a fixed value set.'
+        description='Self-describing spec for each honored filter with a fixed value set.'
     )
     count: int = Field(
         description='Items the queue matches under the filter the request carried; at least this '

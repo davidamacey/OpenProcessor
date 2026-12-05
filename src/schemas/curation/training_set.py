@@ -20,7 +20,7 @@ class TrainingSetDetector(BaseModel):
         description='Objects this detector gave a box to (a lower bound when capped).'
     )
     n_labelled: int = Field(
-        description='Of those, the objects a person labelled and did not leave out '
+        description='Of those, the objects a person labeled and did not leave out '
         '(a lower bound when capped).'
     )
     counts_capped: bool = Field(description='Both counts stopped at the cap: more exist.')

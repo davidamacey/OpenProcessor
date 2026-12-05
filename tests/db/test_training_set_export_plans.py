@@ -156,7 +156,7 @@ def test_the_unlabeled_count_with_a_choice_keeps_the_photo_index(planned: Planne
     assert rows_read(plan) <= 10 * TOTAL_CAP, plan
 
 
-@pytest.mark.skipif(bool(SEED_PROJECT), reason='the gate seed holds a handful of analysers')
+@pytest.mark.skipif(bool(SEED_PROJECT), reason='the gate seed holds a handful of analyzers')
 def test_the_analyser_lookup_reads_the_identity_index(planned: Planned) -> None:
     plan = explain_sql(
         planned.conn,

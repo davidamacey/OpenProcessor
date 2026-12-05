@@ -6824,7 +6824,7 @@
     },
     "/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbour search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbor search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_faces_recognize_post",
         "parameters": [
           {
@@ -6882,7 +6882,7 @@
     },
     "/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbor search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_faces_search_post",
         "parameters": [
           {
@@ -9015,13 +9015,13 @@
             }
           },
           {
-            "description": "Match on any word of the query (prefix/substring); false matches the whole recognised line verbatim",
+            "description": "Match on any word of the query (prefix/substring); false matches the whole recognized line verbatim",
             "in": "query",
             "name": "fuzzy",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Match on any word of the query (prefix/substring); false matches the whole recognised line verbatim",
+              "description": "Match on any word of the query (prefix/substring); false matches the whole recognized line verbatim",
               "title": "Fuzzy",
               "type": "boolean"
             }
@@ -10053,7 +10053,7 @@
     },
     "/v1/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbour search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbor search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_v1_faces_recognize_post",
         "parameters": [
           {
@@ -10112,7 +10112,7 @@
     },
     "/v1/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbor search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_v1_faces_search_post",
         "parameters": [
           {
@@ -12066,13 +12066,13 @@
             }
           },
           {
-            "description": "Match on any word of the query (prefix/substring); false matches the whole recognised line verbatim",
+            "description": "Match on any word of the query (prefix/substring); false matches the whole recognized line verbatim",
             "in": "query",
             "name": "fuzzy",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Match on any word of the query (prefix/substring); false matches the whole recognised line verbatim",
+              "description": "Match on any word of the query (prefix/substring); false matches the whole recognized line verbatim",
               "title": "Fuzzy",
               "type": "boolean"
             }

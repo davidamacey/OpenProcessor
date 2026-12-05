@@ -65,7 +65,7 @@ def _query(name: str) -> str:
 _put(
     _repo('analysers'),
     'photo_only',
-    'the work list of an analyser kind: a video has its own analysis job, never the photo engine (fact 17)',
+    'the work list of an analyzer kind: a video has its own analysis job, never the photo engine (fact 17)',
     '_OPEN_OF_IMAGES',
     '_WORK_LIST',
     'newest_waiting_sql',
@@ -614,7 +614,7 @@ _BY_KEY = 'a read by photo key or image id for a caller that already holds the k
 _put(
     _repo('photo_reads'),
     'both',
-    'the project photo list and its reads by key: the labelling workspace lists what the project holds',
+    'the project photo list and its reads by key: the labeling workspace lists what the project holds',
     '_from',
     'page_statement',
     'count_photos',
@@ -866,7 +866,7 @@ _put(
 _put(
     _repo('library_colours'),
     'both',
-    'counts the photo_signals rows with no colours: the poster signals row of a video is one (fact 15)',
+    'counts the photo_signals rows with no colors: the poster signals row of a video is one (fact 15)',
     'WITHOUT_COLOURS_SQL',
 )
 _put(

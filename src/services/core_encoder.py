@@ -100,7 +100,7 @@ def _row(model_key: str, version: int | None = None) -> NewModelVersion:
         rows = [r for r in rows if r.version == version]
     if not rows:
         which = f' version {version}' if version is not None else ''
-        msg = f'the embedding catalogue has no available row for {model_key}{which}'
+        msg = f'the embedding catalog has no available row for {model_key}{which}'
         raise CoreEncoderError(msg)
     return max(rows, key=lambda r: r.version)
 
@@ -131,7 +131,7 @@ def use_of_version(model_key: str, version: int, target: Target) -> EncoderUse:
     """
     row = _row(model_key, version)
     if row.triton_image_model is None:
-        msg = f'the embedding catalogue row {model_key} v{version} has no image model'
+        msg = f'the embedding catalog row {model_key} v{version} has no image model'
         raise CoreEncoderError(msg)
     return _use(row, row.triton_image_model, target)
 

@@ -56,7 +56,7 @@ class AuditClassStat(BaseModel):
 
 
 class AuditReport(BaseModel):
-    audited: int = Field(description='Crops a human has labelled.')
+    audited: int = Field(description='Crops a human has labeled.')
     pending: int = Field(description='Drawn crops still waiting for a human.')
     min_per_class: int
     detector: list[AuditClassStat] = Field(

@@ -14,7 +14,7 @@ class SourceBackfillRequest(BaseModel):
         default=None,
         description="`capture`: EXIF time, camera and GPS under the project's location policy, for "
         'every photo that has none; `location_purge`: bring stored coordinates within the policy; '
-        "`source_version`: record each folder file's version so a later edit is recognised. "
+        "`source_version`: record each folder file's version so a later edit is recognized. "
         'Omitted: all three, in that order.',
         min_length=1,
     )

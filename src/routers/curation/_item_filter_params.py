@@ -139,7 +139,7 @@ def item_filter_query(
     audit_outcome: Annotated[
         list[AuditOutcome] | None,
         Query(
-            description='Audited crops a person labelled, by who was right (agree, '
+            description='Audited crops a person labeled, by who was right (agree, '
             'detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit '
             "report's counts, listed."
         ),

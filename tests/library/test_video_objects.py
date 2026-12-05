@@ -111,7 +111,7 @@ async def test_an_unanalysed_video_serves_no_objects_and_its_analysis_words_say_
     got = await _detail()
     assert got.objects == []
     assert got.analysis is not None
-    assert got.analysis.words == 'Waiting to be analysed.'
+    assert got.analysis.words == 'Waiting to be analyzed.'
 
 
 @pytest.mark.asyncio
@@ -236,5 +236,5 @@ def test_the_class_chip_and_the_typed_name_give_the_same_object_moments_under_bo
     assert chip[1] == {
         w.videos[0]: moments.Span('object', 1.0, 1.0, 4.0, 0.9),
         w.videos[1]: moments.Span('object', 2.0, 2.0, 6.0, 0.9),
-    }, 'a car-only video and the neighbour project dog have no moment'
+    }, 'a car-only video and the neighbor project dog have no moment'
     assert asyncio.run(read('unicorn')) == ((), {})

@@ -260,6 +260,6 @@ def refuse_cancelled(error: str) -> RequestRejectedError:
     """The refusal for a sign-in the person cancelled (``access_denied``) or Google refused."""
     if error == 'access_denied':
         return rejection(
-            400, 'oauth_cancelled', 'the Google sign-in was cancelled; nothing was connected'
+            400, 'oauth_cancelled', 'the Google sign-in was canceled; nothing was connected'
         )
     return rejection(502, 'oauth_exchange_failed', 'Google ended the sign-in without a code')

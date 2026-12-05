@@ -297,7 +297,7 @@ def later_detector_specs(
         if len(set(profile.letterbox_fill)) != 1:
             raise LaterDetectorFillError(
                 f'the later detector {profile.detector_model!r} has the letterbox fill '
-                f'{profile.letterbox_fill}; the engine fills its canvas with one grey'
+                f'{profile.letterbox_fill}; the engine fills its canvas with one gray'
             )
         specs.append(
             wire.ExtraDetectorSpec(
@@ -325,7 +325,7 @@ def require_engine_stage(service: CurationIngestService) -> None:
         raise EngineUnavailableError(msg)
     if detector_spec(service) is None:
         logger.warning('ingest_engine_fill_not_uniform', fill=service.profile.letterbox_fill)
-        msg = f'the main detector has the letterbox fill {service.profile.letterbox_fill}; the engine fills its canvas with one grey'
+        msg = f'the main detector has the letterbox fill {service.profile.letterbox_fill}; the engine fills its canvas with one gray'
         raise EngineUnavailableError(msg)
 
 

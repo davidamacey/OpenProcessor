@@ -51,7 +51,7 @@ def current_maintenance() -> MaintenanceState:
 
 @global_router.get('/backup', response_model=BackupOverview, tags=[TAG])
 async def get_backup(session: DbSessionDep) -> BackupOverview:
-    """Every backup target with its served state and colour, what it copies and leaves out, its last run,
+    """Every backup target with its served state and color, what it copies and leaves out, its last run,
     last good backup and size; the library kept from before a restore, and whether the server is in
     maintenance."""
     return await targets.overview(session, current_maintenance())
@@ -75,7 +75,7 @@ async def list_backup_runs(
     limit: LimitParam = DEFAULT_PAGE,
 ) -> BackupRuns:
     """What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served
-    sentence and colour. Paged by `cursor`; 404 for an unknown target."""
+    sentence and color. Paged by `cursor`; 404 for an unknown target."""
     try:
         return await targets.list_runs(session, target_id, cursor, limit)
     except CursorError as exc:

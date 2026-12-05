@@ -73,7 +73,7 @@ async def curation_events(
     ``{api}/events``).
 
     Every frame carries ``id: <xid>-<id>``; a reconnect with ``Last-Event-ID`` replays what was
-    missed. A cursor the server cannot honour (older than the 24 h retention, or from before a
+    missed. A cursor the server cannot honor (older than the 24 h retention, or from before a
     restore) gets one ``reset`` event first: reload state. A client that falls behind is dropped
     with a final ``reconnect`` event.
     """

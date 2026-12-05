@@ -1,0 +1,1 @@
+tests/test_served_words_spelling.py::test_a_served_string_is_spelt_the_british_way	contract: tests/test_served_words_spelling.py test_a_served_string_is_spelt_the_american_way, the same check renamed because it now keeps the American spelling

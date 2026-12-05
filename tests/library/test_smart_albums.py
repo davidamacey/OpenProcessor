@@ -272,7 +272,7 @@ async def test_store_list_evaluate_and_delete(world: dict[str, Any], bound_libra
     del bound_library
     project = world['project']
     body = SmartAlbumWrite(
-        title='Favourites', kind='smart_album', rule=LibraryRule.model_validate(FAVOURITES)
+        title='Favorites', kind='smart_album', rule=LibraryRule.model_validate(FAVOURITES)
     )
     async with async_session_factory()() as session:
         made = await smart_albums.create_smart_album(session, project, body)

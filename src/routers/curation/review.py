@@ -124,7 +124,7 @@ def _not_moved(exc: FilterNotMovedError) -> HTTPException:
 
 @router.get('/review/tabs', response_model=ReviewTabsResponse)
 async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[str, Any]:
-    """The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honours,
+    """The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honors,
     their ``filter_defaults`` and self-describing ``filter_specs``, and ``count``, the items the
     queue holds under the filter the request carries (the same filter ``GET /review/{queue}``
     takes), with ``count_capped`` and ``count_unknown`` as a list states its total. A queue whose

@@ -50,7 +50,7 @@ def test_a_colour_filter_asks_the_colour_rows_of_the_project_for_any_of_the_colo
     )
     assert ' AND pc.colour = ANY(CAST(:' in sql
     assert sql.endswith(' AS smallint[])))')
-    assert 'photo_signals' not in sql, 'the colours are rows of photo_colours'
+    assert 'photo_signals' not in sql, 'the colors are rows of photo_colours'
     assert 'op_photos_with_colours' not in sql
     assert '&&' not in sql
     values = list(built.params.values())
@@ -77,7 +77,10 @@ def test_a_list_without_a_colour_is_unchanged() -> None:
 
 
 def test_an_unknown_colour_is_refused_naming_the_served_list() -> None:
-    with pytest.raises(ValueError, match='black, white, grey, red'):
+    with pytest.raises(
+        ValueError,
+        match='black, white, grey, red',  # uk-ok: the served colour names
+    ):
         _where(colour=('teal',))
 
 
@@ -97,7 +100,10 @@ def test_the_condition_refuses_other_operators_fields_and_empty_lists() -> None:
 
 def test_the_wire_filter_refuses_an_unknown_colour_with_the_served_list() -> None:
     assert LibraryFilter(colour=['red', 'blue']).colour == ['red', 'blue']
-    with pytest.raises(ValidationError, match='black, white, grey, red') as refused:
+    with pytest.raises(
+        ValidationError,
+        match='black, white, grey, red',  # uk-ok: the served colour names
+    ) as refused:
         LibraryFilter(colour=['teal'])
     assert 'teal' in str(refused.value)
 
@@ -111,14 +117,14 @@ def test_the_wire_filter_refuses_an_unknown_colour_with_the_served_list() -> Non
         (
             0,
             False,
-            'Every photo has its colours. Pick a colour to find photos where it stands out.',
+            'Every photo has its colors. Pick a color to find photos where it stands out.',
         ),
-        (1, False, '1 photo has no colours yet; ingest it again to give it some.'),
-        (1_200, False, '1,200 photos have no colours yet; ingest them again to give them some.'),
+        (1, False, '1 photo has no colors yet; ingest it again to give it some.'),
+        (1_200, False, '1,200 photos have no colors yet; ingest them again to give them some.'),
         (
             100_000,
             True,
-            'At least 100,000 photos have no colours yet; ingest them again to give them some.',
+            'At least 100,000 photos have no colors yet; ingest them again to give them some.',
         ),
     ],
 )
@@ -344,7 +350,7 @@ def test_another_filter_term_narrows_the_ranked_list(world: PeopleWorld) -> None
 def test_the_served_colours_count_the_photos_ingested_before_colours(world: PeopleWorld) -> None:
     answer = world.run(lambda session: served.colour_choices(session, world.project))
     assert (answer.without_colours, answer.without_colours_capped) == (1, False)
-    assert answer.sentence == '1 photo has no colours yet; ingest it again to give it some.'
+    assert answer.sentence == '1 photo has no colors yet; ingest it again to give it some.'
 
 
 @pytest.mark.db

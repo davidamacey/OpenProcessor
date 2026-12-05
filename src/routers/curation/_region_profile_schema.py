@@ -92,10 +92,10 @@ _HELP: dict[str, str] = {
     'segmenter_text_prompt': 'The words the segmenter looks for, on one short line. Leave it empty to find regions without the segmenter.',
     'text_reader': 'Which reader fills the region text; none stores no text.',
     'text_recognizer': (
-        'What reads a region cut: the text detector and recogniser, or one model that reads the '
+        'What reads a region cut: the text detector and recognizer, or one model that reads the '
         'whole cut as one line.'
     ),
-    'text_line_reader_model': 'The line reader, when the recogniser is the line reader.',
+    'text_line_reader_model': 'The line reader, when the recognizer is the line reader.',
     'text_confusables': (
         'Characters a reader confuses, one per entry (for example O and 0). Used only to '
         'match text; the shown text is never rewritten.'

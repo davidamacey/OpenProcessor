@@ -160,7 +160,7 @@ def test_the_landmark_rule_takes_the_listed_classes_and_the_two_suffixes() -> No
 
 def test_a_manifest_with_an_odbl_licence_is_refused() -> None:
     bad = manifest(b'x', licences=['CDLA-Permissive-2.0', 'ODbL-1.0'])
-    with pytest.raises(poi.PointsDataError, match='licences'):
+    with pytest.raises(poi.PointsDataError, match='licenses'):
         poi.parse_manifest(bad)
 
 
@@ -1050,13 +1050,13 @@ def test_a_job_row_is_served_with_its_phase_and_state_in_words() -> None:
     assert (served.state_label, served.phase_label) == ('Running', 'Loading the places')
     assert (served.done, served.total) == (20_000, 4_417_512)
     failed = points_job._install(
-        points_repo.InstallJob(uuid.uuid4(), 'failed', {}, {}, 'the licence')
+        points_repo.InstallJob(uuid.uuid4(), 'failed', {}, {}, 'the license')
     )
     assert (failed.state_label, failed.phase, failed.done, failed.error) == (
         'Failed',
         None,
         0,
-        'the licence',
+        'the license',
     )
 
 

@@ -64,7 +64,7 @@ BackupVerifyMode = Literal['restore', 'check']
 """The two ways a person starts a verify: restore a copy on a scratch server, or read the repository's data.
 The schedule's own way, ``auto``, is never accepted from a person."""
 BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
-"""How a screen colours a state: served, so the frontend never names a state to pick a colour."""
+"""How a screen colors a state: served, so the frontend never names a state to pick a color."""
 MaintenanceLevel = Literal['off', 'read_only', 'offline']
 BucketVersioning = Literal['enabled', 'suspended', 'off', 'unknown']
 
@@ -271,7 +271,7 @@ class BackupRun(LibraryResponse):
     target_id: str = ''
     kind: BackupRunKind = 'backup'
     status: BackupRunStatus = 'running'
-    tone: BackupTone = Field(default='neutral', description='Served colour of `status`.')
+    tone: BackupTone = Field(default='neutral', description='Served color of `status`.')
     started_at: str | None = None
     finished_at: str | None = None
     bytes_added: int | None = Field(default=None, ge=0)
@@ -448,7 +448,7 @@ class BackupTarget(LibraryResponse):
     )
     enabled: bool = policy.DEFAULT_ENABLED
     state: BackupTargetState = 'never_run'
-    tone: BackupTone = Field(default='neutral', description='Served colour of `state`.')
+    tone: BackupTone = Field(default='neutral', description='Served color of `state`.')
     state_message: str = Field(default='', description='Served sentence for `state`.')
     schedule: BackupSchedule = Field(default_factory=BackupSchedule)
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)

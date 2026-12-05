@@ -108,8 +108,8 @@ async def list_assist_loop_node_members(
 @router.post('/assist/loops/{loop_id}/cancel', response_model=AssistLoopState)
 async def cancel_assist_loop(loop_id: str, session: DbSessionDep) -> AssistLoopState:
     """Stop a live loop after the requests in flight; what it wrote stays (roll it back to
-    undo). Cancel is final: a stopped loop that should continue is paused, not cancelled. A
-    loop still waiting for a worker is cancelled at once. 409 `job_finished` for a loop that
+    undo). Cancel is final: a stopped loop that should continue is paused, not canceled. A
+    loop still waiting for a worker is canceled at once. 409 `job_finished` for a loop that
     already ended."""
     return await service.cancel(session, loop_id)
 

@@ -33,7 +33,7 @@ class BulkIngestRequest(BaseModel):
     """Exactly one of ``folder`` and ``manifest`` (a path inside the API container,
     under a configured source root), ``s3`` (a bucket and prefix inside
     ``OP_S3_ALLOWED``) or ``source_id`` (a registered ingest source, whose own options
-    apply). Starting a source whose earlier run was interrupted, cancelled or finished
+    apply). Starting a source whose earlier run was interrupted, canceled or finished
     with failures resumes that run."""
 
     model_config = ConfigDict(extra='forbid')

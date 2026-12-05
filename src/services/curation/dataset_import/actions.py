@@ -32,7 +32,7 @@ class ImportActions(BaseModel):
 
 def cancel_blocker(state: dict[str, Any]) -> str | None:
     if state.get('status') == 'undoing':
-        return 'an undo cannot be cancelled'
+        return 'an undo cannot be canceled'
     if state.get('status') in ACTIVE_STATUSES:
         return None
     return 'the import is not running'
@@ -42,7 +42,7 @@ def resume_blocker(state: dict[str, Any]) -> str | None:
     if state.get('mode') == 'undo':
         return 'an undo run cannot be resumed'
     if state.get('status') not in RESUMABLE_STATUSES:
-        return 'only an interrupted, failed or cancelled import resumes'
+        return 'only an interrupted, failed or canceled import resumes'
     return None
 
 

@@ -490,7 +490,7 @@ def test_row_level_security_hides_every_foreign_row(
     projects = projects_of(leak_env.pg_conninfo)
     assert set(projects.values()) == {*SLUGS, LIBRARY_SLUG}, projects
     tables = scoped_tables(leak_env.pg_conninfo)
-    assert len(tables) > 40, f'the catalogue lists {len(tables)} project-scoped tables'
+    assert len(tables) > 40, f'the catalog lists {len(tables)} project-scoped tables'
     leaks, checks, armed = other_rows_hidden(
         leak_env.pg_conninfo, leak_env.pg_app_conninfo, tables, projects
     )

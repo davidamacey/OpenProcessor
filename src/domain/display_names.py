@@ -93,8 +93,8 @@ RUN_STATUS_LABELS: dict[str, str] = {
     'running': 'Running',
     'succeeded': 'Done',
     'failed': 'Failed',
-    'cancelled': 'Cancelled',
-    'cancelling': 'Cancelling',
+    'cancelled': 'Canceled',
+    'cancelling': 'Canceling',
 }
 
 

@@ -41,7 +41,7 @@ AUGMENTATION_PRESETS: tuple[AugmentationPreset, ...] = (
         'balanced_default',
         'Balanced (default)',
         'Broad, mild coverage: small rotation and affine shifts, brightness, '
-        'contrast and colour jitter, occasional shadows.',
+        'contrast and color jitter, occasional shadows.',
     ),
     AugmentationPreset(
         'outdoor_scene',

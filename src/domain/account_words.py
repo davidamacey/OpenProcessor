@@ -101,9 +101,9 @@ PIN_WORDS: Final[dict[str, str]] = {
 
 SCOPE_LABELS: Final[dict[str, tuple[str, str]]] = {
     'library.read': ('Read libraries', 'List and open photos, albums, people and places.'),
-    'library.write': ('Change libraries', 'Edit, organise and delete photos and albums.'),
+    'library.write': ('Change libraries', 'Edit, organize and delete photos and albums.'),
     'upload': ('Upload', 'Add photos.'),
-    'curation.read': ('Read workspaces', 'See labelling workspaces, items and models.'),
+    'curation.read': ('Read workspaces', 'See labeling workspaces, items and models.'),
     'curation.write': ('Change workspaces', 'Label, review, train and promote.'),
     'inference': ('Use the models', 'Detect, embed and read text on single images.'),
     'admin': ('Administer', 'Manage people, models and the server.'),
@@ -214,7 +214,7 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'user_disabled': 'Person disabled',
     'user_enabled': 'Person enabled',
     'user_delete_scheduled': 'Deletion scheduled',
-    'user_delete_cancelled': 'Deletion cancelled',
+    'user_delete_cancelled': 'Deletion canceled',
     'user_deleted': 'Person deleted',
     'source_roots_changed': 'Source folders changed',
     'oidc_claims_applied': 'Role or space set by the provider',

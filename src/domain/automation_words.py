@@ -20,7 +20,7 @@ TRIGGER_LABELS: Final[Mapping[str, str]] = {
 ACTION_LABELS: Final[Mapping[str, str]] = {
     'add_to_album': 'Add to an album',
     'add_keyword': 'Add a keyword',
-    'set_favourite': 'Make a favourite',
+    'set_favourite': 'Make a favorite',
     'archive': 'Archive',
 }
 
@@ -38,7 +38,7 @@ RUN_BUSY: Final = (
 )
 RUN_KIND_LABEL: Final = 'Run of a rule'
 FAVOURITES_ALBUM: Final = (
-    'The Favourites album is kept by the favourite mark; use the Make a favourite action.'
+    'The Favorites album is kept by the favorite mark; use the Make a favorite action.'
 )
 
 
@@ -75,7 +75,7 @@ def run_sentence(params: Mapping[str, object]) -> str:
         case 'add_keyword':
             return f'Gave {photos} the keyword {params.get("target") or ""}'.rstrip()
         case 'set_favourite':
-            return f'Made {photos} favourites'
+            return f'Made {photos} favorites'
         case 'archive':
             return f'Archived {photos}'
     return f'Changed {photos}'

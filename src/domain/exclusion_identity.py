@@ -23,7 +23,7 @@ import numpy as np
 _FILE: Final = Path(__file__).resolve().parents[1] / 'config' / 'exclusion_identity.json'
 
 LOW_IDENTITY_NOTE: Final = (
-    "This person's faces are hard to recognise, for example masked or blurred, so the rule may "
+    "This person's faces are hard to recognize, for example masked or blurred, so the rule may "
     'bring up more photos than usual for you to review.'
 )
 

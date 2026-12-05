@@ -341,6 +341,6 @@ async def test_a_failed_signals_branch_stores_the_rest(
     assert [(r['sharpness'], r['exposure'], r['colours_read']) for r in writes.signals] == [
         (None, None, False)
     ]
-    assert list(writes.colours.values()) == [[]], 'no colour rows for a photo that has none read'
+    assert list(writes.colours.values()) == [[]], 'no color rows for a photo that has none read'
     assert len(writes.faces) == 2
     assert sorted(writes.text) != []

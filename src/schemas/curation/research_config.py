@@ -98,7 +98,7 @@ class ClusterRefreshRule(_Strict):
         ge=0, description='Longest a run waits for ingest to go quiet, in seconds.'
     )
     retry_backoff_s: int = Field(
-        ge=0, description='Wait before retrying a run that failed or was cancelled, in seconds.'
+        ge=0, description='Wait before retrying a run that failed or was canceled, in seconds.'
     )
 
 

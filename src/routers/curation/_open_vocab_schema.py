@@ -39,7 +39,7 @@ _CORE = frozenset({'display_name', 'prompt', 'class_name', 'enabled', 'min_score
 
 _HELP: dict[str, str] = {
     'prompt': 'The words the segmenter looks for in the whole photo, for example "traffic cone".',
-    'class_name': 'The class the hits are saved as. Leave it empty to save them as unlabelled '
+    'class_name': 'The class the hits are saved as. Leave it empty to save them as unlabeled '
     'proposals named by the prompt.',
     'min_score': 'Hits scoring below this are dropped.',
     'min_area_frac': 'Boxes smaller than this fraction of the image are dropped.',

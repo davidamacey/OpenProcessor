@@ -377,5 +377,5 @@ async def test_a_stack_read_never_returns_another_projects_groups(library) -> No
             text('SELECT count(*) FROM near_dup_groups WHERE project_id <> :project'),
             {'project': project},
         )
-        assert found.scalar_one() == 0, 'row-level security hides the neighbour'
+        assert found.scalar_one() == 0, 'row-level security hides the neighbor'
         assert await repo.group_of_lineage(session, run, run) is None

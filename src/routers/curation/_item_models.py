@@ -43,7 +43,7 @@ class ItemTextLine(BaseModel):
 
 
 class AssistAttributeWire(BaseModel):
-    """One suggested attribute: a pack-declared ``key``, its normalised
+    """One suggested attribute: a pack-declared ``key``, its normalized
     ``value`` and the VLM's confidence."""
 
     key: str

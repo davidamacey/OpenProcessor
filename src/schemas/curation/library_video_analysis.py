@@ -77,7 +77,7 @@ class VideoAnalysis(LibraryResponse):
 
     model_config = example(
         state='analysing',
-        words='Analysing this video.',
+        words='Analyzing this video.',
         progress=0.4,
         windows_done=2,
         windows_total=5,
@@ -100,7 +100,7 @@ class VideoAnalysis(LibraryResponse):
     analysed_at: str | None = Field(description='UTC time the last window was stored; else null.')
     eta_words: str | None = Field(
         default=None,
-        description='Served words for the time left on this video while it is analysed, e.g. '
+        description='Served words for the time left on this video while it is analyzed, e.g. '
         '`About 2 minutes left.`; null when it is not running or no estimate is known.',
     )
     poster_t_s: float | None = Field(
@@ -199,7 +199,7 @@ class VideoPeople(LibraryResponse):
     image_id: str
     people: list[VideoPerson] = Field(max_length=MAX_PEOPLE_PER_VIDEO)
     note: str = Field(
-        description='The served sentence when no one is listed, e.g. not yet analysed; else empty.'
+        description='The served sentence when no one is listed, e.g. not yet analyzed; else empty.'
     )
 
 

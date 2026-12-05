@@ -60,7 +60,7 @@ class ClusterCard(TypedDict):
         ),
     ]
     label_agreement: Annotated[
-        float | None, Field(description="The top class's share of the labelled members.")
+        float | None, Field(description="The top class's share of the labeled members.")
     ]
     labelled_share: float | None
     is_unlabeled: bool

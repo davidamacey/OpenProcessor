@@ -45,8 +45,8 @@ FLAG_VOCABULARY: tuple[FlagDef, ...] = (
         'id': 'label_disagreement',
         'label': 'Label disagreement',
         'description': (
-            f'The labelled members name different classes: the top class covers under '
-            f'{LABEL_AGREEMENT_MIN:.0%} (at least {LABEL_DISAGREEMENT_MIN_LABELLED} labelled).'
+            f'The labeled members name different classes: the top class covers under '
+            f'{LABEL_AGREEMENT_MIN:.0%} (at least {LABEL_DISAGREEMENT_MIN_LABELLED} labeled).'
         ),
     },
     {

@@ -1,7 +1,7 @@
-"""The words a person reads are spelt the British way the product already uses ("Favourites",
-"Licence", "labelled") and name the things they label "objects": the files that write served sentences, labels and help carry no "labeled",
-"unlabeled" or "labeling" in a string a person can read (docstrings and the model prompts are not
-read by a person, and an identifier or a wire key keeps its name)."""
+"""The words a person reads are spelt the American way ("Favorites", "License", "labeled") and name
+the things they label "objects": the files that write served sentences, labels and help carry no
+"labelled", "unlabelled" or "labelling" in a string a person can read (docstrings and the model
+prompts are not read by a person, and an identifier or a wire key keeps its name)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ SERVED_WORDS = (
     'src/routers/curation/_region_profile_schema.py',
     'src/services/system_status.py',
 )
-AMERICAN = re.compile(r'\b(un)?label(ed|ing)\b', re.IGNORECASE)
+BRITISH = re.compile(r'\b(un)?label(led|ling)\b', re.IGNORECASE)
 
 
 def _read_by_a_person(tree: ast.AST) -> list[tuple[int, str]]:
@@ -50,12 +50,12 @@ def _read_by_a_person(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 @pytest.mark.parametrize('path', SERVED_WORDS)
-def test_a_served_string_is_spelt_the_british_way(path: str) -> None:
+def test_a_served_string_is_spelt_the_american_way(path: str) -> None:
     tree = ast.parse((ROOT / path).read_text(encoding='utf-8'))
     found = [
         f'{path}:{line}: {text!r}'
         for line, text in _read_by_a_person(tree)
-        if AMERICAN.search(text) and ' ' in text
+        if BRITISH.search(text) and ' ' in text
     ]
     assert not found, found
 

@@ -200,7 +200,7 @@ async def _check_ocr_models(
                 _issue(
                     'ocr_model_not_found',
                     'error',
-                    'the profile reads text but names no OCR recogniser (ocr_rec_model is empty)',
+                    'the profile reads text but names no OCR recognizer (ocr_rec_model is empty)',
                     field='ocr_rec_model',
                 )
             )

@@ -77,7 +77,7 @@ def split_pointer(pointer: str) -> tuple[str, ...]:
     if pointer == '':
         return ()
     if not pointer.startswith('/'):
-        raise ValueError(f'normalise: {pointer!r} is not a JSON pointer')
+        raise ValueError(f'normalize: {pointer!r} is not a JSON pointer')
     return tuple(s.replace('~1', '/').replace('~0', '~') for s in pointer[1:].split('/'))
 
 

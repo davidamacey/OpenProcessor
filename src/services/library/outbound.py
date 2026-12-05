@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 STORAGE_ENDPOINT_VAR = 'OP_STORAGE_S3_ENDPOINT'
 HF_HOST = 'huggingface.co'
-THIS_SERVER_MODEL = 'the labelling model on this server'
+THIS_SERVER_MODEL = 'the labeling model on this server'
 POINTS_HOST = "github.com (the project's releases)"
 GOOGLE_HOST = 'Google (accounts.google.com, www.googleapis.com)'
 _TRUE = frozenset({'1', 'true', 'yes', 'on'})

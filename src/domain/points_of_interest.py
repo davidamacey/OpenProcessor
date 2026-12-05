@@ -57,7 +57,7 @@ LANDMARK_SUFFIXES: Final = ('museum', 'place_of_worship')
 
 
 LICENCE_SENTENCE: Final = (
-    'The names come from Overture Maps places, which carry three permissive licences: '
+    'The names come from Overture Maps places, which carry three permissive licenses: '
     'CDLA Permissive 2.0, Apache 2.0 and CC0 1.0. None of them asks you to share your photos or this server.'
 )
 ATTRIBUTION_SENTENCE: Final = (
@@ -72,7 +72,7 @@ DOWNLOAD_BYTES: Final = 375_000_000
 LOADED_BYTES: Final = 730_000_000
 """Heap and GiST index of the world file (RN9a, extrapolated from 1,053,499 measured rows; the gate measures it)."""
 NOT_LOADED: Final = (
-    'Not downloaded. A photo names its town only. Downloading adds the nearest landmark within 100 metres, '
+    'Not downloaded. A photo names its town only. Downloading adds the nearest landmark within 100 meters, '
     'such as a park, a museum or a station.'
 )
 LOADED: Final = 'Loaded: about {rows} places of interest, {release}{countries}.'
@@ -197,7 +197,7 @@ def parse_manifest(raw: Mapping[str, Any]) -> Manifest:
         or not all(isinstance(x, str) and x in ACCEPTED_LICENCES for x in licences)
     ):
         raise PointsDataError(
-            f'the licences {licences!r} are not all among {sorted(ACCEPTED_LICENCES)}: refused'
+            f'the licenses {licences!r} are not all among {sorted(ACCEPTED_LICENCES)}: refused'
         )
     version = str(raw.get('dataset_version', ''))
     try:

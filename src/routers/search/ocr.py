@@ -40,7 +40,7 @@ async def search_by_ocr(
     fuzzy: bool = Query(
         True,
         description='Match on any word of the query (prefix/substring); false matches the '
-        'whole recognised line verbatim',
+        'whole recognized line verbatim',
     ),
 ) -> OCRSearchResponse:
     """

@@ -374,7 +374,7 @@ class ExclusionCreated(LibraryResponse):
     rule: ExclusionRule
     sweep_job_id: str | None = Field(description='Null for a rule that needs no sweep.')
     identity_note: str | None = Field(
-        description="A sentence when the person's faces are hard to recognise (masked, blurred), so the "
+        description="A sentence when the person's faces are hard to recognize (masked, blurred), so the "
         'rule may bring up more photos to review than usual; else null.'
     )
 
@@ -438,7 +438,7 @@ class ExclusionCoverage(LibraryResponse):
         description='Why photos wait without end (face detection is off), for a person rule; else null.'
     )
     identity_note: str | None = Field(
-        description="A sentence when the rule's person has faces that are hard to recognise (masked, "
+        description="A sentence when the rule's person has faces that are hard to recognize (masked, "
         'blurred), so the rule may bring up more photos to review than usual; else null.'
     )
     last_sweep_at: str | None

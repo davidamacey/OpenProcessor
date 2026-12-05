@@ -1,4 +1,4 @@
-"""The library's organising acts: marks, trash, restore, the trash list and the operations list.
+"""The library's organizing acts: marks, trash, restore, the trash list and the operations list.
 
 Thin adapters over :mod:`src.services.library`. One request is one operation; a large one answers a
 job id. Every route needs the bound project to be a library (``require_library``).
@@ -51,7 +51,7 @@ async def _act(act: PhotoAct, request: AnnotationsRequest | TrashRequest) -> Lib
     '/library/photos/annotations', response_model=LibraryOpResponse, dependencies=[LibraryGuard]
 )
 async def annotate_photos(request: AnnotationsRequest) -> LibraryOpResponse:
-    """Set favourite, pick, archive or hidden on a selection, as one operation. A photo already at
+    """Set favorite, pick, archive or hidden on a selection, as one operation. A photo already at
     the asked value is left alone. More than 200 photos run as a job (`job_id`)."""
     try:
         act = annotate_act(request.set_)

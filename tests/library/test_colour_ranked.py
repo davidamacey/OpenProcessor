@@ -31,6 +31,10 @@ RED = palette.index_of('red')
 
 # -- the order ----------------------------------------------------------------------------------
 
+SERVED_NAMES = 'black, white, grey, red'  # uk-ok: the served colour names
+ORDER_NEEDS_COLOUR = 'one colour: give order_key'  # uk-ok: names the order kind
+COLOUR_IN_PATH = 'the colour of this list is in the path'  # uk-ok: names the colour term
+
 
 def test_the_colour_order_lists_the_photos_of_the_colour_in_the_strength_index_order() -> None:
     built = query.build(SCOPE, query.ListSpec(LibraryFilterSpec(), 'colour', order_key=RED))
@@ -73,9 +77,9 @@ def test_the_colour_order_pages_by_keyset_on_strength_then_photo_key() -> None:
 
 
 def test_the_colour_order_needs_its_colour_and_no_other_order_takes_one() -> None:
-    with pytest.raises(ValueError, match='one colour: give order_key'):
+    with pytest.raises(ValueError, match=ORDER_NEEDS_COLOUR):
         query.build(SCOPE, query.ListSpec(LibraryFilterSpec(), 'colour'))
-    with pytest.raises(ValueError, match='order_key belongs to an order over an album or a colour'):
+    with pytest.raises(ValueError, match='order_key belongs to an order over an album or a color'):
         query.build(SCOPE, query.ListSpec(LibraryFilterSpec(), 'taken', order_key=RED))
 
 
@@ -109,11 +113,11 @@ def test_an_unknown_colour_is_422_and_names_the_served_colours() -> None:
     with pytest.raises(HTTPException) as refused:
         asyncio.run(library_search.get_colour_photos('teal', None, ColourPhotosQuery()))  # type: ignore[arg-type]  # refused before the session is read
     assert refused.value.status_code == 422
-    assert 'black, white, grey, red' in str(refused.value.detail)
+    assert SERVED_NAMES in str(refused.value.detail)
 
 
 def test_a_colour_term_beside_the_colour_of_the_path_is_refused() -> None:
-    with pytest.raises(ValueError, match='the colour of this list is in the path'):
+    with pytest.raises(ValueError, match=COLOUR_IN_PATH):
         asyncio.run(
             served.ranked_photos(None, PROJECT, 'red', ColourPhotosQuery(colour=['blue']))  # type: ignore[arg-type]  # refused before the session is read
         )

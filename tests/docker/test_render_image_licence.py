@@ -151,7 +151,7 @@ def test_the_render_target_takes_the_one_pinned_jellyfin_ffmpeg_and_ships_its_gp
     assert '/usr/bin/ffmpeg' not in render
     fetch = _stage('ffmpeg-fetch')
     assert fetch.count('ADD --checksum=sha256:') == 2, (
-        'the build and its licence text are hash-checked'
+        'the build and its license text are hash-checked'
     )
     assert 'jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz' in fetch
     code = [

@@ -110,7 +110,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 async def bakeoff_eval_datasets(
     source: Literal['export', 'external'] | None = None,
 ) -> EvalDatasetList:
-    """Eval datasets: every export with a labelled test split, plus frozen external sets.
+    """Eval datasets: every export with a labeled test split, plus frozen external sets.
 
     Class counts and test-split hashes are computed from the files; see
     ``src/services/curation/eval_datasets.py``.

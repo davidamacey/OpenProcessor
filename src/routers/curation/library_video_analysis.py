@@ -2,7 +2,7 @@
 
 Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md`` section 11):
 
-- ``POST {L}/videos/analyse``                 re-analyse the chosen videos (``JobRefWire``)
+- ``POST {L}/videos/analyse``                 re-analyze the chosen videos (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/captions/{caption_id}.vtt``  one caption track as WebVTT
 - ``POST {L}/videos/{image_id}/transcript/refresh``  read a transcript again, or send a failed one again (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
@@ -77,10 +77,10 @@ LIBRARY = [Depends(require_library)]
     dependencies=LIBRARY,
 )
 async def analyse_videos(body: LibrarySelection) -> JobRefWire:
-    """Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is
+    """Analyze the chosen videos again: their analysis starts over (a frame with a face a person confirmed is
     kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
     whose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is
-    already waiting or being analysed (it says how many), or there are more than 1,000."""
+    already waiting or being analyzed (it says how many), or there are more than 1,000."""
     return await reanalyse.start(current_project_id(), body)
 
 
@@ -179,7 +179,7 @@ async def post_motion_playback(image_id: str, body: PlaybackRequest) -> MotionPl
 )
 async def get_video_people_route(image_id: str, session: DbSessionDep) -> VideoPeople:
     """The people of one video with the spans of their face tracks, a person a hide rule names left out. A video
-    not yet analysed answers no one and says where its analysis stands; 404 for a video this library does not
+    not yet analyzed answers no one and says where its analysis stands; 404 for a video this library does not
     show (trashed, in the shut locked folder or unknown)."""
     project = current_project_id()
     async with project_tx(session, project):

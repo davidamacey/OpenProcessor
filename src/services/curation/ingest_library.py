@@ -289,7 +289,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         values = photo.answer.signals
         if values is not None or photo.answer.signals_failed:
             if analysers.signals is None:
-                raise ValueError('a photo carries signals but the group has no signals analyser')
+                raise ValueError('a photo carries signals but the group has no signals analyzer')
             signals.append(
                 {
                     'photo_key': photo.photo_key,

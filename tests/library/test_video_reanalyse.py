@@ -252,7 +252,7 @@ async def test_videos_that_all_have_a_live_analysis_say_they_are_already_waiting
     assert raised.value.status_code == 422
     assert raised.value.detail == {
         'error': 'videos_already_queued',
-        'message': '2 videos are already waiting for analysis or being analysed.',
+        'message': '2 videos are already waiting for analysis or being analyzed.',
     }
     assert started['reset'] == []
 
@@ -266,7 +266,7 @@ async def test_one_video_with_a_live_analysis_is_named_in_the_singular(
     with pytest.raises(RequestRejectedError) as raised:
         await reanalyse.start(PROJECT, _selection())
     assert raised.value.detail['message'] == (
-        '1 video is already waiting for analysis or being analysed.'
+        '1 video is already waiting for analysis or being analyzed.'
     )
 
 

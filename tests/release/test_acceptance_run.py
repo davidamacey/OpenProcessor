@@ -27,6 +27,8 @@ P = f'/curation/projects/{SLUG}'
 
 GOOD_DOCS = '<html><script src="/docs-assets/swagger-ui-bundle.js"></script></html>'
 
+LABELLED_SERIES = 'labelled project="acc-test"'  # uk-ok: the release script's wording
+
 
 def _building_then_active(polls: int) -> str:
     return 'building' if polls < 2 else 'active'
@@ -391,7 +393,7 @@ def _metrics_run(fake, tmp_path, *, total: int, project_label: str, args: tuple[
 def test_metrics_demands_the_project_label_within_the_label_cap(fake, tmp_path):
     proc, data = _metrics_run(fake, tmp_path, total=50, project_label='other')
     assert proc.returncode == 1
-    assert any('labelled project="acc-test"' in e for e in by_name(data)['metrics']['evidence'])
+    assert any(LABELLED_SERIES in e for e in by_name(data)['metrics']['evidence'])
 
 
 def test_metrics_accepts_other_above_the_label_cap_and_says_so(fake, tmp_path):
@@ -969,7 +971,7 @@ def test_confirm_labels_whole_photos_smallest_first(fake, tmp_path):
     for c in crops:
         by_photo.setdefault(c['image_id'], set()).add(c['crop_id'])
     chosen = {p for p, ids in by_photo.items() if ids & confirmed}
-    assert all(by_photo[p] <= confirmed for p in chosen), 'a chosen photo is only partly labelled'
+    assert all(by_photo[p] <= confirmed for p in chosen), 'a chosen photo is only partly labeled'
     assert 40 <= len(confirmed) < 40 + max(sizes)
     assert max(len(by_photo[p]) for p in chosen) <= min(
         len(ids) for p, ids in by_photo.items() if p not in chosen

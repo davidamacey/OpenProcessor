@@ -169,7 +169,7 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
     if status is ExportStatus.FAILED:
         message = f'Export failed: {row.error_message}'
     elif status is ExportStatus.CANCELLED:
-        message = 'Export cancelled'
+        message = 'Export canceled'
     elif status is ExportStatus.COMPLETED:
         message = f'Model {params.get("triton_name")} exported successfully'
     else:

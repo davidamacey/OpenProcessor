@@ -73,7 +73,7 @@ async def test_a_loop_is_served_to_its_own_project_only(
                 assert refused.value.status_code == 404, call.__name__
         with bind_project(records['alpha']):
             assert (await service.get_state(session, alpha_loop)).status == 'queued', (
-                'beta cancelled nothing'
+                'beta canceled nothing'
             )
 
 

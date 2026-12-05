@@ -2803,7 +2803,7 @@
         "type": "object"
       },
       "AssistAttributeWire": {
-        "description": "One suggested attribute: a pack-declared ``key``, its normalised\n``value`` and the VLM's confidence.",
+        "description": "One suggested attribute: a pack-declared ``key``, its normalized\n``value`` and the VLM's confidence.",
         "properties": {
           "confidence": {
             "enum": [
@@ -3911,7 +3911,7 @@
       "AuditGateClass": {
         "properties": {
           "audited": {
-            "description": "Human-labelled audited crops of this detector class.",
+            "description": "Human-labeled audited crops of this detector class.",
             "title": "Audited",
             "type": "integer"
           },
@@ -4031,7 +4031,7 @@
       "AuditReport": {
         "properties": {
           "audited": {
-            "description": "Crops a human has labelled.",
+            "description": "Crops a human has labeled.",
             "title": "Audited",
             "type": "integer"
           },
@@ -6190,7 +6190,7 @@
           },
           "tone": {
             "default": "neutral",
-            "description": "Served colour of `status`.",
+            "description": "Served color of `status`.",
             "enum": [
               "ok",
               "warn",
@@ -6601,7 +6601,7 @@
           },
           "tone": {
             "default": "neutral",
-            "description": "Served colour of `state`.",
+            "description": "Served color of `state`.",
             "enum": [
               "ok",
               "warn",
@@ -8880,7 +8880,7 @@
       },
       "BulkIngestRequest": {
         "additionalProperties": false,
-        "description": "Exactly one of ``folder`` and ``manifest`` (a path inside the API container,\nunder a configured source root), ``s3`` (a bucket and prefix inside\n``OP_S3_ALLOWED``) or ``source_id`` (a registered ingest source, whose own options\napply). Starting a source whose earlier run was interrupted, cancelled or finished\nwith failures resumes that run.",
+        "description": "Exactly one of ``folder`` and ``manifest`` (a path inside the API container,\nunder a configured source root), ``s3`` (a bucket and prefix inside\n``OP_S3_ALLOWED``) or ``source_id`` (a registered ingest source, whose own options\napply). Starting a source whose earlier run was interrupted, canceled or finished\nwith failures resumes that run.",
         "properties": {
           "batch_size": {
             "default": 16,
@@ -12866,7 +12866,7 @@
                 "type": "null"
               }
             ],
-            "description": "The top class's share of the labelled members.",
+            "description": "The top class's share of the labeled members.",
             "title": "Label Agreement"
           },
           "labelled_count": {
@@ -13892,7 +13892,7 @@
       },
       "ColourChoice": {
         "additionalProperties": false,
-        "description": "One colour of the `colour` filter. The names are served; none is fixed in the client.",
+        "description": "One color of the `colour` filter. The names are served; none is fixed in the client.",
         "examples": [
           {
             "label": "Red",
@@ -13911,7 +13911,7 @@
             "type": "string"
           },
           "swatch": {
-            "description": "A CSS colour for the chip.",
+            "description": "A CSS color for the chip.",
             "title": "Swatch",
             "type": "string"
           }
@@ -13926,7 +13926,7 @@
       },
       "ColourChoices": {
         "additionalProperties": false,
-        "description": "The colours the library can be filtered by, with how many photos have none read yet\n(photos ingested before colours were read keep none until they are ingested again).",
+        "description": "The colors the library can be filtered by, with how many photos have none read yet\n(photos ingested before colors were read keep none until they are ingested again).",
         "examples": [
           {
             "colours": [
@@ -13936,7 +13936,7 @@
                 "swatch": "#d32f2f"
               }
             ],
-            "sentence": "1,200 photos have no colours yet; ingest them again to give them some.",
+            "sentence": "1,200 photos have no colors yet; ingest them again to give them some.",
             "without_colours": 1200,
             "without_colours_capped": false
           }
@@ -13974,7 +13974,7 @@
       },
       "ColourPhotos": {
         "additionalProperties": false,
-        "description": "The photos that clearly show one colour, strongest first (a photo of equal strength, the newest added).",
+        "description": "The photos that clearly show one color, strongest first (a photo of equal strength, the newest added).",
         "examples": [
           {
             "colour": "red",
@@ -14002,7 +14002,7 @@
         ],
         "properties": {
           "colour": {
-            "description": "The colour name, as `GET {L}/colours` serves it.",
+            "description": "The color name, as `GET {L}/colours` serves it.",
             "title": "Colour",
             "type": "string"
           },
@@ -20789,7 +20789,7 @@
             "type": "string"
           },
           "licence_label": {
-            "description": "The licence in words, to show instead of `licence`.",
+            "description": "The license in words, to show instead of `licence`.",
             "title": "Licence Label",
             "type": "string"
           },
@@ -21393,7 +21393,7 @@
                 "type": "null"
               }
             ],
-            "description": "The run's job status (queued, running, succeeded, failed, cancelled ...).",
+            "description": "The run's job status (queued, running, succeeded, failed, canceled ...).",
             "title": "Run Status"
           },
           "run_status_label": {
@@ -22888,7 +22888,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sentence when the rule's person has faces that are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "description": "A sentence when the rule's person has faces that are hard to recognize (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
             "title": "Identity Note"
           },
           "last_sweep_at": {
@@ -23018,7 +23018,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sentence when the person's faces are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "description": "A sentence when the person's faces are hard to recognize (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
             "title": "Identity Note"
           },
           "rule": {
@@ -27008,7 +27008,7 @@
             "title": "Mlflow Public Url"
           },
           "project": {
-            "description": "The bound project slug, so a late response from a previously selected project can be recognised and dropped.",
+            "description": "The bound project slug, so a late response from a previously selected project can be recognized and dropped.",
             "title": "Project",
             "type": "string"
           },
@@ -35522,7 +35522,7 @@
                 "type": "null"
               }
             ],
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "title": "Colour"
           },
           "event": {
@@ -36446,7 +36446,7 @@
           },
           "questions": {
             "default": "off",
-            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognise are sent as typed.",
+            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognize are sent as typed.",
             "enum": [
               "off",
               "local",
@@ -36477,7 +36477,7 @@
           },
           "search_translation": {
             "default": "local",
-            "description": "What may translate the words a search leaves after its chips: `off`; `local`: the words are translated by the model on this computer; a name, place or date the search recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as text; a name, place or date the search recognised is not sent; words it did not recognise are sent as typed.",
+            "description": "What may translate the words a search leaves after its chips: `off`; `local`: the words are translated by the model on this computer; a name, place or date the search recognized is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as text; a name, place or date the search recognized is not sent; words it did not recognize are sent as typed.",
             "enum": [
               "off",
               "local",
@@ -43879,7 +43879,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the library has no analysed track yet (the starter tracks are fetched and analysed on first use)."
+            "description": "Null when the library has no analyzed track yet (the starter tracks are fetched and analyzed on first use)."
           }
         },
         "required": [
@@ -51738,7 +51738,7 @@
         "examples": [
           {
             "attribution_sentence": "Places of interest by the Overture Maps Foundation (https://overturemaps.org).",
-            "licence_sentence": "The names come from Overture Maps places, which carry three permissive licences.",
+            "licence_sentence": "The names come from Overture Maps places, which carry three permissive licenses.",
             "offer": {
               "download_label": "about 150 MB",
               "loaded_label": "about 730 MB",
@@ -53848,7 +53848,7 @@
       },
       "PrintShape": {
         "additionalProperties": false,
-        "description": "A filled or stroked rectangle (a page colour, a calendar grid line).",
+        "description": "A filled or stroked rectangle (a page color, a calendar grid line).",
         "examples": [
           {
             "box_mm": [
@@ -55959,7 +55959,7 @@
             "title": "Sort Cap"
           },
           "sort_options": {
-            "description": "The sorts `sort` accepts, labelled.",
+            "description": "The sorts `sort` accepts, labeled.",
             "items": {
               "$ref": "#/components/schemas/SortOption"
             },
@@ -55967,7 +55967,7 @@
             "type": "array"
           },
           "status_options": {
-            "description": "The statuses `status` filters on, in display order, labelled.",
+            "description": "The statuses `status` filters on, in display order, labeled.",
             "items": {
               "$ref": "#/components/schemas/SortOption"
             },
@@ -58021,7 +58021,7 @@
                 "type": "null"
               }
             ],
-            "description": "The video analysis backlog; null when there are no videos to analyse."
+            "description": "The video analysis backlog; null when there are no videos to analyze."
           }
         },
         "required": [
@@ -63415,7 +63415,7 @@
         ],
         "properties": {
           "bbox_norm": {
-            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "description": "[x1, y1, x2, y2], normalized 0..1 in the source image.",
             "items": {
               "type": "number"
             },
@@ -67154,7 +67154,7 @@
             "type": "object"
           },
           "filter_specs": {
-            "description": "Self-describing spec for each honoured filter with a fixed value set.",
+            "description": "Self-describing spec for each honored filter with a fixed value set.",
             "items": {
               "$ref": "#/components/schemas/ReviewFilterSpec"
             },
@@ -67162,7 +67162,7 @@
             "type": "array"
           },
           "filters": {
-            "description": "Query parameters the tab honours.",
+            "description": "Query parameters the tab honors.",
             "items": {
               "type": "string"
             },
@@ -73182,7 +73182,7 @@
       },
       "SharedPhoto": {
         "additionalProperties": false,
-        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
         "examples": [
           {
             "added_by": {
@@ -73895,7 +73895,7 @@
             },
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
             "state": "saved",
-            "title": "Summer favourites"
+            "title": "Summer favorites"
           },
           {
             "calendar_event": {
@@ -74199,7 +74199,7 @@
               },
               "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
               "state": "saved",
-              "title": "Summer favourites"
+              "title": "Summer favorites"
             },
             "n_photos": 3,
             "op_id": "op-7"
@@ -74260,7 +74260,7 @@
                 }
               ]
             },
-            "title": "Summer favourites"
+            "title": "Summer favorites"
           }
         ],
         "properties": {
@@ -74330,7 +74330,7 @@
                 },
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "saved",
-                "title": "Summer favourites"
+                "title": "Summer favorites"
               }
             ],
             "total": 1,
@@ -74426,7 +74426,7 @@
                 "type": "null"
               }
             ],
-            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy; `source_version`: record each folder file's version so a later edit is recognised. Omitted: all three, in that order.",
+            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy; `source_version`: record each folder file's version so a later edit is recognized. Omitted: all three, in that order.",
             "title": "Steps"
           }
         },
@@ -76479,7 +76479,7 @@
             "type": "string"
           },
           "level": {
-            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical, `off` is a service this deployment does not use (no labelling model set up), which is not a fault.",
+            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical, `off` is a service this deployment does not use (no labeling model set up), which is not a fault.",
             "enum": [
               "ok",
               "warning",
@@ -76515,7 +76515,7 @@
         "description": "The readiness of the deployment: the same probes as ``GET /ready``, always answered 200.",
         "properties": {
           "services": {
-            "description": "In the order to show: API, database, queue, inference server, library store, models, faces, disk, labelling model. The library store and the models appear once the services they need answer.",
+            "description": "In the order to show: API, database, queue, inference server, library store, models, faces, disk, labeling model. The library store and the models appear once the services they need answer.",
             "items": {
               "$ref": "#/components/schemas/SystemServiceRow"
             },
@@ -77080,7 +77080,7 @@
       },
       "TextHintLine": {
         "additionalProperties": false,
-        "description": "One line of text the phone read, with its box (normalised ``x1, y1, x2, y2``).",
+        "description": "One line of text the phone read, with its box (normalized ``x1, y1, x2, y2``).",
         "examples": [
           {
             "box": [
@@ -77651,7 +77651,7 @@
       },
       "TimelineMotion": {
         "additionalProperties": false,
-        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised.",
+        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalized.",
         "examples": [
           {
             "from": [
@@ -80057,7 +80057,7 @@
             "type": "string"
           },
           "n_labelled": {
-            "description": "Of those, the objects a person labelled and did not leave out (a lower bound when capped).",
+            "description": "Of those, the objects a person labeled and did not leave out (a lower bound when capped).",
             "title": "N Labelled",
             "type": "integer"
           },
@@ -81971,7 +81971,7 @@
             "state": "analysing",
             "windows_done": 2,
             "windows_total": 5,
-            "words": "Analysing this video."
+            "words": "Analyzing this video."
           }
         ],
         "properties": {
@@ -81996,7 +81996,7 @@
                 "type": "null"
               }
             ],
-            "description": "Served words for the time left on this video while it is analysed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
+            "description": "Served words for the time left on this video while it is analyzed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
             "title": "Eta Words"
           },
           "poster_t_s": {
@@ -82257,7 +82257,7 @@
               "state": "analysing",
               "windows_done": 2,
               "windows_total": 5,
-              "words": "Analysing this video."
+              "words": "Analyzing this video."
             },
             "bitrate_bps": 45000000,
             "captions": [
@@ -82870,7 +82870,7 @@
             "type": "string"
           },
           "note": {
-            "description": "The served sentence when no one is listed, e.g. not yet analysed; else empty.",
+            "description": "The served sentence when no one is listed, e.g. not yet analyzed; else empty.",
             "title": "Note",
             "type": "string"
           },
@@ -90177,7 +90177,7 @@
     },
     "/curation/backup": {
       "get": {
-        "description": "Every backup target with its served state and colour, what it copies and leaves out, its last run,\nlast good backup and size; the library kept from before a restore, and whether the server is in\nmaintenance.",
+        "description": "Every backup target with its served state and color, what it copies and leaves out, its last run,\nlast good backup and size; the library kept from before a restore, and whether the server is in\nmaintenance.",
         "operationId": "get_backup_curation_backup_get",
         "responses": {
           "200": {
@@ -90601,7 +90601,7 @@
     },
     "/curation/backup/targets/{target_id}/runs": {
       "get": {
-        "description": "What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served\nsentence and colour. Paged by `cursor`; 404 for an unknown target.",
+        "description": "What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served\nsentence and color. Paged by `cursor`; 404 for an unknown target.",
         "operationId": "list_backup_runs_curation_backup_targets__target_id__runs_get",
         "parameters": [
           {
@@ -92265,7 +92265,7 @@
     },
     "/curation/projects/{project}/assist/loops/{loop_id}/cancel": {
       "post": {
-        "description": "Stop a live loop after the requests in flight; what it wrote stays (roll it back to\nundo). Cancel is final: a stopped loop that should continue is paused, not cancelled. A\nloop still waiting for a worker is cancelled at once. 409 `job_finished` for a loop that\nalready ended.",
+        "description": "Stop a live loop after the requests in flight; what it wrote stays (roll it back to\nundo). Cancel is final: a stopped loop that should continue is paused, not canceled. A\nloop still waiting for a worker is canceled at once. 409 `job_finished` for a loop that\nalready ended.",
         "operationId": "cancel_assist_loop_curation_projects__project__assist_loops__loop_id__cancel_post",
         "parameters": [
           {
@@ -93565,7 +93565,7 @@
     },
     "/curation/projects/{project}/bakeoff/eval_datasets": {
       "get": {
-        "description": "Eval datasets: every export with a labelled test split, plus frozen external sets.\n\nClass counts and test-split hashes are computed from the files; see\n``src/services/curation/eval_datasets.py``.",
+        "description": "Eval datasets: every export with a labeled test split, plus frozen external sets.\n\nClass counts and test-split hashes are computed from the files; see\n``src/services/curation/eval_datasets.py``.",
         "operationId": "bakeoff_eval_datasets_curation_projects__project__bakeoff_eval_datasets_get",
         "parameters": [
           {
@@ -95668,7 +95668,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -95690,7 +95690,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -96852,7 +96852,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -96874,7 +96874,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -98276,7 +98276,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -98298,7 +98298,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -102007,7 +102007,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -102029,7 +102029,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -102558,7 +102558,7 @@
     },
     "/curation/projects/{project}/embedding/spaces/{space_key}/build": {
       "post": {
-        "description": "Re-start a failed or cancelled build, or backfill documents a ready space lacks. 409\n`job_busy` while another job works on the space.",
+        "description": "Re-start a failed or canceled build, or backfill documents a ready space lacks. 409\n`job_busy` while another job works on the space.",
         "operationId": "build_embedding_space_curation_projects__project__embedding_spaces__space_key__build_post",
         "parameters": [
           {
@@ -102848,7 +102848,7 @@
     },
     "/curation/projects/{project}/events": {
       "get": {
-        "description": "SSE stream of the bound project's events (global ``project: null`` events go to\n``{api}/events``).\n\nEvery frame carries ``id: <xid>-<id>``; a reconnect with ``Last-Event-ID`` replays what was\nmissed. A cursor the server cannot honour (older than the 24 h retention, or from before a\nrestore) gets one ``reset`` event first: reload state. A client that falls behind is dropped\nwith a final ``reconnect`` event.",
+        "description": "SSE stream of the bound project's events (global ``project: null`` events go to\n``{api}/events``).\n\nEvery frame carries ``id: <xid>-<id>``; a reconnect with ``Last-Event-ID`` replays what was\nmissed. A cursor the server cannot honor (older than the 24 h retention, or from before a\nrestore) gets one ``reset`` event first: reload state. A client that falls behind is dropped\nwith a final ``reconnect`` event.",
         "operationId": "curation_events_curation_projects__project__events_get",
         "parameters": [
           {
@@ -104117,7 +104117,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -104139,7 +104139,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -104876,7 +104876,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -104898,7 +104898,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -105777,7 +105777,7 @@
         ]
       },
       "post": {
-        "description": "Start a run over a folder, manifest, S3 bucket/prefix or registered source, or\nresume the interrupted, cancelled or partly failed run of the same source\n(``resumed: true``). One run per project at a time (409 ``bulk_ingest_busy``).",
+        "description": "Start a run over a folder, manifest, S3 bucket/prefix or registered source, or\nresume the interrupted, canceled or partly failed run of the same source\n(``resumed: true``). One run per project at a time (409 ``bulk_ingest_busy``).",
         "operationId": "start_bulk_ingest_curation_projects__project__ingest_bulk_post",
         "parameters": [
           {
@@ -108597,7 +108597,7 @@
     },
     "/curation/projects/{project}/library": {
       "get": {
-        "description": "Photo, video, track, favourite, album and place counts of the library, and how far the face\nand people signals have got (pending and failed photos; a skipped one counts as done).",
+        "description": "Photo, video, track, favorite, album and place counts of the library, and how far the face\nand people signals have got (pending and failed photos; a skipped one counts as done).",
         "operationId": "get_library_summary_curation_projects__project__library_get",
         "parameters": [
           {
@@ -108641,7 +108641,7 @@
     },
     "/curation/projects/{project}/library/albums": {
       "get": {
-        "description": "The albums: the Favourites album first (on the first page, besides `limit` albums), then the\nalbums with the most photos.",
+        "description": "The albums: the Favorites album first (on the first page, besides `limit` albums), then the\nalbums with the most photos.",
         "operationId": "list_albums_curation_projects__project__library_albums_get",
         "parameters": [
           {
@@ -108869,7 +108869,7 @@
         ]
       },
       "patch": {
-        "description": "Rename, describe, set the cover (one of its photos) or the sort. 409 `revision_conflict` when\n`expected_revision` is behind; 409 `read_only` for the Favourites album.",
+        "description": "Rename, describe, set the cover (one of its photos) or the sort. 409 `revision_conflict` when\n`expected_revision` is behind; 409 `read_only` for the Favorites album.",
         "operationId": "patch_album_curation_projects__project__library_albums__album_id__patch",
         "parameters": [
           {
@@ -110069,7 +110069,7 @@
     },
     "/curation/projects/{project}/library/calendar/accounts/google/complete": {
       "post": {
-        "description": "Finish the sign-in from the address Google sent the person back to (the loopback redirect, or\nthe address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired\nor foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`\nwhen the person cancelled.",
+        "description": "Finish the sign-in from the address Google sent the person back to (the loopback redirect, or\nthe address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired\nor foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`\nwhen the person canceled.",
         "operationId": "complete_google_sign_in_curation_projects__project__library_calendar_accounts_google_complete_post",
         "parameters": [
           {
@@ -111203,7 +111203,7 @@
     },
     "/curation/projects/{project}/library/cleanup/merge": {
       "post": {
-        "description": "Keep the best photo of each named stack of near copies (or of all of them): it takes the others'\nalbums, keywords, favourite, captions and agreed place, and they go to the trash, as one operation\n(`op_id` undoes it). A stack a trained model used, in the test holdout, holding a pick on another\nphoto or held by another change is left whole and listed with its reason. `dry_run` changes\nnothing; more than 200 stacks run as a job (`job_id`; 409 `job_busy` while one runs).",
+        "description": "Keep the best photo of each named stack of near copies (or of all of them): it takes the others'\nalbums, keywords, favorite, captions and agreed place, and they go to the trash, as one operation\n(`op_id` undoes it). A stack a trained model used, in the test holdout, holding a pick on another\nphoto or held by another change is left whole and listed with its reason. `dry_run` changes\nnothing; more than 200 stacks run as a job (`job_id`; 409 `job_busy` while one runs).",
         "operationId": "merge_near_copies_curation_projects__project__library_cleanup_merge_post",
         "parameters": [
           {
@@ -111257,7 +111257,7 @@
     },
     "/curation/projects/{project}/library/colours": {
       "get": {
-        "description": "The colours photos can be searched by (`colour` filter term) and how many photos have none\nread yet: the engine counts them at ingest, so older photos get them by ingesting again.",
+        "description": "The colors photos can be searched by (`colour` filter term) and how many photos have none\nread yet: the engine counts them at ingest, so older photos get them by ingesting again.",
         "operationId": "get_library_colours_curation_projects__project__library_colours_get",
         "parameters": [
           {
@@ -111301,7 +111301,7 @@
     },
     "/curation/projects/{project}/library/colours/{colour}/photos": {
       "get": {
-        "description": "The photos that clearly show `colour`, strongest first, inside the other filter terms: what a\nperson sees when they pick a colour. Photos ingested before colours were read are in no colour.",
+        "description": "The photos that clearly show `colour`, strongest first, inside the other filter terms: what a\nperson sees when they pick a color. Photos ingested before colors were read are in no color.",
         "operationId": "get_colour_photos_curation_projects__project__library_colours__colour__photos_get",
         "parameters": [
           {
@@ -111871,7 +111871,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -111887,7 +111887,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -111926,7 +111926,7 @@
             "description": "Successful Response"
           },
           "422": {
-            "description": "The colour is not one `GET {L}/colours` serves; `detail` lists them."
+            "description": "The color is not one `GET {L}/colours` serves; `detail` lists them."
           }
         },
         "summary": "Get Colour Photos",
@@ -112649,7 +112649,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -112665,7 +112665,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -113392,7 +113392,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -113408,7 +113408,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -115189,7 +115189,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -115205,7 +115205,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -116823,7 +116823,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -116839,7 +116839,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -117280,7 +117280,7 @@
     },
     "/curation/projects/{project}/library/meanings/{meaning_id}/photos": {
       "get": {
-        "description": "The photos recognised as the thing, newest first, inside the library's view (a hidden photo\nnever shows). `bucket` is empty: it is one list.",
+        "description": "The photos recognized as the thing, newest first, inside the library's view (a hidden photo\nnever shows). `bucket` is empty: it is one list.",
         "operationId": "list_meaning_photos_curation_projects__project__library_meanings__meaning_id__photos_get",
         "parameters": [
           {
@@ -118158,7 +118158,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/music/suggested": {
       "get": {
-        "description": "The track a render of the memory uses when none is chosen: the analysed track whose mood is the\nmemory's (else one with no mood) and whose length is closest to the timeline's. The first call of a\nlibrary adds the starter tracks and starts their analysis, so `track` is null until one is analysed.\n404 for a memory the library does not hold.",
+        "description": "The track a render of the memory uses when none is chosen: the analyzed track whose mood is the\nmemory's (else one with no mood) and whose length is closest to the timeline's. The first call of a\nlibrary adds the starter tracks and starts their analysis, so `track` is null until one is analyzed.\n404 for a memory the library does not hold.",
         "operationId": "get_suggested_music_curation_projects__project__library_memories__memory_id__music_suggested_get",
         "parameters": [
           {
@@ -118489,7 +118489,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/renders": {
       "post": {
-        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",
+        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicense asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",
         "operationId": "start_render_curation_projects__project__library_memories__memory_id__renders_post",
         "parameters": [
           {
@@ -118998,7 +118998,7 @@
         ]
       },
       "post": {
-        "description": "Add a track with its licence (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs\n`attribution`, which goes on the end card). The file is stored at once and its beats are found by a\njob (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`\nat 500 tracks, 422 for a licence, a file type or an empty file the library refuses.",
+        "description": "Add a track with its license (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs\n`attribution`, which goes on the end card). The file is stored at once and its beats are found by a\njob (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`\nat 500 tracks, 422 for a license, a file type or an empty file the library refuses.",
         "operationId": "upload_music_curation_projects__project__library_music_post",
         "parameters": [
           {
@@ -121194,7 +121194,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -121210,7 +121210,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -122775,7 +122775,7 @@
     },
     "/curation/projects/{project}/library/photos/annotations": {
       "post": {
-        "description": "Set favourite, pick, archive or hidden on a selection, as one operation. A photo already at\nthe asked value is left alone. More than 200 photos run as a job (`job_id`).",
+        "description": "Set favorite, pick, archive or hidden on a selection, as one operation. A photo already at\nthe asked value is left alone. More than 200 photos run as a job (`job_id`).",
         "operationId": "annotate_photos_curation_projects__project__library_photos_annotations_post",
         "parameters": [
           {
@@ -124091,7 +124091,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -124107,7 +124107,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -124134,13 +124134,13 @@
             }
           },
           {
-            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one colour, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
             "required": false,
             "schema": {
               "default": "timeline",
-              "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one colour, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+              "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
               "title": "Context",
               "type": "string"
             }
@@ -124325,7 +124325,7 @@
     },
     "/curation/projects/{project}/library/photos/{photo_id}/meanings": {
       "get": {
-        "description": "What one photo was recognised as, best score first; every kind unless `kind` is given.",
+        "description": "What one photo was recognized as, best score first; every kind unless `kind` is given.",
         "operationId": "get_photo_meanings_curation_projects__project__library_photos__photo_id__meanings_get",
         "parameters": [
           {
@@ -124966,7 +124966,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -124982,7 +124982,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -125074,7 +125074,7 @@
     },
     "/curation/projects/{project}/library/points": {
       "get": {
-        "description": "The places-of-interest data set: the offer with its sizes, what is loaded, the last install with its\nprogress, and the licence and credit sentences.",
+        "description": "The places-of-interest data set: the offer with its sizes, what is loaded, the last install with its\nprogress, and the license and credit sentences.",
         "operationId": "get_library_points_curation_projects__project__library_points_get",
         "parameters": [
           {
@@ -127019,7 +127019,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -127035,7 +127035,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -128982,7 +128982,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -128998,7 +128998,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -129766,7 +129766,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -129782,7 +129782,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -130936,7 +130936,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -130952,7 +130952,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -131556,7 +131556,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -131572,7 +131572,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -132238,7 +132238,7 @@
             }
           },
           {
-            "description": "Any of these colour names, as `colours` serves them.",
+            "description": "Any of these color names, as `colours` serves them.",
             "in": "query",
             "name": "colour",
             "required": false,
@@ -132254,7 +132254,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Any of these colour names, as `colours` serves them.",
+              "description": "Any of these color names, as `colours` serves them.",
               "title": "Colour"
             }
           },
@@ -133098,7 +133098,7 @@
     },
     "/curation/projects/{project}/library/videos/analyse": {
       "post": {
-        "description": "Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is\nalready waiting or being analysed (it says how many), or there are more than 1,000.",
+        "description": "Analyze the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is\nalready waiting or being analyzed (it says how many), or there are more than 1,000.",
         "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
         "parameters": [
           {
@@ -133639,7 +133639,7 @@
     },
     "/curation/projects/{project}/library/videos/{image_id}/people": {
       "get": {
-        "description": "The people of one video with the spans of their face tracks, a person a hide rule names left out. A video\nnot yet analysed answers no one and says where its analysis stands; 404 for a video this library does not\nshow (trashed, in the shut locked folder or unknown).",
+        "description": "The people of one video with the spans of their face tracks, a person a hide rule names left out. A video\nnot yet analyzed answers no one and says where its analysis stands; 404 for a video this library does not\nshow (trashed, in the shut locked folder or unknown).",
         "operationId": "get_video_people_route_curation_projects__project__library_videos__image_id__people_get",
         "parameters": [
           {
@@ -134763,7 +134763,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -134785,7 +134785,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -138737,7 +138737,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -138759,7 +138759,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -140050,7 +140050,7 @@
     },
     "/curation/projects/{project}/quality/readiness": {
       "get": {
-        "description": "Is the dataset ready to train on? A `verdict` (`ready`, `warn`, `blocked`), one entry in\n`checks` per question (class minimums, the frozen test set, machine labels nobody has\nchecked, the accuracy audit, near-duplicate groups, unlabelled objects on exportable photos,\nthe newest export), each with its `label`, `severity`, `message`, the `count` it is about, the\nworst `classes` and a `link` to the items that need work, and `coverage` per class: validated,\nmachine-set, detector-only and test items. The class and test-set rows are Train preflight's\nown checks (`POST /train/preflight`), so the two never disagree.",
+        "description": "Is the dataset ready to train on? A `verdict` (`ready`, `warn`, `blocked`), one entry in\n`checks` per question (class minimums, the frozen test set, machine labels nobody has\nchecked, the accuracy audit, near-duplicate groups, unlabeled objects on exportable photos,\nthe newest export), each with its `label`, `severity`, `message`, the `count` it is about, the\nworst `classes` and a `link` to the items that need work, and `coverage` per class: validated,\nmachine-set, detector-only and test items. The class and test-set rows are Train preflight's\nown checks (`POST /train/preflight`), so the two never disagree.",
         "operationId": "quality_readiness_curation_projects__project__quality_readiness_get",
         "parameters": [
           {
@@ -141910,7 +141910,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -141932,7 +141932,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -142324,7 +142324,7 @@
     },
     "/curation/projects/{project}/regions/clusters": {
       "get": {
-        "description": "Cluster cards for the serving region-box partition.\n\nClusters hold *boxes*: a card's ``size`` is the items with at least one\nbox in the cluster, ``box_count`` the boxes (rows) in it -- an item with\ntwo boxes in one cluster is ``size`` 1, ``box_count`` 2. ``cluster_uid`` names the\ncluster across partitions. ``representatives`` are rows for the boxes with the highest\n``cluster_score`` (cosine to the cluster centre; full wire item + ``region_box_id``),\nshown as region close-up thumbnails. False positives are a box state, not a card: list them\nwith ``GET /regions?box_state=false_positive``.",
+        "description": "Cluster cards for the serving region-box partition.\n\nClusters hold *boxes*: a card's ``size`` is the items with at least one\nbox in the cluster, ``box_count`` the boxes (rows) in it -- an item with\ntwo boxes in one cluster is ``size`` 1, ``box_count`` 2. ``cluster_uid`` names the\ncluster across partitions. ``representatives`` are rows for the boxes with the highest\n``cluster_score`` (cosine to the cluster center; full wire item + ``region_box_id``),\nshown as region close-up thumbnails. False positives are a box state, not a card: list them\nwith ``GET /regions?box_state=false_positive``.",
         "operationId": "list_region_clusters_curation_projects__project__regions_clusters_get",
         "parameters": [
           {
@@ -143189,7 +143189,7 @@
     },
     "/curation/projects/{project}/review/tabs": {
       "get": {
-        "description": "The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honours,\ntheir ``filter_defaults`` and self-describing ``filter_specs``, and ``count``, the items the\nqueue holds under the filter the request carries (the same filter ``GET /review/{queue}``\ntakes), with ``count_capped`` and ``count_unknown`` as a list states its total. A queue whose\nfilter family has not moved is listed with ``available`` false and its reason, never as zero.\nA queue that cannot fill is not listed: the audit queue exists only while a drawn sample is\npending, the region queue only while a region profile is active, and ``GET /next_steps`` says\nwhat to do. Must be registered before ``GET /review/{tab}`` so it isn't shadowed as\n``tab='tabs'``.\n\nAlso carries ``empty_state`` -- ``{has_probe_predictions, has_item_scores,\nhas_unembedded_items, suggested_reprocess}`` -- computed once here so a client can annotate any\nqueue's zero-result state (the same reasons ``GET /review/{queue}``'s own\n``empty_reason`` uses) without a per-queue round trip.",
+        "description": "The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honors,\ntheir ``filter_defaults`` and self-describing ``filter_specs``, and ``count``, the items the\nqueue holds under the filter the request carries (the same filter ``GET /review/{queue}``\ntakes), with ``count_capped`` and ``count_unknown`` as a list states its total. A queue whose\nfilter family has not moved is listed with ``available`` false and its reason, never as zero.\nA queue that cannot fill is not listed: the audit queue exists only while a drawn sample is\npending, the region queue only while a region profile is active, and ``GET /next_steps`` says\nwhat to do. Must be registered before ``GET /review/{tab}`` so it isn't shadowed as\n``tab='tabs'``.\n\nAlso carries ``empty_state`` -- ``{has_probe_predictions, has_item_scores,\nhas_unembedded_items, suggested_reprocess}`` -- computed once here so a client can annotate any\nqueue's zero-result state (the same reasons ``GET /review/{queue}``'s own\n``empty_reason`` uses) without a per-queue round trip.",
         "operationId": "review_tabs_curation_projects__project__review_tabs_get",
         "parameters": [
           {
@@ -143690,7 +143690,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -143712,7 +143712,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -144608,7 +144608,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -144630,7 +144630,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -145460,7 +145460,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -145482,7 +145482,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -146335,7 +146335,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -146357,7 +146357,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -147243,7 +147243,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -147265,7 +147265,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -148093,7 +148093,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -148115,7 +148115,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -149373,7 +149373,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -149395,7 +149395,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -150007,7 +150007,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -150029,7 +150029,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -150705,7 +150705,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -150727,7 +150727,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -152396,7 +152396,7 @@
     },
     "/curation/projects/{project}/training_set": {
       "get": {
-        "description": "The detectors of the project, whether each one's objects are in the training set, and how\nmany objects and labelled objects each holds.",
+        "description": "The detectors of the project, whether each one's objects are in the training set, and how\nmany objects and labeled objects each holds.",
         "operationId": "get_training_set_route_curation_projects__project__training_set_get",
         "parameters": [
           {
@@ -152682,7 +152682,7 @@
     },
     "/curation/projects/{project}/viz/projection": {
       "get": {
-        "description": "Serve cached ``viz_x``/``viz_y`` coordinates only — never triggers\na fit (see ``embedding_viz_read.get_cached_projection``'s docstring and\n``tests/curation/test_curation_viz_router.py::\ntest_get_projection_never_imports_or_calls_fit`` for the enforcement).\nThe shared item filter marks the points it leaves out ``matched: false`` (they are not\ndropped); ``legend`` lists the classes of the served points with their colour slots.\n``404`` ``projection_not_built``: nothing has been fit yet (rebuild it).\n``503`` ``projection_unavailable``: the read failed; a projection may\nexist, so retry rather than rebuild.",
+        "description": "Serve cached ``viz_x``/``viz_y`` coordinates only — never triggers\na fit (see ``embedding_viz_read.get_cached_projection``'s docstring and\n``tests/curation/test_curation_viz_router.py::\ntest_get_projection_never_imports_or_calls_fit`` for the enforcement).\nThe shared item filter marks the points it leaves out ``matched: false`` (they are not\ndropped); ``legend`` lists the classes of the served points with their color slots.\n``404`` ``projection_not_built``: nothing has been fit yet (rebuild it).\n``503`` ``projection_unavailable``: the read failed; a projection may\nexist, so retry rather than rebuild.",
         "operationId": "viz_projection_curation_projects__project__viz_projection_get",
         "parameters": [
           {
@@ -153027,7 +153027,7 @@
             }
           },
           {
-            "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+            "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
             "in": "query",
             "name": "audit_outcome",
             "required": false,
@@ -153049,7 +153049,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Audited crops a person labelled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
+              "description": "Audited crops a person labeled, by who was right (agree, detector_wrong, vlm_wrong, both_wrong), repeatable (OR): the accuracy audit report's counts, listed.",
               "title": "Audit Outcome"
             }
           },
@@ -156307,7 +156307,7 @@
     },
     "/curation/shared/partners/{partner_id}/photos/{image_id}": {
       "get": {
-        "description": "One photo with exactly the details the share's choice allows; no favourite, pick, note or person.",
+        "description": "One photo with exactly the details the share's choice allows; no favorite, pick, note or person.",
         "operationId": "get_partner_photo_curation_shared_partners__partner_id__photos__image_id__get",
         "parameters": [
           {
@@ -156615,7 +156615,7 @@
     },
     "/curation/system/status": {
       "get": {
-        "description": "The API, the services readiness judges (database, task queue, inference server, library\nstore, models, faces and disk space) and the labelling model, one row each with one word for a\nhealthy state and what each probe said. Always 200: a service that is down is a row with `ok`\nfalse (`GET /ready` answers 503 for the same state).",
+        "description": "The API, the services readiness judges (database, task queue, inference server, library\nstore, models, faces and disk space) and the labeling model, one row each with one word for a\nhealthy state and what each probe said. Always 200: a service that is down is a row with `ok`\nfalse (`GET /ready` answers 503 for the same state).",
         "operationId": "global_system_status_curation_system_status_get",
         "responses": {
           "200": {

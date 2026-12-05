@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from src.services.library.prints.picks import PrintPick
 
 DROP = 'drop'
-FAVOURITES_TITLE = 'Favourites'
+FAVOURITES_TITLE = 'Favorites'
 
 
 @dataclass(frozen=True)

@@ -141,7 +141,7 @@ def test_a_redetect_keeps_a_labelled_item_and_replaces_the_unclaimed_one(
 
     assert again.result.status == 'success', again.result
     state = _state(pg_env, world.record.id)
-    assert kept in state, 'the labelled item keeps its wire id'
+    assert kept in state, 'the labeled item keeps its wire id'
     assert (state[kept]['class_id'], state[kept]['source']) == (0, 'human')
     assert unclaimed not in state, 'an item no claim holds is replaced by the new detection'
     assert len(state) == 2

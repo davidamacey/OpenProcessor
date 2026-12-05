@@ -405,7 +405,7 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
         msg = (
             f'order {spec.order!r} lists one {order.key}: give order_key'
             if order.join is not None
-            else f'order_key belongs to an order over an album or a colour, not {spec.order!r}'
+            else f'order_key belongs to an order over an album or a color, not {spec.order!r}'
         )
         raise ValueError(msg)
     b = Binder(prefix=prefix)

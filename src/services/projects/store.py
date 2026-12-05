@@ -139,9 +139,9 @@ async def versions_of_encoder(
         version = by_space.get(use.space)
         if version is None:
             msg = (
-                f'the embedding catalogue stored in the database has no version {use.space}, '
+                f'the embedding catalog stored in the database has no version {use.space}, '
                 f'which OP_CORE_ENCODER={encoder.key} needs for the {name} encoder: run the '
-                'catalogue sync (db-migrate) first'
+                'catalog sync (db-migrate) first'
             )
             raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503)
         found[name] = version

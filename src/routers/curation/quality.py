@@ -18,7 +18,7 @@ from src.services.near_duplicates.status import status as near_dup_status
 async def quality_readiness(registry: RegistryDep, session: DbSessionDep) -> DatasetReadiness:
     """Is the dataset ready to train on? A `verdict` (`ready`, `warn`, `blocked`), one entry in
     `checks` per question (class minimums, the frozen test set, machine labels nobody has
-    checked, the accuracy audit, near-duplicate groups, unlabelled objects on exportable photos,
+    checked, the accuracy audit, near-duplicate groups, unlabeled objects on exportable photos,
     the newest export), each with its `label`, `severity`, `message`, the `count` it is about, the
     worst `classes` and a `link` to the items that need work, and `coverage` per class: validated,
     machine-set, detector-only and test items. The class and test-set rows are Train preflight's
