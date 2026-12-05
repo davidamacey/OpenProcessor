@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Duplicates and near-duplicate screens: "Open in workspace" is sentence case; the leak-group table names a group "Group of N" with its id behind a copy button, and its "Open in Detections" link is a 24 px button. After "Keep this, move the others to trash" focus lands on the tile that took the removed group's place. The Duplicates list says "groups of similar photos" (the dialog compares near matches) and starts two to a row on a phone.
+- Duplicates and near-duplicate screens: "Open in workspace" is sentence case; the leak-group table names a group "Group of N" with its id behind a copy button, and its "Open in Detections" link is a 24 px button. After "Keep this, move the others to trash" focus lands on the tile that took the removed group's place, and cancelling its question returns focus to the keep button. The Duplicates list says "groups of similar photos" (the dialog compares near matches) and starts two to a row on a phone.
 - A failing backup place makes "See the recent backups" the filled button (the served `primary_act` is now `runs` for `failing`); "Back up now" stays enabled but is no longer the main act.
 - The link page's served sentence writes its end date month first ("December 31, 2026"). Each photo tile of a link gallery has a tooltip, and the guest name label is a 24 px target.
 - Links and partners: the per-partner details choice has a visible label ("What Alex sees about each photo"), and on a phone the partner's name gets the full row instead of four squeezed lines.
