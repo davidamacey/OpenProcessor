@@ -24,10 +24,16 @@ import copy
 from typing import Any
 
 import pytest
-from harness.constants import ACTION_TIMEOUT_MS
+from fixtures.wire import project
+from harness.constants import ACTION_TIMEOUT_MS, API_PREFIX
 from harness.screens import shot
 from harness.waits import expect_handled
 from playwright.sync_api import expect
+
+
+def open_section(page, section_id: str) -> None:
+    """The local model and the model choices start collapsed; open one by its summary."""
+    page.locator(f'details#{section_id} > summary').click()
 
 
 CLEAN = {'ok': True, 'errors': [], 'warnings': [], 'force_allowed': False}
@@ -697,6 +703,7 @@ def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, 
     stub.on('POST', r'/vlm/local/select$', select)
 
     page.goto(f'{app_url}/p/default/settings/models')
+    open_section(page, 'local-model')
     switch = (
         page.locator('tr')
         .filter(has=page.locator('[data-testid="local-vlm-row"][data-id="vision-30b"]'))
@@ -794,6 +801,8 @@ def test_the_projects_an_endpoint_runs_in_are_one_labelled_sentence(stub, page, 
     )
     shared['active_in'] = ['default', 'core']
     stub.on('GET', r'/vlm/endpoints/env$', shared)
+    # `active_in` names `core`, which is past the served project list: it is read by its slug.
+    stub.on('GET', r'/projects/core$', (200, {**project(API_PREFIX, 'core'), 'resources': {}}))
     stub.on('GET', r'/vlm/endpoints/env/revisions$', {'name': 'env', 'revisions': []})
     page.goto(f'{app_url}/p/default/settings/models/vlm/env')
     meta = page.get_by_test_id('vlm-active-in')
@@ -808,6 +817,8 @@ def test_the_model_tables_stack_instead_of_clipping_in_a_narrow_pane(stub, page,
     serve_registry(stub)
     page.set_viewport_size({'width': width, 'height': 900})
     page.goto(f'{app_url}/p/default/settings/models')
+    open_section(page, 'local-model')
+    open_section(page, 'model-choices')
     expect(page.get_by_test_id('model-choices')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     for name in ('Model choices', 'Local models'):
         table = page.get_by_role('table', name=name)

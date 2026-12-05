@@ -294,7 +294,10 @@ def test_edit_validate_save_and_resolve_a_conflict(stub, page, app_url):
 
     open_editor(page, app_url)
     field = page.locator('[data-field="class_user_template"]')
-    expect(field.get_by_test_id('placeholder-chip')).to_have_text('{class_names_csv} required')
+    chip = field.get_by_test_id('placeholder-chip')
+    expect(chip).to_have_text('{class_names_csv}')
+    expect(chip).to_have_attribute('data-required', 'true')
+    expect(field.get_by_text('Must include:')).to_be_visible()
     with expect_handled(
         page, lambda r: r.method == 'POST' and r.url.endswith('/prompt_packs/validate')
     ):

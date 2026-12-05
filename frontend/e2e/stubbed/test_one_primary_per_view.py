@@ -8,6 +8,7 @@ import pytest
 from fixtures.contract import cluster_card, cluster_list
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_cluster_discard import crop
 from test_cluster_scope_toolbar import CLASSES, UIDS
 from test_gallery_view import serve as serve_gallery
 from test_map_view import CANVAS, _meta, _serve_map
@@ -19,7 +20,13 @@ PRIMARY = '[data-testid=workspace-view] .btn-primary:visible'
 
 def _common(stub) -> None:
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
-    stub.on('GET', r'/crops(\?|$)', {'total': 0, 'next_cursor': None, 'limit': 60, 'crops': []})
+    # Items to review: with none, "Review these" is the disabled secondary act and the view's one
+    # primary is the next step beside the filters, which is a different state.
+    stub.on(
+        'GET',
+        r'/crops(\?|$)',
+        {'total': 3, 'next_cursor': None, 'limit': 60, 'crops': [crop(i) for i in range(3)]},
+    )
 
 
 @pytest.mark.parametrize('view', ['gallery', 'detections', 'table', 'clusters'])

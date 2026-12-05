@@ -578,7 +578,7 @@ def test_without_a_pin_the_folder_points_to_the_account(stub, page, app_url, vie
     page.get_by_test_id('locked-no-pin').wait_for(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('locked-pin')).to_have_count(0)
     shot('locked_no_pin')
-    page.get_by_test_id('locked-no-pin').get_by_role('link', name='Set a PIN').click()
+    page.get_by_test_id('locked-no-pin').get_by_role('link', name='Open account settings').click()
     expect(page).to_have_url(re.compile(r'/account\?tab=locked-folder$'), timeout=ACTION_TIMEOUT_MS)
 
 
