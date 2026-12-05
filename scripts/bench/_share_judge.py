@@ -316,6 +316,17 @@ def table_coverage(
 # ------------------------------------------------------------------ headers, bodies, leaks
 
 
+def effective_header(name: str, value: str | None) -> str:
+    """The value a header has for a browser. A ``Referrer-Policy`` set by two layers reads ``a, b`` and the last
+    recognised token is the policy (Referrer Policy, "parse a referrer policy from a Referrer-Policy header",
+    https://www.w3.org/TR/referrer-policy/#parse-referrer-policy-from-header); every other header is compared as
+    sent."""
+    text = (value or '').lower().replace(' ', '')
+    if name == 'referrer-policy' and text:
+        return text.rsplit(',', 1)[-1]
+    return text
+
+
 def header_problems(headers: Mapping[str, str], kind: str) -> list[str]:
     """Headers of D9 that an answer lacks or sets wrongly. ``kind``: ``json``, ``picture`` or ``page``."""
     low = {k.lower(): v for k, v in headers.items()}
@@ -323,7 +334,7 @@ def header_problems(headers: Mapping[str, str], kind: str) -> list[str]:
     bad = [
         f'{k}: {low.get(k)!r}'
         for k, v in want.items()
-        if (low.get(k) or '').lower().replace(' ', '') != v.replace(' ', '').lower()
+        if effective_header(k, low.get(k)) != v.replace(' ', '').lower()
     ]
     if kind == 'picture':
         cc = low.get('cache-control', '')

@@ -1387,3 +1387,13 @@ def test_a_proposal_is_judged_by_the_photo_of_its_crop() -> None:
         judge.proposal_identity({'crop_url': '/curation/s/x/photos/img-9/thumbnail'}, truth) is None
     )
     assert judge.proposal_identity({}, truth) is None
+
+
+def test_a_referrer_policy_set_by_two_layers_is_judged_by_its_last_token() -> None:
+    ok = {'Referrer-Policy': 'strict-origin-when-cross-origin, no-referrer', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 'no-store'}  # fmt: skip
+    assert judge.header_problems(ok, 'json') == []
+    wrong = {**ok, 'Referrer-Policy': 'no-referrer, strict-origin-when-cross-origin'}
+    assert judge.header_problems(wrong, 'json') == [
+        "referrer-policy: 'no-referrer, strict-origin-when-cross-origin'"
+    ]
+    assert judge.header_problems({**ok, 'Referrer-Policy': ''}, 'json')
