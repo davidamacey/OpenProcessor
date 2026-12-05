@@ -219,7 +219,7 @@ fn resolve(
 }
 
 /// What a failed copy of a stored original means to the caller.
-fn stored_error(error: &StorageError) -> ItemError {
+pub(super) fn stored_error(error: &StorageError) -> ItemError {
     match error {
         StorageError::NotFound { .. } => ItemError::new(ErrorKind::NotFound, error.to_string()),
         StorageError::ContentMismatch { .. } | StorageError::SizeMismatch { .. } => {
