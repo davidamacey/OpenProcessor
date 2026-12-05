@@ -95,7 +95,11 @@ def test_a_contributor_adds_from_this_device_and_from_their_library(stub, page, 
     page.get_by_test_id('add-photos').click()
     page.get_by_test_id('contribute-library').click()
     expect(page.get_by_test_id('add-photos-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('add-photo-check')).to_have_count(1)
+    # Two months of one photo each: the second month is read by itself, the foot is near (b8fef8413).
+    expect(page.get_by_test_id('add-photo-check')).to_have_count(2)
+    expect(page.get_by_test_id('add-photo-check').first).to_have_attribute(
+        'data-image-id', 'own-2024-06'
+    )
     page.get_by_test_id('add-photo-check').first.check()
     page.get_by_role('button', name='Add').last.click()
     expect(page.get_by_test_id('copying')).to_contain_text('Copying 1 photo')
