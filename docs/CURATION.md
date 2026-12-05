@@ -129,7 +129,10 @@ hides the person from the people list; `block` keeps them in the views but out o
 makes (memories, featured photos, slideshows, renders) and out of a send to a project; `show_less` only
 makes them less likely as a memory's cover. A rule applies on the next request and is fully reversible.
 While a person rule exists, a photo whose faces are not yet detected and grouped is treated as covered
-(the rule fails closed), and the rule's counts say how many photos still wait.
+(the rule fails closed), and the rule's counts say how many photos still wait. A person rule covers the
+faces placed on that person: assigned, confirmed, suggested or proposed by the face sweep. A face the face model
+cannot match (mostly hidden behind a hand or a microphone, turned away) carries no evidence of who it is, so the
+rule does not see it; confirm such a face to the person by hand and the rule covers its photo from the next request.
 
 `GET /curation/projects/{project}/library/exclusions` lists the rules with their counts (at most 200
 per library); `POST .../library/exclusions` adds one; `GET`, `PATCH` (with `expected_revision`, 409
