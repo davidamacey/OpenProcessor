@@ -74,6 +74,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 JOB_KIND: Final = 'share_copy'
+#: The job's client of the ingest service: a worker has no app, so the API's own ingest service is not there.
+INGEST_CLIENT: Final = 'ingest'
 _SERVED: Final = frozenset({'active', 'archived'})
 
 
@@ -211,6 +213,7 @@ async def status(
         total=progress.get('total'),
         result=shown,
         message=_words(shown, row.status),
+        error_code=row.error_code if row.status == 'failed' else None,
     )
 
 
@@ -258,7 +261,7 @@ async def _own_photos(person: int, slug: str, image_ids: list[str]) -> OwnPhotos
 
 
 async def _land_and_commit(
-    scope: guard.ShareScope, who: uploads.Uploader, batch: list[CopySource]
+    ctx: JobContext, scope: guard.ShareScope, who: uploads.Uploader, batch: list[CopySource]
 ) -> int:
     """Land one slice through the front and commit what landed; how many photos were added. A file the front
     refuses (changed since it was recorded, gone) is not added."""
@@ -285,7 +288,13 @@ async def _land_and_commit(
         project_key=project_key,
         photos=[p.model_copy(update={'index': i}) for i, p in enumerate(photos)],
     )
-    accepted = await uploads.commit(scope, who, body, registry=get_class_registry())
+
+    async def service() -> Any:
+        return await (await ctx.client(INGEST_CLIENT)).service()
+
+    accepted = await uploads.commit(
+        scope, who, body, registry=get_class_registry(), service_factory=service
+    )
     return sum(accepted)
 
 
@@ -314,7 +323,7 @@ async def _copy_into(
             return added, True
         batch = fresh[start : start + COPY_SLICE]
         try:
-            added += await _land_and_commit(scope, who, batch)
+            added += await _land_and_commit(ctx, scope, who, batch)
         except AccountRefusalError:
             # the owner's quota is full: nothing more is kept, and the rest is not added
             logger.info('share_copy_quota_full')

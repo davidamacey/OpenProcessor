@@ -36,10 +36,11 @@ from src.services.library.video.uploads import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from src.clients.photo_path import KeptFile
     from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
+    from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_recipe import IngestRecipe
 
 #: The photo was not kept in the durable store; ``error`` carries the front's reason.
@@ -108,12 +109,15 @@ async def ingest_uploaded(
     identifiers_of: Sequence[str | None] | None = None,
     client_metadata_of: Sequence[dict[str, Any] | None] | None = None,
     refused: Mapping[int, IngestResult] | None = None,
+    service_factory: Callable[[], Awaitable[CurationIngestService]] | None = None,
 ) -> BatchIngestResult:
     """Keep the request's landed photos, ingest the kept files and return one result per photo.
 
     ``recipe`` is the project's ingest recipe when it is not the workspace one (the core library);
     ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
     records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
+    ``service_factory`` builds the ingest service where the app's own is not there (a worker: the app's encoder
+    is bound by the API's startup only); with none, the app's is used and ``recipe`` applies.
 
     The owner's quota is checked first: a batch that would pass it is refused whole (413 ``quota_exceeded``,
     :class:`~src.services.accounts.AccountRefusalError`) and nothing is kept. Every landed byte counts there, a
@@ -163,7 +167,9 @@ async def ingest_uploaded(
 
     batch: BatchIngestResult | None = None
     if files:
-        service = await get_ingest_service(registry, recipe)
+        service = await (
+            service_factory() if service_factory else get_ingest_service(registry, recipe)
+        )
         batch = await ingest_landed(
             service,
             files,

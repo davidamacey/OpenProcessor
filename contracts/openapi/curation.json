@@ -73732,6 +73732,18 @@
             "description": "Photos handled so far; null before the job reports.",
             "title": "Done"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stable code the job failed with (for example 'handler_error'); null unless it failed.",
+            "title": "Error Code"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -73792,7 +73804,8 @@
           "done",
           "total",
           "result",
-          "message"
+          "message",
+          "error_code"
         ],
         "title": "SharedCopyStatus",
         "type": "object"
@@ -158233,7 +158246,7 @@
     },
     "/curation/shared/partners/{partner_id}/photos": {
       "get": {
-        "description": "The library's shared photos in the order they were taken (dated, then undated), a page at a time.",
+        "description": "The library's shared photos newest first by the time they were taken, undated last, a page at a time.",
         "operationId": "list_partner_photos_curation_shared_partners__partner_id__photos_get",
         "parameters": [
           {

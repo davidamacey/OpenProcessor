@@ -2832,8 +2832,8 @@ the policy does not allow is refused. `PATCH {L}/partners/{partner_id}` changes 
 `DELETE {L}/partners/{partner_id}` ends the share; the person's next request is refused. A new partner gets one email
 when the server can send mail.
 
-What the partner sees is every photo of the library that is shown, in the order it was taken (photos with no date after the
-dated ones): never a photo that is archived, hidden, in the trash, not processed yet, kept out of the library by a rule, or a
+What the partner sees is every photo of the library that is shown, newest first by the time it was taken (photos with no date
+after the dated ones): never a photo that is archived, hidden, in the trash, not processed yet, kept out of the library by a rule, or a
 video. There is no favorite, pick, note, text line or person in what they see, and every picture link is under the share's
 own address, never the owner's. Counts and months are counted by the same rule as the photos. The partner's side is
 `GET /curation/shared/partners` (the libraries shared with them), `GET /curation/shared/partners/{partner_id}` (title, owner,

@@ -168,6 +168,38 @@ async def test_an_unreachable_front_raises_the_retryable_error(fakes: dict[str, 
 
 
 @pytest.mark.asyncio
+async def test_a_given_service_factory_builds_the_service_and_the_apps_is_never_asked(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker has no app, so ``get_ingest_service`` refuses there with 503 ("PE encoder not
+    initialized"); a caller that runs in a worker hands its own factory."""
+
+    async def apps_service(_r: Any, _recipe: Any = None) -> object:
+        raise AssertionError('the app has no encoder in a worker')
+
+    built = object()
+    asked: list[object] = []
+
+    async def own_service() -> Any:
+        return built
+
+    async def ingest_landed(service: Any, files: Any, **kw: Any) -> BatchIngestResult:
+        asked.append(service)
+        results = [IngestResult(status='success', image_path=p) for p in kw['image_paths']]
+        return BatchIngestResult(
+            status='success', summary=IngestSummary(successful=len(results)), results=results
+        )
+
+    monkeypatch.setattr(uploaded_ingest, 'get_ingest_service', apps_service)
+    monkeypatch.setattr(uploaded_ingest, 'ingest_landed', ingest_landed)
+    result = await ingest_uploaded(
+        request(photo(0, 'a')), registry=None, service_factory=own_service
+    )
+    assert asked == [built]
+    assert [r.status for r in result.results] == ['success']
+
+
+@pytest.mark.asyncio
 async def test_with_the_store_on_a_bucket_a_kept_photo_is_ingested_under_its_key(
     fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

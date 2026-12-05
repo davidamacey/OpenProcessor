@@ -187,7 +187,7 @@ async def list_partner_photos(
     page: Annotated[PageQuery, Query()],
     response: Response,
 ) -> SharedPhotos:
-    """The library's shared photos in the order they were taken (dated, then undated), a page at a time."""
+    """The library's shared photos newest first by the time they were taken, undated last, a page at a time."""
     set_no_store(response)
     try:
         return await views.photo_page(

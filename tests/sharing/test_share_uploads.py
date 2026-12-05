@@ -238,6 +238,24 @@ async def test_what_the_ingest_refused_is_given_back_and_the_answer_is_accepted_
 
 
 @pytest.mark.asyncio
+async def test_a_service_factory_of_the_caller_reaches_the_ingest(
+    offline: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+
+    async def ingest(*_a: Any, **kw: Any) -> BatchIngestResult:
+        seen.append(kw.get('service_factory'))
+        return _result('success')
+
+    async def factory() -> Any:
+        return object()
+
+    monkeypatch.setattr(uploads, 'ingest_uploaded', ingest)
+    await uploads.commit(_scope(), _who(), _body(100), registry=None, service_factory=factory)
+    assert seen == [factory]
+
+
+@pytest.mark.asyncio
 async def test_an_upload_that_fails_gives_back_everything_it_counted(
     offline: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
