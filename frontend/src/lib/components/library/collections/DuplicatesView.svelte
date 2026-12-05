@@ -31,8 +31,15 @@
   /** The narrowest a group's picture may be at the middle rung, before the slider moves it. */
   const GROUP_WIDTH = 220;
   const tile = $derived(tileSizeStore.px('duplicates', GROUP_WIDTH));
-  // On a phone the pictures start two to a row (45vw each); a larger rung of the slider lifts that.
-  const phoneTwoUp = $derived(tileSizeStore.rung('duplicates') <= DEFAULT_RUNG);
+  // The pictures start two to a row on a phone: half of the page's width less its 1rem gutters and
+  // gap (on a wide screen that is far above `tile`, so nothing changes there). A larger rung of the
+  // slider lifts the cap.
+  const TWO_UP = 'calc((100vw - 3.25rem) / 2)';
+  const columnPx = $derived(
+    tileSizeStore.rung('duplicates') <= DEFAULT_RUNG
+      ? `min(${tile}px, ${TWO_UP})`
+      : `${tile}px`,
+  );
 
   const ctl = createNearDupPageController();
   const openId = $derived(page.url.searchParams.get('group'));
@@ -78,12 +85,7 @@
   }
 </script>
 
-<PageShell
-  width="full"
-  class={phoneTwoUp ? 'max-sm:[--tile-cap:45vw]' : ''}
-  data-testid="duplicates-page"
-  style="--tile-size:min({tile}px, var(--tile-cap, 100vw))"
->
+<PageShell width="full" data-testid="duplicates-page" style="--tile-size:{columnPx}">
   <PageHeader
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
