@@ -97,6 +97,11 @@ def test_region_boxes_line_replaces_the_pinned_inventory_card(stub, page, app_ur
         ),
     )
 
+    stub.on(
+        'GET',
+        r'/review/regions(\?|$)',
+        {'items': [], 'total': 0, 'next_cursor': None, 'limit': 30},
+    )
     page.goto(f'{app_url}/p/default/workspace?view=clusters')
     line = page.get_by_test_id('region-boxes-line')
     expect(line).to_contain_text(f'{REGION_TAB_LABEL} to confirm', timeout=ACTION_TIMEOUT_MS)
