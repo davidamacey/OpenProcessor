@@ -2,8 +2,8 @@
   /**
    * One person: their name, how many photos and faces they have, and their photos or faces
    * (the tabs). The person is named, hidden or forgotten from here, and the suggestions
-   * waiting for a yes or a no open the "same person?" review. A change is written against the
-   * revision on screen.
+   * waiting for a yes or a no open the "same person?" review. Who they are often with and the
+   * groups they belong to sit above the photos. A change is written against the revision on screen.
    */
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -24,6 +24,7 @@
   import PersonFaces from '$lib/components/library/people/PersonFaces.svelte';
   import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
   import PersonPhotos from '$lib/components/library/people/PersonPhotos.svelte';
+  import PersonRelations from '$lib/components/library/people/PersonRelations.svelte';
   import RenamePersonDialog from '$lib/components/library/people/RenamePersonDialog.svelte';
   import { PersonStore } from '$lib/components/library/people/personStore.svelte';
   import { plural } from '$lib/format/plural';
@@ -212,6 +213,12 @@
     </div>
   {:else if person}
     <PersonLinksPanel {personId} />
+    <PersonRelations
+      {personId}
+      name={person.name}
+      oftenWith={person.often_with}
+      groups={person.groups}
+    />
     <div class="px-4 md:px-gutter">
       <Tabs
         label="Photos or faces"
