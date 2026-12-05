@@ -47,6 +47,8 @@
 #   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
 #                       (without it: `<name>: kept`)
 #   service_keys_fail   present -> `compose run ... scripts.admin.service_keys` exits 1
+#   api_mount_rw        `docker inspect` of a container answers this text (true|false): whether the
+#                       source mount of the front is writable (absent -> no such container)
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
 # Writes mutations.log: every state-changing call, whether allowed or not.
@@ -423,6 +425,10 @@ case "${1:-}" in
         cat "${state}/own_pids" 2>/dev/null || true
         ;;
     compose) shift; cmd_compose "$@" ;;
+    inspect)
+        [[ -f "${state}/api_mount_rw" ]] || { echo "Error: No such object: ${!#}" >&2; exit 1; }
+        cat "${state}/api_mount_rw"
+        ;;
     image)
         [[ "${2:-}" == inspect ]] || exit 1
         ref="${!#}"

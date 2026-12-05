@@ -18,10 +18,10 @@
 #
 # The front runs as uid 1000: the folder must be writable by that user on the host.
 #
-# Usage (the sources folder, `OP_SOURCE_ROOT_HOST`, read at /data/keys/source_root): set
-#   OP_QUARANTINE_OVERLAY=true
-# in .env, then `./openprocessor start` (it recreates `api`). The CLI and the installer add this file to the compose
-# files only while that key is on (scripts/lib/compose_files.sh); remove the line to turn it off. In a
+# Usage (the sources folder, `OP_SOURCE_ROOT_HOST`, read at /data/keys/source_root):
+#   ./openprocessor quarantine on      (off to turn it off, status to see the mount of `api`)
+# It sets OP_QUARANTINE_OVERLAY in .env and recreates `api`. The CLI and the installer add this file to the compose
+# files only while that key is on (scripts/lib/compose_files.sh). In a
 # bare checkout without the CLI: docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
 # Nothing else to set: the host folder defaults to OP_SOURCE_ROOT_HOST and the target to
 # /data/keys/source_root, the very mount the base file makes read-only.

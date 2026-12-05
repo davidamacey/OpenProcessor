@@ -632,6 +632,7 @@ directory created. Run `./openprocessor help` for the list.
 | `config show` | print `.env` with every token, key, secret and password redacted |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
+| `quarantine on\|off\|status` | switch the quarantine overlay (`docker-compose.quarantine.yml`, [Quarantine](docs/CURATION.md#quarantine)): writes `OP_QUARANTINE_OVERLAY` in `.env`, runs `up -d` so only the services whose configuration changed are recreated, and prints whether `api` mounts the sources folder writable or read-only |
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
 | `update` | in a checkout: pull images and rebuild; in an install directory: same as `upgrade` |
