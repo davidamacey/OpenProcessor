@@ -466,13 +466,28 @@ def row_isolation(ctx: Ctx) -> dict[str, Any]:
     return judge.judge_isolation(rows, leaks)
 
 
+READ_CLOCKS = (
+    'last_seen_at',
+    'last_used_at',
+)  # move with the counter's own reads, not with a request
+
+
+def _without_clocks(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_clocks(v) for k, v in value.items() if k not in READ_CLOCKS}
+    if isinstance(value, list):
+        return [_without_clocks(v) for v in value]
+    return value
+
+
 def _counter(ctx: Ctx, client: Client) -> Callable[[], Any]:
     """What an accepted request would change: A's projects, sessions and keys, and the library's photo count."""
 
     def read() -> Any:
-        parts = [
-            client.send('GET', p).text
-            for p in (wire.PROJECTS, wire.ACCOUNT_SESSIONS, wire.ACCOUNT_KEYS)
+        parts = [client.send('GET', wire.PROJECTS).text]
+        parts += [
+            json.dumps(_without_clocks(client.send('GET', p).json()), sort_keys=True)
+            for p in (wire.ACCOUNT_SESSIONS, wire.ACCOUNT_KEYS)
         ]
         stats = (
             client.send('GET', wire.PROJECT_STATS.format(project=ctx.slugs['a_lib'])).json() or {}
