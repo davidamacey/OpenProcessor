@@ -118,3 +118,16 @@ def test_the_photos_link_is_asked_for_a_photo_of_its_own_selection(tmp_path: Pat
     assert table['link:photos'][2]['image_id'] in served
     assert table['link:keep'][2]['image_id'] == access.plain_image(run)
     assert access.plain_image(run) not in served
+
+
+def test_a_read_key_of_a_viewer_is_told_the_role_it_lacks_on_a_read_route_above_it() -> None:
+    from scripts.bench import _share_judge as judge
+
+    route = next(r for r in w.ROUTES if r.key == f'GET {w.R}/albums/{{share_id}}/copy/{{job_id}}')
+    ex = judge.expectation(route, 'key_read')
+    assert ex.statuses == frozenset()
+    assert ex.codes_403 == {w.ROLE_MISSING_CODE}
+    photos = next(r for r in w.ROUTES if r.key == f'GET {w.R}/albums/{{share_id}}/photos')
+    assert judge.expectation(photos, 'key_read').statuses & judge.ALLOWED_STATUSES
+    write = next(r for r in w.ROUTES if r.key == f'POST {w.R}/albums/{{share_id}}/copy')
+    assert judge.expectation(write, 'key_read').statuses == {404}  # library.read does not write

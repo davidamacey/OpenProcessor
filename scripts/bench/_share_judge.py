@@ -241,6 +241,12 @@ def _key_expect(route: w.Route, kind: str) -> Expect:
         route.role == 'person' or (have and w.ROLE_RANK[have] >= w.ROLE_RANK.get(route.role, 99))
     ):
         return Expect(frozenset(ALLOWED_STATUSES))
+    if route.method in ('GET', 'HEAD') and have:
+        return Expect(
+            frozenset(),
+            frozenset({w.ROLE_MISSING_CODE}),
+            'the key stands for a person who holds the album at a role below the route: 403 names the role, as for the person',
+        )
     return Expect(frozenset({404}), codes, 'library.read does not write')
 
 
