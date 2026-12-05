@@ -90,8 +90,10 @@ async def _run(
         snapshot=AsyncMock(return_value=NAMES),
     )
     monkeypatch.setattr(preflight_run, 'get_class_registry', lambda: registry)
-    checks = await preflight_run._multi_class_data_checks(AsyncMock(), target, chosen=chosen)
-    return {c.name: c for c in checks}
+    checks, judged = await preflight_run._multi_class_data_checks(
+        AsyncMock(), target, chosen=chosen
+    )
+    return {**{c.name: c for c in checks}, 'judged': judged}
 
 
 @pytest.mark.asyncio
@@ -103,6 +105,7 @@ async def test_the_preflight_leaves_out_seeded_classes_nobody_labeled(
     rows = await _run(monkeypatch, [1, 2, 3], counts, tests, chosen=False, held=40)
     assert rows['class_balance'].severity == 'ok'
     assert rows['test_holdout'].severity == 'ok'
+    assert rows['judged'] == [1]
 
 
 @pytest.mark.asyncio
@@ -116,6 +119,7 @@ async def test_a_class_the_person_chose_is_judged_even_when_nothing_is_checked(
     assert rows['class_balance'].detail is not None
     assert [r['name'] for r in rows['class_balance'].detail['classes']] == ['Airplane']
     assert HARD_MIN_CROPS_PER_CLASS > 0
+    assert rows['judged'] == [1, 2]
 
 
 @pytest.mark.asyncio
@@ -125,3 +129,21 @@ async def test_with_no_frozen_set_the_preflight_says_freeze_a_test_set(
     counts = {1: WARN_MIN_CROPS_PER_CLASS}
     rows = await _run(monkeypatch, [1], counts, {1: 0}, chosen=False, held=0)
     assert rows['test_holdout'].message.endswith('Freeze a test set.')
+
+
+def test_the_split_coverage_row_judges_the_classes_with_a_checked_object_not_every_class() -> None:
+    """``POST /train/preflight`` with ``{}`` must not block on seeded classes with no example: the
+    export lists every class, the row judges the ones the balance row judged."""
+    from src.services.curation.export_readiness import export_class_split_check
+
+    rows = [
+        {'class_id': 1, 'class_name': 'car', 'train': 9, 'val': 2, 'test': 1},
+        {'class_id': 2, 'class_name': 'airplane', 'train': 0, 'val': 0, 'test': 0},
+    ]
+    manifest = {'class_split_counts': rows}
+    assert export_class_split_check(manifest, [1])[0] == 'ok'
+    severity, message, detail = export_class_split_check(manifest, [])
+    assert severity == 'ok'
+    assert 'nothing to split' in message
+    assert detail['judged_classes'] == 0
+    assert export_class_split_check(manifest, [1, 2])[0] == 'block'

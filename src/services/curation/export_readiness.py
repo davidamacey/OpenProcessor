@@ -24,6 +24,7 @@ from src.services.curation.export_choice import resolve_export_choice
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,13 +135,13 @@ def export_splits_check(manifest: dict[str, Any]) -> CheckResult:
 
 
 def export_class_split_check(
-    manifest: dict[str, Any], include_classes: list[int] | None
+    manifest: dict[str, Any], judged_classes: Sequence[int] | None
 ) -> CheckResult:
     """``(severity, message, detail)`` for the ``export_class_split_coverage`` row.
 
-    Judges every class the run trains on — ``include_classes`` (registry
-    ids), else every class in the export — against the manifest's
-    ``class_split_counts``: fewer than :data:`MIN_TRAIN_INSTANCES_PER_CLASS`
+    Judges the classes the run trains on — ``judged_classes`` (registry ids; the preflight passes
+    the ones it judges for the balance row, an empty list judges none), else every class in the
+    export — against the manifest's ``class_split_counts``: fewer than :data:`MIN_TRAIN_INSTANCES_PER_CLASS`
     train or :data:`MIN_VAL_INSTANCES_PER_CLASS` val instances blocks. An
     ``include_classes`` id the export doesn't have is left to the
     ``include_classes_resolvable`` check.
@@ -155,7 +156,13 @@ def export_class_split_check(
             ),
             {},
         )
-    wanted = set(include_classes) if include_classes else None
+    wanted = None if judged_classes is None else set(judged_classes)
+    if wanted is not None and not wanted:
+        return (
+            'ok',
+            'no class has a checked object yet, so there is nothing to split',
+            {'classes': [], 'judged_classes': 0},
+        )
     judged = [
         r for r in rows if isinstance(r, dict) and (wanted is None or r.get('class_id') in wanted)
     ]

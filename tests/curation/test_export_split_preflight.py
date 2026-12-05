@@ -159,7 +159,11 @@ def test_preflight_blocks_the_all_test_export(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [0, 1, 2],
+        },
     ).json()
     assert _check(body, 'export_not_empty')['severity'] == 'ok'
     splits = _check(body, 'export_splits_nonempty')
@@ -167,6 +171,25 @@ def test_preflight_blocks_the_all_test_export(
     assert 'train' in splits['message']
     assert _check(body, 'export_class_split_coverage')['severity'] == 'block'
     assert body['blocked'] is True
+
+
+def test_the_default_spec_judges_only_classes_with_a_checked_object(
+    train_client: TestClient, tmp_path: Path, project_export_root: Path
+) -> None:
+    """``{}`` names no class: registry classes nobody labeled (no example in any split) are not
+    judged, the same rule Ready to train applies. Here no class has a checked object."""
+    export_dir = _export(
+        project_export_root,
+        image_count=100,
+        split_counts={'train': 58, 'val': 6, 'test': 15},
+        class_split_counts=[_class_row(i, n, 0, 0, 0) for i, n in enumerate('abc')],
+    )
+    body = train_client.post(
+        '/curation/projects/default/train/preflight',
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
+    ).json()
+    assert _check(body, 'export_class_split_coverage')['severity'] == 'ok'
+    assert 'nothing to split' in _check(body, 'export_class_split_coverage')['message']
 
 
 def test_preflight_blocks_a_per_class_gap_on_an_included_class(

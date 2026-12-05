@@ -71,7 +71,7 @@ def test_the_scratch_folder_is_gone_when_a_check_fails(
 ) -> None:
     _client, scratch = bucket
 
-    async def broken(*_args: object, **_kwargs: object) -> list:
+    async def broken(*_args: object, **_kwargs: object) -> tuple[list, list]:
         raise RuntimeError('a check failed')
 
     monkeypatch.setattr(preflight_run, '_multi_class_data_checks', broken)
