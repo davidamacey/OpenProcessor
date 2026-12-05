@@ -227,7 +227,7 @@ async def test_the_list_pages_by_cursor_maps_the_source_kind_and_names_the_video
         'a.gpx': 'gpx',
         'clip.mp4': 'video',
     }
-    assert cards['clip.mp4'].image_id == str(image_id)
+    assert cards['clip.mp4'].image_id == image_id.hex
     assert cards['a.gpx'].image_id is None
     assert cards['a.gpx'].bbox == pytest.approx([-9.14, 38.72, -9.14, 38.7202])
 

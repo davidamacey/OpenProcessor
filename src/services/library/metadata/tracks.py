@@ -52,6 +52,7 @@ from src.domain.gps_track import (
     summarise,
 )
 from src.domain.list_totals import Total
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_metadata import (
     GpxFileResult,
     GpxUpload,
@@ -279,7 +280,7 @@ def track_card(row: Mapping[str, Any]) -> TrackCard:
         end_utc=_iso_z(row['end_utc']),
         n_points=row['n_points'],
         bbox=[row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']],
-        image_id=None if row['image_id'] is None else str(row['image_id']),
+        image_id=None if row['image_id'] is None else to_wire(row['image_id']),
     )
 
 
@@ -371,7 +372,7 @@ async def track_detail(
         ),
         photos_along=[
             PhotoAlong(
-                image_id=str(r['image_id']),
+                image_id=to_wire(r['image_id']),
                 taken_utc=_iso_z(as_utc(r['taken_utc'])),
                 lat=r['lat'],
                 lon=r['lon'],
@@ -406,7 +407,7 @@ async def list_videos(session: AsyncSession, project_id: uuid.UUID, query: PageQ
     return Videos(
         videos=[
             VideoRow(
-                image_id=str(r['image_id']),
+                image_id=to_wire(r['image_id']),
                 file_name=PurePosixPath(r['path']).name,
                 taken_local=r['taken_local'],
                 duration_s=r['duration_s'],
