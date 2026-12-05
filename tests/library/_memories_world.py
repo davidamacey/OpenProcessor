@@ -46,8 +46,9 @@ async def pool(world: dict[str, Any]) -> set[int]:
 
 
 def small_profile(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Three photos make an "on this day" memory, so the eight photos of the world are enough."""
-    body = MemoriesProfileBody(minimums=CandidateMinimums(on_this_day=3))
+    """Three photos make an "on this day" memory and three distinct moments an event or trip one, so the
+    eight photos of the world are enough."""
+    body = MemoriesProfileBody(minimums=CandidateMinimums(on_this_day=3, event_moments=3))
 
     async def load(*_a: Any, **_k: Any) -> MemoriesProfileBody:
         return body

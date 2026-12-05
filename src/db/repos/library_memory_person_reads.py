@@ -7,8 +7,9 @@ Statements and the index each uses: ``important_people`` the ``entity_state`` ki
 row by ``member_count``); ``person_photos`` ``ix_face_state_person_entity_key`` (the person's faces), the
 primary keys of ``faces`` and ``photo_state``; ``events_spanned`` ``ix_membership_state_subject`` (the
 photos' memberships) then the primary key of ``entities``; ``people_of_events`` the members of the
-events by ``entity_key`` (the primary key of ``membership_state``), ``ix_faces_photo_key`` and the primary
-keys of ``face_state`` and ``entity_state``.
+events by ``entity_key`` (the primary key of ``membership_state``), the faces of those photos (one pass over
+``faces`` when the events are most of the library, as the standout rule asks it; ``ix_faces_photo_key`` for a
+few) and the primary keys of ``face_state`` and ``entity_state``.
 """
 
 from __future__ import annotations
