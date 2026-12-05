@@ -504,6 +504,45 @@ DUP_GROUPS = [
 ]
 
 
+DUP_IMAGES = ('img-a', 'img-b', 'img-c')
+DUP_SIMILARITY = {
+    1: fill('NearDupSimilarity', band='nearly_identical', words='Nearly identical', percent=99),
+    2: fill('NearDupSimilarity', band='very_similar', words='Very similar', percent=96),
+}
+DUP_PHOTOS = {
+    'img-a': fill(
+        'NearDupPhotoFacts',
+        file_name='IMG_0042.JPG',
+        file_format='JPEG',
+        width=4032,
+        height=3024,
+        size_bytes=4_200_000,
+        taken_local='2024-06-14T18:22:05',
+        edited=False,
+    ),
+    'img-b': fill(
+        'NearDupPhotoFacts',
+        file_name='IMG_0042 copy.JPG',
+        file_format='JPEG',
+        width=2016,
+        height=1512,
+        size_bytes=900_000,
+        taken_local='2024-06-14T18:22:05',
+        edited=True,
+    ),
+    'img-c': fill(
+        'NearDupPhotoFacts',
+        file_name='IMG_0042.HEIC',
+        file_format='HEIC',
+        width=4032,
+        height=3024,
+        size_bytes=2_100_000,
+        taken_local='2024-06-14T18:22:05',
+        edited=False,
+    ),
+}
+
+
 def serve_duplicates(stub: Any, groups: list[dict[str, Any]] | None = None) -> None:
     """Serve a library project and the exact-duplicate groups (none for `[]`)."""
     serve_library(stub)
@@ -530,6 +569,8 @@ def serve_duplicates(stub: Any, groups: list[dict[str, Any]] | None = None) -> N
                     member_id=img,
                     is_representative=i == 0,
                     cosine_to_rep=1.0 - i * 0.004,
+                    similarity=None if i == 0 else DUP_SIMILARITY[i],
+                    photo=DUP_PHOTOS[img],
                     thumbnail_url=f'{LIBRARY_PREFIX}/library/photos/{img}/thumbnail',
                     image_id=img,
                     crop_id=None,
@@ -537,12 +578,49 @@ def serve_duplicates(stub: Any, groups: list[dict[str, Any]] | None = None) -> N
                     in_holdout=False,
                     decision=None,
                 )
-                for i, img in enumerate(('img-a', 'img-b', 'img-c'))
+                for i, img in enumerate(DUP_IMAGES)
             ],
         )
 
+    def stack(_request: Any, _m: Any) -> Any:
+        return fill(
+            'Stack',
+            group_id=served[0]['group_id'],
+            members=[
+                fill(
+                    'StackMember',
+                    **{
+                        **tile('2024-06', i, 'June 2024'),
+                        'image_id': img,
+                        'thumbnail_url': f'{LIBRARY_PREFIX}/library/photos/{img}/thumbnail',
+                        'rank': i + 1,
+                        'reasons': ['Sharper faces', 'Fewer clipped pixels'] if i == 0 else [],
+                    },
+                )
+                for i, img in enumerate(DUP_IMAGES)
+            ],
+            top_image_id=DUP_IMAGES[0],
+            top_source='auto',
+            reason='near_copy',
+            reason_label='Near copies',
+            revision=1,
+        )
+
+    def keep(request: Any, _m: Any) -> Any:
+        body = request.post_data_json
+        dry = body['dry_run']
+        return {
+            'dry_run': dry,
+            'n_photos': len(DUP_IMAGES) - 1,
+            'changes': {},
+            'op_id': None if dry else 'op-dup-keep',
+            'job_id': None,
+        }
+
     stub.on('GET', r'/near_duplicates/groups(\?|$)', groups_page)
     stub.on('GET', r'/near_duplicates/groups/[^/?]+', detail)
+    stub.on('GET', r'/library/stacks/[^/?]+$', stack)
+    stub.on('POST', r'/library/stacks/[^/?]+/keep_top$', keep)
     stub.on(
         'GET',
         r'/near_duplicates/decisions(\?|$)',

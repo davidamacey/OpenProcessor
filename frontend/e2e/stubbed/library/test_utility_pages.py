@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from collections_stub import serve_collections, serve_duplicates, trash_tile
+from collections_stub import DUP_GROUPS, serve_collections, serve_duplicates, trash_tile
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -170,6 +170,52 @@ def test_duplicates_lists_groups_and_opens_one(stub, page, app_url):
     expect(page.get_by_test_id('near-dup-group-modal')).to_have_count(0)
 
 
+def test_picking_the_photo_to_keep_in_a_group_of_three(stub, page, app_url):
+    serve_duplicates(stub)
+    _open(page, app_url, 'duplicates', 'duplicate-groups')
+    page.get_by_test_id('duplicate-group').first.click()
+    tiles = page.get_by_test_id('near-dup-member')
+    expect(tiles).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    assert '?group=' in page.url
+    # The served best photo is marked and starts chosen; the others show their plain similarity.
+    expect(tiles.nth(0)).to_contain_text('Suggested keep')
+    expect(tiles.nth(1)).not_to_contain_text('Suggested keep')
+    expect(tiles.nth(1)).to_contain_text('Nearly identical')
+    expect(tiles.nth(1)).to_contain_text('Edited')
+    expect(tiles.nth(2)).to_contain_text('Very similar')
+    expect(tiles.nth(2)).to_contain_text('4,032 × 3,024')
+    expect(page.get_by_role('meter').first).to_have_attribute('aria-valuetext', 'Nearly identical')
+    radios = page.get_by_test_id('near-dup-keep-radio')
+    expect(radios.nth(0)).to_be_checked()
+    radios.nth(2).check()
+    expect(radios.nth(2)).to_be_checked()
+    expect(radios.nth(0)).not_to_be_checked()
+    expect(radios.nth(1)).not_to_be_checked()
+    page.get_by_test_id('near-dup-keep').click()
+    expect(page.get_by_test_id('near-dup-keep-confirm')).to_contain_text(
+        '2 photos', timeout=ACTION_TIMEOUT_MS
+    )
+    page.get_by_role('button', name='Keep this, move to trash').click()
+    expect(page.get_by_test_id('near-dup-group-modal')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    assert 'group=' not in page.url
+    keeps = [(p.rsplit('/', 1)[-1], b) for m, p, b in stub.calls if p.endswith('/keep_top')]
+    assert keeps == [
+        ('keep_top', {'dry_run': True, 'image_id': 'img-c'}),
+        ('keep_top', {'dry_run': False, 'image_id': 'img-c'}),
+    ]
+
+
+def test_a_group_opens_from_its_address_and_a_photo_opens_large(stub, page, app_url):
+    serve_duplicates(stub)
+    group = DUP_GROUPS[0]['group_id']
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/duplicates?group={group}')
+    tiles = page.get_by_test_id('near-dup-member')
+    expect(tiles).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    href = tiles.nth(1).get_by_test_id('near-dup-open').get_attribute('href') or ''
+    assert href.endswith('/library/photo/img-b'), href
+
+
 def test_duplicates_empty_and_failed_states(stub, page, app_url):
     serve_duplicates(stub, groups=[])
     _open(page, app_url, 'duplicates', 'empty-state')
@@ -209,6 +255,15 @@ def test_every_screen_has_no_axe_violations(stub, page, app_url, width, screen, 
 def test_duplicates_has_no_axe_violations(stub, page, app_url, width):
     serve_duplicates(stub)
     _open(page, app_url, 'duplicates', 'duplicate-groups', {'width': width, 'height': 900})
+    _axe(page)
+
+
+@pytest.mark.parametrize('width', [1440, 430])
+def test_the_duplicate_group_dialog_has_no_axe_violations(stub, page, app_url, width):
+    serve_duplicates(stub)
+    _open(page, app_url, 'duplicates', 'duplicate-groups', {'width': width, 'height': 900})
+    page.get_by_test_id('duplicate-group').first.click()
+    expect(page.get_by_test_id('near-dup-member')).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     _axe(page)
 
 

@@ -15,6 +15,8 @@ import pytest
 from fixtures.image_editor import Editor
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
+from library.collections_stub import serve_duplicates
+from library.stub_data import LIBRARY_URL
 from playwright.sync_api import expect
 from test_admin_locked import Audit
 from test_api_status import SERVICES, UP
@@ -340,6 +342,18 @@ PAGES = [
     ),
     ('admin-audit', '/admin/audit', Audit, '[data-testid="audit-e1"]'),
     (
+        'library-duplicates-group-compare',
+        f'{LIBRARY_URL}/duplicates',
+        serve_duplicates,
+        '[data-testid="duplicate-groups"]',
+        lambda page: (
+            page.get_by_test_id('duplicate-group').first.click(),
+            expect(page.get_by_test_id('near-dup-member')).to_have_count(
+                3, timeout=ACTION_TIMEOUT_MS
+            ),
+        ),
+    ),
+    (
         'settings-near-duplicates',
         '/p/default/settings/presets/near-dup-profiles',
         serve_near_dups,
@@ -474,6 +488,7 @@ def test_page_has_no_axe_violations(stub, page, app_url, path, setup, ready, rev
 # A few pages, one per kind of layout (a list, a grid, a table, a form), at a small phone, a
 # tablet and a large screen: axe's rules that depend on size (target size, overflow, reflow).
 AT_WIDTHS = {
+    'library-duplicates-group-compare',
     'projects',
     'workspace-clusters',
     'workspace-table',
