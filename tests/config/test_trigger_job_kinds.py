@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
@@ -21,9 +19,8 @@ def test_autolabel_is_pausable_unsliced_and_exclusive_per_project() -> None:
     assert kind.max_queue_wait_s == 3600
 
 
-@pytest.mark.parametrize('name', ['vlm_label_batch', 'vlm_verify_region_batch'])
-def test_the_vlm_batch_kinds_are_plain_jobs(name: str) -> None:
-    kind = KINDS[name]
+def test_the_vlm_batch_kind_is_a_plain_job() -> None:
+    kind = KINDS['vlm_label_batch']
     assert (kind.queue, kind.pausable, kind.slice_s, kind.auto_resume) == (
         TaskQueues.JOBS,
         False,
@@ -34,6 +31,6 @@ def test_the_vlm_batch_kinds_are_plain_jobs(name: str) -> None:
 
 
 def test_every_trigger_kind_has_exactly_its_route() -> None:
-    for name in ('autolabel', 'vlm_label_batch', 'vlm_verify_region_batch'):
+    for name in ('autolabel', 'vlm_label_batch'):
         kind = KINDS[name]
         assert ROUTES[kind.task_name] == kind.queue

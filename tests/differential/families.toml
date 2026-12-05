@@ -151,7 +151,7 @@ paths = [
 name = "assist"
 contract = "curation"
 slice = "R10"
-# the assist loop, open vocabulary, auto-label pipeline, reprocess, probe and the VLM batch calls
+# the assist loop, open vocabulary, auto-label pipeline, reprocess, probe and the VLM label batch
 paths = [
   "/curation/projects/{project}/assist/*",
   "/curation/projects/{project}/assist_loop_presets/*",
@@ -160,8 +160,6 @@ paths = [
   "/curation/projects/{project}/reprocess/*",
   "/curation/projects/{project}/probe/*",
   "/curation/projects/{project}/vlm/label_batch",
-  "/curation/projects/{project}/vlm/region_visible_batch",
-  "/curation/projects/{project}/vlm/verify_region_batch",
   "/curation/projects/{project}/crops/{crop_id}/reprocess",
   "/curation/projects/{project}/images/{image_id}/reprocess",
 ]

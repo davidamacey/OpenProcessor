@@ -38,7 +38,6 @@ from src.schemas.curation.wire_base import examples
 
 
 PrintKind = Literal['book', 'calendar', 'prints', 'collage', 'contact_sheet']
-PrintSourceKind = Literal['memory', 'album', 'range', 'selection']
 PrintState = Literal['laying_out', 'draft', 'failed']
 PageRole = Literal['cover', 'title', 'chapter', 'photos', 'month', 'sheet', 'back']
 PageSide = Literal['left', 'right', 'single']

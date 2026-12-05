@@ -681,9 +681,7 @@ is never bypassable.
 ### Per-run selection
 
 The routes below take `?vlm=<name>` or `?vlm=<name>@<revision>` and
-`?acknowledge_external=true`: `POST /vlm/label_batch`,
-`POST /vlm/verify_region_batch`,
-`POST /vlm/region_visible_batch`, `POST /assist/runs`,
+`?acknowledge_external=true`: `POST /vlm/label_batch`, `POST /assist/runs`,
 `POST /pipeline/auto_label` and `POST /pipeline/auto_label/start`. An unknown
 endpoint is `422 unknown_vlm` (`valid_ids`). A project whose VLM is off is
 `409 vlm_not_configured`. An endpoint that cannot be used is
@@ -1594,8 +1592,7 @@ Routes that answer `202` on this branch: project create, delete and combine; `PU
 or below it they answer `200`); `POST /datasets/uploads`, `POST /datasets/imports` and its resume;
 `POST /ingest/bulk` and the source run and events routes; `POST /assist/runs` (when not a dry run);
 `POST /pipeline/auto_label/start`; `POST /scores/compute`, `POST /probe/run`,
-`POST /viz/projection/rebuild`, `POST /regions/fp_centroids/build`; `POST /vlm/label_batch` and
-`POST /vlm/verify_region_batch`; `POST /train/promote/{job_id}`; cluster runs and activation;
+`POST /viz/projection/rebuild`, `POST /regions/fp_centroids/build`; `POST /vlm/label_batch`; `POST /train/promote/{job_id}`; cluster runs and activation;
 embedding space create, build and retire; `POST /near_duplicates/runs`; `POST /source_backfill/runs`.
 
 ## Embedding spaces
@@ -1651,8 +1648,6 @@ open-vocabulary profiles add `clone`, `revisions`, `revisions/{revision}` and `a
 | Method | Path | Body or query | Response |
 |---|---|---|---|
 | POST | `/vlm/label_batch` | `{crop_ids}` (at most 64), `vlm`, `acknowledge_external` | `202 {job_id, status}`; the label results (`predicted`, `updated`, `new_class_proposals`) are the job's `result` at `GET /jobs/{job_id}` |
-| POST | `/vlm/verify_region_batch` | `{items: [{crop_id, region_image_b64, candidate_text}]}` (at most 64) | `202 {job_id, status}`; the job's `result.results[]`: `crop_id`, `is_region`, `confidence`, `reason`, `candidate_text` (a `crop_id` missing from it got no verdict) |
-| POST | `/vlm/region_visible_batch` | `{items: [{crop_id, image_b64}]}` (at most 64) | `{visible: {crop_id: bool}}` |
 | POST | `/pipeline/auto_label` | query parameters | runs the pipeline in the request and returns each stage's counts. Idempotent |
 | POST | `/pipeline/auto_label/start` | query parameters | starts a background job and returns at once; poll the status routes. One job at a time (`409` otherwise) |
 | GET | `/pipeline/auto_label/status` | | the current job |

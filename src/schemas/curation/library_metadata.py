@@ -550,13 +550,4 @@ class LibraryOperations(CountedPage):
     operations: list[OperationRow] = Field(description='Newest first.')
 
 
-class MetadataErrorDetail(LibraryResponse):
-    """The ``detail`` of the 409 answers of this phase."""
-
-    model_config = example(error='keyword_has_children', message='The keyword has children.')
-
-    error: Literal['keyword_has_children', 'sidecars_beside_disabled']
-    message: str
-
-
 WIRE_MODELS = collect_wire_models(__name__, globals())

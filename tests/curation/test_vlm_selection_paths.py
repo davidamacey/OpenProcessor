@@ -14,7 +14,6 @@ a new route that takes ``?vlm=`` must be added to :data:`RUN_ROUTES`.
 from __future__ import annotations
 
 import asyncio
-import base64
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -34,17 +33,10 @@ from src.services.labeling.vlm_endpoint_body import VlmEndpointBody
 
 REBOUND = 'rebound'
 DENIED = 'vlm_url_denied_address'
-IMG = base64.b64encode(b'\xff\xd8\xff\xd9').decode()
 
 #: The routes that accept ``?vlm=`` and the request each one needs.
 RUN_ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     ('POST', '/vlm/label_batch'): {'json': {'crop_ids': ['c1']}},
-    ('POST', '/vlm/verify_region_batch'): {
-        'json': {'items': [{'crop_id': 'c1', 'region_image_b64': IMG}]}
-    },
-    ('POST', '/vlm/region_visible_batch'): {
-        'json': {'items': [{'crop_id': 'c1', 'image_b64': IMG}]}
-    },
     ('POST', '/pipeline/auto_label'): {},
     ('POST', '/pipeline/auto_label/start'): {},
 }

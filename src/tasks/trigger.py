@@ -12,11 +12,8 @@ from src.services.curation import vlm_batch
 from src.services.curation.auto_label_run import run_auto_label
 from src.services.curation.autolabel.progress import JobProgress, PauseRequestedError, failed_stages
 from src.services.curation.job_binding import bound_job_project, project_record
-from src.services.jobs.vlm_batch_sweep import run_sweep
-from src.tasks.app import app
 from src.tasks.runtime.context import Paused
 from src.tasks.runtime.register import register_job
-from src.utils.maintenance_state import tick_held
 
 
 if TYPE_CHECKING:
@@ -86,34 +83,5 @@ async def vlm_label_batch(ctx: JobContext) -> dict[str, Any]:
         return await vlm_batch.run_label_batch(labeler, params['crop_ids'])
 
 
-async def vlm_verify_region_batch(ctx: JobContext) -> dict[str, Any]:
-    """Verify the staged region images; the staging prefix goes whatever the outcome."""
-    record = await project_record(ctx)
-    params = dict(ctx.params)
-    try:
-        with bound_job_project(ctx, record):
-            labeler = await _labeler(params, 'region_verify')
-            return await vlm_batch.run_verify_region_batch(labeler, params['items'])
-    finally:
-        await asyncio.to_thread(vlm_batch.drop_staged, params['batch_id'])
-
-
-@app.task(
-    name='op.periodic.vlm_batch_staging_sweep',
-    shared=False,
-    soft_time_limit=120,
-    time_limit=150,
-    ignore_result=True,
-)
-def vlm_batch_staging_sweep() -> None:
-    """Delete staged verify-region images whose job is terminal or long gone."""
-    if tick_held(
-        'vlm_batch_staging_sweep'
-    ):  # it reads the jobs table: not while a restore holds the install
-        return
-    run_sweep()
-
-
 register_job('autolabel', autolabel)
 register_job('vlm_label_batch', vlm_label_batch)
-register_job('vlm_verify_region_batch', vlm_verify_region_batch)

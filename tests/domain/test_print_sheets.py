@@ -104,7 +104,7 @@ def test_a_slot_with_no_border_fills_the_page_and_has_no_bleed_or_margin() -> No
     [page] = ps.layout_prints([_photo(1)], _CATALOGUE, ['4x6_in'], 0.0).pages
     assert page.slots[0].box_mm == (0.0, 0.0, 152.4, 101.6)
     assert page.frame.bleed_mm == 0.0
-    assert page.frame.safe_box == page.frame.trim_box
+    assert page.frame.safe_box == (0.0, 0.0, page.frame.trim_w_mm, page.frame.trim_h_mm)
 
 
 @pytest.mark.parametrize('border', [1.0, 3.5, 10.0])

@@ -19,7 +19,7 @@ refolded by the ``face_state`` writer (with ``keep_faces`` every face is). The l
 deletes the person operations, rewrites the smart-album rules that name the set, and deletes the
 entity rows (their state, edges, memberships and claims cascade). The photos stay.
 
-A trained model is never deleted here (``catalogue.NOT_ERASED``). A library chunk is followed by the
+A trained model is never deleted here. A library chunk is followed by the
 erase of its photos' copies in other projects (``copies.py``), except those a trained model saw
 (``kept.py``), and then by its files.
 """

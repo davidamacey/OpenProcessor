@@ -312,7 +312,6 @@ async def _text_hint_pass(
         )
     ]
     _sync_singular_candidate(t)
-    t.candidate_text = ocr_pick.text
     await _queue_for_verification(ctx, rt, t)
     ctx.sam_q.task_done()
     return True

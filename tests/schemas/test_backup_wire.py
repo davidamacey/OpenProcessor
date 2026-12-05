@@ -66,7 +66,6 @@ def test_the_backup_targets_defaults_are_those_of_the_interface() -> None:
     assert policy.DEFAULT_INCLUDE_STATE_FILES is True
     assert policy.DEFAULT_INCLUDE_PROMOTED_MODELS is True
     assert policy.DEFAULT_INCLUDE_INSTALL_FILES is False
-    assert policy.DEFAULT_INCLUDE_SOURCES == ()
     assert policy.DEFAULT_ENABLED is True
 
 

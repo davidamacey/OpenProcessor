@@ -71,7 +71,7 @@ class PrintDocument(Base):
 class PrintMember(Base):
     """A photo a document holds; an erased photo cascades its row away, so a document with fewer rows than
     ``print_documents.n_photos`` is stale. The primary key serves P3, the members of a document;
-    ``ix_print_members_photo`` serves P4, the documents that hold any of a set of photos."""
+    ``ix_print_members_photo`` finds the rows of an erased photo."""
 
     __tablename__ = 'print_members'
     __table_args__ = (

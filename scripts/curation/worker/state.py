@@ -146,10 +146,6 @@ class _ItemTask:
     candidate_source: str = (
         ''  # 'detector' / 'detector_existing' / 'segmenter' / 'segmenter_text_hint' / ''
     )
-    # text-hint: when the OCR pipeline produced the candidate, its
-    # recognized text rides along so writers can persist it even when
-    # the downstream VLM verify returns an empty read.
-    candidate_text: str | None = None
     # every selected candidate for this item (select_region_candidates
     # output, wrapped as TaskBoxInput -- box_id set only when read back
     # from an existing pending_verification box). Drives the multi-box

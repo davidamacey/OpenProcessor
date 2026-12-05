@@ -8,5 +8,5 @@
   "ignoreIssues": {
     "src/lib/annotations/registeredSlots.ts": ["duplicates"]
   },
-  "ignoreBinaries": ["sha256sum", "pgrep"]
+  "ignoreBinaries": ["sha256sum"]
 }

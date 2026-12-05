@@ -9,7 +9,7 @@ title: Accounts, principals and route classes (developers)
 cookie or an `Authorization: Bearer op_<prefix>_<secret>` key and sets a `Principal` (kind `user`, `job` or
 `service`; role; scopes; the project a key is limited to) on `request.state` and as the database actor. A route
 nobody classified is closed. Handlers read the principal through the helper dependencies (`require_admin`,
-`require_scope`, `require_session`, `require_reauth`).
+`require_session`, `require_reauth`).
 
 **Route classes.** Every route is in exactly one class of `ROUTE_ACCESS` (`src/routers/_access.py`; the closed
 list is `ROUTE_CLASSES` in `src/domain/access.py`): `public`, `session`, `member`, `user`, `inference`, `admin`,
