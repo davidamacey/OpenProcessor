@@ -592,6 +592,30 @@ def people_cards(person: Caller, library: str) -> list[dict[str, Any]]:
     return Reader(person, library, 'people').pages('/people', key='people')
 
 
+def mark_never_share(
+    owner: Caller, library: str, truth: dict[str, str], identities: list[str]
+) -> None:
+    """Mark the person of each identity never-share (``PUT {L}/people/{person_id}/share_optout``, ``ShareOptout``:
+    ``never_share``). A person the library does not hold or an answer that is no success stops the row: without a
+    never-share person the row would judge nothing."""
+    by_identity: dict[str, str] = {}
+    for card in people_cards(owner, library):
+        who = identity_of_person(owner, library, card['person_id'], truth)
+        if who:
+            by_identity.setdefault(who, card['person_id'])
+    for who in identities:
+        if who not in by_identity:
+            raise sw.StepError(f'no person of {who} in {library}: nobody to mark never-share')
+        sw.need(
+            owner.send(
+                'PUT',
+                f'{library}/people/{by_identity[who]}/share_optout',
+                json={'never_share': True},
+            ),
+            f'never-share of {who}',
+        )
+
+
 def people(run: Run) -> RowResult:
     res = RowResult('people')
     family, owner = run.person('family'), run.person('owner')
@@ -606,17 +630,7 @@ def people(run: Run) -> RowResult:
         for v in run.world.ids['faces_b_images'].values()
         if v['image_id']
     }
-    for who in run.world.ids['never_share']:
-        pid = next(
-            (
-                p
-                for p in people_cards(owner, la)
-                if identity_of_person(owner, la, p['person_id'], truth_a) == who
-            ),
-            None,
-        )
-        if pid:
-            owner.send('PUT', f'{la}/people/{pid["person_id"]}/share_optout', json={'optout': True})
+    mark_never_share(owner, la, truth_a, run.world.ids['never_share'])
     proposals: list[dict[str, Any]] = []
     for card in people_cards(family, lb):
         ref = family.send('POST', f'{lb}/people/{card["person_id"]}/links/find')
