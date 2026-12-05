@@ -481,7 +481,7 @@ def test_truth_rows_read_dv14s_truth_folder(tmp_path: Path) -> None:
         tmp_path, 'people', [{'video': 'a.mp4', 'label': 'A', 'start_s': 0.0, 'end_s': 2.0}]
     )
     (person,) = vin.truth_rows(tmp_path, set_v, 'people')
-    assert (person['label'], person['live_action'], person['stills']) == ('A', True, [])
+    assert (person['label'], person['live_action'], person['stills']) == ('a.mp4:A', True, [])
 
 
 def _moment_ctx(

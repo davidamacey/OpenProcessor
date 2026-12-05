@@ -83,6 +83,7 @@ if TYPE_CHECKING:
 from scripts.bench._video_eval_bars import BARS, row_exit_code
 from scripts.bench._video_eval_ctx import Ctx, HttpFetcher
 from scripts.bench._video_eval_names import ROUTE_ENCODER, check_names
+from scripts.bench._video_eval_people_stills import prepare_people_stills
 from scripts.bench._video_eval_rows_engine import (
     nvidia_smi_processes,
     one_card_rates,
@@ -134,6 +135,7 @@ PREPARE_ROWS: dict[str, Callable[[Ctx], int]] = {
     'moments': prepare_moments,
     'highlight': prepare_highlight,
     'memories': prepare_memories,
+    'people': prepare_people_stills,
 }
 
 
@@ -343,6 +345,15 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
     )
 
 
+def check_line(check: dict[str, Any]) -> str:
+    """One printed line of a check: a bar's value against its threshold, or a diagnostic row's ``k`` of ``n``
+    (it has no value and no bar)."""
+    if 'value' not in check:
+        return f'{check["bar"]}: {check["verdict"]} ({check.get("k")} of {check.get("n")})'
+    bar = f', bar {check["op"]} {check["threshold"]}' if 'op' in check else ''
+    return f'{check["bar"]}: {check["verdict"]} (value {check["value"]}{bar})'
+
+
 def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
@@ -381,8 +392,7 @@ def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> i
         ctx.out.write_text(json.dumps(private, indent=2, default=str))
     (ctx.work / f'video_eval_{args.row}.json').write_text(json.dumps(report, indent=2, default=str))
     for r in shown:
-        bar = f', bar {r["op"]} {r["threshold"]}' if 'op' in r else ''
-        print(f'{r["bar"]}: {r["verdict"]} (value {r["value"]}{bar})')
+        print(check_line(r))
     return row_exit_code(rows)
 
 
