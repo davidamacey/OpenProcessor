@@ -12,6 +12,7 @@
   import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { formatDuration } from '$lib/format/duration';
@@ -25,6 +26,7 @@
   import { clipSources, type ClipSource } from './clipSources';
   import MemoryStage from './MemoryStage.svelte';
   import { MusicDuck } from './musicDuck';
+  import { warmPictures } from './pictureWarmup';
   import { frameAt, totalDuration } from './timelineFrames';
   import { TimelinePlayer } from './timelinePlayer.svelte';
 
@@ -156,6 +158,21 @@
     const base = musicVolume;
     if (atEnd && !player.playing) return;
     untrack(() => duck.set(ducked, base));
+  });
+
+  // The pictures are fetched in shot order before the playhead reaches them, so a picture the server
+  // has not made yet is not first asked for when its shot starts.
+  const pictureUrls = $derived(
+    timeline.items
+      .map((shot) => previewUrls[shot.image_id])
+      .filter((url): url is string => !!url)
+      .map((url) => resolveApiUrl(url))
+      .join('\n'),
+  );
+  $effect(() => {
+    const ctrl = new AbortController();
+    if (pictureUrls !== '') warmPictures(pictureUrls.split('\n'), ctrl.signal);
+    return () => ctrl.abort();
   });
 
   // A shorter edit pulls the playhead back inside it.

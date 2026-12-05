@@ -3,9 +3,11 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import MemoryPlayer from './MemoryPlayer.svelte';
 import { clipSources } from './clipSources';
+import { warmPictures } from './pictureWarmup';
 import { cropTransform } from './timelineFrames';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+vi.mock('./pictureWarmup', () => ({ warmPictures: vi.fn() }));
 vi.mock('./clipSources', () => ({
   clipSources: vi.fn().mockResolvedValue({ v1: { hls: null, file: '/v1/file.mp4' } }),
 }));
@@ -305,6 +307,40 @@ describe('MemoryPlayer with a served motion plan', () => {
     );
     await seekTo(el, 3);
     expect(el.querySelector('[data-testid="stage-chapter-card"]')).toBeNull();
+  });
+});
+
+describe('MemoryPlayer fetches the pictures ahead', () => {
+  it('asks for every shot picture once, in shot order, and stops when it is destroyed', async () => {
+    const shots = ['p1', 'p2', 'p1'].map((id, n) => ({
+      ...timeline.items[0]!,
+      image_id: id,
+      start_s: n * 3,
+    }));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const instance = mount(MemoryPlayer, {
+      target,
+      props: {
+        timeline: { ...timeline, items: shots },
+        previewUrls: { p1: '/img/p1', p2: '/img/p2' },
+        aspects: new Map(),
+        alts: new Map(),
+        musicLabel: null,
+      },
+    });
+    flushSync();
+    await tick();
+    const call = vi.mocked(warmPictures).mock.calls.at(-1)!;
+    expect(call[0].map((u) => u.replace(/^https?:\/\/[^/]+/, ''))).toEqual([
+      '/img/p1',
+      '/img/p2',
+      '/img/p1',
+    ]);
+    expect(call[1].aborted).toBe(false);
+    await unmount(instance);
+    target.remove();
+    expect(call[1].aborted).toBe(true);
   });
 });
 
