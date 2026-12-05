@@ -563,7 +563,7 @@ Face data (OP_FACES_ENABLED):
 
 Recognized text:
   ocr purge [--dry-run] [--yes]
-                      Report (default, or --dry-run) or delete (--yes) every recognised text
+                      Report (default, or --dry-run) or delete (--yes) every recognized text
                       line of every project (the library workers must be running)
 
 Place names (the library's places and map):

@@ -191,7 +191,7 @@ build: ## Build all containers
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
 
 .PHONY: video-engine-image
-video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream licence)
+video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream license)
 	$(COMPOSE) --profile video build video-engine-0
 
 .PHONY: rebuild
@@ -670,7 +670,7 @@ export-list: ## List available built-in models
 	@$(EXPORT_RUN) python /app/export/ultralytics_export.py --list-models
 
 .PHONY: export-mobileclip
-export-mobileclip: ## Download MobileCLIP's weights (research licence, ATTRIBUTION.md) and export its models
+export-mobileclip: ## Download MobileCLIP's weights (research license, ATTRIBUTION.md) and export its models
 	@echo "Downloading MobileCLIP weights..."
 	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_model mobileclip_s2.pt'
 	@echo "Exporting MobileCLIP image encoder..."

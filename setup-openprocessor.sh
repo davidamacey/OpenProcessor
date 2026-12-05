@@ -1377,7 +1377,7 @@ recommend_plan() {
             local enc_msg
             case "$enc_sets" in
                 pe)
-                    enc_msg="PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs ${enc_need} GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's licence (apple-amlr, ${MOBILECLIP_LICENCE_URL})" ;;
+                    enc_msg="PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs ${enc_need} GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's license (apple-amlr, ${MOBILECLIP_LICENCE_URL})" ;;
                 both)
                     enc_msg="--encoder both: PE-Core and MobileCLIP2-S2 together need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free; use --encoder pe or --encoder mobileclip" ;;
                 *)
@@ -1642,7 +1642,7 @@ ensure_hf_token() {
         if [[ -z "$_OP_HF_TOKEN" ]]; then
             echo "A HuggingFace Read token is needed for: ${repos[*]}"
             echo "  1. Create a Read token: https://huggingface.co/settings/tokens"
-            for repo in "${repos[@]}"; do echo "  2. Accept the licence at https://huggingface.co/${repo}"; done
+            for repo in "${repos[@]}"; do echo "  2. Accept the license at https://huggingface.co/${repo}"; done
             prompt_secret _OP_HF_TOKEN "HuggingFace token (input hidden): " "set HF_TOKEN_FILE"
             _normalize_token _OP_HF_TOKEN
             [[ -n "$_OP_HF_TOKEN" ]] || die "no token entered" "$EXIT_TOKEN"
@@ -1653,7 +1653,7 @@ ensure_hf_token() {
             code="$(hf_token_http_code "$repo")"
             case "$code" in
                 200) ;;
-                401|403) bad="$repo"; log_error "access to ${repo} denied (HTTP ${code}): accept the licence at https://huggingface.co/${repo} and check the token" ;;
+                401|403) bad="$repo"; log_error "access to ${repo} denied (HTTP ${code}): accept the license at https://huggingface.co/${repo} and check the token" ;;
                 000) log_warn "could not reach huggingface.co to verify ${repo} (network error); continuing unverified" ;;
                 *) log_warn "unexpected HTTP ${code} verifying ${repo}; continuing unverified" ;;
             esac
@@ -1921,13 +1921,13 @@ resolve_encoder_request() {
 # the licence words and takes the typed word `accept`; --yes and --unattended are no consent (exit 9).
 require_mobileclip_consent() {
     local plan="$1" words reply
-    words="MobileCLIP2-S2 is published by Apple under its research licence (apple-amlr, ${MOBILECLIP_LICENCE_URL}). It may be used for research, not in a commercial product. PE-Core, the default, is Apache-2.0. PE-Core does not fit GPU $(plan_get "$plan" encoder_gpu) ($(plan_get "$plan" encoder_free_gb) GB free, needs $(plan_get "$plan" encoder_need_gb) GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's licence."
+    words="MobileCLIP2-S2 is published by Apple under its research license (apple-amlr, ${MOBILECLIP_LICENCE_URL}). It may be used for research, not in a commercial product. PE-Core, the default, is Apache-2.0. PE-Core does not fit GPU $(plan_get "$plan" encoder_gpu) ($(plan_get "$plan" encoder_free_gb) GB free, needs $(plan_get "$plan" encoder_need_gb) GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's license."
     printf '%s\n' "$words" >&2
     if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
-        die "no library encoder fits this GPU without the MobileCLIP2-S2 licence: pass --encoder mobileclip to accept it (--yes is not consent)" "$EXIT_CONSENT"
+        die "no library encoder fits this GPU without the MobileCLIP2-S2 license: pass --encoder mobileclip to accept it (--yes is not consent)" "$EXIT_CONSENT"
     fi
     prompt_line reply "Type 'accept' to use MobileCLIP2-S2: " "--encoder mobileclip"
-    [[ "$reply" == accept ]] || die "licence not accepted; nothing was installed (re-run with a larger GPU, or --encoder mobileclip to accept it)" "$EXIT_CONSENT"
+    [[ "$reply" == accept ]] || die "license not accepted; nothing was installed (re-run with a larger GPU, or --encoder mobileclip to accept it)" "$EXIT_CONSENT"
 }
 
 # --- The video tier: NVIDIA's licence, the image built on this machine, the media roots ---
@@ -1944,12 +1944,12 @@ video_engine_image() {
 # video_engine_licence_words: what the person accepts before the engine image is built on this machine.
 video_engine_licence_words() {
     cat <<'WORDS'
-The video engine is built on NVIDIA's DeepStream container image, which is under NVIDIA's own licence
-(the DeepStream container licence and SDK supplement), not under OpenProcessor's. That licence governs
+The video engine is built on NVIDIA's DeepStream container image, which is under NVIDIA's own license
+(the DeepStream container license and SDK supplement), not under OpenProcessor's. That license governs
 redistribution, so OpenProcessor never publishes this image: it is built here, on your machine, from
 NVIDIA's pinned image (ghcr.io/nvidia/deepstream), and stays here. Two terms to know: you may not
 publish benchmark results of DeepStream without NVIDIA's written permission, and the DeepStream parts
-may not be placed under an open-source licence. Read the licence in the image, and in
+may not be placed under an open-source license. Read the license in the image, and in
 docs/research/video_engine.md of the source, before you accept. The build downloads about 10 GB.
 WORDS
 }
@@ -1970,14 +1970,14 @@ video_licence_gate() {
     local marker="${OP_DIR}/.install/deepstream_licence_accepted" reply=""
     if [[ "$OP_ACCEPT_DEEPSTREAM_LICENCE" != 1 && ! -f "$marker" ]]; then
         if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
-            log_warn "video tier left off: it builds its engine image from NVIDIA's DeepStream container on this machine, and that needs your acceptance of NVIDIA's licence. Re-run with --accept-deepstream-licence (or OP_ACCEPT_DEEPSTREAM_LICENCE=1) to add it"
+            log_warn "video tier left off: it builds its engine image from NVIDIA's DeepStream container on this machine, and that needs your acceptance of NVIDIA's license. Re-run with --accept-deepstream-licence (or OP_ACCEPT_DEEPSTREAM_LICENCE=1) to add it"
             video_tier_drop
             return 0
         fi
         video_engine_licence_words >&2
         prompt_line reply "Type 'accept' to build the video engine here (anything else leaves video analysis off): " "--accept-deepstream-licence"
         if [[ "$reply" != accept ]]; then
-            log_warn "video tier left off: the DeepStream licence was not accepted. Videos are registered and played, but not analysed; re-run with --tiers ...,video to add it later"
+            log_warn "video tier left off: the DeepStream license was not accepted. Videos are registered and played, but not analyzed; re-run with --tiers ...,video to add it later"
             video_tier_drop
             return 0
         fi
@@ -2572,7 +2572,7 @@ setup_cropwright() {
     # A port without a host IP is published on every interface.
     [[ -z "$hosts" ]] && hosts="0.0.0.0"
     if [[ "$hosts" != "$OP_CROPWRIGHT_BIND" ]]; then
-        die "the cropwright service would publish on '${hosts}', not ${OP_CROPWRIGHT_BIND} (its compose entry must honour OP_CROPWRIGHT_BIND_ADDRESS)" "$EXIT_VERIFY"
+        die "the cropwright service would publish on '${hosts}', not ${OP_CROPWRIGHT_BIND} (its compose entry must honor OP_CROPWRIGHT_BIND_ADDRESS)" "$EXIT_VERIFY"
     fi
     log_success "Cropwright configured on ${OP_CROPWRIGHT_BIND}:${OP_CROPWRIGHT_PORT}"
 }
@@ -2994,14 +2994,14 @@ Usage: setup-openprocessor.sh [options]
   --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render,video
   --accept-deepstream-licence
                           the video tier builds its engine image on this machine from NVIDIA's DeepStream
-                          container (never published): this is your acceptance of NVIDIA's licence; an
+                          container (never published): this is your acceptance of NVIDIA's license; an
                           unattended run without it leaves the tier off
   --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0,video=0
                           (triton=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|full (Triton instance profile)
   --encoder pe|mobileclip|both
                           the library's image encoder (OP_CORE_ENCODER): pe is PE-Core L/14-336 (Apache-2.0,
-                          the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research licence,
+                          the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research license,
                           apple-amlr: this option is your acceptance of it), both builds both engine sets
   --serve pe|mobileclip   which encoder serves when --encoder both builds both (with pe or mobileclip
                           it must name that encoder); without it the encoder already in use serves, else pe.

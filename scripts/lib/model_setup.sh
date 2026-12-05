@@ -92,7 +92,7 @@ permanent_hint() {
         permanent:stale_image)
             echo "image is stale or wrong; run 'openprocessor repair --images'" ;;
         permanent:gated)
-            echo "token or licence issue: accept the model's licence and re-check the token" ;;
+            echo "token or license issue: accept the model's license and re-check the token" ;;
         permanent:disk)
             echo "no space left on the install filesystem" ;;
         permanent:oom)
