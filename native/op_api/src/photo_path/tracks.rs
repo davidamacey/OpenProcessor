@@ -1,20 +1,25 @@
 //! `POST /internal/photo-path/v1/tracks`: the stream facts and the embedded GPS track of a video
 //! (`INTERFACE.md` section 14), read through the tracks pool, never the capture pool. One key
-//! per call: a track read is long. The location policy is not applied here; Python applies it.
+//! per call: a track read is long. The location policy is not applied here; Python applies it. A key
+//! may also be a derived file (the clip kept out of a motion photo).
+
+use std::path::Path;
 
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_media::exiftool::ExifToolError;
 use op_media::tracks::{TracksError, read_tracks, tracks_document};
-use op_storage::keys::StorageKey;
+use op_storage::keys::{Root, StorageKey};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
-use crate::photo_path::fingerprint::{Keys, file_of};
-use crate::photo_path::items::{Call, on_blocking, pool_failure, run_items};
+use crate::photo_path::fingerprint::{Keys, file_of, stored_error};
+use crate::photo_path::items::{
+    Call, on_blocking, pool_failure, remove_scratch, run_items, scratch_dir,
+};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::state::AppState;
 
@@ -58,7 +63,40 @@ async fn handler(
 }
 
 async fn tracks_of(state: &AppState, key: StorageKey) -> Result<Tracked, ItemError> {
+    if is_derived(&key) {
+        return tracks_of_derived(state, key).await;
+    }
     let path = file_of(state, key.clone()).await?;
+    tracks_at(state, &key, &path).await
+}
+
+/// A derived file (`projects/<project>/derived/...`): the clip kept out of a motion photo is the one the
+/// call is asked about. It is read from the derived store into a scratch folder for the call, because
+/// ExifTool reads files and a bucket has none.
+async fn tracks_of_derived(state: &AppState, key: StorageKey) -> Result<Tracked, ItemError> {
+    let bytes = state
+        .derived
+        .get(&key)
+        .await
+        .map_err(|e| stored_error(&e))?;
+    let scratch = scratch_dir().await?;
+    let copy = scratch.join("clip");
+    let written = tokio::fs::write(&copy, &bytes)
+        .await
+        .map_err(|e| ItemError::new(ErrorKind::Failed, format!("cannot copy the file: {e}")));
+    let tracked = match written {
+        Ok(()) => tracks_at(state, &key, &copy).await,
+        Err(e) => Err(e),
+    };
+    remove_scratch(scratch).await;
+    tracked
+}
+
+fn is_derived(key: &StorageKey) -> bool {
+    key.root() == Root::Projects && key.segments().nth(1) == Some("derived")
+}
+
+async fn tracks_at(state: &AppState, key: &StorageKey, path: &Path) -> Result<Tracked, ItemError> {
     let probe = path.to_path_buf();
     let size = on_blocking(move || std::fs::metadata(&probe).map(|m| m.len()))
         .await?
@@ -66,7 +104,7 @@ async fn tracks_of(state: &AppState, key: StorageKey) -> Result<Tracked, ItemErr
             ItemError::new(ErrorKind::NotReadable, format!("cannot stat the file: {e}"))
         })?;
     let bound = state.tracks.bound(size);
-    let read = read_tracks(&state.tracks_pool, &path, bound)
+    let read = read_tracks(&state.tracks_pool, path, bound)
         .await
         .map_err(item_error)?;
     Ok(Tracked {

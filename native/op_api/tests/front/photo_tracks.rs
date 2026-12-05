@@ -63,6 +63,29 @@ async fn an_embedded_track_and_the_streams_come_back_for_a_source_video() {
     .await;
 }
 
+/// The clip of a motion photo is kept as `projects/<project>/derived/thumbs/<image id>/motion.mp4`,
+/// and its stream facts are read from that key: with a bad key there, no motion photo ever played.
+#[tokio::test]
+async fn the_streams_of_a_kept_motion_clip_come_back_for_its_derived_key() {
+    bounded("tracks_derived_clip", async {
+        let store = Store::new(&[]);
+        let clip = store.derived(&"a".repeat(32), "motion.mp4", &fixture("hevc_hlg.mp4"));
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, std::slice::from_ref(&clip)).await);
+        assert_eq!(got[0]["key"], clip.as_str(), "{}", got[0]);
+        let streams = &got[0]["tracks"]["streams"];
+        assert_eq!(
+            streams["video"]["codec_string"], "hvc1.2.4.L30.90",
+            "{}",
+            got[0]
+        );
+        let gone = format!("projects/12/derived/thumbs/{}/motion.mp4", "b".repeat(32));
+        let missing = results(&call(&internal, CALL, &[gone]).await);
+        assert_eq!(kind(&missing[0]), "not_found");
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn one_key_per_call_a_bad_key_and_a_missing_file_are_the_errors_of_the_item() {
     bounded("tracks_errors", async {

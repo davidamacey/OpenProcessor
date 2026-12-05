@@ -123,6 +123,13 @@ impl Store {
         format!("source/source_root/{rel}")
     }
 
+    /// A derived file of project 12: `projects/12/derived/thumbs/<image id>/<name>`.
+    pub fn derived(&self, image_id: &str, name: &str, bytes: &[u8]) -> String {
+        let key = format!("projects/12/derived/thumbs/{image_id}/{name}");
+        Self::write(&self.root.join(&key), bytes);
+        key
+    }
+
     /// A kept original of project 12 under its SHA-256 (the caller gives the digest).
     pub fn original(&self, sha256: &str, bytes: &[u8]) -> String {
         let key = format!("projects/12/originals/{}/{sha256}", &sha256[..2]);
