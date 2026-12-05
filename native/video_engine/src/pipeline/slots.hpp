@@ -18,7 +18,8 @@
 // - the gate, on the converter's sink pad: at the first buffer checks the decoder decodebin
 //   picked (anything but NVDEC is refused before a frame is batched); for a resume, drops data,
 //   sends a flushing key-unit seek snapping before start_s to the slot's nvurisrcbin, and keeps
-//   that seek's flush events inside the bin until its new segment arrives;
+//   that seek's flush events inside the bin until its new segment arrives; hands every SEGMENT
+//   event to the slot's StreamClock, which turns buffer PTS into stream time;
 // - the brake, on the converter's source pad: a blocking probe while the slot holds more than
 //   two undelivered windows, so that slot pauses and the others keep batching.
 #pragma once
@@ -33,6 +34,7 @@
 #include <vector>
 
 #include "core/refusal.hpp"
+#include "pipeline/stream_clock.hpp"
 
 namespace op::video_engine {
 
@@ -64,12 +66,12 @@ bool slot_of_object(GstObject* object, std::uint32_t* slot, std::uint64_t* gener
 class SlotBin {
  public:
   // Builds the bin for `path`, adds it to `pipeline`, links it to the mux pad sink_<slot> and
-  // starts it. Returns null (and removes what it added) when an element is missing or a link
-  // fails.
+  // starts it. `clock` (reset here, and outliving the bin) receives the stream's segments. Returns
+  // null (and removes what it added) when an element is missing or a link fails.
   static std::unique_ptr<SlotBin> start(GstElement* pipeline, GstElement* mux, std::uint32_t slot,
                                         std::uint64_t generation, const std::string& path,
                                         int rotation_deg, double start_s, int gpu_id,
-                                        SlotListener* listener);
+                                        StreamClock* clock, SlotListener* listener);
 
   SlotBin(const SlotBin&) = delete;
   SlotBin& operator=(const SlotBin&) = delete;
@@ -115,6 +117,7 @@ class SlotBin {
   std::uint32_t slot_ = 0;
   std::uint64_t generation_ = 0;
   double start_s_ = 0.0;
+  StreamClock* clock_ = nullptr;
   SlotListener* listener_ = nullptr;
   std::atomic<Gate> gate_{Gate::kFirstBuffer};
   mutable std::mutex mu_;  // decoders_, brake_id_

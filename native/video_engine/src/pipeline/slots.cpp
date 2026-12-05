@@ -62,13 +62,15 @@ bool slot_of_object(GstObject* object, std::uint32_t* slot, std::uint64_t* gener
 std::unique_ptr<SlotBin> SlotBin::start(GstElement* pipeline, GstElement* mux, std::uint32_t slot,
                                         std::uint64_t generation, const std::string& path,
                                         int rotation_deg, double start_s, int gpu_id,
-                                        SlotListener* listener) {
+                                        StreamClock* clock, SlotListener* listener) {
   std::unique_ptr<SlotBin> s(new SlotBin());
   s->pipeline_ = pipeline;
   s->mux_ = mux;
   s->slot_ = slot;
   s->generation_ = generation;
   s->start_s_ = start_s;
+  s->clock_ = clock;
+  clock->reset();
   s->listener_ = listener;
   s->gate_ = start_s > 0.0 ? Gate::kSeekPending : Gate::kFirstBuffer;
 
@@ -231,6 +233,14 @@ GstPadProbeReturn SlotBin::gate_probe(GstPad* /*pad*/, GstPadProbeInfo* info, gp
 
 GstPadProbeReturn SlotBin::gate(GstPadProbeInfo* info) {
   const bool is_buffer = (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) != 0;
+  if (!is_buffer) {
+    GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
+    if (ev != nullptr && GST_EVENT_TYPE(ev) == GST_EVENT_SEGMENT) {
+      const GstSegment* segment = nullptr;
+      gst_event_parse_segment(ev, &segment);
+      clock_->set_segment(*segment);
+    }
+  }
   Gate g = gate_.load();
   if (g == Gate::kRefused) {
     return is_buffer ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;

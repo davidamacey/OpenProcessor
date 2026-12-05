@@ -57,7 +57,9 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: the nightly health check then opens every video analysed by an older one again (``recheck.requeue_outdated``).
 #: ``2``: a poster is never a dark or near-uniform frame.
 #: ``3``: nor a mostly black one (the black colour share), and a re-picked poster replaces the stored one.
-ANALYSIS_VERSION: Final = '3'
+#: ``4``: every time the engine stamps (frames, tracks, windows, stills, the poster) is stream time, not the raw
+#: buffer time that ran late by the stream's reorder delay on a video with B-frames.
+ANALYSIS_VERSION: Final = '4'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value

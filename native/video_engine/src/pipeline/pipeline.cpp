@@ -63,6 +63,7 @@ struct DeepStreamPipeline::Slot {
   std::unique_ptr<SlotSink> sink;
   std::unique_ptr<WindowBuilder> builder;
   std::unique_ptr<SlotBin> bin;
+  StreamClock clock;  // the slot's segment, for the batch reader; not reset with the slot
   std::vector<std::uint64_t> pending_terminated;
   std::uint32_t pending_decode_errors = 0;
   std::uint32_t undelivered = 0;
@@ -466,7 +467,11 @@ void DeepStreamPipeline::on_batch(GstBuffer* buffer) {
   if (gst_buffer_map(buffer, &map, GST_MAP_READ) != FALSE) {
     surface = reinterpret_cast<NvBufSurface*>(map.data);
   }
-  BatchRead read = read_batch(meta, surface);
+  // slots_ is built once and never resized, and each clock locks itself: no mu_ needed here.
+  BatchRead read = read_batch(meta, surface, [this](std::uint32_t slot, std::uint64_t pts_ns) {
+    return slot < slots_.size() ? slots_[slot]->clock.stream_time_s(pts_ns)
+                                : static_cast<double>(pts_ns) / 1e9;
+  });
 
   struct Wanted {
     std::size_t frame;
@@ -595,7 +600,7 @@ void DeepStreamPipeline::run(LoopTask task, std::uint32_t slot, std::uint64_t ge
       lock.unlock();
       std::unique_ptr<SlotBin> bin =
           SlotBin::start(bin_, mux_, slot, generation, request.path(), request.rotation_deg(),
-                         request.start_s(), options_.gpu_id, this);
+                         request.start_s(), options_.gpu_id, &s->clock, this);
       lock.lock();
       // Only this loop and the pad-deleted event reset a slot, and the pad exists only from here.
       if (!bin) {

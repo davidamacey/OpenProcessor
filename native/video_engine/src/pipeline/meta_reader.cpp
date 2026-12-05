@@ -27,7 +27,8 @@ ObjectObs object_of(const NvDsObjectMeta& om) {
 
 }  // namespace
 
-BatchRead read_batch(NvDsBatchMeta* batch, const NvBufSurface* surface) {
+BatchRead read_batch(NvDsBatchMeta* batch, const NvBufSurface* surface,
+                     const StreamTimeOf& stream_time_s) {
   BatchRead out;
   if (batch == nullptr) {
     return out;
@@ -39,7 +40,7 @@ BatchRead read_batch(NvDsBatchMeta* batch, const NvBufSurface* surface) {
     sf.slot = fm->pad_index;
     sf.meta = fm;
     FrameObs& f = sf.frame;
-    f.t_s = static_cast<double>(fm->buf_pts) / 1e9;
+    f.t_s = stream_time_s(sf.slot, fm->buf_pts);
     f.inferred = fm->bInferDone != FALSE;
     f.size = FrameSize{fm->source_frame_width, fm->source_frame_height};
     if (surface != nullptr && fm->batch_id < surface->numFilled) {
