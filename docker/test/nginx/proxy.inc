@@ -8,5 +8,6 @@ location / {
     proxy_buffering off;
     proxy_cache off;
     proxy_read_timeout 300s;
-    client_max_body_size 64m;
+    # The Cropwright edge's default ingest limit (frontend/docker-entrypoint.sh), so a body the product takes passes.
+    client_max_body_size 256m;
 }

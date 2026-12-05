@@ -1,9 +1,9 @@
 """Does a GPU transcode work on this worker? One real encode and one real decode, run once.
 
 ``ffmpeg -encoders`` lists what was compiled in, not whether the driver and the card can open an
-encoder session, so the check runs both: one frame of a generated test picture through
-``h264_nvenc`` into a temporary MP4, then that file decoded with ``-hwaccel cuda``. The result is
-stored in ``worker_capabilities.capabilities`` by the queue liveness thread
+encoder session, so the check runs both: three frames of a generated 1080p picture through
+``h264_nvenc`` with the render's own arguments (``HARDWARE_ARGS``) into a temporary MP4, then that file decoded
+with ``-hwaccel cuda``. The result is stored in ``worker_capabilities.capabilities`` by the queue liveness thread
 (``src/tasks/queue_liveness.py``), and the playback plan offers a transcode only while a fresh row
 says ``nvenc`` is true. The generated input is the only argv of the product not built through
 :func:`src.services.library.video.ffmpeg.input_args`. A proven encoder is followed by a warm-up of
@@ -18,6 +18,7 @@ from typing import Final
 
 from src.core.logging import get_logger
 from src.domain.video_codec import VideoFacts
+from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS, PRESET_SIZE
 from src.services.library.video import ffmpeg, transcode
 
 
@@ -30,16 +31,23 @@ _WARM_WIDTH: Final = 256
 _WARM_HEIGHT: Final = 144
 _LOG_CHARS: Final = 500
 
+_PROBE_FPS: Final = 30
+_width, _height = PRESET_SIZE['landscape_1080p']
+# The render's own encoder arguments at the render's own size: a combination the card refuses must fail
+# here, at start-up, not in every render (which then falls back to the CPU encoder).
 _ENCODE: Final = (
     '-y',
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=size=256x144:rate=1',
+    f'testsrc2=size={_width}x{_height}:rate={_PROBE_FPS}',
     '-frames:v',
-    '1',
-    '-c:v',
-    'h264_nvenc',
+    '3',
+    *HARDWARE_ARGS,
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    str(_PROBE_FPS),
     '-f',
     'mp4',
 )

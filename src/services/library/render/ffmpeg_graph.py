@@ -65,13 +65,23 @@ HARDWARE_ARGS: Final = (
     'h264_nvenc',
     '-preset',
     'p5',
+    '-profile:v',
+    'high',
     '-rc',
     'vbr',
     '-cq',
     '21',
-    '-b:v',
-    '0',
+    '-maxrate',
+    '20M',
+    '-bufsize',
+    '40M',
 )
+"""The transcode's working combination (``video.transcode``: vbr with a constant-quality target and a bounded
+rate) at a quality for a render's own 1080p. ``-b:v 0`` with no rate bound is left out: a render with it failed
+to open ``h264_nvenc`` ("Could not open encoder before EOF") where the transcode's arguments opened. Presets
+``p1`` to ``p7`` and ``-rc vbr``/``-cq`` are the options of ``ffmpeg -h encoder=h264_nvenc`` and the FFmpeg
+codecs manual, "NVENC"; NVIDIA's "Using FFmpeg with NVIDIA GPU Hardware Acceleration" gives
+``-rc vbr -cq`` for constant quality. ``video.encoder_check`` encodes with these same arguments at start-up."""
 Encoder = Literal['hardware', 'cpu']
 DUCK_THRESHOLD: Final = 0.01
 """``sidechaincompress`` threshold (a linear amplitude, 0.001 to 1): the music is pulled down whenever the

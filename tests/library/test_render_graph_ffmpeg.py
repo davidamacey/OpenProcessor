@@ -178,3 +178,16 @@ def test_a_picture_of_odd_size_that_needs_padding_to_the_preset_encodes(
         ['ffprobe', '-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out]
     )
     assert probe.stdout.strip() == '1920,1080'
+
+
+def test_the_hardware_arguments_are_the_working_nvenc_combination() -> None:
+    """The transcode's combination (vbr, cq, a bounded rate) opens on the cards; ``-b:v 0`` with no rate bound made
+    ``h264_nvenc`` fail with "Could not open encoder before EOF" on the render's 1080p graph."""
+    from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS
+
+    args = list(HARDWARE_ARGS)
+    assert '-b:v' not in args
+    for flag in ('-maxrate', '-bufsize', '-profile:v'):
+        assert flag in args
+    assert args[args.index('-rc') + 1] == 'vbr'
+    assert args[args.index('-preset') + 1] == 'p5'

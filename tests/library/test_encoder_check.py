@@ -166,3 +166,17 @@ def test_a_missing_ffmpeg_gives_all_false(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(ffmpeg, 'run', missing)
     assert encoder_check.self_test() == {'ffmpeg': '', 'nvenc': False, 'nvdec': False}
+
+
+def test_the_encode_probe_uses_the_renders_real_encoder_arguments_at_1080p(
+    runner: FakeRunner,
+) -> None:
+    from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS, PRESET_SIZE
+
+    encoder_check.self_test()
+    encode = next(argv for argv, _ in runner.calls if 'h264_nvenc' in argv and '-vf' not in argv)
+    start = encode.index('-c:v')
+    assert encode[start : start + len(HARDWARE_ARGS)] == list(HARDWARE_ARGS)
+    assert encode[encode.index('-pix_fmt') + 1] == 'yuv420p'
+    width, height = PRESET_SIZE['landscape_1080p']
+    assert f'size={width}x{height}' in encode[encode.index('-i') + 1]
