@@ -192,6 +192,7 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     ssims: list[float] = []
     lumas: list[float] = []
     wrong_tiles: list[str] = []
+    unmeasured: list[str] = []
     outside = 0
     for f, item in analysed:
         url = item.detail.get('poster_url')
@@ -199,7 +200,14 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
             no_poster.append(f.name)
         else:
             poster = ctx.fetch.get_file(url, ctx.work / 'posters' / f'{f.id}.jpg')
-            ssim, luma = checks(set_v.root / f.file, poster, item.detail['analysis']['poster_t_s'])
+            try:
+                ssim, luma = checks(
+                    set_v.root / f.file, poster, item.detail['analysis']['poster_t_s']
+                )
+            except rub.FfmpegError as exc:
+                # one file ffmpeg cannot compare is not measurable; the rest are still scored
+                unmeasured.append(f'{f.name}: not measurable: {exc}')
+                ssim = luma = None
             ssims += [] if ssim is None else [ssim]
             lumas += [] if luma is None else [luma]
         tiles_ok, bad = check_storyboard(
@@ -209,11 +217,12 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
         if not tiles_ok:
             wrong_tiles.append(f.name)
     n = len(analysed)
+    lost = {'not_measurable': unmeasured} if unmeasured else {}
     return [
         judge_threshold(POSTER_MISSING, len(no_poster), n, files=no_poster[:10]),
-        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims)),
-        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas)),
-        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas)),
+        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims), **lost),
+        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas), **lost),
+        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas), **lost),
         judge_threshold(STORYBOARD_TILES_WRONG, len(wrong_tiles), n, files=wrong_tiles[:10]),
         judge_threshold(STORYBOARD_CUES_OUTSIDE, outside, n),
     ]
