@@ -490,7 +490,7 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     found = sum(appearance_found(r, tracks[key]) for r, key in visible)
     joinable = [(r, key) for r, key in visible if r['label'] in person_of and not _holds_a_still(r)]
     joined = sum(appearance_found(r, tracks[key], person_of[r['label']]) for r, key in joinable)
-    mismatched = _face_count_mismatches(ctx.api, person_of, served)
+    mismatched = _face_count_mismatches(ctx.api, person_of)
     lost = not_measurable(set_v, originals)
     if hidden:
         lost = {'not_measurable': [*lost.get('not_measurable', []), *hidden]}
@@ -540,17 +540,21 @@ def _faces_note(ctx: Ctx) -> dict[str, str]:
     }
 
 
-def _face_count_mismatches(
-    api: Any,
-    person_of: dict[str, str],
-    served: dict[str, list[tuple[str, float, float]]],
-) -> list[str]:
-    """Persons whose served face count is not their still photos plus one exemplar per video span."""
+def _face_count_mismatches(api: Any, person_of: dict[str, str]) -> list[str]:
+    """Persons whose served face count is not their still photos plus one exemplar per video span. The
+    exemplars are read in every video the person's photos list holds, not only the copies of a judged
+    original: a Live Photo or motion clip is a video of the library with exemplars of its own."""
     bad = []
     for label, pid in person_of.items():
         photos = list(paged(api, ROUTE_PERSON_PHOTOS.format(pid), 'photos'))
         stills = sum(1 for t in photos if t.get('media_kind') != 'video')
-        exemplars = sum(1 for spans in served.values() for p, _, _ in spans if p == pid)
+        exemplars = sum(
+            1
+            for t in photos
+            if t.get('media_kind') == 'video'
+            for p, _, _ in served_spans(api, t['image_id'])
+            if p == pid
+        )
         if api.get(ROUTE_PERSON.format(pid))['face_count'] != stills + exemplars:
             bad.append(label)
     return bad
