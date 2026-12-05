@@ -71,6 +71,7 @@ native/target/
 docs/
 *.md
 !README.md
+!ATTRIBUTION.md
 CLAUDE.md
 
 # Test files and data

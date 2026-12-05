@@ -144,6 +144,10 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     *(('GET', path) for path in PROBE_ROUTES),
     MAINTENANCE_ROUTE,
     ('GET', '/curation/auth/status'),
+    # what is running and under which terms; the sign-in page offers the source (AGPL-3.0 section 13)
+    ('GET', '/curation/about'),
+    ('GET', '/curation/about/license'),
+    ('GET', '/curation/about/notices'),
     ('POST', '/curation/auth/login'),
     ('GET', '/curation/auth/setup/{token}'),
     ('POST', '/curation/auth/setup/{token}/password'),

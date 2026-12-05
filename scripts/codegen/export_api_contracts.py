@@ -115,6 +115,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_running',
     'src.schemas.curation.library_points',
     'src.schemas.curation.library_understand',
+    'src.schemas.curation.about',
     'src.schemas.curation.accounts',
     'src.schemas.curation.admin_accounts',
     'src.schemas.curation.library_locked',

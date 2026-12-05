@@ -202,6 +202,7 @@ if [[ -z "$BUILD_COMMIT" ]]; then
     exit "$EXIT_GATE"
 fi
 REVISION="${BUILD_COMMIT:0:7}"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 log "version=$VERSION namespace=$OP_IMAGE_NAMESPACE mode=$MODE services=${SERVICES[*]}"
 log "OS_PACKAGES_REFRESH=$OS_REFRESH (a new value re-runs each image's OS package upgrade)"
@@ -268,6 +269,9 @@ build_image() {
     # other Dockerfiles take OP_BUILD_SHA.
     local -a build_args=(--build-arg "OP_BUILD_SHA=${REVISION}")
     [[ "$svc" == cropwright ]] && build_args=(--build-arg "VERSION=${VERSION}" --build-arg "REVISION=${REVISION}")
+    # The root Dockerfile's api image serves the About facts: release and build time (OCI labels
+    # org.opencontainers.image.version/created beside the revision).
+    [[ "$dockerfile" == Dockerfile ]] && build_args+=(--build-arg "OP_BUILD_VERSION=${VERSION}" --build-arg "OP_BUILD_DATE=${BUILD_DATE}")
     build_args+=(--build-arg "OS_PACKAGES_REFRESH=${OS_REFRESH}")
 
     local -a target_args=()

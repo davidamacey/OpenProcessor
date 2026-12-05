@@ -3,6 +3,28 @@
 // DO NOT EDIT BY HAND: edit the Python source and re-run
 // `python3 scripts/codegen/generate_contracts.py`.
 
+export interface AboutFeature {
+  key: string;
+  label: string;
+  on: boolean;
+}
+
+export interface AboutInfo {
+  product: string;
+  release_version: string;
+  commit: string | null;
+  build_date: string | null;
+  api_version: string;
+  license_id: string;
+  license_name: string;
+  copyright: string;
+  source_url: string;
+  docs_url: string;
+  license_path: string;
+  notices_path: string;
+  features: AboutFeature[];
+}
+
 export interface AccountPageQuery {
   cursor: string | null;
   limit: number;
