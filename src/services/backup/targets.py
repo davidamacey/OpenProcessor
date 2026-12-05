@@ -190,6 +190,8 @@ def target_wire(
         state=state,
         tone=cast('Any', words.TARGET_STATE_TONES[state]),
         state_message=sentence,
+        copies_unavailable=words.copies_unavailable(state),
+        see_runs_label=words.see_runs_label(words.TARGET_STATE_TONES[state]),
         schedule=BackupSchedule(
             time_zone=row.time_zone, schedule_hour=row.schedule_hour, every_hours=row.every_hours
         ),

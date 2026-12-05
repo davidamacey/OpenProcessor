@@ -414,6 +414,8 @@ class BackupTarget(LibraryResponse):
         state='ok',
         tone='ok',
         state_message='Backed up 9 minutes ago and checked 2 days ago.',
+        copies_unavailable=None,
+        see_runs_label=None,
         schedule=sample(BackupSchedule),
         retention=sample(RetentionPolicy),
         includes=sample(BackupIncludes),
@@ -450,6 +452,17 @@ class BackupTarget(LibraryResponse):
     state: BackupTargetState = 'never_run'
     tone: BackupTone = Field(default='neutral', description='Served color of `state`.')
     state_message: str = Field(default='', description='Served sentence for `state`.')
+    copies_unavailable: str | None = Field(
+        default=None,
+        description='Served: why the copies of this place cannot be checked or restored now (nothing backed '
+        'up yet, the place not found, its password refused); null when they can. The screen disables '
+        '"Check now", "Check data now" and "Restore" with this sentence as their reason.',
+    )
+    see_runs_label: str | None = Field(
+        default=None,
+        description='Served label of the button beside the state sentence that opens the recent backups, '
+        'where each run says why it ended; null for a state that is not a fault.',
+    )
     schedule: BackupSchedule = Field(default_factory=BackupSchedule)
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)
     includes: BackupIncludes = Field(default_factory=BackupIncludes)

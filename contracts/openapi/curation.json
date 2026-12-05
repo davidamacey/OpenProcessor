@@ -6473,6 +6473,18 @@
             "description": "Size of the last run.",
             "title": "Bytes Total"
           },
+          "copies_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why the copies of this place cannot be checked or restored now (nothing backed up yet, the place not found, its password refused); null when they can. The screen disables \"Check now\", \"Check data now\" and \"Restore\" with this sentence as their reason.",
+            "title": "Copies Unavailable"
+          },
           "display_name": {
             "default": "",
             "description": "Served: what the screen calls the target (the default local one reads \"This server\").",
@@ -6573,6 +6585,18 @@
           "schedule": {
             "$ref": "#/components/schemas/BackupSchedule"
           },
+          "see_runs_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served label of the button beside the state sentence that opens the recent backups, where each run says why it ended; null for a state that is not a fault.",
+            "title": "See Runs Label"
+          },
           "state": {
             "default": "never_run",
             "enum": [
@@ -6638,6 +6662,8 @@
           "state",
           "tone",
           "state_message",
+          "copies_unavailable",
+          "see_runs_label",
           "schedule",
           "retention",
           "includes",
