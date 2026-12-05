@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -110,6 +111,32 @@ def test_scheduling_ends_sessions_and_keys_at_once_and_names_the_day(
     again = client.delete(f'/curation/admin/users/{ben.id}', headers=headers)
     assert again.status_code == 200
     assert world.kinds().count('user_delete_scheduled') == 1
+
+
+@pytest.mark.parametrize(
+    ('method', 'path'),
+    [
+        ('GET', '/curation/account'),
+        ('GET', '/curation/account/groups'),
+        ('POST', '/curation/account/groups'),
+        ('GET', '/curation/account/people'),
+        ('GET', '/curation/account/notifications'),
+        ('PUT', '/curation/account/notifications'),
+        ('GET', '/curation/shared'),
+        ('GET', '/curation/shared/partners'),
+    ],
+)
+def test_a_session_that_outlives_the_scheduling_is_refused_on_every_route_by_the_one_dependency(
+    client: TestClient, world: World, extra: AdminWorld, method: str, path: str
+) -> None:
+    """P15-9: sessions end when the deletion is scheduled, and the one auth dependency also refuses a
+    session whose person is no longer ``active`` (one that was open in a race, or restored from a backup),
+    so no route has to check the state itself."""
+    ben = world.add_user()
+    ben_headers = _sign_in(client, ben.email)
+    world.users[ben.user_key] = replace(world.users[ben.user_key], state='deleting')
+    answer = client.request(method, path, headers=ben_headers, json={})
+    assert (answer.status_code, _error(answer)) == (401, 'session_expired')
 
 
 def test_a_person_being_deleted_cannot_sign_in_and_the_owner_cannot_be_scheduled(
