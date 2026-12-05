@@ -27,6 +27,7 @@ PERSONS, EVENTS, DEGREE = 300, 3_000, 60
 GROUPS, SIZE, GATHERINGS = 40, 6, 30
 TRIPS, PER_TRIP, PLACES = 20, 20, 12
 ASKED = 200
+FILLER_PLACES = 3_000
 GAP_DAYS = 365
 
 
@@ -41,6 +42,7 @@ def seeded(pg):
             seed.event_details(conn, library)
             seed.group_entities(conn, library, GROUPS, SIZE, GATHERINGS)
             seed.trip_places(conn, library, TRIPS, PLACES, PER_TRIP)
+            seed.filler_places(conn, library, FILLER_PLACES)
             seed.holiday_entities(conn, library, 1)
             conn.execute(
                 'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, n_events, n_days, '
@@ -56,6 +58,7 @@ def seeded(pg):
                 "SELECT k, %s, 'person', 'active', 1, now() FROM unnest(%s::bigint[]) AS k",
                 (library.project, library.persons),
             )
+        conn.execute('ANALYZE entities')
         conn.execute('ANALYZE entity_relations')
         conn.execute('ANALYZE place_details')
         conn.execute('ANALYZE group_details')

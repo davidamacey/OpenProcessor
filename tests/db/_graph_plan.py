@@ -217,6 +217,19 @@ def places_library(
     return project, events
 
 
+def filler_places(conn: Any, seeded: Seeded, n: int) -> None:
+    """``n`` more gazetteer towns (no relations): a real library holds thousands of places, and on a table of a
+    few dozen rows a sequential scan is the right plan, so a plan test that asks for the index needs the
+    table to be worth indexing."""
+    towns = entities(conn, seeded.project, 'place', n, seeded.analyser)
+    conn.execute(
+        'INSERT INTO place_details (entity_key, project_id, analyser_id, place_kind, place_key, source) '
+        "SELECT k, %(p)s, %(a)s, 'locality', 'filler:' || i, 'gazetteer' "
+        'FROM unnest(%(towns)s::bigint[]) WITH ORDINALITY AS t(k, i)',
+        {'p': seeded.project, 'a': seeded.analyser, 'towns': towns},
+    )
+
+
 def trip_places(conn: Any, seeded: Seeded, trips: int, places: int, per_trip: int) -> list[int]:
     """The trip title read (G19): ``trips`` trip entities with ``per_trip`` events each (``parent_trip_key`` of
     their ``event_details``), ``places`` gazetteer places (town ``locality:<i>`` with a ``within`` row to a region)

@@ -27,6 +27,7 @@ pytestmark = pytest.mark.db
 EVENTS, TRIPS, PER_TRIP, PLACES = 3_000, 100, 20, 40
 ASKED = 25
 TOWNS = 5_000
+FILLER_PLACES = 3_000
 
 
 @pytest.fixture(scope='module')
@@ -40,13 +41,21 @@ def seeded(pg):
             seed.event_details(conn, lib)
         mine_trips = seed.trip_places(conn, mine, TRIPS, PLACES, PER_TRIP)
         seed.trip_places(conn, theirs, TRIPS, PLACES, PER_TRIP)
+        for lib in (mine, theirs):
+            seed.filler_places(conn, lib, FILLER_PLACES)
         conn.execute(
             'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, lat, lon, dataset_version) '
             "SELECT 9000000 + g, 'Town ' || g, 'Town ' || g, 'PT', 38, -9, 'plan-test' "
             'FROM generate_series(1, %s) g ON CONFLICT DO NOTHING',
             (TOWNS,),
         )
-        for table in ('entity_relations', 'event_details', 'place_details', 'geo_places'):
+        for table in (
+            'entities',
+            'entity_relations',
+            'event_details',
+            'place_details',
+            'geo_places',
+        ):
             conn.execute(f'ANALYZE {table}')
         yield conn, mine, mine_trips
 
