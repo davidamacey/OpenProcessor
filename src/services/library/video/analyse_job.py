@@ -213,7 +213,10 @@ Stop = JobResult | Paused | Yield
 
 
 def pre_check(facts: VideoJobFacts) -> str | None:
-    """The refusal the stored facts already decide (no call to the engine): too long, or a frame too large."""
+    """The refusal the stored facts already decide (no call to the engine): no duration (nothing to sample, so
+    unreadable), too long, or a frame too large."""
+    if (facts.duration_s or 0.0) <= 0.0:
+        return 'video_unreadable'
     if (facts.duration_s or 0.0) > MAX_DURATION_S:
         return 'video_too_long'
     if max(facts.width, facts.height) > MAX_FRAME_SIDE_PX:

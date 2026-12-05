@@ -180,6 +180,14 @@ def display_size(facts: VideoFacts) -> tuple[int, int] | None:
     return facts.width, facts.height
 
 
+def readable_size(facts: VideoFacts) -> tuple[int, int] | None:
+    """The displayed size when the facts give one above zero on both sides; ``None`` for a file that cannot
+    say how big its picture is (no video track, an empty or damaged container): such a file is unreadable as
+    a video."""
+    size = display_size(facts)
+    return size if size is not None and min(size) > 0 else None
+
+
 def _is_hev1(facts: VideoFacts) -> bool:
     return facts.codec == 'hev1' or bool(
         facts.codec_string and facts.codec_string.startswith('hev1.')
