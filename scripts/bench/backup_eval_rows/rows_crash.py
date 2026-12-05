@@ -124,7 +124,6 @@ class StepResult:
     polls: int = 0
     violations: int = 0
     off_open: int = 0
-    killed_at_step: int = 0
     finished: int = 0
 
 
@@ -177,7 +176,6 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> StepResu
             if not killed and reached is not None and reached >= step:
                 ctx.stack.kill_worker()
                 killed = True
-                result.killed_at_step = int(reached == step)
                 result.detail.killed_at = reached
                 result.detail.kill_seconds = round(clock.monotonic() - started, 2)
         names = observed_names(ctx)
@@ -189,8 +187,11 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> StepResu
 def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
     """The worker killed (``docker kill`` by container id) once at each of the eleven journal steps.
 
-    The two step bars are judged on the steps a kill landed exactly at; the others are named in ``not_reached`` with the
-    product test that covers them (``crash_coverage``), and fewer than ``MIN_STEPS_REACHED`` reached is "too few".
+    Polls are coarse, so a kill aimed at a step may land at a later one. The two step bars are judged on the distinct
+    journal steps some kill landed at, whichever attempt landed there: a landed step is finished only when every kill
+    that landed there finished. The steps no kill landed at are named in ``not_reached`` with the product test that covers
+    them (``crash_coverage``), and fewer than ``MIN_STEPS_REACHED`` landed is "too few". ``listed`` keeps the aimed-versus-
+    landed notes.
     """
     if not ctx.selected:
         refuse('the crash row needs --target')
@@ -208,12 +209,15 @@ def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
     n = SWAP_STEP_COUNT
     polls = sum(r.polls for r in results)
     late = [reason for r in results if (reason := r.detail.not_exact())]
-    reached = [r for r in results if r.killed_at_step]
-    missed = crash_coverage.not_reached([r.detail.step for r in results if not r.killed_at_step])
+    landed: dict[int, list[int]] = {}
+    for r in results:
+        if r.detail.killed_at is not None:
+            landed.setdefault(r.detail.killed_at, []).append(r.finished)
+    missed = crash_coverage.not_reached([s for s in wire.SWAP_STEPS if s not in landed])
     return [
         score(bars, 'crash_database_state_violations', sum(r.violations for r in results) + violations_after, max(polls, n)),
-        score(bars, 'crash_steps_killed_at_their_step', len(reached), len(reached), listed=late, not_reached=missed, steps=[r.detail.as_dict() for r in results]),
-        score(bars, 'crash_steps_finished', sum(r.finished for r in reached), len(reached), not_reached=missed),
+        score(bars, 'crash_steps_killed_at_their_step', len(landed), len(landed), listed=late, not_reached=missed, steps=[r.detail.as_dict() for r in results]),
+        score(bars, 'crash_steps_finished', sum(all(f) for f in landed.values()), len(landed), not_reached=missed),
         score(bars, 'crash_maintenance_off_with_open_journal', sum(r.off_open for r in results), n),
     ]  # fmt: skip
 
