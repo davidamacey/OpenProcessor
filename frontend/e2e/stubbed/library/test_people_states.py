@@ -115,9 +115,7 @@ def test_unnamed_person_text_reaches_4_5_to_1_on_the_people_grid(stub, page, app
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{LIBRARY_URL}/people')
     page.get_by_test_id('person-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
-    unnamed = page.locator(
-        '[data-testid=person-tile] span.truncate', has_text='Unnamed person'
-    ).first
+    unnamed = page.locator('[data-testid=person-tile] span[title]', has_text='Unnamed person').first
     expect(unnamed).to_be_visible()
     ratio = unnamed.evaluate(SURFACE_RATIO)
     assert ratio >= 4.5, ratio

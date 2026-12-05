@@ -29,13 +29,13 @@ def _seek(page, seconds):
     page.get_by_test_id('player-position').fill(str(seconds))
 
 
-def test_the_start_button_is_named_by_the_words_it_shows(stub, page, app_url):
-    # WCAG 2.5.3 Label in Name: a voice-control user says what is on the button.
+def test_the_one_play_control_is_named_by_what_it_does(stub, page, app_url):
+    # The page has one play control, an icon button: its accessible name is the act it does.
     serve_memories(stub)
     _open(page, app_url)
-    start = page.get_by_test_id('player-start')
-    expect(start).to_contain_text('Play preview')
-    expect(start).to_have_accessible_name('Play preview')
+    expect(page.get_by_test_id('player-start')).to_have_count(0)
+    expect(page.get_by_role('button', name='Play', exact=True)).to_have_count(1)
+    expect(page.get_by_test_id('player-toggle')).to_have_accessible_name('Play')
 
 
 def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_url):
@@ -305,6 +305,8 @@ def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, ap
     expect(dialog.get_by_label('Landscape, 1080p')).to_be_checked()
     dialog.get_by_label('Square, 1080p').check()
     dialog.get_by_test_id('render-start').click()
+    # The dialog is titled for what it holds: a finished video is "Your video".
+    dialog = page.get_by_role('dialog', name='Your video')
     expect(dialog.get_by_test_id('render-done')).to_be_visible(timeout=15000)
     assert data.writes[-1] == ('RENDER', 'mem-1', {'preset': 'square_1080p', 'length': None})
     expect(dialog.get_by_test_id('video-player')).to_be_visible()
@@ -328,14 +330,14 @@ def test_the_shape_cannot_change_while_the_video_is_made(stub, page, app_url):
     expect(dialog.get_by_test_id('render-start')).to_be_disabled()
 
 
-def test_a_stale_render_is_shown_as_unavailable_and_can_be_made_again(stub, page, app_url):
+def test_a_stale_render_says_it_is_out_of_date_and_can_be_made_again(stub, page, app_url):
     data = serve_memories(stub)
     data.render_script = ['running', 'stale']
     _open(page, app_url)
     page.get_by_test_id('memory-render').click()
     dialog = page.get_by_role('dialog', name='Make a video')
     dialog.get_by_test_id('render-start').click()
-    expect(dialog.get_by_test_id('render-stale')).to_contain_text('Unavailable')
+    expect(dialog.get_by_test_id('render-stale')).to_contain_text('This video is out of date')
     expect(dialog.get_by_test_id('render-done')).to_have_count(0)
     expect(dialog.get_by_test_id('render-start')).to_be_enabled()
 

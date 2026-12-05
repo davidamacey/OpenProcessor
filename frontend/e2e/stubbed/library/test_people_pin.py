@@ -26,7 +26,7 @@ def _open(page, app_url, path=PEOPLE_URL, viewport=DESKTOP, ready='person-tile')
 
 
 def _names(page):
-    return page.get_by_test_id('person-tile').locator('a span.truncate').all_inner_texts()
+    return page.get_by_test_id('person-tile').locator('a span[title]').all_inner_texts()
 
 
 def _choose(page, *names):

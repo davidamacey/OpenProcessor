@@ -39,7 +39,7 @@ VIEWS = [
     ('timeline-empty', LIBRARY_URL, _empty, '[data-testid=empty-state]', None),
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
     # the start button's accessible name must contain its visible text (WCAG 2.5.3)
-    ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-start]', None),
+    ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-toggle]', None),
     ('no-such-page', f'{LIBRARY_URL}/no-such-page', _full, '[data-testid=empty-state]', None),
 ]
 
