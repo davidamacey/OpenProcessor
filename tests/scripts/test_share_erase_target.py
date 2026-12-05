@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from scripts.bench._share_planted import Item, Manifest
-from scripts.bench._share_rows_privacy import zip_probe_target
+from scripts.bench._share_rows_privacy import zip_probe_target, zip_rule_target
 from scripts.bench._share_world import StepError
 
 
@@ -45,3 +45,22 @@ def test_no_served_link_photo_stops_the_row_with_a_reason() -> None:
     items = [Item('t1.jpg', 's', 'trashed', image_id='i-t1')]
     with pytest.raises(StepError, match='no photo the keep link serves'):
         zip_probe_target(_manifest(items, ['t1.jpg']), erased=set())
+
+
+def test_the_rule_probe_takes_another_photo_the_keep_link_serves() -> None:
+    """The album holds geo photos only (the plain ones sit past it): the second probe reads the album too."""
+    items = [
+        Item('g1.jpg', 's', 'geo', image_id='i-g1'),
+        Item('h1.jpg', 's', 'hidden', image_id='i-h1'),
+        Item('g2.jpg', 's', 'geo', image_id='i-g2'),
+    ]
+    m = _manifest(items, ['g1.jpg', 'h1.jpg', 'g2.jpg'])
+    target = zip_probe_target(m, erased=set())
+    assert zip_rule_target(m, set(), target).file == 'g2.jpg'
+
+
+def test_the_rule_probe_without_a_second_served_photo_stops_the_row_with_a_reason() -> None:
+    items = [Item('g1.jpg', 's', 'geo', image_id='i-g1')]
+    m = _manifest(items, ['g1.jpg'])
+    with pytest.raises(StepError, match='second photo the keep link serves'):
+        zip_rule_target(m, set(), zip_probe_target(m, erased=set()))

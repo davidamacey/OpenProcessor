@@ -417,20 +417,37 @@ def erase(run: Run) -> RowResult:
     return res
 
 
-def zip_probe_target(m: planted.Manifest, erased: set[str]) -> planted.Item:
-    """The first photo of the shared album (the ``keep`` link's target) that the link serves and the row has not
-    just erased; a world with none stops the row instead of probing nothing."""
+def _served_album_items(m: planted.Manifest, erased: set[str]) -> list[planted.Item]:
+    """The photos of the shared album (the ``keep`` link's target) the link serves and the row has not erased."""
     by = m.by_file()
-    for name in m.album:
-        item = by[name]
-        if (
-            item.image_id
-            and item.shared
-            and item.kind != 'unprocessed'
-            and item.image_id not in erased
-        ):
+    return [
+        by[name]
+        for name in m.album
+        if by[name].image_id
+        and by[name].shared
+        and by[name].kind != 'unprocessed'
+        and by[name].image_id not in erased
+    ]
+
+
+def zip_probe_target(m: planted.Manifest, erased: set[str]) -> planted.Item:
+    """The first photo of the shared album that the link serves and the row has not just erased; a world with
+    none stops the row instead of probing nothing."""
+    served = _served_album_items(m, erased)
+    if not served:
+        raise sw.StepError(
+            'no photo the keep link serves is left in the album for the stale-zip probe'
+        )
+    return served[0]
+
+
+def zip_rule_target(m: planted.Manifest, erased: set[str], target: planted.Item) -> planted.Item:
+    """Another photo the keep link serves, for the date rule probe (the photos link's plain ones are no part of
+    the album, so the album is read here too)."""
+    for item in _served_album_items(m, erased):
+        if item is not target:
             return item
-    raise sw.StepError('no photo the keep link serves is left in the album for the stale-zip probe')
+    raise sw.StepError('no second photo the keep link serves is left for the stale-zip rule probe')
 
 
 def stale_zip_variants(run: Run, erased: set[str]) -> list[judge.Check]:
@@ -452,11 +469,7 @@ def stale_zip_variants(run: Run, erased: set[str]) -> list[judge.Check]:
         )
     )
     sw.act(owner, lib, 'photos/annotations', [str(target.image_id)], {'set': {'hidden': False}})
-    other = next(
-        i
-        for i in run.manifest.of_kind('plain')
-        if i.image_id and i.file in run.manifest.link_photos and i is not target
-    )
+    other = zip_rule_target(run.manifest, erased, target)
     export, _ = fetch_zip(visitor, link_id)
     day = (other.taken or '2020:01:01')[:10].replace(':', '-')
     rule = owner.send(
