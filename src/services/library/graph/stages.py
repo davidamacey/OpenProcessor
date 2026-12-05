@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from src.domain.graph_model import StageResult
 from src.services.library.graph import people
+from src.services.library.graph.holidays import run_holidays
 
 
 if TYPE_CHECKING:
@@ -46,11 +47,13 @@ Stage = Callable[[StageContext], Awaitable[StageResult]]
 STAGES: Final[tuple[tuple[str, Stage], ...]] = (
     ('presence', people.presence),
     ('copresence', people.copresence),
+    ('holidays', run_holidays),
 )
 """The stages in the order they run: ``(name, stage)``."""
 VERSIONS: Final[tuple[tuple[str, str], ...]] = (
     ('presence', people.PRESENCE_VERSION),
     ('copresence', people.COPRESENCE_VERSION),
+    ('holidays', '1'),
 )
 """The version of each registered stage: ``(name, version)``."""
 
