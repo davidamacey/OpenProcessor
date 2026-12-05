@@ -23,7 +23,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
 from src.domain.graph_model import HomeModel, Residence
-from src.domain.library_events import EARTH_RADIUS_KM, haversine_km
+from src.domain.library_events import EARTH_RADIUS_KM, Interpolation, haversine_km, interpolated
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 
 
@@ -47,8 +47,6 @@ VISIT_RANGE_DAYS: Final = 60
 RANGE_OVERLAP: Final = 0.5
 """Two residences may overlap by less than this share of the shorter range (a move of house overlaps a little; a
 holiday home visited through the same years overlaps entirely, so it is not a second home)."""
-MIDPOINT_HOURS: Final = 6
-"""An estimate is the midpoint of both neighbours when both are this close in time, else the nearer one."""
 ESTIMATED_WEIGHT: Final = 0.5
 """The weight of an estimated ``at`` relation against a located one."""
 CONTAINS_MIN_M: Final = BASE_RADIUS_KM * 1000
@@ -542,24 +540,17 @@ def _located(event: EventPlaces) -> LocationFact | None:
 
 def _estimated(event: EventPlaces, near: Neighbours, rules: PlaceRules) -> LocationFact | None:
     before, after = near.before, near.after
-    if before is None or after is None:
+    found = interpolated(
+        None if before is None else (before.at, before.position),
+        None if after is None else (after.at, after.position),
+        event.start,
+        event.end,
+        Interpolation(rules.interpolate_hours, rules.interpolate_km),
+    )
+    if found is None or before is None or after is None:
         return None
-    gap_before, gap_after = event.start - before.at, after.at - event.end
-    limit = dt.timedelta(hours=rules.interpolate_hours)
-    zero = dt.timedelta(0)
-    if not (zero <= gap_before <= limit and zero <= gap_after <= limit):
-        return None
-    if haversine_km(before.position, after.position) >= rules.interpolate_km:
-        return None
-    nearer = before if gap_before <= gap_after else after
-    close = dt.timedelta(hours=MIDPOINT_HOURS)
-    if gap_before <= close and gap_after <= close:
-        centre = (
-            (before.position[0] + after.position[0]) / 2,
-            (before.position[1] + after.position[1]) / 2,
-        )
-    else:
-        centre = nearer.position
+    centre, nearer_before = found
+    nearer = before if nearer_before else after
     return LocationFact(
         event.event_key, ESTIMATED, centre, nearer.ids, ESTIMATED_WEIGHT, 0, event.start, event.end
     )

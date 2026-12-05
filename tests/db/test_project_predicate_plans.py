@@ -202,10 +202,8 @@ def test_the_unlocated_photo_count_reads_the_project_alone(world) -> None:
 def test_the_place_sweeps_read_the_project_alone(world) -> None:
     conn, project = world
     session = PlanSession(conn)
-    asyncio.run(library_events.night_place(session, project))
     asyncio.run(library_events.area_centre(session, project, 'DE', 'BY'))
-    night, area = session.plans
-    assert_names_the_project(night, project, 'photo_state', 'photo_places')
+    [area] = session.plans
     assert_names_the_project(area, project, 'photo_state', 'photo_places')
 
 

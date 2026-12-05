@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from src.domain.graph_model import HomeModel, Residence
 from src.domain.library_events import (
     PLACE_JUMP_KM,
     SAME_DAY_MERGE_GAP,
@@ -22,6 +23,7 @@ from src.domain.library_events import (
 
 
 LISBON = (38.72, -9.14)
+AT_LISBON = HomeModel((Residence(LISBON, None, None),), None, None)
 SINTRA = (38.80, -9.38)
 PARIS = (48.85, 2.35)
 ROME = (41.90, 12.50)
@@ -178,7 +180,7 @@ def _trip_series() -> list[Shot]:
 
 
 def test_events_far_from_home_over_two_days_make_a_trip() -> None:
-    result = segment(_trip_series(), home=LISBON)
+    result = segment(_trip_series(), home=AT_LISBON)
     assert [e.away_from_home for e in result.events] == [False, True, True, False]
     [trip] = result.trips
     assert (trip.first, trip.last) == (1, 2)
@@ -190,7 +192,7 @@ def test_one_day_away_is_an_event_not_a_trip() -> None:
     shots = _shots(T0, 10, timedelta(minutes=1), at=LISBON) + _shots(
         T0 + timedelta(days=1), 10, timedelta(minutes=1), first_key=100, at=PARIS
     )
-    result = segment(shots, home=LISBON)
+    result = segment(shots, home=AT_LISBON)
     assert result.events[1].away_from_home is True
     assert result.trips == ()
 
@@ -199,7 +201,7 @@ def test_a_photo_at_home_between_two_away_days_ends_the_trip() -> None:
     away1 = _shots(T0, 10, timedelta(minutes=1), at=PARIS)
     home = _shots(T0 + timedelta(days=1), 10, timedelta(minutes=1), first_key=100, at=LISBON)
     away2 = _shots(T0 + timedelta(days=2), 10, timedelta(minutes=1), first_key=200, at=ROME)
-    assert segment(away1 + home + away2, home=LISBON).trips == ()
+    assert segment(away1 + home + away2, home=AT_LISBON).trips == ()
 
 
 def test_there_is_no_trip_while_the_home_place_is_unknown() -> None:
@@ -207,7 +209,7 @@ def test_there_is_no_trip_while_the_home_place_is_unknown() -> None:
 
 
 def test_the_policy_drop_has_no_place_boundary_no_centre_and_no_trip() -> None:
-    result = segment(_trip_series(), policy='drop', home=LISBON)
+    result = segment(_trip_series(), policy='drop', home=AT_LISBON)
     assert result.trips == ()
     assert all(e.centre is None and not e.away_from_home for e in result.events)
     # the time boundaries are still found: the four runs are days apart
@@ -224,7 +226,7 @@ def test_two_photos_with_no_position_never_make_a_trip() -> None:
     shots = _shots(T0, 10, timedelta(minutes=1)) + _shots(
         T0 + timedelta(days=2), 10, timedelta(minutes=1), first_key=100
     )
-    assert segment(shots, home=LISBON).trips == ()
+    assert segment(shots, home=AT_LISBON).trips == ()
 
 
 def test_no_photos_make_no_event() -> None:
@@ -320,7 +322,14 @@ def test_two_pinned_events_merged_by_late_photos_both_keep_their_own_photos() ->
     merged = segment(shots)
     assert len(merged.events) == 1
     seg, carved = carve_segmentation(
-        merged, shots, {1: one, 2: two}, {}, frozenset({1, 2}), policy='store', home=None
+        merged,
+        shots,
+        {1: one, 2: two},
+        {},
+        frozenset({1, 2}),
+        policy='store',
+        home=None,
+        interpolation=None,
     )
     assert carved == frozenset({2})
     held = [set(e.photo_keys) for e in seg.events]
@@ -333,7 +342,7 @@ def test_two_pinned_events_merged_by_late_photos_both_keep_their_own_photos() ->
 def test_two_pinned_trips_merged_by_late_photos_both_keep_their_own_photos() -> None:
     start = _naive(2026, 6, 13, 20, 0)
     shots, one, two = _late_merge(start, PARIS)
-    merged = segment(shots, home=LISBON)
+    merged = segment(shots, home=AT_LISBON)
     assert (len(merged.events), len(merged.trips)) == (1, 1)
     seg, carved = carve_segmentation(
         merged,
@@ -342,7 +351,8 @@ def test_two_pinned_trips_merged_by_late_photos_both_keep_their_own_photos() -> 
         {7: one, 8: two},
         frozenset({7, 8}),
         policy='store',
-        home=LISBON,
+        home=AT_LISBON,
+        interpolation=None,
     )
     assert carved == frozenset({8})
     assert [set(t.photo_keys) for t in seg.trips] == [set(merged.trips[0].photo_keys) - two, two]
@@ -387,7 +397,7 @@ def _away_days(first_day: int, count: int, *, first_key: int, step: int = 1) -> 
 def test_a_quiet_gap_of_more_than_the_limit_ends_a_trip() -> None:
     # three days in Paris, then 40 days of nothing, then three more: two trips, never one of 43 days
     shots = _away_days(0, 3, first_key=1) + _away_days(43, 3, first_key=500)
-    result = segment(shots, home=LISBON)
+    result = segment(shots, home=AT_LISBON)
     assert len(result.trips) == 2
     for trip in result.trips:
         assert (trip.end_local.date() - trip.start_local.date()).days + 1 <= 3
@@ -395,7 +405,7 @@ def test_a_quiet_gap_of_more_than_the_limit_ends_a_trip() -> None:
 
 def test_a_trip_never_spans_more_than_the_longest_trip() -> None:
     # an event a day for 100 days, every gap short: still cut into trips of at most TRIP_MAX_DAYS
-    result = segment(_away_days(0, 100, first_key=1), home=LISBON)
+    result = segment(_away_days(0, 100, first_key=1), home=AT_LISBON)
     assert len(result.trips) >= 2
     for trip in result.trips:
         assert (trip.end_local.date() - trip.start_local.date()).days + 1 <= TRIP_MAX_DAYS
