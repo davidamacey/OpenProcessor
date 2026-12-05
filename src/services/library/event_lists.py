@@ -38,7 +38,7 @@ from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import event_standout, list_pages, notes, query, settings, timeline
 from src.services.library.meanings import answers as meaning_answers
-from src.services.library.memories.builder import load_profile
+from src.services.library.memories.profile import load_profile
 from src.services.rejections import rejection
 
 

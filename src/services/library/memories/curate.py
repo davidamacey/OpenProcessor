@@ -1,4 +1,6 @@
-"""What a memory is chosen from: its pool with the look-alikes thinned, and how many photos it holds.
+"""What a memory is chosen from: its pool without the weakest photos by look score (a floor, before the
+diversity of the choice can pull the odd frames in) and with the look-alikes thinned, and how many photos it
+holds.
 
 A memory is not filled to a standard length: its length follows its distinct moments (the photos left after
 :func:`~src.domain.memory_selection.thin_lookalikes`), and an event or trip with too few of them is not made at
@@ -11,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.domain.memory_selection import Shot, memory_length, thin_lookalikes
+from src.domain.memory_selection import Shot, drop_weak, memory_length, thin_lookalikes
 from src.services.library.memories.candidate_types import ENTITY_KINDS
 
 
@@ -34,7 +36,7 @@ class Curation:
 def curate(pool: Sequence[Shot], kind: str, days: int, profile: MemoriesProfileBody) -> Curation:
     """The moments of ``pool`` and the length of the memory of ``kind`` over ``days`` calendar days."""
     n = profile.selection
-    moments = thin_lookalikes(pool, n.lookalike_cosine)
+    moments = thin_lookalikes(drop_weak(pool, n.look_floor, n.look_floor_face), n.lookalike_cosine)
     dull = kind in ENTITY_KINDS and len(moments) < profile.minimums.event_moments
     total = memory_length(n.photos, n.photos_per_extra_day, n.photos_max, len(moments), days)
     return Curation(moments, total, dull)

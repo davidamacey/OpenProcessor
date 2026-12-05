@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 
 import numpy as np
 
@@ -45,3 +46,12 @@ def test_a_rich_event_holds_the_standard_length_and_a_long_stay_more() -> None:
     pool = _pool(scenes=40, per_scene=2)
     assert curate(pool, 'event', 1, PROFILE).total == 24
     assert curate(pool, 'event', 4, PROFILE).total == 27
+
+
+def test_the_weakest_photos_by_look_are_dropped_before_the_moments_are_counted() -> None:
+    pool = [
+        replace(s, look=i / 100) for i, s in enumerate(_pool(scenes=40, per_scene=2))
+    ]  # 80 photos, 40 scenes
+    cut = curate(pool, 'event', 1, PROFILE)
+    assert len(cut.moments) < 40
+    assert all((s.look or 0) >= 0.2 for s in cut.moments)

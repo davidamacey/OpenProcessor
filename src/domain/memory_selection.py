@@ -64,6 +64,8 @@ class Shot:
     faces: tuple[Rect, ...] = ()
     vector: np.ndarray | None = field(default=None, compare=False, hash=False)
     sharpness: float = 0.5
+    look: float | None = None
+    """The zero-shot look score (0 to 1), ``None`` while the library cannot compute it."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,25 @@ class Selection:
     @property
     def cover(self) -> Pick:
         return next(p for p in self.picks if p.role == 'cover')
+
+
+def drop_weak(pool: Sequence[Shot], share: float, share_with_face: float) -> list[Shot]:
+    """``pool`` in time order without its weakest shots by look score: those in the lowest ``share`` of the
+    pool, or the lowest ``share_with_face`` when the shot has a face (a photo of people is kept more
+    readily). A pool in which any shot has no look score is returned whole."""
+    ordered = sorted(pool, key=lambda s: (s.taken, s.photo_key))
+    looks = [s.look for s in ordered]
+    if len(ordered) < 2 or any(look is None for look in looks):
+        return ordered
+    rank = {
+        s.photo_key: i
+        for i, s in enumerate(sorted(ordered, key=lambda s: (s.look or 0.0, s.photo_key)))
+    }
+    return [
+        s
+        for s in ordered
+        if rank[s.photo_key] / (len(ordered) - 1) >= (share_with_face if s.faces else share)
+    ]
 
 
 def _merit(s: Shot) -> tuple[bool, float, float, int]:

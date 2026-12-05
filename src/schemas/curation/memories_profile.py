@@ -98,7 +98,27 @@ class SelectionNumbers(_Strict):
     )
     max_chapters: int = Field(default=6, ge=1, le=12, description='The most chapters in a memory.')
     quality_sharpness: float = Field(
-        default=0.45, ge=0, description='Weight of whole-photo sharpness in a photo`s quality.'
+        default=0.15,
+        ge=0,
+        description='Weight of whole-photo sharpness in a photo`s quality (the stored measure is far '
+        'above the blur limit for most photos, so it ranks little).',
+    )
+    quality_look: float = Field(
+        default=0.40,
+        ge=0,
+        description='Weight of the zero-shot look score of the frame vector in a photo`s quality.',
+    )
+    look_floor: float = Field(
+        default=0.30,
+        ge=0,
+        lt=1,
+        description='The lowest share of a memory pool by look score that is dropped before the choice.',
+    )
+    look_floor_face: float = Field(
+        default=0.15,
+        ge=0,
+        lt=1,
+        description='The same share for a photo with a face (people are kept more readily).',
     )
     quality_prominence: float = Field(
         default=0.30, ge=0, description='Weight of how much the faces show in a photo`s quality.'

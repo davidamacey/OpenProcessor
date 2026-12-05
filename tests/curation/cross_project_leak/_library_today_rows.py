@@ -17,7 +17,7 @@ from src.db.repos import config as config_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.calendar_albums import during_rule
 from src.schemas.curation.memories_profile import MemoriesProfileBody
-from src.services.library.memories.builder import PROFILE_DOCUMENT, PROFILE_KIND
+from src.services.library.memories.profile import PROFILE_DOCUMENT, PROFILE_KIND
 
 
 ENTRY_START = "TIMESTAMP '2019-06-01 00:00'"

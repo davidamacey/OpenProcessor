@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from src.domain.photo_look import LookModel
     from src.schemas.curation.memories_profile import MemoriesProfileBody
     from src.services.library.memories.eligibility import Eligibility
 
@@ -45,6 +46,8 @@ class BuildContext:
     profile: MemoriesProfileBody
     today: dt.date
     eligibility: Eligibility
+    look: LookModel | None = None
+    """The look-score model of the library's frame space; ``None`` when its text tower cannot be reached."""
 
 
 @dataclass(frozen=True)
