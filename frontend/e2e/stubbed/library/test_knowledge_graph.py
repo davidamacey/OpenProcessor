@@ -11,6 +11,7 @@ from memories_stub import MEMORY_URL, add_graph_memories, default_memories, serv
 from people_stub import group_of, relation, serve_people
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library, serve_ranking
+from stub_places_search import serve_search
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -218,6 +219,7 @@ def test_the_home_offer_at_430_px_fits_and_its_button_is_44_px_high(stub, page, 
 def test_a_place_chip_opens_the_photos_taken_there_and_back_returns(stub, page, app_url):
     _open_memory(stub, page, app_url, 'mem-101')
     serve_library(stub)
+    serve_search(stub)  # the place chip lands on the search screen
     page.get_by_test_id('memory-about').get_by_role('link', name='Sintra', exact=True).click()
     expect(page).to_have_url(re.compile(r'/library/search\?.*place=locality%3A2267057'))
     expect(page.get_by_test_id('search-screen')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

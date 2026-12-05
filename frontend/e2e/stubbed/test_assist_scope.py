@@ -26,7 +26,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from fixtures.contract import auto_label_job
+from fixtures.contract import auto_label_job, auto_label_plan
 from fixtures.wire import labeled_stats
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.vlm_menu import open_vlm_menu, serve_workspace_reads
@@ -133,6 +133,7 @@ def register_base(stub, methods_body):
     stub.on('GET', r'/test_holdout/stats(\?|$)', {'total': 0, 'by_class': []})
     stub.on('GET', r'/methods(\?|$)', methods_body)
     stub.on('GET', r'/pipeline/auto_label/status', IDLE_JOB)
+    stub.on('GET', r'/pipeline/auto_label/plan', auto_label_plan())
     stub.on('GET', r'/stats/dataset(\?|$)', DATASET_STATS)
     stub.on('GET', r'/crops(\?|$)', {'total': 0, 'next_cursor': None, 'limit': 30, 'crops': []})
 
