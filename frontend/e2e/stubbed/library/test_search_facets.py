@@ -164,7 +164,8 @@ def test_escape_closes_the_suggestions_and_enter_searches_the_words(stub, page, 
     expect(_options(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     box.press('Escape')
     expect(_options(page)).to_have_count(0)
-    box.press('Enter')
+    with expect_handled(page, lambda r: '/library/search' in r.url and 'q=por' in r.url):
+        box.press('Enter')
     expect(page).to_have_url(re.compile(r'q=por$'))
     assert seen['search'][-1]['q'] == ['por']
 
@@ -213,7 +214,8 @@ def test_facets_narrow_the_search_and_a_second_press_takes_them_out(stub, page, 
 
 def test_a_year_is_the_first_and_last_day_of_that_year(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=beach')
-    page.get_by_test_id('facet-value').filter(has_text='2019').click()
+    with expect_handled(page, lambda r: '/library/search' in r.url and 'taken_from=2019' in r.url):
+        page.get_by_test_id('facet-value').filter(has_text='2019').click()
     expect(page).to_have_url(re.compile(r'from=2019-01-01&to=2019-12-31'))
     expect(page.get_by_test_id('library-filter-bar').get_by_text('2019')).to_be_visible()
     query = seen['search'][-1]

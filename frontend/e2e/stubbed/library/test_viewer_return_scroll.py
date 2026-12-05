@@ -133,13 +133,28 @@ def _search_offset(page: Page, index: int) -> float:
 def test_back_returns_the_search_results_to_the_photo_that_was_opened(stub, page, app_url):
     _open_search(stub, page, app_url)
     _bring_into_view(page, 30)
-    before = _search_offset(page, 30)
     _search_tile(page, 30).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    # Where the tile stood at the click, as the app recorded it: the virtual list is still
+    # settling its measured rows when the tile first comes into view, so a reading taken before
+    # the click can be a row or two off the position the person opened the photo from.
+    opened_at = page.evaluate(
+        "JSON.parse(sessionStorage.getItem('cropwright.gridAnchor')).opened.offset"
+    )
     page.go_back()
     expect(_search_tile(page, 30)).to_be_in_viewport(timeout=ACTION_TIMEOUT_MS)
+    # Back puts the list where it was, then corrects to the tile once its row is laid out.
+    page.wait_for_function(
+        """([id, offset]) => {
+            const grid = document.querySelector('[data-testid="search-results"]');
+            const tile = document.querySelector(`[data-testid="photo-tile"][data-image-id="${id}"]`);
+            return !!grid && !!tile && Math.abs(tile.getBoundingClientRect().y - grid.getBoundingClientRect().y - offset) <= 2;
+        }""",
+        arg=[photo_id('2019-06', 30), opened_at],
+        timeout=ACTION_TIMEOUT_MS,
+    )
     assert page.get_by_test_id('search-results').evaluate('el => el.scrollTop') > 300
-    assert abs(_search_offset(page, 30) - before) <= 2
+    assert abs(_search_offset(page, 30) - opened_at) <= 2
 
 
 def test_the_search_results_read_on_to_a_photo_stepped_to_beyond_the_first_page(

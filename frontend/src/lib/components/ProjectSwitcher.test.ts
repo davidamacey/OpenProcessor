@@ -197,6 +197,14 @@ describe('ProjectSwitcher', () => {
     expect(
       target.querySelector('[data-testid="project-switcher-more-button"] button'),
     ).toBeNull();
+    // The sentinel that reads the next page is the last child of the box that scrolls; a sentinel
+    // in the foot outside it would always be near and read every page at once.
+    expect(list.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(
+      target.querySelector(
+        '[data-testid="project-switcher-more"] [aria-hidden="true"].h-px',
+      ),
+    ).toBeNull();
 
     const input = target.querySelector<HTMLInputElement>(
       '[data-testid="project-switcher-filter"]',

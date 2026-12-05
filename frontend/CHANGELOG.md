@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening the project picker read every page of projects at once, and the camera table on the Metadata page and the groups table of the near-duplicate check read every page of their rows at once. The foot that reads the next page by itself sat outside the box that scrolls, so it was always near. The picker's next-page marker is now the last child of its scrolling list, and the two tables are no longer capped in height: the page scrolls and the next page is read when its foot comes within a screen.
 - Pressing Favourite (or any flag) on a photo open in the viewer no longer blanks the picture or switches off the text layer. The write returns a new detail of the same photo; the viewer treated that as a new photo, faded the picture out (the browser fires no second load for the same address, so it never came back), closed Select text, reset the zoom and counted another view. The view now starts again only when the photo's id changes; the Live Photo clip keeps playing too.
 - The month, year and day headings of the Videos list said "142 photos"; they now count with the noun the server serves for the list ("142 videos", "1 video"; "photos" on photo lists).
 - A photo thumbnail on the first screen of the grid is fetched at once and with `fetchpriority="high"` instead of waiting for the lazy-loading check; tiles below the first screen stay lazy.
