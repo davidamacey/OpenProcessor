@@ -370,3 +370,12 @@ def test_a_highlight_of_a_cut_copy_is_checked_in_the_films_time(tmp_path: Path) 
 def test_a_highlight_has_no_excluded_flag_when_no_judged_person_is_grouped(tmp_path: Path) -> None:
     ve_rows_judged.prepare_highlight(_highlight_ctx(tmp_path, []))
     assert _flag(tmp_path) is None  # not 'false': nothing was checked
+
+
+def test_every_text_row_carries_the_keys_the_report_prints(tmp_path: Path) -> None:
+    planted = [{'video': 'cv_a.ogv', 'string': 'EXIT', 'start_s': 10.0, 'end_s': 14.0}]
+    ctx = _text_ctx(tmp_path, planted, {'image_id': 'ia', 'moment': {'t_s': 11.0}})
+    rows = ve_rows_search.row_text(ctx)
+    assert all({'bar', 'verdict', 'value'} <= set(r) for r in rows)
+    info = rows[1]
+    assert (info['verdict'], info['value']) == ('info', 0.0)

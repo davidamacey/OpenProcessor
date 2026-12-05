@@ -1428,3 +1428,25 @@ def test_people_row_a_hidden_video_is_named_not_measurable_not_zero_tracks(tmp_p
     assert found['not_measurable'] == [
         'a.mp4: not measurable: hidden by a rule (the face-tracks route answers 404)'
     ]
+
+
+def test_main_prints_every_kind_of_row_including_diagnostics_and_unmeasured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bar = ve_bars.TEXT_FOUND_AT_MOMENT
+    rows = [
+        ve_bars.judge_rate(bar, 1, 1),
+        ve_bars.judge_threshold(bar, None),
+        ve_bars.info_row('natural_text_found_within_2s', None, n=0, k=0),
+    ]
+    monkeypatch.setitem(ev.ROWS, 'text', lambda _ctx: rows)
+    api = fx.FakeApi({ev.ROUTE_ENCODER: {'encoder': 'pe'}})
+    code = ev.main(
+        ['--row', 'text', '--project', 'p', '--work', str(tmp_path / 'w')],
+        api=api,
+        fetch=fx.FakeFetch(),
+    )
+    out = capsys.readouterr().out
+    assert code == 3
+    assert 'natural_text_found_within_2s: info (value None)' in out
+    assert f'{bar.name}: not_measured (value None, bar' in out

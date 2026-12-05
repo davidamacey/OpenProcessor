@@ -31,6 +31,7 @@ from scripts.bench._video_eval_bars import (
     TRIM_LOST_AFTER_RESCAN,
     TRIM_ORIGINAL_CHANGED,
     TRIM_SPAN_WRONG,
+    info_row,
     judge_threshold,
 )
 from scripts.bench._video_eval_ctx import Ctx, Item, library_items, library_tiles
@@ -445,10 +446,9 @@ def row_storage(ctx: Ctx) -> list[dict[str, Any]]:
         judge_threshold(STORAGE_BAR_VS_WALK, max(errors.values()) if errors else None, len(errors), errors=errors),
         judge_threshold(STORAGE_FREE_VS_DF, max(free_errors.values()) if free_errors else None, len(free_errors)),
         judge_threshold(STORAGE_BUCKET_NOT_UNKNOWN, len(claimed), len(buckets), roots=claimed),
-        {
-            'bar': 'derived_bytes_per_video_hour',
-            'verdict': 'info',
-            'value': derived / hours if hours else None,
-            'db_bytes_per_video_hour': ctx.measurements.get('db', {}),
-        },
+        info_row(
+            'derived_bytes_per_video_hour',
+            derived / hours if hours else None,
+            db_bytes_per_video_hour=ctx.measurements.get('db', {}),
+        ),
     ]  # fmt: skip

@@ -483,6 +483,17 @@ def judge_threshold(
     return row
 
 
+def info_row(name: str, value: float | None, **facts: Any) -> dict[str, Any]:
+    """A check row with no bar: a diagnostic (verdict ``info``). It carries the keys every verdict row prints
+    (``bar``, ``verdict``, ``value``), so the report prints it like the judged rows."""
+    return {'bar': name, 'verdict': 'info', 'value': value, **facts}
+
+
+def recorded_row(name: str, value: float | None, **facts: Any) -> dict[str, Any]:
+    """Like :func:`info_row`, for a number the run keeps (verdict ``recorded``)."""
+    return {**info_row(name, value, **facts), 'verdict': 'recorded'}
+
+
 def judge_rate(th: Threshold, k: int, n: int, **facts: Any) -> dict[str, Any]:
     """A rate bar: ``k`` of ``n``; the Clopper-Pearson bounds are reported, the point estimate judges."""
     stats = rate(k, n)
