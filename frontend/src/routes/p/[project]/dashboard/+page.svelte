@@ -58,6 +58,7 @@
 
   async function refresh(): Promise<void> {
     if (!reads) return;
+    const generation = projectsStore.generation;
     loading = true;
     try {
       const [s, c, h] = await Promise.allSettled([
@@ -75,7 +76,9 @@
     } finally {
       loading = false;
     }
-    if (reads) void nextStepsStore.refresh();
+    // `reads` is stale once this page is gone, so a project switch while the reads were in
+    // flight is read from the store's generation instead.
+    if (reads && generation === projectsStore.generation) void nextStepsStore.refresh();
   }
 
   $effect(() => {
