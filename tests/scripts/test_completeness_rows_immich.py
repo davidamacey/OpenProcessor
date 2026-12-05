@@ -9,6 +9,7 @@ Immich (``PUT /assets/{id}``) must come in, and a person's caption must survive 
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -38,8 +39,15 @@ class ImmichLibraryProduct(LibraryProduct):
 
     def __init__(self, *, drop_times: bool = False) -> None:
         super().__init__(drop_times=drop_times)
+        self.wrong_instant = False
         self.kind = 'immich'
         self.titles: dict[str, str] = {}
+
+    def instant(self, item: dict[str, Any]) -> str:
+        """The UTC instant the library derives: the wall clock less the offset Immich's zone gives."""
+        local = dt.datetime.fromisoformat(item['taken_local'])
+        shift = 0 if self.wrong_instant else item.get('offset_minutes', 0)
+        return f'{(local - dt.timedelta(minutes=shift)).isoformat()}Z'
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith('/library/imports/immich/batch'):
@@ -50,7 +58,7 @@ class ImmichLibraryProduct(LibraryProduct):
             photos = [
                 {
                     **item,
-                    'taken_utc': f'{item["taken_local"]}Z',
+                    'taken_utc': self.instant(item),
                     'albums': [f'album:{self.titles[a]}' for a in item.get('albums', [])],
                 }
                 if 'image_id' in item
@@ -236,3 +244,32 @@ def test_the_command_line_passes_the_immich_options_to_the_row(
     assert code == 0
     assert 'import_capture_times_match' in out
     assert SENTINEL not in out
+
+
+def zoned(fake: FakeImmich, hours: int) -> None:
+    """What Immich does with a GPS point: it keeps the instant and serves the wall clock of the photo's zone."""
+    for asset in fake.assets.values():
+        instant = dt.datetime.fromisoformat(asset['fileCreatedAt'].removesuffix('Z'))
+        asset['localDateTime'] = f'{(instant + dt.timedelta(hours=hours)).isoformat()}.000Z'
+        asset['exifInfo']['timeZone'] = 'Europe/Test'
+
+
+def test_capture_time_is_scored_on_the_instant_when_immich_serves_another_zones_wall_clock(
+    world: tuple[FakeImmich, Path, Path], tmp_path: Path
+) -> None:
+    zoned(world[0], 2)
+    by = verdicts(ImmichLibraryProduct(), world, tmp_path / 'landing')
+    assert (by['import_capture_times_match']['k'], by['import_capture_times_match']['n']) == (
+        600,
+        600,
+    )
+
+
+def test_a_library_instant_that_is_not_the_truth_instant_fails_the_times(
+    world: tuple[FakeImmich, Path, Path], tmp_path: Path
+) -> None:
+    zoned(world[0], 2)
+    product = ImmichLibraryProduct()
+    product.wrong_instant = True
+    by = verdicts(product, world, tmp_path / 'landing')
+    assert by['import_capture_times_match']['k'] == 0

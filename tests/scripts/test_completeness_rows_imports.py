@@ -76,9 +76,15 @@ class LibraryProduct(Product):
                 count['kept_person_change'] += 1
                 continue
             count['written'] += 1
-            taken = None if self.drop_times else item.get('taken_utc', '').removesuffix('Z') or None
+            utc = None if self.drop_times else item.get('taken_utc')
+            local = (
+                None
+                if self.drop_times
+                else item.get('taken_local') or (utc or '').removesuffix('Z') or None
+            )
             self.photos[item['image_id']] = {
-                'taken_local': taken,
+                'taken_local': local,
+                'taken_utc': utc,
                 'albums': [a.removeprefix('album:') for a in item.get('albums', [])],
                 'favourite': item.get('favourite', False),
                 'description': item.get('description'),
@@ -100,6 +106,7 @@ class LibraryProduct(Product):
         return {
             'capture': {
                 'taken_local': photo['taken_local'],
+                'taken_utc': photo['taken_utc'],
                 'location': {'latitude': photo['latitude'], 'longitude': photo['longitude']}
                 if located
                 else None,

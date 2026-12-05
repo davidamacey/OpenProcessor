@@ -198,13 +198,33 @@ def place_matches(want: Mapping[str, Any], location: Mapping[str, Any] | None) -
     )
 
 
+def time_matches(
+    want: Mapping[str, Any], capture: Mapping[str, Any], served_local: str | None
+) -> bool:
+    """Takeout: the library's wall clock is the truth's. Immich (``served_local`` is what Immich served and the
+    import sent): the seed sent the truth time as an instant (``Z``) and Immich derives the zone from the GPS
+    point, so the library must hold that instant and Immich's own wall clock."""
+    if served_local is None:
+        return bool(capture['taken_local'] == want['taken_local'])
+    utc = capture.get('taken_utc')
+    return (
+        utc is not None
+        and utc.removesuffix('Z') == want['taken_local']
+        and capture['taken_local'] == served_local
+    )
+
+
 def field_matches(
-    items: Mapping[str, Mapping[str, Any]], ids: Mapping[str, str], api: Api
+    items: Mapping[str, Mapping[str, Any]],
+    ids: Mapping[str, str],
+    api: Api,
+    served_local: Mapping[str, str] | None = None,
 ) -> dict[str, int]:
     hits = dict.fromkeys(('times', 'albums', 'favourites', 'descriptions', 'locations'), 0)
     for file, want in items.items():
         d = wire.photo_detail(api, ids[stem(file)])
-        hits['times'] += d['capture']['taken_local'] == want['taken_local']
+        served = None if served_local is None else served_local.get(ids[stem(file)], '')
+        hits['times'] += time_matches(want, d['capture'], served)
         hits['albums'] += {a['title'] for a in d['albums']} == set(want['albums'])
         hits['favourites'] += d['annotations']['favourite'] == want['favourite']
         hits['descriptions'] += d['caption'] == want['description']
@@ -222,7 +242,12 @@ def row_imports(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     source = import_sources.source_for(run)
     truth = import_sources.truth_items(run)
     ids, items = source.bring_in(Report())
-    hits = field_matches(truth, ids, run.api)
+    served = (
+        {i['image_id']: i['taken_local'] for i in items if i.get('taken_local') and 'image_id' in i}
+        if source.kind == import_sources.IMMICH_SET
+        else None
+    )
+    hits = field_matches(truth, ids, run.api, served)
     repeat = Report()
     source.bring_in(repeat)
     changes = repeat.counts.get('sent', 0) - repeat.counts.get('already up to date', 0)
