@@ -3,8 +3,9 @@
 Python never decodes a photo (``tests/library/test_no_python_pixels.py``): every shot is a file the
 engine cut (``crops.py``) and this module only writes the arguments and the graph FFmpeg runs on them.
 Filters used, from https://ffmpeg.org/ffmpeg-filters.html (FFmpeg 7.1): ``zoompan`` (``d`` is the
-number of output frames made from one input image), ``xfade`` (both inputs must share size, pixel
-format, frame rate and timebase; ``offset`` is where the fade starts on the first input), ``concat``,
+number of output frames made from one input image), ``xfade`` (``transition=fade`` for a dissolve,
+``slideleft`` for a slide; both inputs must share size, pixel format, frame rate and timebase;
+``offset`` is where the fade starts on the first input), ``concat``,
 ``overlay``, ``gblur``, ``pad`` and ``scale``.
 
 Time is whole frames. The layout is the timeline's (``src/domain/memory_timeline.py``): the items abut
@@ -115,7 +116,7 @@ class ShotInput:
     image: str
     start_s: float
     duration_s: float
-    transition: Literal['cut', 'dissolve']
+    transition: Literal['cut', 'dissolve', 'slide']
     transition_s: float
     from_: Rect
     to: Rect
@@ -188,6 +189,7 @@ class _Clip:
     base: int
     fade: int = 0
     pad: int = 0
+    slide: bool = False
 
     @property
     def length(self) -> int:
@@ -212,11 +214,12 @@ def _plan(
         last = clips[-1]
         clips.append(_Clip('end', 0, last.t0 + last.base, max(_frames(end.duration_s, fps), 1)))
     for before, clip in pairwise(clips):
-        if clip.kind != 'shot' or shots[clip.index].transition != 'dissolve':
+        if clip.kind != 'shot' or shots[clip.index].transition == 'cut':
             continue
         wanted = _frames(shots[clip.index].transition_s, fps)
         clip.fade = min(max(wanted, 1), before.base, clip.base)
         before.pad = clip.fade
+        clip.slide = shots[clip.index].transition == 'slide'
     return clips
 
 
@@ -315,8 +318,9 @@ def _joined(clips: Sequence[_Clip], fps: int) -> tuple[list[str], str]:
     for j in range(1, len(runs)):
         offset = (runs[j][0].t0 - clips[0].t0) / fps
         fade = runs[j][0].fade / fps
+        kind = 'slideleft' if runs[j][0].slide else 'fade'
         parts.append(
-            f'[{acc}][{labels[j]}]xfade=transition=fade:duration={_n(fade)}:offset={_n(offset)}[x{j}]'
+            f'[{acc}][{labels[j]}]xfade=transition={kind}:duration={_n(fade)}:offset={_n(offset)}[x{j}]'
         )
         acc = f'x{j}'
     return parts, acc

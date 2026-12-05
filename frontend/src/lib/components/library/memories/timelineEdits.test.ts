@@ -8,9 +8,11 @@ const shot = (i: number): TimelineShot => ({
   duration_s: 2 + i / 10,
   transition: i % 2 ? 'dissolve' : 'cut',
   transition_s: i % 2 ? 0.5 : 0,
-  motion: { from: [0, 0, 1, 1], to: [0, 0, 1, i / 10 + 0.5] },
+  motion: { from: [0, 0, 1, 1], to: [0, 0, 1, i / 10 + 0.5], kind: 'pull_out' },
   chapter_title: i === 0 ? 'Arrival' : null,
+  chapter_card_s: i === 0 ? 1.5 : null,
   caption: `c${i}`,
+  split: null,
   clip: null,
 });
 const doc = (music: TimelineDocument['music'] = null): TimelineDocument => ({
@@ -50,6 +52,15 @@ describe('moving a photo', () => {
       motion: shot(2).motion,
       start_s: 3,
     });
+  });
+
+  it('shows every photo alone after a move: a frame of cells was cropped for other photos', () => {
+    const shared = doc();
+    shared.items[1] = { ...shared.items[1]!, split: { slot: 0, of: 2 } };
+    shared.items[2] = { ...shared.items[2]!, split: { slot: 1, of: 2 } };
+    const moved = moveShot(shared, 3, 1);
+    expect(moved.items.map((s) => s.split)).toEqual([null, null, null, null]);
+    expect(moved.items.map((s) => s.chapter_card_s)).toEqual([1.5, null, null, null]);
   });
 
   it('changes nothing for a move to the same place or outside the list', () => {

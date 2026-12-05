@@ -28,6 +28,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ('SIZES_SQL', 'pk_photos', 'photos'),
     ('FACES_SQL', 'ix_faces_photo_key', 'faces'),
     ('BOXES_SQL', 'ix_item_state_photo_rank', 'item_state'),
+    ('CAPTURE_SQL', 'pk_photo_capture', 'photo_capture'),
 )
 
 
@@ -71,7 +72,9 @@ def test_the_statements_return_the_seeded_face_and_box_of_every_listed_photo(pla
     sizes = conn.execute(_psycopg(reads.SIZES_SQL), params).fetchall()
     faces = conn.execute(_psycopg(reads.FACES_SQL), params).fetchall()
     boxes = conn.execute(_psycopg(reads.BOXES_SQL), params).fetchall()
-    subjects = ms.subjects_from_rows(sizes, faces, boxes)
+    captures = conn.execute(_psycopg(reads.CAPTURE_SQL), params).fetchall()
+    assert {c[0] for c in captures} <= set(params['keys'])
+    subjects = ms.subjects_from_rows(sizes, faces, boxes, captures)
     assert set(subjects) == set(params['keys'])
     one = subjects[params['keys'][0]]
     assert (one.width, one.height) == (640, 480)

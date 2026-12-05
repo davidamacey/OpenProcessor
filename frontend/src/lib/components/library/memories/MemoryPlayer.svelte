@@ -36,10 +36,10 @@
 
   const length = $derived(totalDuration(timeline));
   const player = new TimelinePlayer(() => length);
-  const frame = $derived(frameAt(timeline, player.time));
   const reduced =
     typeof matchMedia === 'function' &&
     matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frame = $derived(frameAt(timeline, player.time, reduced));
 
   const music = $derived(timeline.music);
   let audio: HTMLAudioElement | undefined = $state();

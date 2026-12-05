@@ -8,6 +8,7 @@ import pytest
 
 from src.domain import memory_timeline as mt
 from src.domain.memory_timeline import MusicSeed, ShotSeed, build_timeline, music_credit
+from src.domain.motion_style import DEFAULT_STYLE
 from src.schemas.curation.library_timeline import TimelineDocument
 
 
@@ -63,24 +64,20 @@ def test_a_chapter_starts_on_a_downbeat_and_the_slideshow_ends_on_one() -> None:
 @pytest.mark.parametrize(
     ('bpm', 'beats', 'seconds'),
     [
-        (
-            80.0,
-            4,
-            3.0,
-        ),  # 2 beats 1.5 s and 4 beats 3.0 s are 0.75 s from 2.25 s: the tie goes to the longer
+        (80.0, 2, 1.5),  # 2 beats 1.5 s is 0.5 s from 2 s, 4 beats 3.0 s is 1.0 s
         (100.0, 4, 2.4),
         (120.0, 4, 2.0),
-        (160.0, 8, 3.0),  # 4 beats 1.5 s and 8 beats 3.0 s tie: the longer
+        (160.0, 4, 1.5),
     ],
 )
-def test_the_hold_is_the_beat_count_nearest_to_two_and_a_quarter_seconds(
+def test_the_hold_is_the_beat_count_nearest_to_two_seconds(
     bpm: float, beats: int, seconds: float
 ) -> None:
     assert mt.hold_beats(60.0 / bpm) == beats
     tl = build_timeline(
-        _seeds(3, chapter_every=99), preset='square_1080p', title=None, music=_music(bpm)
+        _seeds(4, chapter_every=99), preset='square_1080p', title=None, music=_music(bpm)
     )
-    assert tl.items[0].duration_s == pytest.approx(seconds, abs=FRAME)
+    assert tl.items[1].duration_s == pytest.approx(seconds, abs=FRAME)
 
 
 def test_the_hold_beats_are_two_four_or_eight() -> None:
@@ -96,10 +93,11 @@ def test_items_follow_the_title_card_without_gaps() -> None:
         assert b.start_s == pytest.approx(a.start_s + a.duration_s)
 
 
-def test_without_beats_the_cuts_follow_the_default_hold_on_the_frame_grid() -> None:
+def test_without_beats_the_middle_cuts_follow_the_default_hold_on_the_frame_grid() -> None:
     tl = build_timeline(_seeds(5), preset='landscape_1080p', title='Trip')
     assert tl.music is None
-    assert {i.duration_s for i in tl.items} == {round(round(mt.HOLD_S * mt.FPS) / mt.FPS, 6)}
+    hold = round(round(mt.HOLD_S * mt.FPS) / mt.FPS, 6)
+    assert {i.duration_s for i in tl.items[1:-1]} == {hold}
     assert all(abs(i.start_s * mt.FPS - round(i.start_s * mt.FPS)) < 1e-4 for i in tl.items)
 
 
@@ -111,11 +109,20 @@ def test_a_track_shorter_than_the_slideshow_keeps_the_beat_grid_going() -> None:
     assert all(i.duration_s > 0 for i in tl.items)
 
 
-def test_the_first_item_of_a_chapter_dissolves_and_the_others_cut() -> None:
-    tl = build_timeline(_seeds(8), preset='landscape_1080p', title='Trip', music=_music(100.0))
-    for item in tl.items:
-        if item.chapter_title is not None:
+def test_the_first_item_of_a_chapter_dissolves_and_the_others_cut_but_for_the_styles_dissolves() -> (
+    None
+):
+    style = DEFAULT_STYLE
+    tl = build_timeline(
+        _seeds(8), preset='landscape_1080p', title='Trip', music=_music(100.0), style=style
+    )
+    for i, item in enumerate(tl.items):
+        if i == 0:  # the title card dissolves into the first shot
             assert (item.transition, item.transition_s) == ('dissolve', mt.DISSOLVE_S)
+        elif item.chapter_title is not None:
+            assert (item.transition, item.transition_s) == ('dissolve', style.chapter_s)
+        elif i % 4 % style.within_every == 0:
+            assert item.transition == style.within
         else:
             assert (item.transition, item.transition_s) == ('cut', 0.0)
 
@@ -200,7 +207,8 @@ def test_a_dropped_chapter_start_hands_its_title_to_the_next_shot_of_the_chapter
     out = mt.drop_shots(tl, [True, True, True, False, True, True])
     assert out.items[3].image_id == 'img-4'
     assert out.items[3].chapter_title == 'Part 1'
-    assert (out.items[3].transition, out.items[3].transition_s) == ('dissolve', mt.DISSOLVE_S)
+    assert out.items[3].transition == 'dissolve'
+    assert out.items[3].transition_s == pytest.approx(DEFAULT_STYLE.chapter_s)
 
 
 def test_a_dropped_first_shot_leaves_a_dissolve_from_the_title_card() -> None:

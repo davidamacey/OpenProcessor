@@ -13,6 +13,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
+from src.domain.memory_timeline import Motion, move_of
 from src.schemas.curation.library_create import TRACK_ID, RenderPreset
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
@@ -24,7 +25,9 @@ from src.schemas.curation.library_organise import (
 )
 
 
-Transition = Literal['cut', 'dissolve']
+Transition = Literal['cut', 'dissolve', 'slide']
+MotionKind = Literal['still', 'pan', 'push_in', 'pull_out']
+MAX_CELLS = 3
 MAX_TIMELINE_SHOTS = 500
 _RECT = Annotated[list[float], Field(min_length=4, max_length=4)]
 _PREVIEW = f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview'
@@ -39,12 +42,23 @@ class TimelineMotion(LibraryWire):
     model_config = ConfigDict(
         extra='forbid',
         json_schema_extra={
-            'examples': [{'from': [0.0, 0.05, 1.0, 0.95], 'to': [0.08, 0.1, 0.92, 0.9]}]
+            'examples': [
+                {
+                    'from': [0.0, 0.05, 1.0, 0.95],
+                    'to': [0.08, 0.1, 0.92, 0.9],
+                    'kind': 'push_in',
+                }
+            ]
         },
     )
 
     from_: _RECT = Field(alias='from')
     to: _RECT
+    kind: MotionKind | None = Field(
+        default=None,
+        description='What the move is: `still`, `pan` (a window of one size slides), `push_in` or '
+        '`pull_out`. Read from the rectangles by the server; a value sent is checked against them.',
+    )
 
     @model_validator(mode='after')
     def _inside_the_frame(self) -> Self:
@@ -53,6 +67,10 @@ class TimelineMotion(LibraryWire):
                 raise ValueError(
                     'a rectangle is [x0, y0, x1, y1] with 0 <= x0 < x1 <= 1, same for y'
                 )
+        kind = move_of(Motion(tuple(self.from_), tuple(self.to)))  # type: ignore[arg-type]
+        if self.kind is not None and self.kind != kind:
+            raise ValueError(f'the rectangles make a {kind}, not a {self.kind}')
+        self.kind = kind
         return self
 
 
@@ -100,6 +118,21 @@ class TimelineClip(LibraryWire):
         return self
 
 
+class TimelineSplit(LibraryWire):
+    """A shot that shares its frame with the shots next to it: cell `slot` of `of` photos."""
+
+    model_config = example(slot=0, of=2)
+
+    slot: int = Field(ge=0, lt=MAX_CELLS)
+    of: int = Field(ge=2, le=MAX_CELLS)
+
+    @model_validator(mode='after')
+    def _inside(self) -> Self:
+        if self.slot >= self.of:
+            raise ValueError('a cell is a slot below the number of photos')
+        return self
+
+
 class TimelineShot(LibraryWire):
     model_config = example(
         image_id=IMAGE_ID,
@@ -109,8 +142,10 @@ class TimelineShot(LibraryWire):
         transition_s=0.5,
         motion=TimelineMotion.model_config['json_schema_extra']['examples'][0],  # type: ignore[index]
         chapter_title=None,
+        chapter_card_s=None,
         caption=None,
         clip=None,
+        split=None,
     )
 
     image_id: str
@@ -120,7 +155,18 @@ class TimelineShot(LibraryWire):
     transition_s: float = Field(ge=0)
     motion: TimelineMotion
     chapter_title: str | None
+    chapter_card_s: float | None = Field(
+        default=None,
+        gt=0,
+        description="Set on a chapter's first shot: seconds its title stands over the picture.",
+    )
     caption: str | None
+    split: TimelineSplit | None = Field(
+        default=None,
+        description='Set when the shot is one cell of a frame that holds two or three photos at once; '
+        'the cells are consecutive shots, numbered from 0, and the frame plays from the first '
+        "cell's start to the last cell's end.",
+    )
     clip: TimelineClip | None = Field(
         default=None,
         description='Set when the shot plays a video span; `image_id` is then the video.',
@@ -147,6 +193,24 @@ class TimelineDocument(LibraryWire):
     title_card: TimelineTitleCard | None
     items: list[TimelineShot] = Field(max_length=MAX_TIMELINE_SHOTS)
     end_card: TimelineEndCard | None
+
+    @model_validator(mode='after')
+    def _frames_are_whole(self) -> Self:
+        """Every shared frame is a run of consecutive shots numbered 0..of-1, all saying the same `of`."""
+        run: list[TimelineSplit] = []
+        for shot in [*self.items, None]:
+            cell = None if shot is None else shot.split
+            if run and (cell is None or cell.slot == 0):
+                if [c.slot for c in run] != list(range(run[0].of)) or {c.of for c in run} != {
+                    run[0].of
+                }:
+                    raise ValueError(
+                        'a shared frame is a run of consecutive shots, one for each cell'
+                    )
+                run = []
+            if cell is not None:
+                run.append(cell)
+        return self
 
 
 class MemoryTimeline(LibraryResponse):

@@ -17,8 +17,14 @@ beat; a fixed count by a tempo threshold would hold a 109 BPM shot for 2.2 s and
 4.3 s. With no beats a shot is held ``HOLD_S`` seconds. Each cut is snapped to the nearest beat
 after the shot's start, then to the frame grid (``1 / fps``). The first item of a chapter starts on a
 downbeat, and the last item ends on one. A track shorter than the slideshow keeps its beat and bar
-spacing going. A chapter's first item and the first item after the title card dissolve; every other
-item is a cut (the beat list carries no onset strength, so a slow section is not told apart).
+spacing going. A chapter's first item and the first item after the title card are joined by the style's chapter
+transition (``motion_style``); inside a chapter the style says which joins dissolve or slide and which
+are cuts. The style of the memory's mood also sets the hold target: a calm memory is held longer than an
+upbeat one. The beat list carries no onset strength, so a slow section is not told apart.
+
+Motion and shared frames are the framing's (``framing.frame_timeline``); this module only names them: a
+motion has a ``Move`` (:func:`move_of`, read from its rectangles) and a shot may be one cell of a
+:class:`Split` (two or three photos in one frame).
 """
 
 from __future__ import annotations
@@ -29,29 +35,41 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
+from src.domain.motion_style import DEFAULT_STYLE, MotionStyle
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 Rect = tuple[float, float, float, float]
 Preset = Literal['landscape_1080p', 'portrait_1080p', 'square_1080p']
-Transition = Literal['cut', 'dissolve']
+Transition = Literal['cut', 'dissolve', 'slide']
+Move = Literal['still', 'pan', 'push_in', 'pull_out']
+"""The served vocabulary of a shot's motion; a shared frame is a :class:`Split`, not a move."""
 
 VERSION: Final = 1
 FPS: Final = 30
-HOLD_S: Final = 2.4
-"""The hold of a shot when the track has no beats."""
-HOLD_TARGET_S: Final = 2.25
+HOLD_S: Final = DEFAULT_STYLE.hold_s
+"""The hold of a shot when the track has no beats, in the default style."""
+HOLD_TARGET_S: Final = DEFAULT_STYLE.hold_target_s
 HOLD_BEATS: Final = (2, 4, 8)
 DISSOLVE_S: Final = 0.5
+CARD_SHARE: Final = 0.8
+"""A chapter's title stands over at most this share of its first shot."""
 TITLE_CARD_S: Final = 3.0
-END_CARD_S: Final = 3.0
+END_CARD_S: Final = 4.0
 MUSIC_GAIN_DB: Final = -3.0
 MUSIC_FADE_IN_S: Final = 1.0
 MUSIC_FADE_OUT_S: Final = 2.5
 FULL_FRAME: Final[Rect] = (0.0, 0.0, 1.0, 1.0)
 """The whole photo, no pan or zoom."""
 BEATS_PER_BAR: Final = 4
+MAX_CELLS: Final = 3
+"""The most photos that share one frame."""
+SAME_RECT: Final = 1e-6
+"""Two rectangles this close, on every side, are the same (a client may round what it saves)."""
+AREA_STEP: Final = 1e-3
+"""A rectangle whose area changes by less than this share over a shot is a pan, not a zoom."""
 _EPS: Final = 1e-9
 _NO_CREDIT: Final = frozenset(
     {'cc0', 'cc0 1.0', 'public domain', 'public_domain', 'pd', 'pdm', 'pdm 1.0'}
@@ -62,6 +80,29 @@ _NO_CREDIT: Final = frozenset(
 class Motion:
     from_: Rect
     to: Rect
+
+
+def move_of(motion: Motion) -> Move:
+    """The move a motion makes, read from its rectangles: none, a slide of a window of one size, or a
+    window that shrinks (push in) or grows (pull out)."""
+    a, b = motion.from_, motion.to
+    if all(abs(x - y) <= SAME_RECT for x, y in zip(a, b, strict=True)):
+        return 'still'
+    ratio = ((b[2] - b[0]) * (b[3] - b[1])) / ((a[2] - a[0]) * (a[3] - a[1]))
+    if ratio < 1 - AREA_STEP:
+        return 'push_in'
+    if ratio > 1 + AREA_STEP:
+        return 'pull_out'
+    return 'pan'
+
+
+@dataclass(frozen=True)
+class Split:
+    """A shot that shares its frame: cell ``slot`` (from 0, left to right) of ``of`` photos shown together.
+    The photos are consecutive items; the group plays from the first one's start to the last one's end."""
+
+    slot: int
+    of: int
 
 
 @dataclass(frozen=True)
@@ -85,6 +126,9 @@ class Shot:
     chapter_title: str | None
     caption: str | None
     clip: ShotClip | None = None
+    split: Split | None = None
+    chapter_card_s: float | None = None
+    """Set on a chapter's first shot: how long its title stands over the picture."""
 
 
 @dataclass(frozen=True)
@@ -147,9 +191,15 @@ class Timeline:
                     'duration_s': s.duration_s,
                     'transition': s.transition,
                     'transition_s': s.transition_s,
-                    'motion': {'from': list(s.motion.from_), 'to': list(s.motion.to)},
+                    'motion': {
+                        'from': list(s.motion.from_),
+                        'to': list(s.motion.to),
+                        'kind': move_of(s.motion),
+                    },
                     'chapter_title': s.chapter_title,
+                    'chapter_card_s': s.chapter_card_s,
                     'caption': s.caption,
+                    'split': None if s.split is None else {'slot': s.split.slot, 'of': s.split.of},
                     'clip': None
                     if s.clip is None
                     else {
@@ -177,9 +227,10 @@ class Timeline:
             title_card=None if title is None else TitleCard(**title),
             items=tuple(
                 Shot(
-                    **{k: v for k, v in item.items() if k not in ('motion', 'clip')},
+                    **{k: v for k, v in item.items() if k not in ('motion', 'clip', 'split')},
                     motion=Motion(_rect(item['motion']['from']), _rect(item['motion']['to'])),
                     clip=None if item.get('clip') is None else ShotClip(**item['clip']),
+                    split=None if item.get('split') is None else Split(**item['split']),
                 )
                 for item in doc['items']
             ),
@@ -206,16 +257,21 @@ def drop_shots(timeline: Timeline, keep: Sequence[bool]) -> Timeline:
         raise ValueError(msg)
     kept: list[Shot] = []
     removed = 0.0
-    owed: tuple[str, float] | None = None
+    owed: tuple[str, Transition, float, float | None] | None = None
     for shot, held in zip(timeline.items, keep, strict=True):
         if not held:
             removed += shot.duration_s
             if shot.chapter_title is not None:
-                owed = (shot.chapter_title, shot.transition_s)
+                owed = (shot.chapter_title, shot.transition, shot.transition_s, shot.chapter_card_s)
             continue
         changes: dict[str, Any] = {'start_s': round(shot.start_s - removed, 6)}
         if owed is not None and shot.chapter_title is None:
-            changes |= {'chapter_title': owed[0], 'transition': 'dissolve', 'transition_s': owed[1]}
+            changes |= {
+                'chapter_title': owed[0],
+                'transition': owed[1] if owed[1] != 'cut' else 'dissolve',
+                'transition_s': owed[2],
+                'chapter_card_s': owed[3],
+            }
         owed = None
         if not kept and timeline.title_card is not None and shot.transition == 'cut':
             changes |= {
@@ -228,7 +284,25 @@ def drop_shots(timeline: Timeline, keep: Sequence[bool]) -> Timeline:
                 placed, transition_s=min(placed.transition_s, round(kept[-1].duration_s / 2, 6))
             )
         kept.append(placed)
-    return replace(timeline, items=tuple(kept))
+    return replace(timeline, items=repair_splits(kept))
+
+
+def repair_splits(items: Sequence[Shot]) -> tuple[Shot, ...]:
+    """``items`` with every shared frame whole again: a run that starts at slot 0 is renumbered by what is
+    left of it (two or three shots stay a group of that size), and a lone shot is a frame of its own."""
+    runs: list[list[int]] = []
+    for i, shot in enumerate(items):
+        if shot.split is None:
+            continue
+        if shot.split.slot == 0 or not runs or runs[-1][-1] != i - 1:
+            runs.append([])
+        runs[-1].append(i)
+    out = list(items)
+    for run in runs:
+        whole = 2 <= len(run) <= MAX_CELLS
+        for slot, i in enumerate(run):
+            out[i] = replace(out[i], split=Split(slot, len(run)) if whole else None)
+    return tuple(out)
 
 
 def _rect(values: Sequence[float]) -> Rect:
@@ -269,10 +343,10 @@ def music_credit(title: str, artist: str, licence: str, attribution: str | None)
     return f'Music: {title} by {artist}, {licence}'
 
 
-def hold_beats(step: float) -> int:
+def hold_beats(step: float, target_s: float = HOLD_TARGET_S) -> int:
     """The beats a shot is held for at a beat of ``step`` seconds: the count of :data:`HOLD_BEATS`
-    whose length is closest to :data:`HOLD_TARGET_S`, the longer one on a tie."""
-    return min(HOLD_BEATS, key=lambda n: (round(abs(n * step - HOLD_TARGET_S), 9), -n))
+    whose length is closest to ``target_s`` (the style's hold), the longer one on a tie."""
+    return min(HOLD_BEATS, key=lambda n: (round(abs(n * step - target_s), 9), -n))
 
 
 def snap_frame(t: float, fps: int = FPS) -> float:
@@ -288,7 +362,8 @@ def _extend(points: list[float], step: float, until: float) -> None:
 class _Grid:
     """The beats and downbeats of the track in timeline seconds, extended past the track's end."""
 
-    def __init__(self, music: MusicSeed) -> None:
+    def __init__(self, music: MusicSeed, hold_target_s: float) -> None:
+        self.hold_target_s = hold_target_s
         beats = sorted(b - music.start_s for b in music.beats if b - music.start_s >= 0)
         self.usable = len(beats) >= 2
         if not self.usable:
@@ -304,9 +379,9 @@ class _Grid:
         )
         self.beats, self.bars = beats, bars
 
-    @property
-    def hold_s(self) -> float:
-        return hold_beats(self.step) * self.step
+    def hold(self, scale: float) -> float:
+        """The hold of a shot whose target is ``scale`` times the style's, on whole beats."""
+        return hold_beats(self.step, self.hold_target_s * scale) * self.step
 
     def beat_near(self, target: float, after: float) -> float:
         return _nearest_after(self.beats, self.step, target, after)
@@ -324,11 +399,31 @@ def _nearest_after(points: list[float], step: float, target: float, after: float
     return min(near or [points[first]], key=lambda p: abs(p - target))
 
 
-def _end_of(grid: _Grid | None, start: float, *, on_downbeat: bool) -> float:
+def _end_of(
+    grid: _Grid | None, start: float, style: MotionStyle, scale: float, *, on_downbeat: bool
+) -> float:
+    """Where a shot started at ``start`` ends: ``scale`` times the style's hold, cut on a beat (a downbeat
+    for the last shot of a chapter)."""
     if grid is None or not grid.usable:
-        return start + HOLD_S
-    target, after = start + grid.hold_s, start + grid.step
+        return start + style.hold_s * scale
+    target, after = start + grid.hold(scale), start + grid.step
     return grid.downbeat_near(target, after) if on_downbeat else grid.beat_near(target, after)
+
+
+def _join(
+    style: MotionStyle, seed: ShotSeed, i: int, since_chapter: int, titled: bool
+) -> tuple[Transition, float]:
+    """The transition into shot ``i`` and its length, before it is held to half of the shot before.
+
+    The first shot after the title card dissolves from it; a chapter's first shot takes the style's
+    chapter transition; inside a chapter every ``within_every``-th join takes the style's, the rest cut."""
+    if i == 0:
+        return ('dissolve', DISSOLVE_S) if titled else ('cut', 0.0)
+    if seed.chapter_title is not None:
+        return style.chapter, style.chapter_s
+    if style.within_every > 0 and since_chapter % style.within_every == 0:
+        return style.within, style.within_s
+    return 'cut', 0.0
 
 
 def build_timeline(
@@ -338,11 +433,13 @@ def build_timeline(
     title: str | None,
     subtitle: str | None = None,
     music: MusicSeed | None = None,
+    style: MotionStyle = DEFAULT_STYLE,
     fps: int = FPS,
 ) -> Timeline:
     """The timeline of ``seeds`` in order, every shot the whole frame (``FULL_FRAME``): a still photo held
-    to the beat, or a video's clip held for its span."""
-    grid = _Grid(music) if music is not None else None
+    to the beat, or a video's clip held for its span. ``style`` (the memory's mood) sets the hold, the
+    transitions and how long a chapter's title stands."""
+    grid = _Grid(music, style.hold_target_s) if music is not None else None
     title_end = 0.0
     if title is not None:
         title_end = (
@@ -352,25 +449,31 @@ def build_timeline(
         )
     items: list[Shot] = []
     start, previous_s = title_end, title_end
+    since_chapter = 0
     for i, seed in enumerate(seeds):
         closing = i + 1 == len(seeds) or seeds[i + 1].chapter_title is not None
         if seed.clip is None:
-            wanted = _end_of(grid, start, on_downbeat=closing)
+            scale = style.first_hold if i == 0 else style.last_hold if i + 1 == len(seeds) else 1.0
+            wanted = _end_of(grid, start, style, scale, on_downbeat=closing)
         else:  # a clip plays its span to the end: no beat or downbeat cut shortens or stretches it
             wanted = start + seed.clip.end_s - seed.clip.start_s
         end = max(snap_frame(wanted, fps), start + 1 / fps)
-        dissolves = (seed.chapter_title is not None and i > 0) or (i == 0 and title is not None)
+        since_chapter = 0 if seed.chapter_title is not None else since_chapter + 1
+        transition, transition_s = _join(style, seed, i, since_chapter, title is not None)
         items.append(
             Shot(
                 image_id=seed.image_id,
                 start_s=round(start, 6),
                 duration_s=round(end - start, 6),
-                transition='dissolve' if dissolves else 'cut',
-                transition_s=min(DISSOLVE_S, round(previous_s / 2, 6)) if dissolves else 0.0,
+                transition=transition,
+                transition_s=min(transition_s, round(previous_s / 2, 6)),
                 motion=Motion(FULL_FRAME, FULL_FRAME),
                 chapter_title=seed.chapter_title,
                 caption=seed.caption,
                 clip=seed.clip,
+                chapter_card_s=None
+                if seed.chapter_title is None
+                else min(style.chapter_card_s, round((end - start) * CARD_SHARE, 6)),
             )
         )
         previous_s, start = end - start, end

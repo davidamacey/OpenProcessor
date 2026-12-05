@@ -8,9 +8,11 @@ const still = (image_id: string, start_s: number, duration_s: number): TimelineS
   duration_s,
   transition: 'cut',
   transition_s: 0,
-  motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1] },
+  motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
   chapter_title: null,
+  chapter_card_s: null,
   caption: null,
+  split: null,
   clip: null,
 });
 const clipShot = (

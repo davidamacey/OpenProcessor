@@ -1,0 +1,4 @@
+# Lane c-memmotion: the motion plan replaced the first-of-chapter dissolve rule and the single hold target of the timeline builder.
+tests/domain/test_memory_timeline.py::test_the_first_item_of_a_chapter_dissolves_and_the_others_cut	python: tests/domain/test_motion_plan.py::test_cuts_inside_a_chapter_and_a_fade_between_chapters_more_cuts_when_upbeat
+tests/domain/test_memory_timeline.py::test_the_hold_is_the_beat_count_nearest_to_two_and_a_quarter_seconds	python: tests/domain/test_motion_plan.py::test_a_mood_holds_a_shot_for_its_own_time_without_a_beat_grid
+tests/domain/test_memory_timeline.py::test_without_beats_the_cuts_follow_the_default_hold_on_the_frame_grid	python: tests/domain/test_motion_plan.py::test_a_mood_holds_a_shot_for_its_own_time_without_a_beat_grid

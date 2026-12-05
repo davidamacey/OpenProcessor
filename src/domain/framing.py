@@ -15,35 +15,27 @@ letterboxed on a blurred fill of itself; ``fits_preset`` is the one test of it, 
 through the same constant.
 
 A matched cut is not marked either: two consecutive items of one chapter (the second has no
-``chapter_title``) joined by ``cut``, both photos with a face. ``frame_timeline`` frames every such join
-so that the subject's centre and height line up across it (the thresholds of the evaluation, lane L-C5,
-``scripts/bench/library_eval_framing.py``), and turns a join that cannot be aligned into a dissolve.
+``chapter_title``) joined by ``cut``, both photos with a face. ``motion_plan.frame_timeline`` frames every
+such join so that the subject's centre and height line up across it (the thresholds of the evaluation, lane
+L-C5, ``scripts/bench/library_eval_framing.py``), and turns a join that cannot be aligned into a dissolve.
 
-A timeline served with shots left out (a photo a rule now covers) is framed again by
-``reframe_after_drop``, for the shots a person has not set only: a motion that differs from what the
-framing gives its shot is the person's and wins.
+A shot's motion is one of the vocabulary ``memory_timeline.Move`` (:func:`frame_shot`): still, a push in or
+pull out of at most ``MAX_ZOOM`` anchored on the subject, or a pan: a window of one size that slides toward
+the subject across the room the photo leaves (:func:`_pan`). Which motion a shot gets, and the joins and
+shared frames around it, are the plan's (``src/domain/motion_plan.py``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from itertools import pairwise, product
+from itertools import product
 from typing import TYPE_CHECKING, Final
 
-from src.domain.memory_timeline import (
-    DISSOLVE_S,
-    FULL_FRAME,
-    Motion,
-    Preset,
-    Rect,
-    Shot,
-    Timeline,
-    drop_shots,
-)
+from src.domain.memory_timeline import FULL_FRAME, Motion, Move, Rect
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
 
 PRESET_ASPECT: Final[dict[str, float]] = {
@@ -54,6 +46,12 @@ PRESET_ASPECT: Final[dict[str, float]] = {
 ASPECT_TOLERANCE: Final = 0.02
 """A rectangle whose pixel aspect differs from the preset's by more than this fraction is not a crop."""
 MAX_ZOOM: Final = 1.12
+PAN_ZOOM: Final = 1.15
+"""How far a pan shrinks its window when the crop is the whole photo and there is no room to slide otherwise."""
+PAN_TRAVEL: Final = 0.35
+"""A pan slides at most this share of its window's side."""
+MIN_PAN: Final = 0.04
+"""... and a slide of less than this share of the side is not a pan."""
 FACE_MARGIN: Final = 0.05
 """Room kept around the grown faces, as a fraction of the rectangle's side."""
 GROW_UP: Final = 0.4
@@ -101,6 +99,10 @@ class PhotoSubject:
     persons: tuple[Rect, ...] = ()
     objects: tuple[Rect, ...] = ()
     animals: tuple[Rect, ...] = ()
+    taken_s: float | None = None
+    """When the photo was taken, in UTC seconds (read for the memory's burst trios only)."""
+    burst_id: str | None = None
+    """The camera's own burst id, when it writes one."""
 
     @property
     def aspect(self) -> float:
@@ -520,21 +522,76 @@ def frame_cut(subject: PhotoSubject, crop: Rect = FULL_FRAME) -> bool:
     )
 
 
-def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:
+def _pan(subject: PhotoSubject, crop: Rect, face: Rect | None) -> Motion | None:
+    """A window of the preset's shape that slides toward the subject, or ``None`` when the photo leaves no
+    room to slide.
+
+    The window is the crop; when the crop is the whole photo (no room either way) it is the crop shrunk by
+    ``PAN_ZOOM`` or what the faces allow. It slides along the axis with more room, at most ``PAN_TRAVEL`` of
+    its own side, and ends where ``_place`` aims at the subject, so it starts on the side the subject is not
+    on. Every grown face stays inside the window, with its margin, at both ends.
+    """
+    zoom = 1.0
+    if (crop[2] - crop[0]) >= 1 - _EPS and (crop[3] - crop[1]) >= 1 - _EPS:
+        zoom = min(PAN_ZOOM, _zoom_limit(face, crop))
+        if zoom < 1.005:
+            return None
+    w, h = (crop[2] - crop[0]) / zoom, (crop[3] - crop[1]) / zoom
+    xs = _origins(0.0, 1.0, w, None if face is None else (face[0], face[2]))
+    ys = _origins(0.0, 1.0, h, None if face is None else (face[1], face[3]))
+    if xs is None or ys is None:
+        return None
+    aim = subject_box(subject)
+    along_x = (xs[1] - xs[0]) / w >= (ys[1] - ys[0]) / h
+    (lo, hi), side = (xs, w) if along_x else (ys, h)
+    centre = (aim[0] + aim[2]) / 2 if along_x else (aim[1] + aim[3]) / 2
+    at = _place(lo, hi, side, (aim[0], aim[2]) if along_x else (aim[1], aim[3]))
+    length = min(hi - lo, PAN_TRAVEL * side)
+    if length < MIN_PAN * side:
+        return None
+    first = min(max(at - length / 2, lo), hi - length)
+    toward = 1 if centre >= (lo + hi) / 2 + side / 2 else -1
+    start, end = (first, first + length) if toward > 0 else (first + length, first)
+    other = _place(
+        *(ys if along_x else xs),
+        h if along_x else w,
+        (aim[1], aim[3]) if along_x else (aim[0], aim[2]),
+    )
+    sx, sy, ex, ey = (start, other, end, other) if along_x else (other, start, other, end)
+    return Motion(_tidy((sx, sy, sx + w, sy + h)), _tidy((ex, ey, ex + w, ey + h)))
+
+
+def cell_crop(subject: PhotoSubject, preset: str, cells: int) -> Rect | None:
+    """The crop one of ``cells`` photos shown side by side takes in a frame of the preset, held by the same
+    rules as a full frame; ``None`` when no crop of that shape holds the faces."""
+    return frame_to_aspect(subject, PRESET_ASPECT[preset] / cells)
+
+
+def frame_shot(
+    subject: PhotoSubject, preset: str, *, move: Move, zoom_min_area: float = 0.0
+) -> Framed:
     """Crop of the preset's aspect that holds every grown face with its margin and as much of the subject
-    as it can; a pan and zoom of at most ``MAX_ZOOM`` inside it, toward the subject (``zoom_in``) or out
-    from it. When no crop can hold the faces: the whole photo on a blurred fill."""
+    as it can, moved as ``move`` says: a push in toward the subject, a pull out from it, a pan across the
+    room the photo leaves, or none. A move the photo has no room for comes back as the motion it can play
+    (a still), so a caller that wants that move checks ``move_of``. When no crop can hold the faces: the
+    whole photo on a blurred fill. A crop under ``zoom_min_area`` of the photo is not zoomed."""
     face = face_union(subject)
     crop = frame_to_aspect(subject, PRESET_ASPECT[preset])
     if crop is None:
         return Framed(None, face, Motion(FULL_FRAME, FULL_FRAME))
     zoom = _zoom_limit(face, crop)
-    inner = _rect_in(crop, zoom, face, subject_box(subject)) if zoom > 1.0 else crop
-    motion = Motion(crop, inner) if zoom_in else Motion(inner, crop)
-    return Framed(crop, face, motion, zoom)
+    if move == 'pan' and (panned := _pan(subject, crop, face)) is not None:
+        return Framed(crop, face, panned, zoom)
+    area = (crop[2] - crop[0]) * (crop[3] - crop[1])
+    if move in ('push_in', 'pull_out') and zoom > 1.0 and area >= zoom_min_area:
+        inner = _rect_in(crop, zoom, face, subject_box(subject))
+        return Framed(
+            crop, face, Motion(crop, inner) if move == 'push_in' else Motion(inner, crop), zoom
+        )
+    return Framed(crop, face, Motion(crop, crop), zoom)
 
 
-def _frame_point(face: Rect, rect: Rect, preset: str) -> tuple[float, float, float]:
+def frame_point(face: Rect, rect: Rect, preset: str) -> tuple[float, float, float]:
     """Centre x and y (both in frame widths) and height (frame heights) of the grown faces in ``rect``."""
     w, h = rect[2] - rect[0], rect[3] - rect[1]
     cx = ((face[0] + face[2]) / 2 - rect[0]) / w
@@ -543,7 +600,7 @@ def _frame_point(face: Rect, rect: Rect, preset: str) -> tuple[float, float, flo
 
 
 def aligned(a: tuple[float, float, float], b: tuple[float, float, float]) -> bool:
-    """Whether two ``_frame_point`` values are a matched cut."""
+    """Whether two ``frame_point`` values are a matched cut."""
     centre = ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
     ratio = b[2] / a[2] if a[2] else 0.0
     return centre <= CENTRE_MAX and HEIGHT_RATIO[0] <= ratio <= HEIGHT_RATIO[1]
@@ -594,107 +651,5 @@ def match_cut(a: Framed, b: Framed, preset: str) -> tuple[Rect, Rect] | None:
         x0, y0 = cx - fx[frac] * size[0], cy - fy[frac] * size[1]
         ends.append(_tidy((x0, y0, x0 + size[0], y0 + size[1])))
     end_a, start_b = ends
-    ok = aligned(_frame_point(a.face, end_a, preset), _frame_point(b.face, start_b, preset))
+    ok = aligned(frame_point(a.face, end_a, preset), frame_point(b.face, start_b, preset))
     return (end_a, start_b) if ok else None
-
-
-def _demote(shot: Shot, previous_s: float) -> Shot:
-    return replace(
-        shot, transition='dissolve', transition_s=min(DISSOLVE_S, round(previous_s / 2, 6))
-    )
-
-
-def _same_motion(a: Motion, b: Motion) -> bool:
-    return all(
-        abs(x - y) <= SAME_RECT
-        for ra, rb in ((a.from_, b.from_), (a.to, b.to))
-        for x, y in zip(ra, rb, strict=True)
-    )
-
-
-def set_by_person(timeline: Timeline, subjects: Mapping[str, PhotoSubject]) -> list[bool]:
-    """Per item: whether its motion is not the one the framing gives it, so a person set it. A
-    timeline the framing made, or one whose motions a person left alone, has no such item."""
-    machine = frame_timeline(timeline, subjects)
-    return [
-        not _same_motion(s.motion, m.motion)
-        for s, m in zip(timeline.items, machine.items, strict=True)
-    ]
-
-
-def _matched(a: Shot, b: Shot, subjects: Mapping[str, PhotoSubject]) -> tuple[Rect, Rect] | None:
-    """The grown faces of two photos that are joined by a matched cut, else ``None``."""
-    sa, sb = subjects.get(a.image_id), subjects.get(b.image_id)
-    if b.chapter_title is not None or b.transition != 'cut' or sa is None or sb is None:
-        return None
-    fa, fb = face_union(sa), face_union(sb)
-    return None if fa is None or fb is None else (fa, fb)
-
-
-def reframe_after_drop(
-    timeline: Timeline, keep: Sequence[bool], subjects: Mapping[str, PhotoSubject]
-) -> Timeline:
-    """``timeline`` without the shots ``keep`` flags false, framed again where the person has not
-    decided.
-
-    A shot whose motion a person set (:func:`set_by_person`) keeps it: a person's motion wins. Every
-    other shot is framed as :func:`frame_timeline` frames the shorter timeline. A join that a drop made
-    (two shots that were not neighbours), or one next to a shot whose motion changed, and that is a
-    matched cut (see the module docstring), must still line up with the motions as they now stand; one
-    that does not becomes a dissolve, as in :func:`frame_timeline`.
-    """
-    preset: Preset = timeline.preset
-    by_person = set_by_person(timeline, subjects)
-    reduced = drop_shots(timeline, keep)
-    at = [i for i, held in enumerate(keep) if held]
-    fresh = frame_timeline(reduced, subjects)
-    items = [
-        shot if by_person[i] else replace(shot, motion=framed.motion)
-        for i, shot, framed in zip(at, reduced.items, fresh.items, strict=True)
-    ]
-    for j in range(1, len(items)):
-        faces = _matched(items[j - 1], items[j], subjects)
-        if faces is None:
-            continue
-        moved = any(not _same_motion(items[k].motion, reduced.items[k].motion) for k in (j - 1, j))
-        if at[j] == at[j - 1] + 1 and not moved:
-            continue
-        a = _frame_point(faces[0], items[j - 1].motion.to, preset)
-        b = _frame_point(faces[1], items[j].motion.from_, preset)
-        if not aligned(a, b):
-            items[j] = _demote(items[j], items[j - 1].duration_s)
-    return replace(reduced, items=tuple(items))
-
-
-def frame_timeline(timeline: Timeline, subjects: Mapping[str, PhotoSubject]) -> Timeline:
-    """``timeline`` with every shot framed from its photo's stored boxes (``subjects`` by ``image_id``).
-
-    A shot with no known subject keeps the whole frame. Every join that is a matched cut (see the module
-    docstring) is aligned, and one that cannot be is turned into a dissolve; its ``start_s`` is kept.
-    Framing a framed timeline again gives the same timeline.
-    """
-    preset: Preset = timeline.preset
-    framed: list[Framed | None] = [
-        None
-        if (subject := subjects.get(s.image_id)) is None
-        else frame_shot(subject, preset, zoom_in=i % 2 == 0)
-        for i, s in enumerate(timeline.items)
-    ]
-    items = [
-        s if f is None else replace(s, motion=f.motion)
-        for s, f in zip(timeline.items, framed, strict=True)
-    ]
-    for i, ((prev, nxt), (fa, fb)) in enumerate(
-        zip(pairwise(timeline.items), pairwise(framed), strict=True), start=1
-    ):
-        if nxt.chapter_title is not None or nxt.transition != 'cut' or fa is None or fb is None:
-            continue
-        if fa.face is None or fb.face is None:
-            continue
-        ends = match_cut(fa, fb, preset)
-        if ends is None:
-            items[i] = _demote(items[i], prev.duration_s)
-            continue
-        items[i - 1] = replace(items[i - 1], motion=Motion(items[i - 1].motion.from_, ends[0]))
-        items[i] = replace(items[i], motion=Motion(ends[1], items[i].motion.to))
-    return replace(timeline, items=tuple(items))
