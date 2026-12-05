@@ -113,7 +113,7 @@
       {#if g.id && onToggle}
         <button
           type="button"
-          class="mb-1 flex w-full items-center gap-1 px-3 text-left text-meta font-medium text-fg-2 hover:text-fg-1 touch:min-h-11"
+          class="mb-1 flex min-h-6 w-full items-center gap-1 px-3 text-left text-meta font-medium text-fg-2 hover:text-fg-1 touch:min-h-11"
           aria-expanded={open}
           data-testid="sidebar-group-toggle"
           onclick={() => onToggle(g.id!, !open)}
