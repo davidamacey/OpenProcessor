@@ -1132,6 +1132,38 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
 * **Not done.** Section 16 Q4 to Q6 are unasked, so no relationship labels, no groups screen and no sensitive-day detection.
   A reunion needs presence, which only events have: a trip is never "Together again".
 
+**Lane 8 (`c-kg-api`) differences.**
+
+* **Reads.** G13, G14 and the two reads the served facts need (`group_members`, `entity_labels`) are in a new module
+  `src/db/repos/graph_fact_reads.py` (not `graph_reads.py` or `graph_trigger_reads.py`: one module for what the person and
+  memory pages ask of the stored relations). G13 `often_with` returns the other person's wire id, name, days and last day
+  (it joins `entities` and `entity_state`, so there is no second read for names) and drops merged and hidden persons as
+  well as excluded ones; G14 `groups_of_person` returns the group's wire id and days (top 10, `ORDER BY n_days DESC`), and
+  a group left with fewer than two live, visible members is dropped by the service (`people/relations.py`). The bounds are
+  in `src/domain/graph_served.py` (`OFTEN_WITH_MAX` 6, `GROUPS_MAX` 10, `ABOUT_MAX` 12), which the wire models read.
+  Plan tests: `tests/db/test_graph_fact_plans.py` (pending the wave run).
+* **Person.** `often_with` and `groups` are on every `Person` answer (the page and the answers of the person's writes), each
+  `[]` before the first graph build. A group serves every live member, the person of the page too, as a `GroupMemberFact`
+  (`person_id`, `name`); the plan wrote "member ids and names". The group has no name on the wire (the machine label is
+  "Group of N"), and there is no groups route (Q5) and no relationship label (Q4).
+* **Memory.** `about` is `MemoryAboutFact` (`kind` person, group, event, trip, holiday or place; `id`; `label`) from G15, the
+  subjects strongest first, at most 12. A subject with no name to say is left out (an unnamed person); a group is labelled by
+  its named members, an event or trip by the title the events lists serve, a holiday and a place by the name a machine gave
+  it. `why` is the sentence of the kind and then one sentence per graph term stored in `reasons.terms`, from a new table key
+  `why_terms` of `examples/memory_titles/<lang>.json` (`why_lines` in `domain/memory_titles.py`). Both are on the detail only,
+  not on the card.
+* **Settings.** `home_inferred` and `home_inferred_since` replace `home_place_suggestion`, which is deleted from the wire,
+  `LibraryValues` and the docs (a stored key in an old settings row is never read). `home_inferred` (`settings.py`) reads the
+  inferred `home` rows of G17 and the one valid on the library's day; a home from the `home_place` setting is not offered
+  back. The existing settings card reads `home_inferred`; the wording "We think home is ... Confirm" is lane 9's.
+* **A memory by its id.** `memory_row` (both the card read of `library_memory_views` and the timeline read of
+  `memory_timeline_reads`) takes the excluded persons and appends `NOT_ABOUT_EXCLUDED`, so one rule serves the lists and the
+  id reads. Every caller reads it through the eligibility's `excluded_persons`, or through `memories/served_row.py` where it
+  has none: the page, the candidates, the timeline, the render, the music, the prints, the edits, the refresh and the phone
+  title drafts all answer 404 (a write is refused before it is made).
+* **Layering.** Rule 10 of `check_layering.py`: `src/services/sharing/` imports no `src.db.repos.graph_*`. The scan also
+  reads `from src.db.repos import graph_x` (`_SUBMODULE_PACKAGES`), which the old module-only scan could not see.
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load

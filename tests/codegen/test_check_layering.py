@@ -65,6 +65,11 @@ def test_a_function_level_router_import_in_a_service_fails(scratch_repo: Scratch
         ('src/domain/b.py', 'from fastapi import HTTPException\n'),
         ('src/domain/c.py', 'from src.services.x import y\n'),
         ('src/domain/d.py', 'import src.clients.x\n'),
+        # a share never reads the knowledge graph (plan section 11, rule 7), by any import form
+        ('src/services/sharing/a.py', 'from src.db.repos.graph_reads import x\n'),
+        ('src/services/sharing/b.py', 'import src.db.repos.graph_fact_reads\n'),
+        ('src/services/sharing/c.py', 'from src.db.repos import graph_entities\n'),
+        ('src/services/sharing/d.py', 'from src.db.repos import albums, graph_relations\n'),
     ],
 )
 def test_each_contract_is_enforced(scratch_repo: ScratchRepo, path: str, source: str) -> None:
@@ -87,6 +92,8 @@ def test_each_contract_is_enforced(scratch_repo: ScratchRepo, path: str, source:
         ('src/domain/ok.py', 'from src.config import z\nfrom src.utils.q import r\n'),
         ('src/clients/ok.py', 'from src.domain.x import y\n'),
         ('src/services/ok.py', 'from src.domain.x import y\n'),
+        ('src/services/sharing/ok.py', 'from src.db.repos import albums, library_albums\n'),
+        ('src/services/library/graph_ok.py', 'from src.db.repos import graph_entities\n'),
     ],
 )
 def test_allowed_directions_pass(scratch_repo: ScratchRepo, path: str, source: str) -> None:
