@@ -7,13 +7,14 @@ cosine, a time kernel (``exp(-dt / 10 min)``) and the Jaccard of the people sets
 moment never both make it unless nothing else is left.
 
 Before the choice, :func:`thin_lookalikes` leaves one shot of each look-alike group: a hard rule (never two
-photos of one memory at or above ``selection.lookalike_cosine``), measured on a real library where the
-near-duplicate stack cut (0.98) removed none of the look-alikes inside a memory while 57 percent of the
-members had one at 0.90; photos 3 s apart have a median frame cosine of 0.94, photos of one outing more than
-30 minutes apart a median of 0.52. Ente's memories use the same 0.80 on their own embedding. The number of
-shots that are left is the memory's count of distinct moments, which decides its length and whether it is
-made at all. The look-alikes are not grouped by :mod:`src.domain.near_dup`: at 0.80 its connected components
-chain across a whole outing, so a leader pass in quality order is used instead.
+photos of one memory at or above the cosine of the library's frame space, :func:`lookalike_cosine`). The
+stack cut (0.98) removed none of the look-alikes inside a memory while 57 percent of the members had one at 0.90;
+photos 3 s apart have a median frame cosine of 0.94, photos of one outing more than 30 minutes apart a median of
+0.52. 0.80 on the PE frame space left no pair at or above it in any of 13 memories and still showed the judge
+photos of one place in another framing at 0.72 to 0.80; the cut is now 0.72 (see :data:`LOOKALIKE_COSINE_BY_FRAME_SPACE`).
+The number of shots that are left is the memory's count of distinct moments, which decides its length and whether
+it is made at all. The look-alikes are not grouped by :mod:`src.domain.near_dup`: at this cut its connected
+components chain across a whole outing, so a leader pass in quality order is used instead.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
 from itertools import pairwise
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -33,11 +35,49 @@ from src.domain.photo_look import NEUTRAL
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 Rect = tuple[float, float, float, float]
 
 MIN_GAP: Final = dt.timedelta(minutes=30)
+
+LOOKALIKE_COSINE_BY_FRAME_SPACE: Final[Mapping[str, float]] = MappingProxyType(
+    {'pe_core_l14_336_v1': 0.72, 'mobileclip2_s2_v2': 0.765}
+)
+"""The frame cosine at or above which two photos of one memory are look-alikes, per frame space key.
+
+PE: judged on the owner library (w31, 13 memories of 8 to 26 picks, every pair of picks). The 20 pairs the judge's
+sheets show as look-alikes (same place and subject, other framing) lie at 0.716 to 0.797 (median 0.742); the other
+2,634 pairs of the 13 memories have a 99th percentile of 0.76. A cut of 0.80 takes none of the 20; 0.72 takes 18
+of the 20 and 1.9 percent of the other pairs, and leaves a pool of one outing about 25 percent fewer moments.
+MobileCLIP2-S2: no judged sheets. Its scale is higher: on the 4,818 photos both encoders hold (one test project,
+11.6 million pairs), the MobileCLIP2-S2 cut that picks the same number of pairs as PE at 0.72 is 0.764 (best F1
+against the PE pairs 0.765). A start value to be judged when a library serves it."""
+
+
+class LookalikeCutMissingError(LookupError):
+    """The frame space has no measured look-alike cosine, so the thinning does not guess one (fail closed)."""
+
+
+def lookalike_cosine(frame_space: str | None, override: float | None) -> float:
+    """The look-alike cosine of a memory built from ``frame_space`` vectors: ``override`` (the profile's
+    ``selection.lookalike_cosine``) when set, else the measured value of the space. No frame space (a library
+    with no frame vectors) has nothing to compare: 0, which leaves the frames out of the thinning.
+
+    Raises:
+        LookalikeCutMissingError: the space has no entry in :data:`LOOKALIKE_COSINE_BY_FRAME_SPACE`.
+    """
+    if override is not None:
+        return override
+    if frame_space is None:
+        return 0.0
+    try:
+        return LOOKALIKE_COSINE_BY_FRAME_SPACE[frame_space]
+    except KeyError:
+        msg = f'no look-alike cosine is measured for the frame space {frame_space!r}'
+        raise LookalikeCutMissingError(msg) from None
+
+
 GAP_FACTOR: Final = 3.0
 SHORT_POOL: Final = 12
 """A pool shorter than this is one chapter."""

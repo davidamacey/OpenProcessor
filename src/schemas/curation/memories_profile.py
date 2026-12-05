@@ -105,12 +105,13 @@ class SelectionNumbers(_Strict):
     diversity: float = Field(
         default=0.3, ge=0, le=1, description='The weight of "unlike what is already chosen".'
     )
-    lookalike_cosine: float = Field(
-        default=0.80,
+    lookalike_cosine: float | None = Field(
+        default=None,
         ge=0,
         le=1,
-        description='Two photos of one memory never have a frame cosine this high (0: no thinning). Not '
-        'the stack cut (0.98): photos 3 s apart have a median cosine of 0.94.',
+        description='Two photos of one memory never have a frame cosine this high (0: no thinning). Unset: the '
+        "measured value of the library's frame space (0.72 for PE, 0.765 for MobileCLIP2-S2). Not the stack "
+        'cut (0.98): photos 3 s apart have a median cosine of 0.94.',
     )
     burst_seconds: float = Field(
         default=10.0,

@@ -1384,8 +1384,11 @@ build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `
 
 A memory is made of distinct moments, never filled up. Before the photos are chosen the pool loses its weakest
 frames by the look score (the lowest 30 percent, 15 percent for a photo with a face), then two photos of one
-moment are never both kept: a frame cosine of `selection.lookalike_cosine` (0.80) or more, or a shot taken within
-`selection.burst_seconds` (10 s) of a kept one, makes one moment. A memory of any kind holds at most the standard
+moment are never both kept: a frame cosine of `selection.lookalike_cosine` or more, or a shot taken within
+`selection.burst_seconds` (10 s) of a kept one, makes one moment. Unset, the cosine is the measured value of the library's
+frame space: 0.72 for PE (on the owner library the judge's look-alike pairs lie at 0.72 to 0.80, so 0.80 kept them) and
+0.765 for MobileCLIP2-S2 (the same pairs on a library both encoders hold; not yet judged); a frame space with no measured
+value refuses until the field is set. A memory of any kind holds at most the standard
 length (24, one more a day for a stay, at most 30) and never more than its distinct moments, and one with fewer
 than `minimums.event_moments` (8) is not made. A photo with no frame vector yet (a library still being embedded)
 is judged by the clock alone and does not switch the rules off for the others. A single ordinary day (no trip, no
@@ -1404,7 +1407,7 @@ at least three years; with fewer it names the year or the two years. A person me
 
 A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
 picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
-(`memory_details.generator_version`, `memories/<n>`; this release is `memories/7`). When a rebuild of a memory made under older rules is not
+(`memory_details.generator_version`, `memories/<n>`; this release is `memories/8`). When a rebuild of a memory made under older rules is not
 written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
 eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
 made. The same holds for a suggested memory made under older rules that the rules in force do not make at all (an

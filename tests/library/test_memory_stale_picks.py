@@ -72,7 +72,7 @@ def test_the_current_choice_never_returns_those_picks() -> None:
     current rules' choice."""
     profile = MemoriesProfileBody()
     assert profile.selection.burst_seconds == BURST_S
-    cut = curate(_shots(), 1, profile)
+    cut = curate(_shots(), 1, profile, frame_space='pe_core_l14_336_v1')
     assert _pairs_within([s.taken for s in cut.moments], BURST_S) == 0
     assert len(cut.moments) < 22
     chosen = select(
@@ -87,7 +87,7 @@ def test_the_current_choice_never_returns_those_picks() -> None:
 def test_a_routine_day_of_that_shape_is_no_memory() -> None:
     """An ordinary day at home with nothing but its photos needs ``minimums.day_moments`` moments: the four
     bursts are far fewer, so the current rules make no memory of it."""
-    cut = curate(_shots(), 1, MemoriesProfileBody(), routine=True)
+    cut = curate(_shots(), 1, MemoriesProfileBody(), routine=True, frame_space='pe_core_l14_336_v1')
     assert cut.dull
 
 

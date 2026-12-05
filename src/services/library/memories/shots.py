@@ -51,6 +51,8 @@ class Pool:
 
     shots: tuple[Shot, ...]
     people: Mapping[int, reads.PersonInPhoto]
+    frame_space: str | None = None
+    """The key of the frame space the shots' vectors are from (``None``: the library has none)."""
 
 
 async def pool_keys(
@@ -124,11 +126,12 @@ def _importance(person: reads.PersonInPhoto, important_from: int) -> float:
 
 async def _vectors(
     session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
-) -> dict[int, np.ndarray]:
-    """The unit frame vectors of the photos that have one (none when the library has no frame space)."""
+) -> tuple[str | None, dict[int, np.ndarray]]:
+    """The key of the library's frame space and the unit frame vectors of the photos that have one (no
+    space and no vectors when the library has no frame space)."""
     space = await embedding_spaces.get_primary_space(session, project, Target.FRAME)
     if space is None:
-        return {}
+        return None, {}
     found = await vector_stream.read_vectors_by_keys(
         session, project, table=space.vector_table, dim=space.dim, keys=keys
     )
@@ -137,7 +140,7 @@ async def _vectors(
         norm = float(np.linalg.norm(vec))
         if norm > 0:
             out[key] = (vec / norm).astype(np.float32)
-    return out
+    return space.space_key, out
 
 
 def _looks(vectors: Mapping[int, np.ndarray], look: LookModel | None) -> dict[int, float]:
@@ -184,7 +187,7 @@ async def shots_of(
     for row in await reads.people_of_photos(session, project, keys):
         by_photo.setdefault(row.photo_key, []).append(row)
         people[row.person_key] = row
-    vectors = await _vectors(session, project, keys)
+    frame_space, vectors = await _vectors(session, project, keys)
     looks = _looks(vectors, look)
     shots: list[Shot] = []
     for key in keys:
@@ -217,7 +220,7 @@ async def shots_of(
                 looks.get(key),
             )
         )
-    return Pool(tuple(shots), people)
+    return Pool(tuple(shots), people, frame_space)
 
 
 def named_shares(pool: Pool, chosen: Collection[int]) -> dict[str, float]:
