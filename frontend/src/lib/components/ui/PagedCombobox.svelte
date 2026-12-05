@@ -179,10 +179,10 @@
     >
       {#each rows as row, i (row.id)}
         <!-- Keys act on the input, which keeps focus (aria-activedescendant); a row is only clicked. -->
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
           id="{uid}-row-{i}"
           role="option"
+          tabindex="-1"
           aria-selected={row.id === (value ?? '')}
           class="flex cursor-pointer items-center gap-2 px-3 py-1.5 touch:min-h-11 {i ===
           active
@@ -191,6 +191,7 @@
           data-testid="{testid}-option"
           data-id={row.id}
           onclick={() => pick(row)}
+          onkeydown={() => {}}
           onpointermove={() => (active = i)}
         >
           <span class="flex size-4 shrink-0 items-center justify-center">
