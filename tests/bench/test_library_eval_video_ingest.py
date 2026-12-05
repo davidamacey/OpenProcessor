@@ -16,6 +16,68 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+HEALTH = '/library/health_report'
+HEALTH_GETS = {'/jobs/h1': {'status': 'completed'}}
+HEALTH_POSTS = {'/library/health_report/run': {'id': 'h1'}}
+WORD = 'video_unreadable'
+
+
+def _unknown(name: str, why: str = 'The file could not be read as a video.') -> dict[str, str]:
+    return {
+        'kind': 'unknown_file',
+        'path': f'Videos/{name}',
+        'sentence': f'{name} was not imported. {why}',
+    }
+
+
+def _crafted_row(tmp_path: Path, findings: list[dict[str, str]], names: list[str]) -> tuple:
+    crafted = [fx.file_entry(n, kind='crafted_bad', refusal_code=WORD) for n in names]
+    set_v = vin.load_set_v(fx.manifest(tmp_path, crafted))
+    gets = fx.library([], {}) | HEALTH_GETS | {HEALTH: {'findings': findings, 'next_cursor': None}}
+    api = fx.FakeApi(gets, HEALTH_POSTS)
+    rows = ve_rows_intake.row_ingest(fx.make_ctx(api, set_v, tmp_path))
+    row = next(r for r in rows if r['bar'] == ve_bars.INGEST_REFUSAL_CODE_WRONG.name)
+    return row, api
+
+
+def test_a_file_refused_at_registration_counts_when_the_health_report_names_it(
+    tmp_path: Path,
+) -> None:
+    findings = [_unknown('a.mp4'), _unknown('b.mp4')]
+    row, api = _crafted_row(tmp_path, findings, ['a', 'b', 'c'])
+    assert (row['verdict'], row['value'], row['files']) == ('fail', 1, ['c.mp4'])
+    assert row['crafted']['a.mp4'] == {
+        'expected': WORD,
+        'served_status': 'refused_at_registration',
+        'served_code': WORD,
+        'health_sentence': 'a.mp4 was not imported. The file could not be read as a video.',
+    }
+    assert row['crafted']['c.mp4']['served_status'] == 'not_registered'
+    assert [c for c in api.calls if c[0] == 'POST'] == [('POST', HEALTH_POSTS_PATH, {})]
+
+
+HEALTH_POSTS_PATH = '/library/health_report/run'
+
+
+def test_a_not_registered_file_whose_finding_has_another_sentence_stays_a_miss(
+    tmp_path: Path,
+) -> None:
+    row, _ = _crafted_row(tmp_path, [_unknown('a.mp4', 'Some other reason.')], ['a'])
+    assert (row['verdict'], row['value']) == ('fail', 1)
+
+
+def test_the_health_run_is_not_started_when_every_crafted_file_is_registered(
+    tmp_path: Path,
+) -> None:
+    crafted = fx.file_entry('c', kind='crafted_bad', refusal_code=WORD)
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [crafted]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'c.mp4'})
+    gets['/library/videos/i1'] = fx.detail('c.mp4', analysis={'state': 'refused', 'refusal': WORD})
+    api = fx.FakeApi(gets)
+    ve_rows_intake.row_ingest(fx.make_ctx(api, set_v, tmp_path))
+    assert not [c for c in api.calls if c[0] == 'POST']
+
+
 def test_ingest_row_records_expected_and_served_for_every_crafted_file(tmp_path: Path) -> None:
     crafted = [
         fx.file_entry(n, kind='crafted_bad', refusal_code='video_unreadable')
@@ -23,6 +85,8 @@ def test_ingest_row_records_expected_and_served_for_every_crafted_file(tmp_path:
     ]
     set_v = vin.load_set_v(fx.manifest(tmp_path, crafted))
     gets = fx.library([fx.tile('i1'), fx.tile('i2')], {'i1': 'ok.mp4', 'i2': 'other.mp4'})
+    gets.update(HEALTH_GETS)
+    gets[HEALTH] = {'findings': [], 'next_cursor': None}
     gets['/library/videos/i1'] = fx.detail(
         'ok.mp4', analysis={'state': 'refused', 'refusal': 'video_unreadable'}
     )
@@ -31,7 +95,9 @@ def test_ingest_row_records_expected_and_served_for_every_crafted_file(tmp_path:
     )
     row = next(
         r
-        for r in ve_rows_intake.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
+        for r in ve_rows_intake.row_ingest(
+            fx.make_ctx(fx.FakeApi(gets, HEALTH_POSTS), set_v, tmp_path)
+        )
         if r['bar'] == ve_bars.INGEST_REFUSAL_CODE_WRONG.name
     )
     assert (row['verdict'], row['value'], row['files']) == ('fail', 2, ['other.mp4', 'gone.mp4'])
