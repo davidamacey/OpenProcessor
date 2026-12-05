@@ -57,9 +57,14 @@ def test_a_photo_with_a_face_is_dropped_less_readily() -> None:
     assert 2 not in [s.photo_key for s in drop_weak(pool, 0.3, 0.3)]
 
 
-def test_a_pool_without_every_look_score_is_left_whole() -> None:
-    pool = [_shot(1, 0.1), _shot(2, None), _shot(3, 0.9)]
-    assert [s.photo_key for s in drop_weak(pool, 0.5, 0.5)] == [1, 2, 3]
+def test_a_pool_without_look_scores_is_left_whole() -> None:
+    assert [s.photo_key for s in drop_weak([_shot(1, None), _shot(2, None)], 0.5, 0.5)] == [1, 2]
+    assert [s.photo_key for s in drop_weak([_shot(1, 0.1), _shot(2, None)], 0.5, 0.5)] == [1, 2]
+
+
+def test_a_photo_with_no_look_score_is_kept_and_the_rest_are_ranked_without_it() -> None:
+    pool = [_shot(1, 0.1), _shot(2, None), _shot(3, 0.9), _shot(4, 0.5)]
+    assert [s.photo_key for s in drop_weak(pool, 0.3, 0.3)] == [2, 3, 4]
 
 
 def test_the_look_weight_moves_the_quality_and_a_missing_look_is_neutral() -> None:

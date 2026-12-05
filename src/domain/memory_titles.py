@@ -37,12 +37,15 @@ VARIANTS: Final = (
     'home',
     'month',
     'year',
+    'span',
     'age',
     'reunion',
     'reunion_people',
     'first_place',
 )
 PAIR = 2
+MIN_YEARS = 3
+"""Distinct years the picks of a memory span before its title may say 'year by year' or 'over the years'."""
 MAX_GROUP = 3
 PERSON_SHARE = 0.5
 GROUP_SHARE = 0.3

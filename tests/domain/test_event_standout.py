@@ -119,6 +119,12 @@ def test_a_day_below_the_member_bar_ends_the_run() -> None:
     assert event_runs(events, found, BAR) == [(1,), (3,)]
 
 
+def test_a_small_event_between_two_notable_days_does_not_split_them() -> None:
+    # key 9 is a few photos of the evening of day 40; day 41 is notable too
+    events, found = _run_world((1, 40, 400), (9, 40, 3), (3, 41, 400))
+    assert event_runs(events, found, BAR) == [(1, 3)]
+
+
 def test_a_gap_of_a_day_ends_the_run() -> None:
     events, found = _run_world((1, 40, 400), (2, 42, 400))
     assert event_runs(events, found, BAR) == [(1,), (2,)]

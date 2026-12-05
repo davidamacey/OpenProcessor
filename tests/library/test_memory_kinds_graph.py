@@ -154,10 +154,10 @@ def test_last_seen_makes_a_memory_of_the_last_event_within_a_week_of_its_anniver
 ) -> None:
     r = _Reads(monkeypatch)
     r.last = [_seen(500, dt.date(2024, 6, 15))]  # three days after today's date, two years back
-    r.event_pool = list(range(4))
+    r.event_pool = list(range(8))
     (c,) = r.last_seen_of(_ctx())
     assert (c.kind, c.subject) == ('last_seen', f'last_seen:{ANA}:500')
-    assert (c.person_key, c.about_event, c.n_eligible) == (ANA, 500, 4)
+    assert (c.person_key, c.about_event, c.n_eligible) == (ANA, 500, 8)
     assert c.facts['person'] == 'Ana'
     assert (c.period_start, c.period_end) == (dt.date(2024, 6, 15), dt.date(2024, 6, 15))
     assert r.asked['at'] == (ANA, 500)

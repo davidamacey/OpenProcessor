@@ -33,11 +33,12 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
 from src.domain.graph_triggers import KNOWN_BASES
 from src.domain.meaning_evidence import leader, supported
-from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin
-from src.domain.memory_selection import Selection, select
+from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin, yields_to
+from src.domain.memory_selection import Selection, Shot, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
     GROUP_SHARE,
+    MIN_YEARS,
     PERSON_SHARE,
     PLAIN,
     choose_variant,
@@ -78,17 +79,19 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/4'
+GENERATOR_VERSION = 'memories/5'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
 TWIN: Final = 'twin'
-DULL: Final = 'dull'
-"""An event or trip has too few distinct moments (look-alikes thinned) to be a memory."""
 """A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
+DULL: Final = 'dull'
+"""Too few distinct moments (look-alikes and bursts thinned) to be a memory, or none that can be its cover."""
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 MEANING_KINDS = ('event_kind', 'theme')
+YEARS_KINDS = ('person', 'group')
+"""The kinds whose title may claim many years."""
 
 
 @dataclass(frozen=True)
@@ -236,6 +239,19 @@ def _graph_variant(c: Candidate, pool: shots.Pool, facts: dict[str, Any]) -> str
     return None
 
 
+def _years_variant(variant: str, chosen: Selection, facts: dict[str, Any]) -> str:
+    """The title variant of a person or group memory by the years its picks span: "year by year" and "over the
+    years" are said only of picks from at least :data:`MIN_YEARS` distinct years; fewer name the year or the
+    two years (``first_year`` and ``last_year``)."""
+    years = sorted({p.shot.taken.year for p in chosen.picks})
+    if len(years) >= MIN_YEARS:
+        return variant
+    facts['year'], facts['first_year'], facts['last_year'] = years[0], years[0], years[-1]
+    if variant == PLAIN:
+        return variant
+    return 'year' if len(years) == 1 else 'span'
+
+
 def title_facts(
     c: Candidate,
     pool: shots.Pool,
@@ -267,6 +283,8 @@ def title_facts(
     top = [name for name, share in shares.items() if share >= PERSON_SHARE]
     if top and 'person' not in facts:
         facts['person'] = top[0]
+    if c.kind in YEARS_KINDS:
+        variant = _years_variant(variant, chosen, facts)
     graph_variant = _graph_variant(c, pool, facts)
     if graph_variant is not None:
         variant, event_kind = graph_variant, None
@@ -374,7 +392,24 @@ async def _plan(
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
     featured = await shots.featured_photos(session, ctx.project, c, ctx.eligibility)
-    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile, featured)
+    held = await writes.held_by_photos(session, ctx.project, [s.photo_key for s in pool.shots])
+    mine = None if existing is None else existing.entity_key
+    held = [h for h in held if h.entity_key != mine]
+    yielded = {h.photo_key for h in held if h.kind in yields_to(c.kind)}
+    cut = curate(
+        [s for s in pool.shots if s.photo_key not in yielded and _in_trip(c, s)],
+        int(c.facts.get('days', 1)),
+        profile,
+        featured,
+        routine=_routine(c),
+    )
+    if cut.unembedded:
+        _LOG.warning(
+            'memories %s %s: %d photos have no frame vector; only the clock judges them',
+            c.kind,
+            c.subject,
+            cut.unembedded,
+        )
     if cut.dull:
         return DULL
     chosen = clips.limit_clips(
@@ -384,6 +419,7 @@ async def _plan(
             diversity=n.diversity,
             max_chapters=n.max_chapters,
             important=important,
+            avoid_covers=frozenset(h.photo_key for h in held if h.cover),
         ),
         spans,
     )
@@ -403,6 +439,18 @@ async def _plan(
     return Draft(
         c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms, subjects
     )
+
+
+def _routine(c: Candidate) -> bool:
+    """An event of one day that nothing but its many photos makes stand out: not away from home and with no
+    first visit, reunion, group or occasion behind it."""
+    return c.kind == 'event' and not c.away_from_home and (c.graph is None or not c.graph.terms())
+
+
+def _in_trip(c: Candidate, s: Shot) -> bool:
+    """Whether a photo belongs to the memory's days away from home (every photo for a candidate that is not a
+    trip): a trip holds no photo of a day at home."""
+    return c.away_days is None or s.taken.date() in c.away_days
 
 
 def _twin(

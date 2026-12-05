@@ -88,7 +88,7 @@ def test_the_standout_bar_carries_the_graph_terms_and_the_lower_people_weight() 
 
 def test_the_minimums_carry_the_group_and_last_seen_numbers() -> None:
     m = MemoriesProfileBody().minimums
-    assert (m.group, m.group_days, m.group_span_days, m.last_seen) == (12, 5, 180, 4)
+    assert (m.group, m.group_days, m.group_span_days, m.last_seen) == (12, 5, 180, 8)
 
 
 @pytest.mark.parametrize(

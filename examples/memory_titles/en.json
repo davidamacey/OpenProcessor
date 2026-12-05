@@ -177,7 +177,9 @@
       "-": {
         "plain": "Through the years",
         "person": "{person}, year by year",
-        "group": "{people}, year by year"
+        "group": "{people}, year by year",
+        "year": "{person}, {year}",
+        "span": "{person}, {first_year} to {last_year}"
       }
     },
     "holiday": {
@@ -262,8 +264,10 @@
     },
     "group": {
       "-": {
-        "plain": "Together over the years",
-        "group": "{people}, over the years"
+        "plain": "Together, {year}",
+        "group": "{people}, over the years",
+        "year": "{people}, {year}",
+        "span": "{people}, {first_year} to {last_year}"
       }
     },
     "last_seen": {

@@ -29,10 +29,11 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 
 from src.domain.framing import touches_edge
+from src.domain.photo_look import NEUTRAL
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
 Rect = tuple[float, float, float, float]
 
@@ -46,6 +47,9 @@ TIME_SCALE_S: Final = 600.0
 SAFE_AREA: Final[Rect] = (0.1, 0.1, 0.9, 0.9)
 """Faces of a cover lie inside this part of the picture, so a crop to another shape keeps them."""
 LANDSCAPE_BONUS: Final = 1.15
+LOOK_CLEAR: Final = NEUTRAL
+"""A frame with nobody in it is a clear subject for a cover from this look score up (the zero-shot score is
+0.5 where "good photo" and "bad photo" weigh the same)."""
 
 
 @dataclass(frozen=True)
@@ -97,20 +101,18 @@ class Selection:
 
 def drop_weak(pool: Sequence[Shot], share: float, share_with_face: float) -> list[Shot]:
     """``pool`` in time order without its weakest shots by look score: those in the lowest ``share`` of the
-    pool, or the lowest ``share_with_face`` when the shot has a face (a photo of people is kept more
-    readily). A pool in which any shot has no look score is returned whole."""
+    shots that have a score, or the lowest ``share_with_face`` when the shot has a face (a photo of people is
+    kept more readily). A shot with no look score is kept (nothing says it is weak), and fewer than two
+    scored shots return the pool whole."""
     ordered = sorted(pool, key=lambda s: (s.taken, s.photo_key))
-    looks = [s.look for s in ordered]
-    if len(ordered) < 2 or any(look is None for look in looks):
+    scored = sorted((s for s in ordered if s.look is not None), key=lambda s: (s.look, s.photo_key))
+    if len(scored) < 2:
         return ordered
-    rank = {
-        s.photo_key: i
-        for i, s in enumerate(sorted(ordered, key=lambda s: (s.look or 0.0, s.photo_key)))
-    }
+    rank = {s.photo_key: i / (len(scored) - 1) for i, s in enumerate(scored)}
     return [
         s
         for s in ordered
-        if rank[s.photo_key] / (len(ordered) - 1) >= (share_with_face if s.faces else share)
+        if s.photo_key not in rank or rank[s.photo_key] >= (share_with_face if s.faces else share)
     ]
 
 
@@ -134,19 +136,35 @@ def standout_pool(pool: Sequence[Shot], featured: frozenset[int], rest_share: fl
     return [s for s in ordered if s.photo_key in featured or s.photo_key in best]
 
 
-def thin_lookalikes(pool: Sequence[Shot], cosine: float) -> list[Shot]:
-    """``pool`` in time order with at most one shot of each look-alike group: the shots are taken best first
-    (:func:`_merit`) and one is dropped when a kept shot has a frame cosine of at least ``cosine`` to it, so
-    no two kept shots are that alike. A pool in which any shot has no frame vector, or ``cosine`` 0 or less,
-    is returned whole (nothing says two photos look alike)."""
+def thin_lookalikes(pool: Sequence[Shot], cosine: float, burst_seconds: float = 0.0) -> list[Shot]:
+    """``pool`` in time order with at most one shot of each distinct moment: the shots are taken best first
+    (:func:`_merit`) and one is dropped when a kept shot has a frame cosine of at least ``cosine`` to it, or
+    was taken within ``burst_seconds`` of it (a burst is one moment, whatever its frames look like), so
+    no two kept shots are that alike or that close in time. A ``cosine`` of 0 or less leaves the frames out
+    of it and a ``burst_seconds`` of 0 or less the clock; a shot with no frame vector is judged by the
+    clock alone (the caller drops it first when it must be shown distinct)."""
     ordered = sorted(pool, key=lambda s: (s.taken, s.photo_key))
-    if cosine <= 0 or not ordered or any(s.vector is None for s in ordered):
+    if not ordered or (cosine <= 0 and burst_seconds <= 0):
         return ordered
-    matrix = np.stack([s.vector for s in ordered if s.vector is not None])
+    seconds = np.array([s.taken.timestamp() for s in ordered])
+    dim = next((s.vector.shape[0] for s in ordered if s.vector is not None), 0)
+    matrix = (
+        np.stack([s.vector if s.vector is not None else np.zeros(dim, np.float32) for s in ordered])
+        if dim
+        else np.zeros((len(ordered), 0), np.float32)
+    )
     kept: list[int] = []
     for i in sorted(range(len(ordered)), key=lambda i: _merit(ordered[i]), reverse=True):
-        if not kept or float((matrix[kept] @ matrix[i]).max()) < cosine:
-            kept.append(i)
+        if kept and (
+            (burst_seconds > 0 and float(np.abs(seconds[kept] - seconds[i]).min()) <= burst_seconds)
+            or (
+                cosine > 0
+                and ordered[i].vector is not None
+                and float((matrix[kept] @ matrix[i]).max()) >= cosine
+            )
+        ):
+            continue
+        kept.append(i)
     return [ordered[i] for i in sorted(kept)]
 
 
@@ -265,15 +283,26 @@ def _inside(face: Rect) -> bool:
     )
 
 
-def cover_of(chosen: Sequence[Shot]) -> Shot:
-    """The cover: the favourite if the pool holds one, else the best quality, landscape preferred, and the
-    faces inside the safe area when any shot has them so."""
+def can_cover(s: Shot) -> bool:
+    """Whether ``s`` may be a memory's cover: it shows people, is a favourite, or is a clear subject (a
+    look score of at least :data:`LOOK_CLEAR`; a library with no look scores has no evidence against it)."""
+    return bool(s.faces) or s.favourite or s.look is None or s.look >= LOOK_CLEAR
+
+
+def cover_of(chosen: Sequence[Shot], avoid: Collection[int] = frozenset()) -> Shot:
+    """The cover: a photo that shows people or is a clear subject (a favourite, or a look score of at least
+    :data:`LOOK_CLEAR`: never a hazy frame with nobody in it; a library with no look scores has no
+    evidence against a frame), the favourite if there is one, else the best quality, landscape preferred,
+    and the faces inside the safe area when any shot has them so. Photos of ``avoid`` (the covers of other
+    memories) are left out while a clear one is left, so a photo covers one memory."""
 
     def rank(s: Shot) -> tuple[bool, float]:
         return s.favourite, s.quality * s.weight * (LANDSCAPE_BONUS if s.landscape else 1.0)
 
-    safe = [s for s in chosen if all(_inside(f) for f in s.faces)]
-    return max(safe or chosen, key=rank)
+    shown = [s for s in chosen if can_cover(s)] or list(chosen)
+    free = [s for s in shown if s.photo_key not in avoid] or shown
+    safe = [s for s in free if all(_inside(f) for f in s.faces)]
+    return max(safe or free, key=rank)
 
 
 def _cover_people(
@@ -312,11 +341,12 @@ def select(
     important: frozenset[int] = frozenset(),
     sharpness_weight: float = 0.0,
     edge_cut_weight: float = 0.0,
+    avoid_covers: Collection[int] = frozenset(),
 ) -> Selection:
     """Choose up to ``total`` shots of ``pool``: chapters, a quota each, MMR inside a chapter (leaning to
     sharp photos by ``sharpness_weight`` and away from a face the photo's own frame cuts by
     ``edge_cut_weight``), every important person with a shot in the pool at least once,
-    then the cover; each pick carries its reasons."""
+    then the cover (not one of ``avoid_covers``, the covers of other memories); each pick carries its reasons."""
     chapters = chapters_of(pool, max_chapters)
     sizes = [len(c) for c in chapters]
     per = quotas(sizes, total)
@@ -330,7 +360,7 @@ def select(
     for s in sorted(flat, key=lambda s: (s.taken, s.photo_key)):
         by_chapter[where[s.photo_key]].append(s)
     picks: list[Pick] = []
-    cover = cover_of(flat) if flat else None
+    cover = cover_of(flat, avoid_covers) if flat else None
     for chapter, (_idx, shots) in enumerate(sorted(by_chapter.items())):
         top = max(shots, key=lambda s: s.quality * s.weight)
         for position, s in enumerate(shots):

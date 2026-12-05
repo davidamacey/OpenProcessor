@@ -7,6 +7,12 @@ the catalogue tidy:
   not made when its pool shares more than ``surfacing.max_overlap`` (of the smaller set) with a stored, not
   dismissed memory of an earlier kind whose period overlaps its own: the calendar memory of a holiday wins
   over the event memory of the same days.
+* **An aggregate does not reuse a picked photo.** The memories of :data:`AGGREGATE_KINDS` (a person, a group, a
+  last time together, a trip, the rediscovered photos, a month or a year) are made from photos the memories of
+  :data:`PRIMARY_KINDS` (and the aggregates before them in that order) already hold as picks, unless
+  they have enough other photos: the choice is made from the pool without them (:func:`yields_to`), and a
+  memory with too few distinct moments left is not made. A person is shown a photo once, not in the event, the
+  month, the trip and the person's memory alike.
 * **The clean-up.** A memory is deleted only when the machine suggested it, nobody touched it (no claim on
   it, live or withdrawn: the claim log is append-only and never loses a row), it has no render, it was not
   shown in the last ``stale_days``, no candidate of tonight's build is its subject, and it was last built
@@ -59,6 +65,29 @@ def is_twin(
     """Whether ``pool`` shares more than ``max_overlap`` of the smaller set with any of ``earlier_sets``
     (the photos of the stored memories of earlier kinds whose period overlaps the candidate's)."""
     return any(overlap(pool, photos) > max_overlap for photos in earlier_sets)
+
+
+PRIMARY_KINDS: Final = (
+    'calendar',
+    'birthday',
+    'holiday',
+    'event',
+    'on_this_day',
+    'tradition',
+    'theme',
+    'prompt',
+)
+"""The kinds that are a memory in their own right: an aggregate never takes their picks."""
+AGGREGATE_KINDS: Final = ('trip', 'person', 'group', 'last_seen', 'rediscover', 'period')
+"""The kinds made from photos that other memories also hold, in the order they give way to each other."""
+
+
+def yields_to(kind: str) -> frozenset[str]:
+    """The kinds whose picks a memory of ``kind`` leaves alone: all primary kinds and the aggregates before
+    it for an aggregate, none for any other kind."""
+    if kind not in AGGREGATE_KINDS:
+        return frozenset()
+    return frozenset((*PRIMARY_KINDS, *AGGREGATE_KINDS[: AGGREGATE_KINDS.index(kind)]))
 
 
 RE_CUT_KINDS: Final = ('trip', 'event')

@@ -18,6 +18,9 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``earlier_sets`` (statement C1, the twin test): ``ix_memory_details_period`` bounds the period range by
   ``period_start``; the primary keys of ``entity_state`` and ``memory_member_details`` (it leads with
   ``entity_key``). The plan test is in ``tests/db/test_memories8_plans.py``.
+* ``held_by_photos`` (statement H1, what other memories hold of a pool): ``ix_memory_member_details_photo``
+  by the photo keys, then the primary keys of ``memory_details`` and ``entity_state``. The plan test is in
+  ``tests/db/test_memories8_plans.py``.
 * ``orphans`` (statement O1, the reconcile of a rebuild): ``ix_memory_details_period`` (the project's
   memories, filtered by kind), the primary keys of ``entity_state`` and ``memory_member_details``; claims and
   renders are probes by the memory's key (``ix_claims_entity``, ``ix_renders_memory``). The plan test is in
@@ -193,6 +196,36 @@ async def earlier_sets(
     for r in rows:
         found.setdefault(r.entity_key, (r.period_start, r.period_end, set()))[2].add(r.photo_key)
     return [EarlierSet(k, a, b, frozenset(p)) for k, (a, b, p) in found.items()]
+
+
+@dataclass(frozen=True)
+class HeldPhoto:
+    """A photo of a pool that a stored, not dismissed memory holds as a pick; ``cover``: it is that memory's cover."""
+
+    entity_key: int
+    kind: str
+    photo_key: int
+    cover: bool
+
+
+# Statement H1: the picks of the stored, not dismissed memories among a pool's photos. ``ix_memory_member_details_photo``
+# finds the picks by photo key; ``memory_details`` and ``entity_state`` are read by their primary keys.
+HELD_BY_PHOTOS_SQL = text(
+    "SELECT m.entity_key, d.kind, m.photo_key, m.role = 'cover' AS cover FROM memory_member_details m "
+    'JOIN memory_details d ON d.entity_key = m.entity_key '
+    'JOIN entity_state s ON s.entity_key = m.entity_key '
+    "WHERE d.project_id = :project AND m.photo_key = ANY(CAST(:keys AS bigint[])) AND s.state <> 'dismissed'"
+)
+
+
+async def held_by_photos(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[HeldPhoto]:
+    """Which of ``photo_keys`` other stored memories hold as picks (statement H1): one set read for a pool."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(HELD_BY_PHOTOS_SQL, {'project': project, 'keys': list(photo_keys)})
+    return [HeldPhoto(r.entity_key, r.kind, r.photo_key, r.cover) for r in rows]
 
 
 @dataclass(frozen=True)

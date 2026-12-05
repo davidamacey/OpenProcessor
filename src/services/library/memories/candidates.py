@@ -44,7 +44,7 @@ from src.services.library.memories.candidate_types import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -99,10 +99,13 @@ async def _from_entities(
     minimum: int,
     places: Mapping[int, str | None] | None = None,
     graph: Mapping[int, GraphFacts] | None = None,
+    away: Mapping[int, frozenset[dt.date]] | None = None,
 ) -> list[Candidate]:
     """One candidate per group of events or trips (a group of one is the usual case; consecutive days of a
     stay are one group, named by its first event), when its eligible photos reach ``minimum``. The place of a
-    group is its first row's ``place_label``, or ``places[entity key]`` when ``places`` is given."""
+    group is its first row's ``place_label``, or ``places[entity key]`` when ``places`` is given. With ``away``
+    (a trip's days away from home by entity key) a group with no such day is no candidate, and the period of
+    the rest is the span of those days."""
     counts = await reads.eligible_counts(
         session,
         ctx.project,
@@ -117,6 +120,11 @@ async def _from_entities(
         if n < minimum:
             continue
         start, end = min(r.start_local for r in g).date(), max(r.end_local for r in g).date()
+        days = None if away is None else away.get(first.entity_key, frozenset())
+        if days is not None:
+            if not days:
+                continue
+            start, end = min(days), max(days)
         recent = 0 <= (ctx.today - end).days <= RECENT_DAYS
         out.append(
             Candidate(
@@ -129,9 +137,11 @@ async def _from_entities(
                     start,
                     end,
                     first.place_label if places is None else places.get(first.entity_key),
-                ),
+                )
+                | ({} if days is None else {'days': len(days)}),
                 entity_key=first.entity_key,
                 joined=tuple(r.entity_key for r in g[1:]),
+                away_days=days,
                 away_from_home=any(r.away_from_home for r in g),
                 occasion=1.0 if recent else 0.0,
                 years_ago=anniversary_years(end, ctx.today),
@@ -168,7 +178,22 @@ async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
         [[r] for r in rows],
         ctx.profile.minimums.trip,
         await _trip_places(session, ctx, rows),
+        away=_away_days(await event_standout.event_rows(session, ctx.project, 'event')),
     )
+
+
+def _away_days(events: Sequence[reads.EventRow]) -> dict[int, frozenset[dt.date]]:
+    """The local days of each trip (by entity key) on which one of its events is away from home: the days with
+    evidence of being away. A trip holds the photos of those days and no other (a day at home between two
+    outings is not part of it)."""
+    days: dict[int, set[dt.date]] = {}
+    for e in events:
+        if e.parent_trip_key is not None and e.away_from_home:
+            span = (e.end_local.date() - e.start_local.date()).days
+            days.setdefault(e.parent_trip_key, set()).update(
+                e.start_local.date() + dt.timedelta(days=i) for i in range(span + 1)
+            )
+    return {key: frozenset(found) for key, found in days.items()}
 
 
 async def _event_runs(

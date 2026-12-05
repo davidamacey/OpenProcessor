@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 
 import numpy as np
 
@@ -66,9 +67,35 @@ def test_no_two_kept_shots_are_at_or_above_the_cosine_even_along_a_chain() -> No
     assert float(kept[0].vector @ kept[1].vector) < 0.8  # type: ignore[operator]
 
 
-def test_a_pool_without_every_vector_or_a_zero_cosine_is_left_whole() -> None:
-    assert _keys(thin_lookalikes([_shot(1, 0, SCENE_A), _shot(2, 3, None)], 0.8)) == [1, 2]
+def test_a_zero_cosine_and_no_burst_rule_leave_the_pool_whole() -> None:
     assert _keys(thin_lookalikes([_shot(1, 0, SCENE_A), _shot(2, 3, SCENE_A)], 0.0)) == [1, 2]
+
+
+def test_a_shot_with_no_vector_is_judged_by_the_clock_alone() -> None:
+    far = [_shot(1, 0, SCENE_A), _shot(2, 600, None)]
+    assert _keys(thin_lookalikes(far, 0.8, 10.0)) == [1, 2]
+    near = [_shot(1, 0, SCENE_A, 0.9), _shot(2, 4, None, 0.5)]
+    assert _keys(thin_lookalikes(near, 0.8, 10.0)) == [1]
+
+
+def test_a_burst_is_one_moment_whatever_its_frames_look_like() -> None:
+    pool = [
+        _shot(1, 0, SCENE_A, 0.4),
+        _shot(2, 6, SCENE_B, 0.9),
+        _shot(3, 9, _unit(0, 0, 1, 0), 0.5),
+    ]
+    assert _keys(thin_lookalikes(pool, 0.8, 10.0)) == [2]
+    assert _keys(thin_lookalikes(pool, 0.8)) == [1, 2, 3]
+
+
+def test_no_two_kept_shots_are_within_the_burst_seconds() -> None:
+    pool = [
+        _shot(i, i * 4, _unit(*[1.0 if j == i % 4 else 0.0 for j in range(4)])) for i in range(30)
+    ]
+    kept = thin_lookalikes(pool, 0.0, 10.0)
+    times = [s.taken for s in kept]
+    assert all((b - a).total_seconds() > 10 for a, b in itertools.pairwise(times))
+    assert len(kept) > 1
 
 
 def test_the_answer_does_not_depend_on_the_order_of_the_pool() -> None:

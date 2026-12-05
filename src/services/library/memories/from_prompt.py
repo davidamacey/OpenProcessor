@@ -323,7 +323,7 @@ async def make_memory(
         important = frozenset(
             k for k, p in pool.people.items() if p.name and p.photo_count >= floor
         )
-        cut = curate(pool.shots, 'prompt', 1, profile)
+        cut = curate(pool.shots, 1, profile)
         chosen = select(
             cut.moments,
             total=min(_total(n.photos, length), len(cut.moments)),

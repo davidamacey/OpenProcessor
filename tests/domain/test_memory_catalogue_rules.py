@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from src.domain.memory_catalogue import (
+    AGGREGATE_KINDS,
     CATALOGUE_ORDER,
+    PRIMARY_KINDS,
     RE_CUT_KINDS,
     Supersession,
     earlier_kinds,
     is_twin,
     supersession,
+    yields_to,
 )
 
 
@@ -135,3 +138,19 @@ def test_a_shown_orphan_is_kept_when_the_own_memory_is_only_one_of_two_contender
         {'kept': TWINS}, set(), orphans, 0.5, own={'kept': 7}, surfaced=frozenset({2})
     )
     assert found == Supersession({'kept': 2}, frozenset({1, 7}))
+
+
+def test_an_aggregate_yields_to_every_primary_kind_and_to_the_aggregates_before_it() -> None:
+    assert yields_to('person') == {*PRIMARY_KINDS, 'trip'}
+    assert yields_to('period') == {*PRIMARY_KINDS, *AGGREGATE_KINDS[:-1]}
+    assert 'person' not in yields_to('trip')
+    assert yields_to('trip') == set(PRIMARY_KINDS)
+
+
+def test_a_primary_kind_yields_to_nothing_and_no_kind_yields_to_itself() -> None:
+    for kind in PRIMARY_KINDS:
+        assert yields_to(kind) == frozenset()
+    for kind in AGGREGATE_KINDS:
+        assert kind not in yields_to(kind)
+    assert not set(PRIMARY_KINDS) & set(AGGREGATE_KINDS)
+    assert set(CATALOGUE_ORDER) <= {*PRIMARY_KINDS, *AGGREGATE_KINDS}
