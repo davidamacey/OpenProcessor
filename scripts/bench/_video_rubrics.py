@@ -203,6 +203,22 @@ def loudness_argv(src: Path, start_s: float, duration_s: float, out_file: Path) 
     ]  # fmt: skip
 
 
+def loudness_file_argv(src: Path, out_file: Path) -> list[str]:
+    """Momentary loudness over the whole audio of ``src`` (https://ffmpeg.org/ffmpeg-filters.html#ebur128-1)."""
+    graph = f'ebur128=metadata=1,ametadata=mode=print:file={out_file}'
+    return ['-i', str(src), '-vn', '-af', graph, '-f', 'null', '-']
+
+
+MOMENTARY_WINDOW_S = (
+    0.4  # ebur128's momentary window: a value before it has filled reads low without a pause
+)
+
+
+def file_has_pause(curve: list[tuple[float, float]]) -> bool:
+    """A pause anywhere: some momentary value (from the first full window on) at or below ``SPEECH_MIN_LUFS``."""
+    return any(v <= SPEECH_MIN_LUFS for t, v in curve if t >= MOMENTARY_WINDOW_S)
+
+
 def parse_momentary(text: str) -> list[tuple[float, float]]:
     """``(pts_time, momentary LUFS)`` pairs of an ``ametadata=mode=print`` file of ``ebur128=metadata=1``."""
     curve: list[tuple[float, float]] = []
@@ -253,7 +269,7 @@ You are shown the frames of one highlight clip of a home video (the start, the m
 span), and two numbers: the loudness of the sound at the first and the last second of the span (LUFS,
 momentary; {SILENCE_LUFS:g} or lower is silence; above {SPEECH_MIN_LUFS:g} there is sound). A loudness of null (with a
 loud_note of "no audio stream") means the clip has no sound track: nothing was measured, so it is not quiet and
-not loud; judge it on the frames alone. Answer three questions about this clip only.
+not loud; judge it on the frames alone. Each row also says cut_rule_applies. Answer three questions about this clip only.
 
 1. subject_in_view: is there a clear subject (a person, an animal or an object the shot is about) in view in
    the frames? true or false.
@@ -261,11 +277,19 @@ not loud; judge it on the frames alone. Answer three questions about this clip o
    more than one of the frames? true or false.
 3. cut_mid_word: if the sound at the start or the end of the span is above {SPEECH_MIN_LUFS:g} LUFS, does the clip begin or
    end in the middle of speech or of a sound? true or false; null when the sound at both ends is silence or the clip has no audio.
+   Where cut_rule_applies is false, cut_mid_word must be null (not applicable): the file has no pause and no
+   speech cues anywhere (continuous ambient sound), so no span could end in a gap and the item cannot be judged.
 
 Write one JSON object per clip on its own line: {{"id": "<id of the sheet row>", "subject_in_view": true,
 "blurred": false, "cut_mid_word": null}}. Do not name anyone. Do not add keys.
 """
 ANSWER_KEYS = ('id', 'subject_in_view', 'blurred', 'cut_mid_word')
+
+
+def cut_mid_word_of(answer: dict[str, object], row: dict[str, object]) -> object:
+    """The judge's ``cut_mid_word``, or null where the sheet row says the rule does not apply (the kit decides
+    applicability from its measurements, not the judge)."""
+    return answer['cut_mid_word'] if row['cut_rule_applies'] else None
 
 
 def good_by_rubric(answer: dict[str, object]) -> bool:

@@ -483,6 +483,17 @@ def judge_threshold(
     return row
 
 
+BEYOND_LIMIT = 20
+
+
+def beyond_bar(th: Threshold, measured: list[tuple[str, float]]) -> dict[str, Any]:
+    """The files a per-file bar misses: ``k`` of them and up to ``BEYOND_LIMIT`` as ``{file, value}``, worst first
+    (the lowest value for a ``>=`` bar, the highest for a ``<=`` bar), so a failed extreme names its videos."""
+    misses = [(name, v) for name, v in measured if not _passes(th.op, v, th.bar)]
+    misses.sort(key=lambda m: m[1], reverse=th.op.startswith('<'))
+    return {'k': len(misses), 'beyond': [{'file': n, 'value': v} for n, v in misses[:BEYOND_LIMIT]]}
+
+
 def info_row(name: str, value: float | None, **facts: Any) -> dict[str, Any]:
     """A check row with no bar: a diagnostic (verdict ``info``). It carries the keys every verdict row prints
     (``bar``, ``verdict``, ``value``), so the report prints it like the judged rows."""

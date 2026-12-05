@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,10 +19,6 @@ from scripts.bench import (
     library_eval_video as ev,
 )
 from tests.bench import _video_eval_fakes as fx
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 # --- highlights and memories with clips ---
@@ -155,12 +153,116 @@ def test_a_highlight_of_a_clip_without_audio_has_its_frames_and_no_loudness(tmp_
     assert silent['loud_note'] == 'no audio stream'
     assert (sound['loud_at_start'], sound['loud_note']) == (-20.0, None)
     ebur = [c for c in ctx.run_ffmpeg.calls if 'ebur128' in ' '.join(c)]  # type: ignore[union-attr]
-    assert len(ebur) == 1  # the clip without audio was never given to the loudness graph
+    assert (
+        len(ebur) == 2
+    )  # the clip with sound: span ends and whole file; the silent clip got neither
 
 
 def test_the_rubric_says_a_missing_loudness_is_not_judged_rather_than_quiet() -> None:
     assert 'null' in rub.HIGHLIGHT_RUBRIC
     assert 'no audio' in rub.HIGHLIGHT_RUBRIC
+
+
+class _SeriesFfmpeg(fx.FakeFfmpeg):
+    """A whole-file ebur128 run (no ``-ss``) writes the canned series; other runs behave as the base fake."""
+
+    def __init__(self, series: list[float]) -> None:
+        super().__init__()
+        self.series = series
+
+    def __call__(self, argv: list[str]) -> None:
+        if 'ebur128' in ' '.join(argv) and '-ss' not in argv:
+            self.calls.append(argv)
+            out = next(a for a in argv if 'file=' in a).split('file=')[1]
+            Path(out).write_text(
+                ''.join(
+                    f'frame:{n} pts:0 pts_time:{n}\nlavfi.r128.M={v}\n'
+                    for n, v in enumerate(self.series)
+                )
+            )
+        else:
+            super().__call__(argv)
+
+
+def _sheet_rows(tmp_path: Path) -> list[dict[str, Any]]:
+    return [json.loads(x) for x in (tmp_path / 'highlight_sheet.jsonl').read_text().splitlines()]
+
+
+def test_sheet_rule_applies_with_a_pause_in_the_file(tmp_path: Path) -> None:
+    ctx = _highlight_ctx(tmp_path)
+    ctx.run_ffmpeg = _SeriesFfmpeg([-20.0, -20.0, -50.0, -20.0])
+    ve_rows_judged.prepare_highlight(ctx)
+    row = _sheet_rows(tmp_path)[0]
+    assert (row['file_has_pause'], row['file_has_cues'], row['cut_rule_applies']) == (
+        True,
+        False,
+        True,
+    )
+
+
+def test_sheet_rule_does_not_apply_to_continuous_ambient_sound(tmp_path: Path) -> None:
+    ctx = _highlight_ctx(tmp_path)
+    ctx.run_ffmpeg = _SeriesFfmpeg([-30.0, -28.0, -33.0, -31.0])
+    ve_rows_judged.prepare_highlight(ctx)
+    row = _sheet_rows(tmp_path)[0]
+    assert (row['file_has_pause'], row['file_has_cues'], row['cut_rule_applies']) == (
+        False,
+        False,
+        False,
+    )
+
+
+def test_sheet_rule_applies_with_caption_cues_and_no_pause(tmp_path: Path) -> None:
+    ctx = _highlight_ctx(tmp_path)
+    set_v = ctx.set_v
+    assert set_v
+    set_v.files[0] = replace(set_v.files[0], caption_truth=(('embedded', ((1.0, 2.0, 'hi'),)),))
+    ctx.run_ffmpeg = _SeriesFfmpeg([-30.0, -30.0, -30.0])
+    ve_rows_judged.prepare_highlight(ctx)
+    row = _sheet_rows(tmp_path)[0]
+    assert (row['file_has_pause'], row['file_has_cues'], row['cut_rule_applies']) == (
+        False,
+        True,
+        True,
+    )
+
+
+def test_a_dip_inside_the_first_momentary_window_is_not_a_pause() -> None:
+    assert not rub.file_has_pause([(0.0, -90.0), (0.1, -60.0), (1.0, -30.0)])
+
+
+def test_rubric_makes_cut_mid_word_null_where_the_rule_does_not_apply() -> None:
+    assert 'cut_rule_applies is false, cut_mid_word must be null' in rub.HIGHLIGHT_RUBRIC
+    assert 'no audio' in rub.HIGHLIGHT_RUBRIC
+
+
+def _cut_answers(tmp_path: Path, applies: bool) -> None:
+    (tmp_path / 'highlight_sheet.jsonl').write_text(
+        json.dumps({'id': 'a', 'in_excluded_span': False, 'cut_rule_applies': applies}) + '\n'
+    )
+    (tmp_path / 'highlight_answers.jsonl').write_text(
+        json.dumps({'id': 'a', 'subject_in_view': True, 'blurred': False, 'cut_mid_word': True})
+        + '\n'
+    )
+
+
+def test_score_ignores_cut_mid_word_where_the_rule_does_not_apply_and_counts_it_where_it_does(
+    tmp_path: Path,
+) -> None:
+    _cut_answers(tmp_path, False)
+    assert ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['value'] == 1.0
+    _cut_answers(tmp_path, True)
+    assert ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['value'] == 0.0
+
+
+def test_score_refuses_an_old_sheet_without_cut_rule_applies(tmp_path: Path) -> None:
+    _cut_answers(tmp_path, True)
+    (tmp_path / 'highlight_sheet.jsonl').write_text(
+        json.dumps({'id': 'a', 'in_excluded_span': False}) + '\n'
+    )
+    with pytest.raises(SystemExit) as exc:
+        ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))
+    assert exc.value.code == 8
 
 
 def _answers(tmp_path: Path, ids: list[str], good: int) -> None:
@@ -173,7 +275,10 @@ def _answers(tmp_path: Path, ids: list[str], good: int) -> None:
 
 def _sheet(tmp_path: Path, n: int, flagged: int = 0) -> list[str]:
     ids = [f'v{i}' for i in range(n)]
-    rows = [{'id': i, 'in_excluded_span': k < flagged} for k, i in enumerate(ids)]
+    rows = [
+        {'id': i, 'in_excluded_span': k < flagged, 'cut_rule_applies': True}
+        for k, i in enumerate(ids)
+    ]
     (tmp_path / 'highlight_sheet.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
     return ids
 
