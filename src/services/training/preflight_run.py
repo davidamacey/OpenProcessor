@@ -302,9 +302,10 @@ def _include_classes_check(spec: TrainJobSpec, include_classes: list[int]) -> Pr
 
 async def _multi_class_data_checks(
     session: AsyncSession, target_classes: list[int], *, chosen: bool
-) -> list[PreflightCheck]:
+) -> tuple[list[PreflightCheck], list[int]]:
     """Per-class validated counts and test-holdout coverage of the export cohort, judged over the
-    classes the run trains on (:func:`classes_to_judge`)."""
+    classes the run trains on (:func:`classes_to_judge`); those classes come back with the rows so
+    the export's class-coverage row judges the same ones."""
     if not target_classes:
         # Test-holdout is still emitted so the UI can render the row.
         return [
@@ -318,7 +319,7 @@ async def _multi_class_data_checks(
                 severity='block',
                 message='Cannot evaluate test holdout — no target classes resolved',
             ),
-        ]
+        ], []
     project_id = current_project_id()
     async with project_tx(session, project_id):
         choice = await resolve_export_choice(session, project_id, None)
@@ -331,11 +332,11 @@ async def _multi_class_data_checks(
     return [
         class_balance_check(judged, counts, registry),
         test_holdout_check(judged, test_counts, registry, frozen=frozen),
-    ]
+    ], judged
 
 
 def _export_readiness_inputs(
-    manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
+    manifest: dict[str, Any], judged: list[int], *, is_single_class: bool
 ) -> list[tuple[str, tuple[str, str, dict[str, Any]]]]:
     """Export readiness: not empty, trainable splits, class coverage, unlabeled objects.
 
@@ -353,7 +354,7 @@ def _export_readiness_inputs(
             {},
         )
         if is_single_class
-        else export_class_split_check(manifest, spec.include_classes)
+        else export_class_split_check(manifest, judged)
     )
     unlabeled_result = (
         ('ok', 'not applicable for this dataset kind (single-class)', {})
@@ -369,9 +370,9 @@ def _export_readiness_inputs(
 
 
 def _export_readiness_checks(
-    manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
+    manifest: dict[str, Any], judged: list[int], *, is_single_class: bool
 ) -> list[PreflightCheck]:
-    results = _export_readiness_inputs(manifest, spec, is_single_class=is_single_class)
+    results = _export_readiness_inputs(manifest, judged, is_single_class=is_single_class)
     return [
         PreflightCheck(name=name, severity=severity, message=message, detail=detail or None)
         for name, (severity, message, detail) in results
@@ -416,20 +417,22 @@ async def _data_checks(
     checks: list[PreflightCheck],
     *,
     is_single_class: bool,
-) -> None:
-    """Data sufficiency (single-class-aware), then the label scan."""
+) -> list[int]:
+    """Data sufficiency (single-class-aware), then the label scan. Returns the classes the run is
+    judged on (none for a single-class export)."""
+    judged: list[int] = []
     target_classes = [] if is_single_class else await resolve_target_classes(spec)
     if not is_single_class and spec.include_classes:
         checks.append(_include_classes_check(spec, spec.include_classes))
     if is_single_class:
         append_single_class_data_checks(checks, manifest)
     else:
-        checks.extend(
-            await _multi_class_data_checks(
-                session, target_classes, chosen=bool(spec.include_classes)
-            )
+        rows, judged = await _multi_class_data_checks(
+            session, target_classes, chosen=bool(spec.include_classes)
         )
+        checks.extend(rows)
     append_label_scan_checks(checks, spec, manifest, is_single_class)
+    return judged
 
 
 async def run_preflight(spec: TrainJobSpec, session: AsyncSession) -> PreflightReport:
@@ -466,8 +469,8 @@ async def _run_checks(spec: TrainJobSpec, session: AsyncSession) -> PreflightRep
 
     manifest = _read_manifest(spec, checks)
     is_single_class = manifest.get('dataset_kind') in SINGLE_CLASS_DATASET_KINDS
-    await _data_checks(spec, session, manifest, checks, is_single_class=is_single_class)
-    checks.extend(_export_readiness_checks(manifest, spec, is_single_class=is_single_class))
+    judged = await _data_checks(spec, session, manifest, checks, is_single_class=is_single_class)
+    checks.extend(_export_readiness_checks(manifest, judged, is_single_class=is_single_class))
     if (unregistered := _unregistered_class_ids_check(manifest)) is not None:
         checks.append(unregistered)
     # Claiming the GPUs stops GPU-scoped ingest containers: warn when ingest is active.

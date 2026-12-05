@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import struct
 import zlib
 
@@ -122,6 +123,8 @@ def _stub_review(
     empty_uncertainty: bool = False,
     empty_reason: str | None = None,
     empty_state: dict | None = None,
+    sort_options: list[dict] | None = None,
+    sort_applied: str = 'atypicality',
 ) -> None:
     source_png = _png(640, 427)
     crop_png = _png(300, 140)
@@ -137,9 +140,11 @@ def _stub_review(
                 'total': 0,
                 'next_cursor': None,
                 'limit': 30,
-                'sort_applied': 'atypicality',
+                'sort_applied': sort_applied,
                 'sort_fallback_reason': "no item has 'probe_pred_entropy' yet",
             }
+            if sort_options is not None:
+                body['sort_options'] = sort_options
             if empty_reason is not None:
                 body['empty_reason'] = empty_reason
             return (200, body)
@@ -216,6 +221,37 @@ def test_empty_queue_explains_itself(stub, page, app_url):
     assert 'High active-learning probe entropy' in text, text
     assert "no item has 'probe_pred_entropy' yet" in text, text
     assert 'Queue empty.' not in text
+
+
+def test_an_empty_queue_shows_its_served_sort_and_leaves_no_item_open(stub, page, app_url):
+    """Moving from a queue with items to an empty one: the Sort select shows the sort the server
+    applied (a fallback order is among the served options) and the details panel does not keep
+    the item of the queue before."""
+    fallback = 'detector_disagreement_default'
+    _stub_review(
+        stub,
+        empty_uncertainty=True,
+        sort_applied=fallback,
+        sort_options=[
+            {
+                'id': 'disagreement_entropy_asc',
+                'label': 'Model disagreement (most confident first)',
+            },
+            {'id': fallback, 'label': 'Least VLM confidence first, then detector confidence'},
+        ],
+    )
+    page.set_viewport_size({'width': 1600, 'height': 1000})
+    page.goto(review_url(app_url, 'to_label'))
+    page.get_by_role('button', name='Confirm', exact=True).wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url(re.compile(r'focus=item'), timeout=ACTION_TIMEOUT_MS)
+
+    page.get_by_test_id('queue-disagreements').click()
+    page.get_by_test_id('queue-empty').wait_for(timeout=ACTION_TIMEOUT_MS)
+
+    assert page.get_by_test_id('review-sort').input_value() == fallback
+    page.wait_for_function(
+        '() => !new URL(location.href).searchParams.has("focus")', timeout=ACTION_TIMEOUT_MS
+    )
 
 
 def test_empty_queue_shows_served_empty_reason_and_links_to_the_probe_control(stub, page, app_url):

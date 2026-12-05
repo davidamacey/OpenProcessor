@@ -248,6 +248,20 @@ describe('WorkspaceController', () => {
     expect(params.get('focus')).toBe('item:crop-7');
   });
 
+  it('setReviewFocus(null) drops the focus, so an empty queue keeps no item open', () => {
+    visit('?view=review&queue=check_machine&focus=item%3Acrop-7');
+    const c = make();
+    c.setReviewFocus(null);
+    expect(new URLSearchParams(lastGoto().href.split('?')[1]).has('focus')).toBe(false);
+    expect(lastGoto().opts).toMatchObject({ replace: true });
+    // Esc from the empty queue returns to the grid without the item Review left behind.
+    const { href } = lastGoto();
+    visit(href.slice(href.indexOf('?')));
+    flushSync();
+    c.closeReview();
+    expect(new URLSearchParams(lastGoto().href.split('?')[1]).has('focus')).toBe(false);
+  });
+
   it('cluster scope adds the cluster to the filter', () => {
     const id = '0c6f5a0e-1111-4222-8333-444455556666';
     const c = make();

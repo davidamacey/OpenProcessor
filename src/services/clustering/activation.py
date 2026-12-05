@@ -6,7 +6,8 @@ records the event. From that commit every counted write also counts the pending 
 partition fill (``fill.fill_and_serve``) then fills its summaries. ``flip_serving`` moves
 ``serving_partition_id`` to the pending one, is itself fenced on the pending id and changes no
 summary. A first activation has no serving partition to keep, so its pointer is both at once.
-``auto_activation_allowed`` is the auto-activation guard (L1b, J3).
+``auto_activation_allowed`` is the auto-activation guard (L1b, J3): it never holds back a first
+activation, and keeps a human-activation profile's replacement of a serving partition for a person.
 """
 
 from __future__ import annotations
@@ -51,9 +52,15 @@ class Activation:
     revision: int
 
 
-def auto_activation_allowed(diff: Mapping[str, Any] | None, *, activation: str) -> bool:
-    """Auto only when the profile allows it, no anchored or validated member moved and at least
-    95 percent of the parent's cluster identities were inherited (a first run has no parent)."""
+def auto_activation_allowed(
+    diff: Mapping[str, Any] | None, *, activation: str, has_serving: bool
+) -> bool:
+    """A key with nothing serving takes its first partition whatever the profile says: there is
+    no partition for a person to protect. A replacement is automatic only when the profile allows
+    it, no anchored or validated member moved and at least 95 percent of the parent's cluster
+    identities were inherited."""
+    if not has_serving:
+        return True
     if activation != 'auto_when_safe' or diff is None:
         return False
     if int(diff.get('anchored_moves', 0)) or int(diff.get('validated_moves', 0)):

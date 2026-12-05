@@ -309,10 +309,12 @@ export class WorkspaceController {
     this.#write({ view: 'review', focus: { kind: 'item', id: cropId } }, false);
   }
 
-  /** Review moved on to another item: the focus follows it (a replace, not a history entry). */
-  setReviewFocus(cropId: string): void {
+  /** Review moved on to another item: the focus follows it (a replace, not a history entry).
+   *  `null` when the queue has no item to stand on, so the details panel does not keep the last
+   *  one. */
+  setReviewFocus(cropId: string | null): void {
     this.#reviewFocus = cropId;
-    this.setFocus({ kind: 'item', id: cropId });
+    this.setFocus(cropId ? { kind: 'item', id: cropId } : null);
   }
 
   #adoptReviewItem: ((crop: Crop) => void) | null = null;

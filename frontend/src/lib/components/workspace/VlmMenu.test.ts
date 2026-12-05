@@ -152,6 +152,39 @@ describe('VlmMenu', () => {
       expect(el.querySelector('[data-testid="vlm-menu-use-builtin"]')).toBeNull();
     });
 
+    it('says the built-in model is active once the served activation reports it', async () => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('/endpoints/env/activate'))
+          return json({ source: 'env', active: { name: 'env', revision: null } });
+        if (u.includes('/vlm/endpoints/active')) return json(OFF);
+        if (u.endsWith('/vlm/endpoints')) return json(LIST);
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+      const el = await render(OFF, fakeWs(), fetchImpl);
+      expect(el.querySelector('[data-testid="vlm-menu-builtin-active"]')).toBeNull();
+      el.querySelector<HTMLButtonElement>(
+        '[data-testid="vlm-menu-use-builtin"]',
+      )!.click();
+      await new Promise((r) => setTimeout(r, 20));
+      flushSync();
+      expect(
+        el.querySelector('[data-testid="vlm-menu-builtin-active"]')?.textContent,
+      ).toContain('The built-in VLM is active');
+    });
+
+    it('says it on a later visit too: the served active read names the built-in source', async () => {
+      const el = await render({ source: 'env', active: { name: 'env', revision: null } });
+      expect(
+        el.querySelector('[data-testid="vlm-menu-builtin-active"]')?.textContent,
+      ).toContain('The built-in VLM is active');
+      const stored = await render({
+        source: 'stored',
+        active: { name: 'x', revision: 1 },
+      });
+      expect(stored.querySelector('[data-testid="vlm-menu-builtin-active"]')).toBeNull();
+    });
+
     it('shows the served refusal and stays off', async () => {
       const fetchImpl = vi.fn(async (url: string) => {
         const u = String(url);

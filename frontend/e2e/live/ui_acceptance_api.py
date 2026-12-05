@@ -321,15 +321,20 @@ def cluster_refresh_wait_s(environ: Any = None) -> float:
 
 
 def ensure_clusters(
-    api: Any, prefix: str, *, refresh_wait_s: float | None = None
-) -> dict[str, Any]:
-    """The served cluster list once it has clusters.
+    api: Any,
+    prefix: str,
+    *,
+    refresh_wait_s: float | None = None,
+    say: Callable[[str], None] = print,
+) -> tuple[dict[str, Any], str]:
+    """The served cluster list once it has clusters, and who served it: `product` or `harness`.
 
-    The periodic refresh makes a partition; when none serves within `refresh_wait_s` (default
-    :func:`cluster_refresh_wait_s`), one run is queued (`POST /clusters/runs`) and followed to its
-    end. A workspace's cluster profile defaults
-    to `activation: human`, so the run's partition is then activated (`PUT /clusters/activation`,
-    a first activation) as the cluster screen's first load does.
+    The product serves a project's first partition by itself (a key with nothing serving takes
+    the first completed one whatever the profile's activation mode), so the run waits for that
+    first, `refresh_wait_s` (default :func:`cluster_refresh_wait_s`). Only when nothing serves
+    after the wait does the harness queue its own run (`POST /clusters/runs`), follow it and,
+    when a person's activation is still due, activate its partition (`PUT /clusters/activation`);
+    it says so and returns `harness`, so a report never credits the product for it.
     """
     with_clusters = poll(
         'the periodic refresh to serve clusters',
@@ -338,7 +343,11 @@ def ensure_clusters(
         or_none=True,
     )
     if with_clusters is not None:
-        return with_clusters
+        return with_clusters, 'product'
+    say(
+        'ensure_clusters: no served partition after the wait; the harness queues its own cluster '
+        'run (served_by: harness)'
+    )
     queued = _json(api.post(f'{prefix}/clusters/runs', data={'target': 'item'}), 'cluster run', 202)
     result = wait_job(api, prefix, queued['job_id'])['result']
     if not result['serving']:
@@ -351,9 +360,10 @@ def ensure_clusters(
             202,
         )
         wait_job(api, prefix, accepted['job_id'])
-    return poll(
+    served = poll(
         'the served partition to have clusters', lambda: _with_items(_clusters(api, prefix))
     )
+    return served, 'harness'
 
 
 def largest_clusters(listed: dict[str, Any], limit: int = MAX_SHEETS) -> list[dict[str, Any]]:
@@ -382,13 +392,34 @@ def registry(api: Any, prefix: str) -> dict[str, dict[str, Any]]:
     return {c['class_name']: c for c in listed['classes'] if not c.get('deprecated')}
 
 
+def class_photo_spread(api: Any, prefix: str) -> tuple[dict[str, dict[str, Any]], int]:
+    """The served per-class coverage by class name and the fewest photos a class needs
+    (`GET /quality/readiness`: `coverage[].photos`, `min_photos_per_class`)."""
+    doc = _json(api.get(f'{prefix}/quality/readiness'), 'quality readiness', 200)
+    return {c['class_name']: c for c in doc['coverage']}, int(doc['min_photos_per_class'])
+
+
 def trainable_classes(
-    classes: dict[str, dict[str, Any]], names: set[str]
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Of the named classes, those the trainer will take (adequacy is not `block`), and the
-    validated count of each one the registry holds. Classes are matched by name."""
+    classes: dict[str, dict[str, Any]],
+    names: set[str],
+    coverage: dict[str, dict[str, Any]],
+    min_photos: int,
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
+    """Of the named classes, those the trainer will take: adequacy is not `block` and the checked
+    objects sit on at least `min_photos` photos, the most spread class first (an export cuts its
+    splits by photo, so 22 crops of one photo can never be both trained and validated on).
+
+    Returns the trained classes, the validated count of each named class the registry holds, and
+    the too-concentrated classes with their photo counts. Classes are matched by name.
+    """
     counts = {n: int(classes[n]['validated_count']) for n in names if n in classes}
-    return [classes[n] for n in names if n in classes and classes[n]['adequacy'] != 'block'], counts
+    photos = {n: int(coverage[n]['photos']) if n in coverage else 0 for n in counts}
+    concentrated = {
+        n: photos[n] for n in counts if classes[n]['adequacy'] != 'block' and photos[n] < min_photos
+    }
+    kept = [n for n in counts if classes[n]['adequacy'] != 'block' and n not in concentrated]
+    kept.sort(key=lambda n: (-photos[n], -counts[n], n))
+    return [classes[n] for n in kept], counts, concentrated
 
 
 def validated_in_cluster(api: Any, prefix: str, uid: str) -> int:

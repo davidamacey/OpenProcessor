@@ -38,8 +38,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import to_wire
-from src.services.clustering import activation as activation_service, fill
-from src.services.clustering.job import cluster_fill, cluster_run
+from src.services.clustering.job import cluster_run
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.embedding_spaces.resolve import clear_cache
 from src.services.projects import script_binding
@@ -236,8 +235,8 @@ def _rows(pg: PgDatabase, sql: str, *params: Any) -> list[tuple[Any, ...]]:
 async def _run_and_serve(
     pg: PgDatabase, w: World, target: str, activation: str
 ) -> tuple[dict[str, Any], uuid.UUID]:
-    """The job as the queue runs it: the run, and for a human profile the person's activation and
-    the fill job that follows it. Returns the run's result and the partition."""
+    """The job as the queue runs it: the first run of a key serves its partition whatever the
+    profile's activation mode. Returns the run's result and the partition."""
     profile_id = await _activate_profile(w, target, activation)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         result = await cluster_run(_ctx(w, conn, {'target': target, 'level': LEVEL}))
@@ -247,26 +246,26 @@ async def _run_and_serve(
             'SELECT profile_config_id FROM cluster_partitions WHERE id = %s', (partition,)
         ).fetchone()
         assert pinned == (profile_id,)
-        if activation == 'human':
-            assert (result['activated'], result['serving']) == (False, False)
-            assert not _rows(
-                pg, 'SELECT 1 FROM cluster_activations WHERE project_id = %s', w.project
-            )
-            async with async_session_factory()() as session, project_tx(session, w.project):
-                await activation_service.activate(
-                    session,
-                    project=w.project,
-                    partition_id=partition,
-                    expected_serving=None,
-                    expected_revision=None,
-                    by='test',
-                )
-            params = {'partition_id': str(partition), 'target': target, 'level': LEVEL}
-            filled = await cluster_fill(_ctx(w, conn, params))
-            assert filled == {'status': fill.SERVING, 'partition_id': str(partition)}
-        else:
-            assert (result['activated'], result['serving']) == (True, True)
+        assert (result['activated'], result['serving']) == (True, True)
     return result, partition
+
+
+@pytest.mark.asyncio
+async def test_a_human_profile_keeps_a_second_partition_for_a_person(
+    pg: PgDatabase, world: World
+) -> None:
+    """The first partition of a key is served by itself; a replacement waits for a person."""
+    _first, serving = await _run_and_serve(pg, world, 'item', 'human')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        second = await cluster_run(_ctx(world, conn, {'target': 'item', 'level': LEVEL}))
+    assert (second['activated'], second['serving']) == (False, False)
+    rows = _rows(
+        pg,
+        'SELECT serving_partition_id, pending_partition_id FROM cluster_activations '
+        'WHERE project_id = %s',
+        world.project,
+    )
+    assert rows == [(serving, None)]
 
 
 def _clusters(pg: PgDatabase, partition: uuid.UUID) -> dict[uuid.UUID | None, set[int]]:

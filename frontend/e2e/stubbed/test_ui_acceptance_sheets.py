@@ -381,6 +381,10 @@ def _registry_row(validated: int, adequacy: str) -> dict:
     return {'validated_count': validated, 'adequacy': adequacy}
 
 
+def _coverage(**photos: int) -> dict[str, dict]:
+    return {name: {'class_name': name, 'photos': n} for name, n in photos.items()}
+
+
 def test_a_labeled_class_the_registry_already_held_is_trained_by_name():
     """A workspace seeds the detector's classes, so a verdict naming `car` labels a class that was
     not created by the run; it is trained all the same, and a class under the floor is not."""
@@ -390,9 +394,30 @@ def test_a_labeled_class_the_registry_already_held_is_trained_by_name():
         'blue_sign': _registry_row(25, 'warn'),
         'airplane': _registry_row(0, 'block'),
     }
-    trained, counts = api.trainable_classes(held, {'car', 'person', 'blue_sign', 'missing'})
+    trained, counts, concentrated = api.trainable_classes(
+        held, {'car', 'person', 'blue_sign', 'missing'}, _coverage(car=12, blue_sign=9), 2
+    )
     assert sorted(c['validated_count'] for c in trained) == [25, 39]
     assert counts == {'car': 39, 'person': 3, 'blue_sign': 25}
+    assert concentrated == {}
+
+
+def test_classes_spread_over_more_photos_come_first_and_a_concentrated_one_is_named():
+    """22 broccoli crops from one photo cannot give a training and a validation photo: the run
+    names the class now and trains the ones that are spread out, the most spread first."""
+    held = {
+        'broccoli': _registry_row(22, 'warn'),
+        'car': _registry_row(30, 'warn'),
+        'pedestrian': _registry_row(54, 'warn'),
+    }
+    trained, _counts, concentrated = api.trainable_classes(
+        held,
+        {'broccoli', 'car', 'pedestrian'},
+        _coverage(broccoli=1, car=6, pedestrian=31),
+        2,
+    )
+    assert [c['validated_count'] for c in trained] == [54, 30]
+    assert concentrated == {'broccoli': 1}
 
 
 def test_the_cluster_wait_covers_the_settle_window_a_tick_and_a_run():
@@ -401,3 +426,69 @@ def test_the_cluster_wait_covers_the_settle_window_a_tick_and_a_run():
         60 + api.CLUSTER_RUN_S
     )
     assert api.cluster_refresh_wait_s({}) > 120.0
+
+
+class _Resp:
+    def __init__(self, status: int, body: dict) -> None:
+        self.status, self._body = status, body
+
+    def json(self) -> dict:
+        return self._body
+
+    def text(self) -> str:
+        return json.dumps(self._body)
+
+
+class _ClusterApi:
+    """The routes `ensure_clusters` calls; the cluster list serves `after` items once `serving`."""
+
+    def __init__(self, *, serving: bool, run_serves: bool = True) -> None:
+        self.serving, self.run_serves = serving, run_serves
+        self.posts: list[str] = []
+        self.puts: list[str] = []
+
+    def get(self, url: str) -> _Resp:
+        if '/clusters?' in url:
+            return _Resp(200, {'items': [{'cluster_uid': 'c1', 'size': 3}] if self.serving else []})
+        return _Resp(
+            200,
+            {'status': 'completed', 'result': {'serving': self.run_serves, 'partition_id': 'p1'}},
+        )
+
+    def post(self, url: str, data: dict | None = None) -> _Resp:
+        self.posts.append(url)
+        self.serving = self.serving or self.run_serves
+        return _Resp(202, {'job_id': 'j1'})
+
+    def put(self, url: str, data: dict | None = None) -> _Resp:
+        self.puts.append(url)
+        self.serving = True
+        return _Resp(202, {'job_id': 'j2'})
+
+
+def test_a_partition_the_product_served_is_recorded_and_the_harness_queues_nothing():
+    cluster_api = _ClusterApi(serving=True)
+    said: list[str] = []
+    listed, served_by = api.ensure_clusters(cluster_api, '/p', refresh_wait_s=0.0, say=said.append)
+    assert served_by == 'product'
+    assert listed['items']
+    assert cluster_api.posts == [] and cluster_api.puts == [] and said == []
+
+
+def test_when_nothing_serves_after_the_wait_the_harness_runs_its_own_and_says_so():
+    cluster_api = _ClusterApi(serving=False)
+    said: list[str] = []
+    listed, served_by = api.ensure_clusters(cluster_api, '/p', refresh_wait_s=0.0, say=said.append)
+    assert served_by == 'harness'
+    assert listed['items']
+    assert cluster_api.posts == ['/p/clusters/runs']
+    assert len(said) == 1 and 'served_by: harness' in said[0]
+
+
+def test_a_harness_run_whose_partition_is_not_served_is_activated_and_still_credited_to_the_harness():
+    cluster_api = _ClusterApi(serving=False, run_serves=False)
+    _listed, served_by = api.ensure_clusters(
+        cluster_api, '/p', refresh_wait_s=0.0, say=lambda _m: None
+    )
+    assert served_by == 'harness'
+    assert cluster_api.puts == ['/p/clusters/activation']

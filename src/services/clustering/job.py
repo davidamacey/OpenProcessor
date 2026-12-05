@@ -179,7 +179,7 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
             )
             activated = False
             if activation_service.auto_activation_allowed(
-                outcome.diff, activation=profile.activation
+                outcome.diff, activation=profile.activation, has_serving=current is not None
             ):
                 await activation_service.activate(
                     session,

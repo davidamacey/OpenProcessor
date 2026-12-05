@@ -28,6 +28,8 @@
   let { ws }: { ws: WorkspaceController } = $props();
 
   let active = $state(false);
+  // The served source of the active VLM: `env` is the deployment's built-in endpoint.
+  let source = $state<string>('off');
   let activeRef = $state<ActiveRef | null>(null);
   let builtinName = $state<string | null>(null);
   let activating = $state(false);
@@ -41,6 +43,7 @@
     getActiveVlm(ctl.signal)
       .then((r) => {
         active = r.source !== 'off';
+        source = r.source;
         activeRef = r.active;
         if (active) return;
         // Only a project without a VLM needs to know which endpoint is built in.
@@ -63,6 +66,7 @@
         force: false,
       });
       active = r.source !== 'off';
+      source = r.source;
       activeRef = r.active;
       void healthStore.poll();
       strategiesStore.reset();
@@ -111,6 +115,11 @@
       >
         Assist on {opener.title.toLowerCase()}…
       </button>
+      {#if active && source === 'env'}
+        <span class="text-meta text-fg-2" data-testid="vlm-menu-builtin-active">
+          The built-in VLM is active.
+        </span>
+      {/if}
       {#if !active}
         <span class="text-meta text-fg-2" data-testid="vlm-menu-off">
           Assist and the loop need an active VLM.

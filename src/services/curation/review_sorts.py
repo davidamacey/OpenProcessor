@@ -326,13 +326,17 @@ _ONLY_IN: dict[str, frozenset[str]] = {
 """Sorts that only make sense in one queue."""
 
 
-async def sort_options(tab: str, session: AsyncSession, project_id: uuid.UUID) -> list[SortOption]:
+async def sort_options(
+    tab: str, session: AsyncSession, project_id: uuid.UUID, *, applied: str | None = None
+) -> list[SortOption]:
     """The sorts ``GET /review/{tab}`` can be read in, as ``{id, label}`` in registry order.
 
     Selectable entries only (``shadow``/``disabled`` ones would be a 400), minus the sentinel and
     the sorts of another queue, and minus a sort whose field no item carries (confirmed zero
-    coverage orders nothing); the queue's own default always stays. Unknown coverage counts as
-    covered, like :func:`_first_covered`."""
+    coverage orders nothing); the queue's own default always stays, and so does ``applied``, the
+    sort the response was read in (a fallback order is not a choice, but the select that shows
+    what was applied needs it listed). Unknown coverage counts as covered, like
+    :func:`_first_covered`."""
     from src.services.curation.field_coverage import field_coverage
 
     default = _TAB_DEFAULTS.get(tab)
@@ -340,7 +344,7 @@ async def sort_options(tab: str, session: AsyncSession, project_id: uuid.UUID) -
         rs
         for rs in get_review_sorts().values()
         if rs.status in ('stable', 'experimental')
-        and rs.id not in _NOT_OFFERED
+        and (rs.id == applied or rs.id not in _NOT_OFFERED)
         and tab in _ONLY_IN.get(rs.id, frozenset({tab}))
     ]
     fields = frozenset(rs.requires_field for rs in offered if rs.requires_field)
@@ -348,7 +352,9 @@ async def sort_options(tab: str, session: AsyncSession, project_id: uuid.UUID) -
     return [
         {'id': rs.id, 'label': rs.label}
         for rs in offered
-        if rs.id == default or rs.requires_field is None or coverage.get(rs.requires_field) != 0
+        if rs.id in (default, applied)
+        or rs.requires_field is None
+        or coverage.get(rs.requires_field) != 0
     ]
 
 

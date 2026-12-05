@@ -205,7 +205,7 @@ async def review_queue(
         }
     project_id = current_project_id()
     order, applied, fallback = await _order(tab, sort, session)
-    sort_options = await review_sorts.sort_options(tab, session, project_id)
+    sort_options = await review_sorts.sort_options(tab, session, project_id, applied=applied)
     try:
         page = await review_page(
             session, project_id, tab, filters, order=order, cursor=cursor, limit=limit
