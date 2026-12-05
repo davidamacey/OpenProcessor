@@ -17,6 +17,7 @@ from src.config.advisory_locks import LIBRARY_VIDEO_PREPARE
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.db.repos import video_prepare_reads as reads
+from src.domain import storyboard_retry as retry
 from src.domain.video_codec import facts_of_row
 from src.domain.video_playback import universal_version
 from src.services.library.video import lifecycle, prepare_ahead as ahead
@@ -30,7 +31,7 @@ GB = 1024**3
 
 
 def facts(**over: Any) -> VideoFacts:
-    return facts_of_row(video_row(duration_s=60.0, **over))
+    return facts_of_row(video_row(**{'duration_s': 60.0, **over}))
 
 
 H264: dict[str, Any] = {'codec': 'avc1', 'codec_string': 'avc1.640028', 'container': 'mp4'}
@@ -128,6 +129,9 @@ class World:
         }
         self.prepared: list[tuple[uuid.UUID, int, str, str, int]] = []
         self.storyboards: list[int] = []
+        self.storyboard_keys: list[str] = []
+        self.asked_keys: list[list[str]] = []
+        self.history: dict[str, retry.Attempt] = {}
         self.in_use = 0
 
         registry = SimpleNamespace(
@@ -157,9 +161,14 @@ class World:
         async def in_use(_f: Any) -> int:
             return self.in_use
 
-        async def start_storyboard(_project: Any, found: reads.Candidate, _clock: float) -> bool:
+        async def start_storyboard(_project: Any, found: reads.Candidate, key: str) -> bool:
             self.storyboards.append(found.photo_key)
+            self.storyboard_keys.append(key)
             return True
+
+        async def attempts(_s: Any, _p: Any, _k: str, keys: list[str]) -> dict[str, retry.Attempt]:
+            self.asked_keys.append(keys)
+            return {k: v for k, v in self.history.items() if k in keys}
 
         monkeypatch.setattr(ahead, 'get_project_registry', lambda: registry)
         monkeypatch.setattr(ahead, 'async_session_factory', lambda: lambda: session())
@@ -172,6 +181,7 @@ class World:
         monkeypatch.setattr(ahead.lifecycle, 'prepare', prepare)
         monkeypatch.setattr(ahead.cache, 'bytes_in_use', in_use)
         monkeypatch.setattr(ahead, '_start_storyboard', start_storyboard)
+        monkeypatch.setattr(ahead.reads, 'storyboard_attempts', attempts)
         monkeypatch.setattr(ahead, 'build_rooted_store', lambda _r: object())
         monkeypatch.setattr(ahead, 'storage_root_paths', lambda: None)
 
@@ -385,3 +395,48 @@ async def test_a_featured_hevc_live_photo_is_prepared_by_one_pass_and_starts_no_
     ], 'the H.264 clip needs nothing, and no clip has a preview'
     assert world.storyboards == [], 'a clip has no scrubber'
     assert done['lib0'] == 1
+
+
+# --- a failed storyboard is made again after a backoff, or at once when its facts change -----------
+
+
+def _key(found: reads.Candidate, number: int) -> str:
+    return retry.attempt_key(found.photo_key, retry.facts_digest(found.facts), number)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_storyboard_is_not_made_again_before_its_backoff_and_is_after(
+    world: World,
+) -> None:
+    found = candidate(1, storyboard=False)
+    world.give('pick', 0, found)
+    world.history = {_key(found, 0): retry.Attempt(1000.0, 'timeout')}
+
+    await world.run(clock=1000.0 + retry.BACKOFF_S[0] - 1)
+    assert world.storyboards == []
+
+    await world.run(clock=1000.0 + retry.BACKOFF_S[0])
+    assert world.storyboard_keys == [_key(found, 1)]
+
+
+@pytest.mark.asyncio
+async def test_a_storyboard_that_failed_for_a_wrong_duration_is_made_when_the_duration_is_fixed(
+    world: World,
+) -> None:
+    wrong = candidate(1, storyboard=False)
+    world.history = {_key(wrong, 0): retry.Attempt(1000.0, 'unsupported_input')}
+    world.give('pick', 0, wrong)
+    await world.run(clock=1001.0)
+    assert world.storyboards == [], 'the same facts fail the same way'
+
+    world.give('pick', 0, candidate(1, storyboard=False, duration_s=30.0))
+    await world.run(clock=1002.0)
+    assert world.storyboards == [1]
+
+
+@pytest.mark.asyncio
+async def test_the_attempts_of_a_source_are_read_in_one_statement(world: World) -> None:
+    world.give('pick', 0, candidate(1, storyboard=False), candidate(2, storyboard=False))
+    await world.run()
+    assert len(world.asked_keys) == 1
+    assert len(world.asked_keys[0]) == 2 * retry.MAX_ATTEMPTS
