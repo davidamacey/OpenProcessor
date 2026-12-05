@@ -1,12 +1,29 @@
 # Deployment profiles plan: homelab, cloud box, scale-out (Dec 2026)
 
 Status: open. Planned 5 Dec 2026 from a read-only measurement of the shared install `op-combined` and
-a reading of the code on `int/consolidate`. Nothing below has been built yet.
+a reading of the code on `int/consolidate`. Nothing below has been built yet. An independent review of
+5 Dec 2026 found six blocking and twelve should-fix items; this version applies them (readiness with
+on-demand models, the VectorChord decision, the licences of the weights in a public image, the S3
+template location, the exit code, the `tiny` VRAM budget, and the rest).
 
 **Who this is for.** A fresh implementation agent (or person) with no memory of the planning session.
 Every lane in section 12 names its files, the names it adds, the order and the checks. Read sections 1
 to 4 for the reasons, then run the lanes in order. Steps marked **OWNER** wait for the owner's answer in
-section 14.
+section 14. Another lane (`lane/c-vchord`) is building the VectorChord Postgres image
+(`docker/postgres`); this plan builds on it and does not redo it (sections 1.6 and 12).
+
+**Owner decisions of 5 Dec 2026 (answered; they are not questions in section 14).**
+
+- **Postgres.** The app is mainly for local and homelab use. In the cloud we run our own Postgres (our
+  vchord image) where no suitable managed service exists; managed Postgres is not a target.
+- **Model licences.** The project is open source and free of charge, so shipping the models with their
+  licence notices is acceptable and users read the licences and decide. Prebuilt images may carry the
+  models, but every image and every first boot shows each model's licence clearly, with links, and the
+  docs say so. DeepStream's EULA is still accepted by the user at install; that image is never baked in.
+- **Small GPUs.** The goal is to share resources and get the most out of the system without too much
+  contention: on the small footprints the big ML features are off, while basic photo processing,
+  organizing and some ML stay on. The recommended minimum stays a 6 GB card, with a 4 GB card as
+  staged, best effort.
 
 **What the owner asked for (5 Dec 2026, paraphrased).**
 
@@ -67,7 +84,7 @@ touches it. The measurement was one `docker stats --no-stream` pass. `nvidia-smi
 | `curation-mlflow` | `mlflow` | 2.42 GiB | 775 threads; MLflow's default worker count |
 | `media-analyse-worker` | `openprocessor` | 1.67 GiB | Celery prefork, concurrency 8 |
 | `triton-server` | `openprocessor-triton` | 1.50 GiB | |
-| `postgres` | `pgvector/pgvector:0.8.7-pg18` | 977 MiB | `shared_buffers=512MB`, `max_connections=400`, limit 4 GiB |
+| `postgres` | `pgvector/pgvector:0.8.7-pg18-trixie` | 977 MiB | `shared_buffers=512MB`, `max_connections=400`, limit 4 GiB |
 | `jobs-worker` | `openprocessor` | 832 MiB | concurrency 4, limit 24 GiB, `--max-memory-per-child` 8 GB |
 | `periodic-worker`, `media-remux-worker`, `interactive-worker` | `openprocessor`, `openprocessor-media` | 535, 531, 494 MiB | |
 | `frame-engine` | `openprocessor-frame-engine` (Rust) | 374 MiB | |
@@ -155,22 +172,40 @@ and Valkey, plus `-export` once for the engine builds.
 | Footprint tooling | `scripts/bench/scale_run.py` (samples `docker stats` and `nvidia-smi`), `scripts/release/image_footprint.py` and `image_budgets.tsv` | Measurements and image-size bars |
 | Release build | `scripts/release/build_and_publish.sh` (Trivy gate), `.github/workflows/security-scan.yml` | Images and scans |
 
-**Note on the vector store.** The running code installs `pgvector` (`src/db/roles.py`,
-`_REQUIRED_EXTENSIONS`: `pg_trgm`, `btree_gin`, `vector`, `pg_stat_statements`, `unaccent`) on the
-`pgvector/pgvector` image. VectorChord appears only in the benchmark adapters. The managed-Postgres
-analysis in section 9 uses these five extensions.
+**Note on the vector store (owner decision, 27 Nov 2026, re-confirmed 5 Dec).** The code on this branch
+still installs `pgvector` (`src/db/roles.py`, `_REQUIRED_EXTENSIONS`: `pg_trgm`, `btree_gin`, `vector`,
+`pg_stat_statements`, `unaccent`) on `pgvector/pgvector:0.8.7-pg18-trixie` (`docker-compose.yml:792`). The
+owner decided the vector store becomes VectorChord, the maintained `pgsty/vchord` fork, inside
+Postgres, with no migration and no managed-Postgres path. Lane `c-vchord` builds
+`docker/postgres/Dockerfile`: our pinned pgvector base plus the fork's checksum-verified `.deb`,
+`shared_preload_libraries='vchord.so'`, and a superuser for `CREATE EXTENSION`
+(`docs/research/vector_index_vectorchord.md`, section 9 item 5; Immich's standalone-Postgres page says the same:
+`vchord.so` preloaded, pgvector as a prerequisite, PostgreSQL 14 up to 19). This plan therefore:
+
+- treats the **vchord image as the Postgres of every layout** (home, cloud box, Kubernetes);
+- does **not** offer RDS or another managed Postgres, because a managed service must allow a custom
+  preload library and a true superuser, and none was found that lists `vchord`
+  (`v070_rebuild/18_backend_rust_port_plan.md` records "rarely offered"). The scale path is
+  CloudNativePG, or the compose Postgres, both running our image (section 12, lane 15). **Owner, 5 Dec:
+  managed Postgres is not a target** (the app is mainly for local and homelab use; in the cloud we run
+  our own Postgres on the vchord image);
+- sequences the work behind that lane: every Postgres number in this plan (the settings of section 5.4, the
+  image-size budgets, the `backup-verify-db` rows, the index build of 50,000 vectors under
+  `OP_PG_MAINTENANCE_WORK_MEM`) is **re-measured on the vchord image** in lane 10, and lane 6 starts only
+  after `c-vchord` is merged, so no lane rewrites the other's Postgres `command`.
 
 ---
 
 ## 2. Container inventory and where each goes
 
-Queues come from `src/config/queue.py` and the `-Q` flags in `docker-compose.yml`. "Home" means the
-home layout of section 5.
+Queues come from `src/config/queue.py` (19: the table lists every one that has a worker; `arbiter` and
+`gpu_eval` are the two it would otherwise miss) and the `-Q` flags in `docker-compose.yml`. "Home" means
+the home layout of section 5.
 
 | Service | Image | Queue(s) / role | RAM now | GPU | Home layout (tiny / small) | Cloud box | Scale (Kubernetes) |
 |---|---|---|---|---|---|---|---|
-| `postgres` | pgvector | database | 977 MiB | | kept, tuned small | kept, on EBS | managed Postgres or CloudNativePG |
-| `valkey` | valkey | broker, event wake-ups | 6 MiB | | kept | kept | one Valkey (or a managed Redis-protocol service) |
+| `postgres` | vchord (`docker/postgres`, lane `c-vchord`) | database | 977 MiB | | kept, tuned small | kept, on EBS | CloudNativePG on our image (no managed Postgres) |
+| `valkey` | valkey | broker, event wake-ups | 6 MiB | | kept | kept | one Valkey, `noeviction`, with a password Secret (a managed Redis-protocol service only if it keeps `noeviction`) |
 | `triton-server` | triton | models | 1.5 GiB | yes | kept, small preload list, idle unload | kept | GPU pod, with `frame-engine` in the same pod |
 | `frame-engine` | frame-engine | GPU decode and model inputs | 374 MiB | yes | kept, smallest sizes | kept | sidecar in the Triton pod (CUDA IPC needs the same GPU) |
 | `api` | server (Rust) | front | 230 MiB | | kept | kept | Deployment, HPA on CPU |
@@ -180,13 +215,15 @@ home layout of section 5.
 | `library-scan-worker` | openprocessor | `library_scan` | 326 MiB | | merged into `worker` | same | own Deployment, KEDA |
 | `open-vocab-worker` | openprocessor | `open_vocab` | 326 MiB | | merged into `worker` | same | own Deployment, KEDA |
 | `media-analyse-worker` | openprocessor | `media_analyse` | 1.67 GiB | | merged into `worker` | same | own Deployment, KEDA |
-| `media-remux-worker` | media | `media_remux` | 531 MiB | | merged into `worker` (needs ffmpeg, lane 5) | same | own Deployment, KEDA |
+| `media-remux-worker` | media | `media_remux` | 531 MiB | | merged into `worker-fast` (needs ffmpeg, lane 6) | same | own Deployment, KEDA |
 | `media-transcode-worker` | media | `media_transcode` | 348 MiB | NVENC | merged into `worker` (GPU device; libx264 when NVENC is absent) | same | own Deployment, GPU or CPU node |
 | `backup-worker` | openprocessor | `backup` | 326 MiB | | merged into `worker` | same | own Deployment, 1 replica |
 | `cluster-worker` | openprocessor | `cluster` (curation) | 330 MiB | | merged into `worker` when curation is on | same | own Deployment, KEDA |
 | `curation-auto-label-worker` | openprocessor | `autolabel` (curation) | 326 MiB | | merged into `worker` | same | own Deployment, KEDA |
 | `curation-assist-loop-worker` | openprocessor | `assist_loop` (curation) | 325 MiB | | merged into `worker` | same | own Deployment, KEDA |
 | `interactive-worker` | openprocessor | `interactive` | 494 MiB | | merged into `worker-fast` | kept or merged | own Deployment, HPA min 1 |
+| `gpu-arbiter-worker` | openprocessor | `arbiter` (Docker socket, opt-in overlay) | | | off; the home GPU sequencer replaces it (section 6.4) | off | off (no Docker socket) |
+| `curation-evaluator` | ml | `gpu_eval` (bake-off, profile `evaluator`, on demand) | | yes | off | off | KEDA ScaledJob |
 | `periodic-worker` | openprocessor | `periodic` | 535 MiB | | merged into `worker-fast` | same | own Deployment, 1 to 2 replicas |
 | `jobs-beat` | openprocessor | beat | 301 MiB | | kept (one) | kept | Deployment, 1 replica (the beat lock enforces it) |
 | `curation-detection-worker` | openprocessor | stream worker (not Celery) | 208 MiB | | kept when curation is on | kept | Deployment; replicas share work through `stream_worker_claims` |
@@ -200,8 +237,9 @@ home layout of section 5.
 | `vlm` | vLLM | local VLM | 5.8 GiB host, 21.6 GiB VRAM | yes | **off**; a remote endpoint instead | g6e only | GPU Deployment |
 | `cropwright` | cropwright | web UI | 49 MiB | | kept (on by default) | kept | Deployment, or a static CDN |
 | `phone-upload` | tusd | phone uploads | 18 MiB | | kept when the phone app is used | kept | Deployment |
-| `backup-verify-db` | pgvector | restore check | 62 MiB | | started only by a restore check | same | Job |
-| `volumes-init`, `db-migrate` | openprocessor | one-shot | | | one-shot | one-shot | Helm hook Jobs |
+| `backup-verify-db` | vchord (same as `postgres`) | restore check | 62 MiB | | started only by a restore check | same | Job |
+| `volumes-init`, `db-migrate` | openprocessor | one-shot | | | one-shot | one-shot | `db-migrate`: Helm pre-install and pre-upgrade hook Job. `volumes-init` is compose-specific (it fixes bind-mount ownership); the chart uses a PVC init step instead (lane 15) |
+| `video-engine-1` (profile `video`), `flower`, `segmenter`, `s3-local*`, the monitoring stack | | | | | **out of scope for the home layout**: left as the standard layout has them, opt-in, never started by `tiny` or `small` | out of scope | out of scope |
 
 ---
 
@@ -268,11 +306,16 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
 - An `instance_group` can be `KIND_CPU` or `KIND_GPU`. Warmup holds a model not ready until it is done.
   The rate limiter has per-instance resources.
   <https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/model_configuration.html>
-- The statistics extension reports `last_inference` per model.
+- The statistics extension reports `last_inference` per model (milliseconds since the epoch; 0 or absent
+  for a model that never ran, so a model that is loaded and never used needs its own "loaded since"
+  clock, section 6.2). The model-management page says nothing about in-flight requests when a model is
+  unloaded under explicit control, so this plan does not rely on any behaviour there (section 6.2).
   <https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_statistics.md>
 - The 26.11 server here has `--cuda-memory-pool-byte-size` and `--pinned-memory-pool-byte-size`
   (checked with `tritonserver --help` in the running container).
-- A TensorRT engine runs only on the kind of device that built it, with the same TensorRT version.
+- A TensorRT engine runs only on the kind of device that built it, with the same TensorRT version. The
+  repo already records both per engine: `scripts/lib/model_stamps.sh` writes `compute_cap` and the
+  TensorRT version into `precision.tsv`.
 - Hardware-compatibility mode `kAMPERE_PLUS` lets one engine run on compute capability 8.0 or newer, at
   some speed cost. Turing (T4) cannot use it.
   <https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html>
@@ -285,10 +328,11 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
   context. `--enforce-eager` turns off CUDA graphs. `--cpu-offload-gb` works but is slow.
   <https://docs.vllm.ai/en/stable/configuration/engine_args.html>
 - AWQ and GPTQ run on Turing and Ampere. <https://docs.vllm.ai/en/stable/features/quantization/>
-- Sleep mode frees weights and KV cache without stopping the server.
+- Sleep mode needs `--enable-sleep-mode` **and** `VLLM_SERVER_DEV_MODE=1`: the sleep and wake endpoints
+  "are only available when passing `VLLM_SERVER_DEV_MODE=1`" and "should not be exposed to users". Level 1
+  offloads the weights to host RAM, so the host needs RAM equal to the weights (15 GB or more here).
   <https://docs.vllm.ai/en/latest/features/sleep_mode.html>
-- **Unconfirmed:** whether the sleep and wake endpoints are exposed in the pinned image without a
-  developer-mode setting. Lane 8 checks this before relying on it.
+  This plan therefore uses no vLLM sleep on `tiny` or `small` (the VLM is off there, section 6.5).
 
 **PostgreSQL.**
 
@@ -298,6 +342,8 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
 - `effective_cache_size` is a planner hint: 1/2 of RAM is conservative, 3/4 aggressive. A few hundred
   connections are fine; use a pooler for more.
   <https://wiki.postgresql.org/wiki/Tuning_Your_PostgreSQL_Server>
+- Immich's standalone-Postgres page: VectorChord needs `vchord.so` in `shared_preload_libraries` and
+  pgvector installed first. <https://docs.immich.app/administration/postgres-standalone>
 
 **Web workers.**
 
@@ -319,13 +365,17 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
 
 **Kubernetes.**
 
-- KEDA's Redis Lists scaler takes `listName`, `listLength` (default 5) and `activationListLength`.
+- KEDA's Redis Lists scaler takes `address`, `listName`, `listLength` (default 5),
+  `activationListLength` (default 0), `passwordFromEnv`, `enableTLS` and `databaseIndex`. The password
+  reaches the scaler through a `TriggerAuthentication` that references a Secret.
   <https://keda.sh/docs/latest/scalers/redis-lists/>
+- The list length counts only messages not yet delivered. With `acks_late` a running long task is
+  invisible to the scaler, so scale-down needs a termination grace period and a cooldown (lane 15).
 - A ScaledObject drives a Deployment: KEDA handles 0 to 1 and the HPA handles 1 to N.
   <https://keda.sh/docs/latest/concepts/scaling-deployments/>
 - A ScaledJob starts one Job per event. <https://keda.sh/docs/latest/concepts/scaling-jobs/>
 - **Unconfirmed:** an official statement that the scaler works with Valkey. Valkey speaks the Redis
-  protocol, and lane 13 proves the pair in a test cluster.
+  protocol, and lane 15 proves the pair in a test cluster.
 - GPU time-slicing in the GPU Operator gives no memory or fault isolation.
   <https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html>
 
@@ -344,23 +394,29 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
   $0.05 per GB-month. <https://aws.amazon.com/ebs/pricing/>
 - The default quota "Running On-Demand G and VT instances" is 0 on many accounts, and the user must
   request an increase. <https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-quotas.html>
-- A CloudFormation quick-create link takes `templateURL`, `stackName` and `param_<Name>`.
+- A CloudFormation quick-create link takes `templateURL`, `stackName` and `param_<Name>`. `templateURL`
+  "specifies the URL of the stack template located in an Amazon S3 bucket", so a GitHub release asset
+  cannot be the template location (section 9.2).
   <https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stacks-quick-create-links.html>
 - AWS Marketplace AMI rules:
   - no critical or high unpatched CVEs;
   - no password authentication for SSH or services, and no built-in secrets or keys;
-  - built in us-east-1;
+  - built in us-east-1 and region-agnostic;
+  - no encrypted EBS snapshots in the AMI;
+  - an AMI no older than two years;
   - a first-login web credential only if it is random per instance and changed at first use.
   <https://docs.aws.amazon.com/marketplace/latest/userguide/product-and-ami-policies.html>
-- **Unconfirmed:** the S3 Standard price (not read).
 
 **DigitalOcean and Vultr.**
 
 - DigitalOcean Marketplace images are built with their Packer template on a small Droplet.
   - The image must pass `cleanup.sh` and `img_check.sh`, and needs cloud-init and openssh-server.
   - First-boot scripts go in `/var/lib/cloud/scripts/per-instance`, and passwords are made at boot.
+  - Their guidance is to build on the smallest Droplet and disk (a disk cannot shrink later), so a
+    first boot that pulls about 25 GB needs a large disk or an attached volume (section 10.5).
   <https://raw.githubusercontent.com/digitalocean/marketplace-partners/master/README.md>
-- DigitalOcean GPU Droplets per hour: RTX 4000 Ada $0.76, RTX 6000 Ada $1.57, L40S $1.57, H100 $4.41.
+- DigitalOcean GPU Droplets per hour: RTX 4000 $0.76, RTX 6000 $1.57, L40S $1.57, H100 $4.41 (the page
+  does not name the architecture). A powered-off GPU Droplet is still billed, so the docs say "destroy".
   <https://docs.digitalocean.com/products/droplets/details/pricing/>
 - **Unconfirmed:** whether a 1-Click listing can target GPU Droplets.
 - Vultr marketplace apps come from a snapshot or from cloud-init vendor data, which Vultr prefers. The
@@ -409,14 +465,33 @@ to the CPU count. <https://docs.photoprism.app/getting-started/faq/>,
 
 **The name: "footprint".** `--profile` already means the Triton GPU profile
 (`minimal|small|standard|full`), and `--tiers` means the features. The new choice is a third axis, so
-it gets a new name. Reusing `--profile` would break every existing install command.
+it gets a new name. Reusing `--profile` would break every existing install command. To keep the two
+axes apart, **no footprint and GPU profile share a name**: the footprints are `tiny|small|standard|scale`,
+and the one GPU profile this plan adds is called `micro` (not `tiny`). `small` and `standard` exist on
+both axes today; the footprint is the host-wide choice and the table below says which GPU profile each
+footprint and card pair uses.
 
 | Footprint (`OP_FOOTPRINT`, `--footprint`) | Who | Layout | Typical host |
 |---|---|---|---|
-| `tiny` | Laptop, small homelab | Home layout (about 9 to 10 containers) | 8 GB RAM for Docker, 4 to 6 GB NVIDIA GPU (e.g. RTX 3050 Ti 4 GB, RTX 2060 6 GB) |
+| `tiny` | Laptop, small homelab | Home layout (about 9 to 10 containers) | 8 GB RAM for Docker, **6 GB NVIDIA GPU recommended** (RTX 2060 6 GB); a 4 GB card (RTX 3050 Ti) runs staged ingest, best effort, no bar until the laptop run (owner, 5 Dec) |
 | `small` | Homelab, small cloud box | Home layout | 16 GB RAM, 8 to 12 GB GPU (RTX 3060 12 GB, RTX 4060 8 GB), or a 4 vCPU / 16 GiB cloud GPU instance |
 | `standard` | Workstation, large cloud box | Today's layout (one container per queue) | 32 GB+ RAM, 16 GB+ GPU |
 | `scale` | Service operator | Kubernetes (Helm), each worker kind its own Deployment | A cluster with GPU nodes |
+
+**Footprint by card (which GPU profile each pair uses; the footprint wins on RAM, the card wins on
+VRAM, and the lower of the two decides).** `_profile_for_free_gb` (`setup-openprocessor.sh`) maps free
+VRAM to `minimal` below 12 GB, `small` from 12, `standard` from 16 and `full` from 40; the new rule only
+caps it.
+
+| Footprint | Free VRAM of the Triton card | GPU profile written | Notes |
+|---|---|---|---|
+| `tiny` | 3.2 GiB to under 6 GB | `micro` | staged ingest by default (section 6.3) |
+| `tiny` | 6 GB or more | `micro` | a bigger card does not raise the profile: RAM is the limit |
+| `small` | under 8 GB | refused unless `--force` | below the `small` plan peak |
+| `small` | 8 to under 12 GB | `minimal` | the 8 GB budget row of section 6.3 |
+| `small` | 12 GB or more (a 24 GB L4 with 16 GiB RAM lands here) | `small` | the card's extra room is unused; RAM decides |
+| `standard` | under 16 GB | `minimal` or `small` by the existing rule | RAM is large, the card is small |
+| `standard` | 16 GB or more | `standard`, or `full` at 40 GB and more | today's rule |
 
 `auto` (the default) picks one from the host (section 7.2). The cloud box (P-cloud-box) is packaging
 around `small` or `standard`, chosen by instance size. P-scale is the Helm chart; the compose installer
@@ -427,12 +502,14 @@ never writes `scale`.
 - **P-home (`tiny`, `small`)**: about 9 to 10 containers on one GPU. Two merged Celery workers serve all
   CPU queues. One or two API workers. A small Triton preload list with idle unload. Video, VLM, export
   and training are opt-in. Every feature that is off says why.
-- **P-cloud-box**: one Packer-built image per GPU family, with images pulled and engines prebuilt for
-  that GPU. A CloudFormation "launch stack" link. Caddy TLS. EBS for the database and engines, S3 for
-  photos. The setup link appears in the SSH login banner.
+- **P-cloud-box**: a Packer-built AMI with the images pulled and the engines of the default install
+  prebuilt (PE, YOLO, PP-OCR and the face models), with every model's licence shown (section 9.2).
+  MobileCLIP, an opt-in encoder, is built at first boot only if the user chose it. A CloudFormation "launch stack" link whose template sits
+  in a project S3 bucket. Caddy TLS. EBS for the database and engines, S3 for photos. The setup link
+  appears in the SSH login banner.
 - **P-scale**: a Helm chart with one Deployment per worker kind, each scaled by KEDA on its own Valkey
   list length. Stateless API replicas with one worker per pod. Triton and the frame engine together in
-  a GPU pod. Managed or operator-run Postgres.
+  a GPU pod. Postgres is CloudNativePG (or the compose Postgres) on our own vchord image.
 
 ---
 
@@ -442,14 +519,14 @@ never writes `scale`.
 
 | # | Service | Image | Always | Notes |
 |---|---|---|---|---|
-| 1 | `postgres` | pgvector | yes | small settings (section 5.4) |
-| 2 | `valkey` | valkey | yes | `--maxmemory` 128 to 256 MB |
+| 1 | `postgres` | vchord (`docker/postgres`) | yes | small settings (section 5.4), measured on the vchord image |
+| 2 | `valkey` | valkey | yes | `--maxmemory` 128 to 256 MB, policy `noeviction` (section 5.4) |
 | 3 | `triton-server` | triton | yes | preload list per footprint (section 6.1) |
 | 4 | `frame-engine` | frame-engine | yes | smallest sizes (today's non-`full` sizes) |
 | 5 | `api` | server | yes | unchanged |
 | 6 | `api-py` | openprocessor | yes | `API_WORKERS` 1 (`tiny`) or 2 (`small`) |
-| 7 | `worker` | openprocessor | yes | the bulk queues (section 5.2) |
-| 8 | `worker-fast` | openprocessor | yes | `interactive`, `periodic` |
+| 7 | `worker` | openprocessor | yes | the bulk queues (section 5.2); the `openprocessor` image carries ffmpeg after lane 6 |
+| 8 | `worker-fast` | openprocessor | yes | `interactive`, `periodic`, `media_remux` |
 | 9 | `jobs-beat` | openprocessor | yes | kept separate (Celery advises against `-B` in production) |
 | 10 | `cropwright` | cropwright | yes (tier `cropwright`, on by default) | |
 | (11) | `phone-upload` | tusd | when the phone app is used | 18 MiB |
@@ -464,35 +541,60 @@ library-only `small` install drops from 32 to 10 containers.
 
 Both run `celery -A src.tasks.app worker` from the `openprocessor` image. Both use
 `--prefetch-multiplier=1`, as the Celery optimizing guide advises for long tasks, and `-E` (events, as
-today).
+today). Neither is a copy of an old worker with a new name: each service below is written from the
+`-Q` line, env set, mounts, healthcheck and `stop_grace_period` of the services it replaces
+(`docker-compose.yml`, `jobs-worker` at line 996 and its siblings), and lane 6 lists the env keys per
+queue from that file, not from memory.
 
 | Worker | `-Q` | Concurrency (`tiny` / `small`) | Recycling |
 |---|---|---|---|
-| `worker` | `jobs,library,library_scan,open_vocab,media_analyse,media_remux,media_transcode,backup` plus `cluster,autolabel,assist_loop` when the `curation` tier is on | `OP_HOME_BULK_CONCURRENCY`: 1 / 3 | `--max-tasks-per-child=20 --max-memory-per-child=${OP_HOME_MAX_MEMORY_PER_CHILD_KB}` (KiB, as the compose file already uses it) |
-| `worker-fast` | `interactive,periodic` | `OP_HOME_FAST_CONCURRENCY`: 1 / 2 | `--max-tasks-per-child=200` |
+| `worker` | `jobs,library,library_scan,open_vocab,media_analyse,media_transcode,backup` plus `cluster,autolabel,assist_loop` when the `curation` tier is on | `OP_HOME_BULK_CONCURRENCY`: 1 / 3 | `--max-tasks-per-child=20 --max-memory-per-child=${OP_HOME_MAX_MEMORY_PER_CHILD_KB}` (KiB, as `OP_JOBS_MAX_MEMORY_PER_CHILD_KB` is today; Celery configuration reference, `worker_max_memory_per_child`) |
+| `worker-fast` | `interactive,periodic,media_remux` | `OP_HOME_FAST_CONCURRENCY`: 3 / 3 | `--max-tasks-per-child=200` |
 
-Why this split:
+What each merged service must carry (these are the details that break health checks and tests if
+left out):
 
-- `interactive` (label operations) and `periodic` (beat ticks, the reaper) must never wait behind a
-  library scan or a backup, so they get their own worker.
-- Each household is small, so the separate `library_scan` worker of the standard layout is not needed
-  there. It exists so one big library's scan never blocks the others.
-- `backup` and `library` use `--max-tasks-per-child=1` today. In the merged worker the memory recycle
-  limit replaces that. The lane measures the peak of a backup and of a library scan (section 11) and
-  sets the limit from those numbers.
-
-Queue liveness works unchanged. `src/tasks/queue_liveness.py` writes one row for each queue a worker
-consumes. The reaper fails the jobs of a queue whose profile never started (`QUEUE_PROFILE`); the
-merged workers consume every `core` queue, so nothing changes there either.
+- **`--hostname`.** `worker@%h` and `worker-fast@%h`. The healthcheck is
+  `python /app/scripts/healthcheck/celery_pool_healthcheck.py worker` (and `worker-fast`): the script
+  completes the prefix with the container's hostname and asks that node for `inspect stats`, so a
+  merged worker without its own `--hostname` would probe a node that does not exist and stay unhealthy.
+- **Signals and stop time.** `REMAP_SIGTERM=SIGQUIT` (soft shutdown: running tasks finish) as in
+  today's workers. `stop_grace_period` is the largest of the members it replaces: `OP_STOP_GRACE_HOME`,
+  default 210 s on `worker` (the `autolabel` and `assist_loop` value), 60 s on `worker-fast`.
+- **Concurrency is a deliberate cut, and it is measured** (**OWNER** question 2 confirms where
+  `media_remux` goes). Today `jobs` runs 4, `periodic` 2,
+  `interactive` 2, `media_remux` 2 and `media_analyse` 8. With `tiny` at 1 on `worker`, one long
+  `bulk_ingest_run` (queue `jobs`, `src/config/task_routes/families_c.py:11`) would hold the only slot
+  for hours. So:
+  - `media_remux` (a person waits for video playback) goes to `worker-fast`, not `worker`;
+  - `worker-fast` runs 3 slots on both footprints, because `interactive`, `media_remux` and the 60 s
+    `periodic` ticks (the idle unload, the reaper) share one pool, and two slots let one remux and one
+    label operation hold the ticks;
+  - lane 10 adds a bar: the start lag of the `periodic` tick stays under 30 s at p95 while a remux and
+    a label operation run. If it does not, `periodic` gets its own small worker (a third container);
+  - `worker` on `tiny` runs 1 slot on purpose: a second slot adds the RAM of a second ingest
+    batch, which the 8 GB footprint may not afford. Lane 10 measures the cost of 2.
+- **Recycling replaces `--max-tasks-per-child=1`.** `backup` and `library` use 1 today. In the merged
+  worker the memory limit does that job. The lane measures the peak of a backup and of a library scan
+  (section 11) and sets the limit from those numbers.
+- **Env and mounts.** The union of the members' (below), with the `x-media-env` set that
+  `media_analyse` and `media_transcode` use, and `OP_JOBS_*` for `jobs`.
+- **Queue liveness** works unchanged. `src/tasks/queue_liveness.py` writes one `worker_capabilities` row
+  for each queue a worker consumes (`consume_from`). The reaper fails the jobs of a queue whose profile
+  never started (`QUEUE_PROFILE`); the merged workers consume every `core` queue. The `evaluator` and
+  `overlay` profiles (`gpu_eval`, `arbiter`) have no consumer in the home layout, and the new compose
+  test must expect that.
 
 **`media_remux` and `media_transcode` need ffmpeg.** ffmpeg lives only in the `openprocessor-media`
-image today. Lane 5 folds the `media` target into the `api` target of the root `Dockerfile`, one image
+image today. Lane 6 folds the `media` target into the `api` target of the root `Dockerfile`, one image
 with ffmpeg, and deletes the `media` target, its `image_budgets.tsv` row and its key in
 `scripts/lib/image_keys.sh`. The standard layout's `media-remux-worker` and `media-transcode-worker`
-then run the `openprocessor` image too. That is one image fewer, at about +80 MB on the main image.
-**OWNER** (question 2): the main image's licence label becomes "AGPL-3.0-or-later AND
-GPL-3.0-or-later" because of the bundled jellyfin-ffmpeg. The media image already carries that label
-today.
+then run the `openprocessor` image too. That is one image fewer. The size budget today is 150 MB of
+`media` over `api` (`scripts/release/image_budgets.tsv`); the lane raises the `api` budget by the
+measured ffmpeg layer only, never by the 3.0 GB it holds now plus 150 MB, and deletes the `media` row in
+the same change. **OWNER** (question 6): the main image's licence label becomes
+"AGPL-3.0-or-later AND GPL-3.0-or-later" because of the bundled jellyfin-ffmpeg. The media image already
+carries that label today.
 
 **Mounts and secrets.** A merged container gets the union of its members' mounts: the SMTP password
 (periodic), the backup secret and backup folder (backup), the library secret (library) and the VLM
@@ -502,8 +604,15 @@ layouts keep each secret in its own container. SECURITY.md gets one paragraph th
 ### 5.3 API workers
 
 `API_WORKERS`: `tiny` 1, `small` 2, `standard` `min(nproc, 8)`. The `standard` cap drops from 32 to 8.
-**OWNER** (question 3): today's 32 holds 12.8 GiB for no measured gain on a single host. Lane 9 runs a
+**OWNER** (question 7): today's 32 holds 12.8 GiB for no measured gain on a single host. Lane 10 runs a
 UI-latency check at 8 against 32 before the cap ships.
+
+**One writer of `API_WORKERS`.** Today two places write it: `api_workers_for_host` in
+`scripts/lib/host_sizing.sh` (lines 8 to 23) and `scripts/lib/config.sh` (lines 274 to 288, which keeps
+an existing `.env` value, else calls `api_workers_for_host`), and the compose default is `:-8`
+(`docker-compose.yml:575`). The footprint table (`scripts/lib/footprint.sh`, lane 2) becomes the only
+source: `api_workers_for_host` reads it, `config.sh` keeps calling it, and a test asserts that the
+three places agree for each footprint and that the compose default equals the `standard` value.
 
 `OP_DB_API_CONNECTIONS_TOTAL` goes from 128 to 16 in the home layout, and the per-process share
 formula stays. Keep `--limit-concurrency=512` per process.
@@ -521,17 +630,26 @@ formula stays. Keep `--limit-concurrency=512` per process.
 | `OP_VALKEY_MAXMEMORY` / `OP_VALKEY_MEM_LIMIT` | 128mb / 256m | 256mb / 512m | 1gb / 2g |
 
 - These follow the PostgreSQL resource guide and the tuning wiki (section 3), scaled to the RAM the
-  footprint grants.
-- The vector index builds need `maintenance_work_mem`. Lane 9 measures an index build of 50,000 vectors
-  at 256MB.
+  footprint grants. **They are proposals for the old pgvector image.** The vchord image preloads
+  `vchord.so` and builds its index differently (k-means lists, then a rerank), so its resident memory
+  and its `maintenance_work_mem` need are different. Lane 10 re-measures every row of this table on the
+  vchord image before the values are written into `footprint.sh`'s final form.
+- The vector index builds need `maintenance_work_mem`. Lane 10 measures a `vchordrq` index build of
+  50,000 vectors at 256MB, on the vchord image, and moves the value if the build spills or fails.
 - The connection total must stay under `OP_PG_MAX_CONNECTIONS`: API processes x pool share, plus every
-  worker process, plus beat (ARCHITECTURE.md "Scaling notes"). Lane 5 adds a compose test that computes
+  worker process, plus beat (ARCHITECTURE.md "Scaling notes"). Lane 6 adds a compose test that computes
   it for each footprint.
+- **Valkey is `noeviction`** (`docker-compose.yml`, the broker comment): a full broker refuses new
+  messages, it does not drop old ones. Lowering it to 128 MB on `tiny` without a measurement could make
+  a 50,000-photo enqueue fail. So: lane 10 records the peak `used_memory` of Valkey under the largest
+  enqueue plus job events, and the bar is **peak under 50 % of `maxmemory`**; lane 6 adds a refusal
+  test that a full broker makes the enqueue fail loudly (an error to the caller and a job marked failed
+  with a reason), never a silent loss.
 - MLflow, when on, runs with `--workers 1` in the home layout (MLflow CLI reference,
   <https://mlflow.org/docs/latest/api_reference/cli.html>, option `--workers`). Its 2.4 GiB is mostly
   the default worker count.
 
-### 5.5 RAM budget per container (planning figures; lane 9 replaces them with measured peaks)
+### 5.5 RAM budget per container (planning figures; lane 10 replaces them with measured peaks)
 
 | Service | `tiny` limit | `small` limit | Expected rest |
 |---|---|---|---|
@@ -542,10 +660,10 @@ formula stays. Keep `--limit-concurrency=512` per process.
 | api | 256m | 256m | 0.23 GiB |
 | api-py | 1g | 1.5g | 0.5 GiB per worker |
 | worker | 1.5g | 3g | 0.35 GiB plus the running tasks |
-| worker-fast | 768m | 1g | 0.35 to 0.5 GiB |
+| worker-fast | 1g | 1g | 0.35 to 0.5 GiB (3 slots; media_remux runs ffmpeg) |
 | jobs-beat | 384m | 512m | 0.3 GiB |
 | cropwright, phone-upload | 64m each | 64m each | < 50 MiB |
-| **Sum of limits** | **about 6.8 GiB** | **about 11.2 GiB** | **about 4.5 GiB (`tiny`), 5.5 to 6.5 GiB (`small`)** |
+| **Sum of limits** | **about 7.0 GiB** | **about 11.2 GiB** | **about 4.5 GiB (`tiny`), 5.5 to 6.5 GiB (`small`)** |
 
 Hard limits go on the Python containers, Postgres and Valkey. An out-of-memory then kills one
 container, which compose restarts; the host does not thrash. Triton and the frame engine keep
@@ -560,81 +678,148 @@ reservations only, because model servers pin host memory unpredictably
 
 Today, changing the Triton model list means copying the whole `command` into an overlay
 (`docker-compose.ingest-focus.yml`, `docker-compose.faces-off.yml`), with a test that keeps each copy
-in step. A footprint-driven list would add a third and a fourth copy. Lane 2 replaces the copies with
+in step. A footprint-driven list would add a third and a fourth copy. Lane 3 replaces the copies with
 one setting:
 
 - `OP_TRITON_PRELOAD`: a comma list of the models Triton loads at start. The installer and
-  `./openprocessor` write it from the footprint, `OP_FACES_ENABLED`, `OP_CORE_ENCODER` and the tiers.
-  The compose default is today's full list.
-- A small entry script in the Triton image (`docker/triton/entrypoint.sh`, copied by `Dockerfile.triton`)
-  turns the list into `--load-model=` flags and `exec`s `tritonserver`. `tritonserver` stays PID 1,
-  which the CUDA IPC rule in the compose comment needs.
+  `./openprocessor` write it from the footprint table (`footprint.sh`), `OP_FACES_ENABLED`,
+  `OP_CORE_ENCODER` and the tiers. The compose default is today's full list.
+- A small start script in the Triton image (`docker/triton/start.sh`, copied by `Dockerfile.triton`)
+  turns the list into `--load-model=` flags and `exec`s `tritonserver`, so `tritonserver` stays PID 1
+  (the CUDA IPC rule in the compose comment) and runs as `triton-server` (uid 1000, the image's `USER`).
+  **It does not replace the image's entrypoint.** `Dockerfile.triton` keeps NVIDIA's own `ENTRYPOINT`
+  from the base image (`/opt/nvidia/entrypoint.d`: the banner, the driver and shared-memory checks) and
+  `CMD ["tritonserver", "--model-store=/models"]`. The compose `command` becomes
+  `["/opt/openprocessor/start.sh", <the flags that are not --load-model>]`, so NVIDIA's entrypoint runs
+  first and then execs the script. Lane 3 checks the inherited entrypoint with `docker inspect` and
+  tests that the script never sets `ENTRYPOINT`, keeps every non-`--load-model` flag of today's command
+  and, with an empty list, loads nothing.
 - `OP_TRITON_ON_DEMAND` (`true|false`) replaces `OP_LOAD_PROFILE`. `src/clients/model_residency.py`
   `on_demand()` reads it.
 - `OP_LOAD_PROFILE` goes into `src/config/retired_env.py`, with a message that names the two new keys.
   Delete `docker-compose.ingest-focus.yml`, `docker-compose.faces-off.yml`, their branches in
   `scripts/lib/compose_files.sh` and their tests
-  (`tests/compose/test_ingest_focus_overlay.py`, `tests/compose/test_faces_off_overlay.py`). New tests
-  check the generated list (section 12, lane 2).
+  (`tests/compose/test_ingest_focus_overlay.py`, `tests/compose/test_faces_off_overlay.py`).
+- **Every user of the retired setting and of the old command moves in the same lane** (lane 3's file
+  list is complete; a test greps for `OP_LOAD_PROFILE` and fails on a leftover):
+  `src/services/engine_inference.py` (docstring, line 284), `env.template` (line 887), `CHANGELOG.md`,
+  `tests/clients/test_triton_pool_bounds.py`, `tests/test_model_residency.py` (about 12 uses),
+  `tests/installer/test_cli_compose_files.py`, `tests/installer/test_compose_file_list.py`,
+  the compose tests that read the `command` for `--load-model` (`tests/compose/test_n0_bed.py`,
+  `tests/compose/test_mounts_and_env_wiring.py`, `tests/compose/test_triton_service_shape.py`), the
+  scripts that name the list (`scripts/lib/export.sh`, `scripts/lib/export_steps.sh`,
+  `scripts/lib/setup_services.sh`), the per-card Triton generator `gpu_triton_cards_overlay` in
+  `scripts/lib/gpu.sh` (it extends `triton-server`, so it must carry the variable and the start
+  script), and the docs (`docs/PERFORMANCE.md`, `docs/WHITEPAPER.md`,
+  `docs-site/docs/operations/frame-engine.mdx`, `docs-site/docs/operations/ingest-load-profile.mdx`,
+  `docs-site/docs/deployment/gpu-sizing.mdx`, INSTALLATION.md).
+- **Memory reservation.** `triton-server` reserves 4 GB of host memory (`deploy.resources.reservations.memory`,
+  `docker-compose.yml` line 201) and has `shm_size: 8g`. The home overlay overrides the reservation
+  (1g on `tiny`, 1.5g on `small`, section 5.5); `shm_size` is a cap, not an allocation, and stays (it
+  matters under an 8 GB WSL VM only if it were used, which lane 10 checks on `tiny`).
 
 ### 6.2 Idle unload (Immich's model TTL, for Triton)
 
 - A new beat tick, `op.periodic.model_idle_unload`, runs every 60 s on `periodic`. Beat already runs
-  only once (the beat lock).
-- For each READY model **not** in `OP_TRITON_PRELOAD`, it reads `last_inference` from Triton's
-  statistics API. It unloads the model through the model-control API when the model has been idle
-  longer than `OP_TRITON_IDLE_UNLOAD_S`. The default is 300 s, the same as Immich's default. 0 turns
-  the tick off.
-- The tick runs only when `OP_TRITON_ON_DEMAND=true`.
-- An unload can race a caller that just checked readiness. Callers retry once: `ensure_loaded` then the
-  call, again, on a Triton "model not ready" answer. The retry is bounded, and a second failure fails
-  the call.
+  only once (the beat lock). The tick runs only when `OP_TRITON_ON_DEMAND=true`.
+- **It acts only on an explicit allow-list**, never on "every model that is READY and not preloaded".
+  The list is the base models the installer exports (`scripts/lib/model_groups.sh`: the faces FP32
+  pair, OCR, the encoder text towers, the PE crop encoder, the optional base detectors), kept in
+  `src/services/models/idle_unload.py`. **Promoted project models and region-detector models that a
+  person trained are never on it**, whatever their state: they are served by names the projects own
+  (`src/services/models/model_unload_guard.py` explains why unloading them breaks live serving), and a
+  test lists a promoted model among the READY ones and asserts the tick leaves it alone. Models in
+  `OP_TRITON_PRELOAD` are also never touched.
+- **"Idle" has two clocks, not one.** Triton reports `last_inference` per model, but a model that was
+  loaded and never used reports none. The tick keeps a "loaded since" marker: the first pass that sees an
+  allow-list model READY writes the time into a deployment-settings document
+  (`deployment_settings('triton_model_residency')`: model name to first-seen time and the
+  `inference_count` seen at the last pass), and removes the entry when the model is unloaded or no longer
+  READY. A model's idle time is `now - max(last_inference, loaded_since)`. The write happens only when
+  an entry is new or removed, not on every pass. Without the marker the tick would either unload a
+  model the moment it was loaded or never unload one that was never called.
+- It unloads through the model-control API when the idle time is over `OP_TRITON_IDLE_UNLOAD_S` (default
+  300 s, Immich's default; 0 turns the tick off) **and the model's `inference_count` equals the count the
+  previous pass recorded** (a quiet-check: a model that served a call since the last pass is kept).
+- **The unload race, and which side handles it.** Triton's documentation says nothing about requests in
+  flight while a model is unloaded under explicit control, so nothing here relies on it. The frame
+  engine is a Rust client that calls Triton directly, so a Python retry inside
+  `model_residency.ensure_loaded` does not cover it. The rule: every caller that needs an on-demand model
+  calls `ensure_loaded` first (as today), and the **engine call site in Python**
+  (`src/services/engine_inference.py` and the ingest path that calls it) retries once, after
+  `ensure_loaded`, when the engine answers `UNAVAILABLE` (the frame engine already surfaces that as
+  `EngineUnavailableError`, and `src/services/models/model_wait.py` already waits for it in jobs). The
+  Rust engine is not changed. Lane 4 starts by reading those call sites and confirms where the answer
+  surfaces; if the engine hides it, lane 4 stops and reports. The retry is bounded and a second failure
+  fails the call. `model_wait` must treat "an on-demand model that is unloaded" as retryable by
+  `ensure_loaded`, not as a fault (section 6.6).
 - Files:
-  - `src/services/models/idle_unload.py` (logic; the Triton client is injected);
+  - `src/services/models/idle_unload.py` (logic and the allow-list; the Triton client is injected);
   - `src/tasks/periodic.py` (registration);
   - `src/tasks/beat_schedule.py` (schedule, only when on demand);
-  - `src/clients/model_residency.py` (the retry);
+  - `src/clients/model_residency.py` and `src/services/engine_inference.py` (the retry);
   - `src/services/models/triton_control.py` (reuses `load_model_safely`'s unload).
 
 ### 6.3 GPU budget per footprint
 
-These are planning figures from the "alone" table (which over-counts the shared runtime). Lane 9
+These are planning figures from the "alone" table (which over-counts the shared runtime). Lane 10
 replaces them with measured peaks.
 
 | Footprint | Card | Preloaded (resident) | Loaded on demand, unloaded when idle | Frame engine | Planned peak |
 |---|---|---|---|---|---|
-| `tiny` | 4 to 6 GB | detector and library encoder (image) at the `tiny` batch | encoder text tower, faces (uint8), OCR, the FP32 face pair | smallest sizes, 1 lane | **≤ 3.5 GiB on a 4 GB card**: decided by measurement (below) |
+| `tiny` (staged, the default) | 4 to 6 GB | detector and library encoder (image) at batch 4 | one pass at a time: faces (uint8), then OCR; the encoder text tower; the FP32 face pair | smallest sizes, 1 lane | the largest single pass plus Triton's empty 390 MiB and the engine's 586 MiB; the bar is **peak under 3.2 GiB** on a card held to 3.2 GiB free (below) |
+| `tiny` (all-resident, only if measured to fit) | 6 GB | detector, encoder image, faces uint8, OCR | text tower, FP32 faces | smallest sizes, 1 lane | under the card's free memory; decided by lane 10, not assumed |
 | `small` (8 GB) | 8 GB | detector, faces uint8, encoder image and text | OCR, FP32 faces, PE crop encoder | smallest sizes | ≤ 7.0 GiB |
 | `small` (12 GB) | 10 to 12 GB | detector, faces uint8, encoder, OCR | FP32 faces, PE crop encoder (curation) | smallest sizes | ≤ 10.5 GiB |
 | `standard` | 16 GB+ | today's list (or `ingest`) | | profile sizes | today |
 
+**Why `tiny` is staged ingest by default.** From the measured table
+(`docs-site/docs/deployment/gpu-sizing.mdx`): detector 2,470 MiB alone, SCRFD uint8 1,508, OCR
+recognizer 1,550, PE image 952, Triton empty 390, plus the frame engine's 586 MiB and one CUDA context
+per process. Batch 4 shrinks the detector, but detector, encoder, faces and OCR together with those two
+fixed costs are well over 3.2 GiB, so an all-resident `tiny` plan is not expected to fit and the table
+does not present it as the expectation. A 4 GB card under Windows never has 4.0 GiB free (the desktop
+compositor holds some); a 3050 Ti 4 GB usually shows about 3.2 to 3.5 GiB free. So the **test card is
+held to 3.2 GiB free**, not 4, and the installer's floor for `tiny` is 3.2 GiB free (section 7.2).
+
+**The honest laptop outcome** (owner, 5 Dec): a 6 GB card is the recommended minimum for `tiny`; a 4 GB
+card is "staged, best effort, no bar" until lane 11 measures the laptop, and the docs say so in those
+words. The aim on these cards is sharing the one GPU without contention: the heavy ML features (VLM,
+video analysis, training, rendering) are off or opt-in, and basic photo processing, organizing and the
+core ML (detection, library embeddings, and faces and OCR in their staged passes) stay on.
+
 **Smaller engines for small cards.** Batch size is the lever the gpu-sizing page names. MobileCLIP's
-image tower at batch 32 holds high-resolution feature maps. Lane 4 adds a GPU profile `tiny`:
+image tower at batch 32 holds high-resolution feature maps. Lane 5 adds a GPU profile `micro` (the
+footprint is `tiny`; the GPU profile is `micro`, so the two never share a name):
 
 - one instance per model, max batch 4, preferred batch 4;
 - frame-engine smallest sizes;
-- a new `config_templates/profiles/tiny.json` and rows in `scripts/lib/trt_engine_batch.tsv`;
+- a new `config_templates/profiles/micro.json` and rows in `scripts/lib/trt_engine_batch.tsv`;
 - `trt_settings.sh` builds with a 1 GB workspace.
 
-`small` footprints use the existing `minimal` or `small` GPU profile.
+`small` footprints use the existing `minimal` or `small` GPU profile (table in section 4).
 
-**The `tiny` go/no-go (measured, lane 4).**
+**The `tiny` default and its check (lane 5 decides the code, lane 10 measures).**
 
 - An ingest plan runs every branch of one photo in one frame-engine call. All the models of the plan
-  must be resident at once while it runs.
-- Lane 4 measures the resident peak of the `tiny` plan with Triton and the frame engine together, on a
-  card held to 4 GiB free (section 11.2). The plan is detector, encoder image, faces, face embed and OCR
-  at batch 4.
-- If the peak is **≤ 3.5 GiB**, `tiny` ships with all-resident ingest.
-- If it is not, `tiny` runs **staged ingest**:
+  must be resident at once while it runs. A staged plan splits the branches over passes.
+- **Staged ingest is the default for `tiny`.** `OP_STAGED_INGEST=true` is a value of the footprint table
+  (lane 2) that `tiny` sets and `small` does not.
   - The ingest plan is `detect,embed_frame` only.
   - A follow-up pass runs `faces,face_embed` and then `ocr` over photos missing those analyses. Each
-    pass loads only its models, and the idle unload frees them afterwards.
+    pass loads only its models (`ensure_loaded`), and the idle unload frees them afterwards.
   - The follow-up reuses the existing re-analysis path (the analysis ledger that
-    `src/domain/photo_refresh.py` refers to, and the job kinds in `src/config/job_kinds/`). Lane 4
-    names the exact job after reading that code. If no re-analysis job fits, lane 4 stops and
+    `src/domain/photo_refresh.py` refers to, and the job kinds in `src/config/job_kinds/`). Lane 5
+    names the exact job after reading that code. If no re-analysis job fits, lane 5 stops and
     reports; it does not invent a second ingest path.
-- The decision and the numbers go into this file's section 11 table before lane 5 starts.
+- **The all-resident plan is the exception**, and only the measurement can grant it. In the first GPU
+  window of the single wave (section 11.3), the harness measures the all-resident `tiny` plan with
+  Triton and the frame engine together on a card held to **3.2 GiB free**. If that peak is under 3.2 GiB
+  the footprint table sets `OP_STAGED_INGEST=false` for `tiny` on cards of 6 GB and more; otherwise
+  staged stays. The code of lane 6 onward does not wait for this: staged ingest is a runtime choice, and
+  the value is one row of the table.
+- The decision and the numbers go into this file's section 11 table after the window; nothing waits on
+  them.
 
 **Encoders.** PE-Core's two engines take less card memory than MobileCLIP2-S2's in the measured table:
 952 + 726 MiB against 1,654 + 746 MiB at batch 32. So `tiny` and `small` default to PE when it fits.
@@ -651,23 +836,43 @@ works through service APIs only:
 1. A GPU job (train, probe, render) takes its card reservation as today (`gpu_reservations`,
    `src/tasks/runtime/gpu_claim.py`).
 2. The `model_idle_unload` tick also serves confirmed claims. It holds the bulk queues that feed
-   ingest, using the existing queue hold that the queues page uses. It unloads every Triton model not
-   needed by the claim (model-control API). It sleeps vLLM when one is configured (vLLM sleep mode,
-   once lane 8 confirms the endpoint). Then it records the claim as confirmed in the same deployment
-   setting the arbiter uses (`vlm_paused_for_training`).
-3. When the job ends, the tick reloads the preload list, wakes vLLM and releases the hold.
+   ingest **with its own hold, not the people's pause**. The queues page's pause
+   (`pause_queue` and `resume_queue` in `src/services/jobs/queue_controls.py`, one deployment-wide row per
+   queue in `src/db/repos/queue_controls.py`, requester `api`) is a person's switch: if the sequencer
+   used it, a person pressing "resume" would end the sequencer's hold, and the sequencer would resume a
+   queue a person had paused. The sequencer's hold is a second source that the worker claim and the
+   reaper read next to the row (a field of the arbiter's own deployment-setting document), and each
+   side clears only its own. Lane 9 reads the claim and reaper code and confirms the two readers; a red
+   test shows a person's resume leaves the sequencer's hold standing, and the reverse.
+   It then unloads every Triton model on the allow-list of section 6.2 that the claim does not need
+   (model-control API). It records the claim as confirmed in the same deployment setting the arbiter uses
+   (`vlm_paused_for_training`).
+3. When the job ends, the tick reloads the preload list and releases its hold.
 4. Fail closed as today. A claim that cannot be confirmed within `OP_GPU_CLAIM_WAIT_S` fails the job
    with `gpu_busy`.
 
-The Docker-socket arbiter stays as the standard layout's opt-in. The home sequencer is selected by
-`OP_FOOTPRINT` in `tiny` and `small`. Files: `src/domain/gpu_arbiter_state.py` (the state rules,
-extended), `src/services/models/idle_unload.py` (the actions) and `src/tasks/runtime/gpu_claim.py`
-(unchanged wait).
+**No vLLM sleep in the home footprints.** The VLM is off on `tiny` and `small` (section 6.5), and vLLM's
+sleep mode needs `VLLM_SERVER_DEV_MODE=1` (endpoints "should not be exposed to users") and level 1
+offloads the weights to host RAM, which a home box does not have to spare (section 3). Any vLLM part of
+the sequencer is out of scope until `standard` needs it, and then it states the flag and the RAM.
+
+**How the two arbiters cannot both act.** The Docker-socket arbiter lives on its own `arbiter` queue
+and worker and takes the Postgres advisory lock `GPU_ARBITER` (`src/services/periodic/gpu_arbiter.py`,
+`src/config/advisory_locks.py`). The home sequencer takes **the same advisory lock** and the same
+settings document, so two actors cannot run a pass together even by mistake. In addition the choice is
+made once, from `OP_FOOTPRINT`: `tiny` and `small` use the sequencer; `standard` uses the arbiter if its
+overlay is on; the installer refuses to start the arbiter overlay with a home footprint (the overlay
+gives up the socket for nothing there). A compose test covers the refusal.
+
+The Docker-socket arbiter stays as the standard layout's opt-in. Files: `src/domain/gpu_arbiter_state.py`
+(the state rules, extended), `src/services/models/idle_unload.py` (the actions),
+`src/db/repos/queue_controls.py` or the arbiter document's repository (the second hold source) and
+`src/tasks/runtime/gpu_claim.py` (unchanged wait).
 
 ### 6.5 Video, VLM and rendering on small cards
 
 - **Video analysis.** Off on `tiny`. On `small` it is opt-in with `OP_VIDEO_ENGINE_SLOTS=2` and
-  `OP_VIDEO_ENGINE_FRESH_SLOTS=1`; lane 9 measures VRAM per slot. The licence prompt stays. Without the
+  `OP_VIDEO_ENGINE_FRESH_SLOTS=1`; lane 10 measures VRAM per slot. The licence prompt stays. Without the
   tier, videos are registered and played but not analysed, as the installer already says.
 - **Transcoding.** NVENC when present. GeForce allows 12 concurrent sessions, which is far above the
   home concurrency. libx264 otherwise, as today.
@@ -677,6 +882,42 @@ extended), `src/services/models/idle_unload.py` (the actions) and `src/tasks/run
   behind the existing `vlm_external_not_acknowledged` consent).
 - **Rendering.** `library-render` (the `render` tier) is opt-in on `small` and runs as a GPU job through
   the sequencer.
+
+### 6.6 Readiness with on-demand models
+
+Without a change here, idle unload turns the stack permanently red. `/ready` answers 503 unless every
+required model is READY (`src/routers/health.py`, `_probe_required_models`, built on
+`src/services/models/model_readiness.py`, `required_model_names()`), and so do the three other readers
+of the same list: the worker model wait (`src/services/models/model_wait.py`), the installer's own
+wait (`scripts/lib/api_ready.sh`, which reads the `required` count from the `/ready` body) and the
+"Setting up" page (section 10.5), which reads `/ready`. The default required set is the detector, the
+face models, the library encoder's image, crop and text engines, and the PE image and crop encoders
+when the curation tier is on; the installer writes it as `OP_REQUIRED_MODELS`
+(`model_setup_required_models`, `setup-openprocessor.sh`). A `tiny` stack preloads only the detector and
+the encoder image, and the tick then unloads the rest, so the first boot and every unload would fail
+`/ready`, hold the dependants and keep the setup page up for ever.
+
+The rule (lane 3 writes it and its red test; lane 4 depends on it):
+
+- **When `OP_TRITON_ON_DEMAND=true`, the required set is split.** The models in `OP_TRITON_PRELOAD`
+  must be READY, as today. Every other model of the required set must only be **loadable**: present in
+  Triton's repository index, with state READY or `UNAVAILABLE` with the reason `unloaded` (Triton's
+  repository extension names that reason; lane 3 confirms the wording against
+  `extension_model_repository.md`). A model missing from the index, or `UNAVAILABLE` with a load error,
+  is still not ready: an engine that was never built keeps failing closed.
+- `required_model_names()` applies the split itself, so a stale `OP_REQUIRED_MODELS` written before a
+  footprint change cannot hold readiness hostage. `footprint.sh` also writes `OP_REQUIRED_MODELS`
+  (the preload list intersected with the install's models), so the file and the code agree.
+- `models_not_ready()`, `_probe_required_models` (the response keeps the `required` count and lists the
+  on-demand models separately as `loadable`) and `model_wait.retry_while_models_load` use the same split:
+  a job that meets an unloaded on-demand model calls `ensure_loaded` and goes on, instead of waiting for a
+  state that will never arrive or failing.
+- **Tests, red first:** `tests/test_model_readiness.py` ("an unloaded on-demand model does not fail the
+  required set; a missing one does"), `tests/test_model_wait.py` (new: an unloaded on-demand model is
+  loaded, not waited for) and, pending the wave run, `tests/integration/test_health_endpoints.py` (a live
+  `/ready` stays green across an idle unload).
+- The capability document (section 8) reads the same split, so a model that is loadable is not shown as
+  "not built".
 
 ---
 
@@ -688,24 +929,31 @@ extended), `src/services/models/idle_unload.py` (the actions) and `src/tasks/run
   `auto` is the default on a fresh install. A re-run keeps the installed value, as the encoder and the
   GPU placement already do.
 - `scripts/lib/footprint.sh` (new, sourced by the installer and `openprocessor`) holds the one table of
-  values per footprint:
-  - `API_WORKERS`, `OP_HOME_BULK_CONCURRENCY`, `OP_HOME_FAST_CONCURRENCY`,
-    `OP_HOME_MAX_MEMORY_PER_CHILD_KB`;
+  values per footprint. **Lane 2 writes it, before the lanes that consume it** (the home layout, the
+  capability document, the installer):
+  - `API_WORKERS` (the one writer, section 5.3), `OP_HOME_BULK_CONCURRENCY`,
+    `OP_HOME_FAST_CONCURRENCY`, `OP_HOME_MAX_MEMORY_PER_CHILD_KB`, `OP_STOP_GRACE_HOME`;
   - the `OP_PG_*` and `OP_VALKEY_*` values of section 5.4;
-  - `GPU_PROFILE`, `OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`, `OP_TRITON_IDLE_UNLOAD_S`;
+  - `GPU_PROFILE`, `OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`, `OP_TRITON_IDLE_UNLOAD_S`,
+    `OP_STAGED_INGEST`, and `OP_REQUIRED_MODELS` (section 6.6);
   - `OP_DB_API_CONNECTIONS_TOTAL`, and the default tiers.
 
-  A test keeps it equal to the Python twin (below), the way `pe_crop_mib` is kept equal across files
-  today.
-- `src/config/footprint.py` (new) is the Python twin. It reads `OP_FOOTPRINT` and refuses an unknown
-  value. It is used by the capability route (section 8) and the home GPU sequencer.
+  Its first values are the proposals of this plan, marked proposed; lane 10 replaces them with measured
+  values, which changes numbers in the table and no code. A test keeps it equal to the Python twin
+  (below), the way `pe_crop_mib` is kept equal across files today.
+- `src/config/footprint.py` (new, lane 2) is the Python twin. It reads `OP_FOOTPRINT` and refuses an
+  unknown value. It is used by the readiness split (section 6.6), the capability route (section 8) and
+  the home GPU sequencer.
 - `scripts/lib/compose_files.sh`: add `docker-compose.home.yml` when `OP_FOOTPRINT` is `tiny` or
   `small`.
 - `docker-compose.home.yml` (new overlay):
   - adds `worker` and `worker-fast` with the commands of section 5.2;
   - moves every one-queue worker it replaces into the profile `split-workers`, so they do not start
     (Compose profiles: <https://docs.docker.com/compose/how-tos/profiles/>);
-  - sets the memory limits of section 5.5.
+  - sets the memory limits of section 5.5, and overrides the 4 GB memory reservation of `triton-server`
+    (section 6.1);
+  - keeps `shm_size: 8g` on Triton and `256m` on Postgres, which are caps, not allocations (a note in
+    the overlay says so, for readers on an 8 GB WSL VM).
 
   The base `docker-compose.yml` stays the standard layout, deploy-safe as before.
 - `./openprocessor footprint` (new subcommand in `openprocessor`, implemented in
@@ -724,17 +972,25 @@ The installer reads three things:
 
 | Rule (first match wins) | Footprint |
 |---|---|
-| no NVIDIA GPU, or the NVIDIA runtime missing from Docker | refuse, with the sentence of section 10.4 (exit code 9, as for other plan refusals) |
-| RAM < 7 GiB or free VRAM < 3.5 GiB | refuse unless `--force` (named reason) |
+| no NVIDIA GPU, or the NVIDIA runtime missing from Docker | refuse, with the sentence of section 10.4 (**exit code 4**, `EXIT_GPU`, "no usable GPU / GPU plan refused"; 9 is `EXIT_CONSENT` and is not used here) |
+| RAM < 7 GiB or free VRAM < 3.2 GiB | refuse unless `--force` (named reason, exit code 4) |
 | RAM < 14 GiB or free VRAM < 7 GiB | `tiny` |
 | RAM < 28 GiB or free VRAM < 14 GiB | `small` |
 | otherwise | `standard` |
 
-**Changes to the plan's refusals.** Today the core tier needs 8 GB free on the Triton card
-(`_triton_need_gb minimal` = 8, floor message "no GPU has at least 8 GB of free VRAM"). That floor
-becomes the footprint's planned peak: 3.5 GiB for `tiny`, 7 GiB for `small` on an 8 GB card. The engine
-build floor (`export_need_gb`) gets a `tiny` row with the 1 GB workspace. A `tiny` engine build on a
-4 GB card is part of lane 4's measurement.
+The GPU profile of the chosen footprint and card then comes from the table in section 4.
+
+**Changes to the plan's refusals (one lane, one change).** Today the core tier needs 8 GB free on the
+Triton card (`_triton_need_gb minimal` = 8, floor message "no GPU has at least 8 GB of free VRAM"). That
+floor becomes the footprint's planned peak: 3.2 GiB free for `tiny` (the card held to 3.2 GiB free in
+the test, section 6.3), 7 GiB for `small` on an 8 GB card. The engine build floor (`export_need_gb`)
+gets a `micro` row with the 1 GB workspace. **Lane 8 changes `_triton_need_gb`, `export_need_gb` and
+`_profile_for_free_gb` once, and reads the floors from the footprint table** (`footprint.sh`: the
+minimum free VRAM and RAM per footprint, the proposals above). Lane 10 measures the real peaks and, if a
+floor moves, edits one number in that table, not code. Lane 5 only adds the `micro` profile rows and
+does not touch those floors. A `tiny` engine build on a 4 GB card is part of lane 10's
+measurement. On WSL2 the free figure is what `nvidia-smi` reports at install time, which already
+excludes the desktop's share.
 
 **The printed plan.**
 
@@ -749,7 +1005,7 @@ build floor (`export_need_gb`) gets a `tiny` row with the 1 GB workspace. A `tin
   footprint needs, it prints the `.wslconfig` lines to set (`[wsl2]` `memory=10GB` for `small` on a
   16 GB laptop). The Microsoft default is 50 % of Windows RAM.
 - The GPU plan's per-process VRAM reading (`--query-compute-apps`) does not return per-process data
-  under WSL2. The plan falls back to the card's used and total memory there. **Unconfirmed**; lane 10
+  under WSL2. The plan falls back to the card's used and total memory there. **Unconfirmed**; lane 11
   checks it on the laptop.
 
 ---
@@ -758,7 +1014,7 @@ build floor (`export_need_gb`) gets a `tiny` row with the 1 GB workspace. A `tin
 
 **One served capability document.** Today each feature reports its own availability:
 `LibrarySettings.faces_available`, `lookup_available`, `ReviewTab.available`,
-`EmbeddingModelEntry.unavailable_reason`, and the 409 `project_tiers_off`. Lane 6 adds one read-only
+`EmbeddingModelEntry.unavailable_reason`, and the 409 `project_tiers_off`. Lane 7 adds one read-only
 route that Cropwright reads once per session:
 
 - `GET /curation/system/capabilities` (new). It returns `footprint`, `tiers`, `gpu`
@@ -768,8 +1024,11 @@ route that Cropwright reads once per session:
 - The features are `video_analysis`, `local_vlm`, `photo_lookup`, `training`, `slideshow_render`,
   `workspaces`, `faces`, `copy_text`, `semantic_search`, `phone_upload` and `model_upload`.
 - The rows are computed in `src/services/system_capabilities.py` (new) from `installed_tiers()`,
-  `src/config/footprint.py`, the serving inventory (`serving_reports`) and the VLM activation. The
-  handler in `src/routers/curation/` stays thin. The wire model is `src/schemas/curation/system.py`
+  `src/config/footprint.py`, the serving inventory (`serving_reports`, which uses the loadable-or-ready
+  split of section 6.6, so an idle-unloaded model is not shown as "not built") and the VLM activation.
+  The handler stays thin and sits in the router family that already serves `{api_prefix}/system/status`
+  (`src/routers/curation/global_status.py`). A docs page may name the route only after `make contracts`
+  has put it in `contracts/openapi/curation.json` (the docs checker enforces this). The wire model is `src/schemas/curation/system.py`
   (or the module that holds `SystemStatus` today).
 - **Fail closed.** A route whose feature is off answers 409 with that feature's reason code and
   sentence. Existing codes (`project_tiers_off`, `vlm_not_configured`) keep their names. New refusals
@@ -791,27 +1050,79 @@ route that Cropwright reads once per session:
 
 ### 9.1 What the user does
 
-1. Opens the "Launch stack" link on the docs page. It is a CloudFormation quick-create link with
-   `templateURL=<release asset URL>` (AWS quick-create link docs).
+1. Opens the "Launch stack" link on the docs page. It is a CloudFormation quick-create link whose
+   `templateURL` is an **S3 URL** in the project's public template bucket, with a versioned path per
+   release (`.../<version>/openprocessor-single.yaml`). AWS accepts only an S3 URL there; a GitHub
+   release asset URL does not work (section 3). The bucket belongs to a project AWS account and is an
+   owner decision (question 5).
 2. Picks the instance type (default `g6.xlarge`), a key pair, the hostname (optional) and the bucket
-   choice (new or existing).
-3. Waits for the stack. The output shows the address and the SSH command.
-4. SSHes in. The login banner shows the owner's one-time setup link, and the link is never printed
-   anywhere else.
+   choice (new or existing). A parameter `EnableSessionManager` (default yes) adds the SSM managed
+   policy to the instance role, so a user without an SSH key can still open a shell and read the
+   banner.
+3. Waits for the stack. The output shows the address and the SSH command. **The outputs never carry the
+   setup link.**
+4. Opens a shell (SSH or Session Manager). The login banner shows the owner's one-time setup link,
+   and the banner is the only place it is printed (below).
 5. Opens the link, sets a password or passkey, and uses the app.
 
 AWS Marketplace accepts a first-login credential that is random per instance and changed at first use.
 The one-time setup link meets that rule: it is random, single use, and forces a password.
 
-### 9.2 Pieces (lane 11)
+**The setup link: where, how long, how to get another.**
+
+- **One place.** The banner (`/etc/update-motd.d/90-openprocessor`), shown only while the owner has not
+  set up (the same condition `print_owner_setup_link` in `scripts/lib/setup_access.sh` uses). On a
+  marketplace or store install the first-boot script runs the installer with its output kept out of
+  the cloud-init and system logs, so the link is not written to any log, to the CloudFormation
+  outputs, or to the instance user-data. (On someone's own computer the installer prints it to that
+  terminal, as today; a terminal is not a log.)
+- **Expiry and re-issue.** It is the existing 72-hour link (`scripts/lib/cli_core.sh`, `user
+  setup-link`). If nobody opens it, it expires; the person who launched the stack opens a shell and
+  runs `./openprocessor user setup-link` for another. Until the owner has set up, the app has no
+  account and answers sign-in routes only, so an unclaimed public box exposes the sign-in page and
+  nothing else, and the docs page tells the user to claim the box within the hour.
+- **The edge starts last.** On a first boot the HTTPS edge starts only after the secrets exist and
+  the owner link is made, so nothing answers on the public IP before the box is ready to be claimed.
+
+### 9.2 Pieces (lane 13)
+
+**What is inside a public AMI, and the licences of the weights (owner, 5 Dec).** An AMI with TensorRT
+engines redistributes the model weights they were built from. `ATTRIBUTION.md` says the InsightFace
+`buffalo_l` weights (SCRFD and ArcFace, which the default library install uses for faces) are
+non-commercial research only, and MobileCLIP2's `apple-amlr` weights are research only. The owner's
+decision is that the project is free and open source, so the image may carry them with their notices
+and users decide. So:
+
+- **The AMI carries the engines of the default install:** PE-Core (Apache-2.0), YOLO (AGPL-3.0, source
+  offered), PP-OCR (Apache-2.0) and the InsightFace face engines (non-commercial terms, shown). The
+  library encoder stays PE by default. **MobileCLIP is an opt-in encoder with its own typed
+  acceptance today (`--encoder mobileclip`), so it is built on the instance only when the user chooses
+  it**; the installer's choice is unchanged and no new consent step is added.
+- **Every image and every first boot shows each model's licence.** A licence notice screen (the login
+  banner, the "Setting up" page and the docs) lists each model in the image with its licence name and
+  a link to the licence text, and says plainly that InsightFace's weights are non-commercial research
+  use and MobileCLIP's are research only; `ATTRIBUTION.md` carries the same table. The docs page
+  and the listing description repeat it. This is the "verify before any commercial deployment" step
+  `ATTRIBUTION.md` asks of users.
+- **The DeepStream video image is never baked in.** `ATTRIBUTION.md` says it is built locally and never
+  pulled or pushed, and NVIDIA's EULA is accepted by the user at install, so the cloud box has video
+  analysis off until the user accepts it and builds the image on the instance.
+- **Source offer.** The AMI and the listing carry the AGPL and GPL source offer text (OpenProcessor, YOLO
+  and the bundled jellyfin-ffmpeg) and the `ATTRIBUTION.md` notices, in `/usr/share/doc/openprocessor/`
+  and on the listing page.
 
 | Piece | File (new) | What it does |
 |---|---|---|
-| Packer template | `deploy/cloud/aws/openprocessor.pkr.hcl` | `amazon-ebs` source on Ubuntu 24.04 with NVIDIA's driver and the NVIDIA Container Toolkit. Installs Docker. Runs `setup-openprocessor.sh --unattended --no-start` with the release's images pulled. **Builds the TensorRT engines on the build instance's GPU.** One AMI per GPU family: `t4` on g4dn, `a10g` on g5, `l4` on g6, `l40s` on g6e. Engines are tied to the GPU model and the TensorRT version, so each family needs its own AMI. Runs the DigitalOcean-style cleanup (no SSH keys, no shell history, no logs) |
-| First boot | `deploy/cloud/first-boot.sh` (cloud-init `per-instance`) | Makes the per-instance secrets (`secrets/`, as the installer does). Writes `OP_FOOTPRINT` from the instance's RAM and VRAM (section 7.2). Checks that the GPU matches the AMI family's engines; if not, it rebuilds them and shows progress (section 10.5). Sets `OP_PUBLIC_URL`, starts the stack and writes the login banner (`/etc/update-motd.d/90-openprocessor`) |
-| CloudFormation | `deploy/cloud/aws/openprocessor-single.yaml` | One instance from the family's AMI. Instance role with S3 access limited to the bucket. Security group with 443 and 80 open to the world, 22 open to a parameter CIDR, nothing else. gp3 root plus a separate gp3 data volume for `OP_DATA_DIR` (Postgres, Valkey) and `models/`. An optional new bucket (private, unversioned, with the lifecycle rule for `incoming/` that INSTALLATION.md requires). An optional Route 53 record. Outputs: the URL and the SSH command |
-| Terraform (optional, **OWNER** question 6) | `deploy/cloud/aws/terraform/` | The same resources as a module, for people who use Terraform |
+| Packer template | `deploy/cloud/aws/openprocessor.pkr.hcl` | `amazon-ebs` source on Ubuntu 24.04 with NVIDIA's driver and the NVIDIA Container Toolkit. Installs Docker. Runs `setup-openprocessor.sh --unattended --no-start` with the release's images pulled, then builds the TensorRT engines of the default install's models on the build instance's GPU. **One AMI per GPU family, or one for Ampere and newer (owner question 4):** engines are tied to the device type and the TensorRT version, unless built with TensorRT's hardware-compatibility level `kAMPERE_PLUS`, which makes one engine run on compute capability 8.0 and newer (g5, g6, g6e) at some speed cost and excludes the T4 (Turing, `g4dn`). Candidate set: `t4` on g4dn plus one Ampere-and-newer AMI; the fallback is `t4`, `a10g`, `l4`, `l40s`. Runs the DigitalOcean-style cleanup (no SSH keys, no shell history, no logs), takes **no encrypted EBS snapshot** (AWS policy), keeps no password SSH, and runs **`trivy rootfs /` as the last Packer provisioner**, failing the build on a critical or high finding, so the scan sees the AMI as it will be written. The scan on the CI runner (`trivy-action`, `scan-type: fs`) only covers the repository, not the AMI |
+| First boot | `deploy/cloud/first-boot.sh` (cloud-init `per-instance`) | Makes the per-instance secrets (`secrets/`, as the installer does). Writes `OP_FOOTPRINT` from the instance's RAM and VRAM (section 7.2). **Checks the engines with `scripts/lib/model_stamps.sh`**, which already records the compute capability (`_ms_compute_cap`) and the TensorRT version of every engine in `precision.tsv`; it rebuilds only the engines whose stamp differs from this GPU, not by comparing GPU names. Builds MobileCLIP only if the user chose it, shows the licence notices (above) and shows progress (section 10.5). Sets `OP_PUBLIC_URL`, makes the owner link, starts the stack, **then** the edge, and writes the login banner (`/etc/update-motd.d/90-openprocessor`) |
+| CloudFormation | `deploy/cloud/aws/openprocessor-single.yaml`, published to the project S3 bucket by the release workflow | One instance from the AMI. Instance role with S3 access limited to the one bucket, plus the SSM policy when `EnableSessionManager` is yes. **IMDSv2 required** (`HttpTokens: required`). Security group with 443 and 80 open to the world, 22 open to a parameter CIDR, nothing else; the Triton, Postgres, Valkey and API ports are not published (`OP_BIND_ADDRESS` stays `127.0.0.1`, a template test asserts it). gp3 root plus a separate gp3 data volume for `OP_DATA_DIR` (Postgres, Valkey) and `models/`, **encrypted** (the AMI snapshot may not be encrypted, the instance volume may). An optional new bucket (private, unversioned, with the lifecycle rule for `incoming/` that INSTALLATION.md requires). An optional Route 53 record. Outputs: the URL and the SSH command, never a credential |
+| Terraform (optional, **OWNER** question 10) | `deploy/cloud/aws/terraform/` | The same resources as a module, for people who use Terraform |
 | TLS edge | `docker-compose.edge.yml` (profile `edge`) | Caddy with automatic HTTPS in front of Cropwright's port. Needs a DNS name; Caddy gets and renews the certificate. Without a name the edge stays off. Cropwright then serves its local-CA certificate (`scripts/tls/make_self_signed.sh --ca`), and the banner says browsers will warn and passkeys will not work, as INSTALLATION.md already says. `OP_TRUSTED_PROXIES` names the Caddy container's network, as INSTALLATION.md requires for an added proxy. SECURITY.md's "one outer proxy, never two, never the API port" holds |
+
+**Regions and the template bucket.** A Marketplace AMI is built in us-east-1 and must be region-agnostic;
+the CloudFormation template maps one AMI id per region, so each release copies the AMI to the supported
+regions (a snapshot copy per region per release is a recurring storage cost). The first set is
+`us-east-1`, `us-west-2` and `eu-west-1`; the account, bucket and region list are owner question 5.
 
 ### 9.3 Storage, backups, cost
 
@@ -831,9 +1142,16 @@ The one-time setup link meets that rule: it is random, single use, and forces a 
   | `g6.xlarge` | about $588 |
   | 100 GB gp3 data volume | about $8 |
   | 30 GB root | about $2.4 |
-  | photos in S3 | at S3 Standard rates (price unconfirmed in section 3) |
+  | photos in S3 | at the current S3 Standard rate of the region (the docs page links the AWS price page and quotes no figure) |
 
-  The docs page also lists `g4dn.xlarge` (about $384, the cheapest, T4) and a stop-when-idle note.
+  The docs page also lists `g4dn.xlarge` (about $384, the cheapest, T4) and a stop-when-idle note: a
+  stopped instance still bills its EBS volumes, so the page says "terminate the stack to stop all
+  charges" and gives the delete-stack steps.
+  **Per-release build cost:** the AMI builds run on GPU instances (about 30 minutes of engine build plus
+  the image pulls, about one hour per AMI; four AMIs in the fallback set, two in the candidate set) in a
+  build account with G-instance quota, and every release copies the AMIs to the supported regions.
+  Lane 14's brief carries the figure and the owner pays it (question 5). The OIDC role that the
+  workflow assumes is limited to this repository's tag refs.
 - **Quota.** The docs page says first that "Running On-Demand G and VT instances" is often 0 on a new
   account and must be raised before launch (AWS quota page).
 
@@ -845,17 +1163,22 @@ GPU budget. The 16 to 24 GB card leaves room, but the RAM decides. `g6e.xlarge` 
 
 ### 9.5 Security
 
-- The API port is never published. Only Cropwright (behind Caddy) faces the internet.
+- The API, Triton, Postgres and Valkey ports are never published. Only Cropwright (behind Caddy) faces
+  the internet. The instance requires IMDSv2, SSH password login is off, and the AMI carries no
+  authorized keys.
 - Sign-in is required on every route (SECURITY.md). SECURITY.md still says "do not expose this
-  service to the internet". A public cloud box is exactly that. **OWNER** (question 5): the plan
+  service to the internet". A public cloud box is exactly that. **OWNER** (question 8): the plan
   recommends shipping the cloud box with these defaults:
   - the edge on, HTTPS only, HSTS on;
   - Cropwright's sign-in rate limits;
-  - the owner's link only in the SSH banner;
+  - the owner's link only in the login banner, with the 72-hour expiry and the re-issue command of
+    section 9.1;
   - an optional allow-list CIDR parameter that defaults to open.
 
-  SECURITY.md gets a "Public cloud box" section with the residual risks: no WAF, and the passkey and
-  password policy as today.
+  SECURITY.md line 3 says "do not expose this service to the internet". **The "Public cloud box"
+  section of SECURITY.md (and the changed first line) lands in the same lane and the same commit as the
+  template (lane 13), never after it,** with the residual risks: no WAF, and the passkey and password
+  policy as today.
 
 ---
 
@@ -877,13 +1200,18 @@ and names the workspace as the second side.
 
 | Provider | How a listing is built (vendor docs) | GPU plans | Plan |
 |---|---|---|---|
-| AWS | AMI product; the AMI is scanned (no high CVEs, no built-in credentials, built in us-east-1). Or a public AMI plus the CloudFormation link | Yes (G families) | **First.** Public AMIs per GPU family plus the "Launch stack" link (section 9). The AWS Marketplace listing follows once the AMI passes the self-service scan (**OWNER** question 7: seller registration) |
-| DigitalOcean | Marketplace 1-Click from their Packer template (`marketplace-partners`): `cleanup.sh` and `img_check.sh` must pass, cloud-init `per-instance` first boot, secrets made at boot | GPU Droplets exist (RTX 4000 Ada, RTX 6000 Ada, L40S). **Unconfirmed** whether a 1-Click can target them | **Second.** Lane 12 asks DigitalOcean's vendor portal first. If GPU Droplets are not targetable, there is no listing (section 10.4). Docs then describe a GPU Droplet with the one-line installer instead |
-| Vultr | Snapshot or cloud-init vendor data (preferred); design for the smallest plan, keep the filesystem small | Cloud GPU (fractional A16 and A40, whole L40S). **Unconfirmed** whether marketplace apps deploy on GPU plans | **Third.** Vendor data that runs the one-line installer with `--footprint auto`. The smallest filesystem rule makes a snapshot with pulled images a poor fit |
+| AWS | AMI product; the AMI is scanned (no high CVEs, no built-in credentials, no encrypted snapshot, built in us-east-1, region-agnostic). Or a public AMI plus the CloudFormation link | Yes (G families) | **First.** Public AMIs (section 9.2) plus the "Launch stack" link, with the template in the project's S3 bucket. The AWS Marketplace listing follows once the AMI passes the self-service scan (**OWNER** questions 5 and 9: the AWS account and bucket, and seller registration) |
+| DigitalOcean | Marketplace 1-Click from their Packer template (`marketplace-partners`): `cleanup.sh` and `img_check.sh` must pass, cloud-init `per-instance` first boot, secrets made at boot | GPU Droplets exist (RTX 4000, RTX 6000, L40S). **Unconfirmed** whether a 1-Click can target them | **Second.** Lane 14 asks DigitalOcean's vendor portal first. If GPU Droplets are not targetable, there is no listing (section 10.4). Docs then describe a GPU Droplet with the one-line installer instead. A GPU Droplet needs a disk of about 100 GB (the first boot pulls about 25 GB of images and builds engines, and a disk cannot shrink); the docs page says "destroy the Droplet, do not power it off", because a powered-off GPU Droplet still bills |
+| Vultr | Snapshot or cloud-init vendor data (preferred); design for the smallest plan, keep the filesystem small | Cloud GPU (fractional A16 and A40, whole L40S). **Unconfirmed** whether marketplace apps deploy on GPU plans | **Third.** Vendor data that runs the one-line installer with `--footprint auto` (Vultr's preferred imageless route; the build plan is `marketplace-2c-2gb`). The smallest filesystem rule makes a snapshot with pulled images a poor fit |
 
 A marketplace image cannot know the GPU model of every size. DigitalOcean's three GPU types are three
-different GPUs. So DigitalOcean and Vultr images build the engines at first boot (section 10.5).
-Only the AWS AMIs, one per family, ship prebuilt engines.
+different GPUs. So DigitalOcean and Vultr images build the engines at first boot (section 10.5). Only the
+AWS AMIs ship prebuilt engines, those of the default install's models (section 9.2).
+
+**Listings on CPU plans.** Both marketplaces build and list on CPU plans (Vultr builds on
+`marketplace-2c-2gb`, DigitalOcean advises a $6 build Droplet). An app that installs on a CPU Droplet
+and then shows a refusal page is a poor listing and may fail a vendor's "deployable self-service" review.
+So until a CPU tier exists a listing is restricted to GPU plans, or held (owner question 1).
 
 ### 10.3 Homelab app stores
 
@@ -893,6 +1221,8 @@ Only the AWS AMIs, one per family, ship prebuilt engines.
 | TrueNAS (24.10+) | Docker Compose apps; custom YAML install; catalog via the `truenas/apps` repository | NVIDIA passthrough reported to work (forum, **unconfirmed** officially) | A custom-YAML docs page first. A catalog entry once the home layout is released and a TrueNAS GPU run passes (lane 12) |
 | CasaOS | Compose with `x-casaos` metadata | **Unconfirmed** | `deploy/stores/casaos/docker-compose.yml` generated from the home layout. GPU noted as required |
 | Umbrel | `umbrel-app.yml` plus compose pinned by digest | **Unconfirmed**; Umbrel hardware is mostly GPU-less | No listing until GPU support is confirmed |
+
+The store facts in this table that are marked unconfirmed stay out of user docs until lane 14 checks them against each store's own documentation.
 
 Store manifests are **generated** from `docker-compose.yml` plus `docker-compose.home.yml` by
 `scripts/release/render_store_manifests.py` (new) at release time. They are never hand-kept copies.
@@ -904,9 +1234,10 @@ A test fails when a generated file is stale, the same way contracts are guarded.
   and there is no CPU decode path today (`native/frame_engine/src/main.rs`: `GpuPipeline` or the test
   stub).
 - So a CPU-only droplet or NAS cannot ingest photos. The honest answer is to refuse clearly:
-  - **Installer:** exit 9 with "OpenProcessor needs an NVIDIA GPU with at least 4 GB of memory. This
-    machine has none (or Docker has no NVIDIA runtime). Resize to a GPU plan, or see the CPU option in
-    the docs when it exists."
+  - **Installer:** exit code 4 (`EXIT_GPU` in `setup-openprocessor.sh`: "no usable GPU / GPU plan
+    refused"; 9 is `EXIT_CONSENT`) with "OpenProcessor needs an NVIDIA GPU with at least 4 GB of memory
+    (6 GB recommended). This machine has none (or Docker has no NVIDIA runtime). Resize to a GPU plan, or
+    see the CPU option in the docs when it exists."
   - **Marketplace first boot on a CPU size:** the stack is not started. The login banner and a static
     page served by Cropwright's nginx say the same sentence. A user who opens the address sees why,
     not an error page.
@@ -918,59 +1249,79 @@ A test fails when a generated file is stale, the same way contracts are guarded.
   - ONNX models at small batch;
   - a parity test between CPU and GPU vectors for the same weights.
 
-  Immich shows CPU machine learning is usable at low throughput.
+  Immich shows CPU machine learning is usable at low throughput. (Immich's 4 GB mode is "machine
+  learning off"; the equivalent here is a library with no ingest, which is not a useful product, so
+  there is no such mode.)
 
 ### 10.5 First boot: TLS, the owner, models and progress
 
 | Step | AWS AMI (prebuilt) | DigitalOcean / Vultr / store install |
 |---|---|---|
 | Secrets | made at boot (per instance) | made at boot or install |
-| Images | in the AMI | pulled at first boot: about 10 GB for a library-only install plus 13.2 GB for the export image, unless lane 12's slimmer build applies |
-| Engines | in the AMI; first boot only checks that the GPU name matches | built on the target GPU. Today's full list takes about 27 minutes on an A6000 (compose comment on `triton-server`); `small` builds fewer engines. Lane 9 measures `tiny` and `small` build times on the A6000 and lane 10 on the laptop |
-| TLS | Caddy on the DNS name, or the local CA | same |
-| Owner account | the setup link in the SSH login banner | same; a store install prints it in the install log, as the installer does today |
-| Progress the user sees | the stack is up in about 2 minutes | Cropwright serves a "Setting up" page while the API is not ready. It reads the public `GET /ready` and, once the API answers, `GET /curation/system/status`, whose `models` row lane 11 extends with `engines_built` and `engines_total`. The login banner shows the same counts through `./openprocessor status` |
+| Images | in the AMI | pulled at first boot: about 10 GB for a library-only install plus 13.2 GB for the export image, unless lane 12's slimmer build applies. A GPU Droplet needs about 100 GB of disk for this |
+| Engines | in the AMI for the default install's models (PE, YOLO, PP-OCR, faces); first boot compares each engine's stamp (compute capability and TensorRT version, `scripts/lib/model_stamps.sh`) and rebuilds only a mismatch; MobileCLIP is built only if the user chose it | all built on the target GPU. Today's full list takes about 27 minutes on an A6000 (compose comment on `triton-server`); `small` builds fewer engines. Lane 10 measures `tiny` and `small` build times on the A6000 and lane 11 on the laptop |
+| TLS | Caddy on the DNS name, or the local CA; the edge starts after the secrets and the owner link exist | same |
+| Owner account | the setup link in the login banner (one place, 72 hours, re-issued with `./openprocessor user setup-link`; section 9.1) | same: the first-boot script keeps the installer's output out of the cloud-init logs, and the banner is the one place; a person on their own computer sees it on their own terminal, as today |
+| Progress the user sees | the stack is up in about 2 minutes | Cropwright serves a "Setting up" page while the API is not ready. It reads the public `GET /ready` (which, with on-demand models, is green once the preloaded models are READY and the others are loadable; section 6.6) and, once the API answers, `GET /curation/system/status`, whose `models` row lane 13 extends with `engines_built` and `engines_total`. The login banner shows the same counts through `./openprocessor status` |
 
 **Why not "first visitor becomes admin" (Immich's way).** On a public IP, whoever arrives first wins.
 The setup link from the terminal (SECURITY.md) is safer and passes the AWS first-login rule. Keep it.
 
-**A smaller first boot (lane 12, optional, OWNER question 4).** The 13.2 GB export image exists only to
-turn PyTorch weights into ONNX and then engines. If each release published the ONNX files of the models
-whose weight licences allow redistribution, a first boot would need only a TensorRT builder image (the
-Triton base plus Polygraphy, about 7 GB, mostly shared with the Triton image) instead of the PyTorch
-toolchain:
+**A smaller first boot (lane 12, decided before lane 13, OWNER question 3).** The 13.2 GB export image
+exists only to turn PyTorch weights into ONNX and then engines. If each release published the ONNX files
+of the default install's models, each with its licence text beside it (owner, 5 Dec: the project is free
+and open source, so publishing with notices is fine), a first boot would need only a TensorRT
+builder image (the Triton base plus Polygraphy, about 7 GB, mostly shared with the Triton image) instead
+of the PyTorch toolchain. **Lane 12 runs before the first-boot script (lane 13)**, because both change
+the engine path of a first boot (build image or export image); deciding it first means the first-boot
+script is written once.
 
-| Model | Weight licence | Redistribute? |
+| Model | Weight licence | Shipped in an image or as an ONNX asset? |
 |---|---|---|
 | PE-Core | Apache-2.0 | yes |
-| YOLO11 | AGPL-3.0 | yes |
+| YOLO11 | AGPL-3.0 | yes, with the source offer |
 | PP-OCR | Apache-2.0 | yes |
-| SCRFD and ArcFace (InsightFace) | code MIT; the buffalo_l weights carry InsightFace's own non-commercial terms | needs a licence check before redistribution |
-| MobileCLIP2 | apple-amlr | no |
+| SCRFD and ArcFace (InsightFace) | code MIT; the buffalo_l weights carry InsightFace's own non-commercial research terms (`ATTRIBUTION.md`) | yes, with the licence notice shown and linked (owner, 5 Dec) |
+| MobileCLIP2 | apple-amlr (research only) | not by default: an opt-in encoder with its own typed acceptance, so it keeps today's download-and-export path on the user's machine when they choose it, and its licence is shown then |
+| DeepStream (video engine image) | NVIDIA EULA | never: built locally after the user accepts the EULA at install |
 
-Models that cannot be redistributed keep today's download-and-export path.
+This table is the **licence table of the plan**. It decides what a public AMI and the ONNX assets
+contain (section 9.2). The notice screen of every image and first boot is generated from it and from
+`ATTRIBUTION.md`, so the two cannot drift (lane 13 adds a test that every model in an image appears in
+the screen with a link).
 
 ### 10.6 Release pipeline
 
-- `.github/workflows/cloud-images.yml` (new), on a release tag (annotated tags only, per the owner's
-  rules):
+- `.github/workflows/cloud-images.yml` (new, lane 14), on a release tag (annotated tags only, per the
+  owner's rules):
   1. `hashicorp/setup-packer`.
-  2. `packer build` for each AWS family. Needs a GPU build account with G quota and an
-     `aws-actions/configure-aws-credentials` OIDC role; no stored keys.
+  2. `packer build` for each AMI of the chosen set (section 9.2). Needs a GPU build account with G quota
+     and an `aws-actions/configure-aws-credentials` OIDC role limited to this repository's tag refs; no
+     stored keys. The Packer template runs **Trivy inside the build** (`trivy rootfs /`, a provisioner
+     that fails on critical and high), so the AMI as written is the thing scanned; the CI-runner action
+     `trivy-action` with `scan-type: fs` can scan only the checkout and is not used for the AMI.
   3. The DigitalOcean image.
-  4. Trivy on each AMI's filesystem, failing on critical and high (`aquasecurity/trivy-action`,
-     `scan-type: fs`). Images already pass the `build_and_publish.sh` gate, and this step scans the OS
-     layer.
+  4. Copy each AMI to the supported regions.
   5. Publish AMI ids to the release notes and to `release-manifest.txt`.
-  6. Upload the CloudFormation template as a release asset.
+  6. **Upload the CloudFormation template to the project's S3 bucket** under the release's versioned
+     path, and print the quick-create link with that `templateURL`. The same template is attached to
+     the GitHub release for reading only; the link does not use it.
 - **Versioning.** The AMI name is `openprocessor-<version>-<family>-<yyyymmdd>`. The CloudFormation
   template pins the AMI ids per region through a mapping. A new release makes new AMIs; old ones are
-  deregistered after two releases.
+  deregistered after two releases (and AWS requires an AMI no older than two years).
 - **Updates inside a running box** are the same as any install: `./openprocessor upgrade` takes the
   restore point, migrates and restarts (INSTALLATION.md "Upgrade, repair, rollback, uninstall").
   Watchtower-style auto-pulls are not used. Ubuntu `unattended-upgrades` handles security updates for
   the OS packages only, with the NVIDIA driver held (`apt-mark hold`) so a kernel update cannot
   unload it mid-run.
+- **Hooks and gates for `deploy/**`.** `packer validate` (and `packer fmt -check`), `cfn-lint` on
+  `deploy/cloud/**/*.yaml`, `actionlint` on the workflows, `kubeconform` on `helm template` output and
+  shellcheck on the first-boot scripts are wired as pre-commit hooks (repo ids named in the lane's
+  commit, versions pinned in `.pre-commit-config.yaml`; a missing tool fails the hook, it never skips,
+  because the offline suite does not skip silently). `scripts/codegen/check_naming_leaks.py` is
+  extended to scan `deploy/**` and the new docs pages, and `scripts/docs/check_docs_vs_code.py` runs on
+  every new docs page. `tests/deploy/` is created by lane 13 and holds the tests that need no cloud
+  (template shape, first-boot logic with fakes).
 
 ---
 
@@ -978,62 +1329,96 @@ Models that cannot be redistributed keep today's download-and-export path.
 
 ### 11.1 Bars per footprint
 
-The bars are proposals. Lane 9 measures, and the coordinator confirms or adjusts each bar once, then
+The bars are proposals. Lane 10 measures, and the coordinator confirms or adjusts each bar once, then
 writes it to `scripts/bench/footprint_bars.tsv`.
 
-| Bar | `tiny` (8 GB RAM, 4 GB GPU) | `small` (16 GB RAM, 12 GB GPU) | `small` (16 GB, 8 GB GPU) | `standard` |
+**The RAM metric (defined once, used by every row).**
+
+- **Stack memory** = the sum over the compose project's containers of the cgroup working set,
+  `memory.current` minus the `inactive_file` entry of `memory.stat`. This is what `docker stats` reports
+  on cgroup v2 (it subtracts the file cache) and what the kubelet uses, so a bar means the same thing in
+  compose and in Kubernetes. Page cache is excluded because the kernel gives it back; RSS sums are not
+  used because they count shared copy-on-write pages once per process and would overstate the Celery
+  containers (section 1.1).
+- **VM floor** (the figure that OOMs a laptop) = `MemAvailable` of `/proc/meminfo` read inside the
+  Docker VM (inside WSL2 on Windows), which includes Docker Desktop's own overhead. Every RAM row also
+  has a floor: **`MemAvailable` stays above 1 GiB at the peak of the ingest**.
+- Both are sampled once per second by `scripts/bench/footprint/sample.py` (section 11.2) and written to
+  the result file; a bar compares the stated figure only.
+
+| Bar | `tiny` (8 GB RAM, 6 GB GPU recommended) | `small` (16 GB RAM, 12 GB GPU) | `small` (16 GB, 8 GB GPU) | `standard` |
 |---|---|---|---|---|
 | Always-on containers | ≤ 10 | ≤ 10 | ≤ 10 | today |
-| Stack RAM at rest (sum of container memory) | ≤ 4.5 GiB | ≤ 6.5 GiB | ≤ 6.5 GiB | ≤ 12 GiB (with `API_WORKERS=8`) |
-| Stack RAM peak during ingest | ≤ 6.0 GiB | ≤ 10 GiB | ≤ 10 GiB | report |
-| VRAM peak of this install's processes | ≤ 3.5 GiB | ≤ 10.5 GiB | ≤ 7.0 GiB | report |
-| Ingest rate, public set (COCO val2017 plus a 20 MP set) | ≥ 15 photos/min | ≥ 60 photos/min | ≥ 40 photos/min | report |
+| Stack memory at rest | ≤ 4.5 GiB | ≤ 6.5 GiB | ≤ 6.5 GiB | ≤ 12 GiB with `API_WORKERS=8`. Today's baseline is 34.96 GiB in all (12.76 GiB is `api-py` at 32 workers, about 0.4 GiB each, so 8 workers is about 3.2 GiB); the 12 GiB is a derived proposal, replaced by the number the baseline run (lane 10) measures for `standard` without the VLM |
+| Stack memory at peak during ingest | ≤ 6.0 GiB | ≤ 10 GiB | ≤ 10 GiB | report |
+| VM floor: `MemAvailable` at peak | ≥ 1 GiB | ≥ 1 GiB | ≥ 1 GiB | report |
+| VRAM peak of this install's processes | under 3.2 GiB on a card held to 3.2 GiB free (staged ingest) | ≤ 10.5 GiB | ≤ 7.0 GiB | report |
+| Ingest rate, public set (section below) | **report** (a bar is written only after the laptop run, lane 11; an A6000 under ballast is not a 3050 Ti) | ≥ 60 photos/min **on an A6000 held to 12 GB**, stated as such | ≥ 40 photos/min **on an A6000 held to 8 GB**, stated as such | report |
 | Library size tested | 10,000 photos | 50,000 photos | 50,000 photos | |
 | UI p95: `GET /curation/projects/{project}/library/timeline/photos` | ≤ 500 ms | ≤ 300 ms | ≤ 300 ms | report |
 | UI p95: `GET /curation/projects/{project}/library/search` | ≤ 1,500 ms | ≤ 800 ms | ≤ 800 ms | report |
 | UI p95: `GET /curation/projects/{project}/library/people` | ≤ 500 ms | ≤ 300 ms | ≤ 300 ms | report |
+| Beat tick start lag (`periodic`) while a remux and a label operation run, p95 | ≤ 30 s | ≤ 30 s | ≤ 30 s | report |
+| Valkey peak `used_memory` under the largest enqueue plus job events | < 50 % of `maxmemory` | < 50 % | < 50 % | report |
+| `/ready` stays green across an idle unload (section 6.6) | yes | yes | yes | yes |
 | Engine build time on first install | report | ≤ 30 min | ≤ 30 min | report |
 | Zero failed photos in the run | yes | yes | yes | yes |
 | Every off feature has a capability row with a reason | yes | yes | yes | yes |
 
-Data rules from the repo: public data only (COCO, Open Images) for bars and docs, and the 20 MP set
-already used by the gpu-sizing measurements. The latency probes run with the library fully ingested
-and the queues idle, then again during an ingest.
+**The public set.** Bars use only public data. The 50,000-photo run is the first 50,000 images of COCO
+train2017 in sorted file-name order, plus the 20 MP set the gpu-sizing measurements already use,
+and the 10,000-photo run is the first 10,000 of the same list. The list file and its sha256 are
+committed next to `footprint_bars.tsv`, and the photos live beside the existing `op-bench-v1` set on
+the NVMe (the same layout and `SHA256SUMS` check as `docs/design/storage_layout_plan.md` describes).
+Lane 1 builds the list. The latency probes run with the library fully ingested and the queues idle, then
+again during an ingest.
 
 ### 11.2 The footprint harness (lane 1)
 
 - `scripts/bench/footprint/` (new package):
-  - `sample.py`: one sampler. Memory of each container of one compose project
-    (`docker stats --no-stream`, filtered by the label `com.docker.compose.project`). VRAM of each
-    process mapped to its container through `/proc/<pid>/cgroup`, which is the method of section 1.
-    Under WSL2, the card's used memory only. Host `MemAvailable` and load.
+  - `sample.py`: one sampler. Memory of each container of one compose project, as the working set of
+    section 11.1 (cgroup `memory.current` minus `inactive_file`; `docker stats --no-stream`, filtered by
+    the label `com.docker.compose.project`, is the cross-check and the fallback where the cgroup files
+    are not readable). VRAM of each process mapped to its container through `/proc/<pid>/cgroup`, which
+    is the method of section 1. Under WSL2, the card's used memory only. `MemAvailable` (the VM floor)
+    and load. Valkey `used_memory` and `maxmemory`. The start lag of the `periodic` tick.
   - `latency.py`: p50/p95/p99 of named GET routes with an API key (`scripts/lib/api_auth.py`), N
     sequential requests.
   - `run.py`: start sampling, drive a bulk ingest through `scale_run.drive`, run the latency probes,
     and write JSON plus a Markdown table.
   - `gate.py`: compare a run with `footprint_bars.tsv` and exit non-zero on a miss.
 - `scripts/bench/scale_run.py` drops its own `docker stats` and `nvidia-smi` sampling and imports
-  `footprint.sample`, so the sampling exists once.
+  `footprint.sample`, so the sampling exists once. `tests/test_scale_run.py` imports it today and is
+  changed first, red, in the same commit.
 - `scripts/bench/vram_ballast.py` (new): holds a fixed amount of VRAM on one card so the stack sees only
   the footprint's budget free. Run it inside the `openprocessor-ml` image, which has PyTorch, with
   `CUDA_VISIBLE_DEVICES` set to the test card (0 or 2, never 1). It allocates once, sleeps, and frees on
-  SIGTERM. The A6000 then stands in for a 4, 8 or 12 GB card. Same compute capability (8.6) as the
+  SIGTERM. The A6000 then stands in for a card with 3.2 GiB (a 4 GB laptop card as Windows leaves it), 8 or 12 GB free. Same compute capability (8.6) as the
   RTX 30 series laptop and desktop cards.
-- Unit tests in `tests/bench/test_footprint_*.py`: parsing of `docker stats` units, cgroup-to-container
-  mapping from fixture files, percentile maths, the bars comparison. Each is shown failing first.
+- Unit tests in `tests/bench/test_footprint_*.py`: the working-set maths from fixture cgroup files,
+  parsing of `docker stats` units, cgroup-to-container mapping from fixture files, percentile maths, the
+  bars comparison. Each is shown failing first.
 
-### 11.3 Runs (wave runs only, by the coordinator)
+### 11.3 Runs (one wave, by the coordinator)
+
+Per the owner's rule "build first, test once", **no GPU window opens until lanes 1 to 9 are merged**.
+The windows below are the one sweep on the merged tree, in this order; nothing is measured on code that
+is still changing, and lane 6 onward never waits for a measurement.
 
 1. **Baseline** of today's standard layout with the harness, read-only: no restart of `op-combined`.
-2. **A6000 at the `small` budget:**
+2. **A6000 at the `tiny` budget, the first window** (ballast leaves 3.2 GiB free, `API_WORKERS=1`).
+   Docker gets no RAM limit for the whole stack, so the harness reads the stack's sum, and the bar is
+   checked on that sum. It measures staged ingest, and also the all-resident plan once, which decides
+   whether `OP_STAGED_INGEST` stays true for `tiny` (section 6.3).
+3. **A6000 at the `small` budget:**
    - a fresh install in its own compose project, `-p op-home-small`, on GPU 0 or 2 (whichever the
      coordinator schedules), with the ballast holding all but 12 GiB (then all but 8 GiB);
-   - ingest 50,000 public photos, measure, run the gate.
-3. **A6000 at the `tiny` budget** (ballast leaves 4 GiB, `API_WORKERS=1`). Docker gets no RAM limit for
-   the whole stack, so the harness reads the stack's sum, and the bar is checked on that sum. This run
-   decides all-resident against staged ingest (section 6.3).
-4. **The owner's Windows laptop** (RTX 3050 Ti 4 GB, Docker Desktop with WSL2), lane 10. The laptop was
-   not reachable over SSH on 5 Dec, so its RAM is not known yet.
+   - ingest 50,000 public photos (section 11.1), measure, run the gate;
+   - **on the vchord image** (lane `c-vchord`, merged before lane 6): the Postgres rows of section 5.4
+     and the `vchordrq` index build of 50,000 vectors at the proposed `maintenance_work_mem`.
+4. **The owner's Windows laptop** (RTX 3050 Ti 4 GB, Docker Desktop with WSL2), lane 11. The laptop was
+   not reachable over SSH on 5 Dec, so its RAM is not known yet. **Its bars are written only after this
+   run**; before it, the `tiny` rate and RAM rows are "report".
    - Steps: read RAM, driver and WSL version; set `.wslconfig`; install `--footprint auto`; ingest
      10,000 public photos; run the gate.
    - Check NVENC, nvJPEG and the per-process VRAM query under WSL2.
@@ -1041,7 +1426,7 @@ and the queues idle, then again during an ingest.
      images.
    - The run happens only in a window the owner or the coordinator opens. It runs no heavy job while the
      laptop is in use.
-5. **Cloud box smoke** (lane 11): one `g4dn.xlarge` launch from the stack link, the first-boot checks,
+5. **Cloud box smoke** (lane 13): one `g4dn.xlarge` launch from the stack link, the first-boot checks,
    ingest 1,000 photos, then delete the stack. About one hour, about $0.60.
 
 Integration and GPU tests run only in these wave runs. Lanes write them and list them as "pending wave
@@ -1056,7 +1441,7 @@ Each lane runs only light checks: unit and contract tests, hooks on touched file
 
 - **Read the docs first.** Read the official docs of each package or tool the lane touches, for the
   pinned version, and cite the pages in the commit message. The packages here are Celery, Docker
-  Compose, Triton, Packer, CloudFormation, Helm and KEDA.
+  Compose, Triton, Packer, CloudFormation, CloudNativePG, Helm and KEDA.
 - **Corner-cut checklist.**
   - Names come from the code.
   - Specs carry keep-lists.
@@ -1066,41 +1451,76 @@ Each lane runs only light checks: unit and contract tests, hooks on touched file
   - Contracts are regenerated.
   - Docs are updated.
   - Cleanup is reported.
+- **Standing rules a lane names and checks** (the owner's global rules): database (SQL only in
+  repositories, an index and a plan test for each new query; this plan adds no table), API (thin
+  handlers, contract generated), Python, shell and Docker (ruff, mypy, shellcheck and the image-policy
+  tests as commit gates, never skipped). Lanes 13 to 15 add their own gates, named in section 10.6
+  (`packer validate`, `cfn-lint`, `actionlint`, `kubeconform`, the naming-leak scan over `deploy/**`).
 
-The order avoids writing anything a later lane rewrites.
+The order avoids writing anything a later lane rewrites. **Before lane 6, lane `c-vchord`
+(`docker/postgres`, the VectorChord code change, owner decision 27 Nov) must be merged**, so the
+Postgres `command` and image are written once.
 
 | # | Lane | Files (main) | Adds | Checks | Depends on |
 |---|---|---|---|---|---|
-| 1 | Footprint harness | `scripts/bench/footprint/{__init__,sample,latency,run,gate}.py`, `scripts/bench/vram_ballast.py`, `scripts/bench/scale_run.py` (uses the sampler), `scripts/bench/footprint_bars.tsv` (proposed bars, marked proposed), `tests/bench/test_footprint_*.py` | the harness of section 11.2 | ruff, mypy, unit tests red then green, `scripts/codegen` ratchets | none |
-| 2 | One Triton preload setting | `docker/triton/entrypoint.sh`, `Dockerfile.triton`, `docker-compose.yml` (`triton-server` command and env), `src/clients/model_residency.py`, `src/config/retired_env.py`, `scripts/lib/compose_files.sh`, `scripts/lib/triton_load.sh` if it builds lists, `openprocessor`, `env.template`; delete `docker-compose.ingest-focus.yml`, `docker-compose.faces-off.yml`, `tests/compose/test_ingest_focus_overlay.py`, `tests/compose/test_faces_off_overlay.py`; add `tests/compose/test_triton_preload.py`, `tests/test_model_residency_on_demand.py` | `OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`; retires `OP_LOAD_PROFILE` | hooks, the offline suite's compose and config tests, `scripts/docs/check_docs_vs_code.py` (docs naming the old overlays are updated in the same lane: `docs-site/docs/operations/ingest-load-profile.mdx`, `docs-site/docs/deployment/gpu-sizing.mdx`, INSTALLATION.md) | none |
-| 3 | Idle unload and the call retry | `src/services/models/idle_unload.py`, `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`, `src/clients/model_residency.py`, `tests/services/test_idle_unload.py` (fake Triton client: idle model unloaded, preloaded model kept, fresh model kept, unload error surfaces), `tests/clients/test_residency_retry.py` | `op.periodic.model_idle_unload`, `OP_TRITON_IDLE_UNLOAD_S` | unit tests; the live check is pending the wave run | 2 |
-| 4 | GPU profile `tiny`, the build floor and the `tiny` go/no-go | `config_templates/profiles/tiny.json`, `scripts/lib/trt_engine_batch.tsv`, `scripts/lib/trt_settings.sh`, `setup-openprocessor.sh` (`_triton_need_gb`, `export_need_gb`, `_profile_for_free_gb`), `scripts/lib/cli_gpu.sh`, `tests/test_frame_engine_profile_sizes.py` (add `tiny`), installer plan tests | GPU profile `tiny` | hooks, the installer's plan tests (bash tests the repo already runs). **Measurement step**: a short coordinator GPU window on one A6000 with the ballast at 4 GiB, reported in section 11. The staged-ingest decision is written into this file before lane 5 starts | 1, 2 |
-| 5 | Home layout and one worker image | `Dockerfile` (fold `media` into `api`, delete the `media` target), `scripts/release/image_budgets.tsv`, `scripts/lib/image_keys.sh`, `docker-compose.yml` (media workers use `OP_API_IMAGE`; new `-c` settings for Postgres), `docker-compose.home.yml` (new), `scripts/lib/compose_files.sh`, `tests/compose/test_home_overlay.py` (every queue in `TaskQueues.ALL` with a core or enabled-tier profile has exactly one consumer under the overlay; the connection total stays under `OP_PG_MAX_CONNECTIONS` per footprint; limits set), `tests/config/test_queue_settings.py` (the consumers-from-compose check also reads the overlay), `tests/compose/test_media_workers.py` (image), `tests/test_dockerfile_hygiene.py` | the `worker` and `worker-fast` services, `OP_HOME_BULK_CONCURRENCY`, `OP_HOME_FAST_CONCURRENCY`, `OP_HOME_MAX_MEMORY_PER_CHILD_KB`, `OP_PG_EFFECTIVE_CACHE_SIZE`, `OP_PG_WORK_MEM`, `OP_PG_MAINTENANCE_WORK_MEM` | hooks, compose tests, `image_footprint.py --budgets` on a local build (the coordinator builds), image policy test | 2, 4; **OWNER** question 2 for the image fold |
-| 6 | Capability document and refusals | `src/config/footprint.py`, `src/services/system_capabilities.py`, the system router in `src/routers/curation/`, the wire model, the refusal in the export and upload routes, `contracts/` (regenerated), `frontend/src/lib/stores/capabilities.ts`, the System page and the entry points that hide, `tests/services/test_system_capabilities.py`, `tests/routers/test_capabilities_route.py`, frontend unit tests | `GET /curation/system/capabilities`, refusal `feature_off` | `make contracts-check`, offline suite (targeted), `npm run check`, `npm run build`, open the page in a browser (`DISPLAY=:11`) and look at it at desktop and 430 px widths | 5 (needs `OP_FOOTPRINT` values) |
-| 7 | Installer and CLI | `scripts/lib/footprint.sh`, `setup-openprocessor.sh` (`--footprint`, `auto`, the `FOOT` and `OFF` lines, WSL detection), `openprocessor` and `scripts/lib/cli_core.sh` (`footprint` subcommand), `scripts/lib/host_sizing.sh` (`API_WORKERS` cap per footprint), `env.template`, `tests/test_footprint_tables.py` (bash table equals the Python twin), installer plan tests for each footprint row of section 7.2 | `OP_FOOTPRINT`, `--footprint` | hooks, shellcheck, installer tests, `--dry-run` on this host prints the plan (no start) | 5, 6 |
-| 8 | Home GPU sequencer | `src/domain/gpu_arbiter_state.py`, `src/services/models/idle_unload.py` (claim actions), `src/tasks/beat_schedule.py`, the queue-hold call the queues page uses, `tests/domain/test_gpu_arbiter_state.py`, `tests/services/test_home_sequencer.py`. First step: confirm vLLM sleep and wake on the pinned image from its docs and a fake client; if they need a developer-mode flag, drop the vLLM part and say so in the commit | sequencer for `tiny` and `small` | unit tests; live: pending the wave run | 3, 7 |
-| 9 | Measurement wave, bars, docs | runs of section 11.3 (steps 1 to 3), `scripts/bench/footprint_bars.tsv` (measured), `docs-site/docs/deployment/homelab.mdx` (new, short user page), `docs-site/docs/deployment/gpu-sizing.mdx`, `docs-site/docs/deployment/sizing-and-storage.mdx`, README hardware table, INSTALLATION.md (`--footprint`), SECURITY.md (merged-worker secrets paragraph), this plan's section 11 numbers | measured bars | the coordinator runs it; the docs checker; `.venv/bin/pre-commit run --all-files` on the integration branch | 1 to 8 merged |
-| 10 | Laptop run | `docs-site/docs/deployment/windows-wsl.mdx` (new), fixes from the run go back to the owning lane | | section 11.3 step 4 | 9 |
-| 11 | Cloud box | `deploy/cloud/aws/openprocessor.pkr.hcl`, `deploy/cloud/first-boot.sh`, `deploy/cloud/aws/openprocessor-single.yaml`, `docker-compose.edge.yml`, `scripts/lib/compose_files.sh` (edge when `OP_EDGE_DOMAIN` is set), the `models` row counts in `src/services/system_status.py` plus `contracts/`, Cropwright's "Setting up" page, `/etc/update-motd.d/90-openprocessor` template under `deploy/cloud/`, `docs-site/docs/deployment/aws.mdx`, `tests/deploy/test_cfn_template.py` (cfn-lint as a pre-commit hook on `deploy/cloud/**/*.yaml`), `tests/deploy/test_first_boot.py` (shell logic with fakes) | `OP_EDGE_DOMAIN`, CloudFormation template, AMI build | `packer validate`, `cfn-lint`, shellcheck, unit tests; the launch smoke is the wave step 5 | 7, 9 |
-| 12 | One-click listings and the release pipeline | `deploy/cloud/digitalocean/` (their template layout with `90-cleanup.sh` and `99-img-check.sh` run from the build), `deploy/cloud/vultr/vendor-data.yaml`, `scripts/release/render_store_manifests.py` plus `deploy/stores/{casaos,truenas}/` (generated) and a staleness test, `.github/workflows/cloud-images.yml`, `docs-site/docs/getting-started/one-click.mdx` (the Immich-style page), and optionally the ONNX release assets with the TensorRT-only build image (**OWNER** question 4) | listings | `packer validate`, the staleness test, `actionlint` on the workflow; vendor submissions are owner steps | 11 |
-| 13 | Scale-out chart | `deploy/helm/openprocessor/` (Chart, values per worker kind, one Deployment per Celery queue group of the standard layout, KEDA `ScaledObject` per queue with the Redis Lists scaler, `listName` = the queue name, `activationListLength: 0`, `listLength` per kind; GPU workers min 0; `jobs-beat` 1 replica; Triton plus frame engine in one pod with `nvidia.com/gpu: 1`; API Deployment with `API_WORKERS=1` and `OP_API_REPLICAS` from the HPA's current count, see note; `db-migrate` as a pre-install and pre-upgrade hook Job), `deploy/helm/README.md`, `tests/deploy/test_helm_render.py` (helm template plus kubeconform, run as a hook when `deploy/helm/**` changes) | the chart | `helm lint`, `helm template` plus kubeconform, unit tests. Wave: a `kind` cluster with KEDA, Valkey and the fake Triton of `docker/test/` (no GPU) proves scale-up on queue length and scale-down after drain | 5 (queue groups), 9 |
-| 14 | CPU tier (only if the owner says yes) | design file first, `docs/design/cpu_tier_plan.md`, then lanes | | | 9; **OWNER** question 1 |
+| 1 | Footprint harness | `scripts/bench/footprint/{__init__,sample,latency,run,gate}.py`, `scripts/bench/vram_ballast.py`, `scripts/bench/scale_run.py` (uses the sampler) and `tests/test_scale_run.py` (changed first, red), `scripts/bench/footprint_bars.tsv` (proposed bars, marked proposed), the 50,000-photo list and its sha256 (section 11.1), `tests/bench/test_footprint_*.py` | the harness of section 11.2, the RAM metric of section 11.1 | ruff, mypy, unit tests red then green, `scripts/codegen` ratchets | none |
+| 2 | Footprint value table | `scripts/lib/footprint.sh`, `src/config/footprint.py`, `scripts/lib/host_sizing.sh` and `scripts/lib/config.sh` (one writer of `API_WORKERS`), `env.template`, `tests/test_footprint_tables.py` (bash equals Python; `API_WORKERS` agrees in the three places; the compose default equals `standard`) | `OP_FOOTPRINT` values (proposed), `OP_STAGED_INGEST`, the minimum free VRAM and RAM per footprint | hooks, shellcheck, unit tests red then green | none |
+| 3 | One Triton preload setting, and readiness | `docker/triton/start.sh`, `Dockerfile.triton`, `docker-compose.yml` (`triton-server` command and env), `src/clients/model_residency.py`, `src/config/retired_env.py`, `scripts/lib/compose_files.sh`, `scripts/lib/gpu.sh` (`gpu_triton_cards_overlay`), `scripts/lib/export.sh`, `export_steps.sh`, `setup_services.sh`, `openprocessor`, `env.template`, `CHANGELOG.md`, `src/services/engine_inference.py` (docstring), **readiness (section 6.6):** `src/services/models/model_readiness.py`, `src/services/models/model_wait.py`, `src/routers/health.py`, `scripts/lib/api_ready.sh`; delete `docker-compose.ingest-focus.yml`, `docker-compose.faces-off.yml`, `tests/compose/test_ingest_focus_overlay.py`, `tests/compose/test_faces_off_overlay.py`; tests moved or added: `tests/compose/test_triton_preload.py`, `tests/compose/test_n0_bed.py`, `test_mounts_and_env_wiring.py`, `test_triton_service_shape.py`, `tests/clients/test_triton_pool_bounds.py`, `tests/test_model_residency.py`, `tests/test_model_residency_on_demand.py`, `tests/installer/test_cli_compose_files.py`, `tests/installer/test_compose_file_list.py`, `tests/test_model_readiness.py` ("an unloaded on-demand model does not fail `/ready`" red first), `tests/test_model_wait.py`, `tests/integration/test_health_endpoints.py` (pending wave run); docs listed in section 6.1 | `OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`; retires `OP_LOAD_PROFILE`; the loadable-or-ready rule | hooks, the offline suite's compose, config and readiness tests, `scripts/docs/check_docs_vs_code.py`, a grep test that no `OP_LOAD_PROFILE` is left | 2 |
+| 4 | Idle unload and the call retry | `src/services/models/idle_unload.py` (allow-list, "loaded since" marker, quiet check), `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`, `src/clients/model_residency.py`, `src/services/engine_inference.py` (the retry at the engine call site), `tests/services/test_idle_unload.py` (fake Triton client: idle model unloaded, preloaded model kept, **promoted project model kept**, never-used model kept until its TTL from "loaded since", a model that served a call since the last pass kept, unload error surfaces), `tests/clients/test_residency_retry.py` (engine answers `UNAVAILABLE` after an unload: `ensure_loaded` then one retry) | `op.periodic.model_idle_unload`, `OP_TRITON_IDLE_UNLOAD_S` | unit tests; the live check is pending the wave run | 3 |
+| 5 | GPU profile `micro` and the staged-ingest default | `config_templates/profiles/micro.json`, `scripts/lib/trt_engine_batch.tsv`, `scripts/lib/trt_settings.sh`, `tests/test_frame_engine_profile_sizes.py` (add `micro`), the staged-ingest path (the re-analysis job named after reading `src/domain/photo_refresh.py` and `src/config/job_kinds/`; where the default processing plan is read, `src/domain/processing_plan.py`) and its tests. **It does not touch the installer floors** (lane 8) | GPU profile `micro`, staged ingest for `tiny` | hooks, the profile tests | 2, 3 |
+| 6 | Home layout and one worker image | `Dockerfile` (fold `media` into `api`, delete the `media` target), `scripts/release/image_budgets.tsv` (delete the `media` row, raise `api` by the measured ffmpeg layer), `scripts/lib/image_keys.sh`, `docker-compose.yml` (media workers use `OP_API_IMAGE`; the vchord Postgres `command` from `c-vchord` plus the new `-c` settings), `docker-compose.home.yml` (new: `worker`, `worker-fast` with `--hostname`, healthcheck, `stop_grace_period`, `REMAP_SIGTERM`; the Triton reservation override; limits), `scripts/lib/compose_files.sh`, `tests/compose/test_home_overlay.py` (every queue in `TaskQueues.ALL` with a core or enabled-tier profile has exactly one consumer under the overlay, and the `evaluator` and `overlay` profiles have none; the connection total stays under `OP_PG_MAX_CONNECTIONS` per footprint; limits set; the healthcheck node matches `--hostname`), a Valkey refusal test (a full `noeviction` broker fails an enqueue loudly), `tests/config/test_queue_settings.py` (consumers read the overlay too), `tests/compose/test_media_workers.py` (image), `tests/test_dockerfile_hygiene.py` | the `worker` and `worker-fast` services, `OP_HOME_BULK_CONCURRENCY`, `OP_HOME_FAST_CONCURRENCY`, `OP_HOME_MAX_MEMORY_PER_CHILD_KB`, `OP_STOP_GRACE_HOME`, `OP_PG_EFFECTIVE_CACHE_SIZE`, `OP_PG_WORK_MEM`, `OP_PG_MAINTENANCE_WORK_MEM` | hooks, compose tests, `image_footprint.py --budgets` on a local build (the coordinator builds), image policy test | 2, 3, 5, **`c-vchord` merged**; **OWNER** question 6 for the image fold |
+| 7 | Capability document and refusals | `src/services/system_capabilities.py`, the router next to `src/routers/curation/global_status.py`, the wire model, the refusal in the export and upload routes, `contracts/` (regenerated), `frontend/src/lib/stores/capabilities.ts`, the System page and the entry points that hide, `tests/services/test_system_capabilities.py`, `tests/routers/test_capabilities_route.py`, frontend unit tests | `GET /curation/system/capabilities`, refusal `feature_off` | `make contracts-check`, offline suite (targeted), `npm run check`, `npm run build`, open the page in a browser (`DISPLAY=:11`) and look at it at desktop and 430 px widths | 2, 3 |
+| 8 | Installer and CLI | `setup-openprocessor.sh` (`--footprint`, `auto`, the `FOOT` and `OFF` lines, WSL detection, **the GPU floors `_triton_need_gb`, `export_need_gb`, `_profile_for_free_gb`, read from the footprint table; exit code 4**, the refusal of the arbiter overlay with a home footprint), `openprocessor` and `scripts/lib/cli_core.sh` (`footprint` subcommand), `scripts/lib/cli_gpu.sh`, `env.template`, installer plan tests for each footprint row of section 7.2 (and each refusal asserts the code 4) | `--footprint` | hooks, shellcheck, installer tests, `--dry-run` on this host prints the plan (no start) | 2, 5, 6, 7 |
+| 9 | Home GPU sequencer | `src/domain/gpu_arbiter_state.py`, `src/services/models/idle_unload.py` (claim actions only: this lane adds to lane 4's file and does not rewrite it), `src/tasks/beat_schedule.py` (additive), the second hold source read by the worker claim and the reaper (`src/db/repos/queue_controls.py` or the arbiter document's repository), `tests/domain/test_gpu_arbiter_state.py`, `tests/services/test_home_sequencer.py` (a person's resume leaves the sequencer's hold standing and the reverse; the sequencer takes the `GPU_ARBITER` lock; a promoted model is never unloaded), a compose test that the arbiter overlay is refused under a home footprint. No vLLM sleep | sequencer for `tiny` and `small` | unit tests; live: pending the wave run | 4, 8 |
+| 10 | Measurement wave, bars, docs | the one sweep of section 11.3 (steps 1 to 3), `scripts/bench/footprint_bars.tsv` (measured), the footprint table values (numbers only), `docs-site/docs/deployment/homelab.mdx` (new, short user page), `gpu-sizing.mdx`, `sizing-and-storage.mdx`, README hardware table, INSTALLATION.md (`--footprint`), SECURITY.md (merged-worker secrets paragraph), this plan's section 11 numbers | measured bars | the coordinator runs it; the docs checker; `.venv/bin/pre-commit run --all-files` on the integration branch | 1 to 9 merged |
+| 11 | Laptop run | `docs-site/docs/deployment/windows-wsl.mdx` (new), the `tiny` bars written after the run, fixes from the run go back to the owning lane | | section 11.3 step 4 | 10 |
+| 12 | ONNX release assets (only if the owner says yes) | `scripts/release/` (publish the ONNX files of PE, YOLO, PP-OCR, SCRFD and ArcFace with checksums and each model's licence text beside it), a TensorRT-only builder image target, tests; decides the first-boot engine path | | hooks, unit tests | **OWNER** question 3; runs before 13 |
+| 13 | Cloud box | `deploy/cloud/aws/openprocessor.pkr.hcl` (Trivy `rootfs` provisioner, no encrypted snapshot), `deploy/cloud/first-boot.sh` (stamp check with `model_stamps.sh`, the licence notice screen, the edge last, installer output out of the logs), `deploy/cloud/aws/openprocessor-single.yaml` (S3 `templateURL`, IMDSv2, ports, SSM option), `docker-compose.edge.yml`, `scripts/lib/compose_files.sh` (edge when `OP_EDGE_DOMAIN` is set), the `models` row counts in `src/services/system_status.py` plus `contracts/`, Cropwright's "Setting up" page, `/etc/update-motd.d/90-openprocessor` template, **SECURITY.md "Public cloud box" and its changed first line, in the same commit as the template**, the source-offer text, `docs-site/docs/deployment/aws.mdx`, `tests/deploy/` (new: `test_cfn_template.py`, `test_first_boot.py` with fakes, a template test that no port beyond 80, 443 and the SSH CIDR is open) | `OP_EDGE_DOMAIN`, CloudFormation template, AMI build | `packer validate`, `cfn-lint`, shellcheck, unit tests (hooks pinned, never skipped); the launch smoke is wave step 5 | 8, 10, 12; **OWNER** questions 3, 4, 5, 8 |
+| 14 | One-click listings and the release pipeline | `deploy/cloud/digitalocean/` (their template layout with `90-cleanup.sh` and `99-img-check.sh` run from the build), `deploy/cloud/vultr/vendor-data.yaml`, `scripts/release/render_store_manifests.py` plus `deploy/stores/{casaos,truenas}/` (generated) and a staleness test, `.github/workflows/cloud-images.yml` (section 10.6), `docs-site/docs/getting-started/one-click.mdx` (the Immich-style page; DigitalOcean and Vultr sections say GPU plans only, or none, per question 1) | listings | `packer validate`, the staleness test, `actionlint` on the workflow; vendor submissions are owner steps | 13; **OWNER** questions 1, 5, 9 |
+| 15 | Scale-out chart | `deploy/helm/openprocessor/` (see below), `deploy/helm/README.md`, `tests/deploy/test_helm_render.py` (helm template plus kubeconform, run as a hook when `deploy/helm/**` changes) | the chart | `helm lint`, `helm template` plus kubeconform, unit tests. Wave: a `kind` cluster with KEDA, Valkey, CloudNativePG on our image and the fake Triton of `docker/test/` (no GPU) proves scale-up on queue length, scale-down after drain, and no kill of a running long task | 6 (queue groups), 10 |
+| 16 | CPU tier (only if the owner says yes) | design file first, `docs/design/cpu_tier_plan.md`, then lanes | | | 10; **OWNER** question 1 |
+
+**The chart (lane 15).** One Deployment per Celery queue group of the standard layout; a KEDA
+`ScaledObject` per queue with the Redis Lists scaler: `address` (the Valkey service), `listName` = the
+queue name, `activationListLength: 0`, `listLength` per kind, `databaseIndex`, `enableTLS` when the
+queue URL is `rediss` (`src/config/queue.py` allows only `redis` and `rediss`), and a
+**`TriggerAuthentication`** that reads the Valkey password from a Kubernetes Secret
+(`passwordFromEnv`; the compose stack keeps it in a file, `OP_QUEUE_PASSWORD_FILE`, so the chart mounts
+the Secret and sets that variable). GPU workers `minReplicaCount: 0`; `jobs-beat` 1 replica; Triton plus
+frame engine in one pod with `nvidia.com/gpu: 1`; API Deployment with `API_WORKERS=1` and
+`OP_API_REPLICAS` from the HPA's `maxReplicas` (note below); `db-migrate` as a pre-install and
+pre-upgrade hook Job; a PVC init step in place of `volumes-init`.
+
+**Scale-down must not kill a running long task.** The Redis list length counts only messages not yet
+delivered; with `acks_late` a task that is running (a three-hour library scan, a backup) is invisible to
+the scaler, so KEDA can scale its worker to zero underneath it. The chart therefore sets, per worker
+kind, `terminationGracePeriodSeconds` at least the compose `stop_grace_period` of that kind and the
+worker's soft shutdown (`REMAP_SIGTERM=SIGQUIT`, so running tasks finish), a `cooldownPeriod` longer
+than the typical task, and `minReplicaCount: 1` for the kinds whose tasks outlive any sensible grace
+period (`library_scan`, `backup`, `jobs`). A task longer than the broker's visibility timeout
+(`VISIBILITY_TIMEOUT_S`, 6 h in `src/config/queue.py`) is redelivered, so the docs state the bound. The
+`kind` test of the wave starts a long fake task, forces a scale-down and asserts the task finishes once.
+**Unconfirmed:** KEDA's Redis scaler with Valkey; lane 15 proves the pair, as it did for its other
+parameters.
 
 **Note on API replicas in Kubernetes.** The pool shares divide totals by `API_WORKERS *
 OP_API_REPLICAS`. Under an HPA the replica count changes. The chart sets `OP_API_REPLICAS` to the HPA's
-`maxReplicas`, which gives each pod a conservative share and never exceeds the totals. Lane 13 documents
+`maxReplicas`, which gives each pod a conservative share and never exceeds the totals. Lane 15 documents
 this; there is no dynamic re-split.
 
-**Postgres for scale (lane 13 docs).**
+**Postgres for scale (lane 15 docs).**
 
-- The five required extensions (section 1.6) are common on managed services. Amazon RDS for PostgreSQL
-  offers `vector` (pgvector) and the contrib ones.
-- **Unconfirmed:** RDS support for PostgreSQL 18 and the pgvector version this code pins; lane 13 checks
-  both.
-- `src/db/roles.py` `prepare_database` runs steps "the owner may not" as the superuser. On RDS the role
-  is `rds_superuser`, not a true superuser. Lane 13 runs `prepare_database` against an RDS-like
-  restriction in a test (a non-superuser role with `CREATEROLE`) before the chart claims RDS support.
-- Without RDS, CloudNativePG with the same pinned image is the documented path.
+- The database is the vchord image of lane `c-vchord`: the vector extension needs
+  `shared_preload_libraries='vchord.so'` and a superuser for `CREATE EXTENSION`, and `src/db/roles.py`
+  `prepare_database` runs steps "the owner may not" as that superuser. **No managed service is offered
+  (RDS included):** none was found that lists `vchord` or allows a custom preload library, and
+  `rds_superuser` is not a true superuser. The owner decided this on 5 Dec.
+- The documented path is CloudNativePG running our image (preload library through the cluster's
+  PostgreSQL parameters, superuser access for the bootstrap), or the compose Postgres on a StatefulSet.
+  **Unconfirmed:** whether our image meets CloudNativePG's container-image requirements; lane 15 reads
+  its "container image requirements" page first and, if the image falls short, uses the StatefulSet
+  and says so. The `kind` wave run covers whichever is chosen.
+- `backup-verify-db` and any restore Job use the same image.
 
 **GPU placement for scale.**
 
@@ -1116,15 +1536,23 @@ this; there is no dynamic re-split.
 
 - **Queue model unchanged.** No queue is renamed or removed. Merging is a deployment choice, so every
   layout runs the same task routes (`src/config/task_routes/`).
-- **The `tiny` footprint may need staged ingest.** It is decided by measurement in lane 4, not assumed.
+- **The `tiny` footprint is staged by default.** An all-resident plan is granted only by a measurement
+  on a card held to 3.2 GiB free (section 6.3). A 4 GB laptop is best effort until lane 11.
 - **An 8 GB card for `small` is tight** (the gpu-sizing page already says `minimal` runs about 2 GB over
-  an 8 GB budget). The idle unload and the smaller preload list are what make it fit. Lane 9 proves it
+  an 8 GB budget). The idle unload and the smaller preload list are what make it fit. Lane 10 proves it
   or the bar moves to 10 GB.
+- **This plan depends on lane `c-vchord`.** Its Postgres numbers are provisional until they are
+  re-measured on the vchord image, and no managed Postgres is offered.
+- **Public images carry weights with restrictive licences** (InsightFace non-commercial, MobileCLIP
+  research only). The owner decided on 5 Dec that notices, a clear licence screen and the docs are the
+  answer for a free, open-source project. Anyone who uses an image commercially reads those notices and
+  decides; a paid marketplace listing would be a separate licence matter, outside this plan.
 - **No CPU tier in this plan.** It is a separate decision (question 1).
 - **No new database tables.** The capability document is computed from settings and the serving
-  inventory.
+  inventory, and the idle-unload marker is a deployment-settings document.
 - **No in-process locks.** The idle-unload tick and the sequencer run in the single beat-driven
-  `periodic` task. Cross-process state stays in Postgres (claims, settings).
+  `periodic` task, under the arbiter's advisory lock. Cross-process state stays in Postgres (claims,
+  settings).
 - **Hard memory limits** may kill a task that genuinely needs more. The recycle limit and the measured
   peaks set them, and a killed task is retried by the existing job recovery (the reaper).
 - **Cleanup per lane.** Each lane removes its worktree after merge and reports it. Wave runs remove
@@ -1132,25 +1560,41 @@ this; there is no dynamic re-split.
 
 ---
 
-## 14. Questions for the owner (each with a recommendation)
+## 14. Questions for the owner (ten, each with a recommendation)
 
-1. **CPU-only tier (no NVIDIA GPU).** It needs a CPU decode path in the frame engine and Triton's ONNX
-   Runtime backend; Immich shows it works at low speed. *Recommendation:* not now. Ship the GPU
-   footprints first. Plan the CPU tier after lane 9's numbers, aiming at cheap CPU droplets and NAS
-   boxes.
-2. **One worker image with ffmpeg.** Fold the media image into the main image, so the label reads AGPL
-   and GPL like the media image does today. *Recommendation:* yes. It is one image fewer and the
+Three earlier questions are answered (owner, 5 Dec; see the top of this file): managed Postgres is not a
+target, the models ship with visible licence notices, and a 6 GB card is the recommended minimum with a
+4 GB card as staged, best effort.
+
+1. **Machines with no NVIDIA GPU, and listings on cheap plans.** Build a CPU mode, and may the
+   DigitalOcean and Vultr listings show a "needs a GPU" page on CPU plans? *Recommendation:* no CPU
+   mode now (plan it after lane 10's numbers). Until then the listings are limited to GPU plans, or held,
+   because a listing that installs and then refuses may fail the vendors' review.
+2. **Where video-playback preparation runs on a home box.** Put `media_remux` in the fast worker (3
+   slots), so a long photo import never blocks playback? *Recommendation:* yes, as section 5.2 says.
+3. **Publish the ONNX files** of the default install's models (PE, YOLO, PP-OCR, SCRFD, ArcFace), each
+   with its licence text beside it, so a first boot skips the 13 GB export image? *Recommendation:* yes.
+   It cuts the first boot on every cloud and store install; the licence notices are already decided.
+4. **One image per GPU type, or one for newer cards.** Four cloud images (T4, A10G, L4, L40S), or two
+   (T4, and one for Ampere and newer using TensorRT's compatibility mode)? *Recommendation:* measure in
+   lane 13 and default to two if the speed loss is under 10 percent.
+5. **The AWS account.** Which project account owns the public S3 bucket for the launch-stack template
+   (AWS only accepts an S3 link), the copied images in each region and the per-release build bill, and
+   in which regions? *Recommendation:* a dedicated project account; us-east-1, us-west-2, eu-west-1.
+   This needs your decision and your billing.
+6. **One main image with ffmpeg.** Fold the media image into the main image, so its licence label reads
+   AGPL and GPL like the media image does today? *Recommendation:* yes. It is one image fewer and the
    precondition for the merged home worker.
-3. **API worker cap for `standard`.** Lower it from `min(nproc, 32)` to `min(nproc, 8)`.
-   *Recommendation:* yes, if lane 9's latency check shows no loss. It frees about 9.6 GiB on this host.
-4. **Publish ONNX files of models whose licence allows it** (PE, YOLO, PP-OCR) so first boots skip the
-   13 GB export image. *Recommendation:* yes for those three. Keep the InsightFace and MobileCLIP
-   weights on today's download path.
-5. **Public cloud box.** It ships with the HTTPS edge on and sign-in required, with SECURITY.md updated.
-   *Recommendation:* yes, with an optional allow-list CIDR parameter and the setup link only in the
-   SSH login banner.
-6. **Terraform beside CloudFormation.** *Recommendation:* CloudFormation only at first, since it is
-   what the "launch stack" link needs. Add the Terraform module when a user asks.
-7. **Marketplace accounts.** AWS Marketplace and DigitalOcean vendor registration need your identity
-   and tax details. *Recommendation:* start with the public AMIs and the "launch stack" link, which
-   need no seller account. Register once the home footprints have shipped.
+7. **Web workers on a big box.** Lower the API worker cap for `standard` from 32 to 8?
+   *Recommendation:* yes, if lane 10's latency check shows no loss. It frees about 9.6 GiB on this host.
+8. **A public cloud box.** Ship it with the HTTPS edge on, sign-in required, an optional allow-list
+   parameter that defaults to open, and the setup link only in the login banner (72 hours, re-issued
+   with `./openprocessor user setup-link`), with SECURITY.md changed in the same commit?
+   *Recommendation:* yes.
+9. **Seller registrations and one listing.** Register as an AWS Marketplace, DigitalOcean and Vultr
+   seller (your identity and tax details), and list OpenProcessor and Cropwright as one product?
+   *Recommendation:* start with the public images and the launch-stack link, which need no seller
+   account; register once the home footprints have shipped; one listing, because Cropwright has no
+   backend of its own.
+10. **Terraform beside CloudFormation.** *Recommendation:* CloudFormation only at first, since the
+    launch-stack link needs it. Add the Terraform module when a user asks.
