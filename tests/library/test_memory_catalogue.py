@@ -433,10 +433,11 @@ def test_the_stand_in_producers_carry_the_facts_the_real_ones_do() -> None:
 
 
 def _yearly(n: int, year: int) -> list[tuple[dt.date, dt.date, int, int]]:
-    """``n`` candidates of two days each, all in ``year``, each holding two photos of the world."""
+    """``n`` candidates of two days each, all in ``year``, each holding three photos of the world
+    (the three distinct moments an event or trip needs under ``small_profile``)."""
     return [
         (dt.date(year, 1, 1) + dt.timedelta(days=9 * i), dt.date(year, 1, 2) + dt.timedelta(days=9 * i),
-         1 + i % 7, 2 + i % 7)
+         1 + i % 6, 3 + i % 6)
         for i in range(n)
     ]  # fmt: skip
 

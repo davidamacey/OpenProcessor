@@ -190,7 +190,9 @@ def test_two_noted_events_merged_by_late_photos_are_both_kept_with_their_own_pho
     w: PeopleWorld,
 ) -> None:
     _burst(w, 1, 12, DAY1)
-    _burst(w, 100, 12, DAY1 + dt.timedelta(hours=4))
+    # more than the same-day merge gap (``SAME_DAY_MERGE_GAP``, 4 h) after the first burst ends, so only the
+    # late photos below join the two
+    _burst(w, 100, 12, DAY1 + dt.timedelta(hours=4, minutes=30))
     _build(w)
     first, second = sorted(_events(w))
     for key in (first, second):
@@ -198,7 +200,7 @@ def test_two_noted_events_merged_by_late_photos_are_both_kept_with_their_own_pho
     own = {k: _held(w, k) for k in (first, second)}
     late = [w.photo(200 + n) for n in range(9)]
     for n, key in enumerate(late):
-        at = DAY1 + dt.timedelta(minutes=37 + 25 * n)
+        at = DAY1 + dt.timedelta(minutes=37 + 28 * n)
         w.sql(
             'UPDATE photo_state SET taken_local = %s, taken_utc = %s WHERE photo_key = %s',
             at,
