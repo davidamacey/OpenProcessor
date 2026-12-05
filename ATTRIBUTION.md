@@ -329,16 +329,16 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ### Repository Information
 - **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `icalendar` 7.3.2 (https://github.com/collective/icalendar),
   `recurring-ical-events` 3.8.2 (https://github.com/niccokunzmann/python-recurring-ical-events), `x-wr-timezone` 2.0.1
-  (https://github.com/niccokunzmann/x-wr-timezone), `holidays` 0.109 (https://github.com/vacanza/holidays), `tzdata` 2026.6
+  (https://github.com/niccokunzmann/x-wr-timezone), `holidays` 0.109 (https://github.com/vacanza/holidays), `pycountry` 26.2.16 (https://github.com/pycountry/pycountry), `tzdata` 2026.6
   (https://github.com/python/tzdata)
 - **Licenses:** `icalendar` BSD-2-Clause; `recurring-ical-events` LGPL-3.0-or-later; `x-wr-timezone` LGPL-3.0; `holidays` MIT;
-  `tzdata` Apache-2.0. The two LGPL packages are installed as unmodified libraries and imported, not vendored or changed;
+  `pycountry` LGPL-2.1-only; `tzdata` Apache-2.0. The three LGPL packages are installed as unmodified libraries and imported, not vendored or changed;
   a deployment can replace them with another version of the same package.
 
 ### Usage in This Project
 - `src/services/library/calendar/ics.py` reads an ICS file or link with `icalendar` and lists the occurrences of its repeating
   entries with `recurring-ical-events`; `src/domain/holidays.py` asks `holidays` for the public holidays of the library's
-  country. No holiday date or ICS parser is written in this repository.
+  country and names its countries and regions with `pycountry` (ISO 3166-1 and 3166-2) for the settings picker. No holiday date or ICS parser is written in this repository.
 
 ---
 

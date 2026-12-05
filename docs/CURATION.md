@@ -1342,6 +1342,11 @@ date order, with English names. Moved days ("observed" holidays) are left out: a
 Two holidays on one date are two rows. With no country set the list is empty and `country` is null; a
 country or region the holiday data does not know answers `422 holiday_place_unsupported`. The dates come from
 the open-source `holidays` package; none is written in this repository.
+`GET {L}/holiday-countries` lists the countries the setting can name (`code` and the `name` a person reads, in name
+order) and `GET {L}/holiday-countries/{country}/regions` the regions of one that have holidays of their own (an empty
+list for a country without any; `422 holiday_place_unsupported` for an unknown country). The names come from ISO 3166
+through `pycountry`; a region the standard does not name (a few are coded by name) is listed by its code. The
+settings page uses both lists to pick a country and region by name.
 
 ## Memories
 
@@ -2424,6 +2429,14 @@ findings and never scans or hashes. A file still being copied in (modified withi
 seconds) is worded as waiting to be imported until the next pass queues it. A `checksum_mismatch` whose bytes another
 photo holds names that photo; the nightly job writes a finding or a check stamp only for a photo whose content is still
 the one it read, so a refresh that commits meanwhile is never undone by a stale finding.
+
+**Photos edited in place on a source nobody runs.** The hourly source scan and the health run also compare the version
+(`<mtime_ns>:<size>`) of each listed file with the version its photo stored. A file that shows an edit (a different stored
+version, or no stored version and a file newer than the photo; bit rot that keeps the old time is no edit) is put in its
+source's ingest queue and the source's run is started, so the photo is refreshed (same `image_id`, album and name state kept)
+even when the source has no watch and no schedule. At most 1,000 files are queued per scan, a file changed in the last 5
+seconds waits for the next one, and a file whose run refused it is not queued again. The job's result counts `edited`,
+`edits_queued` and `edit_runs`.
 
 The check only reports: it never repairs, moves or deletes a file. The unknown, missing-in-folder and unmounted findings come
 from the source scan, which already holds the listing; the job `library_health` adds the kept originals the store lost, the

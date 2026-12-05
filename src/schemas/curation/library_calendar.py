@@ -381,4 +381,30 @@ class Holidays(LibraryResponse):
     holidays: list[Holiday]
 
 
+class HolidayPlace(LibraryResponse):
+    model_config = example(code='PT', name='Portugal')
+
+    code: str = Field(
+        description='What the library setting stores: an ISO 3166-1 alpha-2 country code, or a region code.'
+    )
+    name: str = Field(
+        description='What a person reads. A few regions are coded by their name, so the code is the name.'
+    )
+
+
+class HolidayCountries(LibraryResponse):
+    model_config = example(countries=[sample(HolidayPlace)])
+
+    countries: list[HolidayPlace] = Field(description='Every country with holidays, in name order.')
+
+
+class HolidayRegions(LibraryResponse):
+    model_config = example(country='US', regions=[{'code': 'CA', 'name': 'California'}])
+
+    country: str
+    regions: list[HolidayPlace] = Field(
+        description='The regions of the country with holidays of their own, in name order; empty when it has none.'
+    )
+
+
 WIRE_MODELS = collect_wire_models(__name__, globals())

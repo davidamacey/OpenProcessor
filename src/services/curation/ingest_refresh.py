@@ -38,6 +38,7 @@ from src.db.repos.photo_refresh import (
     PhotoContent,
     PhotoFace,
     Reread,
+    clear_derived_motion,
     clear_refreshed,
     delete_faces,
     faces_of_photos,
@@ -220,7 +221,8 @@ async def refresh_rows(
 
     In this order: the photo lock (rank 5, key order, as ``attach`` takes it next); one read of the photos, which each
     must still be what the ingest resolved (else ``changed``); the faces they have; the delete of what the old pixels
-    made (:func:`~src.db.repos.photo_refresh.clear_refreshed`) and of the old frame vectors; the new content with this
+    made (:func:`~src.db.repos.photo_refresh.clear_refreshed`), of a derived motion clip's rows
+    (:func:`~src.db.repos.photo_refresh.clear_derived_motion`) and of the old frame vectors; the new content with this
     transaction as ``added_xid``; the two content findings resolved and the photos stamped checked; the face ledger
     rows ``pending`` that a new photo gets. A photo's ``photo_state``, claims, albums and shares are not touched."""
     outcome = RefreshOutcome()
@@ -256,6 +258,9 @@ async def refresh_rows(
         'geometry_changed': [r.resolved.photo_key for r in live if r.geometry_changed],
     }
     await clear_refreshed(session, project, keys, PIXEL_EDGE_KINDS, scopes=scopes)
+    await clear_derived_motion(
+        session, {r.resolved.photo_key: r.image_id for r in live}, project_key=lock_key
+    )
     await clear_frame_vectors(session, project, lock_key, keys)
     await update_photo_contents(session, project, [(r.resolved.photo_key, r.content) for r in live])
     await resolve_for_photos(session, project, CONTENT_FINDING_KINDS, keys)

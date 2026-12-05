@@ -15169,6 +15169,95 @@
         "title": "Holiday",
         "type": "object"
       },
+      "HolidayCountries": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "countries": [
+              {
+                "code": "PT",
+                "name": "Portugal"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "countries": {
+            "description": "Every country with holidays, in name order.",
+            "items": {
+              "$ref": "#/components/schemas/HolidayPlace"
+            },
+            "title": "Countries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "title": "HolidayCountries",
+        "type": "object"
+      },
+      "HolidayPlace": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "code": "PT",
+            "name": "Portugal"
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "What the library setting stores: an ISO 3166-1 alpha-2 country code, or a region code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "description": "What a person reads. A few regions are coded by their name, so the code is the name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "HolidayPlace",
+        "type": "object"
+      },
+      "HolidayRegions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "country": "US",
+            "regions": [
+              {
+                "code": "CA",
+                "name": "California"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "regions": {
+            "description": "The regions of the country with holidays of their own, in name order; empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/HolidayPlace"
+            },
+            "title": "Regions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "country",
+          "regions"
+        ],
+        "title": "HolidayRegions",
+        "type": "object"
+      },
       "Holidays": {
         "additionalProperties": false,
         "examples": [

@@ -80,3 +80,41 @@ def test_no_transaction_is_open_while_the_names_are_worked_out(
     monkeypatch.setattr(holiday_list, 'holidays_in', spy)
     asyncio.run(holiday_list.holidays_of_year(NO_SESSION, PROJECT, 2026))
     assert seen == [False]
+
+
+def test_the_place_routes_are_mounted() -> None:
+    paths = {
+        (m, r.path)
+        for r in api_routes(app)
+        for m in r.original_route.methods
+        if 'holiday-countries' in r.path
+    }
+    assert paths == {
+        ('GET', '/curation/projects/{project}/library/holiday-countries'),
+        ('GET', '/curation/projects/{project}/library/holiday-countries/{country}/regions'),
+    }
+
+
+def test_the_countries_are_named() -> None:
+    served = {c.code: c.name for c in holiday_list.countries().countries}
+    assert served['PT'] == 'Portugal'
+    assert served['US'] == 'United States'
+
+
+def test_the_regions_of_a_country_are_named() -> None:
+    answer = asyncio.run(holiday_list.regions_of('US'))
+    assert answer.country == 'US'
+    assert {r.code: r.name for r in answer.regions}['CA'] == 'California'
+
+
+def test_a_country_without_regions_is_an_empty_list() -> None:
+    assert asyncio.run(holiday_list.regions_of('AL')).regions == []
+
+
+def test_regions_of_an_unknown_country_are_refused() -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(holiday_list.regions_of('ZZ'))
+    assert (raised.value.status_code, raised.value.detail['error']) == (
+        422,
+        'holiday_place_unsupported',
+    )

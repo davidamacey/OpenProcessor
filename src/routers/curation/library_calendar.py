@@ -5,7 +5,7 @@ Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-
 set it reconnects that account: there is no other reconnect route) and answers the consent address;
 ``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
 to. ``POST {L}/calendar/accounts/caldav`` connects a CalDAV server by address, user name and password (the
-password is written once and never served). ``GET {L}/holidays`` lists the holidays of a year for the library's country. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+password is written once and never served). ``GET {L}/holidays`` lists the holidays of a year for the library's country; ``GET {L}/holiday-countries`` and ``GET {L}/holiday-countries/{country}/regions`` list the countries and regions the holiday setting can name. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
 
 ``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
 without echoing that body (:class:`_NoEchoRoute`).
@@ -44,6 +44,8 @@ from src.schemas.curation.library_calendar import (
     CalendarSourcesPatch,
     GoogleCompleteRequest,
     GoogleStartRequest,
+    HolidayCountries,
+    HolidayRegions,
     Holidays,
     HolidaysQuery,
     IcsUrlRequest,
@@ -358,3 +360,24 @@ async def list_holidays(q: Annotated[HolidaysQuery, Query()], session: DbSession
     an empty list with a null country while none is set, 422 `holiday_place_unsupported` when the set
     country or region is not one the holiday data knows."""
     return await holiday_list.holidays_of_year(session, current_project_id(), q.year)
+
+
+@router.get(
+    '/library/holiday-countries', response_model=HolidayCountries, tags=[TAG], dependencies=LIBRARY
+)
+async def list_holiday_countries() -> HolidayCountries:
+    """The countries the holiday setting can name, with their display names, in name order."""
+    return holiday_list.countries()
+
+
+@router.get(
+    '/library/holiday-countries/{country}/regions',
+    response_model=HolidayRegions,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_holiday_regions(country: str) -> HolidayRegions:
+    """The regions of `country` with holidays of their own, with display names, in name order (an empty
+    list for a country without any); 422 `holiday_place_unsupported` for a country the holiday data does
+    not know."""
+    return await holiday_list.regions_of(country)

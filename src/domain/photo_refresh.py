@@ -311,7 +311,9 @@ _FOLLOW: Final = (
     'box_state', 'class_opinions', 'item_region_results', 'probe_predictions', 'item_scores',
     'item_projections', 'assist_answers', 'item_notes', 'cluster_memberships', 'job_items',
     'holdout_near_dup_moves',
-    # bundle members are kept current by the metadata scan; the fold and the phone triggers maintain these
+    # bundle members are kept current by the metadata scan (the rows of a clip the front derived from an Android
+    # motion photo are deleted by a refresh, ``clear_derived_motion``, and made again by the motion job); the fold and
+    # the phone triggers maintain the rest
     'photo_files', 'photo_counts', 'sum_deltas', 'phone_sync_marks',
 )  # fmt: skip
 _NA: Final = (

@@ -65,6 +65,7 @@ from src.services.library.health_report import (
     record_scan_findings,
     source_prefix,
 )
+from src.services.library.source_edits import queue_edited_files
 from src.tasks.runtime.context import JobResult
 
 
@@ -95,6 +96,9 @@ class Tally:
     missing: int = 0
     present_again: int = 0
     failed: int = 0
+    edited: int = 0
+    edits_queued: int = 0
+    edit_runs: int = 0
     root_unmounted: list[str] = field(default_factory=list)
 
     def counters(self) -> dict[str, Any]:
@@ -104,6 +108,9 @@ class Tally:
             'missing': self.missing,
             'present_again': self.present_again,
             'failed': self.failed,
+            'edited': self.edited,
+            'edits_queued': self.edits_queued,
+            'edit_runs': self.edit_runs,
             'root_unmounted': list(self.root_unmounted),
         }
 
@@ -480,12 +487,15 @@ async def scan_sources(
     prefixes: list[str] = []
     source_ids = {source.name: source.source_id for source in sources}
     read: list[tuple[RootReading, list[Gone]]] = []
+    by_name = {source.name: source for source in sources}
+    listed_present: list[tuple[IngestSource, list[str]]] = []
     for root in roots:
         if ctx.cancelled():
             return JobResult({'cancelled': True})
         if (reading := await _read_root(ctx, client, project_id, root, tally)) is None:
             continue
         prefixes.append(root.prefix)
+        listed_present.append((by_name[root.name], sorted(reading.present_keys & reading.listing)))
         gone += reading.gone
         back |= reading.back
         unknown |= reading.unknown
@@ -507,6 +517,11 @@ async def scan_sources(
     for found, gone_here in read:
         found.missing = [MissingPhoto(g.photo_key, g.key) for g in gone_here if g.key not in moved]
     await record_scan_findings(ctx, project_id, [found for found, _ in read], tally.root_unmounted)
+    for source, keys in listed_present:
+        edits = await queue_edited_files(ctx, project_id, source, keys)
+        tally.edited += edits.edited
+        tally.edits_queued += edits.queued
+        tally.edit_runs += edits.run_started
     return JobResult(tally.counters(), with_errors=tally.failed > 0)
 
 

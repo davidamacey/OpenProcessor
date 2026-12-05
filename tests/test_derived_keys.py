@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from src.domain import derived_keys as dk
-from src.domain.storage_keys import crop_key, make_key, raw_preview_key, rust_key
+from src.domain.storage_keys import crop_key, make_key, motion_clip_key, raw_preview_key, rust_key
 
 
 CASES = json.loads(
@@ -144,3 +144,12 @@ def test_the_cache_key_is_twelve_hex_of_the_content_hash_else_of_the_file_finger
 def test_the_hex_form_gives_the_same_key() -> None:
     assert dk.cache_key_of_hex(SHA.hex(), IMOHASH.hex()) == dk.cache_key(SHA, IMOHASH)
     assert dk.cache_key_of_hex(None, IMOHASH.hex()) == dk.cache_key(None, IMOHASH)
+
+
+def test_the_derived_motion_clip_is_named_as_the_front_keeps_it() -> None:
+    # native/op_api/src/photo_path/motion_photo.rs keeps it as projects/<key>/derived/thumbs/<image id>/motion.mp4
+    assert (
+        motion_clip_key(12, 'a' * 32) == f'store/projects/12/derived/thumbs/{"a" * 32}/motion.mp4'
+    )
+    with pytest.raises(ValueError, match='32 lowercase hex'):
+        motion_clip_key(12, 'not-an-id')

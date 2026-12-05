@@ -39,13 +39,13 @@
     SEARCH_TRANSLATION_LABELS,
     VLM_TITLES_LABELS,
     languageName,
-    regionName,
     wordsOf,
   } from './calendarLabels';
   import {
     HIDE_LOW_QUALITY_HELP,
     HIDE_LOW_QUALITY_LABEL,
   } from '$lib/library/lowQualityWords';
+  import HolidayPlacePicker from './HolidayPlacePicker.svelte';
   import HomePlacePicker from './HomePlacePicker.svelte';
   import RankingSection from './RankingSection.svelte';
   import SettingSwitch from './SettingSwitch.svelte';
@@ -419,38 +419,14 @@
           onpick={(key, name) => setHome(key, name)}
         />
         <form class="flex flex-col gap-3" onsubmit={saveHoliday}>
-          <label class="block text-body">
-            <span class="mb-1 block text-meta text-fg-2">Holiday country code</span>
-            <input
-              class="input w-32 touch:min-h-11"
-              type="text"
-              maxlength="2"
-              placeholder="PT"
-              autocomplete="off"
-              bind:value={country}
-              oninput={() => (country = country.toUpperCase())}
-              data-testid="setting-holiday-country"
-            />
-            <span class="mt-1 block text-meta text-fg-2">
-              {country.length === 2
-                ? regionName(country)
-                : 'The two-letter country code, for example PT for Portugal. Leave empty for no holidays.'}
-            </span>
-          </label>
-          <label class="block text-body">
-            <span class="mb-1 block text-meta text-fg-2">Holiday region code</span>
-            <input
-              class="input w-48 touch:min-h-11"
-              type="text"
-              maxlength="16"
-              autocomplete="off"
-              bind:value={subdivision}
-              data-testid="setting-holiday-subdivision"
-            />
-            <span class="mt-1 block text-meta text-fg-2">
-              Optional. The region's code, for holidays that only apply in one region.
-            </span>
-          </label>
+          <HolidayPlacePicker
+            country={country || null}
+            region={subdivision || null}
+            onchange={(next, nextRegion) => {
+              country = next ?? '';
+              subdivision = nextRegion ?? '';
+            }}
+          />
           <div>
             <Button
               type="submit"

@@ -253,13 +253,13 @@ compares its keys with `{e.table for e in CATALOGUE}` and fails on any differenc
 | `photo_exclusions` | follow (re-fold) | Human `exclusion_forced` and `exclusion_released` claims win; the sweep re-decides the rest |
 | `near_dup_members`, `near_dup_edges`, `near_dup_pending`, `near_dup_groups` | rederive | `enqueue_pending(session, project, 'image', [image_id], 'added')` in the transaction (`ingest_index.py:876-879`). Human `duplicate_verdict` claims are kept |
 | `vector_gaps` | rederive | The photo's photo-subject vectors and gaps are deleted in every space, then the frame vector is inserted in the transaction. Ingest writes only the primary space, so a space that is not primary has no vector for the photo until the beat's backfill (`op.periodic.embedding_backfill`, `OP_EMBEDDING_BACKFILL_S`) finds the missing row and embeds it from the new pixels; the same backfill fills the box vectors of the items a claim holds that the run did not find again (`clear_held_box_vectors` deletes them in the refresh transaction) |
-| `photo_files` | follow (metadata scan) | Bundle members (sidecar, RAW, motion, edited copy) are separate files the library metadata scan keeps current (`gallery.py:311-336`). The primary file's refresh does not touch them |
+| `photo_files` | follow (metadata scan) | Bundle members (sidecar, RAW, motion, edited copy) are separate files the library metadata scan keeps current (`gallery.py:311-336`). The primary file's refresh does not touch them, except the `motion` row of a clip the front derived from an Android motion photo (decision of 5 Dec 2026, section 13): `clear_derived_motion` deletes it, and the motion job writes it again when the new file still is one. An Apple Live Photo's clip is a member file with its own key and stays |
 | `library_health_findings` | refresh | `resolve_for_photos(..., ['missing_original', 'checksum_mismatch'], [photo_key])` and `mark_checked` in the transaction |
 | `photo_provenance`, `photo_exposure`, `featured_log`, `smart_album_overrides`, `library_import_items`, `automation_runs`, `share_link_photos`, `share_activity`, `share_contributions`, `entity_state`, `dataset_export_photos`, `dataset_import_images`, `membership_state`, `memory_member_details`, `memory_details`, `memory_chapters`, `memory_timelines`, `memory_surfaced`, `render_members`, `print_members`, `ingest_source_files` | keep | User state, history and documents made earlier. `ingest_source_files.image_id` is unchanged |
 | `entities`, `event_details`, `event_meanings`, `meaning_details`, `person_details`, `person_links`, `person_share_optouts`, `album_shares` | keep | Keyed by entity, not by photo content |
 | `photo_counts`, `sum_deltas` | follow | Maintained by the fold |
 | `phone_sync_marks` | follow | Triggers (section 4.7) |
-| `library_videos`, `video_frames`, `video_object_tracks`, `video_face_tracks`, `video_captions`, `video_highlights`, `video_caption_text`, `video_playables`, `media_tracks`, `media_track_points`, `motion_clips` | na | Videos are refused (rule 3). A Live photo's clip is its own file |
+| `library_videos`, `video_frames`, `video_object_tracks`, `video_face_tracks`, `video_captions`, `video_highlights`, `video_caption_text`, `video_playables`, `media_tracks`, `media_track_points`, `motion_clips` | na | Videos are refused (rule 3). A Live photo's clip is its own file; the facts row of a derived Android clip goes with its `photo_files` row (`clear_derived_motion`) |
 | `storage_tree_links`, `erasure_jobs` | na | Uploads only, and the job's own row |
 
 Files that are not rows:
@@ -676,3 +676,28 @@ The independent review of 3 Dec raised findings 1 to 22.
 21. Disagree: `upload_admission.py:74-81` resolves the photo a member belongs to by its wire id, which is
     identity, not content. A stable id makes that answer right.
 22. Agree: the API contract lines are in lane W.
+
+
+## 13. Owner decisions of 5 Dec 2026
+
+**A photo that stops being a motion photo after an edit (task 110).** The photo keeps its `image_id`, so it keeps its
+derived folder name. The refresh already erased the folder through the front's `forget_derived(image_ids)` (the clip
+`projects/<key>/derived/thumbs/<image id>/motion.mp4` is inside it), but the `photo_files` `motion` row and the
+`motion_clips` row stayed, so the photo kept its Live flag and a clip route that could not answer. `refresh_rows` now calls
+`clear_derived_motion` after `clear_refreshed`: two set deletes that match the exact derived key
+(`storage_keys.motion_clip_key`), so an Apple Live Photo's member `.mov` is never touched. The refresh also clears the
+analysis ledger, so `library_motion_photos` reads the photo again and writes both rows back when the edited file is
+still a motion photo.
+
+**Edits on a source nobody runs.** A source with the watch and the schedule off never saw an edit in place: the health
+check only flags `checksum_mismatch`, and the version comparison above ran only inside an ingest run (found on the
+combined library, source `ek14-set-v`, photo `069382...`). The hourly `library_source_scan` and the health run share
+`scan_sources`, which already lists every file of each folder source. After its own work it now reads each listed
+present photo's file version (one `stat`), applies `has_edit_evidence` against the stored `source_version` and `created_at`
+(so bit rot that keeps the old time is still no edit), and puts the edited files in the source's queue as the watcher
+does (`src/services/library/source_edits.py`). It then starts the source's one runner with `start_source_run(scan=False)`
+while rows are pending. The refresh itself is the ingest's (`decide_path_identity`, `refresh_rows`, `clear_refreshed`):
+no new pipeline. Bounds: at most 1,000 new queue rows per scan; a file changed in the last 5 seconds waits for the next
+scan; the queue row is idempotent by path and version, so a refused edit is not queued again and starts no run; a run
+that cannot start because another holds the project is tried again by the next scan while rows are pending. The result of the
+job gains `edited`, `edits_queued` and `edit_runs`.

@@ -245,6 +245,10 @@ async def test_an_edit_in_place_refreshes_the_same_photo_and_forgets_its_derived
     assert photo_key in record_rows.vectors_of(
         'frame_space'
     )  # written again after the old one went
+    assert dict(record_rows.calls)['clear_derived_motion'] == {photo_key: first.image_id}, (
+        'a photo that is no motion photo after the edit must not keep serving its old clip'
+    )
+    assert names.index('clear_derived_motion') > names.index('clear_refreshed')
 
 
 @pytest.mark.asyncio

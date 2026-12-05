@@ -142,12 +142,3 @@ export function languageName(code: string, locale?: string): string {
     return code;
   }
 }
-
-/** A two-letter country code as its name ("PT" is "Portugal"); anything else as typed. */
-export function regionName(code: string, locale?: string): string {
-  try {
-    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
