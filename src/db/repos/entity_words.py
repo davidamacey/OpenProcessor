@@ -130,6 +130,19 @@ FIND_COLLECTIONS = text(
 )
 
 
+def title_match(key: str, name: str) -> str:
+    """The conjunct that keeps the collections whose title begins with the words of ``:title_q`` (the
+    string :func:`src.domain.title_words.title_prefix_query` makes): the candidates come from the word
+    index through ``op_collections_matching`` (one probe of ``ix_entity_state_words``), then the title
+    alone is checked, since the index also holds the description and the note. ``key`` is the column of
+    the entity key and ``name`` the column of the title in the statement."""
+    query = f"to_tsquery('{SEARCH_CONFIG}', :title_q)"
+    return (
+        f'{key} IN (SELECT tm.entity_key FROM public.op_collections_matching({query}) '  # nosec B608  constant fragments; the words are bound
+        f"AS tm(entity_key)) AND to_tsvector('{SEARCH_CONFIG}', coalesce({name}, '')) @@ {query}"
+    )
+
+
 @dataclass(frozen=True)
 class CollectionRow:
     """A collection whose words match: ``snippet`` is the matching line of its note or description,

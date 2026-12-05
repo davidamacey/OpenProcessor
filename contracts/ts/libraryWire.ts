@@ -2331,6 +2331,7 @@ export interface MemoriesBuildRequest {
 export interface MemoriesQuery {
   cursor: string | null;
   limit: number;
+  q: string | null;
   state: string | null;
   kind: string | null;
   stage: string | null;
@@ -4871,6 +4872,12 @@ export interface TitleRequest {
 export interface TitleRequests {
   items: TitleRequest[];
   next_cursor: string | null;
+}
+
+export interface TitledPageQuery {
+  cursor: string | null;
+  limit: number;
+  q: string | null;
 }
 
 export interface Today {

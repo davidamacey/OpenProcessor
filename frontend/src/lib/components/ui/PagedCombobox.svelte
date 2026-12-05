@@ -1,11 +1,12 @@
 <script lang="ts">
   /**
    * A searchable picker over a list the server pages: an editable combobox with a listbox popup
-   * (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/). Typing filters the rows already read; a
-   * sentinel at the foot of the listbox reads the next page by itself as the rows are scrolled
-   * (`infiniteScroll`), and keeps reading while a filter leaves the listbox short, so there is no
-   * button to press. Down opens and moves, Up moves, Enter picks, Escape closes (a second Escape
-   * clears the typed words). The first row, `noneLabel`, clears the choice.
+   * (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/). The server filters: typing calls `onquery`
+   * with the typed words after a pause (at once when they are cleared), and the parent serves the
+   * matching rows as `options`; the box filters nothing itself. A sentinel at the foot of the listbox
+   * reads the next page by itself as the rows are scrolled (`infiniteScroll`), so there is no button
+   * to press. Down opens and moves, Up moves, Enter picks, Escape closes (a second Escape clears the
+   * typed words). The first row, `noneLabel`, clears the choice.
    */
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -29,6 +30,8 @@
     loading?: boolean;
     error?: unknown;
     onmore: () => void | Promise<void>;
+    /** The typed words changed (trimmed; empty when cleared): serve the rows that match them. */
+    onquery: (words: string) => void;
     onchange: (id: string | null) => void;
     testid?: string;
   }
@@ -42,6 +45,7 @@
     loading = false,
     error = null,
     onmore,
+    onquery,
     onchange,
     testid,
   }: Props = $props();
@@ -53,12 +57,28 @@
   let active = $state(0);
   let input = $state<HTMLInputElement | null>(null);
 
-  const chosenText = $derived(options.find((o) => o.id === value)?.text ?? null);
-  const needle = $derived(query.trim().toLowerCase());
+  /** A filtered list may not hold the chosen row, so the text of the last pick is kept. */
+  let pickedText = $state<{ id: string; text: string } | null>(null);
+  const chosenText = $derived(
+    options.find((o) => o.id === value)?.text ??
+      (pickedText?.id === value ? pickedText.text : null),
+  );
+  const needle = $derived(query.trim());
   const rows = $derived<ComboOption[]>([
     ...(needle === '' ? [{ id: '', text: noneLabel }] : []),
-    ...options.filter((o) => o.text.toLowerCase().includes(needle)),
+    ...options,
   ]);
+  const QUERY_PAUSE_MS = 250;
+  let pause: ReturnType<typeof setTimeout> | null = null;
+  function ask(words: string, now: boolean): void {
+    if (pause !== null) clearTimeout(pause);
+    pause = null;
+    if (now) onquery(words);
+    else pause = setTimeout(() => onquery(words), QUERY_PAUSE_MS);
+  }
+  $effect(() => () => {
+    if (pause !== null) clearTimeout(pause);
+  });
   const shown = $derived(open ? query : (chosenText ?? ''));
 
   function show(): void {
@@ -70,9 +90,13 @@
   }
   function close(): void {
     open = false;
-    query = '';
+    if (query !== '') {
+      query = '';
+      ask('', true);
+    }
   }
   function pick(row: ComboOption): void {
+    pickedText = row.id === '' ? null : row;
     onchange(row.id === '' ? null : row.id);
     close();
   }
@@ -80,6 +104,7 @@
     query = e.currentTarget.value;
     open = true;
     active = 0;
+    ask(query.trim(), query.trim() === '');
   }
   function onKeydown(e: KeyboardEvent): void {
     if (e.key === 'ArrowDown') {
@@ -99,7 +124,10 @@
       e.preventDefault();
       e.stopPropagation();
       if (open && query === '') close();
-      else query = '';
+      else {
+        query = '';
+        ask('', true);
+      }
     }
   }
   $effect(() => {
@@ -171,7 +199,7 @@
           <span class="min-w-0 flex-1 truncate">{row.text}</span>
         </li>
       {/each}
-      {#if rows.length === (needle === '' ? 1 : 0) && !hasMore && !loading}
+      {#if options.length === 0 && !hasMore && !loading}
         <li role="presentation" class="px-3 py-2 text-meta text-fg-2">
           No {noun} match.
         </li>

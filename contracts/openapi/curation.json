@@ -109031,7 +109031,7 @@
     },
     "/curation/projects/{project}/library/albums": {
       "get": {
-        "description": "The albums: the Favourites album first (on the first page, besides `limit` albums), then the\nalbums with the most photos.",
+        "description": "The albums: the Favourites album first (on the first page, besides `limit` albums), then the\nalbums with the most photos. `q` keeps the albums whose title has a word beginning with each typed\nword (Favourites is one of them when its title does); the total counts the albums kept.",
         "operationId": "list_albums_curation_projects__project__library_albums_get",
         "parameters": [
           {
@@ -109071,6 +109071,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+              "title": "Q"
             }
           }
         ],
@@ -118084,7 +118103,7 @@
     },
     "/curation/projects/{project}/library/memories": {
       "get": {
-        "description": "The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out\nmeans the ready ones; `draft` lists what still collects photos). Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen (`is_new` is what it was before this\ncall) unless `mark_seen` is false.",
+        "description": "The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out\nmeans the ready ones; `draft` lists what still collects photos). Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen (`is_new` is what it was before this\ncall) unless `mark_seen` is false. `q` keeps the memories whose title has a word beginning with each typed\nword; `total` follows it, `kinds` stays the kinds of the whole list.",
         "operationId": "list_memories_curation_projects__project__library_memories_get",
         "parameters": [
           {
@@ -118124,6 +118143,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+              "title": "Q"
             }
           },
           {

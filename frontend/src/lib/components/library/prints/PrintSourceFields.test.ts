@@ -93,11 +93,11 @@ describe('PrintSourceFields', () => {
     expect(input().getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('filters the rows as you type and keeps reading pages while no row matches', async () => {
+  it('asks the server for what is typed, after a pause, and lists what it serves', async () => {
     api.listAlbums
       .mockResolvedValueOnce({
         albums: [{ album_id: 'a1', title: 'Garden', member_count: 3 }],
-        next_cursor: 'c2',
+        next_cursor: null,
       })
       .mockResolvedValueOnce({
         albums: [{ album_id: 'a2', title: 'Harbour', member_count: 2 }],
@@ -117,12 +117,16 @@ describe('PrintSourceFields', () => {
     input().value = 'harb';
     input().dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(options()).toEqual([]);
-    sentinels.enter();
+    expect(api.listAlbums).toHaveBeenCalledTimes(1);
+    await new Promise((r) => setTimeout(r, 300));
     await settle();
+    expect(api.listAlbums).toHaveBeenCalledTimes(2);
+    expect(api.listAlbums.mock.calls[1][0]).toBeNull();
+    expect(api.listAlbums.mock.calls[1][2]).toBe('harb');
     expect(options()).toEqual([expect.stringContaining('Harbour')]);
     key('Enter');
     expect(form.albumId).toBe('a2');
+    expect(input().value).toContain('Harbour');
   });
 
   it('Escape closes the list without choosing, and the first row clears the choice', async () => {

@@ -31,6 +31,7 @@ from src.domain.calendar_words import UTILITY_MARK
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.memory_stage import READY
 from src.domain.memory_words import SURFACED_LABEL, reason_sentence
+from src.domain.title_words import title_prefix_query
 from src.schemas.curation.library_create import (
     Memories,
     MemoriesQuery,
@@ -155,6 +156,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
     """
     after = _after(q.cursor)
     stage = q.stage or READY
+    title_q = title_prefix_query(q.q)
     e = await eligibility(session, project)
     async with project_tx(session, project):
         rows = await views.list_page(
@@ -165,6 +167,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             stage=stage,
             after=after,
             limit=q.limit + 1,
+            title_q=title_q,
         )
         page = rows[: q.limit]
         keys = [r.entity_key for r in page]
@@ -181,6 +184,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             stage=stage,
             where=e.member_where,
             params=e.params,
+            title_q=title_q,
         )
         by_kind = await views.kind_counts(
             session, project, state=q.state, stage=stage, where=e.member_where, params=e.params

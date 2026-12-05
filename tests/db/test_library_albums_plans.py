@@ -27,6 +27,7 @@ from sqlalchemy.engine import Engine
 from src.db.repos import library_albums as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.title_words import title_prefix_query
 from src.services.curation.list_cursor import cursor_for_row
 from src.services.library import query
 
@@ -209,6 +210,19 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
                 'ix_entity_state_list',
                 repo.album_page(session, project, (500, 0), 51),
                 sorts=True,
+            )
+            # the titled list: the keys come from the word index through ``op_collections_matching`` (a
+            # definer function, whose own plan is that of ``test_entity_words_plans``), joined by key
+            await step(
+                'album list by title',
+                'pk_entity_state|ix_entity_state_list',
+                repo.album_page(session, project, None, 51, title_q=title_prefix_query('n1')),
+                sorts=True,
+            )
+            await step(
+                'album total by title',
+                'pk_entity_state|ix_entity_state_list',
+                repo.album_total(session, project, [], {}, [], title_prefix_query('n1')),
             )
             await step(
                 'album rows with their cover',

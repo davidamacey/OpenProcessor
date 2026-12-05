@@ -21146,6 +21146,20 @@
             "title": "Mark Seen",
             "type": "boolean"
           },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "title": "Q"
+          },
           "stage": {
             "anyOf": [
               {
@@ -44783,6 +44797,54 @@
           "next_cursor"
         ],
         "title": "TitleRequests",
+        "type": "object"
+      },
+      "TitledPageQuery": {
+        "additionalProperties": false,
+        "description": "The paging query of a list a picker filters by what is typed: `q` is the beginnings of the words\nof a title (every word typed must begin a word of it), after trimming; blank means no filter.",
+        "examples": [
+          {
+            "cursor": null,
+            "limit": 100
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "title": "Q"
+          }
+        },
+        "title": "TitledPageQuery",
         "type": "object"
       },
       "Today": {

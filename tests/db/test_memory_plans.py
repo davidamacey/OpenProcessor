@@ -33,6 +33,7 @@ from src.db.repos import (
     library_memory_writes as writes,
 )
 from src.db.session import async_session_factory, project_tx
+from src.domain.title_words import title_prefix_query
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
@@ -423,6 +424,21 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     limit=51,
                 ),
             )
+            # a title query: the keys come from the word index through ``op_collections_matching``
+            await step(
+                'list page by title',
+                'ix_memory_details_period|pk_entity_state',
+                views.list_page(
+                    session,
+                    project,
+                    state=None,
+                    kind=None,
+                    stage='ready',
+                    after=None,
+                    limit=51,
+                    title_q=title_prefix_query('n1'),
+                ),
+            )
             # memory_details holds only this project's memories in the fixture, so its project predicate
             # keeps every row and the plan reads them up to the cap of the LIMIT (no index to name on it);
             # the index the statement is held to is the probe per memory for an eligible photo
@@ -437,6 +453,20 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     where=members_where,
                     params=params,
+                ),
+            )
+            await step(
+                'list total by title',
+                MEMBERS_OF_ENTITY,
+                views.total(
+                    session,
+                    project,
+                    state=None,
+                    kind=None,
+                    stage='ready',
+                    where=members_where,
+                    params=params,
+                    title_q=title_prefix_query('n1'),
                 ),
             )
             await step(

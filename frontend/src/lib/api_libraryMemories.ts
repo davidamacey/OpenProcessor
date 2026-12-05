@@ -40,13 +40,14 @@ export interface MemoriesFilter {
 export const MEMORIES_LIMIT = 50;
 
 /** `GET {L}/memories`: the list route also marks what it returns as seen, unless `mark_seen` is
- *  `false` (a chooser that only lists memories sends it, so nothing it shows loses its "new" mark). */
+ *  `false` (a chooser that only lists memories sends it, so nothing it shows loses its "new" mark).
+ *  `q` keeps the memories whose title has a word beginning with each typed word. */
 export function listMemories(
-  query: MemoriesFilter & { cursor: string | null; mark_seen?: false },
+  query: MemoriesFilter & { cursor: string | null; mark_seen?: false; q?: string },
   signal?: AbortSignal,
 ): Promise<Memories> {
   return apiFetch<Memories>(
-    `${scoped()}/library/memories${qs({ ...query, limit: MEMORIES_LIMIT })}`,
+    `${scoped()}/library/memories${qs({ ...query, q: query.q || null, limit: MEMORIES_LIMIT })}`,
     {},
     signal,
   );

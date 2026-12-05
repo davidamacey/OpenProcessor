@@ -67,7 +67,8 @@ async def list_memories(session: DbSessionDep, q: Annotated[MemoriesQuery, Query
     means the ready ones; `draft` lists what still collects photos). Each count and cover is of
     the photos the library's rules let a memory show now, and `total` counts only the memories that have
     at least one such photo. A memory in the page is marked seen (`is_new` is what it was before this
-    call) unless `mark_seen` is false."""
+    call) unless `mark_seen` is false. `q` keeps the memories whose title has a word beginning with each typed
+    word; `total` follows it, `kinds` stays the kinds of the whole list."""
     try:
         return await detail.list_memories(session, current_project_id(), q)
     except CursorError as exc:

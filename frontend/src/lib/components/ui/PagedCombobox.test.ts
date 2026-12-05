@@ -16,6 +16,7 @@ const props = (over: Record<string, unknown> = {}) => ({
   noun: 'albums',
   hasMore: false,
   onmore: vi.fn(),
+  onquery: vi.fn(),
   onchange: vi.fn(),
   testid: 'combo',
   ...over,
@@ -48,11 +49,27 @@ describe('PagedCombobox', () => {
     expect(onmore).toHaveBeenCalledOnce();
   });
 
-  it('says so when no row matches and nothing more is to come', () => {
-    const el = mountUi(PagedCombobox, props());
+  it('filters nothing itself: the typed words go to onquery after a pause, and cleared words at once', () => {
+    vi.useFakeTimers();
+    const onquery = vi.fn();
+    const el = mountUi(PagedCombobox, props({ onquery }));
     input(el).focus();
-    input(el).value = 'zzz';
+    input(el).value = ' be ';
     input(el).dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(el.querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(onquery).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(300);
+    expect(onquery).toHaveBeenCalledExactlyOnceWith('be');
+    input(el).value = '';
+    input(el).dispatchEvent(new Event('input', { bubbles: true }));
+    expect(onquery).toHaveBeenLastCalledWith('');
+    vi.useRealTimers();
+  });
+
+  it('says so when the server serves no row and nothing more is to come', () => {
+    const el = mountUi(PagedCombobox, props({ options: [] }));
+    input(el).focus();
     flushSync();
     expect(el.textContent).toContain('No albums match.');
   });

@@ -110,9 +110,18 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         return {100: PictureRef('a' * 32, 'a' * 12)}
 
     async def total(
-        _s: Any, _p: Any, *, state: Any, kind: Any, stage: Any, where: Any, params: Any
+        _s: Any,
+        _p: Any,
+        *,
+        state: Any,
+        kind: Any,
+        stage: Any,
+        where: Any,
+        params: Any,
+        title_q: Any,
     ) -> tuple[int, bool]:
         seen['total'] = (tuple(where), dict(params))
+        seen['title_q'] = title_q
         return 1, False
 
     async def mark_seen(*_a: Any, **_k: Any) -> None:
@@ -142,7 +151,10 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
     monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', no_picks)
-    answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
+    answer = asyncio.run(
+        detail.list_memories(None, PROJECT, MemoriesQuery(limit=10, q=' Sum  trip '))  # type: ignore[arg-type]
+    )
+    assert seen['title_q'] == 'Sum:* & trip:*'
     assert [m.title for m in answer.memories] == ['Memory 1']
     assert answer.total == 1
     # every read of a memory's members applies the one member clause, a person's photos by the second rule
