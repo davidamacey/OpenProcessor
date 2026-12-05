@@ -118,15 +118,16 @@ describe('BackupPage', () => {
     expect(loading.getAttribute('aria-busy')).toBe('true');
   });
 
-  it('says what to check after a failed read, beside the served sentence', async () => {
+  it('shows the served sentence of a failed read alone, so the page does not say "try again" twice', async () => {
     vi.mocked(api.getBackupOverview).mockRejectedValue(
-      new ApiError(500, '/x', { detail: 'The overview could not be read.' }),
+      new ApiError(500, '/x', {
+        detail: 'The backup page could not be read. Try again in a moment.',
+      }),
     );
     mountUi(BackupPage);
     await settle();
     const text = byId('error-state-message').textContent!;
-    expect(text).toContain('The overview could not be read.');
-    expect(text).toContain('Check that the server is running');
+    expect(text).toBe('The backup page could not be read. Try again in a moment.');
   });
 
   it('gives a sentence, never a bare status, when the server served none', async () => {
@@ -135,7 +136,10 @@ describe('BackupPage', () => {
     await settle();
     const text = byId('error-state-message').textContent!;
     expect(text).not.toMatch(/answered 502/);
-    expect(text).toContain('Check that the server is running');
+    expect(text).toBe(
+      'The server answered with an error but gave no reason. Check that the server is running, then try again.',
+    );
+    expect(text.match(/try again/gi)).toHaveLength(1);
   });
 
   it('shows the served sentence of a failed read and reads again on Retry', async () => {
