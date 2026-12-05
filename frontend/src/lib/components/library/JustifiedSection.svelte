@@ -41,7 +41,7 @@
     <h2 id="month-{view.bucket.key}" class="text-title font-semibold text-fg-1">
       {view.bucket.label}
       <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums">
-        {plural(view.bucket.count, 'photo')}
+        {plural(view.bucket.count, view.bucket.noun)}
       </span>
     </h2>
     {@render monthActions?.(view.bucket)}

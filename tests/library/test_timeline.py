@@ -250,6 +250,12 @@ async def test_a_photo_the_context_leaves_out_has_no_neighbours(world: dict[str,
             await timeline.neighbours(session, world['project'], 'f' * 32, NeighboursQuery())
 
 
+def test_the_bucket_noun_follows_the_kind_the_list_holds() -> None:
+    assert timeline.bucket_noun('video') == 'video'
+    assert timeline.bucket_noun('photo') == 'photo'
+    assert timeline.bucket_noun(None) == 'photo'
+
+
 def test_bucket_labels_and_the_revision() -> None:
     assert timeline.bucket_label('2019') == '2019'
     assert timeline.bucket_label('2019-06') == 'June 2019'
@@ -287,6 +293,7 @@ async def test_month_buckets_newest_first_and_undated_last(world: dict[str, Any]
     assert [b.key for b in got.buckets] == ['2020-06', '2020-05', '2020-03', 'undated']
     assert {b.key: b.count for b in got.buckets} == _counted(world, lambda t: f'{t:%Y-%m}')
     assert (got.total, got.undated_count) == (PHOTOS, got.buckets[-1].count)
+    assert {b.noun for b in got.buckets} == {'photo'}
     may = got.buckets[1]
     assert (may.label, may.first_taken_local, may.last_taken_local) == (
         'May 2020',

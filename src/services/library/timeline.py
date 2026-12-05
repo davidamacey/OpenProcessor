@@ -408,6 +408,11 @@ def bucket_short_label(key: str) -> str:
     return short if len(key) == 7 else f'{short} {int(key[8:10])}'
 
 
+def bucket_noun(media_kind: str | None) -> str:
+    """The singular word a bucket's count counts: ``video`` for a videos list, else ``photo``."""
+    return 'video' if media_kind == 'video' else 'photo'
+
+
 def buckets_revision(served: Sequence[tuple[str, int]]) -> int:
     """The first 53 bits of a BLAKE2b hash of the served ``(key, count)`` list: it changes exactly
     when a bucket count changes, and fits a JavaScript number."""
@@ -512,11 +517,13 @@ async def timeline_buckets(
             )
         else:
             rows, undated = await _grouped_rows(session, built, q.granularity)
+    noun = bucket_noun(q.media_kind)
     buckets = [
         TimelineBucket(
             key=(key := bucket_key(start, q.granularity)),
             label=bucket_label(key),
             short_label=bucket_short_label(key),
+            noun=noun,
             count=n,
             first_taken_local=_local(first),
             last_taken_local=_local(last),
@@ -529,6 +536,7 @@ async def timeline_buckets(
                 key=UNDATED,
                 label=bucket_label(UNDATED),
                 short_label=bucket_short_label(UNDATED),
+                noun=noun,
                 count=undated,
                 first_taken_local=None,
                 last_taken_local=None,
@@ -548,6 +556,7 @@ __all__ = [
     'PhotoNotInLibraryError',
     'bucket_key',
     'bucket_label',
+    'bucket_noun',
     'bucket_short_label',
     'buckets_revision',
     'context_spec',

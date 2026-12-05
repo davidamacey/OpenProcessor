@@ -641,6 +641,7 @@ class TimelineBucket(LibraryResponse):
         key='2019-06',
         label='June 2019',
         short_label='Jun',
+        noun='photo',
         count=412,
         first_taken_local='2019-06-01T08:00:00',
         last_taken_local='2019-06-30T21:10:00',
@@ -649,6 +650,9 @@ class TimelineBucket(LibraryResponse):
     key: str
     label: str
     short_label: str = Field(description='A mark with little room: `Jun`, `2019`, `Jun 14`.')
+    noun: str = Field(
+        description='What `count` counts, singular: `video` on a list of videos, else `photo`.'
+    )
     count: int
     first_taken_local: str | None
     last_taken_local: str | None

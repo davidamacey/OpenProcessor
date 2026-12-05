@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Pressing Favourite (or any flag) on a photo open in the viewer no longer blanks the picture or switches off the text layer. The write returns a new detail of the same photo; the viewer treated that as a new photo, faded the picture out (the browser fires no second load for the same address, so it never came back), closed Select text, reset the zoom and counted another view. The view now starts again only when the photo's id changes; the Live Photo clip keeps playing too.
+- The month, year and day headings of the Videos list said "142 photos"; they now count with the noun the server serves for the list ("142 videos", "1 video"; "photos" on photo lists).
 - A photo thumbnail on the first screen of the grid is fetched at once and with `fetchpriority="high"` instead of waiting for the lazy-loading check; tiles below the first screen stay lazy.
 - Playing a starter track on the Music page did nothing the first time: a starter track the server has not downloaded yet answers 409 `playable_not_ready`, and the preview button only gave up with a tooltip. The button now shows "Fetching ..." with a spinner, asks again every 3 seconds for up to 5 minutes, and plays the track once it is served.
 

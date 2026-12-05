@@ -4610,6 +4610,7 @@ export interface TimelineBucket {
   key: string;
   label: string;
   short_label: string;
+  noun: string;
   count: number;
   first_taken_local: string | null;
   last_taken_local: string | null;

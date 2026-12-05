@@ -12,6 +12,7 @@ const bucket = {
   key: '2024-06',
   label: 'June 2024',
   short_label: 'Jun',
+  noun: 'photo',
   count: 1,
   first_taken_local: null,
   last_taken_local: null,
