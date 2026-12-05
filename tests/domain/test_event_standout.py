@@ -136,6 +136,37 @@ def test_with_the_member_share_at_zero_no_day_is_joined() -> None:
     assert event_runs(events, standouts(events, off), off) == [(1,), (2,)]
 
 
+def test_a_long_chain_of_notable_days_is_cut_into_memories_of_at_most_run_max_days() -> None:
+    """Eight notable days in a row are three memories (three, three and two days), not one memory of 30 photos
+    from a week; no two pieces share a day."""
+    events, found = _run_world(*((k, 39 + k, 400) for k in range(1, 9)))
+    assert BAR.run_max_days == 3
+    assert event_runs(events, found, BAR) == [(1, 2, 3), (4, 5, 6), (7, 8)]
+
+
+def test_a_chain_one_day_past_the_limit_is_cut_into_two_even_pieces() -> None:
+    events, found = _run_world(*((k, 39 + k, 400) for k in range(1, 5)))
+    assert event_runs(events, found, BAR) == [(1, 2), (3, 4)]
+
+
+def test_the_events_of_one_day_stay_in_one_piece() -> None:
+    # key 9 is a second notable event on day 41, the second day of a four-day chain
+    events, found = _run_world((1, 40, 400), (2, 41, 400), (9, 41, 400), (3, 42, 400), (4, 43, 400))
+    assert event_runs(events, found, BAR) == [(1, 2, 9), (3, 4)]
+
+
+def test_a_piece_without_a_notable_day_is_no_memory() -> None:
+    # days 40 and 41 are member days only; 42 and 43 are notable
+    events, found = _run_world((1, 40, 80), (2, 41, 80), (3, 42, 400), (4, 43, 400))
+    assert event_runs(events, found, BAR) == [(3, 4)]
+
+
+def test_with_run_max_days_at_zero_a_chain_is_never_cut() -> None:
+    whole = StandoutBar(run_max_days=0)
+    events = [*_routine(), *(_event(k, 39 + k, 400) for k in range(1, 9))]
+    assert event_runs(events, standouts(events, whole), whole) == [tuple(range(1, 9))]
+
+
 def test_a_trip_is_not_an_event_run() -> None:
     trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=4), 90)
     events = [*_routine(), trip]

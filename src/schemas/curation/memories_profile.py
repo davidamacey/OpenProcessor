@@ -306,6 +306,13 @@ class StandoutBar(_Strict):
         'threshold and one reaches the threshold (0: a day is never joined; a library with no GPS has no '
         'trips, so a stay of several days is found this way).',
     )
+    run_max_days: int = Field(
+        default=3,
+        ge=0,
+        description='A run of standout days longer than this many calendar days is cut into even pieces of at '
+        'most this many days, each a memory of its own when it holds a notable day (0: never cut). On the owner '
+        'library a week of busy days at home was one memory of 30 photos from 172 distinct moments.',
+    )
     people_full: int = Field(
         default=10,
         ge=1,

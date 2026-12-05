@@ -192,7 +192,7 @@ Evidence is what the source states or its code does; inference is marked.
 | 1 | Same-day merge: events of one local day within a gap are one outing | none | 4 hours | days with two large events 15 to 0 (3 hours leaves 1) |
 | 2 | Standout bar relative to the library's usual day (volume term) | 30 photos | full at 6 times the usual day | kept days judged 3.5 or more: 56% to 89% |
 | 3 | People in the bar: every person seen in two or more photos, named or not | named only | full at 10 people | correlation with the judges 0.78 to 0.81 |
-| 4 | Consecutive standout days are one memory (no GPS needed) | separate | join days at half the bar when one reaches it | 12 day memories to 4, no consecutive-day pair left |
+| 4 | Consecutive standout days are one memory (no GPS needed), at most 3 days a memory | separate | join days at half the bar when one reaches it; cut a longer chain into even pieces (`standout.run_max_days` 3) | 12 day memories to 4, no consecutive-day pair left; the cut (5 Dec, 108 events): 6 event memories to 9, one an 8-day chain made three |
 | 5 | Look-alike cosine, a hard rule inside one memory, no time window | none (stacks 0.98) | 0.80 on the PE frame space | look-alike share 0.57 to 0.00; judged repeats 7.6 to 1.4 a memory |
 | 6 | Length follows the distinct moments | fill to 24 | min(24, moments), none under 8 | 22.8 to 15.5 photos on day memories |
 | 7 | Multi-day length | 24 | 24 plus 1 a day, at most 30 | "too many photos" verdicts 7 to 0 |

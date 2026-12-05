@@ -1394,7 +1394,12 @@ than `minimums.event_moments` (8) is not made. A photo with no frame vector yet 
 is judged by the clock alone and does not switch the rules off for the others. A single ordinary day (no trip, no
 first visit, reunion, group or occasion behind it) must show `minimums.day_moments` (24) moments, a full
 memory's worth; days on consecutive calendar days that stand out are one memory, and a small event on the evening
-of one of them does not split them. The cover shows people, is a favorite or is a clear picture (look score at
+of one of them does not split them. A chain longer than `standout.run_max_days` (3) calendar days is cut into even
+pieces of at most that many days (eight days are three, three and two), each a memory of its own when it holds a
+day that stands out; the events of one day stay in one piece, so a day is never split between two. Without
+positions a library has no trips, and a week of busy days was one memory of 30 photos from 172 distinct moments
+on the owner library; cut at three days the same three months make 9 event memories instead of 6 (3 a month),
+with every other rule unchanged. The cover shows people, is a favorite or is a clear picture (look score at
 least 0.5), never a hazy frame with nobody in it, and one photo covers one memory.
 
 A person, a group, a last time together, a trip, the rediscovered photos and a month or year are made from photos
@@ -1407,7 +1412,7 @@ at least three years; with fewer it names the year or the two years. A person me
 
 A change of these rules reaches the memories already made. A suggested memory is rebuilt by every build, so its
 picks, cover and title follow the rules in force; each memory stores the version of the rules it was made under
-(`memory_details.generator_version`, `memories/<n>`; this release is `memories/8`). When a rebuild of a memory made under older rules is not
+(`memory_details.generator_version`, `memories/<n>`; this release is `memories/9`). When a rebuild of a memory made under older rules is not
 written, because it now has fewer than eight moments, its photos are mostly in a memory of an earlier kind, or no
 eligible photo is left, the memory is removed at the end of the build instead of keeping the picks the old rules
 made. The same holds for a suggested memory made under older rules that the rules in force do not make at all (an
