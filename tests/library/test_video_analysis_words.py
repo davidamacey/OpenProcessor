@@ -147,3 +147,19 @@ def test_the_stored_poster_time_is_served_and_null_before_the_analysis_ran() -> 
         on=True,
     )
     assert done.poster_t_s == 12.5
+
+
+@pytest.mark.parametrize(
+    ('state', 'expected'),
+    [
+        ('waiting', video_words.PEOPLE_WAIT_WORDS),
+        ('analysing', video_words.PEOPLE_WAIT_WORDS),
+        ('done', video_words.PEOPLE_NONE_WORDS),
+        ('off', video_words.ANALYSIS_STATE_WORDS['off']),
+        ('refused', video_words.ANALYSIS_STATE_WORDS['refused']),
+    ],
+)
+def test_the_people_note_says_nobody_only_once_the_analysis_ended(
+    state: str, expected: str
+) -> None:
+    assert video_words.people_note(state, video_words.ANALYSIS_STATE_WORDS[state]) == expected

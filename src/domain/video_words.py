@@ -23,6 +23,20 @@ ANALYSIS_STATE_WORDS: Final[dict[str, str]] = {
     'refused': 'This video could not be analyzed.',
 }
 
+PEOPLE_WAIT_WORDS: Final = 'People will show here when the analysis has finished.'
+PEOPLE_NONE_WORDS: Final = 'No one has been found in this video.'
+
+
+def people_note(state: str, analysis_words: str) -> str:
+    """What an empty list of a video's people says: that nobody was found only once the analysis ended, that
+    people will show while it is waiting or running, else where the analysis stands (off, refused)."""
+    if state == 'done':
+        return PEOPLE_NONE_WORDS
+    if state in ('waiting', 'analysing'):
+        return PEOPLE_WAIT_WORDS
+    return analysis_words
+
+
 REFUSAL_WORDS: Final[dict[str, str]] = {
     'video_unreadable': 'The file could not be read as a video.',
     'video_codec': 'This video needs a copy in another format before it can be analyzed.',
