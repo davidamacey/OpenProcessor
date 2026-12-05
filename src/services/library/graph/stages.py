@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.graph_model import StageResult
-from src.services.library.graph import people, places
+from src.services.library.graph import groups, people, places
 from src.services.library.graph.holidays import run_holidays
 
 
@@ -47,6 +47,7 @@ Stage = Callable[[StageContext], Awaitable[StageResult]]
 STAGES: Final[tuple[tuple[str, Stage], ...]] = (
     ('presence', people.presence),
     ('copresence', people.copresence),
+    ('groups', groups.groups),
     ('holidays', run_holidays),
     ('places', places.places),
 )
@@ -54,6 +55,7 @@ STAGES: Final[tuple[tuple[str, Stage], ...]] = (
 VERSIONS: Final[tuple[tuple[str, str], ...]] = (
     ('presence', people.PRESENCE_VERSION),
     ('copresence', people.COPRESENCE_VERSION),
+    ('groups', groups.GROUPS_VERSION),
     ('holidays', '1'),
     ('places', places.PLACES_VERSION),
 )

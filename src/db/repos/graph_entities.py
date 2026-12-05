@@ -10,16 +10,20 @@ Every function takes a session already inside ``project_tx``. A machine entity i
 ``work`` or ``frequent``) carry one ``place_details`` row. The reads are index scans: ``ix_place_details_kind`` lists a
 project's places of some kinds, and a frequent place's gazetteer place is read through ``ix_entity_relations_src`` and
 the primary key of ``place_details``.
+
+*Groups*: a social group (kind ``social_group``) carries one ``group_details`` row and its ``member`` rows; the stored
+groups are read with their members in one statement (``ix_group_details_list``, ``ix_entity_relations_src``).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
-from src.db.models.library_graph import HolidayDetail, PlaceDetail
+from src.db.models.library_graph import GroupDetail, HolidayDetail, PlaceDetail
 from src.db.repos.gallery_state import create_machine_entities
 from src.db.repos.upserts import upsert_distinct
 from src.domain.graph_places import FREQUENT, GAZETTEER_KINDS, HOME, WORK, PlaceFact, StoredPlace
@@ -183,3 +187,56 @@ async def forget_positions(
     location policy."""
     if entity_keys:
         await session.execute(FORGET_SQL, {'p': project, 'keys': sorted(set(entity_keys))})
+
+
+SOCIAL_GROUP: Final = 'social_group'
+# G17, groups: each stored group with its member persons (the ``member`` rows by ``ix_entity_relations_src``)
+GROUPS_SQL = text(
+    'SELECT d.entity_key, d.level, '
+    'coalesce(array_agg(r.dst_key ORDER BY r.dst_key) FILTER (WHERE r.dst_key IS NOT NULL), '
+    "CAST('{}' AS bigint[])) AS members "
+    'FROM group_details d '
+    "LEFT JOIN entity_relations r ON r.project_id = :p AND r.relation = 'member' AND r.src_key = d.entity_key "
+    'WHERE d.project_id = :p GROUP BY d.entity_key, d.level ORDER BY d.entity_key'
+)
+
+
+@dataclass(frozen=True)
+class StoredGroup:
+    """A stored group: its entity, the persons it has ``member`` rows to and the hierarchy level it was cut at."""
+
+    entity_key: int
+    members: frozenset[int]
+    level: int
+
+
+async def groups(session: AsyncSession, project: uuid.UUID) -> list[StoredGroup]:
+    """G17: the social groups of the project with their stored members."""
+    rows = await session.execute(GROUPS_SQL, {'p': project})
+    return [
+        StoredGroup(int(r.entity_key), frozenset(int(m) for m in r.members), int(r.level))
+        for r in rows
+    ]
+
+
+async def create_groups(
+    session: AsyncSession, project: uuid.UUID, analyser_id: int, names: Sequence[str]
+) -> list[int]:
+    """New machine ``social_group`` entities, each with its neutral label; their keys in the order given."""
+    refs = await create_machine_entities(
+        session, project, SOCIAL_GROUP, [(name, {'analyser_id': analyser_id}) for name in names]
+    )
+    return [ref.entity_key for ref in refs]
+
+
+async def write_group_details(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> int:
+    """Upsert ``group_details`` rows (``entity_key``, ``analyser_id`` and the columns of the model); the rows inserted
+    or changed. A row that holds the same values writes nothing."""
+    return await upsert_distinct(
+        session,
+        GroupDetail,
+        [{'project_id': project, **row} for row in rows],
+        key=('entity_key',),
+    )

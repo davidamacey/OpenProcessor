@@ -1015,6 +1015,36 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
   values (interval arithmetic keeps a qual from an index under row-level security); G8 and `home_inferred` wait for
   their callers (lanes 6 and 8): the unused-code guard refuses code with none.
 
+**Lane 6 (`c-kg-groups`) differences.**
+
+* **Stage.** `src/services/library/graph/groups.py` (stage `groups`, version `1`), registered right after `copresence`
+  (so the order is `presence`, `copresence`, `groups`, `holidays`, `places`); the pure rules are in
+  `src/domain/graph_groups.py`. Reads, then the Leiden run in a thread (`asyncio.to_thread`), then every write in one
+  transaction. `graspologic-native==1.3.1` is pinned in `requirements.txt`, `requirements-test.txt` and `pyproject.toml`
+  (MIT; `ATTRIBUTION.md` has its entry, which is a file the card did not list).
+* **`max_cluster_size`.** The function isolates and splits again a cluster with `>= max_cluster_size` members (its own
+  docstring), so the call gets `group_max_size + 1`: a group of exactly 8 is final. The seed is the constant `SEED`
+  (20261204); the edges are sorted, and the same graph gives the same result across processes.
+* **New reads (the plan's table has none for them).** G19 `presence_days` (per person, distinct local days of `present_at`:
+  the count `important_people` reads), G20 `with_page` (the stored `with` rows by whole sources, keyset) and G21
+  `presence_of` (the `present_at` rows of a set of persons), all in `graph_reads.py` with plan tests in
+  `tests/db/test_graph_groups_plans.py`; G17 for groups is `graph_entities.groups` (stored groups with their members),
+  with `create_groups` and `write_group_details`. The stage needs no G10, G14 or G16 (Q5 is not asked): G10 (lane 7) and
+  G14 (lane 8) are written and parked with their plan tests in `artifacts_local/PARKED_WORK/c-kg-groups-pending/` and land
+  with their callers; G16 is not written.
+* **Gathered rows.** `gathered_at.n_photos` is 0: the stored graph holds no photo of a gathering (a lane that needs the
+  count adds a photo read). `member.n_photos` is 0 too. A gathering counts the members only (an outsider present does not
+  count toward the two thirds and is not in `present`).
+* **Persons that make the graph.** Those present on at least `group_min_person_days` days (G19) and not excluded; the
+  edges are the stored `with` weights between them. A pair stored in both directions is one edge.
+* **A stored group nothing continues** is deleted, unless a person's claim or note keeps it (`pinned_among`, as the
+  places stage does). A kept one with at least two present members is rebuilt from the members that are still present
+  persons (its gatherings are counted, but the days and span rules are not applied to it); with fewer, it stays as an
+  entity with no `member` or `gathered_at` rows and is never continued by a later cluster. The machine label
+  ("Group of N") is set when the group is made and is not rewritten when its size changes.
+* **Test locations.** `tests/domain/test_graph_groups.py` (rules), `tests/library/test_graph_groups_stage.py` (Leiden and
+  the stage with its reads and writers replaced).
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load

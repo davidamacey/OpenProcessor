@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_memory_person_reads import OWNING
+from src.domain.graph_groups import Presence
 from src.domain.graph_people import PresenceRow
 from src.domain.graph_places import (
     NIGHT_FROM_HOUR,
@@ -327,3 +328,73 @@ async def event_places_chunk(
         )
         for key, head in heads.items()
     ]
+
+
+# G19: the distinct local days each person is present on, from the ``present_at`` rows of the project (the same count
+# ``important_people`` reads); one row per person with a presence
+PRESENCE_DAYS_SQL = text(
+    'SELECT r.src_key AS person_key, count(DISTINCT r.first_at::date) AS n_days FROM entity_relations r '  # nosec B608  constant fragments; values are bound
+    "WHERE r.project_id = :p AND r.relation = 'present_at' GROUP BY r.src_key ORDER BY r.src_key"
+).bindparams(bindparam('p', type_=UUID(as_uuid=True)))
+
+# G20: the stored ``with`` rows of whole sources: the next ``:n`` source keys after ``:after`` (the keyset), then every
+# row of those sources (both directions of a pair are stored, so a pair is seen from each end)
+WITH_PAGE_SQL = text(
+    "WITH page AS (SELECT DISTINCT src_key FROM entity_relations WHERE project_id = :p AND relation = 'with' "  # nosec B608  constant fragments; values are bound
+    'AND src_key > :after ORDER BY src_key LIMIT :n) '
+    'SELECT r.src_key, r.dst_key, r.weight FROM entity_relations r JOIN page ON page.src_key = r.src_key '
+    "WHERE r.project_id = :p AND r.relation = 'with' ORDER BY r.src_key, r.dst_key"
+).bindparams(bindparam('p', type_=UUID(as_uuid=True)))
+
+# G21: the events a set of persons are present at, with each event's local span
+PRESENCE_OF_SQL = text(
+    'SELECT r.src_key AS person_key, r.dst_key AS event_key, r.first_at, r.last_at '
+    'FROM entity_relations r '
+    "WHERE r.project_id = :p AND r.relation = 'present_at' AND r.src_key = ANY(:persons) "
+    'ORDER BY r.src_key, r.dst_key'
+).bindparams(bindparam('p', type_=UUID(as_uuid=True)), bindparam('persons', type_=_KEYS))
+
+
+class WithEdge(NamedTuple):
+    """One stored ``with`` row: the co-presence weight from one person to another."""
+
+    src: int
+    dst: int
+    weight: float
+
+
+async def presence_days(session: AsyncSession, project: uuid.UUID) -> dict[int, int]:
+    """G19: for each person with a ``present_at`` row, the distinct local days they are present on."""
+    rows = await session.execute(PRESENCE_DAYS_SQL, {'p': project})
+    return {int(r.person_key): int(r.n_days) for r in rows}
+
+
+async def with_page(
+    session: AsyncSession, project: uuid.UUID, after_src: int, limit: int
+) -> list[WithEdge]:
+    """G20: the stored ``with`` rows of the next ``limit`` source persons after ``after_src``, in key order. Continue
+    from the last source of a page; an empty page is the end.
+
+    Raises:
+        ValueError: ``limit`` is not 1 to :data:`MAX_EVENTS`.
+    """
+    if not 1 <= limit <= MAX_EVENTS:
+        msg = f'limit must be 1 to {MAX_EVENTS}, not {limit}'
+        raise ValueError(msg)
+    rows = await session.execute(WITH_PAGE_SQL, {'p': project, 'after': after_src, 'n': limit})
+    return [WithEdge(int(r.src_key), int(r.dst_key), float(r.weight)) for r in rows]
+
+
+async def presence_of(
+    session: AsyncSession, project: uuid.UUID, person_keys: Sequence[int]
+) -> list[Presence]:
+    """G21: the ``present_at`` rows of the given persons (at most :data:`MAX_EVENTS` at a time), person by person."""
+    if not person_keys:
+        return []
+    if len(person_keys) > MAX_EVENTS:
+        msg = f'at most {MAX_EVENTS} persons at a time, not {len(person_keys)}'
+        raise ValueError(msg)
+    rows = await session.execute(
+        PRESENCE_OF_SQL, {'p': project, 'persons': sorted(set(person_keys))}
+    )
+    return [Presence(int(r.person_key), int(r.event_key), r.first_at, r.last_at) for r in rows]
