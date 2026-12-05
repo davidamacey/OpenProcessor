@@ -706,6 +706,9 @@ services:
   # TLS: a certificate and key under ${OP_SECRETS_DIR}/tls (chapter 13's files) are served by tusd itself.
   # Without them tusd speaks plain http and the container refuses to start unless the port is published
   # on loopback only.
+  # Published where the web app is (OP_CROPWRIGHT_BIND_ADDRESS, as the cropwright service): a phone signs in
+  # at OP_PUBLIC_URL and is told to upload to that host on this port, and `openprocessor network lan` moves
+  # only the web app, so a port under OP_BIND_ADDRESS stayed on loopback and no phone could upload.
   # The image is pinned by digest (the index of tusproject/tusd:v2.10.4, read from the registry).
   phone-upload:
     init: true
@@ -752,9 +755,9 @@ services:
       - -disable-download
       - -disable-cors
     environment:
-      OP_PHONE_UPLOAD_PUBLISH_ADDRESS: ${OP_BIND_ADDRESS:-127.0.0.1}
+      OP_PHONE_UPLOAD_PUBLISH_ADDRESS: ${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}
     ports:
-      - '${OP_BIND_ADDRESS:-127.0.0.1}:${PHONE_UPLOAD_PORT:-4617}:4617'
+      - '${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}:${PHONE_UPLOAD_PORT:-4617}:4617'
     volumes:
       - openprocessor-store:/data/store
       # fullchain.pem and privkey.pem, the files Cropwright's nginx serves with (chapter 13).
