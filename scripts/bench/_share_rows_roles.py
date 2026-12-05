@@ -170,14 +170,10 @@ def partner(run: Run) -> RowResult:
     base = f'{w.R}/partners/{run.world.ids["partner_id"]}'
     rows, res.detail['partner_library'] = read_partner(run.person('partner'), base)
     served = [str(r['image_id']) for r in rows]
-    shared = [i for i in run.manifest.items if i.shared and i.image_id]
-    expected = [
-        i.image_id
-        for i in sorted(shared, key=lambda i: (i.taken is None, ''.join(reversed(i.taken or ''))))
-    ]
-    diff = judge.timeline_difference(served, [str(i) for i in expected])
-    res.add('same_photos', 'the partner timeline equals the owner library under where_shared (0 differences)', {k: v for k, v in diff.items() if k != 'same_order'}, not diff['only_partner'] and not diff['only_owner'])  # fmt: skip
-    res.add('same_order', 'same order', diff['same_order'], diff['same_order'])
+    taken = {str(i.image_id): i.taken for i in run.manifest.items if i.shared and i.image_id}
+    diff = judge.timeline_difference(served, judge.newest_first(taken), taken)
+    res.add('same_photos', 'the partner timeline equals the owner library under where_shared (0 differences)', {k: v for k, v in diff.items() if k not in ('same_order', 'first_out_of_order')}, not diff['only_partner'] and not diff['only_owner'])  # fmt: skip
+    res.add('same_order', 'newest first by capture time, undated last', diff['first_out_of_order'], diff['same_order'])  # fmt: skip
     bad = [
         k
         for r in rows

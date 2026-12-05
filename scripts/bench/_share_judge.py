@@ -542,14 +542,32 @@ def photo_fields_problems(
 # ------------------------------------------------------------------ roles, partner, uploads, comments, email, people
 
 
-def timeline_difference(partner_ids: Sequence[str], owner_ids: Sequence[str]) -> dict[str, Any]:
-    """The partner's timeline against the owner's own library read under ``where_shared``: same photos, same order."""
+def timeline_difference(
+    partner_ids: Sequence[str],
+    owner_ids: Sequence[str],
+    ranks: Mapping[str, str | None] | None = None,
+) -> dict[str, Any]:
+    """The partner's timeline against the owner's own library read under ``where_shared``: same photos, same order.
+
+    ``ranks`` gives each photo the value its list is ordered by (the capture time); two photos of one rank may
+    come in either order, as the product breaks a tie by an internal key the kit cannot read. Without it the
+    order is the ids' own."""
     both = set(partner_ids) & set(owner_ids)
-    order_ok = [i for i in partner_ids if i in both] == [i for i in owner_ids if i in both]
+    rank = (lambda i: ranks.get(i) or '') if ranks is not None else (lambda i: i)
+    served = [rank(i) for i in partner_ids if i in both]
+    expected = [rank(i) for i in owner_ids if i in both]
+    first = next((n for n, (a, b) in enumerate(zip(served, expected, strict=True)) if a != b), None)
     return {
         'only_partner': sorted(set(partner_ids) - set(owner_ids)), 'only_owner': sorted(set(owner_ids) - set(partner_ids)),
-        'same_order': order_ok, 'count': (len(partner_ids), len(owner_ids)),
+        'same_order': first is None, 'first_out_of_order': first, 'count': (len(partner_ids), len(owner_ids)),
     }  # fmt: skip
+
+
+def newest_first(taken: Mapping[str, str | None]) -> list[str]:
+    """Photo ids in the order the product lists a library by capture time (``order=taken``, the default and the
+    partner's: ``src/db/queries/library_filter/__init__.py`` ``ORDERS['taken']``): newest first, undated last."""
+    dated = sorted((i for i, t in taken.items() if t), key=lambda i: taken[i] or '', reverse=True)
+    return dated + [i for i, t in taken.items() if not t]
 
 
 def comment_problems(
