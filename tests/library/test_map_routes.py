@@ -98,7 +98,7 @@ async def test_a_gpx_track_is_one_line_and_a_video_track_is_a_line_and_a_marker(
     assert kinds == [('track', 'LineString'), ('track', 'LineString'), ('video', 'Point')]
     marker = got.features[2]
     assert marker.geometry.coordinates == (8.1, 46.0)  # the first position of the line
-    assert marker.properties.image_id == VIDEO
+    assert marker.properties.image_id == uuid.UUID(VIDEO).hex  # the wire id is the hex form
     assert got.features[0].properties.image_id is None
     assert got.truncated is False
 

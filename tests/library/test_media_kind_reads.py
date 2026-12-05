@@ -932,6 +932,8 @@ _put(
     'both',
     'the eligible photos of a memory (one eligibility builder)',
     'person_photos',
+    'person_photos_at',
+    'group_photos',
 )
 _put(
     _repo('library_memory_reads'),
