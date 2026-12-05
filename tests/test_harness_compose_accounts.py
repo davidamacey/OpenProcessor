@@ -41,3 +41,26 @@ def test_the_harness_makes_the_service_key_files_before_the_stack_mounts_them() 
     made = re.search(r'for n in ([^;]+); do : > /verify-data/secrets/service_keys/', script)
     assert made is not None
     assert sorted(made.group(1).split()) == sorted(SERVICE_KEY_SCOPES)
+
+
+def test_dex_keeps_its_signing_keys_across_a_restart() -> None:
+    """The oidc row restarts Dex; memory storage rotates the signing keys and the API then refuses every
+    sign-in until its key-set refetch cooldown ends. Dex's sqlite3 storage (https://dexidp.io/docs/configuration/storage/)
+    on a volume keeps the keys."""
+    config = yaml.safe_load((COMPOSE_DIR / 'dex' / 'config.yaml').read_text(encoding='utf-8'))
+    assert config['storage']['type'] == 'sqlite3'
+    db = config['storage']['config']['file']
+    document = yaml.safe_load((COMPOSE_DIR / 'compose.oidc.yml').read_text(encoding='utf-8'))
+    mounts = document['services']['dex']['volumes']
+    assert any(str(m).endswith(f':{db.rsplit("/", 1)[0]}') for m in mounts)
+    assert any(str(m).startswith('dex-data:') for m in mounts)
+    assert 'dex-data' in document['volumes']
+
+
+def test_the_harness_front_answers_to_the_name_the_api_trusts() -> None:
+    """The API believes forwarded headers only from the hosts in ``TRUSTED_FRONTS``; the harness front is named ``front``."""
+    from src.core.client_ip import TRUSTED_FRONTS
+
+    document = yaml.safe_load((COMPOSE_DIR / 'compose.yml').read_text(encoding='utf-8'))
+    aliases = document['services']['front']['networks']['verify_net']['aliases']
+    assert set(aliases) & set(TRUSTED_FRONTS)

@@ -1,5 +1,6 @@
 # Dex 2.46.1 as the gate's single sign-on provider (docker/test/compose.oidc.yml). A disposable identity
-# provider on the compose network only: no port is published and its storage is memory.
+# provider on the compose network only: no port is published; its sqlite3 storage sits on a volume so the
+# signing keys survive the restarts of the oidc row (https://dexidp.io/docs/configuration/storage/).
 #
 # Dex puts only standard claims in an ID token. A static user's `groups` list is the one documented way to
 # carry a role in it (https://dexidp.io/docs/configuration/static-passwords/ and the claims in
@@ -11,7 +12,9 @@
 # it hands Dex with the redirect addresses on the harness's own origin (`accounts_eval.py --origin`).
 issuer: http://dex:5556/dex
 storage:
-  type: memory
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
 web:
   http: 0.0.0.0:5556
 oauth2:

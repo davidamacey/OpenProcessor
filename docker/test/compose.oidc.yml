@@ -21,6 +21,9 @@ services:
       DEX_HASH_C: ${DEX_HASH_C:?set DEX_HASH_C}
     volumes:
       - ${OP_TEST_DEX_DIR:-./dex}/config.yaml:/etc/dex/config.yaml:ro
+      # sqlite3 storage keeps the signing keys across `restart dex` (memory storage rotates them, and the API
+      # then refuses sign-ins until its key-set refetch cooldown ends)
+      - dex-data:/var/dex
     networks:
       - verify_net
 
@@ -38,6 +41,9 @@ services:
       - oidc_client_secret
     depends_on:
       - dex
+
+volumes:
+  dex-data:
 
 secrets:
   oidc_client_secret:

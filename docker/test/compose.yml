@@ -411,8 +411,11 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    # The API believes forwarded headers only from the hosts named in src/core/client_ip.py TRUSTED_FRONTS
+    # (api, cropwright); the harness names the front `front`, so it also answers to `cropwright`.
     networks:
-      - verify_net
+      verify_net:
+        aliases: [cropwright]
 
   # Celery workers and beat run the api image with the api's mounts and environment. Scale the
   # worker with `--scale jobs-worker=2`: no service here has a container_name.
