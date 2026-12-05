@@ -240,7 +240,7 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
     // split_object_counts is null -> that badge doesn't render at all.
     expect(target.textContent).not.toContain('objects: train');
     // No partial-frame block — every field on it is null.
-    expect(target.textContent).not.toContain('Only fully labelled photos');
+    expect(target.textContent).not.toContain('Only fully labeled photos');
     // class_split_counts is null -> no per-class table.
     expect(
       Array.from(target.querySelectorAll('summary')).some((s) =>
@@ -279,12 +279,12 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
       target
         .querySelector('[data-testid="export-quality"]')
         ?.textContent?.replace(/\s+/g, ' '),
-    ).toContain('Only fully labelled photos on');
+    ).toContain('Only fully labeled photos on');
   });
 });
 
 describe('/export — require_fully_labeled_images opt-in (OpenProcessor 4c9499a)', () => {
-  it('checking "Only images whose every object is labelled" sends require_fully_labeled_images: true', async () => {
+  it('checking "Only images whose every object is labeled" sends require_fully_labeled_images: true', async () => {
     const freezeCalls: Array<{ url: string; body: unknown }> = [];
     const exportYoloCalls: Array<{ url: string; body: unknown }> = [];
     vi.stubGlobal(
@@ -303,7 +303,7 @@ describe('/export — require_fully_labeled_images opt-in (OpenProcessor 4c9499a
       (el) =>
         el
           .closest('label')
-          ?.textContent?.includes('Only images whose every object is labelled'),
+          ?.textContent?.includes('Only images whose every object is labeled'),
     ) as HTMLInputElement | undefined;
     expect(checkbox).toBeTruthy();
     checkbox!.click();

@@ -54,12 +54,12 @@ PRESETS: tuple[PresetRow, ...] = (
     PresetRow(
         'screenshots',
         'Screenshots, documents and receipts',
-        'Photos the library recognises as a screenshot, a document or a receipt.',
+        'Photos the library recognizes as a screenshot, a document or a receipt.',
         _all({'field': 'utility', 'op': 'is', 'value': True}),
     ),
     PresetRow(
         'favourites_no_keyword',
-        'Favourites without a keyword',
+        'Favorites without a keyword',
         'Photos you starred that still have no keyword.',
         _all(
             {'field': 'favourite', 'op': 'is', 'value': True},

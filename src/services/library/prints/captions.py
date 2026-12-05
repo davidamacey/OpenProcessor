@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from src.services.library.prints.picks import PrintPick
 
 DROP = 'drop'
-FAVOURITES_TITLE = 'Favourites'
 
 
 @dataclass(frozen=True)
@@ -114,7 +113,7 @@ async def _head(
         return _Head(print_words.period_words(start, end), None, start, end, {})
     if source.album_id is not None:
         if albums.is_favourites(project, source.album_id):
-            return _Head(FAVOURITES_TITLE, None, first, last, {})
+            return _Head(albums.FAVOURITES_TITLE, None, first, last, {})
         album = await albums.album_row(session, project, source.album_id)
         return _Head(album.name or '', album.description, first, last, {})
     return _Head(print_words.SELECTED_PHOTOS_TITLE, None, first, last, {})

@@ -18,10 +18,10 @@ yet.
 Each card shows:
 
 - the thumbnail with the item boxes over it, drawn from the coordinates the
-  server sent. Boxes keep their review colour (validated, machine, unlabelled,
+  server sent. Boxes keep their review color (validated, machine, unlabeled,
   held out, rejected). Labels are hidden on small thumbnails, and a card says
   **+ more boxes** when the image has more items than are drawn;
-- three counts: **items**, **labelled** and **unlabelled**. Unlabelled is
+- three counts: **items**, **labeled** and **unlabeled**. Unlabeled is
   orange when it is above zero;
 - a **Near-dup** badge when the image is in a near-duplicate group, with the
   group size.
@@ -31,7 +31,7 @@ come from the server.
 
 ## Find images that need work
 
-Turn on **Has unlabelled objects** to keep only the images with at least one
+Turn on **Has unlabeled objects** to keep only the images with at least one
 item that has no class. The filter bar's other filters (class, review state,
 capture date, location) apply to the same list: an image is listed when at
 least one of its items matches.

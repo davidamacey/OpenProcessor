@@ -174,7 +174,7 @@
     targetWire === null
       ? target === 'existing'
         ? workspaces.length === 0
-          ? 'You have no labelling project yet: choose "A new project"'
+          ? 'You have no labeling project yet: choose "A new project"'
           : 'Choose a project first'
         : 'Name the new project first'
       : check === 'checking'
@@ -196,7 +196,7 @@
 >
   <h2 class="text-title font-semibold text-fg-1">Send to project</h2>
   <p class="mt-1 mb-4 text-meta text-fg-2">
-    Copy the selected photos into a labelling project, so you can label them and train a
+    Copy the selected photos into a labeling project, so you can label them and train a
     model. Your library is not changed.
   </p>
 
@@ -220,7 +220,7 @@
             class="flex flex-col items-start gap-2 rounded-card border border-dashed border-line-strong p-3 text-meta text-fg-2"
             data-testid="send-no-projects"
           >
-            <p>You have no labelling project yet.</p>
+            <p>You have no labeling project yet.</p>
             <Button
               size="sm"
               variant="primary"

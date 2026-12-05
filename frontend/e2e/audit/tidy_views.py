@@ -67,7 +67,7 @@ def build() -> list[Any]:
 
     def rule_preview(page: Any) -> None:
         new_rule(page)
-        page.get_by_test_id('rule-title').fill('Favourites to Family')
+        page.get_by_test_id('rule-title').fill('Favorites to Family')
         page.get_by_test_id('rule-action-kind').first.select_option('set_favourite')
         page.get_by_test_id('rule-preview').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 

@@ -97,7 +97,7 @@ def _train_with_oom_backoff(
             print('[trainer] training cancelled at an epoch boundary')
             with state.lock:
                 state.state = 'cancelled'
-                state.error = 'cancelled by user'
+                state.error = 'canceled by user'
             return None
         except KeyboardInterrupt:
             print('[trainer] training cancelled via KeyboardInterrupt')

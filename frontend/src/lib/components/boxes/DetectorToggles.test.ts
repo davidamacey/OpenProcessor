@@ -66,7 +66,7 @@ describe('DetectorToggles', () => {
     expect(buttons[1]!.getAttribute('title')).toBe('Show the boxes yolo (2) found');
   });
 
-  it('shows each switch in the colour its detector draws its boxes in', () => {
+  it('shows each switch in the color its detector draws its boxes in', () => {
     const buttons = render([one, two]).querySelectorAll('button');
     const dot = (b: Element) => b.querySelector('[data-testid="detector-dot"]');
     expect(dot(buttons[0]!)!.className).toContain('bg-detector-1');

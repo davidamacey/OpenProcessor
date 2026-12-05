@@ -52,7 +52,7 @@ describe('classifyScoresPoll', () => {
     expect(classifyScoresPoll('failed')).toBe('failed');
   });
 
-  it('cancelled classifies as cancelled', () => {
+  it('canceled classifies as canceled', () => {
     expect(classifyScoresPoll('cancelled')).toBe('cancelled');
   });
 
@@ -60,7 +60,7 @@ describe('classifyScoresPoll', () => {
     expect(classifyScoresPoll('completed')).toBe('completed');
   });
 
-  it('a queued, paused or cancelling job keeps polling; interrupted fails', () => {
+  it('a queued, paused or canceling job keeps polling; interrupted fails', () => {
     for (const s of ['queued', 'paused', 'cancelling'] as const) {
       expect(classifyScoresPoll(s)).toBe('running');
     }

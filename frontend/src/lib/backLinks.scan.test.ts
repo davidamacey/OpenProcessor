@@ -66,7 +66,7 @@ const BACK_WORDS_OK: Record<string, string> = {
   'lib/components/library/LibraryHomeLink.svelte':
     "an empty page's one next step, a Button",
   'lib/components/library/collections/AlbumPage.svelte':
-    "the Favourites empty page's next step",
+    "the Favorites empty page's next step",
   'lib/components/library/send/SendToProjectDialog.svelte': 'a step of the dialog',
   'lib/components/labelOps/LabelOpDialog.svelte': 'a step of the dialog',
   'lib/components/config/ConfigViewingBanner.svelte':

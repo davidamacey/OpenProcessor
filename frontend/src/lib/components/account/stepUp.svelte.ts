@@ -7,7 +7,7 @@ import { ApiError, structuredErrorCode } from '$lib/api_errors';
 
 export class StepUpCancelled extends Error {
   constructor() {
-    super('step-up cancelled');
+    super('step-up canceled');
     this.name = 'StepUpCancelled';
   }
 }

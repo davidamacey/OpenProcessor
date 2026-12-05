@@ -46,7 +46,7 @@ describe('resolveStatsUpdate', () => {
   it('keeps the last good stats and surfaces the message on an {error} payload', () => {
     const payload = {
       error:
-        'HTTPException: 503: Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set fielddata=true on [region_status]',
+        'HTTPException: 503: Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set fielddata=true on [region_status]', // uk-ok: OpenSearch's own error text
     };
     const result = resolveStatsUpdate(payload, GOOD);
     expect(result.stats).toBe(GOOD);
@@ -73,7 +73,7 @@ describe('summarizeStatsError (m29, 2026-09-24 interactive pass)', () => {
 
   it('truncates a long raw exception to a headline, appending an ellipsis', () => {
     const raw =
-      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimised for operations that require per-document field data')";
+      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimized for operations that require per-document field data')";
     const result = summarizeStatsError(raw);
     expect(result.length).toBeLessThan(raw.length);
     expect(result.endsWith('…')).toBe(true);

@@ -763,10 +763,10 @@ async def test_an_album_a_rule_names_or_hides_whole_leaves_the_album_list(
             page = await albums.list_albums(session, project, None, 50)
         return {a.title for a in page.albums}, page.total
 
-    assert await listed() == ({'Favourites', 'Named', 'Ana only', 'Mixed', 'Empty'}, 5)
+    assert await listed() == ({'Favorites', 'Named', 'Ana only', 'Mixed', 'Empty'}, 5)
     await create_person_rule(world, 'hide')
     await _hide(project, 'album', {'album_id': made['Named']})
-    assert await listed() == ({'Favourites', 'Mixed', 'Empty'}, 3)
+    assert await listed() == ({'Favorites', 'Mixed', 'Empty'}, 3)
 
 
 @pytest.mark.db

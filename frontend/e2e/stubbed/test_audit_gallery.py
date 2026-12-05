@@ -43,7 +43,7 @@ def test_the_waiting_sample_is_a_strip_of_the_audit_queue_crops(stub, page, app_
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}/p/default/quality/audit')
     summary = page.get_by_test_id('audit-pending-summary')
-    expect(summary).to_have_text('83 drawn · 52 labelled · 31 waiting', timeout=ACTION_TIMEOUT_MS)
+    expect(summary).to_have_text('83 drawn · 52 labeled · 31 waiting', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('audit-pending-strip').locator('li')).to_have_count(24)
     assert any('review_tab=audit' in u for u in seen), seen
     expect(page.get_by_test_id('audit-open-queue')).to_have_attribute(

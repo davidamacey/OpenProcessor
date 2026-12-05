@@ -2,7 +2,7 @@
 a share, and the activity of a shared album.
 
 Spec: chapter 15's ``INTERFACE.md`` sections 10 and 11. ``SharedPhoto`` and ``SharedPhotoDetail`` have no
-field for text lines, box texts, face boxes, favourites, picks, notes or ratings, and none for a media
+field for text lines, box texts, face boxes, favorites, picks, notes or ratings, and none for a media
 kind: a share holds photos only. Every picture URL is a field the backend fills under the share's own
 prefix; every permission is a served flag. The shared vocabulary, ids and bounds come from
 ``sharing`` (one copy).
@@ -168,7 +168,7 @@ class SharedPerson(LibraryResponse):
 
 class SharedPhoto(LibraryResponse):
     """One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the
-    backend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or
+    backend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or
     ratings, and none for a media kind: a share holds photos only."""
 
     model_config = example(

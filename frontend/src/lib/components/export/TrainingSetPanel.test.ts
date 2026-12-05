@@ -75,7 +75,7 @@ describe('TrainingSetPanel', () => {
     flushSync();
     const counts = all('[data-testid="training-set-counts"]');
     expect(counts[0]!.textContent?.replace(/\s+/g, ' ')).toContain(
-      '12,000 objects, 3,400 labelled',
+      '12,000 objects, 3,400 labeled',
     );
     expect(counts[0]!.title).toBe('');
     expect(counts[1]!.textContent).toContain('10,000+');

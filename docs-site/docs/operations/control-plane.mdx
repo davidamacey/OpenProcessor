@@ -6,7 +6,7 @@ title: Control plane (PostgreSQL and Valkey)
 # Control plane: PostgreSQL and Valkey
 
 From 0.7.0 the stack keeps its control data in PostgreSQL and moves job
-messages through Valkey. Records, vectors, recognised text and the core library are PostgreSQL tables too.
+messages through Valkey. Records, vectors, recognized text and the core library are PostgreSQL tables too.
 
 | Service | What it is |
 |---|---|
@@ -87,5 +87,5 @@ server offers TLS and checks nothing; `verify-full` checks the certificate chain
 and the host name and is the mode for a managed service such as Amazon RDS. The
 Rust server also reads `OP_DB_SSLROOTCERT`, a PEM file of CA certificates that
 then is the only trust root; unset, the platform's roots are trusted. A setting
-it cannot honour stops it at startup, naming the variable. The details are in
+it cannot honor stops it at startup, naming the variable. The details are in
 `INSTALLATION.md`.

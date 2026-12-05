@@ -54,7 +54,7 @@ describe('viewport', () => {
     expect(vp.scale).toBeCloseTo(4);
   });
 
-  it('places the frame centred when fitted and grown from its corner when zoomed', () => {
+  it('places the frame centered when fitted and grown from its corner when zoomed', () => {
     const container = { width: 500, height: 300 };
     expect(viewportRect(FIT, FRAME, container)).toEqual({
       left: 50,
@@ -70,7 +70,7 @@ describe('viewport', () => {
     });
   });
 
-  it('centres a picture point and stops at the edge of the picture', () => {
+  it('centers a picture point and stops at the edge of the picture', () => {
     const container = { width: 400, height: 300 };
     const zoomed = { scale: 4, x: 0, y: 0 };
     const vp = centerOn(zoomed, { x: 0.5, y: 0.5 }, FRAME, container);

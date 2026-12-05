@@ -320,7 +320,7 @@ async def resume_dataset_import(import_id: str) -> DatasetImportJob:
         raise api_error(
             409,
             'import_not_resumable',
-            'only an interrupted, failed or cancelled import resumes',
+            'only an interrupted, failed or canceled import resumes',
             import_id=import_id,
             project=_slug(),
         ) from None

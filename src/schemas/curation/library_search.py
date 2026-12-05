@@ -1,7 +1,7 @@
 """Wire models of the library search: the query, its ranked photos and the suggestions.
 
 The base classes, the filter, the tile and the examples helpers come from ``library_organise`` (one
-copy); ``SearchTerms`` (the words or example photo a search and a neighbours read share) stays there.
+copy); ``SearchTerms`` (the words or example photo a search and a neighbors read share) stays there.
 """
 
 from __future__ import annotations
@@ -88,24 +88,24 @@ class SearchSuggest(LibraryResponse):
 
 
 class ColourChoice(LibraryResponse):
-    """One colour of the `colour` filter. The names are served; none is fixed in the client."""
+    """One color of the `colour` filter. The names are served; none is fixed in the client."""
 
     model_config = example(name='red', label='Red', swatch='#d32f2f')
 
     name: str = Field(description='The value of the `colour` filter term.')
     label: str
-    swatch: str = Field(description='A CSS colour for the chip.')
+    swatch: str = Field(description='A CSS color for the chip.')
 
 
 class ColourChoices(LibraryResponse):
-    """The colours the library can be filtered by, with how many photos have none read yet
-    (photos ingested before colours were read keep none until they are ingested again)."""
+    """The colors the library can be filtered by, with how many photos have none read yet
+    (photos ingested before colors were read keep none until they are ingested again)."""
 
     model_config = example(
         colours=[sample(ColourChoice)],
         without_colours=1200,
         without_colours_capped=False,
-        sentence='1,200 photos have no colours yet; ingest them again to give them some.',
+        sentence='1,200 photos have no colors yet; ingest them again to give them some.',
     )
 
     colours: list[ColourChoice]
@@ -115,17 +115,17 @@ class ColourChoices(LibraryResponse):
 
 
 class ColourPhotosQuery(LibraryFilter, PageQuery):
-    """The other library filter terms narrow the list; its `colour` term must stay empty, the colour is the path."""
+    """The other library filter terms narrow the list; its `colour` term must stay empty, the color is the path."""
 
     model_config = example(taken_from='2019-01-01', limit=100)
 
 
 class ColourPhotos(CountedPage):
-    """The photos that clearly show one colour, strongest first (a photo of equal strength, the newest added)."""
+    """The photos that clearly show one color, strongest first (a photo of equal strength, the newest added)."""
 
     model_config = page_example(colour='red', photos=[sample(PhotoTile)])
 
-    colour: str = Field(description='The colour name, as `GET {L}/colours` serves it.')
+    colour: str = Field(description='The color name, as `GET {L}/colours` serves it.')
     photos: list[PhotoTile]
 
 

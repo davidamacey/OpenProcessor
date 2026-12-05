@@ -19,7 +19,7 @@ const src = readFileSync(
   'utf-8',
 );
 
-describe('the /classes object-count column is labelled as the served object count', () => {
+describe('the /classes object-count column is labeled as the served object count', () => {
   it('the column header says "Objects", not the cluster bucket size', () => {
     expect(src).toMatch(/label: 'Objects'/);
     expect(src).not.toMatch(/in cluster/i);

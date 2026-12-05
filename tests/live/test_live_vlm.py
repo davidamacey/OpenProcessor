@@ -92,7 +92,7 @@ def test_vlm_label_batch_leaves_human_owned_crops_alone(api_client: Any) -> None
     listed = api_client.get('/crops', params={'class_source': 'human', 'limit': 2})
     assert listed.status_code == 200, listed.text
     human_ids = [c['crop_id'] for c in listed.json()['crops']]
-    assert human_ids, 'precondition: human-labelled crops must exist'
+    assert human_ids, 'precondition: human-labeled crops must exist'
     before = {cid: item_doc(api_client, cid)['class_id'] for cid in human_ids}
 
     body = _batch(api_client, '/vlm/label_batch', {'crop_ids': human_ids})

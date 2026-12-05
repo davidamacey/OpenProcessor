@@ -42,7 +42,7 @@ describe('FaceSelection', () => {
     expect(s.count).toBe(1);
   });
 
-  it('extends from the focused face to its neighbour', () => {
+  it('extends from the focused face to its neighbor', () => {
     const s = make();
     const order = ids(5);
     s.toggle('f2');

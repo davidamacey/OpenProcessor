@@ -176,8 +176,8 @@ def _fixed(template: str) -> Sentence:
 
 
 _ANNOTATE_WORDS: dict[tuple[str, object], str] = {
-    ('favourite', True): 'Added {photos} to Favourites',
-    ('favourite', False): 'Removed {photos} from Favourites',
+    ('favourite', True): 'Added {photos} to Favorites',
+    ('favourite', False): 'Removed {photos} from Favorites',
     ('pick', 'pick'): 'Marked {photos} as picks',
     ('pick', 'reject'): 'Marked {photos} as rejects',
     ('pick', 'none'): 'Cleared the pick mark of {photos}',

@@ -81,7 +81,7 @@ describe('VideoPlayer', () => {
     expect(group.getAttribute('aria-label')).toBe('Clip from the walk');
   });
 
-  it('sets the skin colours from the app tokens, white on the accent fill', async () => {
+  it('sets the skin colors from the app tokens, white on the accent fill', async () => {
     const { skin } = await mountPlayer({});
     const style = (name: string) => skin.style.getPropertyValue(name);
     expect(style('--media-accent-color')).toBe('var(--color-accent-fill)');
@@ -238,7 +238,7 @@ describe('VideoPlayer', () => {
       expect(posterOf(waiting.player)).toBe('');
     });
 
-    it('adds the storyboard as the default metadata track labelled thumbnails', async () => {
+    it('adds the storyboard as the default metadata track labeled thumbnails', async () => {
       const { video } = await mountPlayer({ storyboard: STORYBOARD });
       await vi.waitFor(() => expect(video.querySelector('track')).not.toBeNull());
       const track = video.querySelector('track')!;

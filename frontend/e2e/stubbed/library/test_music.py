@@ -32,7 +32,7 @@ def test_the_tracks_show_artist_mood_length_licence_and_beats(stub, page, app_ur
     expect(row).to_contain_text('96 BPM')
     other = page.get_by_role('row').filter(has_text='Home movie')
     expect(other).to_contain_text('No mood')
-    expect(other).to_contain_text('Not analysed yet')
+    expect(other).to_contain_text('Not analyzed yet')
 
 
 def test_a_long_title_or_artist_is_cut_on_one_line_with_its_full_text_as_a_tooltip(

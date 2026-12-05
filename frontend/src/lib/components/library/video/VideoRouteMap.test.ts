@@ -384,7 +384,7 @@ describe('clicking the map', () => {
 });
 
 describe('a moment outside the route', () => {
-  it('greys the marker and says the served gap sentence once', () => {
+  it('grays the marker and says the served gap sentence once', () => {
     const { root } = mountMap({
       track: track({
         segments: [{ points: [point(0), point(1)] }, { points: [point(8), point(9)] }],

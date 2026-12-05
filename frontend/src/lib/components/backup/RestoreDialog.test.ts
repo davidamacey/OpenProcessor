@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(() => maintenance.reset());
 
 describe('RestoreDialog', () => {
-  it('shows labelled rows: the size, the time, what is lost and what it does meanwhile', () => {
+  it('shows labeled rows: the size, the time, what is lost and what it does meanwhile', () => {
     open();
     const text = document.querySelector('[role="dialog"]')!.textContent!;
     expect(text).toContain(point.label);

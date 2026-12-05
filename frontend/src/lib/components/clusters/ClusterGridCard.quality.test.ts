@@ -59,14 +59,14 @@ const q = (root: HTMLElement, id: string) =>
   root.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
 describe('ClusterGridCard quality fields', () => {
-  it('shows the labelled share and the detector top class on one meta line', () => {
+  it('shows the labeled share and the detector top class on one meta line', () => {
     const root = render({
       labelled_share: 1,
       display_name: 'cup',
       display_name_kind: 'class',
     });
     expect(q(root, 'cluster-meta')!.textContent).toBe(
-      '100% labelled \u00b7 detector: widget_x 62%',
+      '100% labeled \u00b7 detector: widget_x 62%',
     );
   });
 

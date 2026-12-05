@@ -512,7 +512,7 @@ class ModelSharingUser(BaseModel):
 
 class AuditGateClass(BaseModel):
     name: str
-    audited: int = Field(description='Human-labelled audited crops of this detector class.')
+    audited: int = Field(description='Human-labeled audited crops of this detector class.')
     precision: float | None = Field(description='Audited detector precision; null with none.')
 
 

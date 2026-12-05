@@ -33,7 +33,7 @@ def person_centre(vectors: np.ndarray) -> np.ndarray:
     Raises:
         ValueError: no vector, or vectors that cancel out, so there is no direction to score against."""
     if len(vectors) == 0:
-        msg = 'a person with no face vector has no centre'
+        msg = 'a person with no face vector has no center'
         raise ValueError(msg)
     mean = np.asarray(vectors, dtype=np.float32).mean(axis=0)
     norm = float(np.linalg.norm(mean))

@@ -155,7 +155,7 @@ curl -s "$API/curation/vlm/local"
 
 An entry has `id`, `hf_repo`, `license`, `gated`, `vram_gb`, `context_max`, `max_images`,
 `status` (`tested` or `to_verify`), `fits`, `serving`, `desired`. The installer picks only a
-`tested` entry that fits; a `to_verify` one (labelled "Unverified (experimental)") runs only
+`tested` entry that fits; a `to_verify` one (labeled "Unverified (experimental)") runs only
 when named with `--vlm-model-id`. After choosing, run `openprocessor vlm probe` and read the
 pairing warnings.
 
@@ -175,7 +175,7 @@ Run `./openprocessor` in an installed directory, or `./scripts/openprocessor.sh`
 
 | Command | Action |
 |---|---|
-| `vlm list` | Catalog: id, licence, VRAM, status |
+| `vlm list` | Catalog: id, license, VRAM, status |
 | `vlm status` | Model in `.env`, endpoint, what is served and desired |
 | `vlm use <id> [--force] [--yes]` | Switch the in-compose VLM to a catalog entry |
 | `vlm apply [--force] [--yes]` | Apply the model requested through the API |
@@ -292,7 +292,7 @@ curl -s -X PUT "$API/curation/projects/cars/vlm/policy" -H 'Content-Type: applic
 |---|---|---|
 | `scope` | `all` | `all`, `uncertain`, `representatives`, `off` |
 | `conf_max` | 0.80 | `uncertain` only: detector confidence below this, or none recorded |
-| `per_cluster` | 5 | `representatives` only (1 to 100): crops nearest each cluster centre; every unassigned crop is also kept |
+| `per_cluster` | 5 | `representatives` only (1 to 100): crops nearest each cluster center; every unassigned crop is also kept |
 | `max_crops_per_day` | 0 | VLM class attempts per UTC day; 0 is unlimited |
 | `region_verify` | `vlm` | `vlm` or `none` (boxes accepted without a VLM); a per-item `region_run_verify` from an assist `segment` run wins |
 | `sample_frac` | 1.0 | Above 0 up to 1; a stable hash-chosen fraction of crop ids |
@@ -303,7 +303,7 @@ next `auto_label` run uses it at once and can override with `vlm_scope=<scope>`.
 is cloned with the project.
 
 An explicit request is never limited by the policy: an assist run over a cluster or named
-crops, an `auto_label` run with `cluster_uid`, and labelling named crops. A human-validated
+crops, an `auto_label` run with `cluster_uid`, and labeling named crops. A human-validated
 crop is never selected under any scope. When a policy leaves nothing to label, the VLM stage
 reports why (`skipped` with the reason).
 

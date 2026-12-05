@@ -31,7 +31,7 @@ class CullingThresholds(_Strict):
     blur_max: float = Field(
         default=DEFAULT_BLUR_MAX,
         ge=0,
-        description='Whole-photo sharpness (the variance of the Laplacian of the grey picture, on a '
+        description='Whole-photo sharpness (the variance of the Laplacian of the gray picture, on a '
         'picture at most 2048 pixels wide) below which a reject is suggested, and the limit of the '
         '`low` quality filter. 0 suggests none.',
     )

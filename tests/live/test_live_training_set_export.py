@@ -19,7 +19,7 @@ from .conftest import wait_until
 
 pytestmark = pytest.mark.live
 
-DETECTORS_OFF = 'Every labelled object belongs to a detector that is switched off for training.'
+DETECTORS_OFF = 'Every labeled object belongs to a detector that is switched off for training.'
 
 
 def test_an_export_and_its_readiness_follow_the_detector_choice(api: Any) -> None:

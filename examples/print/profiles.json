@@ -36,7 +36,7 @@
     {
       "profile_id": "office",
       "title": "Office printer",
-      "description": "A plain PDF for a printer at home or at work: no bleed, a quarter-inch safe margin, no colour profile.",
+      "description": "A plain PDF for a printer at home or at work: no bleed, a quarter-inch safe margin, no color profile.",
       "kinds": ["book", "calendar", "prints", "collage", "contact_sheet"],
       "standard": "pdf_plain",
       "bleed_mm": 0.0,

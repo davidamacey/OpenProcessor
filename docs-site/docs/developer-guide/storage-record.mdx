@@ -18,7 +18,7 @@ row-level security limits a transaction to its project (`project_tx` in `src/db/
 |---|---|---|
 | Photos | `photos`, `photo_provenance`, `photo_capture`, `photo_files` and the other `photo_*` tables | One row per ingested photo, where it came from, the capture metadata |
 | Items | `items` | The identity of each object (`item_key`, its wire crop id, its photo) |
-| Machine results | `analysers`, `analysis_ledger`, `detections`, `class_opinions`, `item_region_results`, `region_boxes`, `box_texts`, `text_lines`, `probe_predictions`, `item_scores`, `item_projections`, `assist_answers`, `faces` | What each analyser (detector, VLM, text reader, probe, score) said, tied to the analyser version that said it; these can be recomputed |
+| Machine results | `analysers`, `analysis_ledger`, `detections`, `class_opinions`, `item_region_results`, `region_boxes`, `box_texts`, `text_lines`, `probe_predictions`, `item_scores`, `item_projections`, `assist_answers`, `faces` | What each analyzer (detector, VLM, text reader, probe, score) said, tied to the analyzer version that said it; these can be recomputed |
 | Decisions | `claim_kinds`, `claims` | What a person, an import or a combine decided |
 | Current state | `item_state`, `box_state`, `membership_state`, `face_state`, `photo_state` | The fold's output, one row per item or box |
 | Summaries | `sum_deltas`, the base tally tables and the `_now` views over them | Counts for cluster cards, review tabs and class lists |

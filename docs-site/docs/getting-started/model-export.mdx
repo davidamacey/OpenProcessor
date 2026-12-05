@@ -32,9 +32,9 @@ in `docker-compose.yml`:
 | `yolov11_small_trt_end2end` | Object detection (TensorRT, fused `[300, 6]` output in letterboxed pixels) |
 | `scrfd_10g_bnkps` | Face detection + 5-point landmarks |
 | `arcface_w600k_r50` | Face embedding, 512-dim |
-| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | The frame engine's builds of the two face models: uint8 input `images`, normalisation in the graph (SCRFD `(x-127.5)/128`, ArcFace `(x-127.5)/127.5` as InsightFace `ArcFaceONNX` does). The faces group builds them with `--uint8`; the FP32 models above stay for the API face path until it moves to plans |
+| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | The frame engine's builds of the two face models: uint8 input `images`, normalization in the graph (SCRFD `(x-127.5)/128`, ArcFace `(x-127.5)/127.5` as InsightFace `ArcFaceONNX` does). The faces group builds them with `--uint8`; the FP32 models above stay for the API face path until it moves to plans |
 | `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | CLIP image/text embeddings, 512-dim |
-| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | The frame engine's builds of the two OCR models: uint8 BGR input `x`, the normalisation in the graph (detector: ImageNet mean/std; recogniser: `x/127.5 - 1`), and for the recogniser the arg-max over the 18,710 character probabilities in the graph (`indices` and `scores`, no probability tensor to the host). The `ocr` group builds only these two |
+| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | The frame engine's builds of the two OCR models: uint8 BGR input `x`, the normalization in the graph (detector: ImageNet mean/std; recognizer: `x/127.5 - 1`), and for the recognizer the arg-max over the 18,710 character probabilities in the graph (`indices` and `scores`, no probability tensor to the host). The `ocr` group builds only these two |
 | `pe_image_encoder` | PE-Core image embedding of whole frames, 1024-dim, 336 input (curation) |
 | `pe_crop_encoder` | The same PE-Core weights built at a 224 input: the embedding of each object crop (letterboxed whole), 1024-dim, a vector space of its own |
 | `pe_text_encoder` | PE-Core text embedding for semantic search (TensorRT FP16, GPU) |
@@ -46,7 +46,7 @@ in `docker-compose.yml`:
 | Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx` and `arcface_w600k_r50.onnx` into `pytorch_models/`; MobileCLIP's weights are not part of it (see the CLIP row) |
 | YOLO11 detection | `make export-models` | Exports YOLO11 small to one fused TensorRT engine (`output0` `[300, 6]`, boxes in letterboxed input pixels), writes `labels.txt` and `config.pbtxt` |
 | Faces | `make setup-face-pipeline` | `download-face-models`, `export-face-recognition` (ArcFace) and `export-scrfd` (SCRFD-10G), then loads both |
-| CLIP embeddings | `make export-mobileclip` | Downloads `mobileclip_s2.pt` (Apple's research licence, see `ATTRIBUTION.md`), exports the MobileCLIP image and text encoders, then restarts Triton. A core install builds them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE |
+| CLIP embeddings | `make export-mobileclip` | Downloads `mobileclip_s2.pt` (Apple's research license, see `ATTRIBUTION.md`), exports the MobileCLIP image and text encoders, then restarts Triton. A core install builds them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE |
 | OCR | `make setup-ocr` | `download-paddleocr` (PP-OCRv6 ONNX + dictionaries), `export-paddleocr` (det + rec to TensorRT), then restarts Triton |
 
 `make export-all` builds nano through xlarge, which takes a long time;

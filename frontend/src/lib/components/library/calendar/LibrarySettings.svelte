@@ -321,7 +321,7 @@
           </select>
           <span class="mt-1 block text-meta text-fg-2">
             The words a search leaves after its chips are translated to English. A name,
-            place or date the search recognised is not sent; other words are sent as you
+            place or date the search recognized is not sent; other words are sent as you
             typed them. A hosted model gets text only, never a picture.
           </span>
         </label>

@@ -31,7 +31,7 @@ describe('TopNav', () => {
     expect(header.className).toContain('backdrop-blur');
   });
 
-  it('opens the About dialog outside the blurred header so it is centred in the viewport', () => {
+  it('opens the About dialog outside the blurred header so it is centered in the viewport', () => {
     const el = render('/p/default/dashboard');
     (
       el.querySelector('button[aria-label="About Cropwright"]') as HTMLButtonElement
@@ -216,7 +216,7 @@ describe('TopNav', () => {
     expect(bar.className).toContain('max-md:hidden');
   });
 
-  it('puts the switch at the top of the drawer too, and it is labelled there', () => {
+  it('puts the switch at the top of the drawer too, and it is labeled there', () => {
     const el = render('/p/default/dashboard');
     (el.querySelector('[data-testid="nav-open"]') as HTMLButtonElement).click();
     flushSync();

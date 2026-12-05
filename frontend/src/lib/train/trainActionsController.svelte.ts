@@ -124,7 +124,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
     try {
       const res = await cancelTrainCampaign(campaignId);
       const n = typeof res.cancelled === 'number' ? res.cancelled : Number(res.cancelled);
-      toastStore.info(`Cancelled ${n} run(s) in ${campaignId}`);
+      toastStore.info(`Canceled ${n} run(s) in ${campaignId}`);
       await runs.pullStatus();
       await runs.refreshRuns();
     } catch (e) {

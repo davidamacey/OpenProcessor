@@ -54,14 +54,14 @@ def test_a_new_rule_previews_by_the_server_then_saves_as_a_new_rule(stub, page, 
     data = serve_tidy(stub)
     _open(page, app_url)
     page.get_by_test_id('rule-new').click()
-    page.get_by_test_id('rule-title').fill('Favourites to Family')
+    page.get_by_test_id('rule-title').fill('Favorites to Family')
     page.get_by_test_id('rule-trigger').select_option('ingested')
     expect(page.get_by_test_id('rule-preview-incomplete')).to_be_visible()
     page.get_by_test_id('rule-action-kind').first.select_option('set_favourite')
     expect(page.get_by_test_id('rule-preview')).to_have_text(
         'The rule would act on 38 photos now.', timeout=ACTION_TIMEOUT_MS
     )
-    assert data.previews and data.previews[-1][1]['title'] == 'Favourites to Family'
+    assert data.previews and data.previews[-1][1]['title'] == 'Favorites to Family'
     page.get_by_test_id('rule-save').click()
     expect(page.get_by_text('Rule saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     rule_id, body = data.puts[-1]
@@ -69,7 +69,7 @@ def test_a_new_rule_previews_by_the_server_then_saves_as_a_new_rule(stub, page, 
     assert [a['kind'] for a in body['actions']] == ['set_favourite']
     assert body['actions'][0]['action_id'] is None
     assert rule_id in data.automations
-    expect(_row(page, 'Favourites to Family')).to_be_visible()
+    expect(_row(page, 'Favorites to Family')).to_be_visible()
 
 
 def test_an_action_that_needs_an_album_or_a_keyword_asks_for_it(stub, page, app_url):

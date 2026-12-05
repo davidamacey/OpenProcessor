@@ -249,7 +249,7 @@
           data-testid="open-next-after-label"
           onchange={(e) => openNext.onchange(e.currentTarget.checked)}
         />
-        Open the next cluster after labelling
+        Open the next cluster after labeling
       </label>
     {/if}
 

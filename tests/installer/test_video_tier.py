@@ -145,7 +145,7 @@ def test_refusing_the_prompt_leaves_video_off_and_installs_the_rest(shimmed: Shi
     rc, tty_out, err = run_with_tty(shimmed, ['--yes', *args], 'no', prompt)
     assert prompt in tty_out
     assert rc == 0, err[-2000:]
-    assert 'the DeepStream licence was not accepted' in err
+    assert 'the DeepStream license was not accepted' in err
     assert env_file(shimmed)['OP_TIERS'] == 'core'
     assert not _builds(shimmed)
     assert not (shimmed.root / 'inst' / '.install' / 'deepstream_licence_accepted').exists()

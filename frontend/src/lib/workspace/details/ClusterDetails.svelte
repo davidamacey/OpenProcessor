@@ -57,7 +57,7 @@
       <p class="text-meta text-fg-2 tabular-nums" data-testid="cluster-agreement">
         agreement {(card.label_agreement * 100).toFixed(0)}%
         {#if card.labelled_share != null}
-          · labelled {(card.labelled_share * 100).toFixed(0)}%
+          · labeled {(card.labelled_share * 100).toFixed(0)}%
         {/if}
       </p>
     {/if}

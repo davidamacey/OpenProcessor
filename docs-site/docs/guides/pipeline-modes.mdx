@@ -155,7 +155,7 @@ Use `.../vlm/endpoints/host-vlm/activate` for a registered endpoint named `host-
 
 **3. Set scope and budget before anything runs.** The default scope `all` labels every
 eligible crop. `representatives` labels the `per_cluster` crops nearest each cluster
-centre plus every unassigned crop:
+center plus every unassigned crop:
 
 ```bash
 curl -s -X PUT $API/curation/projects/cars/vlm/policy \
@@ -257,7 +257,7 @@ curl -s -X POST "$API/assist/runs/RUN_ID/apply" -H 'content-type: application/js
   -d '{"class_name":"spoiler","dry_run":true}'
 ```
 
-`dry_run` counts what would be labelled and what is locked; send `"dry_run": false` to
+`dry_run` counts what would be labeled and what is locked; send `"dry_run": false` to
 label as a human would. After a new partition is activated, `scope_now.changed` is true and
 apply refuses with `scope_changed` until you run again (or pass `allow_changed_scope`).
 More: [Selective VLM and segmenter assist](./selective-assist.mdx) (the **Assist…** button

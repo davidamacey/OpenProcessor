@@ -363,7 +363,7 @@ async def test_require_fully_labeled_images_with_no_full_frame_is_nothing_to_exp
     from src.services.curation.export_readiness import NothingToExportError
 
     docs = [_doc('a-1', 'img-a', 1), _doc('a-2', 'img-a', 1, validated=False)]
-    with pytest.raises(NothingToExportError, match='fully labelled'):
+    with pytest.raises(NothingToExportError, match='fully labeled'):
         await _service(tmp_path, docs).export_dataset(
             copy_images=False, require_fully_labeled_images=True
         )
@@ -575,7 +575,7 @@ async def test_preview_of_an_empty_export_is_a_warning_not_an_error(tmp_path: Pa
     )
     assert preview.image_count == 0
     assert preview.warning is not None
-    assert 'fully labelled' in preview.warning
+    assert 'fully labeled' in preview.warning
 
 
 pytestmark = pytest.mark.usefixtures('export_store')

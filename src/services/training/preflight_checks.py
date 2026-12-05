@@ -45,7 +45,7 @@ CHECK_LABELS: dict[str, str] = {
     'export_manifest': 'Export manifest',
     'export_not_empty': 'Export has images',
     'export_splits_nonempty': 'Train, validation and test splits',
-    'export_unlabeled_objects': 'Unlabelled objects',
+    'export_unlabeled_objects': 'Unlabeled objects',
     'free_disk': 'Free disk space',
     'gpu_arbiter': 'GPU hand-over',
     'include_classes_resolvable': 'Chosen classes',
@@ -376,7 +376,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='block',
                 message=(
-                    f'{label} has {pos} labelled positive frames '
+                    f'{label} has {pos} labeled positive frames '
                     f'(< hard floor {HARD_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
@@ -388,7 +388,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='warn',
                 message=(
-                    f'{label} has {pos} labelled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
+                    f'{label} has {pos} labeled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
             )
@@ -398,7 +398,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
             PreflightCheck(
                 name='class_balance',
                 severity='ok',
-                message=f'{label}: {pos} labelled positive frames',
+                message=f'{label}: {pos} labeled positive frames',
             )
         )
 

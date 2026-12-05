@@ -138,19 +138,19 @@ def test_saving_a_new_smart_album_sends_the_rule_and_opens_it(stub, page, app_ur
     c = serve_collections(stub)
     serve_search(stub)  # a saved search opens on the search screen
     editor = _editor(page, app_url)
-    editor.get_by_test_id('smart-album-title').fill('Favourites of 2019')
+    editor.get_by_test_id('smart-album-title').fill('Favorites of 2019')
     editor.get_by_text('Saved search').click()
     editor.get_by_test_id('smart-album-pinned').click()
     expect(editor.get_by_test_id('smart-album-pinned')).to_have_attribute('aria-pressed', 'true')
     editor.get_by_test_id('save-smart-album').click()
     # A saved search opens in Search, under its own bar (`SmartAlbumPage` hands it over).
     expect(page.get_by_test_id('saved-search-title')).to_have_text(
-        'Favourites of 2019', timeout=ACTION_TIMEOUT_MS
+        'Favorites of 2019', timeout=ACTION_TIMEOUT_MS
     )
     expect(page).to_have_url(re.compile(r'/library/search\?saved_search='))
     (method, _, body) = c.writes[-1]
     assert method == 'POST'
-    assert body['title'] == 'Favourites of 2019'
+    assert body['title'] == 'Favorites of 2019'
     assert body['kind'] == 'saved_search'
     assert body['pinned'] is True
     assert body['rule']['rules'] == [{'field': 'favourite', 'op': 'is', 'value': True}]
@@ -188,7 +188,7 @@ def test_a_smart_album_shows_its_photos_and_its_rule_is_edited_in_place(stub, pa
     page.get_by_test_id('edit-rule').click()
     editor = page.get_by_test_id('smart-album-editor')
     expect(editor.get_by_test_id('rule-condition')).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
-    expect(editor.get_by_test_id('smart-album-title')).to_have_value('Summer favourites')
+    expect(editor.get_by_test_id('smart-album-title')).to_have_value('Summer favorites')
     editor.get_by_test_id('smart-album-title').fill('Summer 2019')
     editor.get_by_test_id('save-smart-album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Summer 2019')
@@ -197,7 +197,7 @@ def test_a_smart_album_shows_its_photos_and_its_rule_is_edited_in_place(stub, pa
 
 
 # The summer album's rule holds two tests, so its sentence names both (`ruleSummary.ts`).
-RULE_SENTENCE = 'Matches all of: Favourite is yes; Date taken is between Jun 1 – Aug 31, 2019'
+RULE_SENTENCE = 'Matches all of: Favorite is yes; Date taken is between Jun 1 – Aug 31, 2019'
 
 
 def test_a_smart_album_says_what_its_rule_matches_and_links_back(stub, page, app_url):

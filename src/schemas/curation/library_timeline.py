@@ -37,7 +37,7 @@ _PREVIEW = f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview'
 
 
 class TimelineMotion(LibraryWire):
-    """Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised."""
+    """Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalized."""
 
     model_config = ConfigDict(
         extra='forbid',

@@ -126,7 +126,7 @@ async def complete_google_sign_in(
     """Finish the sign-in from the address Google sent the person back to (the loopback redirect, or
     the address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired
     or foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`
-    when the person cancelled."""
+    when the person canceled."""
     return await accounts.complete_google(
         session, current_project_id(), current_project().record.slug, body.redirected_url
     )

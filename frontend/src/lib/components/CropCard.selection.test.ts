@@ -61,7 +61,7 @@ describe('CropCard selection control', () => {
     );
   });
 
-  it('shows a check mark, not only a colour, on a selected card', () => {
+  it('shows a check mark, not only a color, on a selected card', () => {
     const mark = (el: HTMLElement) =>
       el.querySelector('[data-testid="crop-selected-mark"]');
     expect(mark(render({ selected: true }))).not.toBeNull();

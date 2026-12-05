@@ -1,7 +1,7 @@
 """Wire models of the places-of-interest download: what is offered, what is loaded, how the install runs.
 
 ``GET {L}/points`` serves one answer: the sentence for the state, the offer (release and sizes in decimal
-words), the loaded set, the last install job with its served progress, and the licence and attribution
+words), the loaded set, the last install job with its served progress, and the license and attribution
 sentences. ``POST {L}/points/install`` starts the download and load as a job (kind ``library_points``). Every
 word is served; the frontend holds none.
 """
@@ -77,7 +77,7 @@ class PointsStatus(LibraryResponse):
         offer=sample(PointsOffer),
         loaded=None,
         install=None,
-        licence_sentence='The names come from Overture Maps places, which carry three permissive licences.',
+        licence_sentence='The names come from Overture Maps places, which carry three permissive licenses.',
         attribution_sentence='Places of interest by the Overture Maps Foundation (https://overturemaps.org).',
     )
 

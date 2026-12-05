@@ -73,7 +73,7 @@
     ['boxes_written', 'Region boxes written'],
     ['standalone_regions', 'Standalone regions'],
     ['negatives', 'Negatives'],
-    ['unlabeled', 'Unlabelled'],
+    ['unlabeled', 'Unlabeled'],
     ['parents_detected', 'Parents detected'],
     ['proposals_created', 'Proposals created'],
     ['proposals_merged', 'Proposals merged'],

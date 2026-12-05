@@ -538,7 +538,7 @@ class GenericYoloExportService:
             warning = (
                 f'Only {len(images):,} {"image" if len(images) == 1 else "images"} would be '
                 f'exported; {dropped:,} are left out because they hold objects nobody has '
-                'labelled. Label more, or export without this option.'
+                'labeled. Label more, or export without this option.'
             )
         return ExportPreview(
             image_count=len(images),

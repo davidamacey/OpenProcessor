@@ -10,7 +10,7 @@ title: Troubleshooting
 A healthy API shows nothing in the top bar. When it does not answer, a red link appears there
 (amber when the inference server is unreachable); it opens Settings, **System status**, which
 lists the services (the database, the task queue, the inference server, the library store, the
-models, faces and disk space, and the labelling model) with the reason the API gave for each.
+models, faces and disk space, and the labeling model) with the reason the API gave for each.
 
 - Confirm `PUBLIC_API_PREFIX` matches the backend's own `OP_API_PREFIX`
   exactly.

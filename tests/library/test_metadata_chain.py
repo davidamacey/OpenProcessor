@@ -305,4 +305,4 @@ async def test_a_finished_library_run_starts_the_first_stack_build_and_a_cancell
         _Run, 'result', {'failed': 0, 'unreadable': 0, 'unaccounted': 0, 'cancelled': True}
     )
     await handler(_ctx())
-    assert seen == [(PROJECT, RUN)], 'a cancelled run starts no build'
+    assert seen == [(PROJECT, RUN)], 'a canceled run starts no build'

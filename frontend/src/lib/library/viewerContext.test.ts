@@ -63,7 +63,7 @@ describe('the whole filter of a list rides in the address', () => {
     expect(contextOf(new URL(`http://x${href}`))).toEqual(FULL);
   });
 
-  it('carries a favourites list, a keyword list and a hidden list into the viewer', () => {
+  it('carries a favorites list, a keyword list and a hidden list into the viewer', () => {
     for (const filter of [
       { ...NO_FILTER, favourite: true },
       { ...NO_FILTER, keyword: ['trip'] },

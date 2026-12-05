@@ -67,14 +67,14 @@ def _failed(cid: str) -> VlmClassPrediction:
 
 @pytest.mark.asyncio
 async def test_every_request_failing_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(RuntimeError, match='labelled nothing'):
+    with pytest.raises(RuntimeError, match='labeled nothing'):
         await _run(monkeypatch, {'a': _failed('a'), 'b': _failed('b')})
 
 
 @pytest.mark.asyncio
 async def test_every_image_unreadable_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     ok = VlmClassPrediction(img_id='a', class_name='sportscar', confidence='high')
-    with pytest.raises(RuntimeError, match='labelled nothing'):
+    with pytest.raises(RuntimeError, match='labeled nothing'):
         await _run(monkeypatch, {'a': ok, 'b': ok}, unreadable=frozenset({'a', 'b'}))
 
 

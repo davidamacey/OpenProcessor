@@ -8,7 +8,7 @@ title: Backup and restore (developers)
 Routers `backup.py` and `maintenance.py` (`src/routers/curation/`); services `src/services/backup/`
 (`restore.py`, `dump_restore.py`, `restore_files.py`, `post_restore.py`, `maintenance_writer.py`). The
 consumer of the `backup` queue is `backup-worker`; the terminal half is `scripts/backup/cli.py`.
-Backup targets belong to the install, so these routes sit outside `/curation/projects/{project}`. Behaviour in
+Backup targets belong to the install, so these routes sit outside `/curation/projects/{project}`. Behavior in
 full: [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md),
 sections "Maintenance mode", "Backup targets" and "Backup from the server's terminal".
 
@@ -21,7 +21,7 @@ sections "Maintenance mode", "Backup targets" and "Backup from the server's term
 
 ## Rules a change must keep
 
-- **Served words.** State, sentence and colour (`tone`) of a target and run come from the server; the
+- **Served words.** State, sentence and color (`tone`) of a target and run come from the server; the
   screen decides none of them.
 - **No secrets on the API.** A target is created and its password set on the server only.
 - **One consistent copy.** Files, then the database under one snapshot, then the files again. A failure

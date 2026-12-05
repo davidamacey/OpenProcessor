@@ -86,7 +86,7 @@ def _require_project_tiers() -> None:
     raise rejection(
         409,
         'project_tiers_off',
-        'This install has the photo library only. Workspaces for labelling and training need the '
+        'This install has the photo library only. Workspaces for labeling and training need the '
         f'tiers {", ".join(PROJECT_TIERS)}: run the installer again with '
         f'--tiers {tiers_command_list()}.',
     )

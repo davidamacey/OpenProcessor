@@ -69,7 +69,7 @@ def test_a_healthy_service_has_one_word_whichever_service_it_is() -> None:
 def test_a_labelling_model_that_is_not_set_up_is_off_not_a_fault() -> None:
     row = _by_key(_payload())['vlm']
     assert (row.ok, row.level, row.level_label) == (True, 'off', 'Not set up')
-    assert 'Needed only for labelling' in row.detail
+    assert 'Needed only for labeling' in row.detail
 
 
 def test_a_configured_labelling_model_that_does_not_answer_is_not_reachable() -> None:

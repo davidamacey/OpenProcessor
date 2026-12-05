@@ -84,7 +84,7 @@ class JobProgress:
 
     def raise_if_cancelled(self) -> None:
         if self._ctx.cancelled():
-            raise asyncio.CancelledError('auto_label run cancelled')
+            raise asyncio.CancelledError('auto_label run canceled')
 
     @property
     def paused(self) -> bool:

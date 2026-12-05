@@ -66,7 +66,7 @@ class, 83% of 41 answers", opens the proposal card:
   says so and shows only the votes; **Use** on a row picks a class from them.
 - the **votes** per class, and the new class names the VLM proposed that the
   registry lacks (with **Add class…** to create one).
-- the **attribute suggestions**, labelled "suggestions, not labels".
+- the **attribute suggestions**, labeled "suggestions, not labels".
 - **Apply `{class}` to `{N}` members**: the explicit button. N is the server's
   dry-run count of members it would label; the members it leaves alone
   (locked, validated, held-out) are counted next to it. Applying labels them

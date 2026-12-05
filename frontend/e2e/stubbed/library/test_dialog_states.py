@@ -77,9 +77,9 @@ def test_with_no_labelling_project_the_send_dialog_offers_to_create_one(stub, pa
     )
     dialog = _open_send(page, app_url)
     empty = dialog.get_by_test_id('send-no-projects')
-    expect(empty).to_contain_text('You have no labelling project yet.')
+    expect(empty).to_contain_text('You have no labeling project yet.')
     expect(dialog.get_by_test_id('send-apply')).to_have_attribute(
-        'title', 'You have no labelling project yet: choose "A new project"'
+        'title', 'You have no labeling project yet: choose "A new project"'
     )
     empty.get_by_role('button', name='Create a new project').click()
     expect(dialog.get_by_role('radio', name='A new project')).to_be_checked()

@@ -107,7 +107,7 @@
       <EmptyState
         icon="things"
         title="No photos in this thing"
-        description="Photos recognised as this thing appear here."
+        description="Photos recognized as this thing appear here."
       />
     {:else}
       <FlatPhotoGrid pager={photos} {list} label="Photos of this thing" />

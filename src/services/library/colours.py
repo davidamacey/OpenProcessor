@@ -35,11 +35,11 @@ WITHOUT_COLOURS_CAP = 100_000
 def without_colours_sentence(n: int, *, capped: bool) -> str:
     """What to tell the person about the ``n`` photos with no colours (``capped``: at least ``n``)."""
     if n == 0:
-        return 'Every photo has its colours. Pick a colour to find photos where it stands out.'
+        return 'Every photo has its colors. Pick a color to find photos where it stands out.'
     if n == 1:
-        return '1 photo has no colours yet; ingest it again to give it some.'
+        return '1 photo has no colors yet; ingest it again to give it some.'
     lead = 'At least ' if capped else ''
-    return f'{lead}{n:,} photos have no colours yet; ingest them again to give them some.'
+    return f'{lead}{n:,} photos have no colors yet; ingest them again to give them some.'
 
 
 async def colour_choices(session: AsyncSession, project: uuid.UUID) -> ColourChoices:
@@ -69,7 +69,7 @@ async def ranked_photos(
     """
     index = index_of(colour)
     if q.colour:
-        msg = 'colour: the colour of this list is in the path; leave the colour term out'
+        msg = 'colour: the colour of this list is in the path; leave the colour term out'  # uk-ok: names the term
         raise ValueError(msg)
     async with project_tx(session, project):
         asked = timeline.filter_of(q)

@@ -48,7 +48,7 @@ backend's report. While it runs the page refreshes every couple of seconds
 (and immediately when the backend announces progress).
 
 - **Cancel** while it is queued or running; **Resume** when it was
-  interrupted or cancelled. Both ask for confirmation.
+  interrupted or canceled. Both ask for confirmation.
 - When it completes: **Open project**, **Review flagged conflicts** (the new
   project's All review queue filtered to items where sources disagreed), and
   one confirmed button per **next step** the backend suggests, such as

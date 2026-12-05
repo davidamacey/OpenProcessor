@@ -95,7 +95,7 @@ def test_the_analysis_words_show_while_the_video_is_analysed(stub, page, app_url
     page.set_viewport_size(WIDTHS[0])
     page.goto(f'{app_url}{VIEWER_URL}')
     expect(page.get_by_test_id('video-analysis-words')).to_have_text(
-        'Analysing this video.', timeout=ACTION_TIMEOUT_MS
+        'Analyzing this video.', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('video-analysis-progress')).to_be_visible()
 
@@ -105,7 +105,7 @@ def test_a_refused_video_says_the_served_reason(stub, page, app_url):
     page.set_viewport_size(WIDTHS[0])
     page.goto(f'{app_url}{VIEWER_URL}')
     expect(page.get_by_test_id('video-analysis-words')).to_have_text(
-        'This video is too long to analyse.', timeout=ACTION_TIMEOUT_MS
+        'This video is too long to analyze.', timeout=ACTION_TIMEOUT_MS
     )
 
 

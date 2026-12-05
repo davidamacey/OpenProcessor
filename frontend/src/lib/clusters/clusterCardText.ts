@@ -93,7 +93,7 @@ export function cardMeta(
   c: Pick<Cluster, 'labelled_share' | 'detector_top_class' | 'detector_top_share'>,
 ): string {
   const parts: string[] = [];
-  if (c.labelled_share != null) parts.push(`${pct(c.labelled_share)} labelled`);
+  if (c.labelled_share != null) parts.push(`${pct(c.labelled_share)} labeled`);
   if (c.detector_top_class) {
     const share = c.detector_top_share == null ? '' : ` ${pct(c.detector_top_share)}`;
     parts.push(`detector: ${c.detector_top_class}${share}`);

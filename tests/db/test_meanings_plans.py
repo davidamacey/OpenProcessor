@@ -365,7 +365,7 @@ async def test_a_meaning_read_never_returns_another_projects_rows(library) -> No
             text('SELECT count(*) FROM membership_state WHERE project_id <> :project'),
             {'project': project},
         )
-        assert found.scalar_one() == 0, 'row-level security hides the neighbour'
+        assert found.scalar_one() == 0, 'row-level security hides the neighbor'
         assert every.photo_keys
         none = await reads.utility_photo_page(session, other, None, 100)
         assert none.photo_keys == []

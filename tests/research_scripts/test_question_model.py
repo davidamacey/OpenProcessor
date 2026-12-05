@@ -108,10 +108,10 @@ def test_text_value_must_be_a_substring_of_the_folded_question() -> None:
 
 def test_favourite_needs_a_favourite_word() -> None:
     fav = rule(cond('favourite', 'is', True))
-    assert g.ground(fav, ctx('show my favourite pictures')) is None
+    assert g.ground(fav, ctx('show my favorite pictures')) is None
     assert g.ground(fav, ctx('the ones I starred')) is None
     assert g.ground(fav, ctx('pictures of cats')) is not None
-    assert g.ground(rule(cond('favourite', 'is', False)), ctx('my favourite pictures')) is not None
+    assert g.ground(rule(cond('favourite', 'is', False)), ctx('my favorite pictures')) is not None
 
 
 def test_one_ungrounded_value_in_a_nested_group_refuses_the_whole_reply() -> None:
@@ -148,10 +148,8 @@ def record(text: str, vocab: dict[str, Any], ix: sp.Index, form: str = 'json_obj
 def test_names_and_places_become_placeholders_and_dates_stay(
     vocab: dict[str, Any], ix: sp.Index
 ) -> None:
-    rec = record('Show me my favourite pictures of Rome with Ben this summer.', vocab, ix)
-    assert (
-        rec['masked'] == 'Show me my favourite pictures of [place 1] with [person 1] this summer.'
-    )
+    rec = record('Show me my favorite pictures of Rome with Ben this summer.', vocab, ix)
+    assert rec['masked'] == 'Show me my favorite pictures of [place 1] with [person 1] this summer.'
     assert rec['placeholders'] == {
         '[place 1]': {'field': 'place', 'value': 'locality:3169070'},
         '[person 1]': {'field': 'person', 'value': 'P152'},
@@ -405,7 +403,7 @@ def reply(r: Any) -> str:
     return json.dumps({'rule': r})
 
 
-def verdict(content: str | None, question: str = 'my favourite pictures of cats') -> sc.Verdict:
+def verdict(content: str | None, question: str = 'my favorite pictures of cats') -> sc.Verdict:
     return sc.check_reply(content, ctx(question), ask.usable_fields())
 
 

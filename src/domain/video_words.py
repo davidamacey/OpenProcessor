@@ -15,20 +15,20 @@ from typing import Final
 ANALYSIS_STATE_WORDS: Final[dict[str, str]] = {
     'off': (
         'Video analysis is not running on this server, so this video is not searched by what is in it. '
-        'To analyse videos, start the video engine; INSTALLATION.md, "Video analysis", says how.'
+        'To analyze videos, start the video engine; INSTALLATION.md, "Video analysis", says how.'
     ),
-    'waiting': 'Waiting to be analysed.',
-    'analysing': 'Analysing this video.',
-    'done': 'Analysed.',
-    'refused': 'This video could not be analysed.',
+    'waiting': 'Waiting to be analyzed.',
+    'analysing': 'Analyzing this video.',
+    'done': 'Analyzed.',
+    'refused': 'This video could not be analyzed.',
 }
 
 REFUSAL_WORDS: Final[dict[str, str]] = {
     'video_unreadable': 'The file could not be read as a video.',
-    'video_codec': 'This video needs a copy in another format before it can be analysed.',
-    'video_too_long': 'This video is too long to analyse.',
-    'video_too_large': 'The pictures of this video are too large to analyse.',
-    'video_corrupt': 'Too much of this video is damaged to analyse it.',
+    'video_codec': 'This video needs a copy in another format before it can be analyzed.',
+    'video_too_long': 'This video is too long to analyze.',
+    'video_too_large': 'The pictures of this video are too large to analyze.',
+    'video_corrupt': 'Too much of this video is damaged to analyze it.',
     'video_engine_failed': 'The analysis stopped this video three times, so it was set aside.',
 }
 
@@ -148,10 +148,10 @@ def format_duration(seconds: float) -> str:
 
 
 ANALYSIS_TILE_WORDS: Final[dict[str, str]] = {
-    'off': 'Not analysed',
-    'waiting': 'Waiting to be analysed',
-    'analysing': 'Analysing',
-    'refused': 'Could not be analysed',
+    'off': 'Not analyzed',
+    'waiting': 'Waiting to be analyzed',
+    'analysing': 'Analyzing',
+    'refused': 'Could not be analyzed',
 }
 """The short line a video tile shows while it has no analysis; a ``done`` video shows none."""
 
@@ -258,7 +258,7 @@ NO_VIDEO_WORDS: Final = 'The selection holds no video.'
 def already_analysing_words(n: int) -> str:
     """The refusal of a re-analysis whose every chosen video has a live analysis job."""
     return (
-        f'{n} video is already waiting for analysis or being analysed.'
+        f'{n} video is already waiting for analysis or being analyzed.'
         if n == 1
-        else f'{n} videos are already waiting for analysis or being analysed.'
+        else f'{n} videos are already waiting for analysis or being analyzed.'
     )

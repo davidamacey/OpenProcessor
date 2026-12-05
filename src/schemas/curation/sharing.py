@@ -10,7 +10,7 @@ none. A link key appears once, as the address in ``ShareLinkCreated.url`` and in
 ``LinkOpen.key``; no other model has a field that holds one.
 
 What a share never serves is absent from the models, not null: ``SharedPhoto`` and ``SharedPhotoDetail``
-have no field for text lines, box texts, face boxes, favourites, picks, notes or ratings.
+have no field for text lines, box texts, face boxes, favorites, picks, notes or ratings.
 
 The base classes, the page type and the example helpers come from ``library_organise`` (one copy).
 Pydantic v2, one example each (``json_schema_extra``), exported to ``contracts/openapi/library_models.json``.
@@ -61,7 +61,7 @@ MAX_LINK_PHOTOS = 2_000
 MAX_COMMENT = 2_000
 MAX_COMMENT_INPUT = 4 * MAX_COMMENT
 """Raw code points the wire accepts for a comment, against abuse only: the 1 to ``MAX_COMMENT`` rule is the service's
-(``clean_comment``), counted after NFC, so a decomposed text that normalises within it is not refused here."""
+(``clean_comment``), counted after NFC, so a decomposed text that normalizes within it is not refused here."""
 MAX_GUEST_NAME = 40
 MAX_GROUP_NAME = 80
 MAX_TITLE = 200

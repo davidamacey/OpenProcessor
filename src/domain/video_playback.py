@@ -166,7 +166,7 @@ _FAILURES: Final[dict[str, str]] = {
     'source_unreadable': 'The original video file could not be read.',
     'out_of_space': 'There was no room on the server to prepare this video.',
     'encoder_unavailable': "The server's video encoder is not available right now.",
-    'cancelled': 'Preparing this video was cancelled.',
+    'cancelled': 'Preparing this video was canceled.',
     'job_lost': 'Preparing this video was interrupted. Try again.',
     'store_unavailable': 'The file store could not be reached to prepare this video. Try again.',
 }

@@ -78,7 +78,7 @@ async def list_region_clusters(
     box in the cluster, ``box_count`` the boxes (rows) in it -- an item with
     two boxes in one cluster is ``size`` 1, ``box_count`` 2. ``cluster_uid`` names the
     cluster across partitions. ``representatives`` are rows for the boxes with the highest
-    ``cluster_score`` (cosine to the cluster centre; full wire item + ``region_box_id``),
+    ``cluster_score`` (cosine to the cluster center; full wire item + ``region_box_id``),
     shown as region close-up thumbnails. False positives are a box state, not a card: list them
     with ``GET /regions?box_state=false_positive``.
     """

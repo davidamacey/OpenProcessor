@@ -119,6 +119,6 @@ def test_a_catalogue_without_the_encoders_version_refuses_the_create(
 ) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.setattr(store.spaces_repo, 'list_model_versions', lambda _s: [])
-    with pytest.raises(EmbeddingSpaceError, match='run the catalogue sync'):
+    with pytest.raises(EmbeddingSpaceError, match='run the catalog sync'):
         _create('library')
     assert created == []

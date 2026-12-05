@@ -20,10 +20,10 @@ tower and nothing else:
 
 | Vector | Model | Input | What goes in |
 |---|---|---|---|
-| The photo (frame) | `pe_image_encoder` | 336 x 336 | the photo scaled so its shorter side is 336, centre square |
-| Each object (item, box) | `pe_crop_encoder` | 224 x 224 (or 336 x 336, see below) | the **whole** box, scaled to fit the square with its aspect kept (antialiased when the box is larger than the square, plain bilinear enlargement when smaller), on a grey (128) square |
+| The photo (frame) | `pe_image_encoder` | 336 x 336 | the photo scaled so its shorter side is 336, center square |
+| Each object (item, box) | `pe_crop_encoder` | 224 x 224 (or 336 x 336, see below) | the **whole** box, scaled to fit the square with its aspect kept (antialiased when the box is larger than the square, plain bilinear enlargement when smaller), on a gray (128) square |
 
-A wide box keeps both its ends: the old rule cut the centre square and lost about half of it. The
+A wide box keeps both its ends: the old rule cut the center square and lost about half of it. The
 two vectors are different spaces and are never compared with each other. Both are in the plan the
 API sends (`embed` and `crop_embed`), so the crop model, its size and its pad are a setting, not
 code: `PE_CROP_MODEL` and `PE_CROP_SIZE` ([Advanced configuration](../configuration/advanced.mdx));
@@ -143,17 +143,17 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_LANES` | the CPU cores, lowered to what fits on the card | decode lanes; each one's nvJPEG memory grows to about 8.1 MiB per megapixel of the largest photo it decodes and is not part of the pool cap |
 | `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (630 MiB, the smallest size, holds one 100 MP photo) |
 | `OP_FRAME_ENGINE_REGION_MIB` | `1024` | the shared-memory region to Triton; a photo with hundreds of detections wants more; one photo's first round of model inputs must fit it whole (64 MiB, the smallest size, holds the largest the product sends), or the photo is refused `over_budget` at once |
-| `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the colour tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
+| `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the color tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
 | `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | the largest frame the engine holds on the card; a larger photo is decoded reduced to fit, not refused. Raise it to keep full size for bigger photos (device memory grows with it) |
 | `OP_FRAME_ENGINE_HOST_DECODE_MIB` | derived: the larger of the floor (about 3.04 GiB at the defaults) and the smaller of 8 GiB and a quarter of the engine's memory | host decodes wait for this budget; raise it for many large photos at once. A value under the floor refuses the start |
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
-| `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | `15` | a model call is cancelled after it |
+| `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | `15` | a model call is canceled after it |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 | `OP_FRAME_ENGINE_TRANSPORT` | `cuda` | `body` sends inputs in the request when CUDA shared memory is unavailable (slower) |
 
 A value that is set but malformed or out of range stops the engine at start and the log names it.
-The rest (threads, waits, colour tables, ports, drain and health intervals) keep their
+The rest (threads, waits, color tables, ports, drain and health intervals) keep their
 defaults; see `env.template`.
 
 The engine refuses to start while the Python engine's retired interpreter-switch interval is set (the log names the variable; remove it);

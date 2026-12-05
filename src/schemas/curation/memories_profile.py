@@ -131,7 +131,7 @@ class SelectionNumbers(_Strict):
         default=0.30, ge=0, description='Weight of how much the faces show in a photo`s quality.'
     )
     quality_favourite: float = Field(
-        default=0.15, ge=0, description='Weight of a favourite (the heart) in a photo`s quality.'
+        default=0.15, ge=0, description='Weight of a favorite (the heart) in a photo`s quality.'
     )
     quality_pick: float = Field(
         default=0.10, ge=0, description='Weight of a flagged pick in a photo`s quality.'

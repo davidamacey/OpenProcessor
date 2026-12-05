@@ -37,6 +37,9 @@ IMOHASH = {key: bytes([key]) * 16 for key in UUIDS}
 
 pytestmark = pytest.mark.usefixtures('bound_library')
 
+COLOUR_TERM_MESSAGE = 'colour takes a colour name'  # uk-ok: names the colour term
+SERVED_NAMES = 'black, white, grey, red'  # uk-ok: the served colour names
+
 
 @asynccontextmanager
 async def _tx(_session: Any, _project: Any) -> AsyncIterator[None]:
@@ -70,11 +73,15 @@ def test_a_colour_context_is_that_colours_list_by_strength_whatever_the_grid_ord
 
 def test_a_colour_context_needs_a_served_colour_and_no_colour_term_in_the_filter() -> None:
     f = LibraryFilterSpec()
-    with pytest.raises(ValueError, match='colour takes a colour name'):
+    with pytest.raises(
+        ValueError, match=COLOUR_TERM_MESSAGE
+    ):  # uk-ok: the served colour names and filter term
         timeline.context_spec('colour', f)
-    with pytest.raises(ValueError, match='black, white, grey, red'):
+    with pytest.raises(
+        ValueError, match=SERVED_NAMES
+    ):  # uk-ok: the served colour names and filter term
         timeline.context_spec('colour:teal', f)
-    with pytest.raises(ValueError, match='names a colour too'):
+    with pytest.raises(ValueError, match='names a color too'):
         timeline.context_spec('colour:red', LibraryFilterSpec(colour=('blue',)))
 
 

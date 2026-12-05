@@ -454,7 +454,7 @@ const SEEDS: ActionSeed[] = [
     ['escape'],
     { modifiable: false },
   ],
-  ['library.favourite', 'library', null, 'Add to Favourites', ['f']],
+  ['library.favourite', 'library', null, 'Add to Favorites', ['f']],
   ['library.trash', 'library', null, 'Move to Trash', ['delete', 'backspace']],
   ['library.pick', 'library', null, 'Mark as pick', ['p']],
   ['library.reject', 'library', null, 'Mark as reject', ['x']],

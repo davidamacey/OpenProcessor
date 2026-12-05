@@ -152,7 +152,7 @@ def test_rejected_token_exits_6_with_licence_hint(shimmed: Shimmed, tmp_path: Pa
     shimmed.flag('hf_code', '403')
     result = dry(shimmed, tiers='segmenter', HF_TOKEN_FILE=str(tok))
     assert result.returncode == 6
-    assert 'accept the licence at https://huggingface.co/facebook/sam3' in result.stderr
+    assert 'accept the license at https://huggingface.co/facebook/sam3' in result.stderr
 
 
 def test_core_never_asks_for_a_token(shimmed: Shimmed) -> None:

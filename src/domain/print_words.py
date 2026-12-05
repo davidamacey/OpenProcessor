@@ -138,7 +138,7 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'unknown_standard': 'The print standard of this file is not one the app can write.',
     'unknown_font': 'A text uses a font the app does not have.',
     'bad_align': 'A text has an alignment the app does not know.',
-    'bad_colour': 'A colour in the layout is not valid.',
+    'bad_colour': 'A color in the layout is not valid.',
     'bad_geometry': 'A box or page size in the layout is not valid.',
     'bad_timestamp': 'The creation time of the file is not valid.',
     'limit_pages': 'This print has more pages than one file can hold.',
@@ -151,12 +151,12 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'image_aspect': 'A photo does not fit its place on the page. Lay the page out again.',
     'font_missing': 'The fonts of the app are missing, so the file cannot be written.',
     'font_invalid': 'A font of the app is damaged, so the file cannot be written.',
-    'profile_missing': 'The colour profile of the print shop is missing, so the file cannot be written.',
+    'profile_missing': 'The color profile of the print shop is missing, so the file cannot be written.',
     'pdf_failed': 'The print file could not be written.',
     'io': 'The print file could not be saved. Check the free space of the server.',
     'engine_failed': 'The print file could not be written. Try the export again.',
     'timeout': 'The print file took too long to write. Try again with fewer photos.',
-    'cancelled': 'The export was cancelled.',
+    'cancelled': 'The export was canceled.',
     'unavailable': 'The print program is not installed on this server.',
 }
 

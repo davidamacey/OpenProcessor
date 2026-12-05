@@ -22,7 +22,7 @@ const schema: RuleSchema = {
   fields: [
     {
       field: 'favourite',
-      label: 'Favourite',
+      label: 'Favorite',
       value_kind: 'bool',
       operators: ['is'],
       value_source_url: null,

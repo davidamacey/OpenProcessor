@@ -234,7 +234,7 @@ class AskAnswer(LibraryResponse):
     state: AskState
     understood: Understood | None = Field(description='Set when `state` is `done`.')
     note: str = Field(description='A served sentence for the state.')
-    model_label: str | None = Field(description='The catalogue name of the model, or null.')
+    model_label: str | None = Field(description='The catalog name of the model, or null.')
 
 
 class LookUpAnswer(LibraryResponse):

@@ -84,7 +84,7 @@ plan first: each `MEM` line is the planned card memory of one service, and the `
 leaves out (for example `curation (tier off), vlm (tier off)`); the `ENC` line names the library encoder. A card
 under 12 GB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
 and the library encoder you choose with `--encoder pe|mobileclip|both` (PE-Core where it fits, else
-MobileCLIP2-S2, whose weights are under Apple's research licence: the option is your acceptance of it).
+MobileCLIP2-S2, whose weights are under Apple's research license: the option is your acceptance of it).
 With `--encoder both` both are built and `--serve pe|mobileclip` chooses which one serves; changing the
 serving encoder of an installed library is a re-embed.
 PE-Core is installed with the `curation` tier or as the library encoder; plate text needs the `curation` tier.
@@ -117,7 +117,7 @@ consent variable is set:
 
 Video analysis is the `video` tier: `--tiers core,video --accept-deepstream-licence`. Its engine image is
 built on your machine from NVIDIA's DeepStream container (never published), so the installer asks you to accept
-that licence first; without it in an unattended run the tier stays off.
+that license first; without it in an unattended run the tier stays off.
 
 Other common flags: `--all` (every tier), `--version vX.Y.Z` (pin a release),
 `--dir PATH`, `--project NAME`, `--port-base N`, `--sample-data`,
@@ -165,7 +165,7 @@ The `/OpenProcessor/` route of Cropwright's nginx proxies to the docs container
 Cropwright is reachable on your LAN by default where people sign in with their own accounts; the API stays on 127.0.0.1. `--local-only` keeps everything on
 loopback, and `--bind <ip>` publishes the backend ports after a warning and a typed `expose`. Never
 port-forward any OpenProcessor port to the public internet. The full rules and the
-re-run behaviour are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer). To switch an
+re-run behavior are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer). To switch an
 existing install between this computer only and your network, with an https certificate made for you, run
 `./openprocessor network lan|local` or re-run the installer with `--lan` or `--local-only`
 ([Use it from other computers on your network](../deployment/local-network.mdx)).

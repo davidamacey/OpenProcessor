@@ -35,7 +35,7 @@ FLAG_VOCAB = [
     {
         'id': 'label_disagreement',
         'label': 'Label disagreement',
-        'description': 'The labelled members name different classes.',
+        'description': 'The labeled members name different classes.',
     },
 ]
 

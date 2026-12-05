@@ -201,7 +201,7 @@ async def list_partner_photos(
 async def get_partner_photo(
     partner_id: str, image_id: str, scope: PartnerScopeDep, response: Response
 ) -> SharedPhotoDetail:
-    """One photo with exactly the details the share's choice allows; no favourite, pick, note or person."""
+    """One photo with exactly the details the share's choice allows; no favorite, pick, note or person."""
     set_no_store(response)
     return await views.photo_detail(scope, image_id, base=_partner_base(partner_id))
 

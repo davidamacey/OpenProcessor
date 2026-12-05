@@ -151,7 +151,7 @@ TRIGGERS = [
 ACTIONS = [
     ('add_to_album', 'Add to an album', 'album'),
     ('add_keyword', 'Add a keyword', 'keyword'),
-    ('set_favourite', 'Make a favourite', None),
+    ('set_favourite', 'Make a favorite', None),
     ('archive', 'Archive', None),
 ]
 
@@ -442,7 +442,7 @@ def serve_tidy(
         'drop': ('Remove the place', 'No position or place name is left in the copies.'),
         'strip': (
             'Only the picture',
-            'Every detail is removed from the copies. Only the picture, its colour profile and its orientation are left.',
+            'Every detail is removed from the copies. Only the picture, its color profile and its orientation are left.',
         ),
     }
 

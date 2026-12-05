@@ -231,7 +231,7 @@ async def recognize_faces(
 
     Use embeddings for:
     - Face verification (1:1 matching) - cosine similarity > 0.6
-    - Face identification (1:N search) - nearest-neighbour search over the stored embeddings
+    - Face identification (1:N search) - nearest-neighbor search over the stored embeddings
 
     Returns:
         Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.
@@ -382,7 +382,7 @@ async def search_faces(
     Pipeline:
     1. Detect faces in query image using SCRFD
     2. Extract ArcFace embedding for selected face
-    3. Nearest-neighbour search over the face vectors of the core library
+    3. Nearest-neighbor search over the face vectors of the core library
 
     Args:
         image: Image file with face to search

@@ -177,7 +177,7 @@ def serve_cluster_with_facets(stub) -> None:
 
 def show_label_op_dry_run(page) -> None:
     page.get_by_role(
-        'button', name='Details for Labelled 12 items as widget_a at Oct 30, 2026, 10:00 AM'
+        'button', name='Details for Labeled 12 items as widget_a at Oct 30, 2026, 10:00 AM'
     ).click()
     page.get_by_test_id('label-op-undo').click()
     expect(page.get_by_test_id('label-op-confirm')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

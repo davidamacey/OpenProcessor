@@ -65,7 +65,7 @@ async def run_job(ctx: JobContext) -> JobResult:
         async with ctx.session() as session:
             facts = await video_facts(session, project, image_id)
             if facts is None or facts.trashed or facts.analysed_at is None:
-                return JobResult({'skipped': 'the video is gone, in the trash or not analysed yet'})
+                return JobResult({'skipped': 'the video is gone, in the trash or not analyzed yet'})
             tracks = await write_tracks(session, project, facts.photo_key)
         placed = not tracks
         if tracks:

@@ -55,7 +55,7 @@ describe('RegionStage', () => {
     expect(s.confirming).toBeNull();
   });
 
-  it('cancelling the confirm leaves the stage alone', async () => {
+  it('canceling the confirm leaves the stage alone', async () => {
     const { s, deps } = setup();
     await s.load();
     s.ask('pause');

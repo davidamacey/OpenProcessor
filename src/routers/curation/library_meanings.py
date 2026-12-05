@@ -3,7 +3,7 @@
 ``GET {L}/meanings/status`` says whether things are on and why not, ``GET {L}/meanings`` lists them with
 their counts, ``GET {L}/meanings/{meaning_id}`` is one of them (its label titles its page),
 ``GET {L}/meanings/{meaning_id}/photos`` lists its photos, ``GET {L}/photos/{photo_id}/meanings``
-lists what one photo was recognised as, ``POST {L}/meanings/build`` queues the job that finds them and
+lists what one photo was recognized as, ``POST {L}/meanings/build`` queues the job that finds them and
 ``DELETE {L}/meanings/{meaning_id}/photos/{photo_id}`` takes a wrong match away as one operation the
 library's undo takes back. Thin adapters over
 :mod:`src.services.library.meanings`; every route needs a library project (409
@@ -81,7 +81,7 @@ async def get_meaning(session: DbSessionDep, meaning_id: str) -> MeaningItem:
 async def list_meaning_photos(
     session: DbSessionDep, meaning_id: str, q: Annotated[MeaningPhotosQuery, Query()]
 ) -> TimelinePhotos:
-    """The photos recognised as the thing, newest first, inside the library's view (a hidden photo
+    """The photos recognized as the thing, newest first, inside the library's view (a hidden photo
     never shows). `bucket` is empty: it is one list."""
     try:
         return await browse.list_meaning_photos(
@@ -102,7 +102,7 @@ async def list_meaning_photos(
 async def get_photo_meanings(
     session: DbSessionDep, photo_id: str, q: Annotated[PhotoMeaningsQuery, Query()]
 ) -> PhotoMeanings:
-    """What one photo was recognised as, best score first; every kind unless `kind` is given."""
+    """What one photo was recognized as, best score first; every kind unless `kind` is given."""
     return await browse.meanings_of_photo(session, current_project_id(), photo_id, q.kind)
 
 

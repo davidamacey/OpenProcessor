@@ -22,7 +22,7 @@ const press = (key: string) => {
 const zoom = () => document.querySelector('[data-testid="lightbox-zoom"]')!.textContent;
 
 describe('Lightbox', () => {
-  it('is a labelled modal dialog over the full-size overlay at 2048 px', async () => {
+  it('is a labeled modal dialog over the full-size overlay at 2048 px', async () => {
     mountUi(Lightbox, { imageId: 'img-1', label: 'cat.jpg', onclose: vi.fn() });
     const d = document.querySelector('[data-testid="lightbox"]')!;
     expect(d.getAttribute('role')).toBe('dialog');
@@ -50,7 +50,7 @@ describe('Lightbox', () => {
     expect(zin.querySelector('svg.lucide-zoom-in')).not.toBeNull();
   });
 
-  it('arrows step to a neighbour only when there is one', () => {
+  it('arrows step to a neighbor only when there is one', () => {
     const onprev = vi.fn();
     mountUi(Lightbox, { imageId: 'img-1', onclose: vi.fn(), onprev });
     press('ArrowLeft');

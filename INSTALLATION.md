@@ -115,7 +115,7 @@ they do not prove **authenticity**. Signing is follow-up work.
 ### Library, projects, or both
 
 OpenProcessor has two sides. The **photo library** (the gallery, timeline, people, places, memories, search)
-is what many people want on its own, like a self-hosted photo app. The **projects** side is for labelling
+is what many people want on its own, like a self-hosted photo app. The **projects** side is for labeling
 your own classes and training a model; it adds a vision-language model (VLM), the segmenter and the trainer.
 You pick one at install time and can widen it later.
 
@@ -139,7 +139,7 @@ new models, and the photos, faces, places and memories you already have stay. `c
 **What the plan says.** Before it starts anything the installer prints the GPU plan. Each `MEM` line is the
 planned card memory of one service (Triton models, the PE encoders, the MobileCLIP2-S2 engines, the frame
 engine, and the VLM only when its tier is on); these are planned figures, not measured peaks. The `ENC` line
-names the library encoder and its licence. The `OFF` line names what the plan leaves out and why, for example
+names the library encoder and its license. The `OFF` line names what the plan leaves out and why, for example
 `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
 The profile follows the free memory of the Triton card (`full` at 40 GB or more free, `standard` at 16 GB,
 `small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
@@ -151,7 +151,7 @@ library encoder; plate text needs the `curation` tier.
 `--gpu-plan triton=N` is refused when that card has less free memory than the biggest build the plan installs
 needs, and the sentence names the group. The build workspace follows the profile: `minimal` and `small` build
 with the small target's 2 GB workspace (a limit on the builder's scratch memory, not a requirement), the other
-profiles with 4 GB, or 8 GB for the PE encoders and the OCR recogniser. The floor is that workspace plus what the
+profiles with 4 GB, or 8 GB for the PE encoders and the OCR recognizer. The floor is that workspace plus what the
 builder holds beside it: on `minimal` and `small` 4 GB for the detector, the face models, MobileCLIP2-S2 and OCR,
 and 10 GB for the PE encoders; on `standard` and `full` 6 GB, OCR 10 GB and PE 16 GB. A library-only plan with
 `--encoder mobileclip` therefore builds, OCR included, on a card with 9 GB free. `--force` keeps the placement anyway; the automatic placement only warns.
@@ -160,14 +160,14 @@ and 10 GB for the PE encoders; on `standard` and `full` 6 GB, OCR 10 GB and PE 1
 near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.
 `--encoder pe` is PE-Core L/14-336 (Apache-2.0 weights, needs about 2 GB more card memory than MobileCLIP2-S2).
 `--encoder mobileclip` is MobileCLIP2-S2, the small encoder for a card that cannot hold PE; its weights are
-Apple's research licence (`apple-amlr`, [ATTRIBUTION.md](ATTRIBUTION.md)), so the option is your acceptance
-of that licence and the installer never picks it silently. `--encoder both` builds both engine sets (the
-licence applies) so a later switch is a re-embed with no install. `--serve pe|mobileclip` chooses which one
+Apple's research license (`apple-amlr`, [ATTRIBUTION.md](ATTRIBUTION.md)), so the option is your acceptance
+of that license and the installer never picks it silently. `--encoder both` builds both engine sets (the
+license applies) so a later switch is a re-embed with no install. `--serve pe|mobileclip` chooses which one
 serves (`./setup-openprocessor.sh --encoder both --serve mobileclip`); without it PE serves unless
 `OP_CORE_ENCODER=mobileclip` is in the environment or `.env`. `--serve` with `--encoder pe` or `mobileclip` must
 name that same encoder, else the installer stops with exit 2. With no `--encoder`, PE is used where it fits
 the Triton card next to the profile's models; where it does not, an unattended run stops with exit 9 and the
-words of the licence (`--yes` is not consent) and an interactive run asks you to type `accept`.
+words of the license (`--yes` is not consent) and an interactive run asks you to type `accept`.
 `--encoder pe` on a card where PE does not fit is refused. A re-run keeps the encoder in `.env`. Changing it
 (`--encoder` with the other value) means each library needs a re-embed (`POST
 /curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the models of the first encoder
@@ -176,7 +176,7 @@ stay exported and loaded, so the old vectors can be read until the re-embed is d
 
 **Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409
 `project_tiers_off` and one sentence in the dialog: "This install has the photo library only. Workspaces for
-labelling and training need the tiers curation, vlm, trainer: run the installer again with --tiers ...",
+labeling and training need the tiers curation, vlm, trainer: run the installer again with --tiers ...",
 followed by the exact list to pass for your install.
 
 **One folder for the model files.** The downloaded model files (the Hugging Face hub cache, the vLLM cache and
@@ -203,7 +203,7 @@ Every flag also has an environment variable (the flag wins).
 | `--release-dir DIR` | `OP_RELEASE_DIR` | install from release assets built locally by `scripts/release/build_deploy_bundle.sh` (still checksum-verified; needs `--version`) |
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
 | `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
-| `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream licence for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
+| `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | Triton instance profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the Triton card) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
@@ -228,7 +228,7 @@ Every flag also has an environment variable (the flag wins).
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
-| `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research licence for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
+| `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research license for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
 | `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
 | `--no-start` | | configure and pull only; start nothing |
@@ -243,7 +243,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Workspaces (curation projects) always use PE; every library follows this setting, and changing it is a re-embed per library (the `--encoder` section above), not a re-ingest.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research license). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Workspaces (curation projects) always use PE; every library follows this setting, and changing it is a re-embed per library (the `--encoder` section above), not a re-ingest.
 
 Consent variables for unattended runs:
 
@@ -464,7 +464,7 @@ checks the host name and is the mode for a managed service such as Amazon RDS. T
 reads `OP_DB_SSLROOTCERT`, a PEM file of CA certificates that then is the only trust root (Amazon
 publishes one per region, see [Using SSL/TLS to encrypt a connection to a DB instance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html));
 unset, the platform's root certificates are trusted. With a roots file `require` checks the chain
-too, as libpq does. A mode the server cannot honour, an unreadable roots file, or a roots file with
+too, as libpq does. A mode the server cannot honor, an unreadable roots file, or a roots file with
 `disable`, `allow` or `prefer` stops it at startup, naming the variable. Client certificates are
 not supported yet. The Python processes hand `OP_DB_SSLMODE` to libpq, which reads its roots from
 `PGSSLROOTCERT` or `~/.postgresql/root.crt` and ignores `OP_DB_SSLROOTCERT`.
@@ -489,7 +489,7 @@ chosen copy beside the live database, then swaps the two; the old database is ke
 restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
 point is the copy you pick; there is no point-in-time recovery in 0.7.0.
 
-*Copied by default:* the database (projects, photos, claims, labels, clusters, vectors, faces, recognised text,
+*Copied by default:* the database (projects, photos, claims, labels, clusters, vectors, faces, recognized text,
 configuration), the state files (dataset imports, uploads of workspace projects, training runs, bake-off results) and the
 promoted models' ONNX files. *Copied when you switch it on:* uploaded originals, folders of originals you name, the
 `.env` and compose files. *Never copied:* `secrets/` (you keep it: the recovery sheet lists the files), thumbnails, previews
@@ -625,12 +625,12 @@ directory created. Run `./openprocessor help` for the list.
 | `user setup-link` / `user reset-link EMAIL` | print a one-time link (72 hours) to set a password: the install owner's first link comes only from `setup-link`; `reset-link` serves any active or waiting person, the owner included. The link is shown once |
 | `user service-keys [--rotate] [--service NAME]` | make or rotate the API keys of the services that call the API (the detection worker and the VLM worker), in the API image, into `secrets/service_keys/<name>`; the installer makes the files empty first so Docker never creates a directory there, and runs this command once the stack is healthy (a live key is kept, so a re-run changes nothing; a worker whose key was made or replaced is restarted). Restart the service after you rotate its key |
 | `ocr purge [--dry-run] [--yes]` | report or delete every line in the core text index (`visual_search_ocr`); curation projects keep their text in their own indexes, which project delete removes (see [SECURITY.md](SECURITY.md#stored-recognized-text)) |
-| `places install [--force]` | fetch the GeoNames place names (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low` and the alternate names `alternateNamesV2` from download.geonames.org, licence CC BY 4.0, credited in [ATTRIBUTION.md](ATTRIBUTION.md)) and load them into the database, in the API image. The boundaries name the country of a photo that is far from every town (Antarctica, Greenland's ice, the outback). The alternate names of the first-level regions (English, no language given and the search languages; never a historic name or an abbreviation) and the few in `examples/place_aliases.json` let a typed "Algarve" or "Faro District" name the region; an install loaded before they were added gets them with `places install --force`, which also places the library again. A database that holds towns but no boundaries (an install from before they were added) counts as not loaded, so one `places install` without `--force` brings them in and places the library again. The installer runs it once after the stack is healthy; a data set that is already loaded is left alone unless `--force`. Without it no photo gets a place name: `GET {library}` serves `places_data_set` as `null` until a data set is loaded. On a host with no network the installer warns `places: not loaded` and finishes; run the command later from a host that has network access |
+| `places install [--force]` | fetch the GeoNames place names (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low` and the alternate names `alternateNamesV2` from download.geonames.org, license CC BY 4.0, credited in [ATTRIBUTION.md](ATTRIBUTION.md)) and load them into the database, in the API image. The boundaries name the country of a photo that is far from every town (Antarctica, Greenland's ice, the outback). The alternate names of the first-level regions (English, no language given and the search languages; never a historic name or an abbreviation) and the few in `examples/place_aliases.json` let a typed "Algarve" or "Faro District" name the region; an install loaded before they were added gets them with `places install --force`, which also places the library again. A database that holds towns but no boundaries (an install from before they were added) counts as not loaded, so one `places install` without `--force` brings them in and places the library again. The installer runs it once after the stack is healthy; a data set that is already loaded is left alone unless `--force`. Without it no photo gets a place name: `GET {library}` serves `places_data_set` as `null` until a data set is loaded. On a host with no network the installer warns `places: not loaded` and finishes; run the command later from a host that has network access |
 | `export <model>` / `download <model>` | export to TensorRT / download weights. Targets include `all`, `essential`, `status`; `export` also takes `yolo`, `scrfd`, `arcface`, `clip-image`, `clip-text`, `ocr`; `download` also takes `ocr` |
 | `curation [up\|down\|logs\|status]` | start, stop, follow or list the curation workers (`status` is the default) |
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print `.env` with every token, key, secret and password redacted |
-| `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honour it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
+| `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
@@ -664,7 +664,7 @@ Host-side commands for the local model:
 
 | Command | What it does |
 |---|---|
-| `./openprocessor vlm list` | catalog entries with licence, VRAM and status |
+| `./openprocessor vlm list` | catalog entries with license, VRAM and status |
 | `./openprocessor vlm status` | the model in `.env`, the endpoint, the model actually serving (probed) and the one requested through the API |
 | `./openprocessor vlm use <id> [--force] [--yes]` | switch the local model: checks the GPU has room (`--force` to try anyway), checks a gated model's HuggingFace token, refuses while a training run holds the GPUs, pauses the workers, rewrites the VLM keys in `.env` (backup restored on failure), recreates the container, waits until it serves the model, probes it, then unpauses |
 | `./openprocessor vlm apply [--force] [--yes]` | apply the model requested through `POST /curation/vlm/local/select` (does the same as `use`) |
@@ -735,19 +735,19 @@ Measured scaling is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md#multi-gpu-pe-en
 
 ### Video analysis
 
-Videos are registered, played and trimmed by the default install. **Analysing** them (what is in them, the
+Videos are registered, played and trimmed by the default install. **Analyzing** them (what is in them, the
 people, the words on screen, the moments you can search for) is done by the video engine, an optional
 service that needs an NVIDIA card with a hardware video decoder (NVDEC). Until it runs, each video says
 "Video analysis is not running on this server" and is not searched by what is in it.
 
-The engine's image stands on NVIDIA's DeepStream container, whose licence governs redistribution, so it is
+The engine's image stands on NVIDIA's DeepStream container, whose license governs redistribution, so it is
 built on your machine and never pulled or published. The installer does this for the `video` tier:
 
 ```bash
 ./setup-openprocessor.sh --tiers core,video --accept-deepstream-licence
 ```
 
-The release bundle ships the engine's sources. The installer asks you to accept NVIDIA's licence (type
+The release bundle ships the engine's sources. The installer asks you to accept NVIDIA's license (type
 `accept`; unattended runs need `--accept-deepstream-licence`, and without it the tier stays off with a message),
 builds the image from NVIDIA's pinned DeepStream image (about 10 GB, a few minutes), exports the two detectors
 (`./openprocessor models install --only video` does this step alone), writes `OP_VIDEO_ANALYSE=on` and
@@ -986,7 +986,7 @@ rm -rf cache/ logs/ outputs/ test_results/
 
 ## Scripts and your API key
 
-The command-line scripts that call the API (the library importers, the upload and bulk-ingest tools, the labelled-dataset
+The command-line scripts that call the API (the library importers, the upload and bulk-ingest tools, the labeled-dataset
 import, the validation loaders and the evaluation kits) send your API key as `Authorization: Bearer`. Set it once in the
 shell, `export OP_API_KEY=<your key>` (or pass `--api-key`, which shows in the process list). A script without a key stops and
 names both ways. `./openprocessor vlm` reads `OP_API_KEY` too (an administrator's key; it never goes in a command line). A plain `http://` address that is not this machine is refused unless you pass `--allow-insecure-http`.

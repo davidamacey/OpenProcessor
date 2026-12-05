@@ -87,7 +87,7 @@
   <h2 class="text-title font-semibold text-fg-1">Keep the best, merge the rest</h2>
   <p class="mt-1 mb-4 text-meta text-fg-2">
     In each stack of near copies the best photo stays and takes on the albums, keywords
-    and favourite of the others. The others go to the trash. You can undo it.
+    and favorite of the others. The others go to the trash. You can undo it.
   </p>
   <div class="rounded-card border border-line bg-surface-1 p-3" aria-live="polite">
     {#if counted === 'loading'}

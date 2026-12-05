@@ -5,7 +5,7 @@ import { ruleSummary } from './ruleSummary';
 const fields: RuleFieldSpec[] = [
   {
     field: 'favourite',
-    label: 'Favourite',
+    label: 'Favorite',
     value_kind: 'bool',
     operators: ['is'],
     value_source_url: null,
@@ -29,7 +29,7 @@ describe('ruleSummary', () => {
       ],
     };
     expect(ruleSummary(rule, fields)).toBe(
-      'Matches all of: Favourite is yes; Camera has any of Nikon D300, Canon R5',
+      'Matches all of: Favorite is yes; Camera has any of Nikon D300, Canon R5',
     );
   });
 
@@ -65,7 +65,7 @@ describe('ruleSummary', () => {
       ],
     };
     expect(ruleSummary(rule, fields)).toBe(
-      'Matches any of: Favourite is no; (none of: Favourite is yes)',
+      'Matches any of: Favorite is no; (none of: Favorite is yes)',
     );
   });
 
@@ -82,6 +82,6 @@ describe('ruleSummary', () => {
       match: 'all',
       rules: [{ field: 'favourite', op: 'is', value: true }],
     };
-    expect(ruleSummary(rule, fields)).toBe('Matches photos where Favourite is yes');
+    expect(ruleSummary(rule, fields)).toBe('Matches photos where Favorite is yes');
   });
 });

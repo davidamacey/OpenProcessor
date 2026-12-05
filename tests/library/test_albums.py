@@ -236,9 +236,9 @@ def test_the_typed_words_keep_the_albums_whose_title_begins_with_each_of_them(
 
     assert titles('por') == (['Portugal 2019', 'Winter in Porto'], 2)
     assert titles('POR 20') == (['Portugal 2019'], 1)
-    assert titles('fav') == (['Favourites'], 1)
+    assert titles('fav') == (['Favorites'], 1)
     assert titles('zzz') == ([], 0)
-    assert titles('  ') == (['Favourites', 'Lisbon', 'Portugal 2019', 'Winter in Porto'], 4)
+    assert titles('  ') == (['Favorites', 'Lisbon', 'Portugal 2019', 'Winter in Porto'], 4)
 
 
 @db

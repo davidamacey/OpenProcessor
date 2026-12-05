@@ -184,7 +184,7 @@ def test_a_photo_with_nothing_recognised_says_so(stub, page, app_url):
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{LIBRARY_URL}/photo/{photo_id(v.lib.months[0].key, 3)}')
     expect(page.get_by_test_id('things-none')).to_have_text(
-        'Nothing recognised', timeout=ACTION_TIMEOUT_MS
+        'Nothing recognized', timeout=ACTION_TIMEOUT_MS
     )
 
 

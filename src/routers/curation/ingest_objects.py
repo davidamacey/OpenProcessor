@@ -3,7 +3,7 @@
 The request carries references; the Rust front fetches each object into the landing folder
 (``PhotoPathClient.land``: bounded in-flight bytes, classified per-object failures), keeps it
 in the project's store and the one ingest flow reads it by key (the flow is
-:mod:`src.services.curation.object_ingest`; this module validates and serialises). An object
+:mod:`src.services.curation.object_ingest`; this module validates and serializes). An object
 whose exact reference is already stored is answered ``duplicate`` without a download.
 ``/ingest/objects/presign`` turns a stored reference into a time-limited download URL of the
 original.

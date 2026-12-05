@@ -3,7 +3,7 @@
 ``GET /curation/projects/{project}/jobs`` lists them (filter by kind and status, keyset pages) and
 ``.../jobs/{job_id}`` shows one. Every job of every family has a row, so this is the one place to
 see what a project is running; the per-family status routes keep their own views of the same row.
-Starting, cancelling and pausing stay on the family routes, which call the job service.
+Starting, canceling and pausing stay on the family routes, which call the job service.
 ``POST .../jobs/{job_id}/retry`` starts a failed job again as a new job.
 """
 

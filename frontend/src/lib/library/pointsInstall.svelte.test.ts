@@ -30,7 +30,7 @@ const served = (over: Partial<PointsStatus> = {}): PointsStatus => ({
   },
   loaded: null,
   install: null,
-  licence_sentence: 'Served licence.',
+  licence_sentence: 'Served license.',
   attribution_sentence: 'Served credit.',
   ...over,
 });

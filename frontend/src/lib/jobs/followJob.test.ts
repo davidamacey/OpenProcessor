@@ -62,7 +62,7 @@ describe('followJob', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps polling through cancelling', async () => {
+  it('keeps polling through canceling', async () => {
     const seq: JobStatus[] = ['cancelling', 'cancelled'];
     const read = vi.fn(async () => job(seq.shift()!));
     expect((await followJob('j1', { ...fast, read })).status).toBe('cancelled');

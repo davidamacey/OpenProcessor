@@ -40,7 +40,7 @@
       <div
         class="h-2 w-full overflow-hidden rounded-chip bg-surface-3"
         role="progressbar"
-        aria-label="Part of the video that is analysed"
+        aria-label="Part of the video that is analyzed"
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow={Math.round(analysis.progress * 100)}

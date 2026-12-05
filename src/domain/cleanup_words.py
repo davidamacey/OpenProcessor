@@ -96,7 +96,7 @@ def merge_sentence(
             f'{floor}{_stacks(n_stacks)} keep their best photo; {floor.lower()}{_photos(n_trashed)} '
             'go to the trash. '
             'The best photo of each stack takes the albums, keywords (also those read from the '
-            'files), favourite, captions and place of the others, and one Undo takes it all back.'
+            'files), favorite, captions and place of the others, and one Undo takes it all back.'
         )
     else:
         head = (

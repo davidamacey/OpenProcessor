@@ -12,6 +12,9 @@ from scripts.codegen import frame_engine_colour_goldens as twin
 from src.domain import colours
 
 
+SERVED_NAMES = 'black, white, grey, red'  # uk-ok: the served colour names
+
+
 def _row(**by_name: int) -> list[int]:
     out = [0] * colours.CLASSES
     for name, n in by_name.items():
@@ -48,7 +51,7 @@ def test_the_unnamed_class_follows_the_eleven_colours() -> None:
 
 def test_every_colour_has_a_label_and_a_swatch() -> None:
     for c in colours.PALETTE:
-        assert c.label == c.name.capitalize()
+        assert c.label == c.name.capitalize().replace('Grey', 'Gray')  # uk-ok: the colour name
         assert len(c.swatch) == 7
         assert c.swatch.startswith('#')
 
@@ -224,7 +227,7 @@ def test_the_identity_names_the_model_and_changes_when_a_parameter_changes(
 
 def test_an_unknown_name_is_refused_with_the_served_list() -> None:
     assert colours.index_of('red') == 3
-    with pytest.raises(ValueError, match='black, white, grey, red'):
+    with pytest.raises(ValueError, match=SERVED_NAMES):
         colours.index_of('teal')
 
 

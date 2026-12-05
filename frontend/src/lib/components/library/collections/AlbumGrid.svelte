@@ -110,8 +110,8 @@
     {/if}
     {#if onlyFavourites}
       <p class="mt-6 text-body text-fg-2" data-testid="albums-only-favourites">
-        Favourites is your only album so far. Make an album to gather photos from
-        different days in one place.
+        Favorites is your only album so far. Make an album to gather photos from different
+        days in one place.
       </p>
     {:else if noAlbums}
       <EmptyState

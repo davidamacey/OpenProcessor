@@ -36,7 +36,7 @@
   Objects in this photo ({rows.length})
 </h2>
 <p class="mb-2 text-meta text-fg-2" data-testid="object-list-help">
-  The coloured square shows the state of each object: {legend.join(', ')}. Click an object
+  The colored square shows the state of each object: {legend.join(', ')}. Click an object
   to select it.
 </p>
 <div role="group" aria-label="Choose the object to edit">

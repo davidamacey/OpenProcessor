@@ -97,7 +97,7 @@ export function createVizRebuildJob(onRebuilt: () => Promise<void>) {
   async function cancel(): Promise<void> {
     try {
       await cancelVizProjection();
-      toastStore.info('Projection rebuild cancelled.');
+      toastStore.info('Projection rebuild canceled.');
     } catch (e) {
       toastStore.error(`Cancel failed: ${apiErrorText(e)}`);
     } finally {

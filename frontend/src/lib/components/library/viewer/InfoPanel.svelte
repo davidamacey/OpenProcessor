@@ -325,7 +325,7 @@
       {@render heading('info-people', 'People')}
       {#if photo.faces.length === 0}
         <p class="text-body text-fg-3" data-testid="info-people">
-          No people were recognised
+          No people were recognized
         </p>
       {:else}
         <ul class="flex flex-col gap-1" data-testid="info-people">

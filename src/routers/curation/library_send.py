@@ -1,4 +1,4 @@
-"""Send a library selection to a labelling project: a thin adapter over
+"""Send a library selection to a labeling project: a thin adapter over
 :mod:`src.services.library.send_to_project`. The job it starts is followed through the generic jobs
 route of the library."""
 

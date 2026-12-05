@@ -348,7 +348,7 @@ class CutSpec:
         derived_keys.check_cut(self.pad, self.min_side, self.max_side)
         x1, y1, x2, y2 = self.box
         if not all(0 <= v <= 1 for v in self.box) or x1 >= x2 or y1 >= y2:
-            raise ValueError(f'a cut box is normalised with x1 < x2 and y1 < y2, got {self.box!r}')
+            raise ValueError(f'a cut box is normalized with x1 < x2 and y1 < y2, got {self.box!r}')
 
     def to_json(self) -> dict[str, Any]:
         return {

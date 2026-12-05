@@ -59,13 +59,13 @@ describe('VideoPeoplePanel', () => {
 
   it('says the served note when no one is listed', async () => {
     api.getVideoPeople.mockResolvedValue(
-      people({ people: [], note: 'This video has not been analysed yet.' }),
+      people({ people: [], note: 'This video has not been analyzed yet.' }),
     );
     const el = mountUi(VideoPeoplePanel, { imageId: 'i1', onseek: vi.fn() });
     await vi.waitFor(() =>
       expect(
         el.querySelector('[data-testid="video-people-note"]')!.textContent,
-      ).toContain('not been analysed yet'),
+      ).toContain('not been analyzed yet'),
     );
   });
 

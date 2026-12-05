@@ -83,7 +83,7 @@ SENTENCES: Final = {
     'out_of_space': 'there is no space left to write the render',
     'timeout': 'rendering took too long',
     'encoder_unavailable': 'the render service has no working video encoder',
-    'cancelled': 'the render was cancelled',
+    'cancelled': 'the render was canceled',
     'store_unavailable': 'the file store could not be reached to read the pictures of this slideshow',
 }
 

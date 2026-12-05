@@ -43,7 +43,7 @@
     },
     { id: 'mood', label: 'Mood', value: (t) => t.mood ?? '' },
     { id: 'length', label: 'Length', value: (t) => t.duration_s, numeric: true },
-    { id: 'licence', label: 'Licence', value: (t) => t.licence.toLowerCase() },
+    { id: 'licence', label: 'License', value: (t) => t.licence.toLowerCase() },
     { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, numeric: true },
     { id: 'actions', label: 'Actions', acts: true },
   ];
@@ -145,7 +145,7 @@
         {:else if col.id === 'licence'}
           {t.licence}
         {:else if col.id === 'beats'}
-          {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analysed yet'}
+          {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analyzed yet'}
         {:else}
           <div class="flex items-center gap-6" data-testid="track-acts">
             <TrackPreview trackId={t.track_id} title={t.title} />

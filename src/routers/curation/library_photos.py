@@ -58,7 +58,7 @@ _PREVIEW_HEADERS = {'Cache-Control': KEYED_PRIVATE}
 
 @router.get('/library', response_model=LibrarySummary, dependencies=_LIBRARY, tags=['Library'])
 async def get_library_summary(session: DbSessionDep) -> LibrarySummary:
-    """Photo, video, track, favourite, album and place counts of the library, and how far the face
+    """Photo, video, track, favorite, album and place counts of the library, and how far the face
     and people signals have got (pending and failed photos; a skipped one counts as done)."""
     project = current_project_id()
     async with project_tx(session, project):

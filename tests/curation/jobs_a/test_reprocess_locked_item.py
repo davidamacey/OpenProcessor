@@ -97,6 +97,6 @@ async def test_the_job_entry_point_never_writes_a_locked_item_either(
     assert with_errors is False
     assert result['results'][0]['locked_skipped'] == 1
     after = restores._state(pg_env, world.record.id)
-    assert after[kept] == before[kept], 'a labelled item keeps its class and box'
+    assert after[kept] == before[kept], 'a labeled item keeps its class and box'
     assert machine not in after, 'the machine item the detector no longer finds goes'
     assert _claims(pg_env, world.record.id) == claims_before

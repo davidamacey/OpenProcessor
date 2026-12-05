@@ -17,10 +17,10 @@
   const KINDS: Record<ProjectKind, { label: string; help: string }> = {
     library: {
       label: 'Photo library',
-      help: 'Browse and organise your photos. They are read where they are and never copied or changed. To train a model, send photos to a labelling workspace.',
+      help: 'Browse and organize your photos. They are read where they are and never copied or changed. To train a model, send photos to a labeling workspace.',
     },
     workspace: {
-      label: 'Labelling workspace',
+      label: 'Labeling workspace',
       help: 'Find objects in photos, label them by cluster, review them and train a model.',
     },
   };

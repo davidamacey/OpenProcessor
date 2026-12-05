@@ -56,7 +56,7 @@ class NearDupImageProfile(_LevelCuts):
         default=rules.DEFAULT_K,
         ge=rules.MIN_K,
         le=rules.MAX_K,
-        description='Nearest neighbours searched per image.',
+        description='Nearest neighbors searched per image.',
     )
 
 

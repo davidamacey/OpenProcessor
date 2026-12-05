@@ -15,7 +15,7 @@
     { id: 'modalities', label: 'Modalities', value: (m) => m.modalities.join(', ') },
     { id: 'native', label: 'Native size', numeric: true, value: (m) => m.native_dim },
     { id: 'smaller', label: 'Smaller sizes' },
-    { id: 'licence', label: 'Licence', value: (m) => m.licence_label },
+    { id: 'licence', label: 'License', value: (m) => m.licence_label },
     { id: 'available', label: 'Available', value: (m) => m.availability_label },
   ];
 </script>

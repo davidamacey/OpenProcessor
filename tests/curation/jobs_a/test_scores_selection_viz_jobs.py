@@ -234,7 +234,7 @@ async def test_a_cancel_before_the_fit_skips_the_fit_and_the_write(
         return ['a'], np.ones((1, 3), dtype=np.float32)
 
     async def never(*_a, **_k):
-        raise AssertionError('a cancelled run must not fit or write')
+        raise AssertionError('a canceled run must not fit or write')
 
     monkeypatch.setattr(embedding_viz, '_fetch_pool', fetch)
     monkeypatch.setattr(embedding_viz, 'fit_projection', never)

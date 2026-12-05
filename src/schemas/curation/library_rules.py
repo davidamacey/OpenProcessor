@@ -121,7 +121,7 @@ class RuleInvalidDetail(LibraryResponse):
 
 class SmartAlbumWrite(LibraryWire):
     model_config = example(
-        title='Summer favourites', kind='smart_album', rule=sample(LibraryRule), pinned=False
+        title='Summer favorites', kind='smart_album', rule=sample(LibraryRule), pinned=False
     )
 
     title: str = Field(min_length=1, max_length=200)
@@ -134,7 +134,7 @@ class SmartAlbum(LibraryResponse):
     model_config = examples(
         {
             'smart_album_id': '7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
-            'title': 'Summer favourites',
+            'title': 'Summer favorites',
             'kind': 'smart_album',
             'rule': sample(LibraryRule),
             'pinned': False,

@@ -57,7 +57,7 @@ def test_the_kinds_of_the_neighbours_are_the_two_media_kinds() -> None:
 def test_a_tile_says_why_a_video_has_no_poster_or_says_nothing() -> None:
     old = _without(sample(PhotoTile), 'analysis_words')
     assert PhotoTile.model_validate(old).analysis_words is None
-    assert PhotoTile.model_validate({**old, 'analysis_words': 'Analysing'}).analysis_words
+    assert PhotoTile.model_validate({**old, 'analysis_words': 'Analyzing'}).analysis_words
 
 
 def test_the_filter_can_ask_for_videos_and_the_query_serves_it() -> None:

@@ -343,7 +343,7 @@ def _pick(
 ) -> Pick:
     reasons: list[Reason] = []
     if s.favourite:
-        reasons.append(Reason('Favourite', 'you hearted it'))
+        reasons.append(Reason('Favorite', 'you hearted it'))
     if s is top:
         reasons.append(Reason('Best of its part', 'the sharpest and clearest'))
     if s.people & important:

@@ -120,7 +120,7 @@ def test_dashboard_labeled_total_is_the_served_total_and_its_rows_add_up(
         live_url, live_project, '/stats/dataset', ('labeled', 'total'), displayed
     )
     assert ok, (
-        f"dashboard 'Labelled by source' showed {displayed}, but GET {{prefix}}/stats/dataset "
+        f"dashboard 'Labeled by source' showed {displayed}, but GET {{prefix}}/stats/dataset "
         f'labeled.total was {first} (and, on retry, {second})'
     )
 

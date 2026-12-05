@@ -37,7 +37,7 @@ ROUTER_HELPERS = {
         'so a closing tab does not cancel it for the others; bounded by a TTL cache'
     ),
     'routers/curation/ingest_bulk_preview.py': (
-        'the client-disconnect watcher of one preview request, cancelled in its finally block'
+        'the client-disconnect watcher of one preview request, canceled in its finally block'
     ),
 }
 

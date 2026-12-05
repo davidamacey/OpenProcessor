@@ -59,6 +59,8 @@ if TYPE_CHECKING:
 
 FAVOURITES_NAMESPACE = uuid.UUID('b3a9c1e4-6d27-5f08-8a41-9e2d7c5b0f13')
 """The namespace of the one id each project's Favourites album is served under."""
+FAVOURITES_TITLE = 'Favorites'
+"""The served title of the Favourites album (US spelling; the kind stays ``favourites``)."""
 ALBUM_SORT_ID = 'albums'
 
 
@@ -76,7 +78,7 @@ def is_favourites(project: uuid.UUID, album_id: str) -> bool:
 
 def read_only_album() -> Exception:
     return rejection(
-        409, 'read_only', 'the Favourites album is the hearted photos: it cannot be changed'
+        409, 'read_only', 'the Favorites album is the hearted photos: it cannot be changed'
     )
 
 
@@ -161,7 +163,7 @@ async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
     return Album(
         album_id=favourites_album_id(project),
         kind='favourites',
-        title='Favourites',
+        title=FAVOURITES_TITLE,
         description=None,
         cover_url=None if first is None else picture_thumbnail_url(project_api_base(), first),
         sort='taken_desc',
@@ -219,7 +221,7 @@ async def list_albums(
             )
         else:
             total = Total.exact(await reads.album_count(session, project))
-        listed_favourites = title_matches(q, 'Favourites')
+        listed_favourites = title_matches(q, FAVOURITES_TITLE)
         favourites = (
             [await _favourites(session, project)] if cursor is None and listed_favourites else []
         )

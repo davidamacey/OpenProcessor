@@ -22,7 +22,7 @@ class EmbeddingModelEntry(BaseModel):
         description='The smaller sizes the encoder can also make, or that it has none.'
     )
     licence: str
-    licence_label: str = Field(description='The licence in words, to show instead of `licence`.')
+    licence_label: str = Field(description='The license in words, to show instead of `licence`.')
     available: bool
     unavailable_reason: str | None = None
     availability_label: str = Field(description='Whether it can back a space now, as a sentence.')
@@ -80,7 +80,7 @@ class EmbeddingSpaceView(BaseModel):
     )
     run_status: str | None = Field(
         default=None,
-        description="The run's job status (queued, running, succeeded, failed, cancelled ...).",
+        description="The run's job status (queued, running, succeeded, failed, canceled ...).",
     )
     run_mode_label: str | None = Field(default=None, description='Words for `run_mode`.')
     run_status_label: str | None = Field(default=None, description='Words for `run_status`.')

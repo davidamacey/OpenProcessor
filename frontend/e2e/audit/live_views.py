@@ -87,7 +87,7 @@ def middle_photo_route(routes: list[Any], api: Callable[[str], Any]) -> Any | No
         sub = f'/library/timeline/photos?bucket={quote(str(month), safe="")}&limit={MIDDLE_PHOTO_READ}'
         photos = api(f'{prefix}{sub}').get('photos') or []
     if len(photos) < 3:
-        reason = 'the newest month holds fewer than three photos, so none has both neighbours'
+        reason = 'the newest month holds fewer than three photos, so none has both neighbors'
         return live_routes.LiveRoute(MIDDLE_PHOTO_ROUTE, None, False, reason, '', first.project)
     image_id = quote(str(photos[len(photos) // 2]['image_id']), safe='')
     path = f'/p/{first.project}/library/photo/{image_id}'

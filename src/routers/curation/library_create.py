@@ -236,9 +236,9 @@ async def put_memory_timeline(memory_id: str, body: MemoryTimelineWrite) -> Memo
     dependencies=LIBRARY,
 )
 async def get_suggested_music(session: DbSessionDep, memory_id: str) -> MusicSuggested:
-    """The track a render of the memory uses when none is chosen: the analysed track whose mood is the
+    """The track a render of the memory uses when none is chosen: the analyzed track whose mood is the
     memory's (else one with no mood) and whose length is closest to the timeline's. The first call of a
-    library adds the starter tracks and starts their analysis, so `track` is null until one is analysed.
+    library adds the starter tracks and starts their analysis, so `track` is null until one is analyzed.
     404 for a memory the library does not hold."""
     return await memory_music.suggested(session, current_project_id(), memory_id)
 
@@ -264,10 +264,10 @@ async def upload_music(
     ],
     fields: Annotated[MusicTrackUpload, Form()],
 ) -> MusicTrack:
-    """Add a track with its licence (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs
+    """Add a track with its license (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs
     `attribution`, which goes on the end card). The file is stored at once and its beats are found by a
     job (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`
-    at 500 tracks, 422 for a licence, a file type or an empty file the library refuses."""
+    at 500 tracks, 422 for a license, a file type or an empty file the library refuses."""
 
     async def stream() -> AsyncIterator[bytes]:
         while chunk := await file.read(UPLOAD_CHUNK_BYTES):
@@ -326,7 +326,7 @@ async def start_render(session: DbSessionDep, memory_id: str, body: RenderReques
     """Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`
     serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
     uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose
-    licence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
+    license asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
     404 for a memory the library does not hold, 422 when none of its photos may be shown now."""
     return await renders.start(session, current_project_id(), memory_id, body)
 

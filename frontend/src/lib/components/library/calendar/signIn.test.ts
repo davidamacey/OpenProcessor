@@ -34,7 +34,7 @@ describe('the address Google sends the browser back to', () => {
     });
   });
 
-  it('is also a return when the person cancelled at Google (error and state, no code)', () => {
+  it('is also a return when the person canceled at Google (error and state, no code)', () => {
     const cancelled = 'http://127.0.0.1:5184/?error=access_denied&state=holiday.Zr_9-k';
     expect(signInReturnOf(new URL(cancelled))).toEqual({
       slug: 'holiday',
@@ -73,12 +73,12 @@ describe('finishing the sign-in on the root page', () => {
     ]);
   });
 
-  it('a sign-in cancelled at Google is posted to the library, shows the served refusal and opens its calendars', async () => {
+  it('a sign-in canceled at Google is posted to the library, shows the served refusal and opens its calendars', async () => {
     const cancelled = 'http://127.0.0.1:5184/?error=access_denied&state=holiday.Zr_9-k';
     const fetchMock = answer(400, {
       detail: {
         error: 'oauth_cancelled',
-        message: 'The Google sign-in was cancelled; nothing was connected',
+        message: 'The Google sign-in was canceled; nothing was connected',
       },
     });
     const target = await calendarSignInTarget(new URL(cancelled), [HOME]);
@@ -86,7 +86,7 @@ describe('finishing the sign-in on the root page', () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ redirected_url: cancelled });
     expect(toastStore.toasts.map((t) => [t.kind, t.text])).toEqual([
-      ['error', 'The Google sign-in was cancelled; nothing was connected'],
+      ['error', 'The Google sign-in was canceled; nothing was connected'],
     ]);
   });
 

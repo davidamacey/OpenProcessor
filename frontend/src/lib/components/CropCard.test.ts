@@ -232,7 +232,7 @@ describe('CropCard — region sub-box editing follows the served region profile 
     expect(el.querySelector('button[aria-label^="Edit"]')).toBeNull();
   });
 
-  it('a served region profile: the edit button edits that region, labelled by the served singular noun (#36 item 10)', () => {
+  it('a served region profile: the edit button edits that region, labeled by the served singular noun (#36 item 10)', () => {
     installServedRegionProfile(WIDGET_TAG_PROFILE);
     const el = renderCard({ crop: baseCrop() });
     expect(editButton(el)?.getAttribute('aria-label')).toBe(

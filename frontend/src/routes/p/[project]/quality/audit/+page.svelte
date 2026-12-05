@@ -67,7 +67,7 @@
         <span class="text-title tabular-nums" data-testid="audit-audited">
           {r.audited}
         </span>
-        <span class="text-fg-2">labelled by a human</span>
+        <span class="text-fg-2">labeled by a human</span>
       </span>
       <span>
         <span class="text-title tabular-nums" data-testid="audit-pending">

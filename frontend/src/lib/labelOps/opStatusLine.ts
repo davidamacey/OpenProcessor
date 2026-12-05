@@ -26,7 +26,7 @@ export function opStatusLine(job: JobView | null, verb: string): string | null {
         : `${verb}\u2026`;
     }
     case 'cancelling':
-      return 'Cancelling';
+      return 'Canceling';
     case 'paused':
       return 'Paused';
     default:

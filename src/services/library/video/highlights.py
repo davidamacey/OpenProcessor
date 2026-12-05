@@ -226,7 +226,7 @@ async def execute(
         tracks = await video_object_reads.tracks_of_video(session, project, photo_key)
     if not rows:
         await _ledger(ctx, project, photo_key, 'failed', 'no_frames')
-        return {'skipped': 'the video has no analysed frame yet'}
+        return {'skipped': 'the video has no analyzed frame yet'}
     try:
         curve = await _loudness(ctx, store, dict(video), run_ffmpeg)
     except ffmpeg.InputRefusedError:
@@ -248,7 +248,7 @@ async def execute(
         build_frames(rows, faces, tracks), video['duration_s'] or rows[-1].t_s, curve
     )
     if span is None:
-        return {'skipped': 'the video has no analysed frame yet'}
+        return {'skipped': 'the video has no analyzed frame yet'}
     async with ctx.session() as session:
         await writer.save(
             session,

@@ -25,7 +25,7 @@ describe('Modal panel', () => {
 });
 
 describe('Drawer', () => {
-  it('is a labelled modal dialog at the drawer layer, flush to its edge, and Escape closes it', () => {
+  it('is a labeled modal dialog at the drawer layer, flush to its edge, and Escape closes it', () => {
     const onclose = vi.fn();
     mountUi(Drawer, {
       label: 'Menu',

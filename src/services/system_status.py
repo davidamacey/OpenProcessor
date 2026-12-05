@@ -65,7 +65,7 @@ def _faces_detail(entry: dict[str, Any]) -> str:
     return str(entry.get('detail', 'Face recognition is off.'))
 
 
-_VLM_OFF_DETAIL = 'Needed only for labelling in projects; turn on the vlm tier to use it.'
+_VLM_OFF_DETAIL = 'Needed only for labeling in projects; turn on the vlm tier to use it.'
 
 
 def _api_row(version: str) -> SystemServiceRow:
@@ -82,7 +82,7 @@ def _api_row(version: str) -> SystemServiceRow:
 def _vlm_row(vlm: dict[str, Any]) -> SystemServiceRow:
     """The labelling model's row from ``vlm_status``: a deployment with none set up is off by
     design, not a fault; "Not reachable" is for a configured endpoint that does not answer."""
-    label = 'Labelling model (VLM)'
+    label = 'Labeling model (VLM)'
     if vlm.get('configured') is False:
         return SystemServiceRow(
             key='vlm',
@@ -102,7 +102,7 @@ def _vlm_row(vlm: dict[str, Any]) -> SystemServiceRow:
         ok=reachable,
         level='ok' if reachable else 'error',
         level_label='OK' if reachable else 'Not reachable',
-        detail=said or ('The labelling model answers.' if reachable else 'It does not answer.'),
+        detail=said or ('The labeling model answers.' if reachable else 'It does not answer.'),
     )
 
 

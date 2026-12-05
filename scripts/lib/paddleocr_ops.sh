@@ -110,6 +110,6 @@ clean_all() {
         rm -f "$DET_PLAN" "$REC_PLAN"
         log_success "OCR model files removed"
     else
-        log_info "Cancelled"
+        log_info "Canceled"
     fi
 }

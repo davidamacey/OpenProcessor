@@ -26,6 +26,8 @@ from src.services.labeling.vlm_catalog import (
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / 'scripts' / 'lib' / 'vlm_catalog.sh'
 
+LICENCE_FIELD = 'licence'  # uk-ok: the catalog column
+
 
 def _bash(script: str) -> str:
     result = subprocess.run(
@@ -84,7 +86,9 @@ def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str)
 
 def test_licence_and_gating_agree() -> None:
     for entry in load_catalog():
-        assert _bash(f'vlm_catalog_field {entry.id} licence').strip() == entry.license
+        assert (
+            _bash(f'vlm_catalog_field {entry.id} {LICENCE_FIELD}').strip() == entry.license
+        )  # uk-ok: the catalog column
         assert (_bash(f'vlm_catalog_field {entry.id} gated').strip() == 'true') is entry.gated
 
 

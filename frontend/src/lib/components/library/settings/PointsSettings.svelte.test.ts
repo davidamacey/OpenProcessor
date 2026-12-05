@@ -33,7 +33,7 @@ const served = (over: Partial<PointsStatus> = {}): PointsStatus => ({
   },
   loaded: null,
   install: null,
-  licence_sentence: 'Served licence.',
+  licence_sentence: 'Served license.',
   attribution_sentence: 'Served credit.',
   ...over,
 });
@@ -67,7 +67,7 @@ describe('PointsSettings', () => {
     expect(q(root, 'points-offer')?.textContent?.trim()).toBe(
       'Served: downloads up to 375 MB.',
     );
-    expect(q(root, 'points-licence')?.textContent?.trim()).toBe('Served licence.');
+    expect(q(root, 'points-licence')?.textContent?.trim()).toBe('Served license.');
     expect(q(root, 'points-credit')?.textContent?.trim()).toBe('Served credit.');
     expect(q(root, 'points-install-start')?.textContent?.trim()).toBe(
       'Download the places',

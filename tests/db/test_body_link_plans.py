@@ -48,7 +48,7 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
      _psycopg(_FILTER), {}),
     ('the photos of some boxes', 'item_state_pkey|pk_item_state', _psycopg(repo._PHOTOS_OF_ITEMS), {}),
     ('the candidate write', 'uq_exclusion_candidates_rule_photo_evidence_face', 'EXPLAIN-INSERT', {}),
-    ('the labelled boxes of a page of events', 'entities_pkey|pk_entities',
+    ('the labeled boxes of a page of events', 'entities_pkey|pk_entities',
      _psycopg(repo._LABELLED), {}),
 )  # fmt: skip
 

@@ -324,7 +324,7 @@ describe('create', () => {
     const checked = q('create-project-kind')!.querySelector(
       '[role="radio"][aria-checked="true"]',
     );
-    expect(checked!.textContent!.trim()).toBe('Labelling workspace');
+    expect(checked!.textContent!.trim()).toBe('Labeling workspace');
   });
 
   it('renders a served refusal verbatim in the dialog', async () => {

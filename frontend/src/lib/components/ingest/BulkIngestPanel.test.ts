@@ -132,7 +132,7 @@ describe('BulkIngestPanel', () => {
     expect(byId('bulk-counts')?.textContent).not.toContain('still scanning');
   });
 
-  it('cancel button calls the controller; a requested cancel reads as cancelling', async () => {
+  it('cancel button calls the controller; a requested cancel reads as canceling', async () => {
     const { ctl, deps } = controller();
     await render(ctl);
     await vi.waitFor(() => expect(byId('bulk-cancel')).toBeTruthy());

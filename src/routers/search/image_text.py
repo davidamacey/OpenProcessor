@@ -38,7 +38,7 @@ async def search_by_image(
 
     Pipeline:
     1. Encode the query image via the core image encoder (OP_CORE_ENCODER)
-    2. Nearest-neighbour search over the frame vectors of the core library
+    2. Nearest-neighbor search over the frame vectors of the core library
     3. Return top-k results above min_score threshold
 
     Use cases:
@@ -105,7 +105,7 @@ async def search_by_text(
 
     Pipeline:
     1. Tokenize and encode query text via the core text encoder (OP_CORE_ENCODER)
-    2. Nearest-neighbour search over the frame vectors of the core library
+    2. Nearest-neighbor search over the frame vectors of the core library
     3. Return top-k results above min_score threshold
 
     Use cases:

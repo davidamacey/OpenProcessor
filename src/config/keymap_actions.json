@@ -172,7 +172,7 @@
     {"id": "library.toggle_select", "context": "library", "group": null, "label": "Select or deselect the focused photo", "description": "Toggle the focused photo in the selection.", "default": ["space"], "modifiable": true},
     {"id": "library.select_all", "context": "library", "group": null, "label": "Select all photos", "description": "Select every photo of the timeline.", "default": ["ctrl+a", "meta+a"], "modifiable": true},
     {"id": "library.escape", "context": "library", "group": "cancel", "label": "Clear the selection", "description": "Clear the selection.", "default": ["escape"], "modifiable": false},
-    {"id": "library.favourite", "context": "library", "group": null, "label": "Add to Favourites", "description": "Add the selected or focused photos to Favourites.", "default": ["f"], "modifiable": true},
+    {"id": "library.favourite", "context": "library", "group": null, "label": "Add to Favorites", "description": "Add the selected or focused photos to Favorites.", "default": ["f"], "modifiable": true},
     {"id": "library.trash", "context": "library", "group": null, "label": "Move to Trash", "description": "Move the selected or focused photos to the Trash.", "default": ["delete", "backspace"], "modifiable": true},
     {"id": "library.pick", "context": "library", "group": null, "label": "Mark as pick", "description": "Mark the selected or focused photos as picks.", "default": ["p"], "modifiable": true},
     {"id": "library.reject", "context": "library", "group": null, "label": "Mark as reject", "description": "Mark the selected or focused photos as rejects.", "default": ["x"], "modifiable": true},

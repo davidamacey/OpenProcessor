@@ -54,7 +54,7 @@ describe('SpaceSwitch', () => {
     api.getProject.mockRejectedValue(new Error('not found'));
   });
 
-  it('is a labelled radio group of Library and Workspace with the current kind checked', () => {
+  it('is a labeled radio group of Library and Workspace with the current kind checked', () => {
     serve([ws('cars'), lib('photos')], ws('cars'));
     const el = mountUi(SpaceSwitch);
     const group = el.querySelector('[role="radiogroup"]')!;

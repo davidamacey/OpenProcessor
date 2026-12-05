@@ -140,7 +140,7 @@ function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
     out.push({
       id: `colour:${name}`,
       kind: 'other',
-      kindLabel: 'Colour',
+      kindLabel: 'Color',
       label: labelOf('colour', name) ?? name,
       without: { ...filter, colour: rest.length > 0 ? rest : null },
     });

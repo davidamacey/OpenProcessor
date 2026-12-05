@@ -15,8 +15,8 @@ from src.services.erasure.catalogue import CATALOGUE
 def test_the_policy_names_exactly_the_catalogue_tables() -> None:
     catalogue = {e.table for e in CATALOGUE}
     policy = set(pr.REFRESH_POLICY)
-    assert sorted(catalogue - policy) == [], 'catalogue tables with no refresh decision'
-    assert sorted(policy - catalogue) == [], 'refresh decisions for tables not in the catalogue'
+    assert sorted(catalogue - policy) == [], 'catalog tables with no refresh decision'
+    assert sorted(policy - catalogue) == [], 'refresh decisions for tables not in the catalog'
 
 
 def test_every_decision_is_one_of_the_five() -> None:

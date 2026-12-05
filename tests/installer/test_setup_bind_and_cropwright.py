@@ -139,7 +139,7 @@ def test_cropwright_compose_that_ignores_the_bind_is_refused(shimmed: Shimmed) -
     shimmed.flag('cw_ignores_bind')
     result = configure(shimmed, '--local-only', tiers='cropwright')
     assert result.returncode == 7
-    assert 'must honour OP_CROPWRIGHT_BIND_ADDRESS' in result.stderr
+    assert 'must honor OP_CROPWRIGHT_BIND_ADDRESS' in result.stderr
 
 
 def test_summary_security_line_excepts_a_lan_cropwright(shimmed: Shimmed) -> None:

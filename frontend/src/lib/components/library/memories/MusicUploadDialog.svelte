@@ -93,7 +93,7 @@
       />
     </label>
     <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Licence</span>
+      <span class="mb-1 block text-meta text-fg-2">License</span>
       <input
         class="input w-full"
         type="text"
@@ -107,7 +107,7 @@
       </span>
     </label>
     <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Licence link</span>
+      <span class="mb-1 block text-meta text-fg-2">License link</span>
       <input
         class="input w-full"
         type="url"

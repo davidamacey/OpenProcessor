@@ -142,10 +142,10 @@ def _smart_album(arg: str | None, f: LibraryFilterSpec, order: str) -> query.Lis
 def _colour(arg: str | None, f: LibraryFilterSpec, _order: str) -> query.ListSpec:
     """One colour's list, strongest first: its own order, whatever the grid's ``order``."""
     if arg is None:
-        msg = 'context: colour takes a colour name'
+        msg = 'context: colour takes a colour name'  # uk-ok: names the colour term
         raise ValueError(msg)
     if f.colour:
-        msg = 'context: the filter names a colour too'
+        msg = 'context: the filter names a color too'
         raise ValueError(msg)
     return query.ListSpec(f, 'colour', order_key=index_of(arg))
 

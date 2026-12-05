@@ -67,7 +67,7 @@ async def start_bulk_ingest(
     registry: RegistryDep,
 ) -> BulkIngestRun:
     """Start a run over a folder, manifest, S3 bucket/prefix or registered source, or
-    resume the interrupted, cancelled or partly failed run of the same source
+    resume the interrupted, canceled or partly failed run of the same source
     (``resumed: true``). One run per project at a time (409 ``bulk_ingest_busy``)."""
     if body.s3 is not None or body.source_id is not None:
         return await start_run_now(session, await resolve_bulk_source(body), registry)

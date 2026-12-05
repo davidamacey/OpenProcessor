@@ -1,6 +1,6 @@
 """What an iPhone reads in a photo, as the server keeps and serves it (chapter 17, INTERFACE sections 4 and 7).
 
-A hint is a second opinion, never a source: it is stored beside the server's own values and labelled with its
+A hint is a second opinion, never a source: it is stored beside the server's own values and labeled with its
 device and model. The payload of each kind is typed here once, for the request that stores it
 (``phone.HintItem``) and for the photo's detail that serves it (``PhotoHint``).
 
@@ -38,7 +38,7 @@ SCORE_RANGES: Final[dict[str, tuple[float, float]]] = {
 
 
 class TextHintLine(LibraryWire):
-    """One line of text the phone read, with its box (normalised ``x1, y1, x2, y2``)."""
+    """One line of text the phone read, with its box (normalized ``x1, y1, x2, y2``)."""
 
     model_config = example(text='Rua Augusta', box=[0.12, 0.4, 0.48, 0.46], confidence=0.97)
 

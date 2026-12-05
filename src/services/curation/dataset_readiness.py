@@ -281,7 +281,7 @@ def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
         message = 'Every detected object on an exportable photo has a class.'
     return ReadinessCheck(
         id='unlabeled_objects',
-        label='Unlabelled objects',
+        label='Unlabeled objects',
         severity='ok' if n == 0 else 'warn',
         message=message,
         count=n,

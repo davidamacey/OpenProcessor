@@ -112,7 +112,7 @@ def test_an_event_is_estimated_from_located_photos_on_both_sides() -> None:
     fact = gp.locate(_event(), _near(10, 20), RULES)
     assert fact is not None
     assert (fact.basis, fact.photos, fact.weight) == ('estimated', 0, gp.ESTIMATED_WEIGHT)
-    assert fact.centre == (10.0, 20.0), 'the nearer neighbour when they are not both close'
+    assert fact.centre == (10.0, 20.0), 'the nearer neighbor when they are not both close'
     assert fact.ids == TOWN
 
 

@@ -67,7 +67,7 @@ class Colour:
 PALETTE: tuple[Colour, ...] = (
     Colour('black', 'Black', '#212121', True),
     Colour('white', 'White', '#f5f5f5', True),
-    Colour('grey', 'Grey', '#9e9e9e', True),
+    Colour('grey', 'Gray', '#9e9e9e', True),
     Colour('red', 'Red', '#d32f2f', False),
     Colour('orange', 'Orange', '#f57c00', False),
     Colour('yellow', 'Yellow', '#fbc02d', False),
@@ -226,5 +226,5 @@ def index_of(name: str) -> int:
     try:
         return NAMES.index(name)
     except ValueError:
-        msg = f'colour: {name!r} is not one of {", ".join(NAMES)}'
+        msg = f'colour: {name!r} is not one of {", ".join(NAMES)}'  # uk-ok: names the filter term
         raise ValueError(msg) from None

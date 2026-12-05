@@ -18,7 +18,7 @@ from test_projects_crud import API_PREFIX, Projects
 
 WIDTHS = (1440, 430)
 SENTENCE = (
-    'This install has the photo library only. Workspaces for labelling and training need the '
+    'This install has the photo library only. Workspaces for labeling and training need the '
     'tiers curation, vlm, trainer: run the installer again with '
     '--tiers core,curation,vlm,trainer,cropwright,render.'
 )

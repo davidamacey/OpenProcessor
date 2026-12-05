@@ -96,7 +96,7 @@ def _build_sorts() -> dict[str, _Sort]:
         )
     for way, label in (('asc', 'Path (A to Z)'), ('desc', 'Path (Z to A)')):
         add('file_name', way, label, 'photos', SortKey('p.storage_key', 'text', way))
-    for way, label in zip(_WAYS, ('Most unlabelled first', 'Fewest unlabelled first'), strict=True):
+    for way, label in zip(_WAYS, ('Most unlabeled first', 'Fewest unlabeled first'), strict=True):
         add('unlabeled_count', way, label, 'counts', SortKey('pc.unlabeled', 'bigint', way))
     return out
 

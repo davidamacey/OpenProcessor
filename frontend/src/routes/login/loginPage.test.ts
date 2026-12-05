@@ -163,7 +163,7 @@ describe('sign-in page', () => {
     expect(paste.defaultPrevented).toBe(false);
   });
 
-  it('Sign in is not greyed out for empty fields: the browser asks for them (required)', async () => {
+  it('Sign in is not grayed out for empty fields: the browser asks for them (required)', async () => {
     const el = await shown(status());
     expect(q(el, 'signin-submit')!.hasAttribute('aria-disabled')).toBe(false);
     expect(q(el, 'signin-submit')!.hasAttribute('disabled')).toBe(false);

@@ -61,8 +61,8 @@
     workspace: 'Workspace',
   };
   const KIND_TITLE: Record<ProjectKind, string> = {
-    library: 'Photo library: browse, search and organise your photos',
-    workspace: 'Labelling workspace: label images and train a model',
+    library: 'Photo library: browse, search and organize your photos',
+    workspace: 'Labeling workspace: label images and train a model',
   };
 
   let open = $state(false);

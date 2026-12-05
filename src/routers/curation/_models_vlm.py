@@ -64,7 +64,7 @@ def _row(
         'name': endpoint.name,
         'model': endpoint.model_id,
         'friendly_name': f'{endpoint.display_name} (VLM)',
-        'role': 'Open-vocabulary labelling and region verification',
+        'role': 'Open-vocabulary labeling and region verification',
         'kind': 'vlm',
         'model_type': 'Vision-Language Model',
         'status': status,

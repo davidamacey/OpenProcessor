@@ -1,4 +1,4 @@
-"""Wire models of the gallery's "organise" phase, and the photo models every phase shares.
+"""Wire models of the gallery's "organize" phase, and the photo models every phase shares.
 
 Spec: ``10_p2a1_organise.md`` section 3, with chapter 4's ``INTERFACE.md`` (sections 3, 4, 5, 8)
 winning where they differ: a list answers ``next_cursor``, ``total``, ``total_capped`` and
@@ -159,7 +159,7 @@ class LibraryFilter(LibraryWire):
     size_min_bytes: int | None = Field(default=None, ge=0, description='File size, at least.')
     size_max_bytes: int | None = Field(default=None, ge=0, description='File size, at most.')
     colour: list[str] | None = Field(
-        default=None, description='Any of these colour names, as `colours` serves them.'
+        default=None, description='Any of these color names, as `colours` serves them.'
     )
     media_kind: MediaKind | None = Field(
         default=None, description='`video` lists videos only; `photo` leaves videos out.'
@@ -739,7 +739,7 @@ class NeighboursQuery(LibraryFilter, SearchTerms):
         description=(
             '`timeline` (the list the library filter describes: an album, a person, a place, '
             'Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` '
-            '(the photos of one colour, strongest first), `search` (the ranked list of `q` or '
+            '(the photos of one color, strongest first), `search` (the ranked list of `q` or '
             '`example_image_id` inside the filter) or `track:<id>` (the photos taken along a '
             'track, oldest first).'
         ),

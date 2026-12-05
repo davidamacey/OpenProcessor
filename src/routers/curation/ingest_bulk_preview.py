@@ -1,7 +1,7 @@
 """``POST /ingest/bulk/preview``: what a bulk ingest would touch and cost, with no ingestion.
 
 A read-only look at a folder, manifest, S3 prefix or registered source, bounded by the
-served caps and cancelled when the client disconnects. Nothing is written and no
+served caps and canceled when the client disconnects. Nothing is written and no
 datastore is read; the source must obey the same rules a start does (inside a source
 root, readable, inside ``OP_S3_ALLOWED``).
 """

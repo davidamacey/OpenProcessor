@@ -155,7 +155,7 @@ def _extension(fields: MusicTrackUpload, filename: str | None) -> str:
         raise rejection(
             422,
             'validation_failed',
-            f'licence is one of {", ".join(LICENCES)}, not {fields.licence!r}',
+            f'licence is one of {", ".join(LICENCES)}, not {fields.licence!r}',  # uk-ok: names the field
         )
     if fields.licence == 'cc_by' and not (fields.attribution or '').strip():
         raise rejection(

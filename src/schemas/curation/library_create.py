@@ -276,7 +276,7 @@ class LibrarySettings(LibraryResponse):
         default='off',
         description='Whether a typed question may be put to the model: `off`; `local` (a model on this '
         'host only); `hosted_text_only` (text only, with names and places replaced, to the active model '
-        'wherever it is). Words the parser did not recognise are sent as typed.',
+        'wherever it is). Words the parser did not recognize are sent as typed.',
     )
     search_languages: list[str] = Field(
         default_factory=list,
@@ -290,8 +290,8 @@ class LibrarySettings(LibraryResponse):
         default='local',
         description='What may translate the words a search leaves after its chips: `off`; `local`: the '
         'words are translated by the model on this computer; a name, place or date the search '
-        'recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as '
-        'text; a name, place or date the search recognised is not sent; words it did not recognise are '
+        'recognized is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as '
+        'text; a name, place or date the search recognized is not sent; words it did not recognize are '
         'sent as typed.',
     )
     lookup_available: bool = Field(
@@ -715,8 +715,8 @@ class MusicSuggested(LibraryResponse):
     model_config = example(track=sample(MusicTrack))
 
     track: MusicTrack | None = Field(
-        description='Null when the library has no analysed track yet (the starter tracks are fetched and '
-        'analysed on first use).'
+        description='Null when the library has no analyzed track yet (the starter tracks are fetched and '
+        'analyzed on first use).'
     )
 
 

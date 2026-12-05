@@ -79,7 +79,7 @@
 >
   {#if action === 'build'}
     <p class="text-meta text-fg-2">
-      Restart a failed or cancelled build, or backfill the documents a ready space lacks.
+      Restart a failed or canceled build, or backfill the documents a ready space lacks.
     </p>
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Mode

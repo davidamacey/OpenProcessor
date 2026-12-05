@@ -84,7 +84,7 @@
         onclick={() => onCancel?.(status.job_id)}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel run'}
+        {cancelling ? 'Canceling…' : 'Cancel run'}
       </button>
     {/if}
   </header>

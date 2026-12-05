@@ -58,7 +58,7 @@ describe('the access log of the Google sign-in redirect', () => {
     expect(request('/?scope=x&state=s&code=1&authuser=0')).toBe('/');
   });
 
-  it('keeps every other query, a cancelled sign-in and a field that only ends in code', () => {
+  it('keeps every other query, a canceled sign-in and a field that only ends in code', () => {
     expect(request('/?error=access_denied&state=memories.abc')).toBe(
       '/?error=access_denied&state=memories.abc',
     );

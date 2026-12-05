@@ -70,7 +70,7 @@ describe('ItemFilterBar', () => {
     expect(has('source_prompt')).toBe(false);
   });
 
-  it('draws the capture days in More filters, writes them to the state, and hides them when the route does not honour them', () => {
+  it('draws the capture days in More filters, writes them to the state, and hides them when the route does not honor them', () => {
     const state = new ItemFilterState();
     instance = mount(ItemFilterBar, { target, props: { state } });
     flushSync();
@@ -118,7 +118,7 @@ describe('ItemFilterBar', () => {
     expect(has('source_prompt')).toBe(true);
   });
 
-  it('a param the route does not honour is absent, not disabled', () => {
+  it('a param the route does not honor is absent, not disabled', () => {
     instance = mount(ItemFilterBar, {
       target,
       props: {

@@ -205,13 +205,13 @@ The `openprocessor` bucket of that server holds the product's own files: never p
 ## A file you edit in place
 
 A folder file is known by its path. Save over it in another app (a crop, an exposure change) and the library keeps
-one photo for it: the same photo with its albums, favourite, titles and people, and everything made from the
+one photo for it: the same photo with its albums, favorite, titles and people, and everything made from the
 pixels (thumbnails, faces, text, place) computed again. A change counts as an edit when the file's time and size
 differ from the ones the photo was made from. The same bytes with a new time change nothing. New bytes with the old
 time and size, which is how bit rot looks, are refused and stay a health finding. An edit that keeps both the time
 and the size is not detected.
 
-If two photos were made at one path before this behaviour, run
+If two photos were made at one path before this behavior, run
 `python -m scripts.curation.repair_same_path_photos --project <slug>` to list them and add `--apply` to keep the oldest
 of each and refresh it from the file. Developer view and the rules:
 [CURATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md#a-file-edited-in-place).
@@ -237,7 +237,7 @@ reasons, and the settings that change them, are in [The frame engine](../operati
 ## Resume, failures and retries
 
 - **Interrupted run:** a restart leaves the run `interrupted`; the next dispatcher tick (or
-  your next start) resumes it and skips what is stored. A cancelled run stays cancelled
+  your next start) resumes it and skips what is stored. A canceled run stays canceled
   until you start it; a failed one waits five minutes.
 - **Per-object failures never fail the batch.**
 

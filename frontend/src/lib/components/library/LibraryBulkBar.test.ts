@@ -64,7 +64,7 @@ describe('LibraryBulkBar', () => {
     expect(favourite.getAttribute('title')).toContain(ACT_LABELS.favourite);
     expect(trash.getAttribute('aria-label')).toBe(ACT_LABELS.trash);
     expect(trash.textContent!.trim()).toBe(ACT_LABELS.trash);
-    expect(ACT_LABELS.favourite).toBe('Add to favourites');
+    expect(ACT_LABELS.favourite).toBe('Add to favorites');
     expect(ACT_LABELS.trash).toBe('Move to trash');
   });
 
@@ -81,7 +81,7 @@ describe('LibraryBulkBar', () => {
   });
 
   it('says what happened in the same words', () => {
-    expect(ACTS.favourite.done('3 photos')).toBe('3 photos added to favourites');
+    expect(ACTS.favourite.done('3 photos')).toBe('3 photos added to favorites');
     expect(ACTS.trash.done('2 photos')).toBe('2 photos moved to trash');
     expect(ACTS.lock.done('2 photos')).toBe('2 photos moved to the locked folder');
   });

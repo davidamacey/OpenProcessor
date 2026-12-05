@@ -36,10 +36,10 @@ def test_the_words_are_bounded() -> None:
 @pytest.mark.parametrize(
     ('typed', 'title', 'matches'),
     [
-        (None, 'Favourites', True),
-        ('fav', 'Favourites', True),
-        ('FAV', 'Favourites', True),
-        ('ites', 'Favourites', False),
+        (None, 'Favorites', True),
+        ('fav', 'Favorites', True),
+        ('FAV', 'Favorites', True),
+        ('ites', 'Favorites', False),
         ('summer trip', 'Trip, summer 2020', True),
         ('summer x', 'Summer', False),
     ],

@@ -28,7 +28,7 @@ describe('opStatusLine', () => {
   });
 
   it('shows the other live states', () => {
-    expect(opStatusLine(job({ status: 'cancelling' }), 'Labeling')).toBe('Cancelling');
+    expect(opStatusLine(job({ status: 'cancelling' }), 'Labeling')).toBe('Canceling');
     expect(opStatusLine(job({ status: 'paused' }), 'Labeling')).toBe('Paused');
     expect(opStatusLine(job({ status: 'completed' }), 'Labeling')).toBeNull();
   });

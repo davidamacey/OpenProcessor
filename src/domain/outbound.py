@@ -102,7 +102,7 @@ class OutboundSpec:
 OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
     OutboundSpec(
         'vlm_images',
-        'Picture labelling model',
+        'Picture labeling model',
         'Crops of your photos, to {where}.',
         'library',
         'The active model endpoint of this library',
@@ -122,7 +122,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'hosted_search_translation',
         'Search words translated by a hosted model',
         'The words a search leaves after its chips, as text only, to {where}, when the search is in another language. '
-        'No picture; a name, place or date the search recognised is not sent.',
+        'No picture; a name, place or date the search recognized is not sent.',
         'library',
         'search_translation',
         'Settings, Search: set translation to "local" or "off".',

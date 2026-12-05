@@ -361,7 +361,7 @@ describe('DatasetStats', () => {
     flushSync();
 
     const raw =
-      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimised for operations that require per-document field data like aggregations and sorting')";
+      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimized for operations that require per-document field data like aggregations and sorting')";
     capturedOpts?.onSnapshot?.({}, { error: raw });
     flushSync();
 

@@ -8,7 +8,7 @@ const url = (search: string, path = 'library') =>
 const RULE = { match: 'all', rules: [{ field: 'favourite', op: 'is', value: true }] };
 
 describe('the browse terms of an address', () => {
-  it('reads the folder, the colours, the file size, the dates and the map area', () => {
+  it('reads the folder, the colors, the file size, the dates and the map area', () => {
     const f = filterOf(
       url(
         '?folder=source%2Fnas%2F2019&colour=red&colour=blue&size_min=1048576&size_max=5242880&from=2019-06-01&to=2019-06-30&bbox=-9.5,38.6,-9,38.9',

@@ -30,15 +30,15 @@ const op = (over: Partial<LabelOp>): LabelOp => ({
 
 describe('labelOpTitle', () => {
   it('says what was done to how many items', () => {
-    expect(labelOpTitle(op({}))).toBe('Labelled 24 items as bottle');
+    expect(labelOpTitle(op({}))).toBe('Labeled 24 items as bottle');
     expect(labelOpTitle(op({ kind: 'move', count: 3 }))).toBe('Moved 3 items to bottle');
   });
   it('uses the singular for one item, never "1 items"', () => {
-    expect(labelOpTitle(op({ count: 1 }))).toBe('Labelled 1 item as bottle');
+    expect(labelOpTitle(op({ count: 1 }))).toBe('Labeled 1 item as bottle');
   });
   it('falls back to the selected count while the count is unknown', () => {
     expect(labelOpTitle(op({ count: null, selected: 5 }))).toBe(
-      'Labelled 5 items as bottle',
+      'Labeled 5 items as bottle',
     );
   });
   it('names the assist loop and the detector adoption', () => {

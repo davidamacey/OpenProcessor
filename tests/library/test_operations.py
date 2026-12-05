@@ -61,7 +61,7 @@ def test_the_list_is_newest_first_library_kinds_only_with_the_served_sentence(
     assert [o.op_id for o in page.operations] == [newer.op_id, older.op_id]
     assert [o.label for o in page.operations] == [
         'Moved 1 photo to the trash',
-        'Added 3 photos to Favourites',
+        'Added 3 photos to Favorites',
     ]
     assert next((o.kind, o.n_media, o.undone) for o in page.operations) == ('trash', 1, False)
     assert page.total == 2

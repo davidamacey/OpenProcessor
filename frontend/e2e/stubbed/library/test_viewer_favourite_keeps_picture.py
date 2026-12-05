@@ -98,7 +98,7 @@ def test_favourite_keeps_the_picture_and_the_text_layer(stub, page, app_url, liv
     _favourite(page, v, image_id)
 
     expect(page.get_by_test_id('viewer-image')).to_be_visible()
-    assert _shown(page), 'the picture went blank after the favourite'
+    assert _shown(page), 'the picture went blank after the favorite'
     assert previews == [], 'the picture was fetched again for a flag'
     expect(page.get_by_test_id('viewer-text')).to_have_attribute('aria-pressed', 'true')
     page.get_by_test_id('text-line').nth(1).click(click_count=3)

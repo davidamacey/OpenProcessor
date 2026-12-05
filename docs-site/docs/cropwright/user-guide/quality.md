@@ -25,7 +25,7 @@ Near-duplicates are no longer a tab here: see
 
 The audit answers one question: how often are the detector and the VLM right on
 this project? A VLM label is only a suggestion until a human confirms it, so the
-page draws a sample of machine-labelled crops, you label them, and the backend
+page draws a sample of machine-labeled crops, you label them, and the backend
 reports precision per class.
 
 Everything on the page is served by the backend. Cropwright does not count,
@@ -44,7 +44,7 @@ how the sample is drawn and what the report means is in the
    sent, so the backend default applies.
 3. Click **Draw sample**.
 
-The sample is machine-labelled crops that no human has validated, spread over the
+The sample is machine-labeled crops that no human has validated, spread over the
 detector's classes. Drawing a sample never changes a class.
 
 Expected result: a line "Drew N of the M requested crops", and one chip per
@@ -96,7 +96,7 @@ promote. See [Workspace](./workspace.md) and the
 | Symptom | Cause |
 | --- | --- |
 | The page shows an error and **Retry** | The report could not be read from the backend. Check the status chip, then click **Retry**. |
-| "Draw sample" shows `audit_no_candidates` | No unvalidated machine-labelled crop with a detector class exists. Ingest and let the detector run first. |
+| "Draw sample" shows `audit_no_candidates` | No unvalidated machine-labeled crop with a detector class exists. Ingest and let the detector run first. |
 | Report shows 0 labeled | You drew a sample but have not labeled any of it yet. |
 
 ## Near-duplicates

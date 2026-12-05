@@ -378,7 +378,7 @@ const VIEWER_BACK_LABELS = {
   place: 'Place',
   event: 'Event',
   track: 'Track',
-  colour: 'Colour',
+  colour: 'Color',
 } as const;
 export type ViewerBackKey = keyof typeof VIEWER_BACK_LABELS;
 

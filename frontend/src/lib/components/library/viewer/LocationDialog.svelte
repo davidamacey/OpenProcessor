@@ -97,7 +97,7 @@
       : 'Decimal degrees, latitude first. You can paste them from a map.'}
   </p>
   <label class="text-meta text-fg-2">
-    Altitude in metres (optional)
+    Altitude in meters (optional)
     <input
       class="input mt-1 w-full tabular-nums"
       type="text"

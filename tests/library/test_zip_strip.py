@@ -75,7 +75,7 @@ def test_the_zip_offers_four_choices_and_removing_more_is_always_allowed(
     strip = choices[-1]
     assert (strip.label, strip.allowed) == ('Only the picture', True)
     assert strip.reason is None
-    assert 'colour profile' in strip.help
+    assert 'color profile' in strip.help
 
 
 def test_a_strip_request_is_valid_and_its_sidecar_policy_is_drop() -> None:

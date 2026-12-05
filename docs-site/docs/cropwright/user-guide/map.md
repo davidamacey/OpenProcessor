@@ -23,7 +23,7 @@ without a position. The header also states the location policy: **exact**, or
 ## Cells and pins
 
 The server groups the matching photos into grid cells for the visible area, so
-a large project never sends its points. Colour and size grow with the count.
+a large project never sends its points. Color and size grow with the count.
 Where a cell holds exactly one photo at the finest zoom the policy allows, it
 is drawn as a **pin**; clicking a pin opens that photo in the details panel.
 If more cells match than fit, the view says so: zoom in or narrow the filter.

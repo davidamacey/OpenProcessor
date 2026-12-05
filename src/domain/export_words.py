@@ -46,7 +46,7 @@ LOCATION_WORDS: Final = (
     LocationWords(
         STRIP,
         'Only the picture',
-        'Every detail is removed from the copies. Only the picture, its colour profile and its '
+        'Every detail is removed from the copies. Only the picture, its color profile and its '
         'orientation are left.',
     ),
 )
@@ -116,7 +116,7 @@ STATE_LABELS: Final = {
     'completed': 'Ready',
     'completed_with_errors': 'Ready, with photos left out',
     'failed': 'The zip could not be made',
-    'cancelled': 'Cancelled',
+    'cancelled': 'Canceled',
     'interrupted': 'Waiting to continue',
     'expired': 'Expired',
 }
@@ -154,7 +154,7 @@ def state_sentence(
     if state == 'failed':
         return 'Nothing was kept. Your library is not changed. Try again.'
     if state == 'cancelled':
-        return 'Cancelled. Your library is not changed.'
+        return 'Canceled. Your library is not changed.'
     return f'Waiting to write {photos_words(n_photos)}.'
 
 

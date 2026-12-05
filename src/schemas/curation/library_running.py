@@ -201,7 +201,7 @@ class Queues(LibraryResponse):
     sentence: str
     video_backlog: VideoBacklog | None = Field(
         default=None,
-        description='The video analysis backlog; null when there are no videos to analyse.',
+        description='The video analysis backlog; null when there are no videos to analyze.',
     )
 
 

@@ -125,7 +125,7 @@ _FIELD_KIND: dict[str, Literal['map', 'list', 'int', 'attributes']] = {
 
 _FIELD_HELP: dict[str, str] = {
     'detector_hint_min_confidence_pct': (
-        'Optional hint for open-vocabulary labelling: 0 = off; 1 to '
+        'Optional hint for open-vocabulary labeling: 0 = off; 1 to '
         f"{MAX_DETECTOR_HINT_PCT} tells the VLM each item's stored detector class name when "
         'the detector confidence is at least that many percent. A hint, not a constraint.'
     ),
@@ -143,9 +143,9 @@ _CALL_LABELS: dict[str, str] = {
     'attributes': 'Attributes only',
 }
 
-_AUTO_LABELLING = 'Auto-labelling'
-_VLM_LABELLING = 'Labelling runs'
-_ASSIST_RUNS = 'Assisted labelling runs'
+_AUTO_LABELLING = 'Auto-labeling'
+_VLM_LABELLING = 'Labeling runs'
+_ASSIST_RUNS = 'Assisted labeling runs'
 
 #: The jobs a call group serves, in words (what the field editor lists under "Used by").
 _FIELD_USED_BY: dict[str, list[str]] = {

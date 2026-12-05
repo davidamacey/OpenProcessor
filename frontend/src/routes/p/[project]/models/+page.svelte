@@ -159,7 +159,7 @@
 <PageShell>
   <PageHeader
     title="Models"
-    description="The models that drive labelling. Each labelling-model (VLM) endpoint has its own row; a project's choice is made on Models and VLM in Settings. Models shared by other projects are listed with how their classes map onto this project's. This page refreshes every 15 seconds."
+    description="The models that drive labeling. Each labeling-model (VLM) endpoint has its own row; a project's choice is made on Models and VLM in Settings. Models shared by other projects are listed with how their classes map onto this project's. This page refreshes every 15 seconds."
   >
     {#snippet actions()}
       <div

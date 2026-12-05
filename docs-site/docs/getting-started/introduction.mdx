@@ -39,7 +39,7 @@ The `/curation` surface has a single, unversioned prefix. See the
 - **`api`** does request validation, preprocessing, orchestration and
   response shaping, and talks to Triton over one shared gRPC client so
   concurrent requests reach Triton's dynamic batcher together.
-- **`postgres`** stores records, vectors and recognised text for search,
+- **`postgres`** stores records, vectors and recognized text for search,
   and each curation project's items, classes and config.
 - **Opt-in compose profiles** add the curation workers, a SAM 3 segmenter,
   an in-compose vLLM VLM, a trainer with MLflow, and a monitoring stack.

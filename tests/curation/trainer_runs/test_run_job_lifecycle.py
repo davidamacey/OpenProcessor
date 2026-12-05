@@ -379,7 +379,7 @@ def test_a_cancel_raised_out_of_the_epoch_callback_ends_the_run_cancelled(
     state, _manifest = _run(spec)
 
     assert state.state == 'cancelled'
-    assert state.error == 'cancelled by user'
+    assert state.error == 'canceled by user'
     assert not spec.tmp_root.exists()
 
 

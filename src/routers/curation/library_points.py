@@ -1,6 +1,6 @@
 """Curation router sub-module: the places-of-interest download (``{L}`` is ``/library`` of a project).
 
-``GET {L}/points`` serves what is offered, what is loaded, the last install and the licence words;
+``GET {L}/points`` serves what is offered, what is loaded, the last install and the license words;
 ``POST {L}/points/install`` starts the download and load as a job. Thin adapters over
 :mod:`src.services.library.points_job`; every route needs a library project (409 ``project_not_library``).
 """
@@ -23,7 +23,7 @@ LIBRARY = [Depends(require_library)]
 @router.get('/library/points', response_model=PointsStatus, tags=[TAG], dependencies=LIBRARY)
 async def get_library_points(session: DbSessionDep) -> PointsStatus:
     """The places-of-interest data set: the offer with its sizes, what is loaded, the last install with its
-    progress, and the licence and credit sentences."""
+    progress, and the license and credit sentences."""
     return await points_job.status(session)
 
 

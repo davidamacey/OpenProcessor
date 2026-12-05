@@ -171,7 +171,7 @@
     cancelling = true;
     try {
       await cancelProbe();
-      toastStore.info('Probe cancelled.');
+      toastStore.info('Probe canceled.');
     } catch (e) {
       toastStore.error(`Cancel failed: ${apiErrorText(e)}`);
     } finally {
@@ -200,7 +200,7 @@
         onclick={() => void cancelRun()}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel'}
+        {cancelling ? 'Canceling…' : 'Cancel'}
       </button>
     {:else if runningElsewhere}
       <span class="text-fg-3" title={job?.train_job_id ?? undefined}>
@@ -225,7 +225,7 @@
           Failed: {lastResult.error ?? 'unknown error'}
         </span>
       {:else if lastResult.status === 'cancelled'}
-        <span class="text-fg-3">Cancelled.</span>
+        <span class="text-fg-3">Canceled.</span>
       {:else}
         <span class="text-success-text">
           Done{lastResult.updated_count != null

@@ -87,7 +87,7 @@ MODELS = fill(
             smaller_sizes_label='256',
             display_name='MobileCLIP2 S2, version 1',
             licence='apple-amlr',
-            licence_label='Apple licence',
+            licence_label='Apple license',
             available=True,
             availability_label='Available',
         ),

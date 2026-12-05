@@ -113,7 +113,7 @@ describe('OpenVocabRerunPanel', () => {
     expect((posts[1]!.body as { dry_run: boolean }).dry_run).toBe(false);
   });
 
-  it('offers one re-run per re-runnable status, labelled by the served vocabulary', async () => {
+  it('offers one re-run per re-runnable status, labeled by the served vocabulary', async () => {
     serve(() => json({}));
     await render(true);
     const buttons = [...target.querySelectorAll('[data-testid="reprocess-open"]')].map(

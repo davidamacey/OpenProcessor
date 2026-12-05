@@ -135,7 +135,7 @@ def test_dashboard_labeled_breakdown_shows_the_served_rows_with_imports(stub, pa
     expect(kpis.locator('[data-kpi="objects"] dd')).to_have_text('502', timeout=ACTION_TIMEOUT_MS)
     expect(kpis.locator('[data-kpi="validated"] dd')).to_have_text('285')
     open_pipeline_details(page)
-    panel = page.get_by_role('heading', name='Labelled by source').locator('xpath=ancestor::div[1]')
+    panel = page.get_by_role('heading', name='Labeled by source').locator('xpath=ancestor::div[1]')
     expect(panel).to_contain_text('285 total', timeout=ACTION_TIMEOUT_MS)
     expect(panel).to_contain_text('Imported')
     expect(panel).to_contain_text('185')

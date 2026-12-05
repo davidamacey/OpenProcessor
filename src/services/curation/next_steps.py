@@ -30,7 +30,7 @@ def cluster_regions() -> dict[str, Any]:
     return _step(
         'cluster_regions',
         '/clusters/runs',
-        'Group the imported region boxes with their visual neighbours region_box targets.',
+        'Group the imported region boxes with their visual neighbors region_box targets.',
         {'target': 'region_box'},
     )
 

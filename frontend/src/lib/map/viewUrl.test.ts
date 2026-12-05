@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { positionOf, withPosition } from '$lib/map/viewUrl';
 
 describe('positionOf', () => {
-  it('reads the centre and zoom the address carries', () => {
+  it('reads the center and zoom the address carries', () => {
     const p = new URLSearchParams('view=map&center=-122.4194,37.7749&zoom=11.25');
     expect(positionOf(p)).toEqual({ center: [-122.4194, 37.7749], zoom: 11.25 });
   });

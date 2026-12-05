@@ -187,7 +187,7 @@ describe('the viewer of a video', () => {
     });
   });
 
-  it('keeps the favourite act and the information button of the item', () => {
+  it('keeps the favorite act and the information button of the item', () => {
     mount(video());
     expect(document.querySelector('[data-testid=viewer-favourite]')).not.toBeNull();
   });

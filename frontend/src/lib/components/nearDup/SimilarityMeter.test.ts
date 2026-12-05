@@ -9,7 +9,7 @@ const similarity = {
 };
 
 describe('SimilarityMeter', () => {
-  it('is a labelled meter with the served value and words', () => {
+  it('is a labeled meter with the served value and words', () => {
     const root = mountUi(SimilarityMeter, { similarity, cosine: 0.9881 });
     const meter = root.querySelector('[role="meter"]')!;
     expect(meter.getAttribute('aria-valuenow')).toBe('96');

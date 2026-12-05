@@ -33,10 +33,10 @@ beforeEach(() => {
 });
 
 describe('rankedColour', () => {
-  it('is the colour when it is the only term and no words are typed', () => {
+  it('is the color when it is the only term and no words are typed', () => {
     expect(rankedColour({ q: '', filter: only(['red']) })).toBe('red');
   });
-  it('is none for two colours, no colour, words, or any other term', () => {
+  it('is none for two colors, no color, words, or any other term', () => {
     expect(rankedColour({ q: '', filter: only(['red', 'blue']) })).toBeNull();
     expect(rankedColour({ q: '', filter: only(null) })).toBeNull();
     expect(rankedColour({ q: 'beach', filter: only(['red']) })).toBeNull();
@@ -58,7 +58,7 @@ describe('rankedColour', () => {
 });
 
 describe('fetchSearchPage', () => {
-  it("reads the colour's ranked list, without the colour term, when one colour is the only filter", async () => {
+  it("reads the color's ranked list, without the color term, when one color is the only filter", async () => {
     getColourPhotos.mockResolvedValue({ colour: 'red', photos: [tile], ...total });
     const page = await fetchSearchPage({ q: '', filter: only(['red']) }, 'c1', 100);
     expect(getSearch).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe('fetchSearchPage', () => {
     });
   });
 
-  it('reads the search for words, other terms or several colours', async () => {
+  it('reads the search for words, other terms or several colors', async () => {
     getSearch.mockResolvedValue({
       photos: [tile],
       ...total,
@@ -110,7 +110,7 @@ describe('fetchSearchPage', () => {
 });
 
 describe('viewerContextFor', () => {
-  it("walks the colour's list by strength, without the colour term, for one colour alone", () => {
+  it("walks the color's list by strength, without the color term, for one color alone", () => {
     expect(viewerContextFor({ q: '', filter: only(['red']) })).toEqual({
       context: 'colour:red',
       filter: only(null),

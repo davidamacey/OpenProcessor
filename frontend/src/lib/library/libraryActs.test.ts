@@ -32,14 +32,14 @@ describe('runAct', () => {
       .mockResolvedValueOnce(answer(500, 'op-2'));
     const onchanged = vi.fn();
     const ok = await runAct(
-      { write, done: (n) => `${n} added to Favourites` },
+      { write, done: (n) => `${n} added to Favorites` },
       [part, part],
       onchanged,
     );
     expect(ok).toBe(true);
     expect(write).toHaveBeenCalledTimes(2);
     const toast = push.mock.calls[0]![0];
-    expect(toast.text).toBe('502 photos added to Favourites');
+    expect(toast.text).toBe('502 photos added to Favorites');
     expect(onchanged).toHaveBeenCalledTimes(1);
     vi.mocked(undoLibraryOperation).mockResolvedValue({} as never);
     toast.action!.run();

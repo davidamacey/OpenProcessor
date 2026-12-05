@@ -68,7 +68,7 @@ async def test_the_day_the_weight_was_computed_for_does_not_decide_whether_a_row
     sql = session.sql(0)
     where = sql.split(' WHERE ', 1)[1]
     assert 'built_on' not in where, 'a row would be rewritten every day'
-    assert 'analyser_id' in where, 'a new analyser version rewrites every row'
+    assert 'analyser_id' in where, 'a new analyzer version rewrites every row'
     assert 'built_on = ' in sql.split(' DO UPDATE SET ', 1)[1].split(' WHERE ', 1)[0]
 
 

@@ -14,7 +14,7 @@ function rule(selector: string): string {
 }
 
 describe('app.css links in text', () => {
-  it('underlines a link inside a sentence, so colour is not the only cue (WCAG 2.2, 1.4.1)', () => {
+  it('underlines a link inside a sentence, so color is not the only cue (WCAG 2.2, 1.4.1)', () => {
     const body = rule('p a:not(.btn):not(.btn-sm):not(.chip):not(.link-meta)');
     expect(body).toContain('text-decoration: underline');
   });

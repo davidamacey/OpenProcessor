@@ -77,7 +77,7 @@ def test_the_caps_keep_a_longer_history_of_one_photo_acts() -> None:
 @pytest.mark.parametrize(
     ('kind', 'params', 'line'),
     [
-        ('annotate', {'n_photos': 40, 'set': {'favourite': True}}, 'Added 40 photos to Favourites'),
+        ('annotate', {'n_photos': 40, 'set': {'favourite': True}}, 'Added 40 photos to Favorites'),
         ('annotate', {'n_photos': 1, 'set': {'pick': 'reject'}}, 'Marked 1 photo as rejects'),
         (
             'annotate',

@@ -50,7 +50,7 @@ describe('VlmMenu', () => {
     const toggle = el.querySelector<HTMLButtonElement>(
       '[data-testid="vlm-menu-toggle"]',
     )!;
-    expect(toggle.textContent).toContain('AI labelling');
+    expect(toggle.textContent).toContain('AI labeling');
     expect(toggle.title).toContain('auto-label');
   });
 

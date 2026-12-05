@@ -47,7 +47,7 @@ async def search_by_face(
     Pipeline:
     1. Detect faces in query image using SCRFD
     2. Extract ArcFace 512-dim embedding for selected face
-    3. Nearest-neighbour search over the face vectors of the core library
+    3. Nearest-neighbor search over the face vectors of the core library
     4. Return top-k faces above min_score threshold
 
     Use cases:

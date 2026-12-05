@@ -17,7 +17,7 @@ const settle = async () => {
 beforeEach(() => addIcsFile.mockReset());
 
 describe('AddIcsDialog file field', () => {
-  it('uses the kit file picker: the same input, accept and test id, a labelled button, and a chosen name', () => {
+  it('uses the kit file picker: the same input, accept and test id, a labeled button, and a chosen name', () => {
     mountUi(AddIcsDialog, { onclose: vi.fn(), onadded: vi.fn() });
     const input = document.querySelector<HTMLInputElement>('[data-testid="ics-file"]')!;
     expect(input.getAttribute('accept')).toBe('.ics,text/calendar');

@@ -120,7 +120,7 @@ class ProjectsResponse(BaseModel):
         default=None, description='Pass as `cursor` for the next page; null on the last page.'
     )
     sort: str = Field(description='The sort id this page is in.')
-    sort_options: list[SortOption] = Field(description='The sorts `sort` accepts, labelled.')
+    sort_options: list[SortOption] = Field(description='The sorts `sort` accepts, labeled.')
     default_limit: int = Field(description='Page size when `limit` is omitted.')
     max_limit: int = Field(description='The most projects one page may hold.')
     sort_cap: int | None = Field(
@@ -129,7 +129,7 @@ class ProjectsResponse(BaseModel):
         '(`items:desc`: item counts are not stored); null for an exact sort.',
     )
     status_options: list[SortOption] = Field(
-        description='The statuses `status` filters on, in display order, labelled.'
+        description='The statuses `status` filters on, in display order, labeled.'
     )
 
 

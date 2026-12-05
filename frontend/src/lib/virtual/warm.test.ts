@@ -135,7 +135,7 @@ describe('whenIdle', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('can be cancelled', async () => {
+  it('can be canceled', async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal('requestIdleCallback', undefined);
     const run = vi.fn();

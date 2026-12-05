@@ -271,7 +271,7 @@ def test_the_downgrade_removes_the_rows_of_the_new_kinds_before_the_old_lists_re
     assert down.index('DELETE FROM entities WHERE kind IN') < down.index(
         'ALTER TABLE entities ADD CONSTRAINT ck_entities_kind'
     )
-    assert 'DELETE FROM analysers' not in down, 'an analyser row is immutable'
+    assert 'DELETE FROM analysers' not in down, 'an analyzer row is immutable'
     analysers = down[down.index('ALTER TABLE analysers ADD CONSTRAINT') :]
     assert ') NOT VALID;' in analysers.split(';')[0] + ';'
     assert 'VALIDATE CONSTRAINT ck_analysers_kind' not in down

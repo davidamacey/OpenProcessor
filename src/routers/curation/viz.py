@@ -164,7 +164,7 @@ async def viz_projection(
     ``tests/curation/test_curation_viz_router.py::
     test_get_projection_never_imports_or_calls_fit`` for the enforcement).
     The shared item filter marks the points it leaves out ``matched: false`` (they are not
-    dropped); ``legend`` lists the classes of the served points with their colour slots.
+    dropped); ``legend`` lists the classes of the served points with their color slots.
     ``404`` ``projection_not_built``: nothing has been fit yet (rebuild it).
     ``503`` ``projection_unavailable``: the read failed; a projection may
     exist, so retry rather than rebuild.

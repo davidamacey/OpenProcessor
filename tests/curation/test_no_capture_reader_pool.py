@@ -105,7 +105,7 @@ def test_only_the_capture_module_maps_capture_tags() -> None:
         for n in ast.walk(_modules()[MAPPER])
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and TAG_KEY.match(n.value)
     ]
-    assert len(mapper_keys) > 30, 'the pattern no longer recognises the mapper keys'
+    assert len(mapper_keys) > 30, 'the pattern no longer recognizes the mapper keys'
     offenders = sorted(
         {
             f'{name}:{node.lineno}'

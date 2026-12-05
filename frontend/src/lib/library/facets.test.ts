@@ -123,13 +123,13 @@ describe('the chips of the browse terms', () => {
     expect(t!.without.folder).toBeNull();
   });
 
-  it('names a colour by its served label, one chip per colour', () => {
+  it('names a color by its served label, one chip per color', () => {
     const terms = term({ colour: ['red', 'blue'] }, (f, v) =>
       f === 'colour'
         ? ({ red: 'Red', blue: 'Blue' } as Record<string, string>)[v]
         : undefined,
     );
-    expect(terms.map(termText)).toEqual(['Colour: Red', 'Colour: Blue']);
+    expect(terms.map(termText)).toEqual(['Color: Red', 'Color: Blue']);
     expect(terms[0]!.without.colour).toEqual(['blue']);
     expect(terms[1]!.without.colour).toEqual(['red']);
   });

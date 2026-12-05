@@ -3,8 +3,8 @@
 ``GET {L}/search`` finds photos by the words typed (title, caption, keywords, text in the picture; a
 quoted phrase matches in sequence), by meaning and by a photo as the example, together with the
 library filter; ``GET {L}/search/suggest`` says what a typed prefix could mean; ``GET {L}/colours``
-serves the colours of the ``colour`` filter and ``GET {L}/colours/{colour}/photos`` the photos that show one
-colour, strongest first. Every route needs a
+serves the colors of the ``colour`` filter and ``GET {L}/colours/{color}/photos`` the photos that show one
+color, strongest first. Every route needs a
 library project (409 ``project_not_library``). The text is encoded before the database session is
 used (the session holds no connection until its first statement).
 """
@@ -91,7 +91,7 @@ async def get_search_suggest(
     dependencies=_LIBRARY,
 )
 async def get_library_colours(session: DbSessionDep) -> ColourChoices:
-    """The colours photos can be searched by (`colour` filter term) and how many photos have none
+    """The colors photos can be searched by (`colour` filter term) and how many photos have none
     read yet: the engine counts them at ingest, so older photos get them by ingesting again."""
     project = current_project_id()
     async with project_tx(session, project):
@@ -104,14 +104,14 @@ async def get_library_colours(session: DbSessionDep) -> ColourChoices:
     tags=['Library search'],
     dependencies=_LIBRARY,
     responses={
-        422: {'description': 'The colour is not one `GET {L}/colours` serves; `detail` lists them.'}
+        422: {'description': 'The color is not one `GET {L}/colours` serves; `detail` lists them.'}
     },
 )
 async def get_colour_photos(
     colour: str, session: DbSessionDep, q: Annotated[ColourPhotosQuery, Query()]
 ) -> ColourPhotos:
     """The photos that clearly show `colour`, strongest first, inside the other filter terms: what a
-    person sees when they pick a colour. Photos ingested before colours were read are in no colour."""
+    person sees when they pick a color. Photos ingested before colors were read are in no color."""
     try:
         index_of(colour)
     except ValueError as exc:

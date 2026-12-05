@@ -1291,10 +1291,10 @@
       "default": [
         "f"
       ],
-      "description": "Add the selected or focused photos to Favourites.",
+      "description": "Add the selected or focused photos to Favorites.",
       "group": null,
       "id": "library.favourite",
-      "label": "Add to Favourites",
+      "label": "Add to Favorites",
       "modifiable": true
     },
     {

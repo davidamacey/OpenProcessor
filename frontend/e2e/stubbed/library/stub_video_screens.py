@@ -59,10 +59,10 @@ def serve_video_list(stub: Any, total: int = 6) -> Any:
 
 def analysis(state: str = 'analysing') -> dict[str, Any]:
     words = {
-        'analysing': 'Analysing this video.',
-        'waiting': 'Waiting to be analysed.',
-        'refused': 'This video is too long to analyse.',
-        'done': 'This video has been analysed.',
+        'analysing': 'Analyzing this video.',
+        'waiting': 'Waiting to be analyzed.',
+        'refused': 'This video is too long to analyze.',
+        'done': 'This video has been analyzed.',
     }[state]
     return library_model(
         'VideoAnalysis',

@@ -1,7 +1,7 @@
 # Parity ledger
 
 When a slice of the Rust port deletes a Python route, it deletes that route's Python tests too. The
-ledger says what now proves each deleted test's behaviour, so a deletion never silently lowers what the
+ledger says what now proves each deleted test's behavior, so a deletion never silently lowers what the
 suite checks (plan 18a, sections 3.1 and 3.2).
 
 ## One file per slice
@@ -24,7 +24,7 @@ The test id is what pytest prints from the repository root, without parameters:
 | `rust: <path>::<name>` | a Rust test | the file exists and contains `fn <name>` |
 | `diff: <family>/<glob>` | differential cases of `tests/differential/` | the family is in `families.toml` and the glob matches at least one operation id of `contracts/openapi/*.json` |
 | `contract: <file> <what is checked>` | a check against a committed contract file | the file exists |
-| `gone: <reason>` | a behaviour removed on purpose, named in the slice | the reason is not empty |
+| `gone: <reason>` | a behavior removed on purpose, named in the slice | the reason is not empty |
 | `python: <test id>` | a Python test that exists: the test was renamed, or another test took its assertions over | the id names a test function in the tree |
 
 ## The check

@@ -102,7 +102,7 @@ def test_the_colours_leave_the_signals_row_and_every_old_row_reads_not_read() ->
     positions = [sql.index(step) for step in steps]
     assert positions == sorted(positions)
     assert not re.search(r'DELETE FROM|TRUNCATE|DROP TABLE', sql)
-    assert 'photo_signals SET' not in sql, 'old-rule colours are not carried over'
+    assert 'photo_signals SET' not in sql, 'old-rule colors are not carried over'
 
 
 def test_the_downgrade_puts_the_array_the_gin_index_and_the_function_back() -> None:

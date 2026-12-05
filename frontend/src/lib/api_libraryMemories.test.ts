@@ -108,7 +108,7 @@ describe('music and render routes', () => {
     expect(call(2).url.pathname).toBe(`${L}/music/t1`);
   });
 
-  it('uploads a track as a multipart form of the file and the licence fields', async () => {
+  it('uploads a track as a multipart form of the file and the license fields', async () => {
     const file = new File(['x'], 'dawn.mp3', { type: 'audio/mpeg' });
     await uploadMusic(file, {
       title: 'Dawn',

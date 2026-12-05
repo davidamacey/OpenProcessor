@@ -48,7 +48,7 @@ def _colour(i: int) -> tuple[int, int, int]:
 
 
 # Content dedup refuses a repeated picture, so every photo of the run needs its own bytes.
-assert max(_colour(PHOTOS - 1)) <= 255, 'PHOTOS exceeds the colour range'
+assert max(_colour(PHOTOS - 1)) <= 255, 'PHOTOS exceeds the color range'
 assert len({picture(_colour(i), size=PHOTO_SIZE) for i in range(PHOTOS)}) == PHOTOS, (
     'PHOTOS exceeds the distinct encoded pictures'
 )

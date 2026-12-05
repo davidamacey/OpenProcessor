@@ -186,7 +186,7 @@ describe('ProfileTestPanel', () => {
     });
   });
 
-  it('renders each leg with its served status, time and candidates; a dropped one is greyed with its reason', async () => {
+  it('renders each leg with its served status, time and candidates; a dropped one is grayed with its reason', async () => {
     serve(() => json(regionTestResponseFixture()));
     render();
     await run();

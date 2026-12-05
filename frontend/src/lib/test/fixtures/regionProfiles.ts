@@ -249,7 +249,7 @@ export function profileSchemaFixture(): RegionProfileSchema {
         applies_when: 'detector',
         choices_from: null,
         empty_choice: null,
-        help: 'Padding colour.',
+        help: 'Padding color.',
       },
       {
         field: 'auto_confirm_area_frac',
@@ -558,8 +558,8 @@ export function vocabularyFixture(): ConfigVocabulary {
     text_recognizers: [
       {
         id: 'ocr',
-        choice: { id: 'ocr', label: 'Text detector and recogniser' },
-        label: 'Text detector and recogniser',
+        choice: { id: 'ocr', label: 'Text detector and recognizer' },
+        label: 'Text detector and recognizer',
         needs_line_reader_model: false,
       },
       {

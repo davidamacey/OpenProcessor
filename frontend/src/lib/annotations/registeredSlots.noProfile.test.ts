@@ -71,7 +71,7 @@ describe('no region profile configured', () => {
 });
 
 describe('a region profile is configured', () => {
-  it('registers the synthesized region slot, bound to the served class and labelled by display_name', () => {
+  it('registers the synthesized region slot, bound to the served class and labeled by display_name', () => {
     installServedRegionProfile(WIDGET_TAG_PROFILE);
     expect(registeredSlots).toHaveLength(1);
     const slot = slotForClassName(WIDGET_TAG_CLASS)!;

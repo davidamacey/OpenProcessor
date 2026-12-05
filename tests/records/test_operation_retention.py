@@ -55,7 +55,7 @@ async def test_a_library_multi_photo_operation_survives_labelling_batches(pg_env
         await _open(project, 'batch_label', 'alice')
     async with async_session_factory()() as session, project_tx(session, project):
         kept = await session.get(LabelOperation, archive)
-    assert kept is not None, 'a labelling batch evicted a library operation'
+    assert kept is not None, 'a labeling batch evicted a library operation'
     assert await _count(project, library=False) == 200
 
 
@@ -66,7 +66,7 @@ async def test_hearts_and_batches_prune_only_their_own_family(pg_env) -> None:
         await _open(project, 'annotate', LIBRARY_ONE_WRITER)
     for _ in range(250):
         await _open(project, 'label', 'human:label_crop')
-    assert await _count(project, library=True) == 250, 'labelling pruned library operations'
+    assert await _count(project, library=True) == 250, 'labeling pruned library operations'
     assert await _count(project, library=False) == 250
 
 

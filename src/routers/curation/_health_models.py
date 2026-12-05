@@ -21,7 +21,7 @@ class HealthResponse(BaseModel):
     status: Literal['ok', 'degraded', 'down']
     project: str = Field(
         description='The bound project slug, so a late response from a previously '
-        'selected project can be recognised and dropped.'
+        'selected project can be recognized and dropped.'
     )
     triton: dict[str, Any]
     vlm: dict[str, Any]

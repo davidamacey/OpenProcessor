@@ -77,7 +77,7 @@ describe('createImageGalleryController', () => {
     });
   });
 
-  it('sends the unlabelled chip as label_state and the served sort', async () => {
+  it('sends the unlabeled chip as label_state and the served sort', async () => {
     mocked.mockResolvedValue(imagePage([imageCard()]));
     const g = make('indexed_at:asc');
     g.unlabeledOnly = true;

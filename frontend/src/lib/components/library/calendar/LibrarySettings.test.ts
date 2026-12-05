@@ -110,7 +110,7 @@ describe('the settings page and its sections', () => {
     });
   });
 
-  it('writes the translation choice from the three labelled options', async () => {
+  it('writes the translation choice from the three labeled options', async () => {
     vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings({ revision: 5 }));
     vi.mocked(patchLibrarySettings).mockResolvedValue(librarySettings({ revision: 6 }));
     const host = mountUi(LibrarySettings);

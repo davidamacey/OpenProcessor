@@ -59,12 +59,12 @@ describe('ThingsInPhoto', () => {
     expect(api.getPhotoThings).toHaveBeenCalledWith('p1', expect.anything());
   });
 
-  it('says nothing was recognised when the photo has no match', async () => {
+  it('says nothing was recognized when the photo has no match', async () => {
     api.getPhotoThings.mockResolvedValue({ meanings: [] });
     const el = mountUi(ThingsInPhoto, { photo });
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid=things-none]')?.textContent).toBe(
-        'Nothing recognised',
+        'Nothing recognized',
       ),
     );
   });

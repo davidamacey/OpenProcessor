@@ -11,7 +11,7 @@ serves the embedding projection (the server reports it in `/methods`).
 
 ## What the plot shows
 
-Every projected item is a dot. The colours are the server's class legend: one colour per
+Every projected item is a dot. The colors are the server's class legend: one color per
 class, listed under the plot with the number of dots of that class. The projection is
 fitted by a background job and only read here: **Rebuild** refits it over the current
 pool, and a project that has none yet offers **Build projection**. When the server says

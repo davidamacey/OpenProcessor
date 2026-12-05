@@ -86,7 +86,7 @@ describe('IngestDetectorCard', () => {
     expect(rows).toEqual(['0|widget|widget', '1|tag label|tag_label']);
   });
 
-  it('summarises the served policy and links to the policy page', () => {
+  it('summarizes the served policy and links to the policy page', () => {
     render({
       detector: DETECTOR,
       policy: servedIngestPolicy({

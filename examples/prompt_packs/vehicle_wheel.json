@@ -60,7 +60,7 @@
     },
     {
       "key": "model",
-      "description": "the car model, only when it is clearly recognisable",
+      "description": "the car model, only when it is clearly recognizable",
       "values": [],
       "applies_to": "item"
     },

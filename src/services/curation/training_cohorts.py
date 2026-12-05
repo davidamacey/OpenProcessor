@@ -46,7 +46,7 @@ CORE_COHORTS: dict[str, CohortSpec] = {
         {'label_validated': True},
     ),
     'needs_labeling': CohortSpec(
-        'Needs labelling',
+        'Needs labeling',
         'Assigned a class but never human-validated',
         '/crops',
         {'label_validated': False},

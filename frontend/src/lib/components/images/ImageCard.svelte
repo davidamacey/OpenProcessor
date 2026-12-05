@@ -159,7 +159,7 @@
         data-testid="chip-unlabeled"
         title="Detections without a class"
       >
-        {card.counts.unlabeled} unlabelled
+        {card.counts.unlabeled} unlabeled
       </span>
     {/if}
   </div>
