@@ -264,8 +264,9 @@ through `$components/ui/Icon.svelte` (add a name to `iconRegistry.ts`). Pages ar
 kit in `$components/ui/` (PageShell for width, PageHeader for the h1, Card, Section, Tabs,
 SidebarNav, Segmented, Button, Chip, Badge, Kbd, EmptyState, ErrorState, Skeleton, Drawer,
 Popover, Menu); `.btn`, `.chip`, `.input` and `.select` in `app.css` are the control tiers the
-kit renders. Page and nav labels come from the one table in `$lib/projectPaths`. A default
-rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
+kit renders. Page and nav labels come from the one table in `$lib/projectPaths`. The way back is
+`back={backTo('/library/albums')}` on a PageHeader, or `BackButton` where there is none;
+`backLinks.scan.test.ts` fails on a hand-made one. A default rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
 utility. Never fetch full-resolution images in grids; use
 `{prefix}/crops/{id}/thumbnail`. The API serves all images. The one exception is library video bytes:
 the API answers those with `X-Accel-Redirect` and nginx sends the file from the read-only `/data/store` and
@@ -358,11 +359,10 @@ Under `src/lib/contract/`:
 
 A failed module chunk (flaky network, a deploy that replaced hashed chunks) is detected by
 `isChunkLoadError` (`src/lib/chunkRecovery.ts`) in `hooks.client.ts` (`handleError` and
-`vite:preloadError`). It does one `location.reload()` guarded by a `sessionStorage`
-timestamp (`cropwright.chunkReloadAt`, 30 s; unreadable storage fails closed so it cannot
-loop). A repeat falls through to `+error.svelte`. `kit.version.pollInterval` is 60 s, the
-root layout shows a "new version available" banner, and `nginx.conf` serves
-`/_app/version.json` with `no-cache`. Tests: `chunkRecovery.test.ts`,
+`vite:preloadError`): one `location.reload()` guarded by a `sessionStorage` timestamp
+(`cropwright.chunkReloadAt`, 30 s; unreadable storage fails closed), then `+error.svelte`.
+`kit.version.pollInterval` is 60 s, the root layout shows a "new version available" banner, and
+`nginx.conf` serves `/_app/version.json` with `no-cache`. Tests: `chunkRecovery.test.ts`,
 `e2e/stubbed/test_chunk_recovery.py`.
 
 ## Deployment
