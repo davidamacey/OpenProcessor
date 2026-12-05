@@ -21,6 +21,9 @@
   import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
   import type { NearDupLevel } from '$lib/nearDup/wireTypes';
 
+  const GALLERY_COLUMNS =
+    'repeat(auto-fill, minmax(min(100%, var(--tile-size, 14rem)), 1fr))';
+
   let {
     level,
     group,
@@ -139,8 +142,7 @@
     {/if}
     <ul
       class="grid gap-3"
-      style:grid-template-columns="repeat(auto-fill, minmax(min(100%, var(--tile-size,
-      14rem)), 1fr))"
+      style:grid-template-columns={GALLERY_COLUMNS}
       data-testid="near-dup-members"
     >
       {#each members as m (m.member_id)}
