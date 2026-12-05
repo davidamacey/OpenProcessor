@@ -181,7 +181,7 @@ def sign_up_with_password(page: Any, email: str, password: str) -> None:
     assert status == 200
 
 
-def register(page: Any, password: str, name: str = 'virtual key') -> dict[str, Any]:
+def register(page: Any, password: str) -> dict[str, Any]:
     assert call(page, 'POST', f'{API}/auth/reauth', {'password': password})[0] in (200, 204)
     status, answer = call(page, 'POST', f'{API}/account/passkeys/options', {})
     assert status == 200, answer
@@ -190,7 +190,7 @@ def register(page: Any, password: str, name: str = 'virtual key') -> dict[str, A
         page,
         'POST',
         f'{API}/account/passkeys',
-        {'flow_id': answer['flow_id'], 'credential': credential, 'name': name},
+        {'flow_id': answer['flow_id'], 'credential': credential},
     )
     assert status in (200, 201), view
     return dict(view)
@@ -234,9 +234,10 @@ def test_register_sign_in_twice_rename_and_remove(page: Any, person: tuple[str, 
     sign_up_with_password(page, email, password)
     assert call(page, 'POST', f'{API}/auth/reauth', {'password': password})[0] in (200, 204)
     assert (
-        call(page, 'PATCH', f'{API}/account/passkeys/{view["id"]}', {'name': 'renamed'})[0] == 200
+        call(page, 'PATCH', f'{API}/account/passkeys/{view["passkey_id"]}', {'name': 'renamed'})[0]
+        == 200
     )
-    assert call(page, 'DELETE', f'{API}/account/passkeys/{view["id"]}')[0] in (200, 204)
+    assert call(page, 'DELETE', f'{API}/account/passkeys/{view["passkey_id"]}')[0] in (200, 204)
 
 
 def _tamper_origin(credential: dict[str, Any], origin: str) -> dict[str, Any]:
