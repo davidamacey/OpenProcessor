@@ -88,6 +88,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return seen.show_less
 
     monkeypatch.setattr(people, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(people, 'graph_tx', lambda _p: _Session())
     monkeypatch.setattr(people, 'project_tx', lambda session, _p: session)
     monkeypatch.setattr(people, 'load_profile', profile)
     monkeypatch.setattr(people, 'show_less_persons', show_less)

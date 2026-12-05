@@ -154,8 +154,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         seen.jobs.append((project, kind, key, params))
         return seen.job_started
 
-    monkeypatch.setattr(places, 'async_session_factory', lambda: _Session)
-    monkeypatch.setattr(places, 'project_tx', lambda session, _p: session)
+    monkeypatch.setattr(places, 'graph_tx', lambda _p: _Session())
     monkeypatch.setattr(places, 'read_location_policy', policy)
     monkeypatch.setattr(places.library_settings, 'read_values', read_values)
     monkeypatch.setattr(places.graph_reads, 'located_cells', located_cells)

@@ -170,8 +170,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def delete(_s: Any, _p: uuid.UUID, keys: list[int]) -> None:
         seen.deleted += list(keys)
 
-    monkeypatch.setattr(groups, 'async_session_factory', lambda: _Session)
-    monkeypatch.setattr(groups, 'project_tx', lambda session, _p: session)
+    monkeypatch.setattr(groups, 'graph_tx', lambda _p: _Session())
     monkeypatch.setattr(groups.graph_reads, 'presence_days', presence_days)
     monkeypatch.setattr(groups.graph_reads, 'with_page', with_page)
     monkeypatch.setattr(groups.graph_reads, 'presence_of', presence_of)

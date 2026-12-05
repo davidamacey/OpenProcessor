@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from src.db.repos import graph_entities, graph_reads, graph_relations, library_memory_reads
 from src.db.repos.library_occasion_reads import birthday_days
-from src.db.session import async_session_factory, project_tx
 from src.domain.graph_model import Relation, StageResult
 from src.domain.graph_occasions import celebrates_weight, holiday_key, is_birthday
 from src.domain.holidays import MAX_YEARS, holidays_in
 from src.services.library import settings as library_settings
 from src.services.library.calendar.birthdays import BIRTHDAY
+from src.services.library.graph.scope import graph_tx
 
 
 if TYPE_CHECKING:
@@ -49,7 +49,7 @@ async def _holidays(
 ) -> tuple[list[_Holiday], dict[str, tuple[str, str, str | None]]]:
     """The holidays of the library's place in the years its photos span (the memories' window), sorted by day, and
     the ``name, country, subdivision`` of each holiday key."""
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         values = await library_settings.read_values(session, ctx.project)
         bounds = await library_memory_reads.taken_bounds(session, ctx.project)
     if values.holiday_country is None or bounds is None:
@@ -92,7 +92,7 @@ async def run_holidays(ctx: StageContext) -> StageResult:
     """Write ``celebrates`` (event to holiday) and ``birthday_of`` (event to a present person) for every event."""
     days, named = await _holidays(ctx)
     starts = [d.day for d in days]
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         birthdays = {
             d.person_key: (d.month, d.day)
             for d in await birthday_days(session, ctx.project, BIRTHDAY)
@@ -101,7 +101,7 @@ async def run_holidays(ctx: StageContext) -> StageResult:
     totals = StageResult(written=0, deleted=0, unchanged=0)
     after = 0
     while not ctx.cancelled():
-        async with async_session_factory()() as session, project_tx(session, ctx.project):
+        async with graph_tx(ctx.project) as session:
             events = await graph_reads.event_spans_chunk(session, ctx.project, after, CHUNK_EVENTS)
             if not events:
                 break

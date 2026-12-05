@@ -28,7 +28,6 @@ from src.db.repos import (
     library_place_reads,
 )
 from src.db.repos.entities import lock_entities
-from src.db.session import async_session_factory, project_tx
 from src.domain import graph_places as gp
 from src.domain.country_names import country_name
 from src.domain.graph_model import Relation, StageResult
@@ -37,6 +36,7 @@ from src.domain.place_keys import parse_place_key
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.library import settings as library_settings
 from src.services.library.graph import home_cut
+from src.services.library.graph.scope import graph_tx
 from src.services.periodic.runner import start_job_or_busy
 
 
@@ -184,7 +184,7 @@ async def _frequent(
 ) -> tuple[list[tuple[int, gp.PlaceFact]], gp.HomeSetting | None, StageResult]:
     """The frequent places of the library, made or carried over and written: ``(entity key, fact)`` of each, the
     setting and the rows written."""
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         cells = await graph_reads.located_cells(session, ctx.project)
         stored = await graph_entities.frequent_places(session, ctx.project)
         setting = await _setting(session, ctx.project, home_place, decimals)
@@ -197,7 +197,7 @@ async def _frequent(
     carried = gp.carry_over(
         [(s.entity_key, s.fact.centre) for s in stored], [f.centre for f in facts]
     )
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         fresh = [i for i in range(len(facts)) if i not in carried]
         made = await graph_entities.create_places(
             session,
@@ -326,7 +326,7 @@ async def _events(
     while True:
         if ctx.cancelled():
             return None
-        async with async_session_factory()() as session, project_tx(session, ctx.project):
+        async with graph_tx(ctx.project) as session:
             events = await graph_reads.event_places_chunk(session, ctx.project, after, CHUNK)
             waiting = [(e.event_key, e.start, e.end) for e in events if not e.located]
             near = await graph_reads.neighbours_in_time(
@@ -376,7 +376,7 @@ async def _finish(
 ) -> StageResult:
     """Write the gazetteer places' details and ``within`` rows, and remove the places nothing is at any more."""
     inside = sorted({f.within for _k, f in placed if f.within is not None})
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         await _ensure_places(session, ctx, known, [*tally.keys(), *inside])
         facts = tally.facts(decimals)
         written = await graph_entities.write_place_details(
@@ -434,7 +434,7 @@ async def _start_recut(ctx: StageContext, fingerprint: str) -> None:
 async def _drop(ctx: StageContext) -> StageResult:
     """Under the ``drop`` policy: no ``at`` and ``within`` row, no place entity (one a person's claim keeps loses its
     position)."""
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         result = _STAGE_ZERO
         for relation in (AT, WITHIN):
             stored: list[tuple[int, int]] = []
@@ -465,10 +465,10 @@ async def places(ctx: StageContext) -> StageResult:
         return await _drop(ctx)
     decimals = COARSE_DECIMALS if policy == 'store_coarse' else None
     rules = _rules(ctx)
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         values = await library_settings.read_values(session, ctx.project)
     placed, setting, result = await _frequent(ctx, rules, decimals, values.home_place)
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         known = await graph_entities.place_entities(session, ctx.project)
     circles = [(k, f.centre, f.radius_m) for k, f in placed]
     done = await _events(ctx, rules, known, circles)
@@ -478,7 +478,7 @@ async def places(ctx: StageContext) -> StageResult:
     result = _add(_add(result, at_result), await _finish(ctx, known, tally, placed, decimals))
     facts = [f for _k, f in placed]
     now = gp.home_model(facts, values.time_zone, gp.home_country(facts, setting)).fingerprint()
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         cut = await home_cut.cut_fingerprint(session, ctx.project)
     if now != cut:
         await _start_recut(ctx, now)

@@ -23,6 +23,7 @@ from src.domain.graph_model import StageResult
 from src.domain.graph_people import PRESENT_AT, WITH, CoPresence, events_presence, present_relations
 from src.domain.library_visibility import PERSON_RULE, SHOW_LESS
 from src.services.library import query
+from src.services.library.graph.scope import graph_tx
 from src.services.library.memories.profile import load_profile
 
 
@@ -64,7 +65,7 @@ async def _chunks(
     that commits when the caller asks for the next chunk. Stops between chunks when the job is cancelled."""
     after = 0
     while not ctx.cancelled():
-        async with async_session_factory()() as session, project_tx(session, ctx.project):
+        async with graph_tx(ctx.project) as session:
             rows = await graph_reads.presence_chunk(session, ctx.project, after, CHUNK)
             events = events_presence(rows, min_photos=min_photos, excluded=ctx.excluded)
             yield session, events
@@ -74,7 +75,7 @@ async def _chunks(
 
 
 async def _min_photos(ctx: StageContext) -> int:
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         return (await load_profile(session, ctx.project)).standout.people_min_photos
 
 
@@ -123,7 +124,7 @@ async def copresence(ctx: StageContext) -> StageResult:
             co.add(event)
     if ctx.cancelled():
         return StageResult(0, 0, 0)
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         return await graph_relations.write_diff(
             session,
             ctx.project,

@@ -30,9 +30,9 @@ import graspologic_native
 
 from src.db.repos import graph_entities, graph_reads, graph_relations, library_events
 from src.db.repos.entities import lock_entities
-from src.db.session import async_session_factory, project_tx
 from src.domain import graph_groups as gg
 from src.domain.graph_model import StageResult
+from src.services.library.graph.scope import graph_tx
 
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ async def groups(ctx: StageContext) -> StageResult:
     if ctx.cancelled():
         return _NOTHING
     rules = _rules(ctx)
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         days = await graph_reads.presence_days(session, ctx.project)
         pairs = await _with_pairs(session, ctx.project)
         stored = await graph_entities.groups(session, ctx.project)
@@ -174,7 +174,7 @@ async def groups(ctx: StageContext) -> StageResult:
         pairs, days, excluded=ctx.excluded, min_person_days=rules.min_person_days
     )
     clusters = await asyncio.to_thread(cluster, edges, max_size=rules.max_size)
-    async with async_session_factory()() as session, project_tx(session, ctx.project):
+    async with graph_tx(ctx.project) as session:
         rows: dict[int, list[gg.Presence]] = {}
         await _read_presence(session, ctx.project, {p for c in clusters for p in c.members}, rows)
         kept = [
