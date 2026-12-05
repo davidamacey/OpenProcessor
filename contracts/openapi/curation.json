@@ -100484,7 +100484,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "maximum": 512,
+                  "maximum": 1600,
                   "minimum": 32,
                   "type": "integer"
                 },
@@ -105995,14 +105995,14 @@
             }
           },
           {
-            "description": "Longest edge of the thumbnail, in pixels.",
+            "description": "Longest edge of the thumbnail, in pixels, up to the largest stored one.",
             "in": "query",
             "name": "size",
             "required": false,
             "schema": {
               "default": 256,
-              "description": "Longest edge of the thumbnail, in pixels.",
-              "maximum": 512,
+              "description": "Longest edge of the thumbnail, in pixels, up to the largest stored one.",
+              "maximum": 1600,
               "minimum": 32,
               "title": "Size",
               "type": "integer"
