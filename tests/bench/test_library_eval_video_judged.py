@@ -10,6 +10,7 @@ import pytest
 from scripts.bench import (
     _video_eval_bars as ve_bars,
     _video_eval_ctx as ve_ctx,
+    _video_eval_rows_intake as ve_rows_intake,
     _video_eval_rows_judged as ve_rows_judged,
     _video_rubrics as rub,
     _video_set_v_input as vin,
@@ -330,3 +331,50 @@ def test_prepare_and_score_together_are_refused() -> None:
         ev.main(
             ['--row', 'highlight', '--prepare', '--score', '--project', 'x', '--work', '/tmp/x']
         )
+
+
+# --- the ingest row asks for a date only of clips whose container carries one ---
+
+
+def _ingest_ctx(tmp_path: Path, undated: tuple[str, ...]) -> ve_ctx.Ctx:
+    names = ('d0', 'd1', 'n0', 'n1')
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry(n) for n in names]))
+    tiles = [
+        fx.tile(f'i{n}', taken_local=None) if n in ('d1', 'n1') else fx.tile(f'i{n}') for n in names
+    ]
+    ctx = fx.make_ctx(
+        fx.FakeApi(fx.library(tiles, {f'i{n}': f'{n}.mp4' for n in names})), set_v, tmp_path
+    )
+    ctx.run_ffprobe = fx.FakeFfprobe(undated=undated)
+    return ctx
+
+
+def _incomplete(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return next(r for r in rows if r['bar'] == ve_bars.INGEST_INCOMPLETE_ITEMS.name)
+
+
+def test_a_clip_without_a_container_date_is_exempt_from_the_date_but_one_with_it_is_not(
+    tmp_path: Path,
+) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4', 'n1.mp4'))
+    row = _incomplete(ve_rows_intake.row_ingest(ctx))
+    assert row['files'] == ['d1.mp4']  # dated container, no date served
+    assert row['value'] == 1
+    assert row['exempt_no_container_date'] == 2
+
+
+def test_a_missing_poster_still_fails_a_clip_with_no_container_date(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4', 'n1.mp4'))
+    ctx.api.gets['/library/videos/in1'] = fx.detail('n1.mp4', poster_url=None)
+    assert _incomplete(ve_rows_intake.row_ingest(ctx))['files'] == ['d1.mp4', 'n1.mp4']
+
+
+def test_each_file_is_probed_once_and_the_answer_is_kept_in_the_work_dir(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4',))
+    ve_rows_intake.row_ingest(ctx)
+    first = len(ctx.run_ffprobe.calls)  # type: ignore[union-attr]
+    ve_rows_intake.row_ingest(ctx)
+    assert first == 4
+    assert len(ctx.run_ffprobe.calls) == first  # type: ignore[union-attr]
+    kept = json.loads((tmp_path / 'container_dates.json').read_text())
+    assert kept == {'d0.mp4': True, 'd1.mp4': True, 'n0.mp4': False, 'n1.mp4': True}

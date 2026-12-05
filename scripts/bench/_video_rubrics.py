@@ -157,6 +157,21 @@ def media_argv(path: Path) -> list[str]:
     ]  # fmt: skip
 
 
+CONTAINER_DATE_TAGS = ('creation_time', 'com.apple.quicktime.creationdate')
+
+
+def container_tags_argv(path: Path) -> list[str]:
+    """The container's own tags (``format_tags``): where a capture date is kept, if the file has one."""
+    return ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', str(path)]
+
+
+def parse_has_container_date(json_text: str) -> bool:
+    """The container carries a capture date: a ``creation_time`` tag or the QuickTime ``creationdate`` tag
+    with a value (tag names are case-insensitive)."""
+    tags = json.loads(json_text).get('format', {}).get('tags') or {}
+    return any(str(v).strip() for k, v in tags.items() if k.lower() in CONTAINER_DATE_TAGS)
+
+
 def parse_media(json_text: str) -> dict[str, float | int | None]:
     """``duration_s``, widest video ``width_px`` and ``audio_streams`` from ffprobe's JSON."""
     data = json.loads(json_text)
