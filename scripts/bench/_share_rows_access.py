@@ -249,8 +249,9 @@ def send_cell(caller: Caller, route: w.Route, ids: dict[str, str]) -> Answer:
 
 def is_leaking_403(cell: dict[str, Any]) -> bool:
     """A 403 on a recipient or visitor route that could tell an outsider the share exists. Allowed: the role
-    refusal for a caller who has a grant, ``scope_missing`` for an API key and ``user_not_active`` for an ended
-    account (neither says anything about the share)."""
+    refusal for a caller who has a grant, ``scope_missing`` for an API key, ``user_not_active`` for an ended
+    account (neither says anything about the share) and ``share_password_wrong`` on the password route (the
+    visitor already holds the link's id, and the contract answers a wrong password with it)."""
     if cell['status'] != w.HTTP_FORBIDDEN or not cell['route'].split(' ', 1)[1].startswith(
         (w.R + '/', w.V + '/')
     ):
@@ -260,6 +261,8 @@ def is_leaking_403(cell: dict[str, Any]) -> bool:
         return judge.role_on_album(caller) is None
     if code == 'scope_missing':
         return not caller.startswith('key_')
+    if code == w.PASSWORD_WRONG_CODE:  # the contract's answer to a wrong link password
+        return not cell['route'].endswith('/password')
     return not (code == 'user_not_active' and caller in ('disabled_with_grant', 'owner_deleting'))
 
 

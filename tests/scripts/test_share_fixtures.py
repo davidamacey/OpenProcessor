@@ -131,3 +131,16 @@ def test_a_read_key_of_a_viewer_is_told_the_role_it_lacks_on_a_read_route_above_
     assert judge.expectation(photos, 'key_read').statuses & judge.ALLOWED_STATUSES
     write = next(r for r in w.ROUTES if r.key == f'POST {w.R}/albums/{{share_id}}/copy')
     assert judge.expectation(write, 'key_read').statuses == {404}  # library.read does not write
+
+
+def test_a_wrong_link_password_is_not_a_leaking_403() -> None:
+    cell = {
+        'route': f'POST {w.V}/{{link_id}}/password',
+        'caller': 'gate_session',
+        'status': 403,
+        'code': w.PASSWORD_WRONG_CODE,
+    }
+    assert access.is_leaking_403(cell) is False
+    assert access.is_leaking_403({**cell, 'code': 'forbidden'}) is True
+    other = {**cell, 'route': f'GET {w.V}/{{link_id}}/photos'}
+    assert access.is_leaking_403(other) is True
