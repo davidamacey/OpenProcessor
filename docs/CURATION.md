@@ -1517,6 +1517,14 @@ person's birthday (`weight_occasion`). Such an event is titled "Together again" 
 when they are named) or "First time in <place>" (only for a place a photo or an estimate put it at); each claim stands on
 a stored fact, and without one the title is the date.
 
+Screenshots, documents and receipts never make a day stand out. A photo counts as one when a utility thing holds it,
+when its score lies in a utility thing's keep-out band, or when its file says so (a screen capture or a scan); such
+photos are kept out of every memory anyway, so they count toward neither an event's volume nor the library's usual
+day. A single day at home whose photos are at least `standout.utility_day_share` (0.3) such photos does not stand
+out at all, whatever else it has: a day of paperwork, receipts or screen captures makes no memory and no entry of
+the Events list. Away from home or over a stay of several days the odd ticket or map belongs to the outing. A photo
+of that kind you add to a memory yourself stays in it.
+
 A memory's title comes from the first of these that has one: your own title (an edit is never replaced), the title
 of an accepted calendar entry (or a repeating one, for a tradition) that is not private, the name of the holiday, the name of the birthday person, a
 hosted text model (only when the library setting `vlm_titles` is `hosted_text_only`; the default is `off`), then

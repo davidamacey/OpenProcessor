@@ -283,6 +283,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 reads.eligible_counts(session, project, keys, members_where, params),
             )
             await step(
+                'utility counts',
+                MEMBERS_OF_ENTITY,
+                reads.utility_counts(session, project, events),
+            )
+            await step(
                 'eligible members',
                 MEMBERS_OF_ENTITY,
                 reads.eligible_members(session, project, events[:1], where, params, 5_000),

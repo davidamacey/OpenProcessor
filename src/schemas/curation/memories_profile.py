@@ -315,6 +315,14 @@ class StandoutBar(_Strict):
         ge=1,
         description='A person counts for an event seen in at least this many photos.',
     )
+    utility_day_share: float = Field(
+        default=0.3,
+        gt=0,
+        le=1,
+        description='A single day at home whose photos are at least this share screenshots, documents or '
+        'receipts (a utility meaning, its keep-out band or the file metadata) does not stand out (1: only a '
+        'day of nothing else). A start value, not measured.',
+    )
     reunion_gap_days: int = Field(
         default=365,
         ge=30,

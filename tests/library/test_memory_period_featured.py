@@ -60,6 +60,7 @@ def _candidates(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> 
     monkeypatch.setattr(reads, 'taken_bounds', bounds)
     monkeypatch.setattr(reads, 'month_counts', months)
     monkeypatch.setattr(person_reads, 'people_of_events', nothing)
+    monkeypatch.setattr(reads, 'utility_counts', nothing)
     ctx = BuildContext(uuid.uuid4(), MemoriesProfileBody(), TODAY, Eligibility(('s.x',), {}))
     return asyncio.run(candidates.period_candidates(SimpleNamespace(), ctx))  # type: ignore[arg-type]
 
