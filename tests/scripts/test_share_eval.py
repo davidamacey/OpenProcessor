@@ -1193,3 +1193,24 @@ def test_a_library_suffix_makes_new_libraries(
     )  # fmt: skip
     assert set(world.projects.values()) == {s + '-w20' for s in sw.PROJECT_SLUGS.values()}
     assert set(fake.projects) == set(world.projects.values())
+
+
+def test_a_people_grouping_that_meets_a_running_one_waits_for_it_and_asks_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    posts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            posts.append(1)
+            if len(posts) == 1:
+                return httpx.Response(
+                    409, json={'detail': {'error': 'job_busy', 'active_job_id': 'auto-1'}}
+                )
+            return httpx.Response(202, json={'id': 'ours'})
+        return httpx.Response(200, json={'status': 'completed'})
+
+    owner = Caller('front', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
+    sw.group_people(owner, '/curation/projects/p/library')
+    assert len(posts) == 2
