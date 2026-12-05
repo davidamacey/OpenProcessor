@@ -56,8 +56,9 @@ SAMPLED_PREFIX = 'sampled: same kind as '
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 # A landmark or grouping role names a part of the page, not an act: MapLibre's canvas is
 # role=region (maplibre-gl 6.20 `Map` constructor: aria-label "Map", tabindex 0) and is panned
-# and zoomed, which a press does not do. A `list` is the container of the items that are pressed
-# (a drag-and-drop zone makes it a tab stop). WAI-ARIA 1.2, landmark roles
+# and zoomed, which a press does not do. A `list` and its `listitem`s are the containers of the controls that
+# are pressed (a drag-and-drop zone makes both tab stops, and pressing the middle of one presses the
+# control that lies there). WAI-ARIA 1.2, landmark roles
 # (w3.org/TR/wai-aria-1.2/#landmark_roles) and `group`/`toolbar`.
 LANDMARK_ROLES = frozenset(
     {
@@ -72,6 +73,7 @@ LANDMARK_ROLES = frozenset(
         'group',
         'toolbar',
         'list',
+        'listitem',
     }
 )
 
