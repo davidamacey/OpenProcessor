@@ -14,11 +14,12 @@
   interface Props {
     face: FaceCard;
     selected: boolean;
-    ontoggle: () => void;
+    /** The face was pressed (a Shift press is a range, which the caller reads from the event). */
+    onpress: (e: MouseEvent) => void;
     /** The link to the face's photo is followed. */
     onopen?: () => void;
   }
-  let { face, selected, ontoggle, onopen }: Props = $props();
+  let { face, selected, onpress, onopen }: Props = $props();
 
   const STATE_LABEL: Record<string, string> = {
     confirmed: 'Confirmed',
@@ -47,7 +48,7 @@
       : ''}"
     aria-pressed={selected}
     title={selected ? 'Deselect' : 'Select'}
-    onclick={ontoggle}
+    onclick={onpress}
   >
     <FaceImage
       url={face.thumbnail_url}

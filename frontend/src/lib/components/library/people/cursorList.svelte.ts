@@ -143,6 +143,44 @@ export class CursorList<T> {
     }
   }
 
+  /**
+   * Takes the rows `match` names off the list at once, because an act on them is on its way: the
+   * next cursor stays (a keyset cursor names a place in the order, so the rest of the list is still
+   * right), and the total falls by `fewer`, the count the server served. Returns the way back, which
+   * puts each row where it was when the act is refused.
+   */
+  withdraw(match: (item: T) => boolean, fewer: number): () => void {
+    const gone: [number, T][] = [];
+    this.items = this.items.filter((item, i) => {
+      if (!match(item)) return true;
+      gone.push([i, item]);
+      return false;
+    });
+    this.total = Math.max(0, this.total - fewer);
+    return () => {
+      const back = [...this.items];
+      for (const [i, item] of gone) back.splice(i, 0, item);
+      this.items = back;
+      this.total += fewer;
+    };
+  }
+
+  /** Changes the rows `match` names at once (an act that keeps them in the list is on its way);
+   *  returns the way back to the rows as they were. */
+  patch(match: (item: T) => boolean, change: (item: T) => T): () => void {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- closure-held lookup for the way back, never read by a template
+    const was = new Map<T, T>();
+    this.items = this.items.map((item) => {
+      if (!match(item)) return item;
+      const next = change(item);
+      was.set(next, item);
+      return next;
+    });
+    return () => {
+      this.items = this.items.map((item) => was.get(item) ?? item);
+    };
+  }
+
   dispose(): void {
     this.#ctrl.abort();
   }

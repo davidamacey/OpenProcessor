@@ -281,6 +281,7 @@ def test_rejecting_faces_applies_at_once_with_the_served_count_and_undo(stub, pa
     page.get_by_test_id('face-tile').nth(1).get_by_role('button').first.click()
     expect(page.get_by_test_id('faces-bar-count')).to_have_text('2 faces selected')
     page.get_by_test_id('faces-bar-reject').click()
+    page.get_by_test_id('face-act-confirm').click()
     expect(page.get_by_text('2 faces marked as not Ana')).to_be_visible()
     expect(page.get_by_text('22 faces').first).to_be_visible()
     page.get_by_role('button', name='Undo').click()
@@ -394,9 +395,10 @@ def test_reviewing_the_last_face_ends_in_an_empty_state_with_the_way_back(stub, 
 def test_review_all_at_once_confirms_the_selected_faces(stub, page, app_url):
     data = serve_people(stub)
     _review(page, app_url, data, mode_all=True)
-    page.get_by_test_id('review-select-all').click()
+    page.get_by_test_id('review-bar-select-loaded').click()
     expect(page.get_by_test_id('review-bar-count')).to_have_text('7 faces selected')
     page.get_by_test_id('review-bar-confirm').click()
+    page.get_by_test_id('face-act-confirm').click()
     expect(page.get_by_text('7 faces confirmed as Ana')).to_be_visible()
     expect(page.get_by_text('No suggestions to review')).to_be_visible()
 

@@ -6,13 +6,7 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { undoLibraryOperation } from '$lib/api_library';
-import {
-  confirmFaces,
-  getPerson,
-  mergePeople,
-  patchPerson,
-  rejectFaces,
-} from '$lib/api_libraryPeople';
+import { actOnFaces, getPerson, mergePeople, patchPerson } from '$lib/api_libraryPeople';
 import { plural } from '$lib/format/plural';
 import { toastStore } from '$stores/toast.svelte';
 
@@ -35,10 +29,7 @@ export async function judgeFaces(
   onchanged: () => void,
 ): Promise<boolean> {
   try {
-    const res = await (verdict === 'confirm' ? confirmFaces : rejectFaces)(
-      personId,
-      faceIds,
-    );
+    const res = await actOnFaces(verdict, personId, { face_ids: faceIds });
     const faces = plural(res.n_faces, 'face');
     toastStore.push({
       kind: 'success',
@@ -47,7 +38,10 @@ export async function judgeFaces(
           ? `${faces} confirmed as ${personLabel(name)}`
           : `${faces} marked as not ${personLabel(name)}`,
       ttl_ms: UNDO_TTL_MS,
-      action: { label: 'Undo', run: () => void undo(res.op_id, onchanged) },
+      action:
+        res.op_id === null
+          ? undefined
+          : { label: 'Undo', run: () => void undoOperation(res.op_id!).then(onchanged) },
     });
     onchanged();
     return true;
@@ -57,14 +51,17 @@ export async function judgeFaces(
   }
 }
 
-async function undo(opId: string, onchanged: () => void): Promise<void> {
+/** Takes a recorded operation back (`POST {L}/operations/{op_id}/undo`); false, with the served
+ *  reason shown, when it could not. */
+export async function undoOperation(opId: string): Promise<boolean> {
   try {
     await undoLibraryOperation(opId);
     toastStore.success('Undone');
+    return true;
   } catch (e) {
     toastStore.error(apiErrorText(e));
+    return false;
   }
-  onchanged();
 }
 
 /** Merges `personIds` into `into` (one of them), editing against each person's current revision.

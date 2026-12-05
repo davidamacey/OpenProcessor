@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The bar of acts on what is selected (people, faces): Clear the selection, how many, then one
-   * button per act, the same as the Photos bar. At
+   * button per act, the same as the Photos bar. On a wide screen it stays at the top of the
+   * pane while the list scrolls, so a choice made across a scroll is acted on from where it is. At
    * 430 px it sits at the bottom of the screen in one row: 44 px buttons that show their icon, their words
    * in the accessible name and the tooltip. Every act says in a tooltip
    * why it is disabled; an act that runs is busy and the others wait.
@@ -36,7 +37,7 @@
 </script>
 
 <div
-  class="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface-1 px-3 py-2 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:shadow-e3"
+  class="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface-1 px-3 py-2 max-md:gap-1 max-md:px-2 md:sticky md:top-2 md:z-30 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:shadow-e3"
   role="toolbar"
   aria-label={ariaLabel}
   data-testid={testid}
@@ -51,7 +52,7 @@
     onclick={onclear}
   />
   <span
-    class="text-body text-fg-1 tabular-nums"
+    class="text-body text-fg-1 tabular-nums max-md:text-meta"
     aria-live="polite"
     data-testid="{testid}-count"
   >
