@@ -4,7 +4,8 @@ photos, and how many events a set of photos spans. Every function takes a sessio
 :mod:`src.services.library.memories.eligibility`.
 
 Statements and the index each uses: ``important_people`` the ``entity_state`` kind index (a person's
-row by ``member_count``); ``person_photos`` ``ix_face_state_person_entity_key`` (the person's faces), the
+row by ``member_count``) and, per person, the ``present_at`` rows of the knowledge graph by
+``ix_entity_relations_src``; ``person_photos`` ``ix_face_state_person_entity_key`` (the person's faces), the
 primary keys of ``faces`` and ``photo_state``; ``events_spanned`` ``ix_membership_state_subject`` (the
 photos' memberships) then the primary key of ``entities``; ``people_of_events`` the members of the
 events by ``entity_key`` (the primary key of ``membership_state``), the faces of those photos (one pass over
@@ -19,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.domain.graph_people import is_important
+
 
 if TYPE_CHECKING:
     import uuid
@@ -32,24 +35,35 @@ OWNING = ('assigned', 'confirmed')
 @dataclass(frozen=True)
 class ImportantPerson:
     person_key: int
-    name: str
+    name: str | None
     photo_count: int
 
 
 async def important_people(
-    session: AsyncSession, project: uuid.UUID, min_photos: int
+    session: AsyncSession, project: uuid.UUID, min_photos: int, min_days: int
 ) -> list[ImportantPerson]:
-    """The named, live, visible people with at least ``min_photos`` photos, most photos first."""
+    """The live, visible people with at least ``min_photos`` photos that the one importance rule
+    (:func:`~src.domain.graph_people.is_important`) keeps: named, or present on ``min_days`` distinct local days
+    (the ``present_at`` rows of the graph; none before its first build), most photos first. ``name`` is ``None``
+    for an unnamed one."""
     rows = await session.execute(
         text(
-            'SELECT es.entity_key AS person_key, es.name, es.member_count AS photo_count '
-            "FROM entity_state es WHERE es.project_id = :project AND es.kind = 'person' "
-            'AND es.name IS NOT NULL AND es.merged_into IS NULL AND NOT es.hidden '
+            'SELECT es.entity_key AS person_key, es.name, es.member_count AS photo_count, '
+            'COALESCE(d.n_days, 0) AS n_days FROM entity_state es '
+            'LEFT JOIN LATERAL (SELECT count(DISTINCT r.first_at::date) AS n_days '
+            'FROM entity_relations r WHERE r.project_id = :project '
+            "AND r.relation = 'present_at' AND r.src_key = es.entity_key) d ON true "
+            "WHERE es.project_id = :project AND es.kind = 'person' "
+            'AND es.merged_into IS NULL AND NOT es.hidden '
             'AND es.member_count >= :min ORDER BY es.member_count DESC, es.entity_key'
         ),
         {'project': project, 'min': min_photos},
     )
-    return [ImportantPerson(**dict(r._mapping)) for r in rows]
+    return [
+        ImportantPerson(r.person_key, r.name, r.photo_count)
+        for r in rows
+        if is_important(named=r.name is not None, n_days=r.n_days, min_days=min_days)
+    ]
 
 
 async def person_photos(

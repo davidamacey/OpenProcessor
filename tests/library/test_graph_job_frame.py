@@ -100,7 +100,10 @@ def _register(monkeypatch: pytest.MonkeyPatch, *names: str, ran: list[str] | Non
     monkeypatch.setattr(stages, 'VERSIONS', tuple((n, '1') for n in names))
 
 
-def test_with_no_stage_registered_the_job_runs_and_reports_zeros(world: SimpleNamespace) -> None:
+def test_with_no_stage_registered_the_job_runs_and_reports_zeros(
+    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _register(monkeypatch)
     ctx = _ctx()
     result = asyncio.run(job.run_graph_job(ctx))
     assert result == {'scope': 'full', 'stages': {}, 'written': 0, 'deleted': 0, 'unchanged': 0}

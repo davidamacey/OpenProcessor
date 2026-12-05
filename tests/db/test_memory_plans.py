@@ -26,6 +26,7 @@ from sqlalchemy.engine import Engine
 
 from src.config.project_context import bind_project
 from src.db.repos import (
+    graph_reads,
     library_memory_person_reads as person_reads,
     library_memory_reads as reads,
     library_memory_views as views,
@@ -333,7 +334,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             important = await step(
                 'important people',
                 'ix_entity_state_list',
-                person_reads.important_people(session, project, 200),
+                person_reads.important_people(session, project, 200, 3),
             )
             await step(
                 'person photos',
@@ -358,6 +359,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'people of events',
                 None,
                 person_reads.people_of_events(session, project, every_event, 2),
+            )
+            # G1: a chunk of the graph build's presence read; five events are about 1.6% of the photos, so the
+            # faces are read through their photo index, not by a scan
+            await step(
+                'presence chunk',
+                'ix_faces_photo_key',
+                graph_reads.presence_chunk(session, project, 0, 5),
             )
             stored = await step(
                 'stored page',
