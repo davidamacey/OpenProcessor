@@ -97,6 +97,13 @@ def test_an_identity_with_no_person_is_not_silently_left_shareable() -> None:
         roles.mark_never_share(front, '/faces_a', {'ia': 'Ana'}, ['Bo'])
 
 
+def test_the_refusal_says_how_the_grouping_looks_for_that_identity() -> None:
+    """Told apart: no people at all, a person that mixes identities, an identity spread thin."""
+    front = people_front([])
+    with pytest.raises(sw.StepError, match=r'1 people listed.*holds 0 of 0'):
+        roles.mark_never_share(front, '/faces_a', {'ia': 'Ana'}, ['Bo'])
+
+
 def test_the_people_row_marks_every_never_share_identity_before_it_judges() -> None:
     optouts: list[str] = []
     res = roles.people(people_run(people_front(optouts)))
@@ -106,3 +113,24 @@ def test_the_people_row_marks_every_never_share_identity_before_it_judges() -> N
 
 def test_the_wire_names_the_field_never_share() -> None:
     assert json.loads(ShareOptout(never_share=True).model_dump_json()) == {'never_share': True}
+
+
+def test_an_unreadable_partner_timeline_stops_the_row_instead_of_reading_as_empty() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={'detail': {'error': 'share_not_found'}})
+
+    with pytest.raises(
+        sw.StepError, match=r'partner cannot read library of .* 404 share_not_found'
+    ):
+        roles.read_partner(stub_front(handler), '/curation/shared/partners/p1')
+
+
+def test_a_readable_partner_timeline_comes_with_the_library_card() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/photos'):
+            return httpx.Response(200, json={'photos': [{'image_id': 'i1'}], 'next_cursor': None})
+        return httpx.Response(200, json={'n_photos': 229, 'details': 'keep'})
+
+    rows, card = roles.read_partner(stub_front(handler), '/curation/shared/partners/p1')
+    assert [r['image_id'] for r in rows] == ['i1']
+    assert card == {'n_photos': 229, 'details': 'keep', 'allow_download': None}

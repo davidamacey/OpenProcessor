@@ -133,6 +133,17 @@ def test_a_read_key_of_a_viewer_is_told_the_role_it_lacks_on_a_read_route_above_
     assert judge.expectation(write, 'key_read').statuses == {404}  # library.read does not write
 
 
+def test_a_read_key_of_a_viewer_is_no_partner_so_a_partner_share_is_the_one_404() -> None:
+    from scripts.bench import _share_judge as judge
+
+    routes = [r for r in w.ROUTES if r.cls == 'shared' and r.role == 'partner']
+    assert routes
+    for route in routes:
+        assert judge.expectation(route, 'key_read').statuses == {404}, route.key
+        assert judge.expectation(route, 'key_limited').statuses == {404}, route.key
+        assert judge.expectation(route, 'partner').statuses & judge.ALLOWED_STATUSES, route.key
+
+
 def test_a_wrong_link_password_is_not_a_leaking_403() -> None:
     cell = {
         'route': f'POST {w.V}/{{link_id}}/password',
