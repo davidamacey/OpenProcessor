@@ -171,6 +171,10 @@ recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1
 
+# Social groups of the photo library's knowledge graph (src/services/library/graph/groups.py): the Rust
+# Leiden of graspologic (MIT; seeded hierarchical_leiden, abi3 wheels, needs only numpy and scipy)
+graspologic-native==1.3.1
+
 # One typed sentence into chips (src/domain/query_sentence.py): dateparser reads the date phrases the own
 # rules do not cover (BSD-3-Clause, https://dateparser.readthedocs.io/en/latest/, search_dates and its
 # RELATIVE_BASE and PREFER_DATES_FROM settings). Its regex and tzdata pins are above; python-dateutil comes

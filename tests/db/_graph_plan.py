@@ -113,6 +113,61 @@ def holiday_entities(conn: Any, seeded: Seeded, n: int) -> None:
     )
 
 
+def group_entities(
+    conn: Any, seeded: Seeded, n_groups: int, size: int, gatherings: int
+) -> list[int]:
+    """``n_groups`` social groups of ``size`` members each (consecutive persons of the project, wrapping), with their
+    ``group_details``, their ``member`` rows and ``gatherings`` ``gathered_at`` rows each (consecutive events,
+    wrapping). Returns the group entity keys."""
+    keys = entities(conn, seeded.project, 'social_group', n_groups, seeded.analyser)
+    conn.execute(
+        'INSERT INTO group_details (entity_key, project_id, analyser_id, member_count, n_gatherings, n_days, '
+        'first_at, last_at, level) '
+        'SELECT k, %(p)s, %(a)s, %(size)s, %(gat)s, %(gat)s, current_date - 400, current_date, 0 '
+        'FROM unnest(%(groups)s::bigint[]) AS k',
+        {
+            'p': seeded.project,
+            'a': seeded.analyser,
+            'size': size,
+            'gat': gatherings,
+            'groups': keys,
+        },
+    )
+    conn.execute(
+        'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, n_events, n_days, '
+        'n_photos, first_at, last_at, support, analyser_id, built_on) '
+        "SELECT %(p)s, g.k, 'member', (%(persons)s::bigint[])[1 + ((g.i - 1) * %(size)s + j) %% %(np)s], 1, "
+        "%(gat)s, %(gat)s, 0, now()::timestamp - interval '400 days', now()::timestamp, '{}', %(a)s, current_date "
+        'FROM unnest(%(groups)s::bigint[]) WITH ORDINALITY AS g(k, i), generate_series(0, %(size)s - 1) AS j',
+        {
+            'p': seeded.project,
+            'a': seeded.analyser,
+            'size': size,
+            'gat': gatherings,
+            'groups': keys,
+            'persons': seeded.persons,
+            'np': len(seeded.persons),
+        },
+    )
+    conn.execute(
+        'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, n_events, n_days, '
+        'n_photos, first_at, last_at, support, analyser_id, built_on) '
+        "SELECT %(p)s, g.k, 'gathered_at', (%(events)s::bigint[])[1 + ((g.i - 1) * %(gat)s + j) %% %(ne)s], 1, 1, 1, "
+        "0, now()::timestamp - (j || ' days')::interval, now()::timestamp - (j || ' days')::interval, '{}', %(a)s, "
+        'current_date '
+        'FROM unnest(%(groups)s::bigint[]) WITH ORDINALITY AS g(k, i), generate_series(0, %(gat)s - 1) AS j',
+        {
+            'p': seeded.project,
+            'a': seeded.analyser,
+            'gat': gatherings,
+            'groups': keys,
+            'events': seeded.events,
+            'ne': len(seeded.events),
+        },
+    )
+    return keys
+
+
 def places_library(
     conn: Any, located_one_in: int = 100, photos_per_event: int = 10
 ) -> tuple[uuid.UUID, list[int]]:
