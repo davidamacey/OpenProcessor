@@ -6,7 +6,7 @@
    * above the cards shows the landmarks inside the place instead: a landmark's card opens its
    * photos. The landmark names and keys are the server's.
    * The steps taken are a breadcrumb above the cards and live in the address. Pages of places
-   * load behind a "Show more places" button.
+   * load by themselves as the foot of the list comes near (`InfiniteFooter`).
    */
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';

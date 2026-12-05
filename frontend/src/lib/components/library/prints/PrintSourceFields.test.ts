@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import type { PrintProfiles } from '$contracts/ts/libraryWire';
 import PrintSourceFields from './PrintSourceFields.svelte';
 import { PrintCreateForm } from './printCreateForm.svelte';
@@ -13,6 +14,7 @@ vi.mock('$lib/api_libraryCollections', () => ({
   listAlbums: (...a: unknown[]) => api.listAlbums(...a),
 }));
 
+const sentinels = stubSentinels();
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -40,8 +42,18 @@ beforeEach(() => {
   api.listAlbums.mockReset();
 });
 
+const input = () => q<HTMLInputElement>('print-source-choice-input')!;
+const options = () =>
+  [...document.querySelectorAll('[data-testid="print-source-choice-option"]')].map((o) =>
+    o.textContent!.trim(),
+  );
+const key = (k: string) => {
+  input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  flushSync();
+};
+
 describe('PrintSourceFields', () => {
-  it('lists the served memories with their photo counts, pages by the served cursor and sets the chosen one', async () => {
+  it('lists the served memories, reads the next page when the end of the list scrolls into view and sets the chosen one', async () => {
     api.listMemories
       .mockResolvedValueOnce({
         memories: [memoryCard('m1', 'Lisbon')],
@@ -58,24 +70,83 @@ describe('PrintSourceFields', () => {
     });
     mountUi(PrintSourceFields, { form });
     await settle();
-    const select = q<HTMLSelectElement>('print-source-choice')!;
-    expect([...select.options].map((o) => o.textContent!.trim())).toEqual([
-      'Choose a memory',
-      expect.stringContaining('Lisbon'),
-    ]);
-    expect(select.options[1]!.textContent).toContain('40 photos');
-    q<HTMLButtonElement>('print-source-more')!.click();
+    expect(input().getAttribute('role')).toBe('combobox');
+    input().focus();
+    flushSync();
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+    expect(options()).toEqual(['Choose a memory', expect.stringContaining('Lisbon')]);
+    expect(options()[1]).toContain('40 photos');
+    expect(q('print-source-more')).toBeNull();
+    sentinels.enter();
     await settle();
     expect(api.listMemories.mock.calls[0]![0]).toMatchObject({ mark_seen: false });
     expect(api.listMemories.mock.calls[1]![0]).toMatchObject({
       cursor: 'c2',
       mark_seen: false,
     });
-    expect(select.options).toHaveLength(3);
-    select.value = 'm2';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(options()).toHaveLength(3);
+    key('ArrowDown');
+    key('ArrowDown');
+    key('Enter');
     expect(form.memoryId).toBe('m2');
-    expect(q('print-source-more')).toBeNull();
+    expect(input().value).toContain('Porto');
+    expect(input().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('filters the rows as you type and keeps reading pages while no row matches', async () => {
+    api.listAlbums
+      .mockResolvedValueOnce({
+        albums: [{ album_id: 'a1', title: 'Garden', member_count: 3 }],
+        next_cursor: 'c2',
+      })
+      .mockResolvedValueOnce({
+        albums: [{ album_id: 'a2', title: 'Harbour', member_count: 2 }],
+        next_cursor: null,
+      });
+    api.listMemories.mockResolvedValue({ memories: [], next_cursor: null });
+    const form = new PrintCreateForm(profiles, {
+      kind: 'book',
+      source: null,
+      year: 2027,
+    });
+    mountUi(PrintSourceFields, { form });
+    await settle();
+    form.sourceMode = 'album';
+    await settle();
+    input().focus();
+    input().value = 'harb';
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(options()).toEqual([]);
+    sentinels.enter();
+    await settle();
+    expect(options()).toEqual([expect.stringContaining('Harbour')]);
+    key('Enter');
+    expect(form.albumId).toBe('a2');
+  });
+
+  it('Escape closes the list without choosing, and the first row clears the choice', async () => {
+    api.listMemories.mockResolvedValue({
+      memories: [memoryCard('m1', 'Lisbon')],
+      next_cursor: null,
+    });
+    const form = new PrintCreateForm(profiles, {
+      kind: 'book',
+      source: null,
+      year: 2027,
+    });
+    form.memoryId = 'm1';
+    mountUi(PrintSourceFields, { form });
+    await settle();
+    input().focus();
+    flushSync();
+    key('Escape');
+    expect(input().getAttribute('aria-expanded')).toBe('false');
+    expect(form.memoryId).toBe('m1');
+    key('ArrowDown');
+    key('ArrowUp');
+    key('Enter');
+    expect(form.memoryId).toBeNull();
   });
 
   it('reads the albums when "An album" is chosen, and shows the dates for a range', async () => {
@@ -93,14 +164,15 @@ describe('PrintSourceFields', () => {
     await settle();
     form.sourceMode = 'album';
     await settle();
-    const select = q<HTMLSelectElement>('print-source-choice')!;
-    expect(select.options[1]!.textContent).toContain('Garden (1 photo)');
-    select.value = 'a1';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    input().focus();
+    flushSync();
+    expect(options()[1]).toContain('Garden (1 photo)');
+    key('ArrowDown');
+    key('Enter');
     expect(form.albumId).toBe('a1');
     form.sourceMode = 'range';
     await settle();
     expect(q('print-range-start')).not.toBeNull();
-    expect(q('print-source-choice')).toBeNull();
+    expect(q('print-source-choice-input')).toBeNull();
   });
 });

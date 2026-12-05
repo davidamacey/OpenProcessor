@@ -81,7 +81,8 @@ def test_a_book_is_made_from_a_memory_and_opens_in_the_editor(stub, page, app_ur
     page.get_by_test_id('print-new').click()
     dialog = page.get_by_test_id('print-create-dialog')
     expect(dialog.get_by_test_id('print-kind').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    dialog.get_by_test_id('print-source-choice').select_option(index=1)
+    dialog.get_by_test_id('print-source-choice-input').click()
+    dialog.get_by_test_id('print-source-choice-option').nth(1).click()
     dialog.get_by_test_id('print-title').fill('Lisbon book')
     dialog.get_by_test_id('print-start').click()
     expect(page).to_have_url(re.compile(rf'{PRINTS_URL}/print-\d+$'), timeout=ACTION_TIMEOUT_MS)
@@ -91,6 +92,25 @@ def test_a_book_is_made_from_a_memory_and_opens_in_the_editor(stub, page, app_ur
     assert body['source']['memory_id'] == 'mem-1'
     assert body['title'] == 'Lisbon book'
     assert body['options'] == {'kind': 'book', 'captions': True}
+
+
+def test_the_source_is_chosen_by_typing_and_the_keyboard(stub, page, app_url):
+    data = serve_prints(stub)
+    _open(page, app_url)
+    page.get_by_test_id('print-new').click()
+    box = page.get_by_test_id('print-source-choice-input')
+    expect(box).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('button', name=re.compile('more', re.I))).to_have_count(0)
+    box.click()
+    expect(box).to_have_attribute('aria-expanded', 'true')
+    box.press('ArrowDown')
+    box.press('Enter')
+    expect(box).to_have_attribute('aria-expanded', 'false')
+    expect(box).not_to_have_value('')
+    page.get_by_test_id('print-title').fill('Typed pick')
+    page.get_by_test_id('print-start').click()
+    expect(page).to_have_url(re.compile(rf'{PRINTS_URL}/print-\d+$'), timeout=ACTION_TIMEOUT_MS)
+    assert data.created[0]['source']['memory_id'] == 'mem-1'
 
 
 def test_the_dialog_will_not_start_without_a_source_and_says_why(stub, page, app_url):
@@ -202,6 +222,7 @@ def test_a_layout_is_followed_until_the_pages_are_ready(stub, page, app_url):
     data.layout_script = ['laying_out', 'laying_out', 'draft']
     _open(page, app_url)
     page.get_by_test_id('print-new').click()
-    page.get_by_test_id('print-source-choice').select_option(index=1)
+    page.get_by_test_id('print-source-choice-input').click()
+    page.get_by_test_id('print-source-choice-option').nth(1).click()
     page.get_by_test_id('print-start').click()
     expect(page.get_by_test_id('page-view').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
