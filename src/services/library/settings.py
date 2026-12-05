@@ -96,6 +96,9 @@ class LibraryValues:
     health_check_minutes: int = 60
     health_check_share: float = 0.05
     video_transcript: bool = False
+    home_model_cut: str | None = None
+    """A machine key (never patched, never on the wire): the fingerprint of the home the events were last cut with
+    (:mod:`src.services.library.graph.home_cut`)."""
     revision: int = 0
 
 

@@ -997,6 +997,24 @@ guard needs a caller or a reviewed whitelist entry first. Until they land, `grap
   stay as orphans with no relations. Accepted for now; a later cleanup may remove them. Excluded persons get no
   `birthday_of` rows (fail closed). `occasions_at` (G11) lands with lane 7, its caller.
 
+**Lane 3 (`c-kg-places`) differences.**
+
+* **Places stage.** `src/services/library/graph/places.py` (stage `places`, version `1`); the pure rules are in
+  `src/domain/graph_places.py`; `HomeModel` and `Residence` are in `graph_model.py` and the stage builds the model to
+  compare its fingerprint with the stored one (a change starts `library_events_build` with `scope = 'full'`; a full events build records the fingerprint it started with as the settings key `home_model_cut` (`graph/home_cut.py`, a machine key that does not move the revision), and every graph build compares the home it wrote with that record, so a start that found the events job busy, or a build that failed, is made again by the next build; the idempotency key carries the day).
+* **Residence rule.** A residence needs `home_min_days`, `home_min_span_days` and a share of at least 0.2
+  (`RESIDENCE_NIGHT_SHARE`) of its visit days holding a night photo; candidates rank by distinct night days, then visit
+  days; a second residence is kept only when its range overlaps the chosen ones by less than half of the shorter range;
+  a home's range runs to the day before the next home begins, the first home is open at its start and the last at its end (an owner was at home before the first photo there and is after the last), so the 60 day rule of 7.2 step 6 only gives the order of homes; work places carry the plus or minus 60 day range.
+* **Gazetteer place centres** are the mean position of the events located or estimated at the place, not the gazetteer's
+  own coordinates (one statement fewer); a place with no event has no centre.
+* **At and within.** An event gets `at` to its majority gazetteer place (finest level, weight the share of its located
+  photos; estimated: 0.5) and to the frequent place whose circle holds its centre. Trips get no `at` (their title place
+  reads the events'). `within`: locality to region to country from the events, and a frequent place to its own place.
+* **Statements.** G5 also groups by the photo's place (`photo_places` by key); G6 takes its window bounds as bound
+  values (interval arithmetic keeps a qual from an index under row-level security); G8 and `home_inferred` wait for
+  their callers (lanes 6 and 8): the unused-code guard refuses code with none.
+
 ## 14. Measurement
 
 Run by the coordinator after W4 is merged and the wave sweep is green. Each check records the host load

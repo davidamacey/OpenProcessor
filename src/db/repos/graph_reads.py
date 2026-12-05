@@ -6,22 +6,38 @@ row. The statement and the index each uses:
 * G1 :func:`presence_chunk`: the next events of the project by ``event_details`` primary key, their shown photos by the
   primary key of ``membership_state`` and ``photo_state``, the faces of those photos by ``ix_faces_photo_key``, and
   the primary keys of ``face_state`` and ``entity_state``: one statement per chunk, no per-row subplan.
+* G5 :func:`located_cells`: the located photos by local day, 100 m cell and gazetteer place (the partial index
+  ``ix_photo_state_located_taken`` and the primary key of ``photo_places``).
+* G6 :func:`neighbours_in_time`: per event with no located photo, the located photo just before and just after it
+  (two bounded probes of the same index).
+* G7 :func:`event_places_chunk`: per event of a keyset chunk, its located photos per gazetteer place (the primary keys of
+  ``membership_state`` and ``photo_places``).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, NamedTuple
+import datetime as dt
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, DateTime, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_memory_person_reads import OWNING
 from src.domain.graph_people import PresenceRow
+from src.domain.graph_places import (
+    NIGHT_FROM_HOUR,
+    NIGHT_TO_HOUR,
+    Cell,
+    EventPlaces,
+    Neighbour,
+    Neighbours,
+    PlaceCount,
+    PlaceIds,
+)
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import Sequence
 
@@ -136,3 +152,178 @@ async def present_persons(
     for r in rows:
         present.setdefault(r.event_key, []).append(r.person_key)
     return present
+
+
+# G5: the located photos of the library grouped by local day, 100 m cell (three decimals) and gazetteer place, with the
+# photos and the night photos of each group: the rows are bounded by days times cells, whatever the photo count. The
+# partial index ``ix_photo_state_located_taken`` holds the located photos; ``photo_places`` is read by its primary key.
+CELLS_SQL = text(
+    'SELECT s.taken_local::date AS day, round(s.lat::numeric, 3) AS lat, round(s.lon::numeric, 3) AS lon, '  # nosec B608  constant fragments; values are bound
+    'pp.geonames_id, pp.admin1, pp.country_code, count(*) AS photos, '
+    'count(*) FILTER (WHERE extract(hour FROM s.taken_local) >= :night_from '
+    'OR extract(hour FROM s.taken_local) < :night_to) AS night '
+    'FROM photo_state s LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
+    f'WHERE s.project_id = :p AND s.lat IS NOT NULL AND s.taken_local IS NOT NULL AND {visibility_clause("default")} '
+    'GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 2, 3, 4, 5, 6'
+)
+
+# G6: per event with no located photo, the located photo just before its start and the one just after its end, each
+# within the window; two bounded probes of ``ix_photo_state_located_taken`` per event, with the photo's place
+NEIGHBOURS_SQL = text(
+    'SELECT e.k AS event_key, '  # nosec B608  constant fragments; values are bound
+    'b.taken_local AS before_at, b.lat AS before_lat, b.lon AS before_lon, b.geonames_id AS before_geonames, '
+    'b.admin1 AS before_admin1, b.country_code AS before_country, '
+    'a.taken_local AS after_at, a.lat AS after_lat, a.lon AS after_lon, a.geonames_id AS after_geonames, '
+    'a.admin1 AS after_admin1, a.country_code AS after_country '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:starts AS timestamp[]), CAST(:ends AS timestamp[]), CAST(:lows AS timestamp[]), CAST(:highs AS timestamp[])) AS e(k, t0, t1, lo, hi) '
+    'LEFT JOIN LATERAL (SELECT s.taken_local, s.lat, s.lon, pp.geonames_id, pp.admin1, pp.country_code '
+    'FROM photo_state s LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
+    'WHERE s.project_id = :p AND s.lat IS NOT NULL AND s.taken_local < e.t0 '
+    'AND s.taken_local >= e.lo '
+    f'AND {visibility_clause("default")} ORDER BY s.taken_local DESC, s.photo_key DESC LIMIT 1) b ON true '
+    'LEFT JOIN LATERAL (SELECT s.taken_local, s.lat, s.lon, pp.geonames_id, pp.admin1, pp.country_code '
+    'FROM photo_state s LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
+    'WHERE s.project_id = :p AND s.lat IS NOT NULL AND s.taken_local > e.t1 '
+    'AND s.taken_local <= e.hi '
+    f'AND {visibility_clause("default")} ORDER BY s.taken_local, s.photo_key LIMIT 1) a ON true'
+).bindparams(
+    bindparam('starts', type_=ARRAY(DateTime())),
+    bindparam('ends', type_=ARRAY(DateTime())),
+    bindparam('lows', type_=ARRAY(DateTime())),
+    bindparam('highs', type_=ARRAY(DateTime())),
+)
+
+# G7: the next events by primary key, each with the count of its shown located photos per gazetteer place; an event
+# with no located photo comes back as one row with a zero count. ``membership_state`` and ``photo_places`` by key.
+EVENT_PLACES_SQL = text(
+    'WITH ev AS (SELECT d.entity_key, d.start_local, d.end_local, d.centre_lat, d.centre_lon '  # nosec B608  constant fragments; values are bound
+    'FROM event_details d JOIN entities en ON en.entity_key = d.entity_key '
+    "WHERE d.project_id = :p AND d.entity_key > :after AND en.kind = 'event' "
+    'ORDER BY d.entity_key LIMIT :n), '
+    'there AS (SELECT ev.entity_key AS event_key, pp.geonames_id, pp.admin1, pp.country_code, count(*) AS photos '
+    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key AND m.project_id = :p '
+    "AND m.subject_kind = 'photo' "
+    'JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = :p '
+    'LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
+    f'WHERE s.lat IS NOT NULL AND {visibility_clause("default")} '
+    'GROUP BY ev.entity_key, pp.geonames_id, pp.admin1, pp.country_code) '
+    'SELECT ev.entity_key AS event_key, ev.start_local, ev.end_local, ev.centre_lat, ev.centre_lon, '
+    't.geonames_id, t.admin1, t.country_code, coalesce(t.photos, 0) AS photos '
+    'FROM ev LEFT JOIN there t ON t.event_key = ev.entity_key '
+    'ORDER BY ev.entity_key, t.geonames_id, t.admin1, t.country_code'
+)
+
+
+async def located_cells(session: AsyncSession, project: uuid.UUID) -> list[Cell]:
+    """G5: the library's located, shown photos as :class:`~src.domain.graph_places.Cell` rows (one per local day,
+    100 m cell and gazetteer place), oldest first."""
+    rows = await session.execute(
+        CELLS_SQL,
+        {'p': project, 'night_from': NIGHT_FROM_HOUR, 'night_to': NIGHT_TO_HOUR},
+    )
+    return [
+        Cell(
+            r.day,
+            float(r.lat),
+            float(r.lon),
+            int(r.photos),
+            int(r.night),
+            _ids(r.country_code, r.admin1, r.geonames_id),
+        )
+        for r in rows
+    ]
+
+
+def _ids(country: str | None, admin1: str | None, geonames_id: int | None) -> PlaceIds | None:
+    if country is None and admin1 is None and geonames_id is None:
+        return None
+    return PlaceIds(country, admin1, geonames_id)
+
+
+async def neighbours_in_time(
+    session: AsyncSession,
+    project: uuid.UUID,
+    events: Sequence[tuple[int, dt.datetime, dt.datetime]],
+    window_hours: int,
+) -> dict[int, Neighbours]:
+    """G6: for each ``(event key, start, end)`` of events with no located photo, the located photo just before the
+    start and the one just after the end, each within ``window_hours``. An event with neither is absent.
+
+    Raises:
+        ValueError: more than :data:`MAX_EVENTS` events.
+    """
+    if len(events) > MAX_EVENTS:
+        msg = f'at most {MAX_EVENTS} events at a time, not {len(events)}'
+        raise ValueError(msg)
+    if not events:
+        return {}
+    window = dt.timedelta(hours=window_hours)
+    rows = await session.execute(
+        NEIGHBOURS_SQL,
+        {
+            'p': project,
+            'keys': [e[0] for e in events],
+            'starts': [e[1] for e in events],
+            'ends': [e[2] for e in events],
+            # the window bounds are bound values, so the planner may use them as index conditions under row-level security
+            'lows': [e[1] - window for e in events],
+            'highs': [e[2] + window for e in events],
+        },
+    )
+    out: dict[int, Neighbours] = {}
+    for r in rows:
+        before = (
+            None
+            if r.before_at is None
+            else Neighbour(
+                r.before_at,
+                (r.before_lat, r.before_lon),
+                _ids(r.before_country, r.before_admin1, r.before_geonames),
+            )
+        )
+        after = (
+            None
+            if r.after_at is None
+            else Neighbour(
+                r.after_at,
+                (r.after_lat, r.after_lon),
+                _ids(r.after_country, r.after_admin1, r.after_geonames),
+            )
+        )
+        if before is not None or after is not None:
+            out[int(r.event_key)] = Neighbours(before, after)
+    return out
+
+
+async def event_places_chunk(
+    session: AsyncSession, project: uuid.UUID, after_key: int, limit: int
+) -> list[EventPlaces]:
+    """G7: the next ``limit`` events after ``after_key`` (keyset on the event key) with how many of their shown
+    photos are located and at which gazetteer place. Continue from the last key of a page of ``limit`` events.
+
+    Raises:
+        ValueError: ``limit`` is not 1 to :data:`MAX_EVENTS`.
+    """
+    if not 1 <= limit <= MAX_EVENTS:
+        msg = f'limit must be 1 to {MAX_EVENTS}, not {limit}'
+        raise ValueError(msg)
+    rows = await session.execute(EVENT_PLACES_SQL, {'p': project, 'after': after_key, 'n': limit})
+    counts: dict[int, list[PlaceCount]] = {}
+    heads: dict[int, Any] = {}
+    for r in rows:
+        heads.setdefault(int(r.event_key), r)
+        if r.photos:
+            counts.setdefault(int(r.event_key), []).append(
+                PlaceCount(_ids(r.country_code, r.admin1, r.geonames_id), int(r.photos))
+            )
+    return [
+        EventPlaces(
+            key,
+            head.start_local,
+            head.end_local,
+            None if head.centre_lat is None else (float(head.centre_lat), float(head.centre_lon)),
+            sum(c.photos for c in counts.get(key, ())),
+            tuple(counts.get(key, ())),
+        )
+        for key, head in heads.items()
+    ]
