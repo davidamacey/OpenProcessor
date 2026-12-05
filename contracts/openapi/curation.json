@@ -75268,7 +75268,8 @@
         "description": "``POST {L}/stacks/{group_id}/keep_top``: trashes the other members; answers a\n``LibraryOpResponse``.",
         "examples": [
           {
-            "dry_run": true
+            "dry_run": true,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
           }
         ],
         "properties": {
@@ -75276,6 +75277,18 @@
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo to keep instead of the stack's top; null keeps the top. 422 for a photo that is not in the stack.",
+            "title": "Image Id"
           }
         },
         "title": "StackKeepTopRequest",

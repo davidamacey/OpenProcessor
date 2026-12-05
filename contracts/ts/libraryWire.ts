@@ -4404,6 +4404,7 @@ export interface Stack {
 
 export interface StackKeepTopRequest {
   dry_run: boolean;
+  image_id: string | null;
 }
 
 export interface StackMakeRequest {

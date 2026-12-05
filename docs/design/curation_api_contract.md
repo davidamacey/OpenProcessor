@@ -1622,7 +1622,7 @@ The search routes take `space` and `fuse`, and echo the `space` they ranked in; 
 | GET | `/near_duplicates/runs` | runs, newest first; query `level`, `limit` |
 | GET | `/near_duplicates/runs/{run_id}` | one run: space, algorithm version, profile revision, parameters, members scored, group counts |
 | GET | `/near_duplicates/groups` | groups, each with `representative_thumbnail_url`; query `level`, `purpose` (`dedup` or `leak`), `min_size`, `has_holdout`, `cursor`, `limit`; an empty first page carries `empty_reason` (the cut and the number scored) |
-| GET | `/near_duplicates/groups/{group_id}` | one group; each member carries `thumbnail_url`, `image_id`, `crop_id`, `class_name`, `in_holdout` and `decision` (the pin to the representative: `{id, kind}`) |
+| GET | `/near_duplicates/groups/{group_id}` | one group; each member carries `thumbnail_url`, `image_id`, `crop_id`, `class_name`, `in_holdout`, `decision` (the pin to the representative: `{id, kind}`), `similarity` (`{band, words, percent}` against the cut the run grouped at; null for the representative) and, at the image level, `photo` (file name and format, resolution, size, capture time, edited marker; null for an item) |
 | GET | `/near_duplicates/decisions` | the pinned pairs, newest first; query `level`, `member_id`, `cursor`, `limit`; each with both members' thumbnail URLs |
 | POST | `/near_duplicates/decisions` | `same` or `different` for a pair; `201` |
 | DELETE | `/near_duplicates/decisions/{decision_id}` | `204` |
@@ -3256,7 +3256,7 @@ The models of exclusions, stacks and assisted culling are in `src/schemas/curati
 | `GET {L}/stacks` | `StacksQuery` (the library filter and the page) | `Stacks` |
 | `GET {L}/stacks/{group_id}` | | `Stack` |
 | `POST {L}/stacks/{group_id}/top` | `StackTopRequest` (with `expected_revision`) | `Stack` |
-| `POST {L}/stacks/{group_id}/keep_top` | `StackKeepTopRequest` | `LibraryOpResponse` |
+| `POST {L}/stacks/{group_id}/keep_top` | `StackKeepTopRequest` (`image_id` keeps a chosen photo instead of the top) | `LibraryOpResponse` |
 | `POST {L}/stacks` | `StackMakeRequest` (at least two photos) | `Stack` |
 | `DELETE {L}/stacks/{group_id}` | | `LibraryOpResponse` |
 | `GET`, `PUT {L}/culling/profile` | `CullingProfilePut` (with `expected_revision`) | `CullingProfile` |

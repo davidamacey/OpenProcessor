@@ -326,6 +326,18 @@ async def test_a_pick_made_against_a_stale_revision_is_refused(world: dict[str, 
     assert (refused.value.status_code, refused.value.detail['error']) == (409, 'revision_conflict')
 
 
+def test_the_photos_to_trash_are_every_member_but_the_one_kept() -> None:
+    members = ['a', 'b', 'c']
+    assert stacks.photos_to_trash(members, top='a', keep=None) == ['b', 'c']
+    assert stacks.photos_to_trash(members, top='a', keep='c') == ['a', 'b']
+
+
+def test_a_photo_outside_the_stack_cannot_be_the_one_kept() -> None:
+    with pytest.raises(RequestRejectedError) as refused:
+        stacks.photos_to_trash(['a', 'b'], top='a', keep='z')
+    assert (refused.value.status_code, refused.value.detail['error']) == (422, 'invalid_request')
+
+
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_keep_top_trashes_the_others_and_the_undo_brings_them_back(
@@ -355,6 +367,25 @@ async def test_keep_top_trashes_the_others_and_the_undo_brings_them_back(
     assert _sql(world['pg'], 'SELECT count(*) FROM photos WHERE project_id = %s', project) == [(8,)]
     await operations.undo_operation(project, done.op_id)
     assert trashed() == set()
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_keep_top_can_keep_the_photo_a_person_chose(world: dict[str, Any]) -> None:
+    (lineage, _) = _seed_run(world, [GROUP_B, GROUP_A])
+    keys, ids, project = world['keys'], world['ids'], world['project']
+    _sharpness(world, {3: 10.0, 4: 90.0, 5: 50.0})
+    async with async_session_factory()() as session:
+        done = await stacks.keep_top(
+            session, project, str(lineage), StackKeepTopRequest(image_id=ids[keys[3]])
+        )
+    assert done.n_photos == 2
+    rows = _sql(
+        world['pg'],
+        'SELECT photo_key FROM photo_state WHERE project_id = %s AND trashed_at IS NOT NULL',
+        project,
+    )
+    assert {int(r[0]) for r in rows} == {keys[4], keys[5]}
 
 
 @pytest.mark.db
