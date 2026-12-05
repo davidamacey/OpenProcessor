@@ -38,7 +38,7 @@ def test_a_named_person_offers_to_add_a_birth_date_and_the_page_shows_the_served
     expect(page.get_by_test_id('birth-remove')).to_have_count(0)
     _fill(page, '12', '3', '2020')
     page.get_by_test_id('birth-save').click()
-    expect(page.get_by_test_id('person-birth')).to_have_text('Mar 12, 2020, 6 years old')
+    expect(page.get_by_test_id('person-birth')).to_have_text('Born Mar 12, 2020, 6 years old')
     assert data.person('Ana').birth == {'day': 12, 'month': 3, 'year': 2020}
     stub.assert_fail_closed()
 
@@ -63,7 +63,7 @@ def test_a_date_without_a_year_has_no_age_and_can_be_removed(stub, page, app_url
     page.get_by_test_id('person-birth').click()
     _fill(page, '29', '2')
     page.get_by_test_id('birth-save').click()
-    expect(page.get_by_test_id('person-birth')).to_have_text('29 February')
+    expect(page.get_by_test_id('person-birth')).to_have_text('Born February 29')
     page.get_by_test_id('person-birth').click()
     page.get_by_test_id('birth-remove').click()
     expect(page.get_by_test_id('person-birth')).to_have_text('Add birth date')

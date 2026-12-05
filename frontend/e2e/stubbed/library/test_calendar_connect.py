@@ -256,7 +256,7 @@ def test_disconnecting_asks_once_and_says_what_was_deleted(stub, page, app_url):
     before = len(data.accounts)
     page.get_by_test_id('account-disconnect').first.click()
     dialog = page.get_by_role('dialog', name='Disconnect anna@example.org')
-    dialog.get_by_role('radio', name='Delete the stored events and matches too').click()
+    dialog.get_by_role('radio', name='Delete the 412 stored events and 37 matches too').click()
     dialog.get_by_test_id('disconnect-confirm').click()
     expect(page.get_by_text('42 events and 7 matches deleted')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
@@ -296,6 +296,12 @@ def test_a_sign_in_cancelled_at_google_ends_on_calendars_with_the_servers_senten
 
 def test_a_return_no_library_can_finish_carries_no_sign_in_query_on(stub, page, app_url):
     serve_calendar(stub)
+    # An unlisted library is read by its slug, as it may sit past the served page; none is there.
+    stub.on(
+        'GET',
+        r'/projects/nowhere$',
+        (404, {'detail': {'error': 'not_found', 'message': 'No such project'}}),
+    )
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}/?state=nowhere.Zr9kPq&code=4%2F0A')
     # The served default project is a library: its home is the Photos screen, not a dashboard.

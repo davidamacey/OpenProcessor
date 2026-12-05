@@ -89,7 +89,8 @@ def test_a_run_that_stopped_at_its_limit_says_so(stub, page, app_url):
 def test_nothing_found_is_an_empty_state_with_the_served_sentence(stub, page, app_url, viewport):
     serve_running(stub, n_findings=0)
     _open(page, app_url, viewport, ready='empty-state')
-    expect(page.get_by_test_id('empty-state')).to_contain_text('Nothing needs a look.')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('Nothing needs attention')
+    expect(page.get_by_text('Nothing needs a look.')).to_be_visible()
     _no_sideways_scroll(page)
     stub.assert_fail_closed()
 
