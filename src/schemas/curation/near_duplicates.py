@@ -180,10 +180,46 @@ class NearDupPin(BaseModel):
     kind: Literal['same', 'different']
 
 
+SimilarityBand = Literal['nearly_identical', 'very_similar', 'similar']
+
+
+class NearDupSimilarity(BaseModel):
+    band: SimilarityBand = Field(description="The member's plain band against the run's cut.")
+    words: str = Field(
+        description='Served words for the band: "Nearly identical", "Very similar", "Similar".'
+    )
+    percent: int = Field(
+        ge=0,
+        le=100,
+        description='The meter fill, 0 to 100: where the cosine sits from the loosest cut a profile may set to identical.',
+    )
+
+
+class NearDupPhotoFacts(BaseModel):
+    """What decides which of two copies to keep; served at the image level only."""
+
+    file_name: str
+    file_format: str = Field(description='The kind of the original file in words: JPEG, HEIC, CR2.')
+    width: int
+    height: int
+    size_bytes: int
+    taken_local: str | None = Field(description='Local capture time, ISO 8601; null when unknown.')
+    edited: bool = Field(
+        description='The photo has an edited copy or a recipe beside its original.'
+    )
+
+
 class NearDupMemberView(BaseModel):
     member_id: str
     is_representative: bool
     cosine_to_rep: float
+    similarity: NearDupSimilarity | None = Field(
+        description='Plain similarity to the representative; null for the representative itself '
+        'and for a run that did not record its cut.'
+    )
+    photo: NearDupPhotoFacts | None = Field(
+        description='The photo facts of an image member; null at the item level.'
+    )
     thumbnail_url: str
     image_id: str | None = Field(description='The image: the member itself at the image level.')
     crop_id: str | None = Field(description='The item: the member itself at the item level.')

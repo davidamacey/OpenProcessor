@@ -344,12 +344,24 @@ export interface NearDupMemberView {
   member_id: string;
   is_representative: boolean;
   cosine_to_rep: number;
+  similarity: NearDupSimilarity | null;
+  photo: NearDupPhotoFacts | null;
   thumbnail_url: string;
   image_id: string | null;
   crop_id: string | null;
   class_name: string | null;
   in_holdout: boolean;
   decision: NearDupPin | null;
+}
+
+export interface NearDupPhotoFacts {
+  file_name: string;
+  file_format: string;
+  width: number;
+  height: number;
+  size_bytes: number;
+  taken_local: string | null;
+  edited: boolean;
 }
 
 export interface NearDupPin {
@@ -389,6 +401,12 @@ export interface NearDupRunView {
   holdout_absorbed: number;
   started_at: string;
   finished_at: string | null;
+}
+
+export interface NearDupSimilarity {
+  band: 'nearly_identical' | 'very_similar' | 'similar';
+  words: string;
+  percent: number;
 }
 
 export interface NearDupStatus {

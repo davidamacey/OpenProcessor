@@ -304,13 +304,25 @@ async def set_top(
     return await get_stack(session, project, group_id)
 
 
+def photos_to_trash(members: Sequence[str], *, top: str, keep: str | None) -> list[str]:
+    """Every member but the one kept: ``keep`` when a person chose one, else the stack's ``top``.
+    422 ``invalid_request`` for a chosen photo that is not in the stack."""
+    kept = top if keep is None else keep
+    if kept not in members:
+        raise rejection(422, 'invalid_request', 'that photo is not in this stack')
+    return [m for m in members if m != kept]
+
+
 async def keep_top(
     session: AsyncSession, project: uuid.UUID, group_id: str, body: StackKeepTopRequest
 ) -> LibraryOpResponse:
     """``POST {L}/stacks/{group_id}/keep_top``: the other photos of the stack go to the trash in one
-    operation the library's undo takes back; no source file is touched. ``dry_run`` counts them."""
+    operation the library's undo takes back; no source file is touched. The photo kept is the
+    stack's top, or ``body.image_id`` when a person chose another. ``dry_run`` counts them."""
     stack = await get_stack(session, project, group_id)
-    others = [m.image_id for m in stack.members if m.image_id != stack.top_image_id]
+    others = photos_to_trash(
+        [m.image_id for m in stack.members], top=stack.top_image_id, keep=body.image_id
+    )
     if not others:
         return LibraryOpResponse(
             dry_run=body.dry_run, n_photos=0, changes={}, op_id=None, job_id=None

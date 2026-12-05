@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
 from src.db.repos import photo_reads
+from src.domain import near_dup as rules
 from src.schemas.curation import near_duplicates as wire
-from src.services.curation.image_facts import member_thumbnail_url
+from src.services.curation.image_facts import member_thumbnail_url, stored_file_name
+from src.services.library.photo_detail import file_format
 
 
 if TYPE_CHECKING:
@@ -53,12 +55,40 @@ def pins_to(representative_id: str, verdicts: Sequence[VerdictRow]) -> dict[str,
     return pins
 
 
+def similarity(cosine: float, cut: float) -> wire.NearDupSimilarity:
+    """A member's plain similarity to the representative, from the cut its run grouped at."""
+    band = rules.similarity_band(cosine, cut)
+    return wire.NearDupSimilarity(
+        band=band, words=rules.SIMILARITY_WORDS[band], percent=rules.similarity_percent(cosine)
+    )
+
+
+def photo_facts(level: wire.Level, fact: MemberFacts | None) -> wire.NearDupPhotoFacts | None:
+    """The facts that decide a keep, of an image member whose photo was read; none at the item level."""
+    photo = None if fact is None or level != 'image' else fact.photo
+    if photo is None:
+        return None
+    name = stored_file_name(photo.source_identifier, photo.storage_key)
+    taken = photo.taken_local
+    return wire.NearDupPhotoFacts(
+        file_name=name,
+        file_format=file_format(name),
+        width=photo.width,
+        height=photo.height,
+        size_bytes=photo.size_bytes,
+        taken_local=None if taken is None else taken.isoformat(),
+        edited=photo.edited,
+    )
+
+
 def member_view(
     level: wire.Level,
     row: tuple[str, bool, float],
     facts: Mapping[str, MemberFacts],
     pins: Mapping[str, wire.NearDupPin],
     keys: Mapping[str, str],
+    *,
+    cut: float | None,
 ) -> wire.NearDupMemberView:
     """One member as the page draws it; a member whose facts are gone shows no class or image."""
     member_id, is_representative, cosine = row
@@ -67,6 +97,8 @@ def member_view(
         member_id=member_id,
         is_representative=is_representative,
         cosine_to_rep=cosine,
+        similarity=None if is_representative or cut is None else similarity(cosine, cut),
+        photo=photo_facts(level, fact),
         thumbnail_url=thumbnail_url(level, member_id, keys[member_id]),
         image_id=None if fact is None else fact.image_id,
         crop_id=member_id if level == 'item' else None,

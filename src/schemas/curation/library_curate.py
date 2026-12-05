@@ -607,9 +607,14 @@ class StackKeepTopRequest(LibraryWire):
     """``POST {L}/stacks/{group_id}/keep_top``: trashes the other members; answers a
     ``LibraryOpResponse``."""
 
-    model_config = example(dry_run=True)
+    model_config = example(dry_run=True, image_id=IMAGE_ID)
 
     dry_run: bool = False
+    image_id: str | None = Field(
+        default=None,
+        description="The photo to keep instead of the stack's top; null keeps the top. 422 for a "
+        'photo that is not in the stack.',
+    )
 
 
 class StackMakeRequest(LibraryWire):

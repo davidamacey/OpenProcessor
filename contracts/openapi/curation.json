@@ -44629,6 +44629,28 @@
             "title": "Member Id",
             "type": "string"
           },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NearDupPhotoFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo facts of an image member; null at the item level."
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NearDupSimilarity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain similarity to the representative; null for the representative itself and for a run that did not record its cut."
+          },
           "thumbnail_url": {
             "title": "Thumbnail Url",
             "type": "string"
@@ -44638,6 +44660,8 @@
           "member_id",
           "is_representative",
           "cosine_to_rep",
+          "similarity",
+          "photo",
           "thumbnail_url",
           "image_id",
           "crop_id",
@@ -44646,6 +44670,60 @@
           "decision"
         ],
         "title": "NearDupMemberView",
+        "type": "object"
+      },
+      "NearDupPhotoFacts": {
+        "description": "What decides which of two copies to keep; served at the image level only.",
+        "properties": {
+          "edited": {
+            "description": "The photo has an edited copy or a recipe beside its original.",
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "file_format": {
+            "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
+            "title": "File Format",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local capture time, ISO 8601; null when unknown.",
+            "title": "Taken Local"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name",
+          "file_format",
+          "width",
+          "height",
+          "size_bytes",
+          "taken_local",
+          "edited"
+        ],
+        "title": "NearDupPhotoFacts",
         "type": "object"
       },
       "NearDupPin": {
@@ -44838,6 +44916,39 @@
           "finished_at"
         ],
         "title": "NearDupRunView",
+        "type": "object"
+      },
+      "NearDupSimilarity": {
+        "properties": {
+          "band": {
+            "description": "The member's plain band against the run's cut.",
+            "enum": [
+              "nearly_identical",
+              "very_similar",
+              "similar"
+            ],
+            "title": "Band",
+            "type": "string"
+          },
+          "percent": {
+            "description": "The meter fill, 0 to 100: where the cosine sits from the loosest cut a profile may set to identical.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "words": {
+            "description": "Served words for the band: \"Nearly identical\", \"Very similar\", \"Similar\".",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "band",
+          "words",
+          "percent"
+        ],
+        "title": "NearDupSimilarity",
         "type": "object"
       },
       "NearDupStatus": {
@@ -75337,7 +75448,8 @@
         "description": "``POST {L}/stacks/{group_id}/keep_top``: trashes the other members; answers a\n``LibraryOpResponse``.",
         "examples": [
           {
-            "dry_run": true
+            "dry_run": true,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
           }
         ],
         "properties": {
@@ -75345,6 +75457,18 @@
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo to keep instead of the stack's top; null keeps the top. 422 for a photo that is not in the stack.",
+            "title": "Image Id"
           }
         },
         "title": "StackKeepTopRequest",

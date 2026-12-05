@@ -279,6 +279,8 @@ def test_a_stack_by_hand_needs_two_photos_and_keep_top_defaults_to_acting() -> N
     with pytest.raises(ValidationError):
         StackMakeRequest.model_validate({'image_ids': ['a']})
     assert wire.StackKeepTopRequest.model_validate({}).dry_run is False
+    assert wire.StackKeepTopRequest.model_validate({}).image_id is None
+    assert wire.StackKeepTopRequest.model_validate({'image_id': 'b'}).image_id == 'b'
 
 
 # --- culling ----------------------------------------------------------------
