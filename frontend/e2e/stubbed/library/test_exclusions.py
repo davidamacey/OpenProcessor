@@ -132,7 +132,7 @@ def test_a_person_menu_opens_the_form_with_the_person_and_the_preview_is_served(
 def test_an_object_chip_menu_opens_the_form_with_the_class(stub, page, app_url):
     data = serve_exclusions(stub)
     _open(page, app_url, f'{LIBRARY_URL}?class=bicycle', ready='class-chip')
-    page.get_by_test_id('class-chip').click()
+    page.get_by_test_id('class-chip-menu').click()
     page.get_by_role('menuitem', name='Exclude…').click()
     expect(page.get_by_test_id('subject-class')).to_have_value('bicycle', timeout=ACTION_TIMEOUT_MS)
     page.get_by_role('radio', name='Block').click()
@@ -351,7 +351,9 @@ def test_a_photo_covered_by_rules_carries_a_notice_and_a_section_in_its_panel(st
         page, app_url, f'{LIBRARY_URL}/photo/{photo_id("2024-12", 2)}?info=1', ready='photo-viewer'
     )
     banner = page.get_by_test_id('excluded-banner')
-    expect(banner).to_contain_text('Ana (hide); June 1, 2019 to June 30, 2019 (block)')
+    expect(banner).to_contain_text('Ana')
+    expect(banner).to_contain_text('June 1, 2019 to June 30, 2019')
+    expect(banner).not_to_contain_text('(hide)')
     expect(banner.get_by_role('link', name='See the rules')).to_have_attribute(
         'href', EXCLUSIONS_URL
     )

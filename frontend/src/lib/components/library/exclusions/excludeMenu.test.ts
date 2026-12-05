@@ -86,12 +86,14 @@ describe('the excluded banner and the info panel section', () => {
 
   it('say which rules cover the photo, by the served reason, and link to the one rule', () => {
     const one = mountUi(ExcludedBanner, { photo: photo([rules[0]]) });
-    expect(one.textContent).toContain('Ana (hide)');
+    expect(one.textContent).toContain('Ana');
+    expect(one.textContent).not.toContain('(hide)');
     expect(one.querySelector('a')?.getAttribute('href')).toBe(
       '/p/holiday/library/exclusions/r1',
     );
     const many = mountUi(ExcludedBanner, { photo: photo(rules) });
-    expect(many.textContent).toContain('Ana (hide); Dated June 1 to June 30 (block)');
+    expect(many.textContent).toContain('Dated June 1 to June 30');
+    expect(many.textContent).not.toContain('(block)');
     expect(many.querySelector('a')?.getAttribute('href')).toBe(
       '/p/holiday/library/exclusions',
     );

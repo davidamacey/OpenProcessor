@@ -130,9 +130,7 @@ def test_a_class_filter_shows_as_a_chip_and_comes_off(stub, page, app_url):
     chip = page.get_by_test_id('class-chip')
     expect(chip).to_have_text('Object: widget')
     with page.expect_request(lambda r: '/timeline/buckets' in r.url) as again:
-        # The object chip is a menu once the Exclude entry fills `class.chip.menu` (lane L-BF1).
-        chip.click()
-        page.get_by_role('menuitem', name='Remove filter').click()
+        chip.get_by_test_id('filter-chip-remove').click()
     assert 'class_name' not in again.value.url, again.value.url
     expect(page).to_have_url(f'{app_url}{LIBRARY_URL}')
     expect(page.get_by_test_id('class-chip')).to_have_count(0)
