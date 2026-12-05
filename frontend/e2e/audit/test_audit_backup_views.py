@@ -124,7 +124,7 @@ def test_the_last_check_is_not_later_than_the_last_backup(page):
 def test_restore_points_are_titled_by_the_date_of_their_copy(page):
     points = _points(page, 'ok')['points']
     assert points[0]['label'] == 'Monday 30 November 2026, 03:09'
-    assert all(p['confirm_phrase'] == p['label'] for p in points)
+    assert all(p['confirm_phrase'] == 'restore' for p in points)
     assert not any('Day' in p['label'] for p in points)
 
 
@@ -138,3 +138,20 @@ def test_a_state_with_no_restore_point_and_one_with_many_exist(page):
 def test_a_target_serves_the_tone_of_its_state(page):
     _, overview = served_read(page, 'library-backup', 'failing', '/backup')
     assert overview['targets'][0]['tone'] == 'bad'
+
+
+def test_a_place_that_cannot_be_read_serves_why_its_copies_cannot_be_used(page):
+    for state in ('never_run', 'target_missing', 'wrong_password'):
+        _, overview = served_read(page, 'library-backup', state, '/backup')
+        assert overview['targets'][0]['copies_unavailable'], state
+    _, overview = served_read(page, 'library-backup', 'ok', '/backup')
+    assert overview['targets'][0]['copies_unavailable'] is None
+
+
+def test_a_state_that_went_wrong_offers_the_runs_and_not_verified_asks_for_a_check(page):
+    for state in ('failing', 'target_missing', 'target_full', 'wrong_password'):
+        _, overview = served_read(page, 'library-backup', state, '/backup')
+        assert overview['targets'][0]['see_runs_label'], state
+    _, overview = served_read(page, 'library-backup', 'not_verified', '/backup')
+    assert overview['targets'][0]['primary_act'] == 'check'
+    assert overview['targets'][0]['see_runs_label'] is None
