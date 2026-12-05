@@ -225,10 +225,13 @@ _put(
     _repo('video_dispatch_reads'),
     'video_aware',
     'L-VI2: the analysis work lists and counts read the videos only (the media kind of the state row or the '
-    "video row's own join), and a video's analysis facts",
+    "video row's own join), the nightly check's lists (analyzed videos to refuse again or to analyze again, by "
+    "the library_videos row), and a video's analysis facts",
     'FRESH_SQL',
     'BACKLOG_SQL',
     'UNDATED_SQL',
+    'REFUSABLE_DONE_SQL',
+    'OUTDATED_SQL',
     'COUNTS_SQL',
     'ANALYSIS_SQL',
     'VIDEOS_AMONG_SQL',
