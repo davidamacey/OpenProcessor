@@ -204,6 +204,13 @@ _UPSERT_GEO = text(
         admin1_name = excluded.admin1_name, admin2_name = excluded.admin2_name,
         lat = excluded.lat, lon = excluded.lon, population = excluded.population,
         parent_geonames_id = excluded.parent_geonames_id, dataset_version = excluded.dataset_version
+    WHERE (geo_places.name, geo_places.ascii_name, geo_places.country_code, geo_places.admin1_code,
+           geo_places.admin1_name, geo_places.admin2_name, geo_places.lat, geo_places.lon,
+           geo_places.population, geo_places.parent_geonames_id, geo_places.dataset_version)
+        IS DISTINCT FROM
+          (excluded.name, excluded.ascii_name, excluded.country_code, excluded.admin1_code,
+           excluded.admin1_name, excluded.admin2_name, excluded.lat, excluded.lon,
+           excluded.population, excluded.parent_geonames_id, excluded.dataset_version)
     """
 )
 _DELETE_OTHER_VERSIONS = text('DELETE FROM geo_places WHERE dataset_version <> :version')
@@ -407,7 +414,9 @@ async def max_photo_key(session: AsyncSession) -> int:
 
 async def upsert_geo_places(session: AsyncSession, rows: Sequence[GeoRow]) -> None:
     """Upsert one chunk of ``geo_places`` rows given as tuples in column order (id, name, ascii,
-    country, admin1 code, admin1 name, admin2 name, lat, lon, population, parent, version)."""
+    country, admin1 code, admin1 name, admin2 name, lat, lon, population, parent, version). A row
+    that equals the stored one is left untouched (no new tuple, no WAL): a reload of the same data set
+    writes nothing."""
     ids, names, ascii_names, countries, a1, a1n, a2n, lats, lons, pops, parents, versions = (
         [r[i] for r in rows] for i in range(12)
     )

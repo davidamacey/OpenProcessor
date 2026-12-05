@@ -467,3 +467,25 @@ def test_a_photo_in_a_district_is_held_by_its_city_and_the_city_is_listed(
         ('locality:2988507', 'Paris', 3),
         ('locality:2990611', 'Neuilly-sur-Seine', 1),
     ]
+
+
+def test_a_second_load_of_the_same_data_set_rewrites_no_town(
+    w: PeopleWorld, tmp_path: Path
+) -> None:
+    """The upsert's ``WHERE ... IS DISTINCT FROM`` guard: a town that already equals the file keeps its
+    tuple (``xmin`` is the writing transaction), a town the file changes is updated."""
+    _data_set(
+        tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026'), _city(11, 'Getafe', '40.3', '-3.7')]
+    )
+    _load(tmp_path)
+    before = w.sql('SELECT geonames_id, xmin::text FROM geo_places ORDER BY geonames_id')
+    _load(tmp_path)
+    assert w.sql('SELECT geonames_id, xmin::text FROM geo_places ORDER BY geonames_id') == before
+
+    _data_set(
+        tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026'), _city(11, 'Getafe', '40.31', '-3.7')]
+    )
+    _load(tmp_path)
+    after = dict(w.sql('SELECT geonames_id, xmin::text FROM geo_places ORDER BY geonames_id'))
+    assert after[10] == dict(before)[10]
+    assert after[11] != dict(before)[11]
