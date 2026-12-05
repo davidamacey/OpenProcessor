@@ -103,6 +103,23 @@ def test_when_the_cpu_fails_too_its_reason_is_the_one_stored(
 
 
 @pytest.mark.parametrize(
+    'stderr',
+    [
+        '[fc#0 @ 0x1] Error initializing complex filters: Invalid argument\n',
+        '[Parsed_xfade_5 @ 0x1] Impossible to convert between the formats supported by the filter\n',
+        '[vf#0:0 @ 0x1] Error reinitializing filters!\n',
+    ],
+)
+def test_a_failure_of_the_filter_graph_is_not_blamed_on_a_picture(
+    monkeypatch: pytest.MonkeyPatch, stderr: str
+) -> None:
+    failed, _seen = _encode(monkeypatch, [_failed(stderr)], encoder='cpu')
+    assert isinstance(failed, JobFailedError)
+    assert failed.code == 'filter_failed'
+    assert 'FFmpeg can read' not in str(failed)
+
+
+@pytest.mark.parametrize(
     'stderr', ['Error writing trailer: No space left on device', 'x.mp4: Permission denied']
 )
 def test_a_failure_the_cpu_cannot_cure_is_not_retried(

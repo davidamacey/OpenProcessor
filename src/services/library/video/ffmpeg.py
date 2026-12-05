@@ -67,6 +67,21 @@ _ENCODER = (
     'Error while opening encoder',
     'Encoder not found',
 )
+_FILTER_GRAPH = (
+    'Error initializing complex filters',
+    'Error initializing filter',
+    'Error reinitializing filters',
+    'Error opening filters',
+    'Error configuring filter graph',
+    'Error parsing filtergraph',
+    'Error binding filtergraph',
+    'Failed to configure input pad',
+    'Failed to configure output pad',
+    'Impossible to convert between the formats supported by the filter',
+    'Cannot find a matching stream for unlabeled input pad',
+    'Failed to inject frame into filter network',
+    'No such filter:',
+)
 _UNREADABLE = (
     'No such file or directory',
     'Permission denied',
@@ -188,3 +203,10 @@ def classify(returncode: int, stderr_tail: str, timed_out: bool, cancelled: bool
     if any(marker in stderr_tail for marker in _UNREADABLE):
         return 'source_unreadable'
     return 'unsupported_input'
+
+
+def failed_in_filter_graph(stderr_tail: str) -> bool:
+    """Whether ffmpeg's words name its filter graph (a graph that would not build or run) as the failure.
+    :func:`classify` files such a run under ``unsupported_input``, which says the input is at fault; a caller
+    that builds the graph itself (the render) tells the two apart with this."""
+    return any(marker in stderr_tail for marker in _FILTER_GRAPH)

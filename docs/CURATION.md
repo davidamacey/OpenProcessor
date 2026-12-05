@@ -1779,7 +1779,8 @@ marks without sound, leaves the music as it is.
   in the job's progress counters and is served as `encoder` on the render. The file is written next to its
   final name and renamed, to `projects/<slug>/library/renders/<render id>.mp4`; a render that does not finish
   is marked `failed` and leaves no file. The job fails with a stable code: `no_photos`, `engine_busy`,
-  `photo_unreadable`, `music_missing`, `timeout`, `encoder_unavailable`, `out_of_space`, `cancelled`,
+  `photo_unreadable`, `music_missing`, `filter_failed` (the filter graph of the render would not build or
+  run; not the pictures' fault), `timeout`, `encoder_unavailable`, `out_of_space`, `cancelled`,
   `store_unavailable` (the bucket that holds the pictures could not be reached).
 - **Stale renders.** A created output obeys the rules as they are when it is served. A render is stale when a
   photo it holds is no longer eligible (a rule added later, a trashed or hidden photo) or when it has fewer
