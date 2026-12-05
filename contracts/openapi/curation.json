@@ -44478,6 +44478,17 @@
             "title": "Member Id",
             "type": "string"
           },
+          "similarity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NearDupSimilarity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain similarity to the representative; null for the representative itself and for a run that did not record its cut."
+          },
           "thumbnail_url": {
             "title": "Thumbnail Url",
             "type": "string"
@@ -44487,6 +44498,7 @@
           "member_id",
           "is_representative",
           "cosine_to_rep",
+          "similarity",
           "thumbnail_url",
           "image_id",
           "crop_id",
@@ -44687,6 +44699,39 @@
           "finished_at"
         ],
         "title": "NearDupRunView",
+        "type": "object"
+      },
+      "NearDupSimilarity": {
+        "properties": {
+          "band": {
+            "description": "The member's plain band against the run's cut.",
+            "enum": [
+              "nearly_identical",
+              "very_similar",
+              "similar"
+            ],
+            "title": "Band",
+            "type": "string"
+          },
+          "percent": {
+            "description": "The meter fill, 0 to 100: where the cosine sits from the loosest cut a profile may set to identical.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "words": {
+            "description": "Served words for the band: \"Nearly identical\", \"Very similar\", \"Similar\".",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "band",
+          "words",
+          "percent"
+        ],
+        "title": "NearDupSimilarity",
         "type": "object"
       },
       "NearDupStatus": {

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
 from src.db.repos import photo_reads
+from src.domain import near_dup as rules
 from src.schemas.curation import near_duplicates as wire
 from src.services.curation.image_facts import member_thumbnail_url
 
@@ -53,12 +54,22 @@ def pins_to(representative_id: str, verdicts: Sequence[VerdictRow]) -> dict[str,
     return pins
 
 
+def similarity(cosine: float, cut: float) -> wire.NearDupSimilarity:
+    """A member's plain similarity to the representative, from the cut its run grouped at."""
+    band = rules.similarity_band(cosine, cut)
+    return wire.NearDupSimilarity(
+        band=band, words=rules.SIMILARITY_WORDS[band], percent=rules.similarity_percent(cosine)
+    )
+
+
 def member_view(
     level: wire.Level,
     row: tuple[str, bool, float],
     facts: Mapping[str, MemberFacts],
     pins: Mapping[str, wire.NearDupPin],
     keys: Mapping[str, str],
+    *,
+    cut: float | None,
 ) -> wire.NearDupMemberView:
     """One member as the page draws it; a member whose facts are gone shows no class or image."""
     member_id, is_representative, cosine = row
@@ -67,6 +78,7 @@ def member_view(
         member_id=member_id,
         is_representative=is_representative,
         cosine_to_rep=cosine,
+        similarity=None if is_representative or cut is None else similarity(cosine, cut),
         thumbnail_url=thumbnail_url(level, member_id, keys[member_id]),
         image_id=None if fact is None else fact.image_id,
         crop_id=member_id if level == 'item' else None,

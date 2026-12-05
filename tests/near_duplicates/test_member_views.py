@@ -71,6 +71,7 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
         {'c1': near_dup_repo.MemberFacts('i1', 'van', True)},
         {'c1': pin},
         {'c1': 'aaaaaaaaaaaa'},
+        cut=0.98,
     )
     assert (view.crop_id, view.image_id, view.class_name, view.in_holdout) == (
         'c1',
@@ -189,6 +190,10 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
     by_id = {m.member_id: m for m in after.members}
     assert by_id[other].decision == wire.NearDupPin(id=pinned.id, kind='different')
     assert by_id[group.representative_id].decision is None
+    assert by_id[group.representative_id].similarity is None
+    other_similarity = by_id[other].similarity
+    assert other_similarity is not None
+    assert other_similarity.words in {'Nearly identical', 'Very similar', 'Similar'}
     assert by_id[_w('a2')].in_holdout is True
     assert by_id[_w('a1')].in_holdout is False
     assert all(m.image_id == m.member_id and m.crop_id is None for m in after.members)

@@ -11,7 +11,7 @@ larger than the size guard split by complete linkage, the representative the mos
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -57,6 +57,34 @@ KEPT_SUPERSEDED_RUNS = 2
 def image_dedup_cosine(frame_model_key: str) -> float:
     """The seeded image-level dedup (and leak) cut of a project whose frame space is ``frame_model_key``."""
     return IMAGE_DEDUP_COSINE_BY_FRAME_MODEL.get(frame_model_key, DEFAULT_IMAGE_DEDUP_COSINE)
+
+
+SIMILARITY_WORDS: dict[str, str] = {
+    'nearly_identical': 'Nearly identical',
+    'very_similar': 'Very similar',
+    'similar': 'Similar',
+}
+
+
+def similarity_band(cosine: float, cut: float) -> str:
+    """The plain band of a member's cosine to its group's representative, read against the cut the run
+    grouped at: halfway from the cut to a perfect match and above is nearly identical, the cut and above
+    very similar, a member that joined through a neighbour below the cut similar."""
+    if cosine >= cut + (1.0 - cut) / 2:
+        return 'nearly_identical'
+    return 'very_similar' if cosine >= cut else 'similar'
+
+
+def similarity_percent(cosine: float) -> int:
+    """Where a cosine sits on a meter from the loosest cut a profile may set (0) to identical (100)."""
+    share = (cosine - MIN_LEAK_COSINE) / (1.0 - MIN_LEAK_COSINE)
+    return round(100 * min(1.0, max(0.0, share)))
+
+
+def purpose_cut(params: Mapping[str, Any], purpose: str) -> float | None:
+    """The cut a run grouped a purpose at (its ``params``); ``None`` for a run that did not record it."""
+    cut = params.get('dedup_cosine' if purpose == 'dedup' else 'leak_cosine')
+    return None if cut is None else float(cut)
 
 
 def order_pair(a: int, b: int) -> tuple[int, int]:

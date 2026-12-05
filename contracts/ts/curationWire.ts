@@ -344,6 +344,7 @@ export interface NearDupMemberView {
   member_id: string;
   is_representative: boolean;
   cosine_to_rep: number;
+  similarity: NearDupSimilarity | null;
   thumbnail_url: string;
   image_id: string | null;
   crop_id: string | null;
@@ -389,6 +390,12 @@ export interface NearDupRunView {
   holdout_absorbed: number;
   started_at: string;
   finished_at: string | null;
+}
+
+export interface NearDupSimilarity {
+  band: 'nearly_identical' | 'very_similar' | 'similar';
+  words: string;
+  percent: number;
 }
 
 export interface NearDupStatus {

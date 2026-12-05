@@ -26,7 +26,7 @@ from src.db.repos import (
     photos,
 )
 from src.db.session import project_tx
-from src.domain import claim_builders
+from src.domain import claim_builders, near_dup as rules
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation import near_duplicates as wire
@@ -371,7 +371,7 @@ def empty_reason_text(
 ) -> str:
     """Why a run's page is empty: the cut and how many members were compared, plus the members
     that could not be (no vector), which is the usual reason a run compared fewer than exist."""
-    cut = run.params.get('dedup_cosine' if purpose == 'dedup' else 'leak_cosine')
+    cut = rules.purpose_cut(run.params, purpose)
     noun = 'images' if level == 'image' else 'items'
     text = f'0 {purpose} groups at cosine {cut} among {run.members_scored} {noun}'
     if without_vector:
@@ -410,10 +410,11 @@ async def group(
         keyed_facts = await repo.member_facts(session, project, level, wire_ids)
         keys = await member_views.cache_keys(session, project, level, list(wire_ids.values()))
     facts = {wire_ids[k]: f for k, f in keyed_facts.items()}
+    cut = None if current is None else rules.purpose_cut(current.params, summary.purpose)
     pins = member_views.pins_to(representative, pinned)
     return wire.NearDupGroupDetail(
         group=_summary_view(level, summary, wire_ids, keys),
-        members=[member_views.member_view(level, m, facts, pins, keys) for m in members],
+        members=[member_views.member_view(level, m, facts, pins, keys, cut=cut) for m in members],
     )
 
 
