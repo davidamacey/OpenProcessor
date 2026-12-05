@@ -7,6 +7,9 @@
 // pipeline that produces nothing never looks again. ServerContext::TryCancel may be called from
 // another thread and makes a blocked Write return false
 // (https://grpc.github.io/grpc/cpp/classgrpc_1_1_server_context_base.html).
+//
+// The same hook serves the Cancel call: a stale call of a video that a job restarts must end at
+// once, not after the idle timeout, so cancel_video() cancels the contexts of that video's calls.
 #pragma once
 
 #include <grpcpp/grpcpp.h>
@@ -45,6 +48,11 @@ class IdleWatch {
    private:
     IdleWatch& watch_;
   };
+
+  // Cancels the context of every watched call of `video_ref` (a Cancel request); the calls end as a
+  // client that went away would, so one blocked in a write returns too. Not counted as idle
+  // releases.
+  void cancel_video(const std::string& video_ref);
 
   // Calls cancelled for lack of progress since start.
   [[nodiscard]] std::uint64_t released() const { return released_.load(); }

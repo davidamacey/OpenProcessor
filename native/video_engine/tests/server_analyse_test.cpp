@@ -269,6 +269,48 @@ TEST(IdleRelease, AClientThatNeverReadsDoesNotHoldASlotForever) {
   EXPECT_FALSE(reader->Finish().ok());
 }
 
+// A job that restarts a video cancels its stale call first. The stale call is blocked writing to a
+// client that does not read, where only a cancelled context reaches it (the idle timeout is the
+// default, ten minutes): Cancel must end it at once so the retry is admitted.
+TEST(Cancel, EndsACallBlockedWritingToAClientThatDoesNotRead) {
+  ServerFixture fixture(4, 0);
+  ::grpc::ClientContext context;
+  const auto reader = fixture.stub->Analyse(&context, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s));
+  for (int i = 0; i < 48; ++i) {
+    fixture.pipeline.sink("v1").on_still(still_at(i, 1024 * 1024));
+  }
+  std::this_thread::sleep_for(500ms);
+  ::grpc::ClientContext cancel_context;
+  v1::CancelRequest request;
+  request.set_video_ref("v1");
+  v1::CancelReply reply;
+  EXPECT_TRUE(fixture.stub->Cancel(&cancel_context, request, &reply).ok());
+  EXPECT_TRUE(fixture.pipeline.wait_cancelled("v1", 5s));
+  EXPECT_TRUE(fixture.wait_slots_free(4));
+  EXPECT_EQ(fixture.server->service().counts().idle_releases_total, 0U);
+  context.TryCancel();
+  EXPECT_FALSE(reader->Finish().ok());
+}
+
+TEST(Analyse, ARetryOfAVideoAlreadyInTheEngineIsRefusedAlreadyExistsUntilItsCallEnds) {
+  ServerFixture fixture;
+  StreamCall first(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s));
+  StreamCall retry(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(retry.ended_within(5s));
+  EXPECT_EQ(retry.status().error_code(), ::grpc::StatusCode::ALREADY_EXISTS);
+  ::grpc::ClientContext context;
+  v1::CancelRequest request;
+  request.set_video_ref("v1");
+  v1::CancelReply reply;
+  EXPECT_TRUE(fixture.stub->Cancel(&context, request, &reply).ok());
+  ASSERT_TRUE(first.ended_within(5s));
+  ASSERT_TRUE(fixture.wait_slots_free(4));
+  StreamCall again(*fixture.stub, valid_request("v1"));
+  EXPECT_TRUE(fixture.pipeline.wait_started("v1", 5s)) << "the video was not admitted after Cancel";
+}
+
 TEST(Drain, EndsARunningVideoAtItsNextWindowEnd) {
   ServerFixture fixture;
   StreamCall call(*fixture.stub, valid_request("v1"));
