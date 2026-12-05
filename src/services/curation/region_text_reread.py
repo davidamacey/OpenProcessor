@@ -36,7 +36,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.app.resources import AppResources
+from src.app.resources import job_frame_engine_pool
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.items import lock_items
 from src.db.repos.region_text import finish_run, open_run
@@ -287,11 +287,8 @@ async def run_reread_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[s
             return {'skipped': 1}
         run_id, after, counts = await _open_or_resume(ctx, project, plan)
         engine = await ctx.client(ENGINE_CLIENT)
-        AppResources.frame_engine_pool = engine
-        try:
+        with job_frame_engine_pool(engine):
             outcome = await _read_pages(ctx, project, plan, run_id, after, counts)
-        finally:
-            AppResources.frame_engine_pool = None
         if outcome is not None:
             return outcome
         async with ctx.session() as session:

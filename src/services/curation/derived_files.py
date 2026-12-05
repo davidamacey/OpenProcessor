@@ -12,6 +12,7 @@ caller that sends the picture on.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -153,15 +154,31 @@ async def _poster_file(photo: DerivedPhoto) -> PhotoFile:
     raise FileNotFoundError(photo.image_path)
 
 
-async def _fingerprinted(photo: DerivedPhoto, key: str) -> PhotoFile:
+def _read_failure(photo: DerivedPhoto, answer: photo_path_errors.PhotoPathError) -> Exception:
+    """What a front answer that is an error means for the render of ``photo``."""
+    if answer.kind == 'not_found':
+        return FileNotFoundError(photo.image_path)
+    return DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
+
+
+def _source_key(photo: DerivedPhoto) -> str:
     try:
-        [answer] = await photo_path.get_photo_path_client().fingerprint([key])
+        return photo.storage_key or photo_path_keys.file_key(photo.image_path)
+    except photo_path_keys.UnservablePathError as exc:
+        raise FileNotFoundError(photo.image_path) from exc
+
+
+async def _fingerprints(keys: Sequence[str]) -> list[ContentRef | photo_path_errors.PhotoPathError]:
+    try:
+        return await photo_path.get_photo_path_client().fingerprint(keys)
     except photo_path_errors.PhotoPathUnavailableError as exc:
         raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
+
+
+async def _fingerprinted(photo: DerivedPhoto, key: str) -> PhotoFile:
+    [answer] = await _fingerprints([key])
     if isinstance(answer, photo_path_errors.PhotoPathError):
-        if answer.kind == 'not_found':
-            raise FileNotFoundError(photo.image_path)
-        raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
+        raise _read_failure(photo, answer)
     return PhotoFile(key, answer)
 
 
@@ -170,20 +187,38 @@ async def _source_file(photo: DerivedPhoto) -> PhotoFile:
     them, else as the front reports it. A video row is read through its poster (:func:`_poster_file`)."""
     if photo.media_kind == 'video':
         return await _poster_file(photo)
-    try:
-        key = photo.storage_key or photo_path_keys.file_key(photo.image_path)
-        if photo.content is not None:
-            return PhotoFile(key, photo.content)
-        [answer] = await photo_path.get_photo_path_client().fingerprint([key])
-    except photo_path_errors.PhotoPathUnavailableError as exc:
-        raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
-    except photo_path_keys.UnservablePathError as exc:
-        raise FileNotFoundError(photo.image_path) from exc
-    if isinstance(answer, photo_path_errors.PhotoPathError):
-        if answer.kind == 'not_found':
-            raise FileNotFoundError(photo.image_path)
-        raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
-    return PhotoFile(key, answer)
+    key = _source_key(photo)
+    if photo.content is not None:
+        return PhotoFile(key, photo.content)
+    return await _fingerprinted(photo, key)
+
+
+async def photos_with_content(photos: Sequence[DerivedPhoto]) -> list[DerivedPhoto | Exception]:
+    """``photos`` each carrying its content, in order: the front is asked once for every photo that has
+    none, where :func:`_source_file` would ask once per photo. A photo whose file the front cannot read
+    comes back as the error its render would raise (``FileNotFoundError``, :class:`DerivedRenderError`).
+    A video row is returned as it is: it is read through its poster.
+
+    Raises:
+        DerivedBusyError: the photo front is unavailable.
+    """
+    out: list[DerivedPhoto | Exception] = list(photos)
+    asked: list[tuple[int, str]] = []
+    for position, photo in enumerate(photos):
+        if photo.content is not None or photo.media_kind == 'video':
+            continue
+        try:
+            asked.append((position, _source_key(photo)))
+        except FileNotFoundError as exc:
+            out[position] = exc
+    answers = await _fingerprints([key for _, key in asked]) if asked else []
+    for (position, _), answer in zip(asked, answers, strict=True):
+        out[position] = (
+            _read_failure(photos[position], answer)
+            if isinstance(answer, photo_path_errors.PhotoPathError)
+            else dataclasses.replace(photos[position], content=answer)
+        )
+    return out
 
 
 @asynccontextmanager
@@ -244,6 +279,21 @@ def _crop_key(photo: DerivedPhoto, cut: CropCut) -> str:
     return crop_key(current_project_key(), photo.image_id, cut.name)
 
 
+async def missing_cuts(
+    items: Sequence[tuple[DerivedPhoto, Sequence[CropCut]]],
+) -> list[list[CropCut]]:
+    """For each ``(photo, cuts)``, the cuts whose file is not in the store, in the order of ``cuts``:
+    one read of the store for every cut of every photo, so a job that walks many photos finds the
+    ones that need the engine without a read each."""
+    absent = set(await _missing([_crop_key(p, c) for p, cuts in items for c in cuts]))
+    out: list[list[CropCut]] = []
+    position = 0
+    for _, cuts in items:
+        out.append([cut for i, cut in enumerate(cuts, start=position) if i in absent])
+        position += len(cuts)
+    return out
+
+
 async def missing_crop_cuts(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[CropCut]:
     """The ``cuts`` of ``photo`` whose file is not in the store, in the order of ``cuts``.
 
@@ -251,8 +301,8 @@ async def missing_crop_cuts(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> lis
     files a call wrote (a job that forgets them afterwards) reads it first. Blocking store reads run in
     a worker thread.
     """
-    missing = await _missing([_crop_key(photo, cut) for cut in cuts])
-    return [cuts[i] for i in missing]
+    [missing] = await missing_cuts([(photo, cuts)])
+    return missing
 
 
 async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[str]:
@@ -408,6 +458,8 @@ __all__ = [
     'crop_thumbnail_store_key',
     'derived_bytes',
     'derived_stored_file',
+    'missing_cuts',
+    'photos_with_content',
     'rendition_for',
     'rendition_store_key',
     'served_file',

@@ -1,7 +1,9 @@
 """Shared application resources (managed by the lifespan)."""
 
 import asyncio
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 from src.clients.triton_pool_core import AsyncTritonPool
 
@@ -63,3 +65,16 @@ def get_frame_engine_pool() -> AsyncTritonPool:
     if AppResources.frame_engine_pool is None:
         raise RuntimeError('frame engine pool not initialized. Call during lifespan.')
     return AppResources.frame_engine_pool
+
+
+@contextmanager
+def job_frame_engine_pool(pool: AsyncTritonPool) -> Iterator[None]:
+    """Make ``pool`` (opened by the job for its own event loop) the frame-engine pool of the derived-file
+    readers for the body of the job. A Celery job has no lifespan, and a reader that finds no pool opens
+    and closes one per call; a job that renders many files holds one for the whole run instead. A job
+    process runs one job at a time (a library worker is ``-c 1 --max-tasks-per-child=1``)."""
+    AppResources.frame_engine_pool = pool
+    try:
+        yield
+    finally:
+        AppResources.frame_engine_pool = None
