@@ -58,6 +58,8 @@ def video_row(**over: Any) -> dict[str, Any]:
         'frame_rate': 29.97,
         'storyboard': None,
         'taken_local': '2023-10-10T14:00:00',
+        'content_sha256': bytes.fromhex('ab12' * 16),
+        'imohash': bytes.fromhex('cd34' * 8),
     }
     return {**row, **over}
 
@@ -126,6 +128,8 @@ class World:
     """Whether the library's created rules keep the video (a person rule leaves it out when false)."""
     calls: list[str] = field(default_factory=list)
     point_args: dict[str, Any] = field(default_factory=dict)
+    poster_t_s: float | None = None
+    """The second the analysis cut the poster from (``library_videos.poster_t_s``); null until it made one."""
 
 
 def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
@@ -161,7 +165,7 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         return SimpleNamespace(location_policy=world.policy)
 
     async def analysis_row(*_a: Any) -> Any:
-        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None, None)
+        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None, world.poster_t_s)
 
     async def visible_photo_keys(_session: Any, _project: Any, keys: Any) -> list[int]:
         world.calls.append('view')
