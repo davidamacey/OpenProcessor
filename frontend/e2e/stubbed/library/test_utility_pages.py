@@ -164,6 +164,7 @@ def test_duplicates_lists_groups_and_opens_one(stub, page, app_url):
     groups = page.get_by_test_id('duplicate-group')
     expect(groups).to_have_count(3)
     expect(groups.first).to_contain_text('4 photos')
+    expect(page.get_by_test_id('duplicates-page')).to_contain_text('of similar photos')
     groups.first.click()
     expect(page.get_by_test_id('near-dup-group-modal')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     page.keyboard.press('Escape')
@@ -257,6 +258,15 @@ def test_duplicates_has_no_axe_violations(stub, page, app_url, width):
     serve_duplicates(stub)
     _open(page, app_url, 'duplicates', 'duplicate-groups', {'width': width, 'height': 900})
     _axe(page)
+
+
+def test_duplicates_start_at_two_columns_on_a_phone(stub, page, app_url):
+    serve_duplicates(stub)
+    _open(page, app_url, 'duplicates', 'duplicate-groups', {'width': 430, 'height': 900})
+    lefts = page.get_by_test_id('duplicate-group').evaluate_all(
+        'els => els.map((e) => Math.round(e.getBoundingClientRect().left))'
+    )
+    assert len(set(lefts)) == 2, lefts
 
 
 @pytest.mark.parametrize('width', [1440, 430])

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Duplicates: the groups of photos that are the same picture, largest first, each opening
+   * Duplicates: the groups of photos that look alike, largest first, each opening
    * the near-duplicate group dialog: a gallery to compare the members, choose the one to keep and
    * trash the rest, and the "same" or "different" decisions. The open group is the `group` query
    * parameter, so Back from a photo opened large returns to the group. The pictures lie in
@@ -22,6 +22,7 @@
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
   import { focusNear } from '$lib/actions/focusNear';
   import { plural } from '$lib/format/plural';
+  import { DEFAULT_RUNG } from '$lib/library/tileLadder';
   import { pictureSet } from '$lib/library/thumbnailSet';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
@@ -30,6 +31,8 @@
   /** The narrowest a group's picture may be at the middle rung, before the slider moves it. */
   const GROUP_WIDTH = 220;
   const tile = $derived(tileSizeStore.px('duplicates', GROUP_WIDTH));
+  // On a phone the pictures start two to a row (45vw each); a larger rung of the slider lifts that.
+  const phoneTwoUp = $derived(tileSizeStore.rung('duplicates') <= DEFAULT_RUNG);
 
   const ctl = createNearDupPageController();
   const openId = $derived(page.url.searchParams.get('group'));
@@ -75,12 +78,17 @@
   }
 </script>
 
-<PageShell width="full" data-testid="duplicates-page" style="--tile-size:{tile}px">
+<PageShell
+  width="full"
+  class={phoneTwoUp ? 'max-sm:[--tile-cap:45vw]' : ''}
+  data-testid="duplicates-page"
+  style="--tile-size:min({tile}px, var(--tile-cap, 100vw))"
+>
   <PageHeader
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
-      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of identical photos. Open one to pick the keeper.`
+      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of similar photos. Open one to pick the keeper.`
       : undefined}
   >
     {#snippet actions()}
@@ -128,7 +136,7 @@
       icon="duplicates"
       title={ctl.emptyTitle ?? 'No duplicates found'}
       description={ctl.emptyReason ??
-        'Photos that are the same picture are grouped here so you can keep one.'}
+        'Photos that look alike are grouped here so you can keep one.'}
     >
       {#snippet action()}
         <Button
