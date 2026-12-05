@@ -184,7 +184,7 @@ def _also(scope: ShareScope) -> query.Also:
 async def _query_page(
     session: AsyncSession, scope: ShareScope, cursor: str | None, limit: int
 ) -> tuple[list[int], str | None, Total]:
-    """An album in its own sort, or a partner's library in the taken order (dated, then undated), by the one
+    """An album in its own sort, or a partner's library in the taken order (newest first, undated last), by the one
     query builder with the share rule appended."""
     lib = await query.library_scope(session, scope.project_id)
     if isinstance(scope.source, PartnerLibrary):
