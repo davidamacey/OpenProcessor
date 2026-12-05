@@ -54,3 +54,26 @@ def test_menu_screens_and_no_overflow_at_430(stub, page, app_url):
     box = body.bounding_box()
     assert box is not None and box['x'] >= 0 and box['x'] + box['width'] <= 430, box
     assert page.evaluate('document.documentElement.scrollWidth') <= 430
+
+
+def test_menu_switches_on_the_served_built_in_vlm_in_one_click(stub, page, app_url):
+    serve_loop(stub, 'completed')
+    state = {'source': 'off', 'active': {'name': None, 'revision': None}}
+    stub.on('GET', r'/vlm/endpoints/active(\?|$)', lambda _r, _m: (200, state))
+    stub.on(
+        'GET',
+        r'/vlm/endpoints(\?|$)',
+        {'endpoints': [{'name': 'env', 'source': 'env', 'display_name': 'Built-in'}]},
+    )
+
+    def activate(_r, _m):
+        state.update({'source': 'env', 'active': {'name': 'env', 'revision': None}})
+        return 200, state
+
+    stub.on('POST', r'/vlm/endpoints/env/activate$', activate)
+    page.goto(f'{app_url}{PATH}')
+    page.get_by_test_id('vlm-menu-toggle').click()
+    expect(page.get_by_test_id('vlm-menu-assist')).to_be_disabled(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('vlm-menu-use-builtin').click()
+    expect(page.get_by_test_id('vlm-menu-assist')).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('vlm-menu-use-builtin')).to_have_count(0)
