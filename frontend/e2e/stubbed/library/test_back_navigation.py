@@ -60,7 +60,8 @@ def test_the_map_is_in_the_address_and_back_from_a_cell_returns_to_that_view(stu
     serve_search(stub)
     serve_map(stub)
     page.set_viewport_size(DESKTOP)
-    page.goto(f'{app_url}{MAP_ADDRESS}')
+    with page.expect_response(lambda r: '/map/cells' in r.url, timeout=ACTION_TIMEOUT_MS):
+        page.goto(f'{app_url}{MAP_ADDRESS}')
     page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
     wait_for_paint(page)
     # the map writes where it is, without adding a history entry
