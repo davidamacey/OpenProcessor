@@ -5,6 +5,7 @@ import MemoryPlayer from './MemoryPlayer.svelte';
 import { clipSources } from './clipSources';
 import { warmPictures } from './pictureWarmup';
 import { cropTransform } from './timelineFrames';
+import type { TimelineDocument } from '$contracts/ts/libraryWire';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./pictureWarmup', () => ({ warmPictures: vi.fn() }));
@@ -12,7 +13,7 @@ vi.mock('./clipSources', () => ({
   clipSources: vi.fn().mockResolvedValue({ v1: { hls: null, file: '/v1/file.mp4' } }),
 }));
 
-const timeline = {
+const timeline: TimelineDocument = {
   version: 1,
   preset: 'landscape_1080p',
   fps: 30,
@@ -26,7 +27,7 @@ const timeline = {
       duration_s: 3,
       transition: 'cut',
       transition_s: 0,
-      motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1] },
+      motion: { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' },
       chapter_title: null,
       caption: null,
     },
