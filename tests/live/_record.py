@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from scripts.curation.seed_live_harness import COHORTS, seed_crop_id
 
 from ._compose import psql
-from .conftest import PROJECT_SLUG, VERIFY_DATA_DIR, all_crops
+from .conftest import PROJECT_SLUG, VERIFY_DATA_DIR
 
 
 if TYPE_CHECKING:
@@ -43,11 +43,6 @@ def history(api_client: Any, crop_id: str) -> list[dict[str, Any]]:
     assert resp.status_code == 200, resp.text
     entries: list[dict[str, Any]] = resp.json()['entries']
     return entries
-
-
-def listed_crops(api_client: Any, **params: Any) -> list[dict[str, Any]]:
-    """Every crop the default project lists for ``params`` (``GET /crops``, cursor followed)."""
-    return all_crops(api_client, '', **params)
 
 
 def placement(crop_id: str, slug: str = PROJECT_SLUG) -> dict[str, Any]:

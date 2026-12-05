@@ -180,16 +180,3 @@ class ScriptedProducts:
             faces_error=self.faces_error.get(photo) if faces else None,
             ocr=scripted.get('ocr') if ocr else None,
         )
-
-
-def install_scripted(
-    monkeypatch: pytest.MonkeyPatch,
-    script: dict[Any, dict[str, Any]],
-    *,
-    fail: dict[Any, Exception] | None = None,
-    faces_error: dict[Any, str] | None = None,
-) -> ScriptedProducts:
-    """Put a scripted ``core_products`` in place for this test."""
-    scripted = ScriptedProducts(script, fail=fail, faces_error=faces_error)
-    monkeypatch.setattr(engine_inference, 'core_products', scripted)
-    return scripted
