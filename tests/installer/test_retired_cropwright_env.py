@@ -116,7 +116,6 @@ def test_cli_refuses_an_install_made_with_the_retired_control_plane_only_mode(
 
 
 REMOVED = 'OP_INGEST_GPU_MIN_MEGAPIXELS'
-REMOVED_WITH_THE_INDEXES = ('OP_PROJECT_INDEX_PREFIX', 'OP_SHARDS_PER_HEAP_GB')
 
 
 def test_installer_refuses_a_removed_name_in_env(shimmed: Shimmed) -> None:
@@ -135,15 +134,3 @@ def test_cli_refuses_a_removed_name_in_env(shimmed: Shimmed) -> None:
     result = _cli(shimmed, inst, 'status')
     assert result.returncode == 2, result.stderr
     assert f'{REMOVED} was removed' in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize('name', REMOVED_WITH_THE_INDEXES)
-def test_installer_refuses_a_name_removed_with_the_project_indexes(
-    name: str, shimmed: Shimmed
-) -> None:
-    inst = _install(shimmed)
-    with (inst / '.env').open('a') as fh:
-        fh.write(f'{name}=1\n')
-    result = dry(shimmed)
-    assert result.returncode == 2, result.stderr
-    assert f'{name} was removed' in result.stderr

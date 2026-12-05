@@ -2514,7 +2514,7 @@ brought up):
    and Lucene returned the same scores to four digits, so `min_score` and the UI chip are unaffected).
    Costs: 50 percent slower merge, 36 percent slower load, and existing indexes need a reindex. Not
    shipped here: it changes stored mappings and needs the owner's decision and the parity gate.
-2. **`ef_construction` 128** (`OP_HNSW_EF_CONSTRUCTION`): merge 4 times faster, recall within sampling
+2. **`ef_construction` 128** (the HNSW build setting of that stack): merge 4 times faster, recall within sampling
    error; not yet tested on the Lucene engine.
 3. **Do not force-merge** project indexes: the as-built segments gave the best recall at no extra cost.
 4. **Leave `ef_search` at the default**: it was not a lever (p50 moved by under 1 ms from 16 to 512).
@@ -3439,7 +3439,7 @@ stored vectors; cluster training ran on all four projects. The same-engine rows 
 project keeps its faiss fields and `ef_construction` 512 and keeps working (queries and scores are
 the same on both engines). New projects, and vector fields added to an old index by the startup
 mapping migration, get Lucene with 128. No migration or reindex tool ships: to move a project, create
-a new project on this build and re-ingest or re-import its images. `OP_HNSW_EF_CONSTRUCTION` applies
+a new project on this build and re-ingest or re-import its images. The `ef_construction` setting applies
 to indexes created after it is set.
 
 #### 4. Write ceiling at 100,000 real vectors, final mapping

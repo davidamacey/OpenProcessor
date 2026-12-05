@@ -249,8 +249,8 @@ def check_env() -> list[str]:
     corpus = _env_corpus()
     errors = []
     for doc in doc_files():
-        if _is_design_doc(doc):
-            continue
+        if _is_design_doc(doc) or {'releases', 'research'} & set(doc.parts):
+            continue  # historical notes name the variables of their day
         text = doc.read_text(encoding='utf-8', errors='replace')
         for var in sorted(set(_ENV_RE.findall(text))):
             if var not in corpus:

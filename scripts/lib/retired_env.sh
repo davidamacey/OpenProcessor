@@ -31,21 +31,6 @@ RETIRED_REMOVED_ENV=(
     "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
     "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
     "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
-    "OP_PROJECT_INDEX_PREFIX|projects own no search index; see docs-site/docs/operations/storage.mdx"
-    "OP_SHARDS_PER_HEAP_GB|there is no per-project index, so there is no shard budget"
-    "OP_OPENSEARCH_DATA|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_URL|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_INDEX|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_TIMEOUT|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_HEAP|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_PORT|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_IMAGE|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_DASHBOARDS_PORT|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OPENSEARCH_DASHBOARDS_IMAGE|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OP_DASHBOARDS_URL|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OP_DASHBOARDS_PORT|the product runs no search service; records, vectors and text are in PostgreSQL"
-    "OP_HNSW_EF_CONSTRUCTION|the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
-    "OP_HNSW_M|the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE

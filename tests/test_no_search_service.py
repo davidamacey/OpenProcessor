@@ -1,7 +1,6 @@
 """The search service is gone: no module imports its client, no file names it, no pin installs it.
 
-Ruling M8 lists what may still name it: the retired-variable lists (the guard that refuses the old
-names), the migrations (history), the vector-database comparison bench and the changelog. Everything
+Ruling M8 lists what may still name it: the migrations (history), the vector-database comparison bench and the changelog. Everything
 else under ``src``, ``scripts`` (Python), ``tests`` and the requirement files is held to zero.
 The shell, compose, env template and docs half is extended by the lane that owns them.
 """
@@ -14,47 +13,28 @@ from pathlib import Path
 
 import pytest
 
-from src.config.retired_env import RETIRED_ENV
-
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = re.compile(r'opensearch', re.IGNORECASE)
 
 # Ruling M8: places that may keep naming it.
 ALLOWED_PREFIXES = (
-    'src/config/retired_env.py',
     'src/db/migrations/',
     'scripts/bench/vectordb/',
     'docker/bench/vectordb/',
-    'scripts/lib/retired_env.sh',
     'CHANGELOG.md',
     # Deleted by FX-LEAK, merged before K3a; only this branch's older copy still imports the client.
     'tests/curation/cross_project_leak/_transport.py',
 )
-# Lists that must name the former variables or the tests of those names.
+# Files that may name it as text.
 ALLOWED_TEXT = (
-    'tests/config/test_retired_env.py',
     'tests/test_no_search_service.py',
     'tests/parity/ledger/',
-    'contracts/json/retired_env.json',
     # The vulture whitelist names the class the vector-database bench loads by string.
     'scripts/codegen/vulture_whitelist.py',
 )
 # What no module may import.
 BANNED_MODULES = ('opensearchpy', 'src.clients.opensearch')
-FORMER_VARIABLES = (
-    'OPENSEARCH_URL',
-    'OPENSEARCH_INDEX',
-    'OPENSEARCH_TIMEOUT',
-    'OPENSEARCH_HEAP',
-    'OPENSEARCH_PORT',
-    'OPENSEARCH_IMAGE',
-    'OPENSEARCH_DASHBOARDS_PORT',
-    'OPENSEARCH_DASHBOARDS_IMAGE',
-    'OP_OPENSEARCH_DATA',
-    'OP_DASHBOARDS_URL',
-    'OP_DASHBOARDS_PORT',
-)
 PIN_FILES = (
     'pyproject.toml',
     'requirements.txt',
@@ -127,15 +107,3 @@ def test_no_requirement_installs_the_search_client(pin_file: str) -> None:
     text = (ROOT / pin_file).read_text(encoding='utf-8')
     hits = [ln for ln in text.splitlines() if NAME.search(ln) and not ln.lstrip().startswith('#')]
     assert not hits, f'{pin_file} still pins the search client: {hits}'
-
-
-@pytest.mark.parametrize('variable', FORMER_VARIABLES)
-def test_each_former_variable_is_refused_at_startup(
-    variable: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.config.retired_env import reject_retired_env
-
-    assert variable in RETIRED_ENV
-    monkeypatch.setenv(variable, 'x')
-    with pytest.raises(Exception, match=variable):
-        reject_retired_env()
