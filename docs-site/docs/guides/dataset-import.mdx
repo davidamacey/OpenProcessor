@@ -105,8 +105,10 @@ The response has `format`, `root`, `source_sha`, `import_key`, `splits`, `totals
 `blocking`, `force_allowed` and `estimate`. `totals.images_already_indexed` counts the images
 whose exact bytes a photo of the project already holds (by content, whatever the file name or
 folder). For COCO with explicit files add
-`"coco_annotations": [{"path": "annotations/instances_train.json", "images_dir": "images/train", "split": "train"}]`
-to `source`.
+`"coco_annotations": [{"path": "/data/source/my_dataset/annotations/instances_train.json", "images_dir": "/data/source/my_dataset/images/train", "split": "train"}]`
+to `source`. Write each `path` and `images_dir` as an absolute path under a configured source
+root: the server checks every path against the roots and answers 422 `dataset_path_not_allowed`
+for one outside them, a relative path included.
 
 ## Options
 
