@@ -124,6 +124,9 @@ class Stub:
         # the stub, not the app under test — recorded and asserted on so it
         # fails the test loudly instead of the route just hanging.
         self.handler_errors: list[str] = []
+        # A test that proves a page asks the API nothing sets this; the check that a stub fired
+        # (a wrong prefix would pass silently) is then replaced by `unhandled == []`.
+        self.expects_no_requests = False
         # A request that carried more than one content-type value (the same name sent twice,
         # which the browser joins as `application/json, application/json`). A real FastAPI
         # then reads the JSON body as a string and answers 422, so the stub answers 415 and
@@ -638,7 +641,7 @@ class Stub:
             f'request(s) sent more than one content-type value: {self.bad_content_types}'
         )
         assert self.unhandled == [], f'unhandled request(s) hit the stub: {self.unhandled}'
-        assert self.handled, (
+        assert self.handled or self.expects_no_requests, (
             'no stubbed request was ever hit — an API-prefix change or route '
             'mismatch would otherwise pass silently (see R2 in the test audit)'
         )

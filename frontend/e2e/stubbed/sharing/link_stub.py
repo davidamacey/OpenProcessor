@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from fixtures.contract import fill
 from fixtures.wire import library_model
 from harness.constants import TRANSPARENT_GIF
 
@@ -151,7 +152,7 @@ def serve_link(
         )
 
     def start_zip(_request: Any, _m: Any) -> Any:
-        return 202, library_model(
+        return 202, fill(
             'JobRefWire', kind='share_zip', kind_label='Zip', id=ZIP_ID, label='Zip of the link'
         )
 

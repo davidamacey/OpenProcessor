@@ -65,6 +65,7 @@ def test_an_expired_link_shows_its_served_sentence(stub, page, app_url):
 
 def test_an_address_with_no_key_posts_nothing(stub, page, app_url):
     site = serve_link(stub)
+    stub.expects_no_requests = True
     _open(page, app_url, '/s/', 'link-no-key')
     assert site.open_bodies == []
 
