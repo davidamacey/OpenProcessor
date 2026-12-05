@@ -4,8 +4,8 @@
    * place of the chapters and the preview plays the draft. Save, Dismiss and Restore change the
    * memory's state with an Undo; Make video opens the render dialog. A memory still collecting
    * photos can be finished now; a saved one that has new photos is refreshed on request, as a
-   * job. The person's note, the facts, the reason it is shown today, titles, times and order are
-   * the server's.
+   * job. The person's note, the facts, why it was made and what it is about, the reason it is shown
+   * today, titles, times and order are the server's.
    */
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
@@ -41,6 +41,7 @@
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
+  import MemoryWhy from './MemoryWhy.svelte';
   import TitleSuggestion from './TitleSuggestion.svelte';
   import {
     MAKE_PRINT_LABEL,
@@ -446,6 +447,7 @@
         />
       {:else}
         <div class="flex flex-col gap-2">
+          <MemoryWhy why={memory.why} about={memory.about} />
           <MemoryFacts facts={memory.facts} />
           <NoteBox
             value={memory.note ?? ''}
