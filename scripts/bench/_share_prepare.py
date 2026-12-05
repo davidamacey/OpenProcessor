@@ -152,7 +152,10 @@ def prepare_shares(
             f'grant {name}',
         )
         world.ids.setdefault('grants', {})[name] = str(grant.pick('grant_id'))
-    group = sw.need(owner.send('POST', f'{w.U}/groups', json={'name': 'ek15 family'}), 'group')
+    group = sw.need(
+        owner.send('POST', f'{w.U}/groups', json={'name': f'ek15 family {world.projects["main"]}'}),
+        'group',
+    )
     world.ids['group_id'] = str(group.pick('group_id'))
     member = world.accounts['member']['user_id']
     sw.need(
