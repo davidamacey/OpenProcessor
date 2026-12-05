@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0050_ingest_source_errors_index'
+HEAD = '0051_knowledge_graph'
 
 
 def test_there_is_exactly_one_head() -> None:

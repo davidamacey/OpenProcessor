@@ -137,6 +137,14 @@ CATALOGUE: tuple[Entry, ...] = (
         'event_meanings',
         'meaning_keep_out',
     ),
+    # the memories knowledge graph: a relation goes with either of its two entities (a forgotten person takes
+    # every relation at both ends in the same transaction), a place, group or holiday's details with their
+    # entity; relations hold event keys and counts, never photo keys
+    Entry('entity_relations', 'src_key', 'cascade', 'entities'),
+    Entry('entity_relations', 'dst_key', 'cascade', 'entities'),
+    *_entries(
+        'cascade', 'entities', 'entity_key', 'place_details', 'group_details', 'holiday_details'
+    ),
     # chapter 8: a person's birth date and a memory's surfacing log follow their entity (a note is the
     # ``entity_state.note`` column and goes with ``entity_state``); the photos stay
     *_entries('cascade', 'entities', 'entity_key', 'person_details', 'memory_surfaced'),

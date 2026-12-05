@@ -291,6 +291,7 @@ _KEEP: Final = (
     # keyed by entity, not by photo content
     'entities', 'event_details', 'event_meanings', 'meaning_details', 'person_details',
     'person_links', 'person_share_optouts', 'album_shares', 'memory_title_drafts',
+    'entity_relations', 'place_details', 'group_details', 'holiday_details',
     # a phone's reading of a photo (chapter 17): a second opinion beside the server's values, replaced by
     # the phone's next reading of the photo (one row per photo and kind)
     'phone_hints',
