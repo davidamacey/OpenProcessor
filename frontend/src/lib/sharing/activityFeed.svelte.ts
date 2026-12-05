@@ -26,6 +26,8 @@ export class ActivityFeed {
   commentsEnabled = $state(true);
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   error = $state<unknown>(null);
+  moreBusy = $state(false);
+  moreError = $state<unknown>(null);
   #after = $state<string | null>(null);
   #likes = $state.raw<Record<string, string>>({});
   readonly shareId: string;
@@ -52,11 +54,20 @@ export class ActivityFeed {
     }
   }
 
+  /** Reads the next page and appends it; a failure is kept in `moreError` for the list's foot. */
   async more(): Promise<void> {
-    if (this.#after === null) return;
-    const got = await getShareActivity(this.shareId, this.#after);
-    this.items = [...this.items, ...got.items];
-    this.#after = got.next_after;
+    if (this.#after === null || this.moreBusy) return;
+    this.moreBusy = true;
+    this.moreError = null;
+    try {
+      const got = await getShareActivity(this.shareId, this.#after);
+      this.items = [...this.items, ...got.items];
+      this.#after = got.next_after;
+    } catch (e) {
+      this.moreError = e;
+    } finally {
+      this.moreBusy = false;
+    }
   }
 
   /** A comment on the album (`imageId` null) or on one photo. Throws the served refusal. */

@@ -51,6 +51,22 @@ describe('ActivityFeed', () => {
     expect(feed.hasMore).toBe(false);
   });
 
+  it('keeps the failure of a later page for the foot of the list, and a retry reads it', async () => {
+    vi.mocked(getShareActivity)
+      .mockResolvedValueOnce(page([item()], { next_after: 'c1' }) as never)
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce(page([item({ activity_id: 'a2' })]) as never);
+    const feed = new ActivityFeed('s1');
+    await feed.load();
+    await feed.more();
+    expect(feed.moreError).toBeInstanceOf(Error);
+    expect(feed.status).toBe('ready');
+    expect(feed.items).toHaveLength(1);
+    await feed.more();
+    expect(feed.moreError).toBeNull();
+    expect(feed.items.map((i) => i.activity_id)).toEqual(['a1', 'a2']);
+  });
+
   it('keeps the failure of a read and says so', async () => {
     vi.mocked(getShareActivity).mockRejectedValue(new Error('down'));
     const feed = new ActivityFeed('s1');

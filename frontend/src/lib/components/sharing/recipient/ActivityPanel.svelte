@@ -7,6 +7,7 @@
    * button on the photo's own panel.
    */
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -140,14 +141,18 @@
       </ul>
     {/if}
     {#if !imageId && feed.hasMore}
-      <Button
-        size="sm"
-        onclick={() =>
-          void feed.more().catch((e: unknown) => toastStore.error(apiErrorText(e)))}
-        data-testid="activity-more"
-      >
-        Show more activity
-      </Button>
+      <InfiniteFooter
+        compact
+        shown={feed.items.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="activity"
+        loading={feed.moreBusy}
+        error={feed.moreError}
+        testid="activity-more"
+        onmore={() => feed.more()}
+      />
     {/if}
     {#if canComment && feed.commentsEnabled}
       <CommentComposer

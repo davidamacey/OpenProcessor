@@ -6,7 +6,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -90,19 +90,18 @@
       </EmptyState>
     {:else}
       <LinkList label="Links of this library" {links} onchanged={() => void load(true)} />
-      {#if moreError}
-        <ErrorState
-          title="More links did not load"
-          error={moreError}
-          onretry={() => void more()}
-        />
-      {/if}
       {#if nextAfter !== null}
-        <div class="flex justify-center py-4">
-          <Button loading={moreBusy} data-testid="links-more" onclick={() => void more()}>
-            Show more links
-          </Button>
-        </div>
+        <InfiniteFooter
+          shown={links.length}
+          total={0}
+          capped={false}
+          unknown
+          noun="links"
+          loading={moreBusy}
+          error={moreError}
+          testid="links-more"
+          onmore={() => more()}
+        />
       {/if}
     {/if}
   </div>

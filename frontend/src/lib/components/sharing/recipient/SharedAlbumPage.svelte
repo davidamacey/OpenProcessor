@@ -11,6 +11,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
@@ -56,6 +57,8 @@
   let failure = $state<unknown>(null);
   let attempt = $state(0);
   let loadingMore = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
 
   let mode = $state<'view' | 'select' | 'arrange'>('view');
   let chosen = $state.raw<string[]>([]);
@@ -111,12 +114,13 @@
   async function more(): Promise<void> {
     if (!cursor || loadingMore) return;
     loadingMore = true;
+    moreError = null;
     try {
       const got = await getSharedPhotos(shareId, cursor);
       photos = [...photos, ...got.photos];
       cursor = got.next_cursor;
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      moreError = e;
     } finally {
       loadingMore = false;
     }
@@ -379,15 +383,17 @@
             {/snippet}
           </SharedGrid>
           {#if cursor}
-            <div class="mt-4 flex justify-center">
-              <Button
-                loading={loadingMore}
-                onclick={() => void more()}
-                data-testid="show-more"
-              >
-                Show more photos
-              </Button>
-            </div>
+            <InfiniteFooter
+              shown={photos.length}
+              total={total.total}
+              capped={total.capped}
+              unknown={total.unknown}
+              noun="photos"
+              loading={loadingMore}
+              error={moreError}
+              testid="show-more"
+              onmore={() => more()}
+            />
           {/if}
         {/if}
       </div>
