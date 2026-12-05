@@ -24,7 +24,11 @@ struct StartOptions {
   std::string engine_dir;          // built TensorRT engines, one folder per engine key
   std::string parser_lib;          // the custom box parser nvinfer loads
   std::string detector_precision;  // "fp16" or "int8"
-  std::string face_path = "P";     // "P" (secondary detector on persons), "F" (primary) or "none"
+  // "F" (a primary detector on the whole frame: each face is tracked itself), "P" (secondary
+  // detector on persons: a face carries its person's track, so a crowd puts several faces on one
+  // track and a close-up with no person box has none) or "none". RV6 chose F: P misses 0.21 of the
+  // faces F finds and covers 0.62 of the judged appearances (docs/research/video_trackers.md).
+  std::string face_path = "F";
 };
 
 struct Flags {

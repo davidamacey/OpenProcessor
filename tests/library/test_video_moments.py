@@ -157,11 +157,30 @@ def test_a_video_shows_the_span_of_the_arm_that_ranks_it_best_and_a_tie_goes_to_
         'caption', [3, 1], {3: Span('caption', 4, 4, 5, 1), 1: Span('caption', 8, 8, 9, 1)}
     )
     chosen = moments.pick([picture, text, caption])
-    assert chosen[1].why == 'picture'  # first place in picture, second in caption
+    assert chosen[1].why == 'caption'  # first in picture, but the words are in a caption
     assert chosen[2].why == 'text'  # second place in picture, first in text
     assert chosen[3].why == 'caption'  # second place in text, first in caption
-    assert chosen[4].why == 'picture'  # third place in both: the tie goes to the earlier arm
+    assert chosen[4].why == 'text'  # third place in both words arms and the picture: words win
     assert set(chosen) == {1, 2, 3, 4}
+
+
+def test_the_words_of_a_search_open_where_they_are_read_never_at_the_picture_that_resembles_them() -> (
+    None
+):
+    """A planted sign is read at 20 s; the picture arm ranks the same video first for a frame at 4 s."""
+    picture = Arm(
+        'picture', [7, 8], {7: Span('picture', 4, 4, 6, 0.9), 8: Span('picture', 1, 1, 2, 0.8)}
+    )
+    text = Arm('text', [8, 7], {7: Span('text', 20, 20, 22, 1), 8: Span('text', 3, 3, 5, 1)})
+    chosen = moments.pick([picture, text])
+    assert (chosen[7].why, chosen[7].t_s) == ('text', 20)
+    assert (chosen[8].why, chosen[8].t_s) == ('text', 3)
+
+
+def test_a_video_the_words_did_not_find_keeps_its_picture_span() -> None:
+    picture = Arm('picture', [7], {7: Span('picture', 4, 4, 6, 0.9)})
+    text = Arm('text', [8], {8: Span('text', 3, 3, 5, 1)})
+    assert moments.pick([picture, text])[7].why == 'picture'
 
 
 def test_a_moment_is_served_with_its_words_and_clock() -> None:

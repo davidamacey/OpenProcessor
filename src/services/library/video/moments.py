@@ -9,8 +9,8 @@ Three arms read evidence, each a ranked list of videos (a video's ``photo_key``)
 
 A video is one entry per arm however many frames matched, so a page boundary never splits a video. Consecutive
 sampled frames that match join into one span (:func:`spans_of_frames`). The search fuses the arms' lists with the
-photo lists (:func:`src.services.library.search.rank`); :func:`pick` keeps, for each video, the span of the arm that
-ranks it best. :func:`moments_in_video` lists every span of one video.
+photo lists (:func:`src.services.library.search.rank`); :func:`pick` keeps, for each video, the span of the words arm
+(text or caption) that ranks it best, else the picture's. :func:`moments_in_video` lists every span of one video.
 
 The ``object`` moments are not an arm: a video's span is where its best track of the classes the person asked
 for is seen. The classes are the request's class filter (each name's family, read once with the request's
@@ -51,6 +51,8 @@ FRAME_DEPTH: Final = 2_000
 so the bound is wider than the search's per-photo depth (500)."""
 WORDS_DEPTH: Final = 2_000
 """How many frames or cues the index may answer to the text and the caption arm."""
+WORDS_ARMS: Final = ('text', 'caption')
+"""The arms that read the request's own words: a span of these says where the words are."""
 GAP_S: Final = SAMPLE_EVERY_S * 1.5
 """Two matching frames this far apart or less are one span: consecutive samples, with the room one missed
 sample leaves."""
@@ -246,14 +248,17 @@ def _object_span(track: object_reads.ObjectTrack) -> Span:
 
 
 def pick(arms: Sequence[Arm]) -> dict[int, Span]:
-    """The span to show for each video: that of the arm in which the video ranks best (the first place),
-    a tie going to the earlier arm of the order of the arms."""
-    chosen: dict[int, tuple[int, int, Span]] = {}
+    """The span to show for each video: that of the arm in which the video ranks best (the first place), a tie
+    going to the earlier arm of the order of the arms. The words of the request come first: a video in the
+    text or the caption arm opens where those words are read or said, because a picture that merely resembles
+    them can sit elsewhere in the video; the picture span is for a video the words did not find."""
+    chosen: dict[int, tuple[bool, int, int, Span]] = {}
     for order, arm in enumerate(arms):
         for place, key in enumerate(arm.keys):
-            if key not in chosen or (place, order) < chosen[key][:2]:
-                chosen[key] = (place, order, arm.spans[key])
-    return {key: span for key, (_, _, span) in chosen.items()}
+            rank = (arm.why not in WORDS_ARMS, place, order)
+            if key not in chosen or rank < chosen[key][:3]:
+                chosen[key] = (*rank, arm.spans[key])
+    return {key: found[3] for key, found in chosen.items()}
 
 
 def wire(span: Span) -> VideoMoment:
