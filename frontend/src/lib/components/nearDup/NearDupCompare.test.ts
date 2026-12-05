@@ -182,7 +182,7 @@ describe('the compare gallery', () => {
     });
   });
 
-  it('returns focus to the keep button when the question is cancelled', async () => {
+  it('returns focus to the keep button when the question is canceled', async () => {
     vi.mocked(stacks.keepStackTop).mockResolvedValueOnce(
       op({ dry_run: true, op_id: null }),
     );
