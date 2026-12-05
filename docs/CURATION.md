@@ -1877,11 +1877,15 @@ with `K = log 17` and a window of 10 photos either side; a gap under 30 minutes 
 always does), and where consecutive photos with a position are more than 50 km apart with a gap above 30 minutes.
 An event of fewer than 3 photos joins its nearer neighbour when the gap is within 2 hours and no place boundary
 lies between. Time zones and daylight saving never split an event: gaps are measured on the UTC time (a photo
-with none takes the clock offset of the photo before it). A trip is a run of events more than 100 km from the home
-place that touches at least two local days. With the location policy `drop` there are no places, centres or trips;
-with `store_coarse` an event's centre is rounded like the positions. The home place is the person's `home_place`;
-until one is set the photos suggest it once (the place with most night-time photos, 22:00 to 06:00), shown in the
-settings answer as `home_place_suggestion` and never used as a setting by itself.
+with none takes the clock offset of the photo before it). A trip is a run of events away from home that touches at
+least two local days. An event is away when its photos are more than 100 km from the home valid on its first day, or,
+with none located, when located photos on both sides within 36 hours and 100 km of each other put it that far away (a
+position used only to judge the event, never written to a photo), or when at least 60% of at least 3 of its photos were
+taken on a camera clock 60 minutes or more off the library's `time_zone` at that moment. An event nothing says
+anything about neither breaks nor joins a run. Home is where the memories graph found the person lived (the residences
+of its build; a set `home_place` wins); until the first graph build only the camera clock can say an event is away. With
+the location policy `drop` there are no places, centres or trips; with `store_coarse` an event's centre is rounded like
+the positions. The settings answer still serves a stored `home_place_suggestion`, which is no longer written.
 
 A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or
