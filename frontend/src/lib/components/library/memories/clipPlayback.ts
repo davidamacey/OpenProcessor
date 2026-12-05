@@ -4,6 +4,33 @@
  * where in the video the playhead is.
  */
 import type { TimelineDocument } from '$contracts/ts/libraryWire';
+import type { ClipSource } from './clipSources';
+
+/** What the player drives on the stage: a `<video>`, or an HLS element that offers the same. */
+export type ClipElement = Pick<
+  HTMLVideoElement,
+  'play' | 'pause' | 'currentTime' | 'muted'
+>;
+
+/** The way that failed for a video: the stream (the file is next) or the file (the still shows). */
+export type ClipFailure = 'hls' | 'file';
+
+export interface ClipTarget {
+  url: string;
+  media: 'video' | 'hls';
+}
+
+/** Where a clip plays from: the prepared stream, then the plain file after a failed stream, then
+ *  nothing (the shot shows its still). */
+export function clipTarget(
+  source: ClipSource | undefined,
+  failed: ClipFailure | undefined,
+): ClipTarget | null {
+  if (!source) return null;
+  if (source.hls && failed === undefined) return { url: source.hls, media: 'hls' };
+  if (source.file && failed !== 'file') return { url: source.file, media: 'video' };
+  return null;
+}
 
 export interface ClipMoment {
   /** Position of the shot in `timeline.items`. */

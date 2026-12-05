@@ -7,6 +7,8 @@
 export const DUCK_GAIN = 0.2;
 export const DUCK_ATTACK_MS = 50;
 export const DUCK_RELEASE_MS = 600;
+/** How long the track takes to fade to silence when the edit ends. */
+export const END_FADE_MS = 500;
 
 /** One ramp step: `current` moves toward `target` over `dtMs`, taking `DUCK_ATTACK_MS` (down) or
  *  `DUCK_RELEASE_MS` (up) for the whole way from the full volume to the ducked one. */
@@ -49,6 +51,24 @@ export class MusicDuck {
       this.#last = now;
       this.#apply(this.#volume);
       if (this.#volume !== target) this.#frame = requestAnimationFrame(tick);
+    };
+    this.#frame = requestAnimationFrame(tick);
+  }
+
+  /** Ramps the volume down to silence over `END_FADE_MS`, then calls `done` (the caller pauses the
+   *  track there). A later `set` cancels the fade and ramps up from where it stands. */
+  fadeOut(from: number, done: () => void): void {
+    cancelAnimationFrame(this.#frame);
+    const start = this.#volume ?? from;
+    this.#last = performance.now();
+    let elapsed = 0;
+    const tick = (now: number): void => {
+      elapsed += now - this.#last;
+      this.#last = now;
+      this.#volume = Math.max(0, start * (1 - elapsed / END_FADE_MS));
+      this.#apply(this.#volume);
+      if (this.#volume > 0) this.#frame = requestAnimationFrame(tick);
+      else done();
     };
     this.#frame = requestAnimationFrame(tick);
   }

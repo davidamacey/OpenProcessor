@@ -18,6 +18,7 @@
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
   import type { PhotoTile as Tile, VideoMoment } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { firstScreen } from '$lib/actions/firstScreen';
   import { longPress } from '$lib/actions/longPress';
@@ -108,6 +109,7 @@
     {/if}
     {#if hover.playing && clip}
       <video
+        use:releasesMedia
         class="absolute inset-0 size-full object-cover"
         src={resolveApiUrl(clip)}
         muted

@@ -12,12 +12,21 @@
   import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import { formatDuration } from '$lib/format/duration';
-  import { clipAt, clipVideoIds } from './clipPlayback';
-  import { clipSources } from './clipSources';
+  import {
+    clipAt,
+    clipTarget,
+    clipVideoIds,
+    type ClipElement,
+    type ClipFailure,
+  } from './clipPlayback';
+  import { clipSources, type ClipSource } from './clipSources';
   import MemoryStage from './MemoryStage.svelte';
   import { MusicDuck } from './musicDuck';
+  import { warmPictures } from './pictureWarmup';
   import { frameAt, totalDuration } from './timelineFrames';
   import { TimelinePlayer } from './timelinePlayer.svelte';
 
@@ -46,9 +55,22 @@
   let audioFailed = $state(false);
 
   const moment = $derived(clipAt(timeline, player.time));
-  let clipUrls = $state.raw<Record<string, string>>({});
-  let video: HTMLVideoElement | undefined = $state();
-  const clipSrc = $derived(moment ? (clipUrls[moment.imageId] ?? null) : null);
+  let clips = $state.raw<Record<string, ClipSource>>({});
+  let clipFailed = $state.raw<Record<string, ClipFailure>>({});
+  let video: ClipElement | undefined = $state();
+  const clip = $derived(
+    moment ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId]) : null,
+  );
+  const clipSrc = $derived(clip?.url ?? null);
+
+  /** The clip did not play: the stream gives way to the plain file, the file to the still. */
+  function clipDidFail(): void {
+    if (!moment || !clip) return;
+    clipFailed = {
+      ...clipFailed,
+      [moment.imageId]: clip.media === 'hls' ? 'hls' : 'file',
+    };
+  }
   const duck = new MusicDuck((volume) => {
     if (audio) audio.volume = volume;
   });
@@ -59,10 +81,11 @@
   $effect(() => {
     const ids = clipIds === '' ? [] : clipIds.split(',');
     const ctrl = new AbortController();
-    clipUrls = {};
+    clips = {};
+    clipFailed = {};
     if (ids.length > 0) {
       clipSources(ids, ctrl.signal).then(
-        (found) => (clipUrls = found),
+        (found) => (clips = found),
         () => undefined,
       );
     }
@@ -82,11 +105,19 @@
     }
   }
 
+  // The playhead rests at the end of the edit: the track fades out there instead of cutting.
+  const atEnd = $derived(length > 0 && player.time >= length);
+
   /** Sets the track to the playhead: its own time is the playhead less where it starts, and it
-   *  is silent before that. */
+   *  is silent before that; at the end of the edit it fades out and stops. */
   function syncAudio(): void {
     if (!audio || !music) return;
     const at = player.time - music.start_s;
+    if (!player.playing && atEnd && !audio.paused) {
+      const track = audio;
+      duck.fadeOut(track.volume, () => track.pause());
+      return;
+    }
     if (!player.playing || at < 0) {
       audio.pause();
       if (at >= 0) audio.currentTime = at;
@@ -125,7 +156,23 @@
     if (!audio) return;
     const ducked = !!moment?.withSound && clipSrc !== null && player.playing;
     const base = musicVolume;
+    if (atEnd && !player.playing) return;
     untrack(() => duck.set(ducked, base));
+  });
+
+  // The pictures are fetched in shot order before the playhead reaches them, so a picture the server
+  // has not made yet is not first asked for when its shot starts.
+  const pictureUrls = $derived(
+    timeline.items
+      .map((shot) => previewUrls[shot.image_id])
+      .filter((url): url is string => !!url)
+      .map((url) => resolveApiUrl(url))
+      .join('\n'),
+  );
+  $effect(() => {
+    const ctrl = new AbortController();
+    if (pictureUrls !== '') warmPictures(pictureUrls.split('\n'), ctrl.signal);
+    return () => ctrl.abort();
   });
 
   // A shorter edit pulls the playhead back inside it.
@@ -142,6 +189,7 @@
   {#if music}
     <audio
       bind:this={audio}
+      use:releasesMedia
       src={musicAudioUrl(music.track_id)}
       preload="auto"
       data-testid="player-audio"
@@ -156,8 +204,10 @@
       {alts}
       {reduced}
       {clipSrc}
+      clipMedia={clip?.media}
       bind:video
       onclipready={syncVideo}
+      onclipfailed={clipDidFail}
     />
   </div>
   <div class="flex items-center gap-3">

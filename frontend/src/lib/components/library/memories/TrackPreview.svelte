@@ -11,6 +11,7 @@
   import { onDestroy } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import { musicAudioState, musicAudioUrl } from '$lib/api_libraryMemories';
+  import { releasesMedia } from '$lib/library/mediaRelease';
   import { toastStore } from '$stores/toast.svelte';
   import { claimSolo } from './soloAudio';
 
@@ -112,6 +113,7 @@
 <!-- No browser controls: the button beside it is the control. -->
 <audio
   bind:this={audio}
+  use:releasesMedia
   src={musicAudioUrl(trackId)}
   preload="none"
   onended={stop}
