@@ -6,6 +6,8 @@ import json
 import math
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from scripts.bench import _video_rubrics as rub
 from scripts.bench._eval_api import refuse, wait_job
 from scripts.bench._eval_rows_library import health_findings
@@ -232,6 +234,16 @@ def default_frame_checks(
     return check
 
 
+def _fetch_or_none(get: Callable[..., Any], *args: Any) -> Any:
+    """``get(*args)``, or ``None`` when the API answers 404; any other error raises."""
+    try:
+        return get(*args)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404:
+            raise
+        return None
+
+
 def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     """Posters of the analysed videos (not blank, like their source frame) and their storyboards."""
     set_v = ctx.need_set_v()
@@ -251,10 +263,14 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     outside = 0
     for f, item in analysed:
         url = item.detail.get('poster_url')
-        if not url:
+        poster = (
+            None
+            if not url
+            else _fetch_or_none(ctx.fetch.get_file, url, ctx.work / 'posters' / f'{f.id}.jpg')
+        )
+        if poster is None:
             no_poster.append(f.name)
         else:
-            poster = ctx.fetch.get_file(url, ctx.work / 'posters' / f'{f.id}.jpg')
             try:
                 ssim, luma = checks(
                     set_v.root / f.file, poster, item.detail['analysis']['poster_t_s']
@@ -265,9 +281,12 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
                 ssim = luma = None
             ssims += [] if ssim is None else [(f.name, ssim)]
             lumas += [] if luma is None else [(f.name, luma)]
-        tiles_ok, bad = check_storyboard(
-            f.duration_s, cues_of(ctx.fetch.get_text(ROUTE_STORYBOARD.format(item.image_id)))
-        )
+        text = _fetch_or_none(ctx.fetch.get_text, ROUTE_STORYBOARD.format(item.image_id))
+        if text is None:
+            # an analysed video whose storyboard is not served has no tiles: the tile-count check fails
+            wrong_tiles.append(f.name)
+            continue
+        tiles_ok, bad = check_storyboard(f.duration_s, cues_of(text))
         outside += bad
         if not tiles_ok:
             wrong_tiles.append(f.name)
