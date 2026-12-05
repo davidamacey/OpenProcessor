@@ -719,12 +719,14 @@ def test_the_partner_timeline_is_compared_set_and_order() -> None:
         'only_partner': [],
         'only_owner': [],
         'same_order': True,
+        'first_out_of_order': None,
         'count': (2, 2),
     }
     d = judge.timeline_difference(['b', 'a', 'x'], ['a', 'b', 'y'])
     assert d['only_partner'] == ['x']
     assert d['only_owner'] == ['y']
     assert d['same_order'] is False
+    assert d['first_out_of_order'] == 0
 
 
 def test_comments_are_plain_text_and_refused_over_2000() -> None:

@@ -170,14 +170,10 @@ def partner(run: Run) -> RowResult:
     base = f'{w.R}/partners/{run.world.ids["partner_id"]}'
     rows, res.detail['partner_library'] = read_partner(run.person('partner'), base)
     served = [str(r['image_id']) for r in rows]
-    shared = [i for i in run.manifest.items if i.shared and i.image_id]
-    expected = [
-        i.image_id
-        for i in sorted(shared, key=lambda i: (i.taken is None, ''.join(reversed(i.taken or ''))))
-    ]
-    diff = judge.timeline_difference(served, [str(i) for i in expected])
-    res.add('same_photos', 'the partner timeline equals the owner library under where_shared (0 differences)', {k: v for k, v in diff.items() if k != 'same_order'}, not diff['only_partner'] and not diff['only_owner'])  # fmt: skip
-    res.add('same_order', 'same order', diff['same_order'], diff['same_order'])
+    taken = {str(i.image_id): i.taken for i in run.manifest.items if i.shared and i.image_id}
+    diff = judge.timeline_difference(served, judge.newest_first(taken), taken)
+    res.add('same_photos', 'the partner timeline equals the owner library under where_shared (0 differences)', {k: v for k, v in diff.items() if k not in ('same_order', 'first_out_of_order')}, not diff['only_partner'] and not diff['only_owner'])  # fmt: skip
+    res.add('same_order', 'newest first by capture time, undated last', diff['first_out_of_order'], diff['same_order'])  # fmt: skip
     bad = [
         k
         for r in rows
@@ -364,6 +360,8 @@ def contributor_copy(run: Run) -> list[judge.Check]:
     seen: dict[str, Any] = {'start': (ref.status, ref.code)}
     if ref.pick('id'):
         seen |= wait_copy(family, fx['share_id'], str(ref.pick('id')))
+        if seen.get('status') == 'failed':
+            seen['job_error'] = job_error(owner, run.world.lib(), str(ref.pick('id')))
     sw.act(
         family,
         run.world.lib('faces_b'),
@@ -372,6 +370,18 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         {'set': {'hidden': False}},
     )
     return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", seen, judge.copy_refusal_counted(seen.get('result') or {}))]  # fmt: skip
+
+
+def job_error(owner: Caller, library: str, job_id: str) -> dict[str, Any]:
+    """Why a job failed, as the album library's owner reads it (``JobView`` ``error_code``, ``error_message``): the
+    contributor's copy route says only that the copy did not finish, and the job runs in the owner's library."""
+    a = owner.send('GET', f'{library.removesuffix("/library")}/jobs/{job_id}')
+    body = a.json() or {}
+    return {
+        'answered': a.status,
+        'error_code': body.get('error_code'),
+        'error_message': body.get('error_message'),
+    }
 
 
 def wait_copy(
@@ -598,8 +608,9 @@ def person_votes(
 ) -> dict[str, int]:
     """How many of a person's photos belong to each planted identity."""
     votes: dict[str, int] = {}
+    known = {w.wire_id(k): v for k, v in truth.items()}
     for p in Reader(person, library, 'person').pages('/timeline/photos', person=person_id):
-        who = truth.get(str(p['image_id']))
+        who = known.get(w.wire_id(p['image_id']))
         if who:
             votes[who] = votes.get(who, 0) + 1
     return votes
@@ -617,9 +628,10 @@ def identity_of_votes(votes: dict[str, int]) -> str | None:
     return best[0] if best and best[1] >= 0.7 * sum(votes.values()) else None
 
 
-def people_cards(person: Caller, library: str) -> list[dict[str, Any]]:
-    """Every person card of the library, all pages."""
-    return Reader(person, library, 'people').pages('/people', key='people')
+def people_cards(person: Caller, library: str, *, hidden: bool = False) -> list[dict[str, Any]]:
+    """Every person card of the library, all pages; ``hidden`` adds the people the owner or the grouping hid."""
+    extra = {'include_hidden': 'true'} if hidden else {}
+    return Reader(person, library, 'people').pages('/people', key='people', **extra)
 
 
 def mark_never_share(
@@ -632,7 +644,7 @@ def mark_never_share(
     spread: dict[
         str, tuple[int, int]
     ] = {}  # identity -> (photos in its best person, that person's photos)
-    cards = people_cards(owner, library)
+    cards = people_cards(owner, library, hidden=True)
     for card in cards:
         votes = person_votes(owner, library, card['person_id'], truth)
         for who, n in votes.items():
@@ -646,8 +658,9 @@ def mark_never_share(
             best, of = spread.get(who, (0, 0))
             raise sw.StepError(
                 f'no person of {who} in {library}: nobody to mark never-share '
-                f'({len(cards)} people listed; the best person holds {best} of {of} photos of {who}, '
-                f'a person needs 70 % of its photos from one identity)'
+                f'({len(cards)} people listed, hidden ones too, for {len(set(truth.values()))} planted '
+                f'identities of which {len(spread)} appear in a person; the best person holds {best} of {of} '
+                f'photos of {who}, a person needs 70 % of its photos from one identity)'
             )
         sw.need(
             owner.send(
