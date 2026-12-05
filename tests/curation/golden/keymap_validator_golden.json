@@ -21,6 +21,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -418,6 +424,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -817,6 +829,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -1215,6 +1233,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "ctrl+ctrl+x"
@@ -1617,6 +1641,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "q",
@@ -2028,6 +2058,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "tab",
     "shift+tab"
@@ -2414,6 +2450,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -2813,6 +2855,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "escape"
    ],
@@ -3210,6 +3258,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "ctrl+w"
@@ -3609,6 +3663,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "q",
@@ -4010,6 +4070,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -4420,6 +4486,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -4801,6 +4873,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -5221,6 +5299,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "d"
@@ -5705,6 +5789,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "k"
    ],
@@ -6097,6 +6187,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -6496,6 +6592,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "d"
    ],
@@ -6889,6 +6991,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -7310,6 +7418,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -7736,6 +7850,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -8121,6 +8241,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -8515,6 +8641,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -8921,6 +9053,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
@@ -9347,6 +9485,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -9753,6 +9897,12 @@
    "global.feed_previous_item": [
     "pageup"
    ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
+   ],
    "review.skip": [
     "n"
    ],
@@ -10138,6 +10288,12 @@
    ],
    "global.feed_previous_item": [
     "pageup"
+   ],
+   "global.tile_bigger": [
+    "shift+e"
+   ],
+   "global.tile_smaller": [
+    "shift+s"
    ],
    "review.skip": [
     "n"
