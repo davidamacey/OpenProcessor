@@ -61,6 +61,18 @@ async function open(
   await vi.waitFor(() => expect(q('album-acts')).not.toBeNull());
 }
 
+describe('SharedAlbumPage header and grid', () => {
+  it('says who shared the album, counts the photos once and offers the tile-size slider', async () => {
+    await open(sharedAlbum({ owner_name: 'Sam' }));
+    await vi.waitFor(() => expect(q('album-shown')).not.toBeNull());
+    const header =
+      document.querySelector('h1')!.parentElement!.parentElement!.textContent!;
+    expect(header).toContain('Shared by Sam');
+    expect(document.body.textContent!.match(/2 photos/g)).toHaveLength(1);
+    expect(q('tile-size-bar')).not.toBeNull();
+  });
+});
+
 describe('SharedAlbumPage acts follow the served flags', () => {
   it('a viewer who cannot add, edit or leave sees none of those acts', async () => {
     await open(

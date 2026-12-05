@@ -40,6 +40,7 @@
   import AlbumEditDialog from './AlbumEditDialog.svelte';
   import CopyProgress from './CopyProgress.svelte';
   import ContributeDialog, { type Contributed } from './ContributeDialog.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import SharedGrid from './SharedGrid.svelte';
   import SharedTile from './SharedTile.svelte';
   import SharedViewer from './SharedViewer.svelte';
@@ -241,9 +242,8 @@
       back={backTo('/shared')}
     >
       {#snippet meta()}
-        <Chip>{album!.owner_name}</Chip>
+        <Chip>Shared by {album!.owner_name}</Chip>
         <Chip tone="info">{sentenceCase(album!.role)}</Chip>
-        <Chip>{plural(album!.photo_count, 'photo')}</Chip>
       {/snippet}
       {#snippet actions()}
         <div class="flex flex-wrap items-center gap-2" data-testid="album-acts">
@@ -355,6 +355,7 @@
               : undefined}
           />
         {:else}
+          <TileSizeBar family="timeline" />
           <p class="mb-2 text-meta text-fg-2 tabular-nums" data-testid="album-shown">
             {pluralTotal(total.total, total.capped, 'photo')}
           </p>

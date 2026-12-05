@@ -55,7 +55,7 @@
   const groups = $derived(albums ? groupByOwner(albums.albums) : []);
 </script>
 
-<Section title="Albums" description="Albums other people share with you.">
+<Section title="Albums" description="Grouped by the person who shares them.">
   {#if albumsFailure}
     <ErrorState
       title="The shared albums did not load"
@@ -164,7 +164,9 @@
                   {partner.title}
                 </p>
                 <p class="text-meta text-fg-2 tabular-nums">
-                  {partner.owner_name}, {plural(partner.n_photos, 'photo')}
+                  {partner.owner_name === partner.title
+                    ? ''
+                    : `${partner.owner_name}, `}{plural(partner.n_photos, 'photo')}
                 </p>
               </div>
             </Card>
