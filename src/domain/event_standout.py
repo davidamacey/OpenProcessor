@@ -143,7 +143,8 @@ def event_runs(
     """The memories the events make: runs of events, each a tuple of keys in time order. Events (not trips)
     that reach ``run_member_share`` of the bar's threshold join into one run while they lie on the same or on
     consecutive calendar days; a small event between two of them (a few photos of the evening of a big day) is
-    not a member and breaks nothing. A run is kept when one of its events is notable. With ``run_member_share``
+    not a member and breaks nothing. A run longer than ``run_max_days`` calendar days is cut into even pieces
+    (:func:`_pieces`). A run (or piece) is kept when one of its events is notable. With ``run_member_share``
     0 every notable event is a run of its own. A library with no GPS has no trips, so a stay of several days is
     found here."""
     member = bar.run_member_share * bar.threshold
@@ -160,7 +161,23 @@ def event_runs(
             runs[-1].append(e)
         else:
             runs.append([e])
-    return [tuple(e.key for e in run) for run in runs if any(found[e.key].notable for e in run)]
+    pieces = [piece for run in runs for piece in _pieces(run, bar.run_max_days)]
+    return [tuple(e.key for e in p) for p in pieces if any(found[e.key].notable for e in p)]
+
+
+def _pieces(run: list[EventFacts], max_days: int) -> list[list[EventFacts]]:
+    """``run`` cut into the fewest even pieces of at most ``max_days`` calendar days (from its first start to its
+    last end), each event in the piece of the day it starts, so the events of one day stay together and no two
+    pieces share a day (``max_days`` 0: the run whole). Eight days at three a day are three, three and two."""
+    first = run[0].start_local.date()
+    days = (max(e.end_local.date() for e in run) - first).days + 1
+    if max_days <= 0 or days <= max_days:
+        return [run]
+    n = -(-days // max_days)
+    pieces: list[list[EventFacts]] = [[] for _ in range(n)]
+    for e in run:
+        pieces[(e.start_local.date() - first).days * n // days].append(e)
+    return [p for p in pieces if p]
 
 
 def cap_per_month(
