@@ -9,6 +9,7 @@ name is spelt once. This module is pure (standard library only) and later stages
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Final
 
 
@@ -28,3 +29,12 @@ BASES: Final = ('located', 'estimated', 'timezone', 'inferred', 'setting')
 PLACE_KINDS: Final = ('locality', 'admin1', 'country', 'home', 'work', 'frequent')
 AWAY_EVIDENCE: Final = ('located', 'estimated', 'timezone')
 """Why an event counts as away (``event_details.away_evidence``); null when it is not away."""
+
+
+@dataclass(frozen=True)
+class StageResult:
+    """What a stage's diff did: rows written (new or changed), rows deleted, rows left as they were."""
+
+    written: int
+    deleted: int
+    unchanged: int

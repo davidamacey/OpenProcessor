@@ -4,7 +4,7 @@ memory made from a person's words. A build slice per memory kind commits whole m
 paused job resumes where it was; two builds never overlap, while any number of memories from words may run
 (each is its own job and its own memory). A refresh of one saved memory shares the build's exclusive group, so
 it never runs beside a build. The fit of the learned ranking to the person's saved and dismissed memories has its
-own group."""
+own group. The build of the knowledge graph the memories read is here too."""
 
 from __future__ import annotations
 
@@ -55,6 +55,20 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=10 * 60 + 300,
         max_queue_wait_s=3600,
         exclusive_group='library_ranking',
+        auto_resume=True,
+    ),
+    # the typed relations between persons, events, places, groups and holidays the memories read (the plan:
+    # ``docs/design/photo_library/knowledge_graph_plan.md`` section 10): one build a project at a time, the exclusive
+    # group is the lease; chunked transactions commit per chunk, so a killed or paused job starts again from its stage
+    JobKind(
+        name='library_graph_build',
+        task_name='op.library_graph.run',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=30 * 60,
+        hard_limit_s=35 * 60,
+        max_queue_wait_s=3600,
+        exclusive_group='library_graph',
         auto_resume=True,
     ),
     JobKind(

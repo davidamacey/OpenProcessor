@@ -22,6 +22,7 @@ from src.services.periodic import (
     library_calendar,
     library_events,
     library_exclusion,
+    library_graph,
     library_health,
     library_meanings,
     library_memories,
@@ -233,6 +234,12 @@ def library_events_tick() -> None:
 def library_memories_tick() -> None:
     """Start the nightly memories build in every library whose memories are switched on."""
     run_periodic('library_memories', library_memories.tick())
+
+
+@app.task(name='op.periodic.library_graph', **_TICK)
+def library_graph_tick() -> None:
+    """Start the nightly memories graph build in every library."""
+    run_periodic('library_graph', library_graph.tick())
 
 
 @app.task(name='op.periodic.library_meanings', **_TICK)

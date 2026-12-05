@@ -280,6 +280,74 @@ class ThemeEvidence(_Strict):
     )
 
 
+class GraphProfile(_Strict):
+    """The numbers the memories knowledge graph is built with (``docs/design/photo_library/knowledge_graph_plan.md``
+    sections 7.2 to 7.6). The graph is derived: a changed number rewrites the rows of the stages that read it at the
+    next build, and nothing a person decided is touched."""
+
+    half_life_days: int = Field(
+        default=730,
+        gt=0,
+        le=36500,
+        description='Days after which a shared event counts half as much toward how often two people are '
+        'together.',
+    )
+    together_bonus: float = Field(
+        default=0.5,
+        ge=0,
+        le=5,
+        description='The extra weight of two people in the same photo over two people at the same event.',
+    )
+    frequent_min_days: int = Field(
+        default=3, ge=1, description='Distinct days a place needs before it is a frequent place.'
+    )
+    frequent_min_span_days: int = Field(
+        default=14,
+        ge=0,
+        description='Days between the first and the last visit of a frequent place.',
+    )
+    home_min_days: int = Field(
+        default=4, ge=1, description='Distinct days a place needs before it can be a residence.'
+    )
+    home_min_span_days: int = Field(
+        default=30,
+        ge=0,
+        description='Days between the first and the last visit of a residence.',
+    )
+    group_min_person_days: int = Field(
+        default=3,
+        ge=1,
+        description='Days a person must be present before they are part of a group.',
+    )
+    group_min_days: int = Field(
+        default=3, ge=1, description='Days a group must have gathered before it is kept.'
+    )
+    group_min_span_days: int = Field(
+        default=60,
+        ge=0,
+        description='Days between the first and the last gathering of a kept group.',
+    )
+    group_max_size: int = Field(default=8, ge=2, le=50, description='The most people in one group.')
+    person_min_days: int = Field(
+        default=3,
+        ge=1,
+        description='Days a person is present before they count as an important person for the triggers '
+        '(a named person always does).',
+    )
+    interpolate_hours: int = Field(
+        default=36,
+        gt=0,
+        le=720,
+        description='A position is estimated from located photos at most this many hours away on both sides.',
+    )
+    interpolate_km: float = Field(
+        default=100,
+        gt=0,
+        le=5000,
+        description='...and at most this many kilometres apart from each other.',
+    )
+
+
 class MemoriesProfileBody(_Strict):
     period_min_photos_month: int = Field(
         default=80, ge=1, description='Eligible photos a full calendar month needs to be offered.'
@@ -298,3 +366,4 @@ class MemoriesProfileBody(_Strict):
     rediscover: Rediscover = Field(default_factory=Rediscover)
     standout: StandoutBar = Field(default_factory=StandoutBar)
     theme_evidence: ThemeEvidence = Field(default_factory=ThemeEvidence)
+    graph: GraphProfile = Field(default_factory=GraphProfile)
