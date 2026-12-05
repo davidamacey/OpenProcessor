@@ -627,6 +627,9 @@ Deploy:
   config show           Print .env with every secret redacted
   gpu plan              Show the GPU placement from .env
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
+  quarantine on|off|status
+                        Let the front write to the source folder (the quarantine overlay), or not;
+                        recreates what changed and prints the front's mount
   train-mode on|off     Stop/start the VLM (and a co-located segmenter) for training
 
 Setup:

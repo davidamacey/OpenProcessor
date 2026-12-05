@@ -172,6 +172,7 @@ dc() {
         echo "DRY: ${cmd[*]//"$dir"/"${OP_REAL_DIR:-$dir}"}"
         return 0
     fi
+    compose_args_run_up "$@" && compose_remove_leftovers "$project"
     env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u OP_CROPWRIGHT_BIND_ADDRESS \
         -u OP_CROPWRIGHT_IMAGE -u OP_CROPWRIGHT_PORT COMPOSE_PROJECT_NAME="$project" "${cmd[@]}"
 }

@@ -157,6 +157,7 @@ dc() {
         assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"
         assert_bind_consented
     fi
+    compose_args_run_up "$@" && compose_remove_leftovers "$OP_PROJECT"
     if [[ "$IS_CHECKOUT" == 1 ]]; then
         COMPOSE_PROJECT_NAME="$OP_PROJECT" "${cmd[@]}"
     else
@@ -209,6 +210,10 @@ load_cli_gpu_lib() {
 
 load_cli_network_lib() {
     source "${SCRIPT_DIR}/lib/cli_network.sh"
+}
+
+load_cli_quarantine_lib() {
+    source "${SCRIPT_DIR}/lib/cli_quarantine.sh"
 }
 
 load_cli_backup_lib() {
@@ -459,6 +464,10 @@ main() {
         places)
             load_cli_core_lib
             cmd_places "$@"
+            ;;
+        quarantine)
+            load_cli_quarantine_lib
+            cmd_quarantine "$@"
             ;;
         network)
             load_cli_network_lib

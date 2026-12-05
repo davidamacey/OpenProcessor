@@ -71,3 +71,36 @@ compose_file_args() {
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.local.yml")
     fi
 }
+
+# compose_args_run_up ARGS...: succeeds when the compose subcommand in ARGS (after the global flags and
+# `--profile X`) is `up`, the call that creates or recreates containers.
+compose_args_run_up() {
+    while (( $# > 0 )); do
+        case "$1" in
+            --profile) shift 2 ;;
+            -*) shift ;;
+            up) return 0 ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
+}
+
+# compose_remove_leftovers PROJECT: remove the half-renamed containers an interrupted `up` left behind.
+# Compose builds the replacement of a changed container under `<12 hex of the old id>_<project>-<service>-<n>`,
+# removes the old one and only then renames the replacement; an interrupt in between leaves that container
+# in state `created` and the next `up` fails with "container ... has no healthcheck configured"
+# (https://github.com/agent-CI-Infra/bot/issues/264 describes the sequence). Only this project's
+# containers (label), in state `created` (never started), whose name has the hex prefix are removed;
+# `docker rm` without -f also refuses a running one.
+compose_remove_leftovers() {
+    local project="$1" name
+    local -a left=()
+    while IFS= read -r name; do
+        [[ "$name" =~ ^[0-9a-f]{12}_${project}- ]] && left+=("$name")
+    done < <(docker ps -a --filter "label=com.docker.compose.project=${project}" --filter status=created \
+        --format '{{.Names}}' 2>/dev/null || true)
+    (( ${#left[@]} )) || return 0
+    printf 'removing %d container(s) an interrupted start left half-created: %s\n' "${#left[@]}" "${left[*]}" >&2
+    docker rm "${left[@]}" >/dev/null
+}

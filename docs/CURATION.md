@@ -326,12 +326,14 @@ read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), swi
 `docker-compose.quarantine.yml` on in `.env` (an install ships the file); nothing else needs setting:
 
 ```bash
-echo 'OP_QUARANTINE_OVERLAY=true' >> .env
-./openprocessor start
+./openprocessor quarantine on       # writes OP_QUARANTINE_OVERLAY=true, recreates what changed
+./openprocessor quarantine status   # on or off, and whether api mounts the folder writable or read-only
+./openprocessor quarantine off      # writes OP_QUARANTINE_OVERLAY=false, recreates what changed
 ```
 
-The CLI and the installer add the overlay to the compose files, after the other overlays, only while that key is
-on. Remove the line (or set it to `false`) and run `./openprocessor start` again to turn it off.
+The command changes only that key in `.env` (no other value is printed), runs `up -d` so only the services whose
+configuration changed are recreated (`api`), and reads the real mount of `api` from Docker. The CLI and the
+installer add the overlay to the compose files, after the other overlays, only while that key is on.
 
 For a folder added through `OP_SOURCE_PATH_ALIASES`, name it and its container path in `.env`:
 
