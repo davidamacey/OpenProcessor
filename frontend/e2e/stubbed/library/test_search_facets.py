@@ -164,7 +164,14 @@ def test_escape_closes_the_suggestions_and_enter_searches_the_words(stub, page, 
     expect(_options(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     box.press('Escape')
     expect(_options(page)).to_have_count(0)
-    box.press('Enter')
+    with page.expect_response(
+        lambda r: (
+            r.request.method == 'GET'
+            and re.search(r'/library/search\?.*\bq=por\b', r.url) is not None
+        ),
+        timeout=ACTION_TIMEOUT_MS,
+    ):
+        box.press('Enter')
     expect(page).to_have_url(re.compile(r'q=por$'))
     assert seen['search'][-1]['q'] == ['por']
 
