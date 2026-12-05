@@ -2,10 +2,10 @@
   /**
    * Where a new document's photos come from when the person has not chosen yet: one of their
    * memories, one of their albums, or a stretch of dates. The lists are the library's own, paged
-   * by the served cursor; the document is made from what the server finds for the choice.
+   * by the served cursor as the picker scrolls; the document is made from what the server finds for the choice.
    */
-  import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import PagedCombobox from '$components/ui/PagedCombobox.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { listAlbums } from '$lib/api_libraryCollections';
@@ -28,6 +28,7 @@
   let choices = $state.raw<Choice[]>([]);
   let cursor = $state<string | null>(null);
   let paging = $state(false);
+  let pageError = $state<unknown>(null);
   let ctrl = new AbortController();
 
   async function read(mode: SourceMode, after: string | null): Promise<void> {
@@ -71,6 +72,7 @@
     status = 'loading';
     choices = [];
     cursor = null;
+    pageError = null;
     try {
       await read(mode, null);
       if (!mine.signal.aborted) status = 'ready';
@@ -84,13 +86,11 @@
   async function more(): Promise<void> {
     if (cursor === null || paging) return;
     paging = true;
+    pageError = null;
     try {
       await read(form.sourceMode, cursor);
     } catch (e) {
-      if (!ctrl.signal.aborted) {
-        error = e;
-        status = 'failed';
-      }
+      if (!ctrl.signal.aborted) pageError = e;
     } finally {
       paging = false;
     }
@@ -102,8 +102,7 @@
   });
 
   const chosen = $derived(form.sourceMode === 'album' ? form.albumId : form.memoryId);
-  function choose(id: string): void {
-    const value = id === '' ? null : id;
+  function choose(value: string | null): void {
     if (form.sourceMode === 'album') form.albumId = value;
     else form.memoryId = value;
   }
@@ -163,36 +162,18 @@
         : 'You have no memories yet. Choose another source.'}
     </p>
   {:else}
-    <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">
-        {form.sourceMode === 'album' ? 'Album' : 'Memory'}
-      </span>
-      <select
-        class="select w-full touch:min-h-11"
-        value={chosen ?? ''}
-        onchange={(e) => choose(e.currentTarget.value)}
-        data-testid="print-source-choice"
-      >
-        <option value="">
-          {form.sourceMode === 'album' ? 'Choose an album' : 'Choose a memory'}
-        </option>
-        {#each choices as c (c.id)}
-          <option value={c.id}>{c.text}</option>
-        {/each}
-      </select>
-    </label>
-    {#if cursor}
-      <div>
-        <Button
-          size="sm"
-          class="touch:min-h-11"
-          loading={paging}
-          onclick={() => void more()}
-          data-testid="print-source-more"
-        >
-          {form.sourceMode === 'album' ? 'Show more albums' : 'Show more memories'}
-        </Button>
-      </div>
-    {/if}
+    <PagedCombobox
+      label={form.sourceMode === 'album' ? 'Album' : 'Memory'}
+      options={choices}
+      value={chosen}
+      noneLabel={form.sourceMode === 'album' ? 'Choose an album' : 'Choose a memory'}
+      noun={form.sourceMode === 'album' ? 'albums' : 'memories'}
+      hasMore={cursor !== null}
+      loading={paging}
+      error={pageError}
+      onmore={more}
+      onchange={choose}
+      testid="print-source-choice"
+    />
   {/if}
 </div>
