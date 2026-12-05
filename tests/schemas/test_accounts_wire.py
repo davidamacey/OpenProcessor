@@ -62,6 +62,12 @@ EXPECTED = {
     # account
     'AccountView',
     'AccountPatch',
+    'TileSizeRungs',
+    'TileSizeRungsPatch',
+    'SidebarPreferences',
+    'SidebarPreferencesPatch',
+    'UiPreferences',
+    'UiPreferencesPatch',
     'PasswordChange',
     'ApiKeyCreate',
     'ApiKeyView',

@@ -331,6 +331,7 @@
         </p>
       </div>
       {#if kind === 'photo'}
+        <TileSizeBar family="collections" reserve />
         <PhotoGridSkeleton sections={1} headings={false} layout="squares" />
       {:else}
         <ul

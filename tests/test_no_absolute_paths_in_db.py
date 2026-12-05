@@ -76,6 +76,8 @@ NOT_STORAGE_KEYS = frozenset(
         # the twelve hex digits of a photo's content hash a picture url carries (``c=``), set on a
         # record, never written to a column
         'cache_key',
+        # a holiday's identity text (``holiday:<country>[-<subdivision>]:<name>``), never a path
+        'holiday_key',
     }
 )
 

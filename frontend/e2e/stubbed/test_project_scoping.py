@@ -30,12 +30,14 @@ DEFAULT_PROJECT_PREFIX = f'{API_PREFIX}/projects/default'
 
 # The only exact paths a GLOBAL call may hit: the project list, the
 # global health, the global event stream and the question of who is signed in
-# (the root layout asks it before anything else; a person belongs to no project).
+# (the root layout asks it before anything else; a person belongs to no project) and the person's
+# interface preferences (the project layout reads them once: they follow the person to every project).
 GLOBAL_EXACT_PATHS = {
     f'{API_PREFIX}/projects',
     f'{API_PREFIX}/health',
     f'{API_PREFIX}/events',
     f'{API_PREFIX}/auth/session',
+    f'{API_PREFIX}/account/ui_preferences',
 }
 
 CLASSES = {'classes': [], 'thresholds': {}, 'reserved_hotkeys': []}

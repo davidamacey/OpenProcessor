@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 
+from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_albums as repo
 from src.domain.library_visibility import ActiveRule
@@ -42,7 +43,10 @@ def test_the_page_leaves_out_the_named_albums_and_those_with_no_member_in_view()
 def test_with_no_rule_the_page_reads_as_before() -> None:
     sql = repo.album_page_sql(after=True, view=(), hidden=False)
     assert 'NOT IN' not in sql
-    assert 'EXISTS' not in sql
+    # the cover's own poster rule is an EXISTS too; what a view adds is the member-in-view test
+    assert 'membership_state vm' not in sql
+    assert 'member_count = 0 OR' not in sql
+    assert COVER_READY in sql
     assert ':count' in sql
 
 

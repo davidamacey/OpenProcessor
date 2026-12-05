@@ -211,7 +211,11 @@
     const before = packSeen;
     packSeen = current;
     if (before === undefined || before === current) return;
-    anchorItem = untrack(itemAtTop);
+    // A screen still at its top (the list's own top is below or at the screen's edge) has no item to
+    // keep: scrolling to the first row would carry the title and filters above the list out of view.
+    anchorItem = untrack(() =>
+      scroller && scroller.scrollTop <= startMargin ? null : itemAtTop(),
+    );
   });
   $effect(() => {
     void pack;

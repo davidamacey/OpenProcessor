@@ -97,7 +97,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         yield
 
     async def current_run(*_a: Any) -> Any:
-        return type('Run', (), {'id': uuid.uuid4()})()
+        return type('Run', (), {'id': uuid.uuid4(), 'params': {'dedup_cosine': 0.95}})()
 
     async def page_groups(*_a: Any, **_k: Any) -> list[GroupSummaryRow]:
         return [_row(LINEAGE, 3, 1)]

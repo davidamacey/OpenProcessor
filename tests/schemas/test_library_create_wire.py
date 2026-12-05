@@ -90,6 +90,7 @@ EXPECTED = {
     'MemoriesBuildRequest',
     'MemoryFromPromptRequest',
     'TimelineMotion',
+    'TimelineSplit',
     'TimelineMusic',
     'TimelineTitleCard',
     'TimelineEndCard',
@@ -292,7 +293,7 @@ def test_a_music_upload_may_leave_the_mood_out_and_refuses_a_bad_one() -> None:
 
 
 def test_the_timeline_motion_uses_the_documents_from_and_to() -> None:
-    assert set(_example(TimelineMotion)) == {'from', 'to'}
+    assert set(_example(TimelineMotion)) == {'from', 'to', 'kind'}
     motion = TimelineMotion.model_validate(_example(TimelineMotion))
     assert motion.model_dump(by_alias=True) == _example(TimelineMotion)
 

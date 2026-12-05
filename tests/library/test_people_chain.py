@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.services.library.people import chain
+from src.services.library.people import chain, face_thumbs
 
 
 if TYPE_CHECKING:
@@ -222,14 +222,22 @@ async def test_the_assignment_tick_checks_each_library_for_a_full_run(
     async def waiting(_project: Any) -> bool:
         return False
 
+    cut_for: list[tuple[Any, str]] = []
+
+    async def cut_tiles(project_id: Any, slug: str, _now: float) -> bool:
+        cut_for.append((project_id, slug))
+        return False
+
     monkeypatch.setattr(tick_module, 'tick_lock', lock)
     monkeypatch.setattr(tick_module, 'read_tick_projects', lambda: [project, workspace])
     monkeypatch.setattr(tick_module, 'has_pending', waiting)
     monkeypatch.setattr(chain, 'start_on_tick', on_tick)
+    monkeypatch.setattr(face_thumbs, 'start_on_tick', cut_tiles)
 
     on_slot = float(tick_module.ASSIGN_SLOT_S * chain.GROWTH_CHECK_SLOTS * 1000)
     report = await tick_module.tick(now=on_slot)
     await tick_module.tick(now=on_slot + tick_module.ASSIGN_SLOT_S)
 
     assert asked == [(PROJECT, 'memories', True), (PROJECT, 'memories', False)]
+    assert cut_for == [(PROJECT, 'memories'), (PROJECT, 'memories')]
     assert report.done == ['memories']

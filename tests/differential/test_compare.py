@@ -263,8 +263,8 @@ def test_the_message_rule_holds_only_for_the_status_it_names() -> None:
 def test_a_rule_without_a_reason_a_known_kind_or_a_pointer_is_refused(
     entry: dict[str, Any],
 ) -> None:
-    with pytest.raises(ValueError, match='normalise'):
-        cmp.parse_rules([entry], 'normalise/x.toml')
+    with pytest.raises(ValueError, match='normalize'):
+        cmp.parse_rules([entry], 'normalize/x.toml')
 
 
 def test_a_family_file_adds_to_the_defaults_and_cannot_remove_from_them(tmp_path: Path) -> None:
