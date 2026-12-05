@@ -112,6 +112,8 @@ class View:
 
 # Screens whose own data is a bootstrap read: `loading` and `failed` hold that read (view id: path).
 _HELD_READS = {'projects': r'/projects$'}
+# The one read the Duplicates screen holds; the shell and the rest of the page mount.
+DUPLICATE_GROUPS_READ = r'/near_duplicates/groups$'
 
 
 def _from_axe_pages() -> list[View]:
@@ -1097,7 +1099,7 @@ def _collection_views() -> list[View]:
                 State('empty', lambda stub: dup(stub, groups=[]), empty_state),
                 State(
                     'loading',
-                    degraded(dup, fail=False),
+                    degraded(dup, fail=False, only=DUPLICATE_GROUPS_READ),
                     '[data-testid=duplicates-loading]',
                 ),
                 State(
@@ -1105,6 +1107,7 @@ def _collection_views() -> list[View]:
                     degraded(
                         dup,
                         fail=True,
+                        only=DUPLICATE_GROUPS_READ,
                         detail='The duplicate groups could not be read. Try again in a moment.',
                     ),
                     '[data-testid=error-state]',

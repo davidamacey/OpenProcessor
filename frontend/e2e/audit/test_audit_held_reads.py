@@ -58,3 +58,35 @@ def test_a_held_project_list_lets_the_root_load_mount_the_page_and_holds_the_pag
         'other read': 'passed',
     }
     assert _held_projects_outcomes(fail=True)['page read'] == 'failed 500'
+
+
+def _held_duplicates_outcomes(state_name):
+    """What the Duplicates loading or failed state does to its own read and to the page's others."""
+    from unittest.mock import MagicMock
+
+    handlers = []
+    stub = MagicMock()
+    stub.api_prefix = '/curation'
+    stub.page.route = lambda _p, h: handlers.append(h)
+    view = next(v for v in states.all_views() if v.id == 'library-duplicates')
+    view.state(state_name).serve(stub)
+    out = {}
+    for name, url in {
+        'groups read': 'http://x/curation/near_duplicates/groups?level=image&purpose=dedup',
+        'status read': 'http://x/curation/projects/default/library/albums',
+    }.items():
+        route = _Route(url)
+        handlers[-1](route)
+        out[name] = route.outcome
+    return out
+
+
+def test_the_duplicates_loading_state_holds_only_the_groups_read_so_the_page_mounts():
+    assert _held_duplicates_outcomes('loading') == {'groups read': 'held', 'status read': 'passed'}
+
+
+def test_the_duplicates_failed_state_fails_only_the_groups_read():
+    assert _held_duplicates_outcomes('failed') == {
+        'groups read': 'failed 500',
+        'status read': 'passed',
+    }
