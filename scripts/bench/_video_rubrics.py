@@ -105,10 +105,13 @@ def best_candidate(scores: list[tuple[int, float]]) -> tuple[int, float]:
 
 
 def luma_samples_argv(src: Path, duration_s: float, out_file: Path) -> list[str]:
-    """Mean luma (``YAVG``) of ``SOURCE_LUMA_SAMPLES`` frames spread over a video, one per line of ``out_file``."""
+    """Mean luma (``YAVG``) of ``SOURCE_LUMA_SAMPLES`` frames spread over a video, one per line of ``out_file``.
+    The frames are converted to full range first (``scale`` ``in_range=auto:out_range=pc``, the source's own range tag read,
+    https://ffmpeg.org/ffmpeg-filters.html#scale-1): ``signalstats`` reads raw samples, black is Y=16 in a
+    limited-range video, and the poster is a full-range JPEG, so the bar compares like with like."""
     rate = SOURCE_LUMA_SAMPLES / max(duration_s, 0.1)
     graph = (
-        f'fps={rate:.6f},scale=64:-2,signalstats,'
+        f'fps={rate:.6f},scale=64:-2:in_range=auto:out_range=pc,signalstats,'
         f'metadata=mode=print:key=lavfi.signalstats.YAVG:file={out_file}'
     )
     return ['-i', str(src), '-vf', graph, '-an', '-f', 'null', '-']
