@@ -38944,6 +38944,7 @@
         "examples": [
           {
             "done": 4,
+            "error_code": null,
             "id": "0b1f3a9e-6f0a-4c1b-9a53-2d6a1d4c7e10",
             "message": "3 photos added. 1 photo not added.",
             "result": {
@@ -38968,6 +38969,19 @@
             ],
             "description": "Photos handled so far; null before the job reports.",
             "title": "Done"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The stable code the job failed with (for example 'handler_error'); null unless it failed.",
+            "title": "Error Code"
           },
           "id": {
             "title": "Id",
@@ -39029,7 +39043,8 @@
           "done",
           "total",
           "result",
-          "message"
+          "message",
+          "error_code"
         ],
         "title": "SharedCopyStatus",
         "type": "object"

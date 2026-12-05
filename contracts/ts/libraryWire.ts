@@ -4273,6 +4273,7 @@ export interface SharedCopyStatus {
   total: number | null;
   result: SharedCopyResult | null;
   message: string | null;
+  error_code: string | null;
 }
 
 export interface SharedOrder {

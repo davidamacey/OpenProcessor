@@ -385,6 +385,7 @@ class SharedCopyStatus(LibraryResponse):
         total=4,
         result={'added': 3, 'not_added': 1, 'left_out_by_rules': 0, 'cancelled': False},
         message='3 photos added. 1 photo not added.',
+        error_code=None,
     )
 
     id: str
@@ -404,6 +405,10 @@ class SharedCopyStatus(LibraryResponse):
     result: SharedCopyResult | None = Field(description='Null until the copy ends.')
     message: str | None = Field(
         description='The sentence to show when the copy ended; null before.'
+    )
+    error_code: str | None = Field(
+        default=None,
+        description="The stable code the job failed with (for example 'handler_error'); null unless it failed.",
     )
 
 

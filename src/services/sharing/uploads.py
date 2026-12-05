@@ -60,8 +60,10 @@ from src.services.sharing.refusals import not_found
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Awaitable, Callable
 
     from src.schemas.curation.internal_ingest import UploadedRequest
+    from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_models import BatchIngestResult
 
 logger = logging.getLogger(__name__)
@@ -175,11 +177,17 @@ async def _owner(scope: ShareScope) -> int:
 
 
 async def commit(
-    scope: ShareScope, who: Uploader, body: UploadedRequest, *, registry: Any
+    scope: ShareScope,
+    who: Uploader,
+    body: UploadedRequest,
+    *,
+    registry: Any,
+    service_factory: Callable[[], Awaitable[CurationIngestService]] | None = None,
 ) -> list[bool]:
     """Keep the landed photos in the album's library and add them to the album. The answer is one flag for
     each photo in the order sent: accepted (a new photo or a duplicate, which a sender cannot tell apart) or
-    refused (the ingest did not take it).
+    refused (the ingest did not take it). A caller that runs in a worker gives ``service_factory``, as the app's
+    ingest service is built by the API's startup.
 
     Raises:
         RequestRejectedError: 404 for a body that names another library or carries a core option; 413
@@ -194,7 +202,7 @@ async def commit(
         if who.link_key is not None:
             await _reserve(scope, who.link_key, files, nbytes)
         try:
-            result = await ingest_uploaded(body, registry=registry)
+            result = await ingest_uploaded(body, registry=registry, service_factory=service_factory)
         except BaseException:
             if who.link_key is not None:
                 await _refund(scope, who.link_key, files, nbytes)

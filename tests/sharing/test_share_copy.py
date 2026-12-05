@@ -61,6 +61,11 @@ class _Job:
         self.params = params or {}
         self.progress_seen: list[tuple[int, int | None]] = []
         self._stop_after = stop_after
+        self.clients: list[str] = []
+
+    async def client(self, name: str) -> Any:
+        self.clients.append(name)
+        return types.SimpleNamespace(service=_worker_service)
 
     def cancelled(self) -> bool:
         return self._stop_after is not None and len(self.progress_seen) > self._stop_after
@@ -70,6 +75,11 @@ class _Job:
 
 
 WHO: Any = object()
+SERVICE: Any = object()
+
+
+async def _worker_service() -> Any:
+    return SERVICE
 
 
 def _job(params: dict[str, Any] | None = None, *, stop_after: int | None = None) -> Any:
@@ -243,6 +253,7 @@ def copy_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'added_existing': [],
         'landed': [],
         'committed': [],
+        'services': [],
         'refuse': set(),
     }
 
@@ -267,8 +278,11 @@ def copy_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 for i in items
             ]
 
-    async def commit(_scope: Any, _who: Any, body: Any, *, registry: Any) -> list[bool]:
+    async def commit(
+        _scope: Any, _who: Any, body: Any, *, registry: Any, service_factory: Any
+    ) -> list[bool]:
         state['committed'].append([p.sha256 for p in body.photos])
+        state['services'].append(await service_factory())
         return [True for _ in body.photos]
 
     monkeypatch.setattr(copy, '_held_by_album', held)
@@ -296,6 +310,34 @@ async def test_a_photo_the_album_library_holds_is_only_added_and_its_bytes_are_n
     assert copy_world['added_existing'] == [['held-id']]
     assert copy_world['landed'] == [[_sha(2)]]
     assert copy_world['committed'] == [[_sha(2)]]
+
+
+@pytest.mark.asyncio
+async def test_the_commit_ingests_with_the_workers_own_service_never_the_apps(
+    copy_world: dict[str, Any],
+) -> None:
+    """The job runs in a worker, which has no app and so no encoder on it: the ingest of what was landed
+    is built by the job's own client (live: 503 "PE encoder not initialized" ended every copy)."""
+    job = _job()
+    await copy._copy_into(job, _scope(), WHO, _own(1, 2))
+    assert copy_world['services'] == [SERVICE]
+    assert job.clients == [copy.INGEST_CLIENT]
+
+
+@pytest.mark.asyncio
+async def test_a_copy_of_photos_the_album_holds_builds_no_ingest_service(
+    copy_world: dict[str, Any],
+) -> None:
+    copy_world['held'] = {_sha(1): 'held-id'}
+    job = _job()
+    await copy._copy_into(job, _scope(), WHO, _own(1))
+    assert job.clients == []
+
+
+def test_the_job_registers_the_workers_ingest_client_the_copy_asks_for() -> None:
+    from src.tasks import share_copy as task
+
+    assert set(task.CLIENT_FACTORIES) == {copy.INGEST_CLIENT}
 
 
 @pytest.mark.asyncio
@@ -335,7 +377,9 @@ async def test_the_owners_quota_ends_the_copy_and_the_rest_is_not_added(
 ) -> None:
     calls = {'n': 0}
 
-    async def commit(_scope: Any, _who: Any, body: Any, *, registry: Any) -> list[bool]:
+    async def commit(
+        _scope: Any, _who: Any, body: Any, *, registry: Any, service_factory: Any
+    ) -> list[bool]:
         calls['n'] += 1
         if calls['n'] == 2:
             raise AccountRefusalError(413, 'quota_exceeded')
@@ -471,6 +515,7 @@ def _row(**over: Any) -> Any:
         params={'share_id': SHARE, 'contributor': 5},
         progress={'done': 3, 'total': 4, 'stage': 'copying', 'counters': {'added': 3}},
         result={'added': 3, 'not_added': 1, 'left_out_by_rules': 2},
+        error_code=None,
     )
     for name, value in over.items():
         setattr(row, name, value)
@@ -529,6 +574,22 @@ async def test_a_failed_copy_has_a_sentence_and_no_result(status_world: dict[str
     got = await copy.status(_scope(), SHARE, 5, status_world['row'].id)
     assert got.result is None
     assert got.message == COPY_FAILED_WORDS
+
+
+@pytest.mark.asyncio
+async def test_a_failed_copy_is_served_with_the_jobs_error_code(
+    status_world: dict[str, Any],
+) -> None:
+    status_world['row'] = _row(status='failed', result=None, error_code='handler_error')
+    got = await copy.status(_scope(), SHARE, 5, status_world['row'].id)
+    assert got.error_code == 'handler_error'
+    assert got.message == COPY_FAILED_WORDS
+
+
+@pytest.mark.asyncio
+async def test_a_copy_that_did_not_fail_has_no_error_code(status_world: dict[str, Any]) -> None:
+    got = await copy.status(_scope(), SHARE, 5, status_world['row'].id)
+    assert got.error_code is None
 
 
 @pytest.mark.asyncio
