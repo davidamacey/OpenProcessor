@@ -342,6 +342,23 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Community detection (Python package of the photo library)
+
+### Repository Information
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `graspologic-native` 1.3.1
+  (https://github.com/graspologic-org/graspologic-native), the Rust implementation of the Leiden algorithm that graspologic
+  (https://graspologic-org.github.io/graspologic/reference/reference/partition.html) uses for `hierarchical_leiden`. It needs
+  only `numpy` and `scipy`, which are already pinned.
+- **License:** MIT.
+
+### Usage in This Project
+- `src/services/library/graph/groups.py` finds the social groups of the memories knowledge graph with its seeded
+  `hierarchical_leiden` (V. A. Traag, L. Waltman and N. J. van Eck, "From Louvain to Leiden: guaranteeing well-connected
+  communities", Scientific Reports 9:5233, https://doi.org/10.1038/s41598-019-41695-z). No community detection is written in
+  this repository.
+
+---
+
 ## CalDAV client (Python package of the photo library)
 
 ### Repository Information
