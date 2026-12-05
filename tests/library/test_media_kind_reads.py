@@ -943,7 +943,7 @@ _put(
     'both',
     'the eligible photos of a memory (one eligibility builder)',
     'photo_weights',
-    'eligible_counts',
+    '_member_counts',  # behind eligible_counts and utility_counts: the caller's conjuncts decide the rows
     'eligible_among',
     'eligible_render_members',
     'eligible_members',
