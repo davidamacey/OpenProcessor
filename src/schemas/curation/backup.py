@@ -160,7 +160,7 @@ class BackupIncludes(LibraryResponse):
     promoted_models: bool = policy.DEFAULT_INCLUDE_PROMOTED_MODELS
     install_files: bool = Field(
         default=policy.DEFAULT_INCLUDE_INSTALL_FILES,
-        description="The install folder's `.env` and compose overlays.",
+        description="The install folder's settings file and the files that adjust the install.",
     )
     sources: list[str] = Field(
         default_factory=list, description='Ids of the folder sources copied as well.'
@@ -227,7 +227,7 @@ class BackupVerifyResult(LibraryResponse):
     model_config = example(
         passed=True,
         error_code=None,
-        message='The copy of 4 November was restored on a scratch server and every count matched.',
+        message='This copy was restored on a scratch server and every count matched.',
         finished_at='2026-11-30T03:41:00Z',
         read_subset='3/28',
         tables_checked=84,
@@ -305,7 +305,7 @@ class RestorePoint(LibraryResponse):
         size_bytes=48_000_000_000,
         verified=True,
         verified_at='2026-11-30T03:41:00Z',
-        confirm_phrase='Monday 30 November 2026, 03:09',
+        confirm_phrase='restore',
         estimate_minutes=25,
         lost_by_restoring='About 120 photos and 40 decisions you added since this copy was made.',
         while_running='Your library can be looked at but not changed while the copy is put back, '
@@ -322,7 +322,7 @@ class RestorePoint(LibraryResponse):
     verified_at: str | None = None
     confirm_phrase: str = Field(
         default='',
-        description='The text a person types to confirm; the restore compares it as served.',
+        description='The one short word a person types to confirm; the restore compares it as served.',
     )
     estimate_minutes: int | None = Field(
         default=None,

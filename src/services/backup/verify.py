@@ -395,16 +395,16 @@ def _drop_leftovers(server: dump_restore.Server) -> None:
             databases.drop_database(conn, name)
 
 
-def _refusal(exc: Exception, when: str, now: dt.datetime) -> BackupVerifyResult | None:
+def _refusal(exc: Exception, now: dt.datetime) -> BackupVerifyResult | None:
     """The result a refusal or a finding of the copy becomes, or ``None`` for an error that says nothing of it."""
     if isinstance(exc, dump_restore.NotEnoughSpaceError):
         return failure('not_enough_space', words.ERROR_WORDS['not_enough_space'], now)
     if isinstance(exc, dump_restore.SchemaTooNewError):
-        return failure('schema_too_new', words.too_new(when), now)
+        return failure('schema_too_new', words.TOO_NEW, now)
     if isinstance(exc, dump_restore.RestoreFailedError | RepositoryDamagedError):
-        return failure('verify_mismatch', words.not_restorable(when), now)
+        return failure('verify_mismatch', words.NOT_RESTORABLE, now)
     if isinstance(exc, ResticFailedError) and not isinstance(exc, ResticTimeoutError):
-        return failure('verify_mismatch', words.not_restorable(when), now)
+        return failure('verify_mismatch', words.NOT_RESTORABLE, now)
     return None
 
 
@@ -420,7 +420,6 @@ async def restore_test(subject: Subject, now: dt.datetime) -> BackupVerifyResult
     recorded = manifest.get('row_counts')
     if not isinstance(recorded, dict):
         return failure('verify_mismatch', words.NO_MANIFEST, now)
-    when = words.moment_words(subject.run.started_at, subject.target.time_zone)
     server = dump_restore.scratch_server(subject.scratch)
     database = f'{SCRATCH_DB_PREFIX}{uuid.uuid4().hex[:12]}'
     try:
@@ -454,7 +453,6 @@ async def restore_test(subject: Subject, now: dt.datetime) -> BackupVerifyResult
                 **fields,
             )
         message = words.verify_passed(
-            when,
             tables=checked,
             sampled=sample.sampled,
             matched=sample.matched,
@@ -463,7 +461,7 @@ async def restore_test(subject: Subject, now: dt.datetime) -> BackupVerifyResult
         )
         return BackupVerifyResult(passed=True, message=message, finished_at=_iso(now), **fields)
     except (dump_restore.DumpRestoreError, ResticError) as exc:
-        refused = _refusal(exc, when, now)
+        refused = _refusal(exc, now)
         if refused is None:
             raise
         logger.warning('verify_copy_refused', code=refused.error_code, error=type(exc).__name__)

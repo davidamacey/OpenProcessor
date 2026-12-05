@@ -91,8 +91,11 @@ RESTORE_NO_ROOM: Final = (
     'The database disk has too little free space to hold the restored copy beside your library. Free some '
     'space and try again. Nothing was changed.'
 )
+RESTORE_CONFIRM_WORD: Final = 'restore'
+"""The one short word a person types to confirm a restore: the copy is named by the dialog's title, the word only
+proves the person meant it, and it is easy to type on a phone."""
 RESTORE_CONFIRM_MISMATCH: Final = (
-    'The words typed do not match the restore point. Type them exactly as shown to confirm.'
+    'The word typed does not match. Type it exactly as shown to confirm.'
 )
 RESTORE_NO_MANIFEST: Final = (
     'This backup has no record of what it holds, so it cannot be restored safely. Choose another restore '
@@ -446,18 +449,10 @@ def check_passed(subset: str) -> str:
     return f'Part {subset} of the stored backup was read back and nothing was damaged.'
 
 
-def not_restorable(when: str) -> str:
-    return (
-        f'The copy of {when} could not be restored on a scratch server, so it cannot be trusted. '
-        'Back up again.'
-    )
-
-
-def too_new(when: str) -> str:
-    return (
-        f'The copy of {when} was made by a newer version of OpenProcessor than this one, '
-        'so it cannot be checked here.'
-    )
+NOT_RESTORABLE: Final = (
+    'This copy could not be restored on a scratch server, so it cannot be trusted. Back up again.'
+)
+TOO_NEW: Final = 'This copy was made by a newer version of OpenProcessor than this one, so it cannot be checked here.'
 
 
 def _named(items: Sequence[str]) -> str:
@@ -493,11 +488,11 @@ def originals_differ(changed: Sequence[str], missing: Sequence[str]) -> str:
 
 
 def verify_passed(
-    when: str, *, tables: int, sampled: int, matched: int, present_only: bool, copied: bool
+    *, tables: int, sampled: int, matched: int, present_only: bool, copied: bool
 ) -> str:
     """The sentence of a copy that restored and counted equal; ``present_only`` is a bucket store whose photos
     were found, not read; ``copied`` is whether this place copies photos at all."""
-    text = f'The copy of {when} was restored on a scratch server and every count matched ({tables} tables).'
+    text = f'This copy was restored on a scratch server and every count matched ({tables} tables).'
     if present_only:
         return f'{text} Every photo in your bucket was found ({matched:,}).'
     if sampled:
