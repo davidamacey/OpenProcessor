@@ -273,7 +273,9 @@ def test_the_tracks_view_lists_every_track_and_a_card_opens_it(stub, page, app_u
     expect(cards.nth(1)).to_contain_text('2,400 points')
     expect(cards.first).to_contain_text('Garmin')
     expect(cards.first).to_contain_text('GPS track')
-    expect(cards.first).not_to_contain_text('lisbon.gpx')
+    # The title is the served words, never the file name; the file name is its own line.
+    expect(cards.first.locator('span[title]').first).to_have_text('GPS track of June 14, 2019')
+    expect(cards.first.locator('span[title="lisbon.gpx"]')).to_have_text('lisbon.gpx')
     expect(cards.nth(2)).to_contain_text('Track from a video')
     expect(page.get_by_text('3 tracks')).to_be_visible()
     cards.first.click()

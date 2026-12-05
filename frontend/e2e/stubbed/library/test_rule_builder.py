@@ -4,10 +4,13 @@ editing and deleting after asking, and the served refusal of a rule."""
 
 from __future__ import annotations
 
+import re
+
 from collections_stub import serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
+from stub_places_search import serve_search
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -133,15 +136,18 @@ def test_groups_nest_to_the_served_depth_and_the_served_test_limit_stops_adding(
 
 def test_saving_a_new_smart_album_sends_the_rule_and_opens_it(stub, page, app_url):
     c = serve_collections(stub)
+    serve_search(stub)  # a saved search opens on the search screen
     editor = _editor(page, app_url)
     editor.get_by_test_id('smart-album-title').fill('Favourites of 2019')
     editor.get_by_text('Saved search').click()
     editor.get_by_test_id('smart-album-pinned').click()
     expect(editor.get_by_test_id('smart-album-pinned')).to_have_attribute('aria-pressed', 'true')
     editor.get_by_test_id('save-smart-album').click()
-    expect(page.get_by_role('heading', level=1)).to_have_text(
+    # A saved search opens in Search, under its own bar (`SmartAlbumPage` hands it over).
+    expect(page.get_by_test_id('saved-search-title')).to_have_text(
         'Favourites of 2019', timeout=ACTION_TIMEOUT_MS
     )
+    expect(page).to_have_url(re.compile(r'/library/search\?saved_search='))
     (method, _, body) = c.writes[-1]
     assert method == 'POST'
     assert body['title'] == 'Favourites of 2019'
@@ -190,22 +196,29 @@ def test_a_smart_album_shows_its_photos_and_its_rule_is_edited_in_place(stub, pa
     assert (method, path, body['title']) == ('PUT', 's-summer', 'Summer 2019')
 
 
+# The summer album's rule holds two tests, so its sentence names both (`ruleSummary.ts`).
+RULE_SENTENCE = 'Matches all of: Favourite is yes; Date taken is between Jun 1 – Aug 31, 2019'
+
+
 def test_a_smart_album_says_what_its_rule_matches_and_links_back(stub, page, app_url):
     serve_collections(stub)
     _open(page, app_url, f'{LIST}/s-summer', 'photo-tile')
-    expect(page.get_by_test_id('timeline')).to_contain_text('Matches photos where Favourite is yes')
+    expect(page.get_by_test_id('timeline')).to_contain_text(RULE_SENTENCE)
     page.get_by_test_id('page-back').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Smart albums')
 
 
-def test_an_empty_smart_album_shows_its_rule_and_one_edit_act(stub, page, app_url):
+def test_an_empty_smart_album_shows_its_rule_and_offers_edit_rule_in_its_empty_state(
+    stub, page, app_url
+):
     c = serve_collections(stub)
     c.smart_albums[0]['count'] = 0
     _open(page, app_url, f'{LIST}/s-summer', 'empty-state')
-    expect(page.get_by_test_id('empty-state')).to_contain_text(
-        'Matches photos where Favourite is yes'
-    )
-    expect(page.get_by_role('link', name='Edit rule')).to_have_count(1)
+    expect(page.get_by_test_id('empty-state')).to_contain_text(RULE_SENTENCE)
+    # The header keeps the one filled Edit rule; the empty state offers it as a plain button.
+    expect(page.get_by_test_id('edit-rule')).to_have_class(re.compile(r'btn-primary'))
+    expect(page.get_by_test_id('empty-edit-rule')).not_to_have_class(re.compile(r'btn-primary'))
+    expect(page.get_by_test_id('empty-edit-rule')).to_have_text('Edit rule')
 
 
 def test_cancel_leaves_the_rule_unsaved(stub, page, app_url):

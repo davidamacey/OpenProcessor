@@ -27,7 +27,9 @@ def test_the_snapshot_shows_figures_heatmap_and_years(stub, page, app_url, viewp
     data = serve_running(stub)
     _open(page, app_url, viewport)
     expect(page.get_by_role('heading', level=1)).to_have_text('Statistics')
-    expect(page.get_by_text(data.stats['sentence'])).to_be_visible()
+    # The time it was computed says it once; the served sentence is not repeated beside it.
+    expect(page.get_by_test_id('stats-as-of')).to_contain_text('As of')
+    expect(page.get_by_text(data.stats['sentence'])).to_have_count(0)
     expect(page.get_by_text('240,000')).to_have_count(0)
     expect(page.get_by_test_id('year-row')).to_have_count(len(data.stats['photos_by_year']))
     cells = page.locator('[data-testid=upload-heatmap] rect[data-day]')

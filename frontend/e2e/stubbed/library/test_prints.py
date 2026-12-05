@@ -32,9 +32,13 @@ def test_the_list_shows_each_document_with_its_kind_and_pages(stub, page, app_ur
     expect(page.get_by_role('heading', level=1)).to_have_text('Prints and books')
     cards = page.get_by_test_id('print-card')
     expect(cards).to_have_count(len(data.docs))
-    expect(cards.first).to_contain_text('Photo book, 9 pages')
+    expect(cards.first).to_contain_text(
+        'Photo book, Prodigi photo book, 210 x 210 mm, 9 pages, 60 photos'
+    )
     expect(
-        page.get_by_test_id('print-card').filter(has_text='Printed calendar, 13 pages')
+        page.get_by_test_id('print-card').filter(
+            has_text=re.compile(r'Printed calendar, .+, 13 pages')
+        )
     ).to_have_count(1)
     expect(cards.first.get_by_test_id('print-link')).to_have_attribute(
         'href', f'{PRINTS_URL}/{data.order[-1]}'
