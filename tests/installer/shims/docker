@@ -174,6 +174,8 @@ cmd_compose() {
                     [[ -n "$v" ]] || v="${repo}/${k#*:}:${tag}"
                     echo "$v"
                 done
+                # the engine's local image, which `compose config --images` lists with the active profiles
+                [[ "$profiles" == *,video,* ]] && echo "$(env_val "$envfile" OP_VIDEO_ENGINE_IMAGE | grep . || echo openprocessor-video-engine:local)"
                 if [[ "$profiles" == *,vlm,* ]]; then
                     v="$(env_val "$envfile" VLM_IMAGE)"
                     echo "${v:-vllm/vllm-openai:gemma4-cu130@sha256:0d152595cd940ea1e0890fa190a37b7a86e3f7f0f5048ac3e2e4c14529fea833}"
@@ -191,7 +193,8 @@ cmd_compose() {
                 cat "${state}/config.json"
                 return 0
             fi
-            local cbind cport cservice=""
+            local cbind cport cservice="" src_host
+            src_host="$(env_val "$envfile" OP_SOURCE_ROOT_HOST | grep . || echo /srv/shim-source)"
             if [[ ",$(env_val "$envfile" COMPOSE_PROFILES)," == *,cropwright,* ]]; then
                 cbind="${OP_CROPWRIGHT_BIND_ADDRESS:-$(env_val "$envfile" OP_CROPWRIGHT_BIND_ADDRESS)}"
                 cport="$(env_val "$envfile" OP_CROPWRIGHT_PORT)"
@@ -228,8 +231,64 @@ ${cservice}
     "triton-server": {
       "container_name": "${cpn}-triton"
     },
+    "library-worker": {
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "openprocessor-store",
+          "target": "/data/store",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
+    "library-scan-worker": {
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
+    "video-engine-0": {
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
     "api": {
-      "container_name": "${cpn}-api"
+      "container_name": "${cpn}-api",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/keys/source_root",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
     }
   },
   "volumes": {
@@ -391,6 +450,9 @@ case "${1:-}" in
         ;;
     rmi)
         refuse rmi
+        ;;
+    build)
+        refuse build
         ;;
     volume)
         if [[ "$*" == *"compose.volume=openprocessor-pg"* ]]; then

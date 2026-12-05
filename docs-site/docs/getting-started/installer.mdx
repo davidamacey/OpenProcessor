@@ -115,6 +115,10 @@ consent variable is set:
 | `OP_ALLOW_EXTERNAL_VLM=1` | a `--vlm-remote` URL outside private address space |
 | `OP_CONFIRM_PURGE=<project>` | `--purge-volumes` / `--purge-data` |
 
+Video analysis is the `video` tier: `--tiers core,video --accept-deepstream-licence`. Its engine image is
+built on your machine from NVIDIA's DeepStream container (never published), so the installer asks you to accept
+that licence first; without it in an unattended run the tier stays off.
+
 Other common flags: `--all` (every tier), `--version vX.Y.Z` (pin a release),
 `--dir PATH`, `--project NAME`, `--port-base N`, `--sample-data`,
 `--skip-models` (start without exporting models; the API answers 503 until they exist), `--no-start`, `--dry-run` (print every state-changing command, run none).

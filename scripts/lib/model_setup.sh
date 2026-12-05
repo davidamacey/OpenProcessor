@@ -444,6 +444,12 @@ _ms_run_group_steps() {
             "$runner" identity_text_reader _ms_export python /app/export/export_identity_text_reader.py || return 1
             "$runner" identity_text_stamp _ms_record_group_stamps identity_text || return 1
             ;;
+        video)
+            # FP32 ONNX that the engine's nvinfer builds as FP16 (the engine's default precision), so no
+            # calibration photos are needed; INT8 is `make export-video-models` in a checkout.
+            "$runner" video_models _ms_export python /app/export/video_models.py \
+                --models yolo26_small,scrfd_10g --precision fp16 || return 1
+            ;;
         pe)
             # Refuse a bad PE_CROP_SIZE now, not after the frame engine's build.
             _ms_pe_size pe_crop_encoder > /dev/null || return 1

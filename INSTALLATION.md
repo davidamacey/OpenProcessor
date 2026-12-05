@@ -202,8 +202,9 @@ Every flag also has an environment variable (the flag wins).
 | `--branch REF` | `OP_BRANCH` | testing install from a branch head: not checksum-verified, not reproducible. Images run by the tag `sha-<first 12 hex of the commit>`; CI does not publish those tags, so tag a local build with it or pass `--image-tag` |
 | `--release-dir DIR` | `OP_RELEASE_DIR` | install from release assets built locally by `scripts/release/build_deploy_bundle.sh` (still checksum-verified; needs `--version`) |
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
-| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render`, or all of them (`render` is the slideshow render worker; it implies `core`) |
-| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0` |
+| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
+| `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream licence for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
+| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | Triton instance profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the Triton card) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
@@ -215,6 +216,7 @@ Every flag also has an environment variable (the flag wins).
 | `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
+| `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |
 | `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache` and `./pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
@@ -559,36 +561,30 @@ aliases are in [Basic configuration](docs-site/docs/configuration/basic.mdx). Se
 
 ### More than one source root and your own compose overrides
 
-`./openprocessor` and `make` load `docker-compose.local.yml` (next to `docker-compose.yml`,
-ignored by git) after the stock files, when it exists. Put anything of your own in it: a second
-read-only source root, a changed `shm_size`, a mounted credentials file. A file named
-`docker-compose.override.yml` is not read. Example for a second root:
-
-```yaml
-# docker-compose.local.yml (next to docker-compose.yml; git ignores it)
-services:
-  api:
-    volumes:
-      - /srv/nas/archive:/data/archive:ro
-  curation-detection-worker:
-    volumes:
-      - /srv/nas/archive:/data/archive:ro
-  curation-auto-label-worker:
-    volumes:
-      - /srv/nas/archive:/data/archive:ro
-```
-
-and in `.env`:
+Photos on a second drive or a share are extra source roots. List each once, as `alias=/host/folder`, in
+`OP_SOURCE_EXTRA_ROOTS` (or give the installer `--extra-source-root ALIAS=DIR`, repeated for each folder):
 
 ```bash
-OP_SOURCE_PATH_ALIASES=archive=/data/archive
+# .env
+OP_SOURCE_EXTRA_ROOTS=archive=/srv/nas/archive,nightly=/srv/nas/nightly
 ```
 
-The front (`api`) and the frame engine also read a source folder added through
-`OP_SOURCE_PATH_ALIASES`, so a source alias is mounted in three places: the front and the engine
-under `/data/keys/<alias>` (read-only, the alias is the folder name), and Python (`api-py` and the
-workers) at its own path, the one `OP_SOURCE_PATH_ALIASES` names. For the alias above, add
-`/srv/nas/archive:/data/keys/archive:ro` to the `volumes:` of `api` and `frame-engine` too.
+The installer and `./openprocessor start` read that one list and write `docker-compose.source-roots.yml`, which
+mounts every root read-only into every service that reads sources, so none can be missed: each service that
+mounts the photo source folder (the Python services and workers, the video engine) gets `/data/<alias>` and
+`OP_SOURCE_PATH_ALIASES=archive=/data/archive,nightly=/data/nightly`; the front (`api`) and the frame engine get
+`/data/keys/<alias>`; the video engines also get the roots in `VE_MEDIA_ROOTS`. The file is rewritten at each
+start, so a root added to `.env` reaches every service at the next `./openprocessor start`. Do not set
+`OP_SOURCE_PATH_ALIASES` yourself in that case: both set is refused. A folder that is not mounted yet is made
+empty by Docker, so check the path.
+
+An install that listed the roots by hand (`OP_SOURCE_PATH_ALIASES` plus a mount per service in
+`docker-compose.local.yml`) moves to the list: put each root in `OP_SOURCE_EXTRA_ROOTS`, delete
+`OP_SOURCE_PATH_ALIASES` and those mounts, and start again.
+
+`./openprocessor` and `make` also load `docker-compose.local.yml` (next to `docker-compose.yml`, ignored by git)
+after the stock files, when it exists. Put anything else of your own in it: a changed `shm_size`, a mounted
+credentials file. A file named `docker-compose.override.yml` is not read.
 
 The upload store is the named volume `openprocessor-store` at `/data/store` (the landing folder is
 `/data/store/landing`, inside it). Mounting `project_state` from the state volume needs Docker
@@ -745,7 +741,26 @@ service that needs an NVIDIA card with a hardware video decoder (NVDEC). Until i
 "Video analysis is not running on this server" and is not searched by what is in it.
 
 The engine's image stands on NVIDIA's DeepStream container, whose licence governs redistribution, so it is
-built on your machine from a checkout and never pulled:
+built on your machine and never pulled or published. The installer does this for the `video` tier:
+
+```bash
+./setup-openprocessor.sh --tiers core,video --accept-deepstream-licence
+```
+
+The release bundle ships the engine's sources. The installer asks you to accept NVIDIA's licence (type
+`accept`; unattended runs need `--accept-deepstream-licence`, and without it the tier stays off with a message),
+builds the image from NVIDIA's pinned DeepStream image (about 10 GB, a few minutes), exports the two detectors
+(`./openprocessor models install --only video` does this step alone), writes `OP_VIDEO_ANALYSE=on` and
+`OP_VIDEO_ENGINE_URLS` to `.env`, adds the `video` profile and places the engine on the media card
+(`VIDEO_ENGINE_0_GPU_ID`, or `--gpu-plan video=N`). Your acceptance is recorded in
+`.install/deepstream_licence_accepted`, so a re-run or an upgrade does not ask again.
+
+The engine reads each video at the path the analysis worker reads it (and refuses any other). It gets every
+source root from the same list as the workers, `OP_SOURCE_EXTRA_ROOTS` (see
+[More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)): each root is mounted
+read-only and named in `VE_MEDIA_ROOTS`.
+
+From a checkout you can also build and start it by hand:
 
 ```bash
 make video-engine-image                                  # build it (from a checkout)
