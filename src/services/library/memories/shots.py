@@ -80,6 +80,21 @@ async def pool_keys(
     return await reads.photos_in_ranges(session, project, c.ranges, e.where, e.params, MAX_POOL)
 
 
+async def featured_photos(
+    session: AsyncSession, project: uuid.UUID, c: Candidate, e: Eligibility
+) -> frozenset[int] | None:
+    """The eligible photos of the standout events of a month memory (``Candidate.featured_entities``), empty
+    for a month with none; ``None`` for a candidate that is chosen from all its photos."""
+    if c.featured_entities is None:
+        return None
+    if not c.featured_entities:
+        return frozenset()
+    rows = await reads.eligible_members(
+        session, project, list(c.featured_entities), e.where, e.params, MAX_POOL
+    )
+    return frozenset(photo for _entity, photo in rows)
+
+
 async def removed_by_person(
     session: AsyncSession, entity_key: int, photo_keys: Sequence[int]
 ) -> set[int]:

@@ -140,6 +140,17 @@ def cap_per_month(
     return [r for r in runs if r in keep]
 
 
+def listed_keys(
+    events: Sequence[EventFacts], found: Mapping[int, Standout], min_photos: int
+) -> list[int]:
+    """The keys, in order, of the notable events and trips with at least ``min_photos`` photos: the Events
+    list. One term can carry a tiny event over the bar (an event inside a trip scores ``away`` alone, a full
+    1.0, whatever its size), and a person does not want an outing of one photo listed. ``min_photos`` is
+    ``minimums.event_moments``: an event memory needs that many distinct moments, which are never more than
+    its photos, so the list shows no event the memories could not make one of."""
+    return sorted(e.key for e in events if found[e.key].notable and e.photo_count >= min_photos)
+
+
 def standouts(events: Sequence[EventFacts], bar: StandoutBar) -> dict[int, Standout]:
     """The standout of every event of ``events`` (the library's events and trips together: the usual day
     and the rare places are read from them)."""

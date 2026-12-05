@@ -120,6 +120,20 @@ def _merit(s: Shot) -> tuple[bool, float, float, int]:
     return s.favourite, s.quality * s.weight, s.sharpness, -s.photo_key
 
 
+def standout_pool(pool: Sequence[Shot], featured: frozenset[int], rest_share: float) -> list[Shot]:
+    """The shots a month memory is chosen from, in time order: every shot of ``pool`` that is a ``featured``
+    key (a photo of one of the month's standout events) and the best ``rest_share`` of the others (rounded
+    up) by :func:`_merit`. A month chosen from all its photos holds the weak and the routine ones; the
+    standout events are what the month is remembered for."""
+    ordered = sorted(pool, key=lambda s: (s.taken, s.photo_key))
+    rest = [s for s in ordered if s.photo_key not in featured]
+    best = {
+        s.photo_key
+        for s in sorted(rest, key=_merit, reverse=True)[: math.ceil(rest_share * len(rest))]
+    }
+    return [s for s in ordered if s.photo_key in featured or s.photo_key in best]
+
+
 def thin_lookalikes(pool: Sequence[Shot], cosine: float) -> list[Shot]:
     """``pool`` in time order with at most one shot of each look-alike group: the shots are taken best first
     (:func:`_merit`) and one is dropped when a kept shot has a frame cosine of at least ``cosine`` to it, so

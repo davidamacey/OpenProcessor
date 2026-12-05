@@ -55,3 +55,20 @@ def test_the_weakest_photos_by_look_are_dropped_before_the_moments_are_counted()
     cut = curate(pool, 'event', 1, PROFILE)
     assert len(cut.moments) < 40
     assert all((s.look or 0) >= 0.2 for s in cut.moments)
+
+
+def test_a_month_is_cut_from_its_standout_events_and_the_best_of_the_rest() -> None:
+    pool = [replace(s, quality=0.1 + s.photo_key / 10_000) for s in _pool(scenes=40, per_scene=2)]
+    whole = curate(pool, 'period', 30, PROFILE)
+    featured = frozenset(s.photo_key for s in pool if s.photo_key < 600)  # scenes 0 to 5
+    cut = curate(pool, 'period', 30, PROFILE, featured)
+    assert len(cut.moments) < len(whole.moments)
+    assert {s.photo_key for s in cut.moments if s.photo_key >= 600} <= {
+        s.photo_key for s in whole.moments
+    }
+    assert {s.photo_key // 100 for s in cut.moments} >= set(range(6))
+
+
+def test_a_candidate_with_no_standout_list_is_cut_from_every_photo() -> None:
+    pool = _pool(scenes=40, per_scene=2)
+    assert curate(pool, 'period', 365, PROFILE, None) == curate(pool, 'period', 365, PROFILE)

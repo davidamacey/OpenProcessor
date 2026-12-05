@@ -40,7 +40,7 @@ class CandidateMinimums(_Strict):
         default=8,
         ge=1,
         description='An event or trip memory needs at least this many distinct moments (photos left '
-        'after look-alikes are thinned).',
+        'after look-alikes are thinned); the Events list shows no event or trip of fewer photos.',
     )
     event_photos: int = Field(
         default=30, ge=1, description='An event is a candidate only with at least this many photos.'
@@ -83,6 +83,13 @@ class SelectionNumbers(_Strict):
         le=1,
         description='Two photos of one memory never have a frame cosine this high (0: no thinning). Not '
         'the stack cut (0.98): photos 3 s apart have a median cosine of 0.94.',
+    )
+    period_rest_share: float = Field(
+        default=0.25,
+        ge=0,
+        le=1,
+        description="A month memory holds the photos of the month's standout events and this share of the "
+        'best of its other photos (before the look floor and the thinning). A start value, not measured.',
     )
     photos: int = Field(
         default=24,

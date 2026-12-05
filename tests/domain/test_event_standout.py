@@ -9,6 +9,7 @@ from src.domain.event_standout import (
     Standout,
     cap_per_month,
     event_runs,
+    listed_keys,
     standouts,
     usual_day,
 )
@@ -144,3 +145,28 @@ def test_a_run_counts_in_the_month_it_starts_and_scores_by_its_best_day() -> Non
     start = {1: DAY0, 2: DAY0 + dt.timedelta(days=1), 3: DAY0 + dt.timedelta(days=4)}
     score = {1: 0.5, 2: 2.0, 3: 1.0}
     assert cap_per_month([(1, 2), (3,)], start, score, 1) == [(1, 2)]
+
+
+def test_one_term_alone_carries_a_one_photo_event_in_a_trip_over_the_bar() -> None:
+    inside = _event(1, 1, photos=1, in_trip=True)
+    found = standouts([*_routine(), inside], BAR)
+    assert found[1].notable
+    assert {n: t for n, t in found[1].terms.items() if t} == {'away': 1.0}
+
+
+def test_the_list_drops_a_notable_event_with_fewer_photos_than_the_moments_floor() -> None:
+    events = [
+        *_routine(),
+        _event(1, 40, 1, away_from_home=True),
+        _event(2, 41, 8, away_from_home=True),
+    ]
+    found = standouts(events, BAR)
+    assert found[1].notable
+    assert listed_keys(events, found, 8) == [2]
+    assert listed_keys(events, found, 1) == [1, 2]
+
+
+def test_the_floor_reads_the_photos_of_a_trip_too() -> None:
+    trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=1), 5)
+    found = standouts([*_routine(), trip], BAR)
+    assert listed_keys([trip], found, 8) == []

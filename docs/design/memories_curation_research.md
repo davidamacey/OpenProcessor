@@ -203,7 +203,7 @@ Evidence is what the source states or its code does; inference is marked.
 | 12 | Event-kind share of matching photos | 0.5 | 0.6 | wrong claims 2 to 0; 1 right title of 9 lost |
 | 13 | A merged day: kind by count (8 photos and 20% of the pool, each with this kind as its best kind) | none | chapter captions first | 5 right, 1 arguable, 0 wrong of 6 |
 | 14 | Theme memory: 8 distinct moments from 3 or more days | 15 matches | as stated | repeats 7.5 to 1.8; engaging 2.7 to 3.2 |
-| 15 | Month memory built from the month's standout events | all eligible photos | as stated | not built; today 7 to 8 weak photos of 24 |
+| 15 | Month memory built from the month's standout events | all eligible photos | the standout events' photos plus the best 25% of the rest (`selection.period_rest_share`, a start value) | built; not yet measured: today 7 to 8 weak photos of 24 |
 | 16 | Cap of event memories a month | none | 5 | not reached here (1.7 a month); a safety net |
 | 17 | Videos pass the "seen by the meanings" test | never | fix | 0 of several hundred analysed videos eligible |
 

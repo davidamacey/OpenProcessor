@@ -23,6 +23,7 @@ from src.db.repos import (
 )
 from src.db.session import project_tx
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
+from src.domain.event_standout import listed_keys
 from src.domain.library_event_titles import event_title
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_create import (
@@ -123,11 +124,11 @@ async def cards_of(
 
 
 async def _notable_keys(session: AsyncSession, project: uuid.UUID) -> list[int]:
-    """The entity keys of the events and trips that stand out (the rule the memories use), by the library's
-    memories profile."""
+    """The entity keys of the events and trips that stand out (the rule the memories use) and hold at least
+    ``minimums.event_moments`` photos, by the library's memories profile."""
     profile = await load_profile(session, project)
     judged = await event_standout.standouts_of(session, project, profile.standout)
-    return sorted(key for key, s in judged.found.items() if s.notable)
+    return listed_keys(judged.facts, judged.found, profile.minimums.event_moments)
 
 
 async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery) -> Events:
