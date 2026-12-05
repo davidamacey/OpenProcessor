@@ -133,6 +133,9 @@ class SetV:
     origins: dict[str, tuple[str, Copy]] = field(
         default_factory=dict
     )  # a copy's key back to its judged original and the copy
+    paths: dict[str, str] = field(
+        default_factory=dict
+    )  # a judged original's file name to its path from the data root
 
     def covering(self, original: str, start_s: float, end_s: float) -> list[Copy]:
         """The copies of a judged original whose time holds some of the span."""
@@ -344,6 +347,7 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
         ambiguous={n: tuple(ps) for n, ps in ambiguous.items()},
         copies=copies,
         origins={c.key: (name, c) for name, found in copies.items() for c in found},
+        paths={names[e['path']]: e['path'] for e in judged},
     )
 
 
@@ -422,25 +426,44 @@ def _people_faces(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
     ]
 
 
+PEOPLE_STILLS_NAME = 'people_stills.json'
+
+
+def _people_stills(folder: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """``people_stills.json`` (``{stills: [{video, label, t_s, file}]}``, written by the people row's
+    ``--prepare``): the stills cut from each judged person's own clip, by (video file name, letter)."""
+    path = folder / PEOPLE_STILLS_NAME
+    found: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if path.is_file():
+        for still in read_json(path)['stills']:
+            found.setdefault((still['video'], still['label']), []).append(still)
+    return found
+
+
 def _spans(folder: Path, set_v: SetV, key: str, field_name: str) -> list[dict[str, Any]]:
-    return [
-        {
-            'video': set_v.subjects[doc['subject']],
-            field_name: s['value'],
-            'start_s': s['start_s'],
-            'end_s': s['end_s'],
-        }
-        | (
-            {
-                'live_action': set_v.sources[doc['subject']] in LIVE_ACTION_SOURCES,
-                'stills': s.get('stills', []),
+    """The judged spans of one kind. A person's letter is the judge's name inside one clip (``A`` is a different
+    person in every clip), so a people span's label is the clip and the letter together."""
+    stills = _people_stills(folder) if key == 'people_spans' else {}
+    rows = []
+    for doc in _subject_docs(folder, set_v):
+        video = set_v.subjects[doc['subject']]
+        for s in doc[key]:
+            row = {
+                'video': video,
+                field_name: s['value'],
+                'start_s': s['start_s'],
+                'end_s': s['end_s'],
             }
-            if key == 'people_spans'
-            else {}
-        )
-        for doc in _subject_docs(folder, set_v)
-        for s in doc[key]
-    ]
+            if key == 'people_spans':
+                mine = stills.get((video, s['value']), [])
+                row |= {
+                    'label': f'{video}:{s["value"]}',
+                    'live_action': set_v.sources[doc['subject']] in LIVE_ACTION_SOURCES,
+                    'stills': [*s.get('stills', []), *(x['file'] for x in mine)],
+                    'still_times': [x['t_s'] for x in mine],
+                }
+            rows.append(row)
+    return rows
 
 
 @dataclass(frozen=True)

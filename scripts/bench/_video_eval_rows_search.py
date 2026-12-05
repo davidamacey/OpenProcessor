@@ -484,7 +484,7 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     faces = _face_frames(ctx, set_v)
     visible = [(r, key) for r, key in live if _has_judged_face(r, faces)]
     found = sum(appearance_found(r, tracks[key]) for r, key in visible)
-    joinable = [(r, key) for r, key in live if r['label'] in person_of]
+    joinable = [(r, key) for r, key in visible if r['label'] in person_of and not _holds_a_still(r)]
     joined = sum(appearance_found(r, tracks[key], person_of[r['label']]) for r, key in joinable)
     mismatched = _face_count_mismatches(ctx.api, person_of, served)
     lost = not_measurable(set_v, originals)
@@ -520,6 +520,11 @@ def _has_judged_face(row: dict[str, Any], faces: dict[str, list[float]]) -> bool
     The judges name people by letter and faces by their own identities, so which letter owns the face is not
     known: a frame with a face makes every appearance that holds the frame eligible."""
     return any(row['start_s'] <= t < row['end_s'] for t in faces.get(row['video'], ()))
+
+
+def _holds_a_still(row: dict[str, Any]) -> bool:
+    """The appearance holds a frame one of its person's stills was cut from: a track there would join its own still."""
+    return any(row['start_s'] <= t < row['end_s'] for t in row.get('still_times', ()))
 
 
 def _faces_note(ctx: Ctx) -> dict[str, str]:

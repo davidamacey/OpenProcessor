@@ -83,6 +83,7 @@ if TYPE_CHECKING:
 from scripts.bench._video_eval_bars import BARS, row_exit_code
 from scripts.bench._video_eval_ctx import Ctx, HttpFetcher
 from scripts.bench._video_eval_names import ROUTE_ENCODER, check_names
+from scripts.bench._video_eval_people_stills import prepare_people_stills
 from scripts.bench._video_eval_rows_engine import (
     nvidia_smi_processes,
     one_card_rates,
@@ -134,6 +135,7 @@ PREPARE_ROWS: dict[str, Callable[[Ctx], int]] = {
     'moments': prepare_moments,
     'highlight': prepare_highlight,
     'memories': prepare_memories,
+    'people': prepare_people_stills,
 }
 
 
