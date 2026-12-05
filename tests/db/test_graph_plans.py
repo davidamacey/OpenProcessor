@@ -43,6 +43,7 @@ def seeded(pg):
         seed.event_details(conn, mine)
         seed.event_details(conn, theirs)
         seed.holiday_entities(conn, mine, HOLIDAYS)
+        conn.execute('ANALYZE entities')
         conn.execute('ANALYZE entity_relations')
         conn.execute('ANALYZE event_details')
         yield conn, mine, theirs
@@ -70,7 +71,12 @@ def _nodes(plan: dict[str, Any]):
 
 
 def _scans(plan: dict[str, Any], relation: str = 'entity_relations') -> list[dict[str, Any]]:
-    return [n for n in _nodes(plan) if n.get('Relation Name') == relation]
+    """The nodes that read ``relation``; the ``ModifyTable`` of a write names its target but reads nothing."""
+    return [
+        n
+        for n in _nodes(plan)
+        if n.get('Relation Name') == relation and n['Node Type'] != 'ModifyTable'
+    ]
 
 
 def test_g2_a_page_of_whole_sources_is_read_by_index_and_bounded_by_the_page(seeded) -> None:
@@ -177,7 +183,7 @@ def test_g3_the_upsert_resolves_by_the_primary_key_and_a_repeat_writes_no_row(se
         assert plan['Conflict Resolution'] == 'UPDATE', plan
         assert plan['Conflict Arbiter Indexes'] == ['pk_entity_relations'], plan
     again = (second if isinstance(second, list) else json.loads(second))[0]['Plan']
-    assert again['Conflict Filtered'] >= 1, (
+    assert again['Rows Removed by Conflict Filter'] >= 1, (
         'a row that holds the same values is filtered, not rewritten'
     )
 
@@ -208,7 +214,7 @@ def test_g4_the_plain_overlap_qual_is_why_the_function_exists(seeded) -> None:
     plan = _plan(
         conn,
         mine.project,
-        "SELECT src_key FROM entity_relations WHERE relation = 'present_at' AND support && %(e)s",
+        "SELECT src_key FROM entity_relations WHERE relation = 'present_at' AND support && %(e)s::bigint[]",
         {'e': mine.events[10:20]},
     )
     assert all(n.get('Index Name') != 'ix_entity_relations_support' for n in _scans(plan)), plan
