@@ -2,8 +2,11 @@
  * A list read page by page in the served order, by cursor: the people of the People screen, the
  * faces of a person, the suggestions waiting for a yes or a no. The page reader is the caller's,
  * so one store serves every list. Nothing here sorts, filters or counts: the total is the
- * server's, and so is its cap.
+ * server's, and so is its cap. With a `cacheKey` the rows are kept for Back like `createPager`'s.
  */
+import { listCache } from '$lib/listCache';
+import { sameFirstPage } from '$lib/pager.svelte';
+
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
@@ -29,11 +32,76 @@ export class CursorList<T> {
   moreBusy = $state(false);
   moreError = $state<unknown>(null);
 
+  /** Where the restored list was scrolled to, until a read replaces it; null otherwise. */
+  restoredScroll = $state<number | null>(null);
+
   readonly #read: ReadPage<T>;
+  readonly #cacheKey: () => string | null;
   #ctrl = new AbortController();
 
-  constructor(read: ReadPage<T>) {
+  constructor(read: ReadPage<T>, cacheKey: () => string | null = () => null) {
     this.#read = read;
+    this.#cacheKey = cacheKey;
+  }
+
+  /** The list's `listCache` key now; null when it keeps nothing. */
+  get keptKey(): string | null {
+    return this.#cacheKey();
+  }
+
+  /**
+   * Opens the screen: the rows the last visit had read show at once and the first page is read in
+   * the background. When it matches the kept first page the kept rows stay, else the served rows
+   * replace them; a failed background read keeps what was shown.
+   */
+  async restore(): Promise<void> {
+    const key = this.keptKey;
+    const kept = key ? listCache.get<T>(key) : undefined;
+    if (!key || !kept) return this.load();
+    this.#ctrl.abort();
+    this.#ctrl = new AbortController();
+    const signal = this.#ctrl.signal;
+    this.items = [...kept.rows];
+    this.total = kept.total;
+    this.totalCapped = kept.totalCapped;
+    this.totalUnknown = kept.totalUnknown;
+    this.nextCursor = kept.nextCursor;
+    this.restoredScroll = kept.scrollTop;
+    this.error = null;
+    this.moreError = null;
+    this.status = 'ready';
+    try {
+      const res = await this.#read(null, signal);
+      if (signal.aborted || sameFirstPage(res, res.items, kept)) return;
+      listCache.forget(key);
+      this.#apply(res);
+      this.restoredScroll = null;
+    } catch {
+      if (!signal.aborted) listCache.forget(key);
+    }
+  }
+
+  /** Keeps the rows as they are now, with the scroll position, for the next `restore`. */
+  remember(scrollTop: number): void {
+    const key = this.keptKey;
+    if (!key || this.status !== 'ready') return;
+    listCache.put<T>(key, {
+      rows: [...this.items],
+      nextCursor: this.nextCursor,
+      total: this.total,
+      totalCapped: this.totalCapped,
+      totalUnknown: this.totalUnknown,
+      firstIndex: 0,
+      scrollTop,
+    });
+  }
+
+  #apply(res: Page<T>): void {
+    this.items = res.items;
+    this.total = res.total;
+    this.totalCapped = res.total_capped;
+    this.totalUnknown = res.total_unknown;
+    this.nextCursor = res.next_cursor;
   }
 
   /** Reads the first page. `quiet` keeps the items on screen until the fresh page arrives
@@ -43,15 +111,12 @@ export class CursorList<T> {
     this.#ctrl = new AbortController();
     const signal = this.#ctrl.signal;
     if (!quiet) this.status = 'loading';
+    this.restoredScroll = null;
     this.error = null;
     this.moreError = null;
     try {
       const res = await this.#read(null, signal);
-      this.items = res.items;
-      this.total = res.total;
-      this.totalCapped = res.total_capped;
-      this.totalUnknown = res.total_unknown;
-      this.nextCursor = res.next_cursor;
+      this.#apply(res);
       this.status = 'ready';
     } catch (e) {
       if (signal.aborted) return;

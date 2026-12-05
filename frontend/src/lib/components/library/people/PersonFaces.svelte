@@ -22,6 +22,7 @@
   import { plural } from '$lib/format/plural';
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { listKey } from '$lib/listCache';
   import type { SearchReturn } from '$lib/library/searchReturn.svelte';
 
   interface Props {
@@ -47,18 +48,21 @@
   }: Props = $props();
 
   let shown = $state('all');
-  const list = new CursorList<FaceCard>((cursor, signal) =>
-    getPersonFaces(
-      person.person_id,
-      { state: shown === 'all' ? null : shown, cursor, limit: FACES_PAGE_LIMIT },
-      signal,
-    ).then((res) => ({ ...res, items: res.faces })),
+  let grid = $state<FaceGrid>();
+  const list = new CursorList<FaceCard>(
+    (cursor, signal) =>
+      getPersonFaces(
+        person.person_id,
+        { state: shown === 'all' ? null : shown, cursor, limit: FACES_PAGE_LIMIT },
+        signal,
+      ).then((res) => ({ ...res, items: res.faces })),
+    () => listKey('/library/people/faces', { person: person.person_id, state: shown }),
   );
   $effect(() => {
     void shown;
     untrack(() => {
       chosen.clear();
-      void list.load();
+      void list.restore();
     });
   });
   $effect(() => () => list.dispose());
@@ -77,7 +81,10 @@
           (id) => list.items.some((f) => f.image_id === id),
           () => list.nextCursor !== null && list.moreError === null,
           () => list.more(),
-          (tile) => tile.querySelector<HTMLElement>('a')?.focus(),
+          {
+            onTile: (tile) => tile.querySelector<HTMLElement>('a')?.focus(),
+            reveal: (id) => grid?.reveal(id),
+          },
         ),
     );
   });
@@ -179,7 +186,9 @@
     />
   {/if}
   <FaceGrid
+    bind:this={grid}
     {list}
+    label="Faces of {person.name ?? 'this person'}"
     selected={chosen}
     onopen={(face) => viewerReturn.opened(face.image_id)}
     failedTitle="The faces did not load"

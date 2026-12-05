@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from memories_stub import MEMORY_URL, serve_memories
+from people_stub import serve_people
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library, serve_writes
+from stub_places_search import serve_search
 
 
 AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
@@ -29,6 +31,11 @@ def _selecting(stub):
     serve_writes(stub, serve_library(stub))
 
 
+def _search(stub):
+    serve_library(stub)
+    serve_search(stub)
+
+
 def _select(page):
     page.get_by_test_id('select-month').first.click()
     expect(page.get_by_test_id('library-bulk-bar')).to_be_visible()
@@ -37,6 +44,9 @@ def _select(page):
 VIEWS = [
     ('timeline', LIBRARY_URL, _full, '[data-testid=photo-tile]', None),
     ('timeline-empty', LIBRARY_URL, _empty, '[data-testid=empty-state]', None),
+    # long lists are feeds of articles: the virtual list's markup must stay valid
+    ('search-results', f'{LIBRARY_URL}/search?q=beach', _search, '[data-testid=photo-tile]', None),
+    ('people', f'{LIBRARY_URL}/people', serve_people, '[data-testid=person-tile]', None),
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
     # the start button's accessible name must contain its visible text (WCAG 2.5.3)
     ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-toggle]', None),

@@ -30,7 +30,9 @@ def test_each_moved_file_shows_its_served_state(stub, page, app_url):
         'Files are moved into a hidden folder of their source and never deleted.'
     )
     states = page.get_by_test_id('quarantine-state')
-    expect(states).to_have_count(5)
+    # The list is a feed of every moved file; only the rows near the screen are in the page.
+    first = page.get_by_role('feed', name='Files moved aside').get_by_role('article').first
+    expect(first).to_have_attribute('aria-setsize', '5')
     expect(states.nth(0)).to_have_text('Ready for you to delete')
     expect(states.nth(2)).to_have_text('Held for 30 days')
 
@@ -50,7 +52,9 @@ def test_restore_puts_one_file_back_and_undo_calls_the_operation_undo(stub, page
     page.get_by_test_id('quarantine-restore').first.click()
     expect(page.get_by_text('1 file restored')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert data.restored == [[first]]
-    expect(page.get_by_test_id('quarantine-row')).to_have_count(4)
+    expect(
+        page.get_by_role('feed', name='Files moved aside').get_by_role('article').first
+    ).to_have_attribute('aria-setsize', '4')
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('Restore undone')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert data.undone == ['op-tidy-1']

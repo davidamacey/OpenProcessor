@@ -27,6 +27,7 @@
  */
 
 import type { Action } from 'svelte/action';
+import { findScrollRoot } from '$lib/actions/scrollRoot';
 
 export interface InfiniteScrollOptions {
   /** Callback fired when the sentinel enters the viewport. */
@@ -35,20 +36,6 @@ export interface InfiniteScrollOptions {
   disabled?: boolean;
   /** Pre-fetch margin; the default `100% 0px` loads a screen ahead of the end. */
   rootMargin?: string;
-}
-
-function findScrollRoot(node: HTMLElement): HTMLElement | null {
-  let cur: HTMLElement | null = node.parentElement;
-  while (cur && cur !== document.body) {
-    const style = getComputedStyle(cur);
-    const oy = style.overflowY;
-    const ox = style.overflowX;
-    if (oy === 'auto' || oy === 'scroll' || ox === 'auto' || ox === 'scroll') {
-      return cur;
-    }
-    cur = cur.parentElement;
-  }
-  return null;
 }
 
 const DEFAULT_MARGIN = '100% 0px';

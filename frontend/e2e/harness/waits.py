@@ -63,6 +63,27 @@ def scroll_to_end(page: Any, foot_testid: str, max_steps: int = 80) -> None:
     raise AssertionError(f'{foot_testid} is still on the page after {max_steps} scrolls')
 
 
+def reach_end(page: Any, feed: Any, total: int, max_steps: int = 80) -> None:
+    """Scrolls a virtual list's own scroller to its end until its last item is item `total`: the
+    list draws only the rows near the screen, so its length is its feed's last `aria-posinset`,
+    and each step lets the next page it asks for by scrolling arrive. Each step waits on the paint
+    pipeline; a list that never reaches `total` fails after `max_steps`."""
+    last = feed.get_by_role('article').last
+    for _ in range(max_steps):
+        feed.evaluate(
+            """el => {
+              for (let n = el.parentElement; n; n = n.parentElement) {
+                const y = getComputedStyle(n).overflowY;
+                if (y === 'auto' || y === 'scroll') { n.scrollTop = n.scrollHeight; return; }
+              }
+            }"""
+        )
+        wait_for_paint(page)
+        if last.get_attribute('aria-posinset') == str(total):
+            return
+    raise AssertionError(f'the list did not reach item {total} after {max_steps} scrolls')
+
+
 def settled_box(page, locator, frames=3):
     """The locator's bounding box once it has not moved for `frames` painted frames (a zoom or a
     pan animates); the paint pipeline is the clock, not a sleep."""

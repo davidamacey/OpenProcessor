@@ -125,6 +125,14 @@ const SEEDS: ActionSeed[] = [
     ['escape'],
     { modifiable: false },
   ],
+  ['global.feed_next_item', 'global', 'next', 'Next item in a long list', ['pagedown']],
+  [
+    'global.feed_previous_item',
+    'global',
+    'prev',
+    'Previous item in a long list',
+    ['pageup'],
+  ],
 
   ['review.skip', 'review', 'skip', 'Skip', ['n']],
   ['review.undo', 'review', 'undo', 'Undo last', ['z']],

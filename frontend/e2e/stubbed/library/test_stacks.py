@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import reach_end
 from playwright.sync_api import expect
 from stacks_stub import serve_stacks
 from stub_data import LIBRARY_URL
@@ -116,9 +117,8 @@ def test_each_stack_card_says_the_served_reason(stub, page, app_url):
 def test_more_stacks_are_read_by_cursor(stub, page, app_url):
     serve_stacks(stub, n_stacks=75)
     _open(page, app_url, STACKS_URL, 'stack-card')
-    expect(page.get_by_test_id('stack-card')).to_have_count(60)
-    page.get_by_test_id('load-more').scroll_into_view_if_needed()
-    expect(page.get_by_test_id('stack-card')).to_have_count(75)
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 60 of 75 stacks')
+    reach_end(page, page.get_by_role('feed', name='Stacks'), 75)
     expect(page.get_by_test_id('load-more')).to_have_count(0)
 
 

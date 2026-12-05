@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import TracksList from './TracksList.svelte';
 
@@ -19,6 +20,8 @@ const track = {
   bbox: [0, 0, 1, 1],
   image_id: 'v-1',
 };
+
+laidOut();
 
 describe('TracksList', () => {
   beforeEach(() => {

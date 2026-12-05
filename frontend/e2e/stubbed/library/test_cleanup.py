@@ -122,13 +122,15 @@ def test_the_files_list_pages_and_copies_every_path_it_holds(stub, page, app_url
     _open(page, app_url)
     _card(page, 'duplicate_files').get_by_test_id('category-files').click()
     rows = page.get_by_test_id('files-row')
-    expect(rows).to_have_count(100)
+    expect(rows.first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('files-sentence')).to_have_text(
         'These are files on your folders. The product never removes them.'
     )
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 files')
     page.get_by_test_id('files-more').scroll_into_view_if_needed()
-    expect(rows).to_have_count(200)
+    expect(page.get_by_test_id('show-more-count')).to_have_text(
+        'Showing 200 of 250 files', timeout=ACTION_TIMEOUT_MS
+    )
     page.get_by_test_id('files-copy').click()
     expect(page.get_by_text('200 paths copied (200 of 250)')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS

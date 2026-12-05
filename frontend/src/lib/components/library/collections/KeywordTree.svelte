@@ -8,7 +8,6 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
-  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -17,6 +16,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { Keyword } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -56,16 +56,8 @@
       ? keywordRows(matchingKeywords(keywords, query), new Set())
       : keywordRows(keywords, collapsed),
   );
-  // A long list shows its first rows and a "Show more": 448 rows is a page of 8,000 px.
-  const PAGE = 100;
-  let limit = $state(PAGE);
-  const visible = $derived(rows.slice(0, limit));
   // A keyword has a chevron column only when some keyword has keywords inside it.
   const anyChildren = $derived(rows.some((r) => r.hasChildren));
-  $effect(() => {
-    void query;
-    limit = PAGE;
-  });
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -256,10 +248,17 @@
           No keyword matches "{query.trim()}".
         </p>
       {/if}
-      <ul class="flex flex-col" data-testid="keyword-tree" aria-label="Keywords">
-        {#each visible as row (row.keyword.keyword_id)}
+      <VirtualList
+        items={rows}
+        itemKey={(r) => r.keyword.keyword_id}
+        label="Keywords"
+        total={rows.length}
+        unknown={false}
+        testid="keyword-tree"
+      >
+        {#snippet item(row)}
           {@const k = row.keyword}
-          <li
+          <div
             class="flex items-center gap-1 rounded-control border-b border-line py-1 hover:bg-surface-1"
             style:padding-left="{row.depth * 20}px"
             data-testid="keyword-row"
@@ -302,20 +301,9 @@
               align="end"
               triggerTestid="keyword-menu"
             />
-          </li>
-        {/each}
-      </ul>
-      {#if rows.length > limit}
-        <InfiniteFooter
-          shown={limit}
-          total={rows.length}
-          capped={false}
-          unknown={false}
-          noun="keywords"
-          testid="keywords-more"
-          onmore={() => void (limit += PAGE)}
-        />
-      {/if}
+          </div>
+        {/snippet}
+      </VirtualList>
     {/if}
   </PageShell>
 

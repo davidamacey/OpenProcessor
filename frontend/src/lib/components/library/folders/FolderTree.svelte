@@ -6,22 +6,34 @@
    */
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
+  import VirtualRows from '$components/ui/VirtualRows.svelte';
   import type { FolderNode } from '$contracts/ts/libraryWire';
   import {
     folderCountText,
     folderPhotosHref,
     foldersHref,
   } from '$lib/library/folderTrail';
+  import type { Pager } from '$lib/pager.svelte';
 
   interface Props {
-    nodes: readonly FolderNode[];
+    pager: Pager<FolderNode>;
   }
-  let { nodes }: Props = $props();
+  let { pager }: Props = $props();
 </script>
 
-<ul class="flex flex-col divide-y divide-line" data-testid="folder-list">
-  {#each nodes as node (node.path)}
-    <li
+<VirtualRows
+  items={pager.items}
+  itemKey={(n) => n.path}
+  label="Folders"
+  total={pager.total}
+  capped={pager.totalCapped}
+  unknown={pager.totalUnknown}
+  busy={pager.loadingMore}
+  kept={pager}
+  testid="folder-list"
+>
+  {#snippet row(node)}
+    <div
       class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2"
       data-testid="folder-row"
       data-path={node.path}
@@ -70,6 +82,6 @@
           Show photos
         </a>
       {/if}
-    </li>
-  {/each}
-</ul>
+    </div>
+  {/snippet}
+</VirtualRows>

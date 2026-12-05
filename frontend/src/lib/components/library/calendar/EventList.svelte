@@ -4,6 +4,7 @@
    * order paged by cursor, and Update events (the new photos) and Search all photos again, which queue a job and follow
    * it. The total, the order and what each card says are the server's.
    */
+  import { untrack } from 'svelte';
   import { SvelteURLSearchParams } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -16,12 +17,16 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { EventCard as EventCardWire } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getEvents, rebuildEvents } from '$lib/api_libraryCalendar';
   import { pluralTotal } from '$lib/format/count';
   import { followJob } from '$lib/jobs/followJob';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { listKey } from '$lib/listCache';
+  import { createPager } from '$lib/pager.svelte';
+  import { gridPack } from '$lib/virtual/pack';
   import { toastStore } from '$stores/toast.svelte';
   import { EVENT_KIND_FILTERS } from './calendarLabels';
   import EventCard from './EventCard.svelte';
@@ -35,48 +40,29 @@
 
   const every = $derived(page.url.searchParams.get('every') === '1');
 
-  let status = $state<'loading' | 'ready' | 'failed'>('loading');
-  let error = $state<unknown>(null);
-  let events = $state.raw<EventCardWire[]>([]);
-  let cursor = $state<string | null>(null);
-  let total = $state({ n: 0, capped: false, unknown: false });
-  let more = $state(false);
-  /** The last page read failed; shown at the foot of the list with a Retry. */
-  let moreError = $state<unknown>(null);
   let rebuilding = $state<'incremental' | 'full' | null>(null);
 
-  async function load(append: boolean, signal?: AbortSignal): Promise<void> {
-    if (append) {
-      more = true;
-      moreError = null;
-    } else status = 'loading';
-    try {
-      const got = await getEvents(
-        { kind, notable: !every, cursor: append ? cursor : null },
-        signal,
-      );
-      events = append ? [...events, ...got.events] : got.events;
-      cursor = got.next_cursor;
-      total = { n: got.total, capped: got.total_capped, unknown: got.total_unknown };
-      status = 'ready';
-    } catch (e) {
-      if (signal?.aborted) return;
-      if (append) moreError = e;
-      else {
-        error = e;
-        status = 'failed';
-      }
-    } finally {
-      more = false;
-    }
-  }
+  const pager = createPager<EventCardWire>({
+    fetchPage: async (cursor) => {
+      const got = await getEvents({ kind, notable: !every, cursor });
+      return {
+        items: got.events,
+        total: got.total,
+        total_capped: got.total_capped,
+        total_unknown: got.total_unknown,
+        next_cursor: got.next_cursor,
+      };
+    },
+    keyOf: (e) => e.event_id,
+    cacheKey: () => listKey('/library/events', { kind, every }),
+  });
+  /** Cards at least this wide, as many to a row as the pane holds. */
+  const EVENT_PACK = gridPack<EventCardWire>({ min: 200, gap: 16 });
 
   $effect(() => {
     void kind;
     void every;
-    const ctrl = new AbortController();
-    void load(false, ctrl.signal);
-    return () => ctrl.abort();
+    untrack(() => void pager.loadFirst({ restore: true }));
   });
 
   function show(nextKind: string, nextEvery: boolean): void {
@@ -100,7 +86,7 @@
       const done = await followJob(ref.id);
       if (done.status === 'completed' || done.status === 'completed_with_errors') {
         toastStore.success('Events are up to date');
-        void load(false);
+        void pager.loadFirst();
       } else {
         toastStore.error(done.error_message ?? 'The events could not be updated');
       }
@@ -111,7 +97,14 @@
     }
   }
 
-  const empty = $derived(status === 'ready' && events.length === 0);
+  const status = $derived(
+    pager.error !== null && pager.items.length === 0
+      ? 'failed'
+      : pager.loaded
+        ? 'ready'
+        : 'loading',
+  );
+  const empty = $derived(status === 'ready' && pager.items.length === 0);
   const kindLabel = $derived(
     kind ? EVENT_KIND_FILTERS[kind]!.toLowerCase() : 'events and trips',
   );
@@ -121,7 +114,7 @@
   <PageHeader
     title="Events and trips"
     description={status === 'ready' && !empty
-      ? `${pluralTotal(total.n, total.capped, 'event')} found in your photos`
+      ? `${pluralTotal(pager.total, pager.totalCapped, 'event')} found in your photos`
       : 'Days and journeys found in your photos by when and where they were taken.'}
     describing={status === 'loading'}
   >
@@ -202,8 +195,8 @@
   {:else if status === 'failed'}
     <ErrorState
       title="Your events did not load"
-      {error}
-      onretry={() => void load(false)}
+      message={pager.error ?? undefined}
+      onretry={() => void pager.loadFirst()}
     />
   {:else if empty}
     <EmptyState
@@ -229,25 +222,35 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <ul
-      class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
-      data-testid="events-grid"
+    <VirtualList
+      items={pager.items}
+      itemKey={(e) => e.event_id}
+      pack={EVENT_PACK}
+      columnGap={16}
+      rowGap={16}
+      label="Events and trips"
+      total={pager.total}
+      capped={pager.totalCapped}
+      unknown={pager.totalUnknown}
+      busy={pager.loadingMore}
+      kept={pager}
+      testid="events-grid"
     >
-      {#each events as e (e.event_id)}
-        <li class="min-w-0"><EventCard event={e} /></li>
-      {/each}
-    </ul>
-    {#if cursor}
+      {#snippet item(e)}
+        <EventCard event={e} />
+      {/snippet}
+    </VirtualList>
+    {#if pager.hasMore}
       <InfiniteFooter
-        shown={events.length}
-        total={total.n}
-        capped={total.capped}
-        unknown={total.unknown}
+        shown={pager.items.length}
+        total={pager.total}
+        capped={pager.totalCapped}
+        unknown={pager.totalUnknown}
         noun="events"
-        loading={more}
-        error={moreError}
+        loading={pager.loadingMore}
+        error={pager.error}
         testid="events-more"
-        onmore={() => load(true)}
+        onmore={() => pager.loadMore()}
       />
     {/if}
   {/if}

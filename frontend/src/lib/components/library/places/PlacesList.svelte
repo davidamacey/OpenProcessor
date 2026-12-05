@@ -19,6 +19,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { PlaceEntry } from '$contracts/ts/libraryWire';
   import { getPlaces } from '$lib/api_libraryPlaces';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -31,7 +32,9 @@
   } from '$lib/library/placesTrail';
   import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
+  import { gridPack } from '$lib/virtual/pack';
 
   interface Props {
     trail: readonly TrailStep[];
@@ -63,11 +66,15 @@
       };
     },
     keyOf: (p) => p.key,
+    cacheKey: () =>
+      listKey('/library/places', { level: query.level, parent: query.parent ?? null }),
   });
+  /** Cards at least this wide, as many to a row as the pane holds. */
+  const PLACE_PACK = gridPack<PlaceEntry>({ min: 190, gap: 16 });
 
   $effect(() => {
     void query;
-    untrack(() => void pager.loadFirst());
+    untrack(() => void pager.loadFirst({ restore: true }));
   });
 
   $effect(() => {
@@ -186,20 +193,28 @@
     {/snippet}
   </EmptyState>
 {:else}
-  <ul
-    class="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-5"
-    data-testid="places-grid"
+  <VirtualList
+    items={pager.items}
+    itemKey={(p) => p.key}
+    pack={PLACE_PACK}
+    columnGap={16}
+    rowGap={16}
+    label="Places"
+    total={pager.total}
+    capped={pager.totalCapped}
+    unknown={pager.totalUnknown}
+    busy={pager.loadingMore}
+    kept={pager}
+    testid="places-grid"
   >
-    {#each pager.items as place (place.key)}
-      <li>
-        <PlaceCard
-          {place}
-          openHref={openOf(place)}
-          drills={drillInto(trail, place, landmarks) !== null}
-        />
-      </li>
-    {/each}
-  </ul>
+    {#snippet item(place)}
+      <PlaceCard
+        {place}
+        openHref={openOf(place)}
+        drills={drillInto(trail, place, landmarks) !== null}
+      />
+    {/snippet}
+  </VirtualList>
   {#if pager.hasMore}
     <InfiniteFooter
       shown={pager.items.length}

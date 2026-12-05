@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Person } from '$contracts/ts/libraryWire';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { stubSentinels } from '$lib/test/sentinel';
 import { visit } from '$lib/test/pageState.svelte';
@@ -8,6 +9,7 @@ import PersonScreen from '$lib/components/library/people/PersonScreen.svelte';
 
 type Arrived = (nav: { from: { url: URL } | null }) => void;
 const sentinels = stubSentinels();
+laidOut();
 
 const arrived: Arrived[] = [];
 

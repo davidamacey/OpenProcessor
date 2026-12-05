@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from calendar_stub import serve_calendar
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import reach_end
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import hold
@@ -71,10 +72,8 @@ def test_the_kind_switch_asks_the_server_and_lives_in_the_address(stub, page, ap
 def test_more_events_are_read_by_cursor(stub, page, app_url):
     serve_calendar(stub, n_events=70, n_trips=10)
     _open(page, app_url)
-    cards = page.get_by_test_id('event-card')
-    expect(cards).to_have_count(48)
-    page.get_by_test_id('events-more').scroll_into_view_if_needed()
-    expect(cards).to_have_count(80, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 48 of 80 events')
+    reach_end(page, page.get_by_role('feed', name='Events and trips'), 80)
     expect(page.get_by_test_id('events-more')).to_have_count(0)
 
 
@@ -112,7 +111,12 @@ def test_an_event_opens_with_its_chapters_and_things(stub, page, app_url):
     expect(page.get_by_test_id('event-things')).to_contain_text('Beach')
     expect(page.get_by_text('Anna`s birthday')).to_be_visible()
     photos = page.get_by_test_id('event-photos').get_by_test_id('photo-tile')
-    expect(photos).to_have_count(data.events[0]['photo_count'], timeout=ACTION_TIMEOUT_MS)
+    expect(photos.first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    reach_end(
+        page,
+        page.get_by_test_id('event-photos').get_by_role('feed'),
+        data.events[0]['photo_count'],
+    )
     page.get_by_test_id('page-back').click()
     expect(page.get_by_test_id('events-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 

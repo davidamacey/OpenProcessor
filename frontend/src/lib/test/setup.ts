@@ -28,3 +28,13 @@ class InertIntersectionObserver {
 }
 globalThis.IntersectionObserver ??=
   InertIntersectionObserver as unknown as typeof IntersectionObserver;
+
+// Nor does it have ResizeObserver, which a virtual list (`VirtualList`) and `bind:clientWidth`
+// read. An inert default keeps every list test mounting; a test that needs a laid-out list
+// (`laidOut()` in `$lib/test/layout`) stubs its own.
+class InertResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+globalThis.ResizeObserver ??= InertResizeObserver as unknown as typeof ResizeObserver;

@@ -63,6 +63,7 @@
   import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { listKey } from '$lib/listCache';
   import { SEARCH_WORDS } from '$lib/library/pendingWords';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
   import { effectiveSearch, type Reading } from '$lib/library/searchReading';
@@ -175,6 +176,13 @@
       };
     },
     keyOf: (p) => p.image_id,
+    cacheKey: () =>
+      listKey('/library/search', {
+        search: JSON.stringify([
+          effective?.q ?? search.q,
+          effective?.filter ?? search.filter,
+        ]),
+      }),
   });
 
   // The footer of the filters drawer says what pressing it shows: the photos found so far.
@@ -185,6 +193,7 @@
   );
 
   let resultsEl = $state<HTMLDivElement | null>(null);
+  let grid = $state<FlatPhotoGrid>();
   const searchReturn = new SearchReturn(() => resultsEl);
 
   // The viewer walks the ranked results: it asks the server for the same search, or for the
@@ -248,7 +257,7 @@
       if (!state) return;
       list.selection.clear();
       void facets.show(state.filter);
-      if (run) void results.loadFirst();
+      if (run) void results.loadFirst({ restore: true });
     });
   });
 
@@ -404,6 +413,7 @@
           (id) => results.items.some((p) => p.image_id === id),
           () => results.hasMore,
           () => results.loadMore(),
+          { reveal: (id) => grid?.reveal(id) },
         ),
     );
   });
@@ -571,7 +581,7 @@
             Showing photos for {echo}
           </p>
         {/if}
-        <FlatPhotoGrid photos={results.items} {list} />
+        <FlatPhotoGrid bind:this={grid} pager={results} {list} label="Search results" />
         {#if results.hasMore}
           <InfiniteFooter
             shown={results.items.length}

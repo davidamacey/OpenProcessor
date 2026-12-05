@@ -2,16 +2,19 @@
   /**
    * A grid of faces in the served order with its states: a skeleton while loading, the served
    * reason when the read failed, the caller's empty state, and "Show more faces" for the next
-   * page. Selecting is the caller's set; the grid only draws and toggles.
+   * page. Selecting is the caller's set; the grid only draws and toggles. Only the rows near the
+   * screen are in the page (`VirtualList`).
    */
   import type { Snippet } from 'svelte';
   import type { SvelteSet } from 'svelte/reactivity';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
   import type { FaceCard } from '$contracts/ts/libraryWire';
   import type { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import FaceTile from '$lib/components/library/people/FaceTile.svelte';
+  import { gridPack } from '$lib/virtual/pack';
 
   interface Props {
     list: CursorList<FaceCard>;
@@ -22,8 +25,20 @@
     empty: Snippet;
     /** Where the grid is, for the failure's title ("Faces did not load"). */
     failedTitle: string;
+    /** The feed's accessible name. */
+    label: string;
   }
-  let { list, selected, onopen, empty, failedTitle }: Props = $props();
+  let { list, selected, onopen, empty, failedTitle, label }: Props = $props();
+
+  /** Square faces at least this wide, as many to a row as the pane holds. */
+  const FACE_PACK = gridPack<FaceCard>({ min: 120, gap: 8 });
+  let grid = $state<VirtualList<FaceCard>>();
+
+  /** Scrolls so that the face of photo `imageId` is on screen, mounting its row. */
+  export function reveal(imageId: string): void {
+    const index = list.items.findIndex((f) => f.image_id === imageId);
+    if (index >= 0) grid?.scrollToItem(index, 'center');
+  }
 
   function toggle(id: string): void {
     if (selected.has(id)) selected.delete(id);
@@ -45,21 +60,30 @@
 {:else if list.items.length === 0}
   {@render empty()}
 {:else}
-  <ul
-    class="grid grid-cols-3 gap-2 md:grid-cols-6 lg:grid-cols-8"
-    data-testid="faces-grid"
+  <VirtualList
+    bind:this={grid}
+    items={list.items}
+    itemKey={(f) => f.face_id}
+    pack={FACE_PACK}
+    columnGap={8}
+    rowGap={8}
+    {label}
+    total={list.total}
+    capped={list.totalCapped}
+    unknown={list.totalUnknown}
+    busy={list.moreBusy}
+    kept={list}
+    testid="faces-grid"
   >
-    {#each list.items as face (face.face_id)}
-      <li>
-        <FaceTile
-          {face}
-          selected={selected.has(face.face_id)}
-          ontoggle={() => toggle(face.face_id)}
-          onopen={onopen && (() => onopen(face))}
-        />
-      </li>
-    {/each}
-  </ul>
+    {#snippet item(face)}
+      <FaceTile
+        {face}
+        selected={selected.has(face.face_id)}
+        ontoggle={() => toggle(face.face_id)}
+        onopen={onopen && (() => onopen(face))}
+      />
+    {/snippet}
+  </VirtualList>
   {#if list.nextCursor !== null}
     <InfiniteFooter
       shown={list.items.length}

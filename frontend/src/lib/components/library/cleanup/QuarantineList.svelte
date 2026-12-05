@@ -12,6 +12,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import VirtualRows from '$components/ui/VirtualRows.svelte';
   import type { Quarantine, QuarantineItem } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { undoLibraryOperation } from '$lib/api_library';
@@ -20,6 +21,7 @@
   import { formatBytes } from '$lib/format/bytes';
   import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
+  import { listKey } from '$lib/listCache';
   import { toastStore } from '$stores/toast.svelte';
 
   const UNDO_TTL_MS = 8000;
@@ -29,14 +31,16 @@
   > | null>(null);
   let restoring = $state<string | null>(null);
 
-  const list = new CursorList<QuarantineItem>((cursor, signal) =>
-    getQuarantine(cursor, signal).then((res) => {
-      head = res;
-      return { ...res, items: res.items };
-    }),
+  const list = new CursorList<QuarantineItem>(
+    (cursor, signal) =>
+      getQuarantine(cursor, signal).then((res) => {
+        head = res;
+        return { ...res, items: res.items };
+      }),
+    () => listKey('/library/cleanup/quarantine'),
   );
   onMount(() => {
-    void list.load();
+    void list.restore();
     return () => list.dispose();
   });
 
@@ -114,9 +118,19 @@
           Nothing has been moved aside.
         </p>
       {:else}
-        <ul class="divide-y divide-line rounded-card border border-line bg-surface-1">
-          {#each list.items as item (item.item_id)}
-            <li
+        <VirtualRows
+          items={list.items}
+          itemKey={(item) => item.item_id}
+          label="Files moved aside"
+          total={list.total}
+          capped={list.totalCapped}
+          unknown={list.totalUnknown}
+          busy={list.moreBusy}
+          kept={list}
+          frame
+        >
+          {#snippet row(item)}
+            <div
               class="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
               data-testid="quarantine-row"
             >
@@ -149,9 +163,9 @@
               >
                 Restore
               </Button>
-            </li>
-          {/each}
-        </ul>
+            </div>
+          {/snippet}
+        </VirtualRows>
         {#if list.nextCursor !== null}
           <InfiniteFooter
             shown={list.items.length}

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TrashTrackTile } from '$contracts/ts/libraryWire';
+import { laidOut, settle } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import TrashMediaList from './TrashMediaList.svelte';
 
@@ -12,14 +13,21 @@ const track: TrashTrackTile = {
   days_left: 12,
 };
 
+laidOut();
+
 describe('TrashMediaList', () => {
-  it('shows a track by its points, marks the selected row and selects on a click', () => {
+  it('shows a track by its points, marks the selected row and selects on a click', async () => {
     const ontoggle = vi.fn();
     const el = mountUi(TrashMediaList, {
       rows: [track],
       selected: new Set(['t1']),
       ontoggle,
+      total: 1,
+      capped: false,
+      unknown: false,
+      busy: false,
     });
+    await settle();
     const row = el.querySelector('[data-testid="trash-media-row"]')!;
     expect(row.getAttribute('aria-pressed')).toBe('true');
     expect(row.textContent).toContain('No recorded time, 5 points');
@@ -30,13 +38,18 @@ describe('TrashMediaList', () => {
     expect(ontoggle).toHaveBeenCalledWith('t1');
   });
 
-  it('lets the time and the length or point count wrap instead of cutting them', () => {
+  it('lets the time and the length or point count wrap instead of cutting them', async () => {
     const el = mountUi(TrashMediaList, {
       kind: 'track',
       rows: [track],
       selected: new Set<string>(),
       ontoggle: () => undefined,
+      total: 1,
+      capped: false,
+      unknown: false,
+      busy: false,
     });
+    await settle();
     const meta = [
       ...el.querySelectorAll('[data-testid="trash-media-row"] span.block'),
     ].find((s) => s.textContent?.includes('5 points'))!;

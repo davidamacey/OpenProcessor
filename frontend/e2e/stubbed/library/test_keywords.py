@@ -165,19 +165,24 @@ def test_the_tree_fits_430_px(stub, page, app_url):
     expect(page.get_by_role('menuitem', name='Rename')).to_be_visible()
 
 
-def test_a_long_list_shows_its_first_rows_and_how_many_there_are(stub, page, app_url):
+def test_a_long_list_draws_only_the_rows_near_the_screen_and_says_how_many_there_are(
+    stub, page, app_url
+):
     c = serve_collections(stub)
     c.keywords[:] = [
         keyword(f'k-{i}', f'Word {i:03d}', None, f'Word {i:03d}', i) for i in range(250)
     ]
     _open(page, app_url)
-    expect(page.get_by_test_id('keyword-row')).to_have_count(100)
-    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 keywords')
-    page.get_by_test_id('keywords-more').scroll_into_view_if_needed()
-    expect(page.get_by_test_id('keyword-row')).to_have_count(200)
-    page.get_by_test_id('keywords-more').scroll_into_view_if_needed()
-    expect(page.get_by_test_id('keyword-row')).to_have_count(250)
-    expect(page.get_by_test_id('keywords-more')).to_have_count(0)
+    expect(page.get_by_test_id('keywords-total')).to_have_text('250 keywords')
+    expect(page.get_by_test_id('keyword-row').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert 0 < page.get_by_test_id('keyword-row').count() < 100
+    expect(page.get_by_role('feed', name='Keywords')).to_have_count(1)
+    # Scrolling to the end brings the last keyword in; nothing is pressed to read more.
+    page.get_by_test_id('library-pane').evaluate('el => { el.scrollTop = el.scrollHeight; }')
+    expect(page.get_by_test_id('keyword-link').filter(has_text='Word 249')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    assert page.get_by_test_id('keyword-row').count() < 100
 
 
 def test_a_flat_list_has_no_empty_column_before_each_keyword(stub, page, app_url):

@@ -48,6 +48,8 @@
   "actions": [
     {"id": "global.shortcuts_overlay", "context": "global", "group": null, "label": "Toggle this panel", "description": "Show or hide the keyboard-shortcuts overlay.", "default": ["`", "shift+~"], "modifiable": true},
     {"id": "global.close_overlay", "context": "global", "group": "cancel", "label": "Close this panel / cancel", "description": "Close the shortcut overlay.", "default": ["escape"], "modifiable": false},
+    {"id": "global.feed_next_item", "context": "global", "group": "next", "label": "Next item in a long list", "description": "Move to the next item of a list that loads as you scroll.", "default": ["pagedown"], "modifiable": true},
+    {"id": "global.feed_previous_item", "context": "global", "group": "prev", "label": "Previous item in a long list", "description": "Move to the previous item of a list that loads as you scroll.", "default": ["pageup"], "modifiable": true},
 
     {"id": "review.skip", "context": "review", "group": "skip", "label": "Skip", "description": "Skip this item.", "default": ["n"], "modifiable": true},
     {"id": "review.undo", "context": "review", "group": "undo", "label": "Undo last", "description": "Undo the last action.", "default": ["z"], "modifiable": true},

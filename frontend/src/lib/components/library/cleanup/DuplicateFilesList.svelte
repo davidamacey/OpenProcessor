@@ -11,12 +11,14 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import VirtualRows from '$components/ui/VirtualRows.svelte';
   import type { DuplicateFile } from '$contracts/ts/libraryWire';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { getDuplicateFiles } from '$lib/api_libraryTidy';
   import { formatBytes } from '$lib/format/bytes';
   import { shownOfTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
+  import { listKey } from '$lib/listCache';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -25,14 +27,16 @@
   let { onclose }: Props = $props();
 
   let sentence = $state('');
-  const list = new CursorList<DuplicateFile>((cursor, signal) =>
-    getDuplicateFiles(cursor, signal).then((res) => {
-      sentence = res.sentence;
-      return { ...res, items: res.files };
-    }),
+  const list = new CursorList<DuplicateFile>(
+    (cursor, signal) =>
+      getDuplicateFiles(cursor, signal).then((res) => {
+        sentence = res.sentence;
+        return { ...res, items: res.files };
+      }),
+    () => listKey('/library/cleanup/duplicate-files'),
   );
   onMount(() => {
-    void list.load();
+    void list.restore();
     return () => list.dispose();
   });
 
@@ -88,9 +92,19 @@
     <EmptyState title="No file repeats a photo" description={sentence} />
   {:else}
     <p class="text-meta text-fg-2" data-testid="files-sentence">{sentence}</p>
-    <ul class="divide-y divide-line rounded-card border border-line bg-surface-1">
-      {#each list.items as file (`${file.source_name}/${file.path}/${file.image_id}`)}
-        <li
+    <VirtualRows
+      items={list.items}
+      itemKey={(file) => `${file.source_name}/${file.path}/${file.image_id}`}
+      label="Files that repeat a photo"
+      total={list.total}
+      capped={list.totalCapped}
+      unknown={list.totalUnknown}
+      busy={list.moreBusy}
+      kept={list}
+      frame
+    >
+      {#snippet row(file)}
+        <div
           class="flex items-center justify-between gap-3 px-3 py-2"
           data-testid="files-row"
         >
@@ -103,9 +117,9 @@
           <span class="shrink-0 text-meta tabular-nums text-fg-2">
             {formatBytes(file.size_bytes)}
           </span>
-        </li>
-      {/each}
-    </ul>
+        </div>
+      {/snippet}
+    </VirtualRows>
     {#if list.nextCursor !== null}
       <InfiniteFooter
         shown={list.items.length}

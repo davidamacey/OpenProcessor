@@ -19,6 +19,8 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import TrashMediaList from './TrashMediaList.svelte';
+  import VirtualList from '$components/ui/VirtualList.svelte';
+  import { gridPack } from '$lib/virtual/pack';
   import type {
     TrashEmptyResponse,
     TrashTile,
@@ -33,6 +35,9 @@
   import { formatTotal, pluralTotal } from '$lib/format/count';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
+
+  /** Tiles at least this wide, as many to a row as the pane holds. */
+  const TRASH_PACK = gridPack<TrashTile>({ min: 150, gap: 8 });
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -352,50 +357,68 @@
       Select {NOUN[kind]}s to restore them, or empty the trash to erase everything now.
     </p>
     {#if kind !== 'photo'}
-      <TrashMediaList rows={media} {selected} ontoggle={toggle} />
+      <TrashMediaList
+        rows={media}
+        {selected}
+        ontoggle={toggle}
+        {total}
+        capped={totalCapped}
+        unknown={totalUnknown}
+        busy={loadingMore}
+      />
     {:else}
-      <ul class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-grid">
-        {#each photos as p (p.image_id)}
+      <VirtualList
+        items={photos}
+        itemKey={(p) => p.image_id}
+        pack={TRASH_PACK}
+        columnGap={8}
+        rowGap={8}
+        label="Photos in the trash"
+        {total}
+        capped={totalCapped}
+        unknown={totalUnknown}
+        busy={loadingMore}
+        testid="trash-grid"
+      >
+        {#snippet item(p)}
           {@const on = selected.has(p.image_id)}
-          <li>
-            <button
-              type="button"
-              class="group relative block w-full overflow-hidden rounded-card bg-surface-2 bg-cover bg-center text-left"
-              style:background-image={placeholderUrl(p.thumbhash)
-                ? `url(${placeholderUrl(p.thumbhash)})`
-                : undefined}
-              aria-pressed={on}
-              aria-label="{p.alt}, {plural(p.days_left, 'day')} left"
-              data-testid="trash-photo"
-              data-image-id={p.image_id}
-              onclick={() => toggle(p.image_id)}
+          <button
+            type="button"
+            class="group relative block w-full overflow-hidden rounded-card bg-surface-2 bg-cover bg-center text-left"
+            style:background-image={placeholderUrl(p.thumbhash)
+              ? `url(${placeholderUrl(p.thumbhash)})`
+              : undefined}
+            aria-pressed={on}
+            aria-label="{p.alt}, {plural(p.days_left, 'day')} left"
+            data-testid="trash-photo"
+            data-image-id={p.image_id}
+            onclick={() => toggle(p.image_id)}
+          >
+            <img
+              src={resolveApiUrl(p.thumbnail_url)}
+              alt=""
+              loading="lazy"
+              class="aspect-square w-full object-cover {on
+                ? 'scale-90 rounded-control'
+                : ''}"
+            />
+            <span
+              class="absolute top-2 left-2 text-fg-1 {on
+                ? 'text-accent-text'
+                : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}"
+              aria-hidden="true"
             >
-              <img
-                src={resolveApiUrl(p.thumbnail_url)}
-                alt=""
-                loading="lazy"
-                class="aspect-square w-full object-cover {on
-                  ? 'scale-90 rounded-control'
-                  : ''}"
-              />
-              <span
-                class="absolute top-2 left-2 text-fg-1 {on
-                  ? 'text-accent-text'
-                  : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}"
-                aria-hidden="true"
-              >
-                <Icon name={on ? 'circle-check' : 'circle'} size={20} />
-              </span>
-              <span
-                class="block bg-surface-1 px-2 py-1 text-meta text-fg-2 tabular-nums"
-                data-testid="days-left"
-              >
-                {plural(p.days_left, 'day')} left
-              </span>
-            </button>
-          </li>
-        {/each}
-      </ul>
+              <Icon name={on ? 'circle-check' : 'circle'} size={20} />
+            </span>
+            <span
+              class="block bg-surface-1 px-2 py-1 text-meta text-fg-2 tabular-nums"
+              data-testid="days-left"
+            >
+              {plural(p.days_left, 'day')} left
+            </span>
+          </button>
+        {/snippet}
+      </VirtualList>
     {/if}
     {#if nextCursor}
       <InfiniteFooter

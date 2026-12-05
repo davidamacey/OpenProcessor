@@ -68,13 +68,17 @@ export class SearchReturn {
   /**
    * Scrolls to the photo the viewer was left on, once, when there is one to go back to, then hands
    * its tile to `onTile` (a list that puts the focus back on it). `has`, `hasMore` and `loadMore`
-   * read the list as it is now.
+   * read the list as it is now. A virtual list draws only the rows near the screen, so `reveal`
+   * brings the photo's row into the page until its tile is there to be measured.
    */
   async settle(
     has: (imageId: string) => boolean,
     hasMore: () => boolean,
     loadMore: () => Promise<void>,
-    onTile?: (tile: HTMLElement) => void,
+    {
+      onTile,
+      reveal,
+    }: { onTile?: (tile: HTMLElement) => void; reveal?: (imageId: string) => void } = {},
   ): Promise<void> {
     const anchor = this.#pending;
     this.#pending = null;
@@ -98,6 +102,7 @@ export class SearchReturn {
         onTile?.(tile);
         return;
       }
+      reveal?.(anchor.imageId);
       await nextFrame();
     }
   }
