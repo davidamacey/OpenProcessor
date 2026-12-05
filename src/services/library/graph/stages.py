@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.graph_model import StageResult
+from src.services.library.graph import people
 
 
 if TYPE_CHECKING:
@@ -42,9 +43,15 @@ class StageContext:
 
 Stage = Callable[[StageContext], Awaitable[StageResult]]
 
-STAGES: Final[tuple[tuple[str, Stage], ...]] = ()
+STAGES: Final[tuple[tuple[str, Stage], ...]] = (
+    ('presence', people.presence),
+    ('copresence', people.copresence),
+)
 """The stages in the order they run: ``(name, stage)``."""
-VERSIONS: Final[tuple[tuple[str, str], ...]] = ()
+VERSIONS: Final[tuple[tuple[str, str], ...]] = (
+    ('presence', people.PRESENCE_VERSION),
+    ('copresence', people.COPRESENCE_VERSION),
+)
 """The version of each registered stage: ``(name, version)``."""
 
 PEOPLE_STAGES: Final = ('presence', 'copresence', 'groups')
