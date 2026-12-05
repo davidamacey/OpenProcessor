@@ -294,7 +294,10 @@ def test_older_failure_is_shown_and_retries(stub, page, app_url):
 
     stub.on('GET', r'/label_ops(\?|$)', listing)
     page.goto(f'{app_url}/p/default/quality/history')
-    error = page.get_by_test_id('label-ops-older').get_by_role('alert')
+    foot = page.get_by_test_id('label-ops-older')
+    expect(foot).to_be_attached(timeout=ACTION_TIMEOUT_MS)
+    foot.scroll_into_view_if_needed()
+    error = foot.get_by_role('alert')
     expect(error).to_contain_text('index unavailable', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('label-op-row')).to_have_count(20)
 
