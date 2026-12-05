@@ -136,7 +136,8 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
     with expect_handled(
         page, lambda r: '/meanings/m-beach/photos' in r.url and 'cursor=100' in r.url
     ):
-        page.get_by_test_id('thing-photos-more').click()
+        # Nothing to press: the foot of the list scrolling near is what asks for the next page.
+        page.get_by_test_id('thing-photos-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('photo-tile')).to_have_count(200, timeout=ACTION_TIMEOUT_MS)
     _no_internal_word(page)
     page.get_by_test_id('all-things').click()

@@ -39,50 +39,67 @@ export function listKey(
   return `${scoped()}|${route}|${parts.join('&')}`;
 }
 
-export class ListCache {
+/** An LRU of a few entries, each with a weight (its rows), and the scroll position it was left at. */
+export class LruCache<V extends { scrollTop: number }> {
   // A Map keeps insertion order; the first key is the least recently used.
-  readonly #lists = new Map<string, ListEntry<unknown>>();
-  readonly #maxLists: number;
-  readonly #maxRows: number;
+  readonly #entries = new Map<string, V>();
+  readonly #maxEntries: number;
+  readonly #maxWeight: number;
+  readonly #weigh: (entry: V) => number;
 
-  constructor(maxLists = MAX_LISTS, maxRows = MAX_ROWS) {
-    this.#maxLists = maxLists;
-    this.#maxRows = maxRows;
+  constructor(maxEntries: number, maxWeight: number, weigh: (entry: V) => number) {
+    this.#maxEntries = maxEntries;
+    this.#maxWeight = maxWeight;
+    this.#weigh = weigh;
   }
 
   get size(): number {
-    return this.#lists.size;
+    return this.#entries.size;
   }
 
-  get<T>(key: string): ListEntry<T> | undefined {
-    const found = this.#lists.get(key);
+  get(key: string): V | undefined {
+    const found = this.#entries.get(key);
     if (!found) return undefined;
-    this.#lists.delete(key);
-    this.#lists.set(key, found);
-    return found as ListEntry<T>;
+    this.#entries.delete(key);
+    this.#entries.set(key, found);
+    return found;
   }
 
-  put<T>(key: string, entry: ListEntry<T>): void {
-    this.#lists.delete(key);
-    if (entry.rows.length > this.#maxRows) return;
-    this.#lists.set(key, entry);
-    while (this.#lists.size > this.#maxLists) {
-      this.#lists.delete(this.#lists.keys().next().value!);
+  put(key: string, entry: V): void {
+    this.#entries.delete(key);
+    if (this.#weigh(entry) > this.#maxWeight) return;
+    this.#entries.set(key, entry);
+    while (this.#entries.size > this.#maxEntries) {
+      this.#entries.delete(this.#entries.keys().next().value!);
     }
   }
 
-  /** Records where the list is scrolled to; a list that is not held has no position to keep. */
+  /** Records where the entry is scrolled to; an entry that is not held has no position to keep. */
   setScroll(key: string, scrollTop: number): void {
-    const found = this.#lists.get(key);
+    const found = this.#entries.get(key);
     if (found) found.scrollTop = scrollTop;
   }
 
   forget(key: string): void {
-    this.#lists.delete(key);
+    this.#entries.delete(key);
   }
 
   clear(): void {
-    this.#lists.clear();
+    this.#entries.clear();
+  }
+}
+
+export class ListCache extends LruCache<ListEntry<unknown>> {
+  constructor(maxLists = MAX_LISTS, maxRows = MAX_ROWS) {
+    super(maxLists, maxRows, (entry) => entry.rows.length);
+  }
+
+  override get<T>(key: string): ListEntry<T> | undefined {
+    return super.get(key) as ListEntry<T> | undefined;
+  }
+
+  override put<T>(key: string, entry: ListEntry<T>): void {
+    super.put(key, entry);
   }
 }
 
