@@ -277,7 +277,8 @@ COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/colors.sh scrip
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
      scripts/lib/trt_engine_batch.tsv ./scripts/lib/
-COPY --chown=appuser:appuser VERSION ./VERSION
+# The licence and the third-party notices GET /curation/about/license and /about/notices serve (AGPL-3.0 section 13).
+COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # Model-repo seed: Triton needs config.pbtxt/labels.txt/OCR dicts
 # before any engine is exported. The release builds from the committed tree and .dockerignore
@@ -819,3 +820,11 @@ LABEL org.opencontainers.image.title="OpenProcessor FastAPI Service" \
 ARG OP_BUILD_SHA=""
 ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
+# The release and the build time the About dialog shows (GET /curation/about); the release script
+# passes both, a plain `docker build` leaves them empty and the dialog reports the VERSION file.
+ARG OP_BUILD_VERSION=""
+ARG OP_BUILD_DATE=""
+ENV OP_BUILD_VERSION=${OP_BUILD_VERSION} \
+    OP_BUILD_DATE=${OP_BUILD_DATE}
+LABEL org.opencontainers.image.version=${OP_BUILD_VERSION} \
+      org.opencontainers.image.created=${OP_BUILD_DATE}

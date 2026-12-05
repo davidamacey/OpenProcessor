@@ -335,7 +335,8 @@ reads eval sets from its own `bakeoff_eval` directory (see
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_BUILD_SHA` | build arg | Overrides the baked commit recorded in manifests |
+| `OP_BUILD_SHA` | build arg | Overrides the baked commit recorded in manifests and shown by About |
+| `OP_BUILD_VERSION` / `OP_BUILD_DATE` | build args | The release and build time About shows (`GET /curation/about`); the release script bakes both |
 | `OP_BAKEOFF_CONCURRENCY` / `OP_BAKEOFF_GPUS` | `4` / `0` | Evaluator parallelism and container-local GPU ids |
 | `OP_BAKEOFF_BASELINES_PATH` | empty registry | External baseline models |
 | `OP_BAKEOFF_PROFILE` / `OP_BAKEOFF_PROFILE_<FIELD>` | generic | Default comparison profile (a registered name or a profile `.json` path) and per-field overrides such as `_CLASS_FILTER` and `_CONTEXT_CLASS_IDS` |

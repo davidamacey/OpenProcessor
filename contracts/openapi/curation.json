@@ -1,6 +1,169 @@
 {
   "components": {
     "schemas": {
+      "AboutFeature": {
+        "additionalProperties": false,
+        "description": "One part of the deployment that can be on or off.",
+        "examples": [
+          {
+            "key": "faces",
+            "label": "Face recognition",
+            "on": true
+          }
+        ],
+        "properties": {
+          "key": {
+            "description": "Stable name of the feature, for example `faces`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "The name to show.",
+            "title": "Label",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether the deployment has it on.",
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "on"
+        ],
+        "title": "AboutFeature",
+        "type": "object"
+      },
+      "AboutInfo": {
+        "additionalProperties": false,
+        "description": "The facts a person needs to know what they are running and under which terms.",
+        "examples": [
+          {
+            "api_version": "v1",
+            "build_date": "2026-12-05T10:00:00Z",
+            "commit": "0123456",
+            "copyright": "Copyright (c) OpenProcessor Contributors",
+            "docs_url": "https://davidamacey.github.io/OpenProcessor/",
+            "features": [
+              {
+                "key": "faces",
+                "label": "Face recognition",
+                "on": true
+              }
+            ],
+            "license_id": "AGPL-3.0-or-later",
+            "license_name": "GNU Affero General Public License v3.0 or later",
+            "license_path": "/curation/about/license",
+            "notices_path": "/curation/about/notices",
+            "product": "OpenProcessor",
+            "release_version": "0.7.0",
+            "source_url": "https://github.com/davidamacey/OpenProcessor"
+          }
+        ],
+        "properties": {
+          "api_version": {
+            "description": "The wire version of the API, for example `v1`.",
+            "title": "Api Version",
+            "type": "string"
+          },
+          "build_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the image was built (RFC 3339); null when the build did not record it.",
+            "title": "Build Date"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The short commit the image was built from; null when the build did not record it.",
+            "title": "Commit"
+          },
+          "copyright": {
+            "description": "The copyright line.",
+            "title": "Copyright",
+            "type": "string"
+          },
+          "docs_url": {
+            "description": "The documentation site.",
+            "title": "Docs Url",
+            "type": "string"
+          },
+          "features": {
+            "description": "Parts of the deployment that can be off.",
+            "items": {
+              "$ref": "#/components/schemas/AboutFeature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "license_id": {
+            "description": "The SPDX identifier of the licence.",
+            "title": "License Id",
+            "type": "string"
+          },
+          "license_name": {
+            "description": "The licence in words.",
+            "title": "License Name",
+            "type": "string"
+          },
+          "license_path": {
+            "description": "Path of the full licence text on this server (plain text).",
+            "title": "License Path",
+            "type": "string"
+          },
+          "notices_path": {
+            "description": "Path of the third-party notices on this server (plain text).",
+            "title": "Notices Path",
+            "type": "string"
+          },
+          "product": {
+            "description": "The product name.",
+            "title": "Product",
+            "type": "string"
+          },
+          "release_version": {
+            "description": "The release the running image was built as, for example `0.7.0`.",
+            "title": "Release Version",
+            "type": "string"
+          },
+          "source_url": {
+            "description": "Where the source code of the running version is offered (AGPL section 13).",
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "release_version",
+          "commit",
+          "build_date",
+          "api_version",
+          "license_id",
+          "license_name",
+          "copyright",
+          "source_url",
+          "docs_url",
+          "license_path",
+          "notices_path",
+          "features"
+        ],
+        "title": "AboutInfo",
+        "type": "object"
+      },
       "AcceptHeldBack": {
         "description": "Items the bar matches that the operation will not write, each counted once under the first\nreason that applies, in the order of the fields.",
         "properties": {
@@ -87900,6 +88063,121 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/about": {
+      "get": {
+        "description": "The running release, commit, API version, licence, copyright and the source offer.",
+        "operationId": "about_curation_about_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "About",
+        "tags": [
+          "Projects",
+          "about"
+        ]
+      }
+    },
+    "/curation/about/license": {
+      "get": {
+        "description": "The full licence text (plain text).",
+        "operationId": "about_license_curation_about_license_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "About License",
+        "tags": [
+          "Projects",
+          "about"
+        ]
+      }
+    },
+    "/curation/about/notices": {
+      "get": {
+        "description": "The third-party notices (ATTRIBUTION.md as plain text).",
+        "operationId": "about_notices_curation_about_notices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "About Notices",
+        "tags": [
+          "Projects",
+          "about"
+        ]
+      }
+    },
     "/curation/account": {
       "get": {
         "description": "The signed-in person, how they can sign in and whether they may change their email.",

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import AboutBuild from '$components/about/AboutBuild.svelte';
+  import AboutLegal from '$components/about/AboutLegal.svelte';
   import AppLogo from '$components/AppLogo.svelte';
   import Modal from '$components/Modal.svelte';
 
@@ -12,23 +14,39 @@
 </script>
 
 {#if open}
-  <Modal label="About {appName}" {onclose}>
+  <Modal
+    label="About {appName}"
+    {onclose}
+    panelClass="w-full max-w-lg rounded-modal border border-line bg-surface-3 p-5 shadow-e3"
+  >
     <div class="mb-3 flex items-center gap-2">
       <AppLogo class="h-8 w-8 shrink-0 rounded border border-line-strong" />
       <h3 class="text-title font-semibold">{appName}</h3>
     </div>
 
-    <p class="mb-2 text-body font-medium text-fg-1">
-      Sort your crops smarter — cluster, label, and review with AI-assisted suggestions.
-    </p>
     <p class="mb-3 text-body text-fg-2">
-      Any object class can be configured as an "annotation slot" — secondary bbox
-      detection, OCR/text fields, detector provenance, and review-queue lifecycle — so the
-      same app works across domains, not just one dataset.
+      {appName} is the web app of OpenProcessor. It has two parts, and you move between them
+      with the switch at the top of the page.
     </p>
+    <div class="mb-3 grid gap-2 sm:grid-cols-2">
+      <div class="rounded-md border border-line p-3" data-testid="about-library">
+        <p class="mb-1 text-body font-medium text-fg-1">Library</p>
+        <p class="text-meta text-fg-2">
+          Your own photos and videos: a timeline, people, places, memories, search,
+          sharing, prints and backup.
+        </p>
+      </div>
+      <div class="rounded-md border border-line p-3" data-testid="about-workspace">
+        <p class="mb-1 text-body font-medium text-fg-1">Projects workspace</p>
+        <p class="text-meta text-fg-2">
+          Build a model from your own images: bring in crops, cluster them, label and
+          review them, then train and promote a detector.
+        </p>
+      </div>
+    </div>
 
     <div class="mb-4 rounded-md border border-line bg-surface-1/50 p-3">
-      <p class="mb-2 text-meta font-medium text-fg-2">The dataset cycle</p>
+      <p class="mb-2 text-meta font-medium text-fg-2">The Projects workspace cycle</p>
       <svg
         viewBox="0 0 400 210"
         class="w-full"
@@ -203,12 +221,10 @@
       </svg>
     </div>
 
-    <dl class="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta text-fg-2">
-      <dt class="text-fg-3">License</dt>
-      <dd>AGPL-3.0</dd>
-      <dt class="text-fg-3">Stack</dt>
-      <dd>SvelteKit 2 · Svelte 5 runes · TypeScript</dd>
-    </dl>
+    <h4 class="mb-1 text-meta font-medium text-fg-2">What you are running</h4>
+    <div class="mb-4"><AboutBuild {appName} /></div>
+
+    <AboutLegal />
 
     <div class="flex justify-end">
       <button type="button" class="btn" onclick={onclose}>Close</button>

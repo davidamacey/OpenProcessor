@@ -2,12 +2,18 @@
   /**
    * The person's menu in the top bar: who is signed in (name and the served role label), a link
    * to the account page, the albums shared with the person, the administrator's pages when the served session says administrator,
-   * and Sign out. Shown only when the root load found a session.
+   * About (opens the About dialog the top bar owns) and Sign out. Shown only when the root load found a
+   * session.
    */
   import { page } from '$app/state';
   import Menu from '$components/ui/Menu.svelte';
   import { signOut } from './signOut';
   import type { SessionInfo } from '$lib/api_account';
+
+  interface Props {
+    onabout: () => void;
+  }
+  let { onabout }: Props = $props();
 
   const session = $derived(
     ((page.data as { session?: SessionInfo | null } | undefined)?.session ??
@@ -62,6 +68,13 @@
             },
           ]
         : []),
+      {
+        id: 'about',
+        label: 'About',
+        icon: 'info' as const,
+        onselect: onabout,
+        testid: 'account-menu-about',
+      },
       {
         id: 'sign-out',
         label: 'Sign out',

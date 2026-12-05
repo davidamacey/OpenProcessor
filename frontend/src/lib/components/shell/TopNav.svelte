@@ -205,7 +205,7 @@
   </nav>
 
   <ResourcesMenu />
-  <AccountMenu />
+  <AccountMenu onabout={() => (aboutOpen = true)} />
 
   <!-- The live region is always present, so a notice that appears is announced. -->
   <span role="status" class="shrink-0">
