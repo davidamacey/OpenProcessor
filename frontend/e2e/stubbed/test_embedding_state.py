@@ -310,6 +310,6 @@ def test_failed_auto_label_job_shows_its_error_and_stage(stub, page, app_url):
         timeout=ACTION_TIMEOUT_MS
     )
     row = page.get_by_test_id('last-run-stages').locator('tr[data-stage-status=error]')
-    expect(row).to_contain_text('embedding items without a vector')
+    expect(row).to_contain_text('preparing items that cannot be searched yet')
     expect(row).to_contain_text('encoder down')
     shot(page, 'failed-auto-label', widths=(1600, 800))
