@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
-import { contextOf, neighboursQuery, photoHref } from '$lib/library/viewerContext';
+import {
+  contextOf,
+  neighboursQuery,
+  photoHref,
+  viewerBackWords,
+} from '$lib/library/viewerContext';
 
 const url = (search: string) => new URL(`http://x/p/holiday/library/photo/p1${search}`);
 
@@ -146,5 +151,21 @@ describe('neighboursQuery', () => {
         1,
       ),
     ).toMatchObject({ context: 'search', order: 'added', q: 'dog' });
+  });
+});
+
+describe('viewerBackWords', () => {
+  const words = (search: string) => viewerBackWords(contextOf(url(search)));
+
+  it('names the list the photo was opened from', () => {
+    expect(words('')).toBe('Photos');
+    expect(words('?context=search&q=beach')).toBe('Search results');
+    expect(words('?context=track%3At1')).toBe('Track');
+    expect(words('?context=smart_album%3As1')).toBe('Smart album');
+    expect(words('?album=a1')).toBe('Album');
+    expect(words('?person=p1')).toBe('Person');
+    expect(words('?keyword=sea')).toBe('Keyword');
+    expect(words('?place=Lisbon')).toBe('Place');
+    expect(words('?event=e1')).toBe('Event');
   });
 });

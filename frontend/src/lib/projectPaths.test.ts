@@ -5,6 +5,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { API_PREFIX, ProjectNotSelectedError } from '$lib/api';
 import {
+  backLabel,
+  backTo,
   defaultSectionFor,
   legacyRedirectTarget,
   sectionRedirect,
@@ -296,5 +298,61 @@ describe('breadcrumbOf', () => {
       ['Prompt packs', '/p/alpha/settings/prompt-packs'],
       ['my pack', null],
     ]);
+  });
+});
+
+describe('backTo', () => {
+  it('names a library list as its sidebar entry does, and builds its address in the active project', () => {
+    projectsStore.current = testProject({ slug: 'alpha' });
+    expect(backTo('/library/albums')).toEqual({
+      label: 'Albums',
+      href: '/p/alpha/library/albums',
+    });
+    expect(backTo('/library/people').label).toBe('People');
+    expect(backTo('/library/events').label).toBe('Events and trips');
+    expect(backTo('/library/prints').label).toBe('Prints and books');
+  });
+
+  it('names a view or a tab of a page, a sub-page and a section from the one table', () => {
+    projectsStore.current = testProject({ slug: 'alpha' });
+    expect(backTo('/library/places?view=tracks')).toEqual({
+      label: 'Tracks',
+      href: '/p/alpha/library/places?view=tracks',
+    });
+    expect(backTo('/ingest?tab=import').label).toBe('Import dataset');
+    expect(backTo('/settings').label).toBe('Settings');
+    expect(backTo('/settings/models').label).toBe('Models and VLM');
+    expect(backTo('/settings/region-profiles').label).toBe('Region profiles');
+    expect(backTo('/identity_text').label).toBe('Text on objects');
+  });
+
+  it('names the page of one object, and lets the caller say a served name', () => {
+    projectsStore.current = testProject({ slug: 'alpha' });
+    expect(backTo('/library/tracks/t1').label).toBe('Track');
+    expect(backTo('/library/people/p1', { name: 'Maria' }).label).toBe('Maria');
+    expect(backTo('/dashboard', { slug: 'beta', name: 'Beta' })).toEqual({
+      label: 'Beta',
+      href: '/p/beta/dashboard',
+    });
+  });
+
+  it('names a page outside a project and leaves its address as it is', () => {
+    expect(backTo('/')).toEqual({ label: 'Cropwright', href: '/' });
+    expect(backTo('/projects/combine')).toEqual({
+      label: 'Combine projects',
+      href: '/projects/combine',
+    });
+    expect(backTo('/shared').label).toBe('Shared with me');
+  });
+
+  it('refuses a path no table names rather than showing a made-up word', () => {
+    expect(() => backLabel('/library/nowhere' as `/library${string}`)).toThrow(
+      /no label/,
+    );
+  });
+
+  it('backLabel needs no active project', () => {
+    projectsStore.current = null;
+    expect(backLabel('/workspace?view=clusters')).toBe('Clusters');
   });
 });
