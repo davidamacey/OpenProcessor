@@ -233,7 +233,8 @@ def test_a_motion_the_person_set_wins_when_other_shots_are_dropped(
     hide_words(w, f'photo{w.photo(2)}')
     served = _get(w, memory)
     assert served.timeline.items[-1].image_id == wire_id(w, w.photo(4))
-    assert served.timeline.items[-1].motion.model_dump(by_alias=True) == mine
+    # the rectangles are the person's; the served move is read from them (same-size window: a pan)
+    assert served.timeline.items[-1].motion.model_dump(by_alias=True) == {**mine, 'kind': 'pan'}
 
 
 def test_the_operation_is_listed_and_its_undo_brings_the_previous_timeline_back(
