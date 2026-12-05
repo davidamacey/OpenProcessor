@@ -55,6 +55,26 @@ class CandidateMinimums(_Strict):
     person_photos: int = Field(
         default=200, ge=1, description='A named person is important from this many photos.'
     )
+    group: int = Field(
+        default=12,
+        ge=1,
+        description='Photos of a group memory: the photos of its gatherings that show at least two of its '
+        'members.',
+    )
+    group_days: int = Field(
+        default=5, ge=1, description='Days a group has gathered before it makes a memory.'
+    )
+    group_span_days: int = Field(
+        default=180,
+        ge=0,
+        description='Days between the first and the last gathering of a group that makes a memory.',
+    )
+    last_seen: int = Field(
+        default=4,
+        ge=1,
+        description='Photos of a last-time-with memory: the photos with the person at the last event they '
+        'were at.',
+    )
 
 
 class ScoreWeights(_Strict):
@@ -229,10 +249,27 @@ class StandoutBar(_Strict):
         default=0.5, ge=0, description='A place seen rarely, or for the first time.'
     )
     weight_people: float = Field(
-        default=0.5,
+        default=0.3,
         ge=0,
         description='People in the photos: every person cluster seen in `people_min_photos` photos of '
-        'the event, a named one counting twice.',
+        'the event, a named one counting twice. Lower than the other terms: part of what it rewarded is '
+        'now the group and reunion terms.',
+    )
+    weight_first: float = Field(
+        default=0.5,
+        ge=0,
+        description='The first visit to a country other than home, or to a town far from home.',
+    )
+    weight_reunion: float = Field(
+        default=0.5,
+        ge=0,
+        description='An important person, or a group, is together again after a long gap.',
+    )
+    weight_group: float = Field(
+        default=0.3, ge=0, description='A group of people who often are together is there.'
+    )
+    weight_occasion: float = Field(
+        default=0.3, ge=0, description='A holiday, or the birthday of a person who is there.'
     )
     span_days_full: int = Field(
         default=3, ge=2, description='The span term is full at this many calendar days.'
@@ -262,6 +299,12 @@ class StandoutBar(_Strict):
         default=2,
         ge=1,
         description='A person counts for an event seen in at least this many photos.',
+    )
+    reunion_gap_days: int = Field(
+        default=365,
+        ge=30,
+        description='A person or group is together again after at least this many days (or three times '
+        'their usual gap between days together, when that is longer).',
     )
 
 

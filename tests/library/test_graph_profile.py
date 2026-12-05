@@ -72,3 +72,36 @@ def test_a_number_outside_its_bound_is_refused(field: str, bad: float) -> None:
 def test_a_misspelt_key_is_refused_not_ignored() -> None:
     with pytest.raises(ValidationError):
         GraphProfile.model_validate({'half_life': 100})
+
+
+def test_the_standout_bar_carries_the_graph_terms_and_the_lower_people_weight() -> None:
+    bar = MemoriesProfileBody().standout
+    assert (bar.weight_first, bar.weight_reunion, bar.weight_group, bar.weight_occasion) == (
+        0.5,
+        0.5,
+        0.3,
+        0.3,
+    )
+    assert bar.reunion_gap_days == 365
+    assert bar.weight_people == 0.3
+
+
+def test_the_minimums_carry_the_group_and_last_seen_numbers() -> None:
+    m = MemoriesProfileBody().minimums
+    assert (m.group, m.group_days, m.group_span_days, m.last_seen) == (12, 5, 180, 4)
+
+
+@pytest.mark.parametrize(
+    ('section', 'field', 'bad'),
+    [
+        ('standout', 'reunion_gap_days', 29),
+        ('standout', 'weight_first', -0.1),
+        ('minimums', 'group', 0),
+        ('minimums', 'group_days', 0),
+        ('minimums', 'group_span_days', -1),
+        ('minimums', 'last_seen', 0),
+    ],
+)
+def test_the_new_numbers_are_bounded(section: str, field: str, bad: float) -> None:
+    with pytest.raises(ValidationError):
+        MemoriesProfileBody.model_validate({section: {field: bad}})
