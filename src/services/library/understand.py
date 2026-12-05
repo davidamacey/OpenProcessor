@@ -8,7 +8,9 @@ named is kept only while a photo of it is in view. The parse itself (including `
 CPU work) runs on the process's CPU pool (:func:`src.utils.cpu_pool.run_cpu`), never on the event
 loop, and after the database transaction has closed. The photos of a sentence are the existing
 search over the served filter and query: only the applied chips are filters, a keyword or a class is
-offered and ranked through the query until the person applies it.
+offered and ranked through the query until the person applies it. A typed question
+(:func:`understand_question`) is read first by its own words (favourites, a quoted phrase, videos, a colour;
+:mod:`src.domain.query_question`), then the rest as a sentence; no model reads either.
 """
 
 from __future__ import annotations
@@ -19,11 +21,13 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_search_reads as search_reads, library_vocabulary_reads as reads
 from src.db.session import project_tx
-from src.domain import query_sentence as qs
+from src.domain import query_question as qq, query_sentence as qs
+from src.domain.colours import PALETTE
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.query_language import ENGLISH, query_language, query_language_without_names
+from src.domain.query_sentence_text import first_of_word
 from src.domain.understand_words import WORDS
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibraryFilter
@@ -278,6 +282,95 @@ async def understand(
     turns offered chips (keywords, classes, meanings aside) into filters. The sentence is read in its own language
     when it is one of the library's ``search_languages``, else in English."""
     return await _understand(session, project_id, q, None)
+
+
+def _question_chip(chip: qq.QuestionChip, served: Mapping[str, Any]) -> QueryChip:
+    words = served['question']
+    label = {
+        'favourite': lambda: str(words['favourite']),
+        'text': lambda: str(words['text']).format(text=chip.typed),
+        'media': lambda: str(words['media'][chip.value]),
+        'colour': lambda: next(c.label for c in PALETTE if c.name == chip.value),
+    }[chip.kind]()
+    return QueryChip(
+        chip_id=chip.chip_id,
+        kind=chip.kind,
+        label=label,
+        typed=chip.typed,
+        filter=LibraryFilter(**chip.terms),
+        source='parser',
+        applied=True,
+    )
+
+
+def _question_terms(chips: Sequence[qq.QuestionChip]) -> dict[str, Any]:
+    """The question chips' terms as one AND: every quoted phrase must be read in the photo (the text search
+    ANDs its phrases), any of the colours, the kind and the favourite."""
+    out: dict[str, Any] = {}
+    for chip in chips:
+        for name, value in chip.terms.items():
+            if name == 'text':
+                out['text'] = f'{out[name]} {value}' if name in out else value
+            elif name == 'colour':
+                out['colour'] = [*out.get('colour', []), *value]
+            else:
+                out[name] = value
+    return out
+
+
+def _about(
+    text: str | None, kept: Sequence[str], qw: qq.QuestionWords, words: qs.Words
+) -> str | None:
+    """The words a question is about: ``text`` and ``kept`` without the words that frame it."""
+    typed = [t.typed for _, t in first_of_word(qs.split(text or ''))]
+    return ' '.join(qq.without_ask_words([*typed, *kept], qw, words.little)) or None
+
+
+async def understand_question(
+    session: AsyncSession, project_id: uuid.UUID, question: str
+) -> Understood:
+    """A typed question as chips, by rules and the library's own names, never a model: the chips the
+    question words file reads (favourites, a quoted phrase read in the picture, videos, a colour of the
+    photo), then the sentence parser's chips over the rest (:func:`question_answer`)."""
+    qw = qq.load_question_words(ENGLISH)
+    if qw is None:
+        msg = 'the English question words file is missing'
+        raise RuntimeError(msg)
+    read = qq.read_question(question, qw, qs.load_words(ENGLISH).any_words)
+    # the rest is empty when every word of the question went to a chip of its own ("my favourites")
+    rest = UnderstandQuery.model_construct(q=read.rest, drop=[], pick=[], apply=[])
+    parsed, served, words = await _parsed(session, project_id, rest, None)
+    return question_answer(question, read, parsed, served, words, qw)
+
+
+def question_answer(
+    question: str,
+    read: qq.Question,
+    parsed: qs.Parsed,
+    served: Mapping[str, Any],
+    words: qs.Words,
+    qw: qq.QuestionWords,
+) -> Understood:
+    """The answer of a question from its read (:func:`~src.domain.query_question.read_question`) and the
+    parse of its rest. The words that only frame the question (``can you show me``) leave the search
+    words, so the meaning search ranks by what the question is about; every chip is applied but the parser's
+    offered ones (a keyword, an object, a meaning)."""
+    chips = [
+        *(_question_chip(c, served) for c in read.chips),
+        *(_wire_chip(c, served) for c in parsed.chips),
+    ]
+    unsure = not chips
+    about = _about(question if unsure else qs.search_text(read.rest, parsed), read.kept, qw, words)
+    left = qq.without_ask_words([*parsed.words, *read.kept], qw, words.little)
+    return Understood(
+        sentence=question,
+        chips=chips,
+        words=' '.join(left) or None,
+        query=about,
+        filter=LibraryFilter(**qs.merge_terms(parsed.chips), **_question_terms(read.chips)),
+        unsure=unsure,
+        note=served['unsure_note'] if unsure else None,
+    )
 
 
 async def model_words_in(

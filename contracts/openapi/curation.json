@@ -2726,6 +2726,142 @@
         "title": "ArchiveRequest",
         "type": "object"
       },
+      "AskAnswer": {
+        "additionalProperties": false,
+        "description": "``GET {L}/search/ask/{job_id}``.",
+        "examples": [
+          {
+            "model_label": "Qwen3-VL 4B",
+            "note": "The question was understood with the help of the model.",
+            "state": "done",
+            "understood": {
+              "chips": [
+                {
+                  "alternatives": [],
+                  "applied": false,
+                  "chip_id": "keyword:pizza",
+                  "filter": {
+                    "keyword": [
+                      "pizza"
+                    ]
+                  },
+                  "kind": "keyword",
+                  "label": "pizza",
+                  "source": "parser",
+                  "typed": "pizza"
+                },
+                {
+                  "alternatives": [],
+                  "applied": true,
+                  "chip_id": "place:country:IT",
+                  "filter": {
+                    "place": [
+                      "country:IT"
+                    ]
+                  },
+                  "kind": "place",
+                  "label": "Italy",
+                  "source": "parser",
+                  "typed": "in Italy"
+                },
+                {
+                  "alternatives": [],
+                  "applied": true,
+                  "chip_id": "date:2019-01-01..2019-12-31",
+                  "filter": {
+                    "taken_from": "2019-01-01",
+                    "taken_to": "2019-12-31"
+                  },
+                  "kind": "date",
+                  "label": "2019",
+                  "source": "parser",
+                  "typed": "2019"
+                }
+              ],
+              "filter": {
+                "place": [
+                  "country:IT"
+                ],
+                "taken_from": "2019-01-01",
+                "taken_to": "2019-12-31"
+              },
+              "query": "pizza",
+              "sentence": "pizza in Italy 2019",
+              "unsure": false
+            }
+          }
+        ],
+        "properties": {
+          "model_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The catalog name of the model, or null.",
+            "title": "Model Label"
+          },
+          "note": {
+            "description": "A served sentence for the state.",
+            "title": "Note",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "understood": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Understood"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when `state` is `done`."
+          }
+        },
+        "required": [
+          "state",
+          "understood",
+          "note",
+          "model_label"
+        ],
+        "title": "AskAnswer",
+        "type": "object"
+      },
+      "AskRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/search/ask``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "question": "photos of the kids at the lake when it snowed"
+          }
+        ],
+        "properties": {
+          "question": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
       "AssistApplyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -36807,7 +36943,7 @@
           },
           "questions": {
             "default": "off",
-            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognize are sent as typed.",
+            "description": "Whether the search takes typed questions (`POST .../library/search/ask`): `off`, or `local` and `hosted_text_only`, which both turn them on and read them the same way: by rules against what the library holds. No question is sent to a model, whichever value is set.",
             "enum": [
               "off",
               "local",
@@ -58526,7 +58662,11 @@
               "class",
               "meaning",
               "rule",
-              "pet"
+              "pet",
+              "favourite",
+              "text",
+              "media",
+              "colour"
             ],
             "title": "Kind",
             "type": "string"
@@ -128501,6 +128641,113 @@
           }
         },
         "summary": "Get Library Search",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/search/ask": {
+      "post": {
+        "description": "Read a question in the person's own words as the chips of the search: the job `library_search_ask` on\nthe interactive queue, answered in well under a second. No model is asked: the question is read by rules\nagainst what the library holds (people, places, albums, keywords, objects, cameras, dates, meanings) plus\nthe question's own words for favorites, a quoted phrase read in the picture, videos and a color of the\nphoto. With the library setting `questions` `off` the answer's state is `off` and nothing is read.",
+        "operationId": "start_library_ask_curation_projects__project__library_search_ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Library Ask",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/search/ask/{job_id}": {
+      "get": {
+        "description": "The state of a question and, when `done`, its `understood`: the chips, the words the search ranks by\n(`query`, without the words that only frame a question) and the merged `filter`; the photos are `GET\n.../library/search` with that `query` as `q` and that `filter`. Every chip holds words of the question\nand a served filter term; `model_label` is null (no model reads a question). The answer is kept for an\nhour at most; after that the state is `failed`. 404 for a job that is not a question of this library.",
+        "operationId": "get_library_ask_curation_projects__project__library_search_ask__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Ask",
         "tags": [
           "Curation",
           "Library search"

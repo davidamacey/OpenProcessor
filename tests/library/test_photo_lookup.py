@@ -557,7 +557,7 @@ def test_the_short_lived_kinds_and_their_age() -> None:
 
     from src.config import retention
 
-    assert retention.SHORT_RESULT_KINDS == ('library_lookup',)
+    assert retention.SHORT_RESULT_KINDS == ('library_lookup', 'library_search_ask')
     assert dt.timedelta(hours=1) == retention.SHORT_RESULT_MAX_AGE
 
 

@@ -26,10 +26,23 @@ from src.schemas.curation.wire_base import examples
 
 
 ChipKind = Literal[
-    'person', 'place', 'date', 'camera', 'album', 'keyword', 'class', 'meaning', 'rule', 'pet'
+    'person',
+    'place',
+    'date',
+    'camera',
+    'album',
+    'keyword',
+    'class',
+    'meaning',
+    'rule',
+    'pet',
+    'favourite',
+    'text',
+    'media',
+    'colour',
 ]
 ChipSource = Literal['parser', 'model']
-AskState = Literal['off', 'running', 'done', 'refused', 'failed']
+AskState = Literal['off', 'running', 'done', 'failed']
 LookUpState = Literal['running', 'done', 'failed', 'unavailable']
 
 SENTENCE_MAX = 500
