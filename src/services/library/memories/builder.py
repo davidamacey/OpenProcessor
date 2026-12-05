@@ -53,6 +53,7 @@ from src.services.library.memories import clips, periods, shots, supersede
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
+from src.services.library.memories.curate import curate
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.ranking import effective_weights
 from src.services.library.memories.store import MemoryPlan, write_memory
@@ -78,6 +79,8 @@ WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
 TWIN: Final = 'twin'
+DULL: Final = 'dull'
+"""An event or trip has too few distinct moments (look-alikes thinned) to be a memory."""
 """A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
@@ -341,7 +344,8 @@ async def _plan(
 ) -> Draft | str:
     """Read the memory of a candidate and choose its photos (the session is inside ``project_tx``);
     :data:`EMPTY` when no eligible photo is left for it, :data:`TWIN` when one of ``earlier`` (the stored
-    memories of the earlier kinds) already holds its photos. :func:`finish` titles it with no session open."""
+    memories of the earlier kinds) already holds its photos, :data:`DULL` when it has too few distinct
+    moments. :func:`finish` titles it with no session open."""
     profile = ctx.profile
     pool, spans = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
     if not pool.shots:
@@ -351,10 +355,13 @@ async def _plan(
     floor = profile.minimums.person_photos
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
+    cut = curate(pool.shots, c.kind, int(c.facts.get('days', 1)), profile)
+    if cut.dull:
+        return DULL
     chosen = clips.limit_clips(
         select(
-            pool.shots,
-            total=n.photos,
+            cut.moments,
+            total=cut.total,
             diversity=n.diversity,
             max_chapters=n.max_chapters,
             important=important,
@@ -718,6 +725,7 @@ async def build_kind(
     t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
     twins: set[str] = set()
+    dull: set[str] = set()
     bounded = False
     finished = True
     for c in t.todo:
@@ -731,6 +739,8 @@ async def build_kind(
         outcome = await _write_one(project, t, c, existing, loaded=loaded, now=now)
         if outcome == TWIN:
             twins.add(c.subject)
+        elif outcome == DULL:
+            dull.add(c.subject)
         if outcome != WRITTEN:
             continue
         if existing is None:
@@ -743,13 +753,14 @@ async def build_kind(
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
-        'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d saved counted',
+        'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d dull, %d saved counted',
         kind,
         t.n_candidates,
         created,
         ' (the bound: the rest next night)' if bounded else '',
         rebuilt,
         len(twins),
+        len(dull),
         len(t.counting),
     )
     return KindResult(
@@ -760,7 +771,7 @@ async def build_kind(
         bounded,
         len(twins),
         finished,
-        frozenset(t.subjects - twins),
+        frozenset(t.subjects - twins - dull),
         t.superseded,
     )
 

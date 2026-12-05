@@ -5,6 +5,15 @@ chapter, every important person at least once, and a cover whose faces lie insid
 Pure: a :class:`Shot` carries everything the choice reads. ``similarity`` is the larger of the frame
 cosine, a time kernel (``exp(-dt / 10 min)``) and the Jaccard of the people sets, so two photos of one
 moment never both make it unless nothing else is left.
+
+Before the choice, :func:`thin_lookalikes` leaves one shot of each look-alike group: a hard rule (never two
+photos of one memory at or above ``selection.lookalike_cosine``), measured on a real library where the
+near-duplicate stack cut (0.98) removed none of the look-alikes inside a memory while 57 percent of the
+members had one at 0.90; photos 3 s apart have a median frame cosine of 0.94, photos of one outing more than
+30 minutes apart a median of 0.52. Ente's memories use the same 0.80 on their own embedding. The number of
+shots that are left is the memory's count of distinct moments, which decides its length and whether it is
+made at all. The look-alikes are not grouped by :mod:`src.domain.near_dup`: at 0.80 its connected components
+chain across a whole outing, so a leader pass in quality order is used instead.
 """
 
 from __future__ import annotations
@@ -82,6 +91,35 @@ class Selection:
     @property
     def cover(self) -> Pick:
         return next(p for p in self.picks if p.role == 'cover')
+
+
+def _merit(s: Shot) -> tuple[bool, float, float, int]:
+    """The order a shot is kept in: a favourite, then quality (sharpness, how much the faces show, the
+    pick), then sharpness, then the lower key."""
+    return s.favourite, s.quality * s.weight, s.sharpness, -s.photo_key
+
+
+def thin_lookalikes(pool: Sequence[Shot], cosine: float) -> list[Shot]:
+    """``pool`` in time order with at most one shot of each look-alike group: the shots are taken best first
+    (:func:`_merit`) and one is dropped when a kept shot has a frame cosine of at least ``cosine`` to it, so
+    no two kept shots are that alike. A pool in which any shot has no frame vector, or ``cosine`` 0 or less,
+    is returned whole (nothing says two photos look alike)."""
+    ordered = sorted(pool, key=lambda s: (s.taken, s.photo_key))
+    if cosine <= 0 or not ordered or any(s.vector is None for s in ordered):
+        return ordered
+    matrix = np.stack([s.vector for s in ordered if s.vector is not None])
+    kept: list[int] = []
+    for i in sorted(range(len(ordered)), key=lambda i: _merit(ordered[i]), reverse=True):
+        if not kept or float((matrix[kept] @ matrix[i]).max()) < cosine:
+            kept.append(i)
+    return [ordered[i] for i in sorted(kept)]
+
+
+def memory_length(standard: int, per_extra_day: int, cap: int, moments: int, days: int) -> int:
+    """Photos a memory holds: the ``standard`` length, more for a memory of several days (``per_extra_day``
+    for each day after the first, at most ``cap``), never more than its distinct ``moments``."""
+    wanted = standard if days <= 1 else min(cap, standard + per_extra_day * (days - 1))
+    return min(wanted, moments)
 
 
 def chapters_of(shots: Sequence[Shot], max_chapters: int) -> list[list[Shot]]:

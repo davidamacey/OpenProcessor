@@ -36,6 +36,12 @@ class CandidateMinimums(_Strict):
     )
     trip: int = Field(default=15, ge=1, description='Photos of a trip.')
     event: int = Field(default=15, ge=1, description='Photos of an event.')
+    event_moments: int = Field(
+        default=8,
+        ge=1,
+        description='An event or trip memory needs at least this many distinct moments (photos left '
+        'after look-alikes are thinned).',
+    )
     event_photos: int = Field(
         default=30, ge=1, description='An event is a candidate only with at least this many photos.'
     )
@@ -69,10 +75,26 @@ class SelectionNumbers(_Strict):
     """How photos are chosen inside one memory."""
 
     diversity: float = Field(
-        default=0.5, ge=0, le=1, description='The weight of "unlike what is already chosen".'
+        default=0.3, ge=0, le=1, description='The weight of "unlike what is already chosen".'
+    )
+    lookalike_cosine: float = Field(
+        default=0.80,
+        ge=0,
+        le=1,
+        description='Two photos of one memory never have a frame cosine this high (0: no thinning). Not '
+        'the stack cut (0.98): photos 3 s apart have a median cosine of 0.94.',
     )
     photos: int = Field(
-        default=24, ge=3, le=200, description='Photos in a memory (standard length).'
+        default=24,
+        ge=3,
+        le=200,
+        description='Photos in a memory (standard length), at most the distinct moments it has.',
+    )
+    photos_per_extra_day: int = Field(
+        default=1, ge=0, description='A memory of several days holds this many more photos a day.'
+    )
+    photos_max: int = Field(
+        default=30, ge=3, le=200, description='The most photos of a memory of several days.'
     )
     max_chapters: int = Field(default=6, ge=1, le=12, description='The most chapters in a memory.')
     quality_sharpness: float = Field(

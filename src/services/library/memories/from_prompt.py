@@ -43,6 +43,7 @@ from src.services.library.memories.builder import (
     title_facts,
 )
 from src.services.library.memories.candidates import Candidate
+from src.services.library.memories.curate import curate
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.job import memories_enabled
 from src.services.library.memories.labeler import active_labeler
@@ -315,9 +316,10 @@ async def make_memory(
         important = frozenset(
             k for k, p in pool.people.items() if p.name and p.photo_count >= floor
         )
+        cut = curate(pool.shots, 'prompt', 1, profile)
         chosen = select(
-            pool.shots,
-            total=_total(n.photos, length),
+            cut.moments,
+            total=min(_total(n.photos, length), len(cut.moments)),
             diversity=n.diversity,
             max_chapters=n.max_chapters,
             important=important,
