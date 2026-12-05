@@ -375,3 +375,29 @@ def test_a_poll_returns_the_first_truthy_probe_and_fails_after_its_bound():
 
     with pytest.raises(AssertionError, match='waiting for never'):
         api.poll('never', lambda: None, timeout_s=0.05, step_s=0.01)
+
+
+def _registry_row(validated: int, adequacy: str) -> dict:
+    return {'validated_count': validated, 'adequacy': adequacy}
+
+
+def test_a_labeled_class_the_registry_already_held_is_trained_by_name():
+    """A workspace seeds the detector's classes, so a verdict naming `car` labels a class that was
+    not created by the run; it is trained all the same, and a class under the floor is not."""
+    held = {
+        'car': _registry_row(39, 'ok'),
+        'person': _registry_row(3, 'block'),
+        'blue_sign': _registry_row(25, 'warn'),
+        'airplane': _registry_row(0, 'block'),
+    }
+    trained, counts = api.trainable_classes(held, {'car', 'person', 'blue_sign', 'missing'})
+    assert sorted(c['validated_count'] for c in trained) == [25, 39]
+    assert counts == {'car': 39, 'person': 3, 'blue_sign': 25}
+
+
+def test_the_cluster_wait_covers_the_settle_window_a_tick_and_a_run():
+    assert api.cluster_refresh_wait_s({}) == 2 * 120 + api.CLUSTER_RUN_S
+    assert api.cluster_refresh_wait_s({'OP_CLUSTER_REFRESH_INTERVAL_S': '30'}) == (
+        60 + api.CLUSTER_RUN_S
+    )
+    assert api.cluster_refresh_wait_s({}) > 120.0

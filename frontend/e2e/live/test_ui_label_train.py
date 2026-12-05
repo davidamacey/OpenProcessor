@@ -71,6 +71,7 @@ from ui_acceptance_api import (
     served_train_gpu,
     train,
     train_spec,
+    trainable_classes,
     upload_photos,
     validated_in_cluster,
     wait_ingested,
@@ -342,10 +343,8 @@ def _train_and_use(
 def _trainable(
     api: Any, prefix: str, names: set[str]
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The created classes the trainer will take, and every created class's validated count."""
-    after = registry(api, prefix)
-    counts = {n: int(after[n]['validated_count']) for n in names if n in after}
-    return [after[n] for n in names if n in after and after[n]['adequacy'] != 'block'], counts
+    """The labeled classes the trainer will take, and every labeled class's validated count."""
+    return trainable_classes(registry(api, prefix), names)
 
 
 def _verdicts(cfg: RunConfig, state: dict[str, Any]) -> list[tuple[dict[str, Any], Verdict]]:
@@ -378,19 +377,22 @@ def test_apply(
         known = set(registry(api, prefix))
         with clock('clicks'):
             applied = [_apply_verdict(page, api, live_url, state, s, v, shots) for s, v in verdicts]
-        created = {v.class_slug for _, v in verdicts} - known
-        trained, validated = _trainable(api, prefix, created)
+        # The classes the clicks labeled, by name: a class the registry already held (a workspace
+        # seeds the detector's classes) is trained like one the run created.
+        labelled = {v.class_slug for _, v in verdicts}
+        created = labelled - known
+        trained, validated = _trainable(api, prefix, labelled)
         report.update(
             clusters_labelled_by_clicks=len(applied),
             classes_created=len(created),
             clusters_split_by_verdict=sum(1 for a in applied if a['split']),
             outliers_excluded=sum(a['outliers_excluded'] for a in applied),
             crops_labelled=sum(a['labelled'] for a in applied),
-            validated_per_created_class=sorted(validated.values(), reverse=True),
+            validated_per_labelled_class=sorted(validated.values(), reverse=True),
             classes_trained=len(trained),
         )
         assert not page_errors, f'page errors during the clicks: {page_errors[:3]}'
-        assert trained, f'no created class reaches the trainer floor; validated counts: {validated}'
+        assert trained, f'no labeled class reaches the trainer floor; validated counts: {validated}'
         used, _ = _train_and_use(api, cfg, state, trained, clock)
         report.update(used)
         report['training_seconds'] = clock.seconds['train']
