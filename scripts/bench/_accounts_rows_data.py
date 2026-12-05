@@ -24,6 +24,7 @@ from scripts.bench._accounts_rows_access import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from scripts.bench._accounts_ctx import Ctx, Person
@@ -35,6 +36,8 @@ TICK_POLL_SECONDS = 5.0
 IMAGE_SUFFIXES = ('.jpg', '.jpeg', '.png')
 PARALLEL_UPLOADS = 20
 MARGIN_FILES = 2
+ERASE_WAIT_SECONDS = 20.0  # the erase is a job: about 1 s in practice
+ERASE_POLL_SECONDS = 1.0
 PLACEHOLDER = re.compile(r'\{([^}]+)\}')
 
 
@@ -176,8 +179,9 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
         parts = [('images', (f.name, f.read_bytes(), 'image/jpeg')) for f in group]
         return post_when_built(batch, path, parts, person.key, origin=None)
 
+    stored_ids: list[str] = []
     for i in range(0, len(sent), 50):
-        put(sent[i : i + 50])
+        stored_ids += stored_image_ids(put(sent[i : i + 50]))
     before = _usage(client)
     rest = [f for f in files if f not in sent]
     over = put(rest[: max(1, (quota - size) // max(1, rest[0].stat().st_size) + 5)])
@@ -186,7 +190,7 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
     with ThreadPoolExecutor(PARALLEL_UPLOADS) as pool:
         results = list(pool.map(lambda f: put([f]), singles))
     accepted = sum(
-        f.stat().st_size for f, r in zip(singles, results, strict=True) if r.status == 200
+        f.stat().st_size for f, r in zip(singles, results, strict=True) if stored_image_ids(r)
     )
     usage = _usage(client)
     o: dict[str, Any] = {
@@ -194,7 +198,7 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
         'kept_after_413': None if before is None or after_over is None else after_over - before,
         'parallel_usage': usage, 'usage': usage, 'uploaded_sum': size + accepted,
         'folder_counted': _folder_counted(ctx, person, client, slug),
-        'erase_lowered': _erase_lowers(client, slug),
+        'erase_lowered': _erase_lowers(client, slug, stored_ids[:1]),
     }  # fmt: skip
     return judge.judge_quota(o)
 
@@ -226,20 +230,36 @@ def _folder_counted(ctx: Ctx, person: Person, client: Client, slug: str) -> bool
     return _usage(client) != before
 
 
-def _erase_lowers(client: Client, slug: str) -> bool:
+def stored_image_ids(reply: Any) -> list[str]:
+    """The image ids the front stored from one upload answer: a 200 also carries a per-file ``failed`` result
+    (``quota_exceeded``) for the files that lost a race inside the quota check, and those hold no bytes."""
+    if reply.status != 200:
+        return []
+    results = (reply.json() or {}).get('results', [])
+    return [
+        str(r['image_id']) for r in results if r.get('status') == 'success' and r.get('image_id')
+    ]
+
+
+def _erase_lowers(client: Client, slug: str, uploaded_ids: Sequence[str]) -> bool | None:
+    """Erase one uploaded photo (a folder photo is never counted); the usage moves when the erase job ends."""
+    if not uploaded_ids:
+        return None
     lib = wire.LIBRARY.format(project=slug)
-    items = (
-        client.send(
-            'GET', wire.TIMELINE.format(project=slug), params={'limit': 1, **wire.TIMELINE_BUCKET}
-        ).json()
-        or {}
-    ).get('photos', [])
     before = _usage(client)
-    selection = {'selection': {'image_ids': [items[0]['image_id']]}} if items else {}
-    client.send('POST', f'{lib}/photos/trash', json=selection)
+    client.send(
+        'POST', f'{lib}/photos/trash', json={'selection': {'image_ids': list(uploaded_ids[:1])}}
+    )
     client.send('POST', f'{lib}/trash/empty', json={'confirm_count': 1})
-    after = _usage(client)
-    return before is not None and after is not None and after < before
+    deadline = time.monotonic() + ERASE_WAIT_SECONDS
+    while before is not None:
+        after = _usage(client)
+        if after is not None and after < before:
+            return True
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(ERASE_POLL_SECONDS)
+    return False
 
 
 SURFACE_PARTS = {

@@ -1232,3 +1232,102 @@ def test_an_install_that_offers_no_source_folder_leaves_the_folder_step_unmeasur
     person = Person('q1', 'q1@example.test', 'pw', user_id='u-1')
     assert grant_source_roots(_quota_ctx([], seen), person) is False
     assert len(seen) == 1
+
+
+# --- kit defects found on w26 (K13-1, K13-2, K13-3) ------------------------------------------------------------
+
+
+def test_the_state_counter_ignores_the_read_clocks_of_sessions_and_keys() -> None:
+    reads = {'n': 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reads['n'] += 1
+        if request.url.path.endswith('/stats'):
+            return httpx.Response(200, json={'photos': 1})
+        if request.url.path == wire.ACCOUNT_SESSIONS:
+            return httpx.Response(
+                200, json={'sessions': [{'session_id': 's1', 'last_seen_at': f't{reads["n"]}'}]}
+            )
+        if request.url.path == wire.ACCOUNT_KEYS:
+            return httpx.Response(
+                200,
+                json={'keys': [{'key_id': 'k1', 'revoked_at': None, 'last_used_at': reads['n']}]},
+            )
+        return httpx.Response(200, json=[])
+
+    read = access._counter(SimpleNamespace(slugs={'a_lib': 'lib-a'}), front(handler))  # type: ignore[arg-type]
+    assert read() == read()
+
+
+def test_the_state_counter_still_sees_a_key_revoked() -> None:
+    state: dict[str, str | None] = {'revoked': None}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == wire.ACCOUNT_KEYS:
+            return httpx.Response(
+                200, json={'keys': [{'key_id': 'k1', 'revoked_at': state['revoked']}]}
+            )
+        return httpx.Response(200, json={})
+
+    read = access._counter(SimpleNamespace(slugs={'a_lib': 'lib-a'}), front(handler))  # type: ignore[arg-type]
+    before = read()
+    state['revoked'] = 'now'
+    assert read() != before
+
+
+def test_a_200_upload_with_a_failed_file_stores_nothing() -> None:
+    from scripts.bench._accounts_rows_data import stored_image_ids
+
+    lost = Reply(
+        200,
+        httpx.Headers(),
+        json.dumps(
+            {'results': [{'status': 'failed', 'error_kind': 'quota_exceeded', 'image_id': ''}]}
+        ),
+    )
+    won = Reply(
+        200, httpx.Headers(), json.dumps({'results': [{'status': 'success', 'image_id': 'i1'}]})
+    )
+    refused = Reply(413, httpx.Headers(), '{}')
+    assert stored_image_ids(lost) == []
+    assert stored_image_ids(won) == ['i1']
+    assert stored_image_ids(refused) == []
+
+
+def _usage_front(usages: list[int], sent: list[tuple[str, str]]) -> Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == wire.ACCOUNT_USAGE:
+            return httpx.Response(
+                200, json={'used': usages.pop(0) if len(usages) > 1 else usages[0]}
+            )
+        sent.append((request.method, request.url.path))
+        return httpx.Response(200, json={})
+
+    return front(handler)
+
+
+def test_the_erase_probe_waits_for_the_usage_to_move(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.bench import _accounts_rows_data as data
+
+    monkeypatch.setattr(data.time, 'sleep', lambda _s: None)
+    sent: list[tuple[str, str]] = []
+    client = _usage_front([500, 500, 500, 400], sent)  # the job ends a few reads after the erase
+    assert data._erase_lowers(client, 'lib-a', ['img-1']) is True
+    assert any(path.endswith('/trash/empty') for _m, path in sent)
+
+
+def test_the_erase_probe_gives_up_after_its_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.bench import _accounts_rows_data as data
+
+    clock = {'now': 0.0}
+    monkeypatch.setattr(data.time, 'monotonic', lambda: clock['now'])
+    monkeypatch.setattr(data.time, 'sleep', lambda s: clock.__setitem__('now', clock['now'] + s))
+    assert data._erase_lowers(_usage_front([500], []), 'lib-a', ['img-1']) is False
+
+
+def test_the_erase_probe_without_an_uploaded_photo_erases_nothing() -> None:
+    from scripts.bench import _accounts_rows_data as data
+
+    sent: list[tuple[str, str]] = []
+    assert data._erase_lowers(_usage_front([500], sent), 'lib-a', []) is None
+    assert sent == []
