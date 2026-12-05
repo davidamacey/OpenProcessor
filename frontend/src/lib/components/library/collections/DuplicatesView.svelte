@@ -1,11 +1,14 @@
 <script lang="ts">
   /**
    * Duplicates: the groups of photos that are the same picture, largest first, each opening
-   * the near-duplicate group dialog (members, and the "same" or "different" decisions). It
-   * reuses the near-duplicate controller and dialog of the curation screens; the visual
-   * stacks of similar photos are a later chapter's.
+   * the near-duplicate group dialog: a gallery to compare the members, choose the one to keep and
+   * trash the rest, and the "same" or "different" decisions. The open group is the `group` query
+   * parameter, so Back from a photo opened large returns to the group.
    */
   import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import Button from '$components/ui/Button.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -17,10 +20,28 @@
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
   import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
-  import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
+  import { libraryHref } from '$lib/library/libraryUrl';
 
   const ctl = createNearDupPageController();
-  let open = $state<NearDupGroupSummary | null>(null);
+  const openId = $derived(page.url.searchParams.get('group'));
+  const open = $derived(
+    openId
+      ? {
+          group_id: openId,
+          purpose: 'dedup' as const,
+          size: ctl.groups.find((g) => g.group_id === openId)?.size ?? null,
+        }
+      : null,
+  );
+
+  /** Opens a group (or closes the dialog) in place: the page's own history entry is replaced. */
+  function showGroup(groupId: string | null): void {
+    const query = groupId ? `?group=${encodeURIComponent(groupId)}` : '';
+    void goto(resolve(libraryHref(`/library/duplicates${query}`) as '/'), {
+      replace: true,
+      reset: false,
+    });
+  }
 
   onMount(() => {
     void ctl.showGroups('image', 'dedup');
@@ -112,7 +133,7 @@
               aria-label="Open a group of {plural(g.size, 'photo')}"
               title="Open the group to choose which photo to keep"
               data-testid="duplicate-group"
-              onclick={() => (open = g)}
+              onclick={() => showGroup(g.group_id)}
             >
               <img
                 src={resolveApiUrl(g.representative_thumbnail_url)}
@@ -148,8 +169,14 @@
     <NearDupGroupModal
       level="image"
       group={open}
-      onclose={() => (open = null)}
+      onclose={() => showGroup(null)}
       ondecided={() => void ctl.showGroups('image', 'dedup')}
+      keep={{
+        onkept: () => {
+          showGroup(null);
+          void ctl.showGroups('image', 'dedup');
+        },
+      }}
     />
   {/key}
 {/if}

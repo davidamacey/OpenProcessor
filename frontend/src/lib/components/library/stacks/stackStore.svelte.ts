@@ -59,7 +59,7 @@ export class StackStore {
 
   /** The two writes the screen runs through `runAct`, which tells the served count and offers Undo. */
   keepTop = (): Promise<LibraryOpResponse> =>
-    keepStackTop(this.groupId, { dry_run: false });
+    keepStackTop(this.groupId, { dry_run: false, image_id: null });
   unstack = (): Promise<LibraryOpResponse> => breakStack(this.groupId);
 
   dispose(): void {

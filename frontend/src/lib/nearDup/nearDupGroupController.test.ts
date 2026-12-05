@@ -18,6 +18,8 @@ const member = (id: string, rep: boolean): NearDupMemberView => ({
   member_id: id,
   is_representative: rep,
   cosine_to_rep: rep ? 1 : 0.99,
+  similarity: null,
+  photo: null,
   thumbnail_url: `/p/images/${id}/thumbnail`,
   image_id: id,
   crop_id: null,
