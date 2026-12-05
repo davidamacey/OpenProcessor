@@ -715,17 +715,45 @@ def test_dex_subject_is_the_base64url_protobuf_of_user_and_connector() -> None:
     assert '=' not in sub
 
 
-def test_groups_are_added_to_one_user_only_and_the_login_snippet_parses() -> None:
+def test_the_login_snippet_parses() -> None:
     compile(
         dex.SNIPPET, 'dex snippet', 'exec'
     )  # it runs inside a container: at least it must parse
+
+
+def test_the_redirect_addresses_move_to_the_harness_origin() -> None:
     base = (REPO / 'docker/test/dex/config.yaml').read_text()
-    changed = dex.with_groups(base, 'c', [dex.ADMIN_GROUP])
-    assert changed.count('groups: [openprocessor-admin]') == 1
-    assert changed.index('groups: [openprocessor-admin]') > changed.index(dex.user_id('c'))
-    assert dex.with_groups(base, 'c', []) == base
-    with pytest.raises(ValueError, match='no static user'):
-        dex.with_groups(base, 'z', ['x'])
+    moved = dex.with_origin(base, 'https://localhost:5438/')
+    assert dex.DEFAULT_ORIGIN not in moved
+    assert 'https://localhost:5438/curation/auth/oidc/callback' in moved
+    assert 'https://localhost:5438/\n' in moved
+    assert dex.with_origin(base, dex.DEFAULT_ORIGIN) == base
+    with pytest.raises(ValueError, match='no https://localhost:5184'):
+        dex.with_origin(moved, 'https://other.example.test')
+
+
+def test_a_run_user_is_a_new_static_user_with_its_groups() -> None:
+    import yaml
+
+    base = (REPO / 'docker/test/dex/config.yaml').read_text()
+    made = dex.with_run_user(
+        base, email='run-0a1b@example.test', run='0a1b', password_hash='$2b$12$x', groups=['staff']
+    )
+    users = yaml.safe_load(made)['staticPasswords']
+    assert len(users) == len(yaml.safe_load(base)['staticPasswords']) + 1
+    assert users[-1] == {
+        'email': 'run-0a1b@example.test',
+        'hash': '$2b$12$x',
+        'username': 'run-0a1b',
+        'userID': '00000000-0000-4000-8000-000000000a1b',
+        'groups': ['staff'],
+    }
+    assert (
+        'groups'
+        not in yaml.safe_load(
+            dex.with_run_user(base, email='r@e.test', run='1', password_hash='h', groups=[])
+        )['staticPasswords'][-1]
+    )
 
 
 def test_the_overlay_pins_dex_by_digest_publishes_nothing_and_reads_its_secrets_from_the_environment() -> (

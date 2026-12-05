@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess  # nosec B404  fixed argv lists, no shell
 import time
 import xml.etree.ElementTree as ET  # nosec B405  the kit's own JUnit file, written by the pytest it just ran
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import urlparse
 
 from scripts.bench import (
@@ -22,6 +23,12 @@ from scripts.bench._accounts_rows_access import add_person
 if TYPE_CHECKING:
     from scripts.bench._accounts_ctx import Ctx
     from scripts.bench._accounts_http import Client, Reply
+
+
+class Login(NamedTuple):
+    email: str
+    password: str
+
 
 DEX_RETRIES = 5
 DEX_RETRY_SECONDS = 3.0
@@ -57,17 +64,13 @@ def _start(client: Client) -> str:
     return reply.headers['location']
 
 
-def _authorize(ctx: Ctx, name: str, auth_url: str) -> str:
+def _authorize(ctx: Ctx, login: Login, auth_url: str) -> str:
     """Dex's login, with a few tries: Dex has just restarted when its groups were changed."""
     last: RuntimeError | None = None
     for _ in range(DEX_RETRIES):
         try:
             return dex.authorize(
-                ctx.stack,
-                ctx.options.py_service,
-                auth_url,
-                f'{name}@example.test',
-                _passwords(ctx)[name],
+                ctx.stack, ctx.options.py_service, auth_url, login.email, login.password
             )
         except RuntimeError as exc:
             last = exc
@@ -85,56 +88,82 @@ def _refused(reply: Reply) -> bool:
     return not cookie and (reply.status != 303 or 'error' in reply.headers.get('location', ''))
 
 
-def sign_in(ctx: Ctx, name: str) -> tuple[Client, Reply]:
+def sign_in(ctx: Ctx, login: Login) -> tuple[Client, Reply]:
     client = ctx.new_client()
-    return client, _callback(client, _authorize(ctx, name, _start(client)))
+    return client, _callback(client, _authorize(ctx, login, _start(client)))
 
 
-def _set_groups(ctx: Ctx, name: str, groups: list[str]) -> None:
-    """Rewrite the provider's config (the stack was started with ``OP_TEST_DEX_DIR`` on this folder) and restart it."""
-    folder = ctx.options.extra.get('dex_dir')
-    if not folder:
-        raise RuntimeError('--dex-dir (the folder OP_TEST_DEX_DIR points at) is required')
-    path = Path(folder) / 'config.yaml'
-    base = (
-        Path(__file__).resolve().parents[2] / 'docker' / 'test' / 'dex' / 'config.yaml'
-    ).read_text()
-    path.write_text(dex.with_groups(base, name, groups))
-    ctx.stack.compose('restart', 'dex')
+def static_login(ctx: Ctx, name: str) -> Login:
+    return Login(f'{name}@example.test', _passwords(ctx)[name])
+
+
+class RunProvider:
+    """Dex with the config of this run: the harness's own origin and a person only this run has signed in as.
+
+    The row's person must be new to the app every run (auto-create needs a person the app has never seen), so
+    each run makes its own Dex user instead of reusing a static one."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self.ctx = ctx
+        self.run = secrets.token_hex(4)
+        self.login = Login(f'run-{self.run}@example.test', _passwords(ctx)['c'])
+        self.hash = dex.password_hash(self.login.password)
+
+    def set_groups(self, groups: list[str]) -> None:
+        """Rewrite the provider's config (the stack was started with ``OP_TEST_DEX_DIR`` on this folder) and restart it."""
+        folder = self.ctx.options.extra.get('dex_dir')
+        if not folder:
+            raise RuntimeError('--dex-dir (the folder OP_TEST_DEX_DIR points at) is required')
+        base = (
+            Path(__file__).resolve().parents[2] / 'docker' / 'test' / 'dex' / 'config.yaml'
+        ).read_text()
+        config = dex.with_run_user(
+            dex.with_origin(base, self.ctx.options.origin),
+            email=self.login.email,
+            run=self.run,
+            password_hash=self.hash,
+            groups=groups,
+        )
+        (Path(folder) / 'config.yaml').write_text(config)
+        self.ctx.stack.compose('restart', 'dex')
 
 
 def row_oidc(ctx: Ctx) -> dict[str, Any]:
     o: dict[str, Any] = {}
-    _set_groups(ctx, 'c', [])
-    client, reply = sign_in(ctx, 'c')
+    provider = RunProvider(ctx)
+    person = provider.login
+    provider.set_groups([])
+    client, reply = sign_in(ctx, person)
     o['auto_create'] = reply.status == 303 and _role(client) == 'user'
-    _set_groups(ctx, 'c', [dex.ADMIN_GROUP])
-    client, _ = sign_in(ctx, 'c')
+    provider.set_groups([dex.ADMIN_GROUP])
+    client, _ = sign_in(ctx, person)
     o['role_up'] = _role(client) == 'admin'
-    _set_groups(ctx, 'c', [])
-    client, _ = sign_in(ctx, 'c')
+    provider.set_groups(
+        ['staff']
+    )  # a real group change: still in a group, no longer the administrator's
+    client, _ = sign_in(ctx, person)
     o['role_down'] = _role(client) == 'user'
     owner_row = ctx.stack.query(
         'update users set oidc_issuer = {iss}, oidc_subject = {sub} where is_owner returning user_key',
         iss=dex.DEX_ISSUER,
         sub=dex.subject(dex.user_id('a')),
     )
-    client, _ = sign_in(ctx, 'a')
+    client, _ = sign_in(ctx, static_login(ctx, 'a'))
     kept = ctx.stack.query("select role, is_owner from users where is_owner and state = 'active'")
     o['owner_kept'] = bool(owner_row) and kept == [['admin', 't']]
     first = ctx.new_client()
-    state_url = _authorize(ctx, 'c', _start(first))
+    state_url = _authorize(ctx, person, _start(first))
     _callback(first, state_url)
     o['replayed_state'] = _refused(_callback(first, state_url))
     one, two = ctx.new_client(), ctx.new_client()
     url_one, url_two = _start(one), _start(two)
-    swapped = _authorize(ctx, 'c', url_two)
-    stolen = urlparse(_authorize(ctx, 'c', url_one))
+    swapped = _authorize(ctx, person, url_two)
+    stolen = urlparse(_authorize(ctx, person, url_one))
     forged = f'{urlparse(swapped).path}?code={_query(swapped, "code")}&state={_query(stolen.geturl(), "state")}'
     o['wrong_nonce'] = _refused(one.send('GET', forged))
     started = ctx.new_client()
     o['unbound_browser'] = _refused(
-        _callback(ctx.new_client(), _authorize(ctx, 'c', _start(started)))
+        _callback(ctx.new_client(), _authorize(ctx, person, _start(started)))
     )
     out = client.send('POST', wire.LOGOUT)
     o['end_session'] = 'logout' in out.text and 'dex' in out.text

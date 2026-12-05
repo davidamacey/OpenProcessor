@@ -24,6 +24,7 @@ USERS = ('a', 'b', 'c')
 CONNECTOR = 'local'  # the password database's connector id, the second field of Dex's subject
 DEX_ISSUER = 'http://dex:5556/dex'
 ADMIN_GROUP = 'openprocessor-admin'
+DEFAULT_ORIGIN = 'https://localhost:5184'  # the origin docker/test/dex/config.yaml is written for
 
 # Steps one request at a time with a cookie jar, never following a redirect to the app; prints the last Location.
 SNIPPET = """
@@ -73,31 +74,48 @@ def user_id(name: str) -> str:
     return f'00000000-0000-4000-8000-00000000000{name}'
 
 
-def with_groups(config: str, name: str, groups: list[str]) -> str:
-    """``config`` (Dex's YAML) with ``groups`` on the static user ``name``; no groups leaves the file as it is."""
-    anchor = f'    userID: {user_id(name)}\n'
-    if anchor not in config:
-        raise ValueError(f'no static user {name!r} in the Dex config')
-    return (
-        config.replace(anchor, anchor + f'    groups: [{", ".join(groups)}]\n')
-        if groups
-        else config
+def with_origin(config: str, origin: str) -> str:
+    """``config`` with the redirect addresses on ``origin`` (the harness's own, for example ``https://localhost:5438``)
+    instead of the default one the file is written for. Dex does not expand environment variables in
+    ``staticClients``, so the kit renders the file."""
+    if DEFAULT_ORIGIN not in config:
+        raise ValueError(f'the Dex config has no {DEFAULT_ORIGIN} address to move')
+    return config.replace(DEFAULT_ORIGIN, origin.rstrip('/'))
+
+
+def run_user_id(run: str) -> str:
+    return f'00000000-0000-4000-8000-{run:0>12}'
+
+
+def with_run_user(
+    config: str, *, email: str, run: str, password_hash: str, groups: list[str]
+) -> str:
+    """``config`` with one more static user, made for one run so its first sign-in is always a first sign-in."""
+    entry = (
+        f'  - email: {email}\n'
+        f'    hash: "{password_hash}"\n'
+        f'    username: run-{run}\n'
+        f'    userID: {run_user_id(run)}\n'
     )
+    if groups:
+        entry += f'    groups: [{", ".join(groups)}]\n'
+    return (config if config.endswith('\n') else config + '\n') + entry
+
+
+def password_hash(password: str) -> str:
+    import bcrypt
+
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
 def make_env(work: Path) -> dict[str, str]:
     """Random passwords for Dex's three users (kept in a 0600 file) and the bcrypt hashes Dex reads from its environment."""
-    import bcrypt
-
     passwords = {n: secrets.token_urlsafe(18) for n in USERS}
     target = work / 'state' / 'dex.json'
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(passwords))
     target.chmod(0o600)
-    env = {
-        f'DEX_HASH_{n.upper()}': bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
-        for n, p in passwords.items()
-    }
+    env = {f'DEX_HASH_{n.upper()}': password_hash(p) for n, p in passwords.items()}
     return {**env, 'OP_TEST_OIDC_SECRET': secrets.token_hex(24)}
 
 
