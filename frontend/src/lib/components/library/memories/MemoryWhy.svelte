@@ -1,21 +1,22 @@
 <script lang="ts">
   /**
    * Why a memory was made and what it is about, as the server states them: its reasons as
-   * sentences, then a chip for each subject (a person, group, event, trip, holiday or place). A
-   * person, an event and a trip open their own page; a group, a holiday and a place have no page
-   * of their own, so they are text.
+   * sentences, a chip for each subject (a person, group, event, trip, holiday or place) and what
+   * it was made from, label and value. A person, an event and a trip open their own page; a
+   * group, a holiday and a place have no page of their own, so they are text.
    */
   import Chip from '$components/ui/Chip.svelte';
   import Section from '$components/ui/Section.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
-  import type { MemoryAboutFact } from '$contracts/ts/libraryWire';
+  import type { MemoryAboutFact, ReasonItem } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
     why: string[];
     about: MemoryAboutFact[];
+    reasons: ReasonItem[];
   }
-  let { why, about }: Props = $props();
+  let { why, about, reasons }: Props = $props();
 
   const ICONS: Record<string, IconName> = {
     person: 'person',
@@ -36,8 +37,11 @@
   }
 </script>
 
-{#if why.length > 0 || about.length > 0}
-  <Section title="Why this memory">
+{#if why.length > 0 || about.length > 0 || reasons.length > 0}
+  <Section
+    title="Why this memory"
+    description="What it was made from and how many photos it holds."
+  >
     <div class="flex flex-col gap-2" data-testid="memory-why">
       {#if why.length > 0}
         <ul class="flex flex-col gap-1 text-body text-fg-1">
@@ -57,6 +61,16 @@
             </li>
           {/each}
         </ul>
+      {/if}
+      {#if reasons.length > 0}
+        <dl class="flex flex-col gap-2 text-body" data-testid="memory-reasons">
+          {#each reasons as reason, i (i)}
+            <div class="min-w-0">
+              <dt class="text-meta text-fg-2">{reason.label}</dt>
+              <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
+            </div>
+          {/each}
+        </dl>
       {/if}
     </div>
   </Section>

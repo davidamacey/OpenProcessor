@@ -15,7 +15,7 @@ const q = (el: HTMLElement, id: string) =>
 
 describe('why a memory was made', () => {
   it('shows nothing when the server states neither a reason nor a subject', () => {
-    const el = mountUi(MemoryWhy, { why: [], about: [] });
+    const el = mountUi(MemoryWhy, { why: [], about: [], reasons: [] });
     expect(q(el, 'memory-why')).toBeNull();
   });
 
@@ -23,11 +23,24 @@ describe('why a memory was made', () => {
     const el = mountUi(MemoryWhy, {
       why: ['Made from one trip.', 'You last saw Ana here 14 months ago.'],
       about: [],
+      reasons: [],
     });
     expect(
       [...q(el, 'memory-why')!.querySelectorAll('li')].map((l) => l.textContent),
     ).toEqual(['Made from one trip.', 'You last saw Ana here 14 months ago.']);
     expect(q(el, 'memory-about')).toBeNull();
+  });
+
+  it('keeps the served reasons, label over value, in the same block', () => {
+    const el = mountUi(MemoryWhy, {
+      why: [],
+      about: [],
+      reasons: [{ label: 'Photos from one trip', value: '92%' }],
+    });
+    const pair = q(el, 'memory-reasons')!.querySelector('dt')!.parentElement!;
+    expect(pair.querySelector('dt')!.textContent).toBe('Photos from one trip');
+    expect(pair.querySelector('dd')!.textContent).toBe('92%');
+    expect(el.querySelectorAll('h2')).toHaveLength(1);
   });
 
   it('links a person, an event and a trip to their pages and leaves the rest as text', () => {
@@ -41,6 +54,7 @@ describe('why a memory was made', () => {
         about('holiday', 'h1', 'Midsummer'),
         about('place', 'pl1', 'Lisbon'),
       ],
+      reasons: [],
     });
     const chips = [...q(el, 'memory-about')!.querySelectorAll('li > *')];
     expect(chips.map((c) => [c.tagName, c.textContent!.trim()])).toEqual([

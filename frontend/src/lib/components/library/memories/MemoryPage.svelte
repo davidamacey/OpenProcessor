@@ -41,7 +41,6 @@
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
-  import MemoryWhy from './MemoryWhy.svelte';
   import TitleSuggestion from './TitleSuggestion.svelte';
   import {
     MAKE_PRINT_LABEL,
@@ -447,7 +446,6 @@
         />
       {:else}
         <div class="flex flex-col gap-2">
-          <MemoryWhy why={memory.why} about={memory.about} />
           <MemoryFacts facts={memory.facts} />
           <NoteBox
             value={memory.note ?? ''}
