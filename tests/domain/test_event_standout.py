@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from src.domain.event_standout import EventFacts, Standout, event_runs, standouts, usual_day
+from src.domain.event_standout import (
+    EventFacts,
+    Standout,
+    cap_per_month,
+    event_runs,
+    standouts,
+    usual_day,
+)
 from src.schemas.curation.memories_profile import MemoriesProfileBody, StandoutBar
 
 
@@ -123,3 +130,17 @@ def test_a_trip_is_not_an_event_run() -> None:
     trip = EventFacts(9, 'trip', DAY0, DAY0 + dt.timedelta(days=4), 90)
     events = [*_routine(), trip]
     assert event_runs(events, standouts(events, BAR), BAR) == []
+
+
+def test_a_month_keeps_the_most_notable_runs_up_to_the_cap() -> None:
+    start = {k: DAY0 + dt.timedelta(days=k) for k in (1, 2, 3, 40)}
+    score = {1: 0.9, 2: 1.5, 3: 1.2, 40: 0.85}
+    runs = [(1,), (2,), (3,), (40,)]
+    assert cap_per_month(runs, start, score, 2) == [(2,), (3,), (40,)]
+    assert cap_per_month(runs, start, score, 0) == runs
+
+
+def test_a_run_counts_in_the_month_it_starts_and_scores_by_its_best_day() -> None:
+    start = {1: DAY0, 2: DAY0 + dt.timedelta(days=1), 3: DAY0 + dt.timedelta(days=4)}
+    score = {1: 0.5, 2: 2.0, 3: 1.0}
+    assert cap_per_month([(1, 2), (3,)], start, score, 1) == [(1, 2)]

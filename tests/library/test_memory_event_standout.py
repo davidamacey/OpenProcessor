@@ -33,7 +33,11 @@ def _row(key: int, day: int, *, away: bool = False, photos: int = 20) -> reads.E
     )
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> list[str]:
+def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[reads.EventRow],
+    profile: MemoriesProfileBody = PROFILE,
+) -> list[str]:
     async def event_rows(
         _s: Any, _p: Any, kind: str, after: Any, _limit: int
     ) -> list[reads.EventRow]:
@@ -52,7 +56,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> list[st
     monkeypatch.setattr(reads, 'median_event_size', median)
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(person_reads, 'people_of_events', named)
-    ctx = BuildContext(uuid.uuid4(), PROFILE, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
+    ctx = BuildContext(uuid.uuid4(), profile, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
     found = asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
     return [c.subject for c in found]
 
@@ -92,3 +96,16 @@ def test_the_pool_of_a_joined_memory_reads_every_event_of_the_stay(
     )
     assert asked == [1, 2, 3]
     assert found == [5, 6, 7]
+
+
+def test_a_month_keeps_only_its_most_notable_event_memories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(100 + d, d) for d in range(30)]
+    rows += [_row(1, 40, photos=300), _row(2, 45, photos=900, away=True), _row(3, 50, photos=600)]
+    capped = MemoriesProfileBody.model_validate(
+        {**PROFILE.model_dump(), 'surfacing': {'max_events_per_month': 2}}
+    )
+    assert 'event:2' in _run(monkeypatch, rows, capped)  # away from home: the best score
+    assert len(_run(monkeypatch, rows, capped)) == 2
+    assert sorted(_run(monkeypatch, rows)) == ['event:1', 'event:2', 'event:3']

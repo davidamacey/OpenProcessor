@@ -123,6 +123,12 @@ class Surfacing(_Strict):
         le=1,
         description='The most photos a new memory may share with a saved one.',
     )
+    max_events_per_month: int = Field(
+        default=5,
+        ge=0,
+        description='The most event memories one month keeps, the most notable first (0: no cap). Apple '
+        "Photos' Months view shows up to five significant events a month.",
+    )
     shown_days: int = Field(
         default=30, ge=1, description='A memory seen this recently counts as recently shown.'
     )

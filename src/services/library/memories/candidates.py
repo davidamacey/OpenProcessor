@@ -13,7 +13,7 @@ import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
-from src.domain.event_standout import event_runs
+from src.domain.event_standout import cap_per_month, event_runs
 from src.services.config_store import research_kinds
 from src.services.library import event_standout
 from src.services.library.meanings import document
@@ -134,13 +134,21 @@ async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     median = await reads.median_event_size(session, ctx.project)
     judged = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
     by_key = {r.entity_key: r for r in judged.rows}
-    groups = [
-        [by_key[k] for k in run]
-        for run in event_runs(judged.facts, judged.found, ctx.profile.standout)
-    ]
     big = max(m.event_photos, m.event_median_factor * median)
-    kept = [g for g in groups if sum(r.photo_count for r in g) >= big]
-    return await _from_entities(session, ctx, 'event', kept, m.event)
+    runs = [
+        run
+        for run in event_runs(judged.facts, judged.found, ctx.profile.standout)
+        if sum(by_key[k].photo_count for k in run) >= big
+    ]
+    capped = cap_per_month(
+        runs,
+        {k: r.start_local for k, r in by_key.items()},
+        {k: s.score for k, s in judged.found.items()},
+        ctx.profile.surfacing.max_events_per_month,
+    )
+    return await _from_entities(
+        session, ctx, 'event', [[by_key[k] for k in run] for run in capped], m.event
+    )
 
 
 async def people(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:

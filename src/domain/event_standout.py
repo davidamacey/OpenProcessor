@@ -118,6 +118,28 @@ def event_runs(
     return [tuple(e.key for e in run) for run in runs if any(found[e.key].notable for e in run)]
 
 
+def cap_per_month(
+    runs: Sequence[tuple[int, ...]],
+    start_of: Mapping[int, dt.datetime],
+    score_of: Mapping[int, float],
+    cap: int,
+) -> list[tuple[int, ...]]:
+    """``runs`` with at most ``cap`` of each calendar month (the month of the run's first event), the
+    highest-scoring first (the best score of a run's events, then the lower key); the order of ``runs`` is
+    kept. A ``cap`` of 0 keeps every run."""
+    if cap <= 0:
+        return list(runs)
+    best = sorted(runs, key=lambda r: (-max(score_of[k] for k in r), r[0]))
+    taken: Counter[tuple[int, int]] = Counter()
+    keep: set[tuple[int, ...]] = set()
+    for run in best:
+        month = (start_of[run[0]].year, start_of[run[0]].month)
+        if taken[month] < cap:
+            taken[month] += 1
+            keep.add(run)
+    return [r for r in runs if r in keep]
+
+
 def standouts(events: Sequence[EventFacts], bar: StandoutBar) -> dict[int, Standout]:
     """The standout of every event of ``events`` (the library's events and trips together: the usual day
     and the rare places are read from them)."""
