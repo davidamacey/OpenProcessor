@@ -44478,6 +44478,17 @@
             "title": "Member Id",
             "type": "string"
           },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NearDupPhotoFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo facts of an image member; null at the item level."
+          },
           "similarity": {
             "anyOf": [
               {
@@ -44499,6 +44510,7 @@
           "is_representative",
           "cosine_to_rep",
           "similarity",
+          "photo",
           "thumbnail_url",
           "image_id",
           "crop_id",
@@ -44507,6 +44519,60 @@
           "decision"
         ],
         "title": "NearDupMemberView",
+        "type": "object"
+      },
+      "NearDupPhotoFacts": {
+        "description": "What decides which of two copies to keep; served at the image level only.",
+        "properties": {
+          "edited": {
+            "description": "The photo has an edited copy or a recipe beside its original.",
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "file_format": {
+            "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
+            "title": "File Format",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local capture time, ISO 8601; null when unknown.",
+            "title": "Taken Local"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name",
+          "file_format",
+          "width",
+          "height",
+          "size_bytes",
+          "taken_local",
+          "edited"
+        ],
+        "title": "NearDupPhotoFacts",
         "type": "object"
       },
       "NearDupPin": {

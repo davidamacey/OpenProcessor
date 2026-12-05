@@ -338,7 +338,14 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
     assert len(plans) == 2, plans
     assert 'pk_item_state' in plans[0], plans[0]
     assert 'pk_photos' in plans[1], plans[1]
-    for scanned in ('public.item_state', 'public.photos'):
+    # the photo's file facts: its state by primary key and its other files by theirs
+    assert 'pk_photo_state' in plans[1], plans[1]
+    for scanned in (
+        'public.item_state',
+        'public.photos',
+        'public.photo_state',
+        'public.photo_files',
+    ):
         _no_scan_of(plans, scanned)
 
 

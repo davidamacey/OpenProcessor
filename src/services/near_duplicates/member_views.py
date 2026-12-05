@@ -14,7 +14,8 @@ from src.config.project_context import project_api_base
 from src.db.repos import photo_reads
 from src.domain import near_dup as rules
 from src.schemas.curation import near_duplicates as wire
-from src.services.curation.image_facts import member_thumbnail_url
+from src.services.curation.image_facts import member_thumbnail_url, stored_file_name
+from src.services.library.photo_detail import file_format
 
 
 if TYPE_CHECKING:
@@ -62,6 +63,24 @@ def similarity(cosine: float, cut: float) -> wire.NearDupSimilarity:
     )
 
 
+def photo_facts(level: wire.Level, fact: MemberFacts | None) -> wire.NearDupPhotoFacts | None:
+    """The facts that decide a keep, of an image member whose photo was read; none at the item level."""
+    photo = None if fact is None or level != 'image' else fact.photo
+    if photo is None:
+        return None
+    name = stored_file_name(photo.source_identifier, photo.storage_key)
+    taken = photo.taken_local
+    return wire.NearDupPhotoFacts(
+        file_name=name,
+        file_format=file_format(name),
+        width=photo.width,
+        height=photo.height,
+        size_bytes=photo.size_bytes,
+        taken_local=None if taken is None else taken.isoformat(),
+        edited=photo.edited,
+    )
+
+
 def member_view(
     level: wire.Level,
     row: tuple[str, bool, float],
@@ -79,6 +98,7 @@ def member_view(
         is_representative=is_representative,
         cosine_to_rep=cosine,
         similarity=None if is_representative or cut is None else similarity(cosine, cut),
+        photo=photo_facts(level, fact),
         thumbnail_url=thumbnail_url(level, member_id, keys[member_id]),
         image_id=None if fact is None else fact.image_id,
         crop_id=member_id if level == 'item' else None,

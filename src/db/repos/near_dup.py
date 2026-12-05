@@ -64,6 +64,20 @@ async def member_wire_ids(
 
 
 @dataclass(frozen=True)
+class PhotoFileFacts:
+    """What decides which of two copies to keep, read with an image member's photo."""
+
+    width: int
+    height: int
+    size_bytes: int
+    source_identifier: str | None
+    storage_key: str
+    taken_local: dt.datetime | None
+    edited: bool
+    """The photo has an edited file or a recipe beside its original."""
+
+
+@dataclass(frozen=True)
 class MemberFacts:
     """What a group member shows beside its picture."""
 
@@ -72,6 +86,8 @@ class MemberFacts:
     """The item's class (``None`` for no class, and at the image level)."""
     in_holdout: bool
     """The item is held out; at the image level, any item of the photo is."""
+    photo: PhotoFileFacts | None = None
+    """The photo's file facts at the image level; ``None`` at the item level."""
 
 
 _ITEM_FACTS_SQL = text(
@@ -82,7 +98,11 @@ _ITEM_FACTS_SQL = text(
 )
 _PHOTO_FACTS_SQL = text(
     'SELECT p.photo_key AS key, p.image_id, NULL AS class_name, '
-    'h.photo_key IS NOT NULL AS held FROM photos p '
+    'h.photo_key IS NOT NULL AS held, p.width, p.height, p.size_bytes, p.source_identifier, '
+    'p.storage_key, ps.taken_local, COALESCE(f.edited, false) AS edited FROM photos p '
+    'LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key '
+    "LEFT JOIN LATERAL (SELECT bool_or(pf.role = 'edited' OR pf.recipe IS NOT NULL) AS edited "
+    'FROM photo_files pf WHERE pf.photo_key = p.photo_key) f ON true '
     # a LATERAL probe cannot become a hashed subplan, which would read every item_state row once
     'LEFT JOIN LATERAL (SELECT s.photo_key FROM item_state s '
     'WHERE s.photo_key = p.photo_key AND s.holdout LIMIT 1) h ON true '
@@ -177,13 +197,32 @@ async def member_facts(
 ) -> dict[int, MemberFacts]:
     """``member key -> facts`` in one read: an item by ``pk_item_state`` with its photo
     (``photos_pkey``) and class (``project_classes_pkey``); a photo by ``photos_pkey`` with its
-    held-out items (``ix_item_state_photo_rank``). A gone key is absent."""
+    held-out items (``ix_item_state_photo_rank``), its state (``pk_photo_state``) and its other
+    files (``photo_files`` primary key). A gone key is absent."""
     wanted = sorted(set(keys))
     if not wanted:
         return {}
     statement = _PHOTO_FACTS_SQL if level == 'image' else _ITEM_FACTS_SQL
     rows = await session.execute(statement, {'project': project_id, 'keys': wanted})
-    return {r.key: MemberFacts(to_wire(r.image_id), r.class_name, bool(r.held)) for r in rows}
+    if level != 'image':
+        return {r.key: MemberFacts(to_wire(r.image_id), r.class_name, bool(r.held)) for r in rows}
+    return {
+        r.key: MemberFacts(
+            to_wire(r.image_id),
+            r.class_name,
+            bool(r.held),
+            PhotoFileFacts(
+                width=r.width,
+                height=r.height,
+                size_bytes=r.size_bytes,
+                source_identifier=r.source_identifier,
+                storage_key=r.storage_key,
+                taken_local=r.taken_local,
+                edited=bool(r.edited),
+            ),
+        )
+        for r in rows
+    }
 
 
 @dataclass(frozen=True)

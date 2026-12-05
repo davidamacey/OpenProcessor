@@ -3,6 +3,7 @@ representative, the decisions list, and why an empty answer is empty."""
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 
 import pytest
@@ -56,6 +57,11 @@ async def test_member_facts_read_the_image_and_holdout_of_items_and_photos(pg, p
         )
     assert by_item[lib.items['c1']] == near_dup_repo.MemberFacts(lib.wire('i1'), None, False)
     assert by_item[lib.items['c2']] == near_dup_repo.MemberFacts(lib.wire('i2'), None, True)
+    photo = by_photo[lib.photos['i1']].photo
+    assert photo is not None
+    assert (photo.width, photo.height) > (0, 0)
+    assert photo.size_bytes >= 0
+    assert photo.edited is False
     assert (by_photo[lib.photos['i1']].in_holdout, by_photo[lib.photos['i2']].in_holdout) == (
         False,
         True,
@@ -81,6 +87,63 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
     )
     assert view.decision == pin
     assert view.thumbnail_url == f'{api_base}/crops/c1/thumbnail?c=aaaaaaaaaaaa'
+
+
+def test_a_member_view_of_an_image_serves_the_facts_that_decide_a_keep(api_base: str) -> None:
+    photo = near_dup_repo.PhotoFileFacts(
+        width=4032,
+        height=3024,
+        size_bytes=4_200_000,
+        source_identifier='trips/IMG_0042.jpg',
+        storage_key='store/ab/cdef',
+        taken_local=dt.datetime.fromisoformat('2024-06-14T18:22:05'),
+        edited=True,
+    )
+    view = member_views.member_view(
+        'image',
+        ('i1', False, 0.99),
+        {'i1': near_dup_repo.MemberFacts('i1', None, False, photo)},
+        {},
+        {'i1': 'aaaaaaaaaaaa'},
+        cut=0.98,
+    )
+    assert view.photo == wire.NearDupPhotoFacts(
+        file_name='IMG_0042.jpg',
+        file_format='JPEG',
+        width=4032,
+        height=3024,
+        size_bytes=4_200_000,
+        taken_local='2024-06-14T18:22:05',
+        edited=True,
+    )
+
+
+def test_a_member_view_without_a_taken_time_serves_none_and_an_item_serves_no_photo_facts(
+    api_base: str,
+) -> None:
+    photo = near_dup_repo.PhotoFileFacts(
+        width=10, height=10, size_bytes=5, source_identifier=None,
+        storage_key='store/ab/IMG_1.HEIF', taken_local=None, edited=False,
+    )  # fmt: skip
+    image = member_views.member_view(
+        'image',
+        ('i1', False, 0.99),
+        {'i1': near_dup_repo.MemberFacts('i1', None, False, photo)},
+        {},
+        {'i1': 'aaaaaaaaaaaa'},
+        cut=0.98,
+    )
+    assert image.photo is not None
+    assert (image.photo.taken_local, image.photo.file_format) == (None, 'HEIC')
+    item = member_views.member_view(
+        'item',
+        ('c1', False, 0.99),
+        {'c1': near_dup_repo.MemberFacts('i1', 'van', False, photo)},
+        {},
+        {'c1': 'aaaaaaaaaaaa'},
+        cut=0.98,
+    )
+    assert item.photo is None
 
 
 @pytest_asyncio.fixture
