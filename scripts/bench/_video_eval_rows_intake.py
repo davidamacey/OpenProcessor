@@ -7,7 +7,10 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _video_rubrics as rub
-from scripts.bench._eval_api import refuse
+from scripts.bench._eval_api import refuse, wait_job
+from scripts.bench._eval_rows_library import health_findings
+from scripts.bench._eval_wire_ch9 import HEALTH_RUN
+from src.domain.video_words import REFUSAL_WORDS
 
 
 if TYPE_CHECKING:
@@ -23,6 +26,7 @@ from scripts.bench._video_eval_bars import (
     INGEST_REFUSAL_CODE_WRONG,
     INGEST_RESCAN_NEW_ITEMS,
     INGEST_TOMBSTONES_REGISTERED,
+    JOB_TIMEOUT_S,
     POSTER_LUMA_MAX,
     POSTER_LUMA_MIN,
     POSTER_MISSING,
@@ -57,6 +61,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     exempt = sum(1 for f in clips if f.name in items and not dated[f.name])
     crafted = set_v.of_kind('crafted_bad')
     refusals = {f.name: crafted_refusal(f, items.get(f.name)) for f in crafted}
+    _read_registration_refusals(ctx, refusals)
     wrong_code = [name for name, r in refusals.items() if r['served_code'] != r['expected']]
     erased = [n for n in ctx.measurements.get('erased', []) if n in items]
     lives = set_v.of_kind('live_still')
@@ -87,6 +92,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
 
 
 NOT_REGISTERED = 'not_registered'
+REFUSED_AT_REGISTRATION = 'refused_at_registration'
 
 
 def crafted_refusal(f: VideoFile, item: Item | None) -> dict[str, str | None]:
@@ -99,6 +105,39 @@ def crafted_refusal(f: VideoFile, item: Item | None) -> dict[str, str | None]:
         'served_status': analysis.get('state') or NOT_REGISTERED,
         'served_code': analysis.get('refusal'),
     }
+
+
+def _refusal_word_of(sentence: str, name: str) -> str | None:
+    """The refusal word whose health sentence ``sentence`` is (the wire carries the sentence, not the word)."""
+    return next(
+        (w for w, why in REFUSAL_WORDS.items() if sentence == f'{name} was not imported. {why}'),
+        None,
+    )
+
+
+def _read_registration_refusals(ctx: Ctx, refusals: dict[str, dict[str, str | None]]) -> None:
+    """A crafted file the library refused at registration has no item; the library health report names it as an
+    ``unknown_file`` finding whose sentence carries the refusal. When any crafted file is ``not_registered`` the
+    health run is started once, and a file such a finding names is recorded ``refused_at_registration`` with the
+    word and the sentence. A file no finding names stays ``not_registered`` (a miss)."""
+    lost = [n for n, r in refusals.items() if r['served_status'] == NOT_REGISTERED]
+    if not lost:
+        return
+    ref = ctx.api.post(HEALTH_RUN, {})
+    status = wait_job(ctx.api, ref['id'], JOB_TIMEOUT_S)
+    if status != 'completed':
+        refuse(f'the health run ended {status}')
+    findings = [f for f in health_findings(ctx.api) if f['kind'] == 'unknown_file']
+    for name in lost:
+        for f in findings:
+            word = _refusal_word_of(f['sentence'], name)
+            if str(f.get('path') or '').endswith(name) and word is not None:
+                refusals[name].update(
+                    served_status=REFUSED_AT_REGISTRATION,
+                    served_code=word,
+                    health_sentence=f['sentence'],
+                )
+                break
 
 
 CONTAINER_DATES_NAME = 'container_dates.json'
