@@ -65,7 +65,8 @@ if [[ $DRY == 0 ]]; then
     echo "build_core.sh builds for Apple platforms: run it on the Mac build host (tools/mac_build.sh)." >&2
     exit 3
   }
-  installed=$(rustup target list --installed)
+  # native/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory
+  installed=$(cd "$NATIVE" && rustup target list --installed)
   for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
     grep -qx "$target" <<<"$installed" || {
       echo "missing Rust target $target: run 'rustup target add $target'" >&2

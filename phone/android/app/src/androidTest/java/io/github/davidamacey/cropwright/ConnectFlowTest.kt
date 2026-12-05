@@ -1,9 +1,13 @@
 package io.github.davidamacey.cropwright
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,7 +81,8 @@ class ConnectFlowTest : StubActivityTest() {
     compose.waitUntil(WAIT_MS) {
       compose.onAllNodes(hasText(string(R.string.tab_backup))).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithText(string(R.string.tab_photos)).assertExists()
+    // The Photos tab and the Photos screen's own title.
+    compose.onAllNodesWithText(string(R.string.tab_photos)).assertCountEquals(2)
   }
 
   @Test
@@ -90,7 +95,10 @@ class ConnectFlowTest : StubActivityTest() {
     waitForTag("settings.wifi")
     compose.onNodeWithTag("settings.wifi").assertIsOn()
     compose.onNodeWithTag("settings.wifi").performClick()
-    compose.onNodeWithTag("settings.wifi").assertIsOff()
+    // The value goes through the settings store and comes back; wait for it rather than assert at once.
+    compose.waitUntil(WAIT_MS) {
+      compose.onAllNodes(hasTestTag("settings.wifi") and isOff()).fetchSemanticsNodes().isNotEmpty()
+    }
 
     launch(start = "tabs", reset = false)
     compose.waitUntil(WAIT_MS) {
