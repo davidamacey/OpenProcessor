@@ -114,7 +114,6 @@ def test_an_unknown_profile_or_size_id_is_an_error_that_names_it() -> None:
 
 def test_millimetres_and_inches_agree_and_round_to_a_hundredth() -> None:
     assert g.inches(25.4) == pytest.approx(1.0)
-    assert g.to_mm(8.5) == pytest.approx(215.9)
     assert g.round_mm(1.23456) == 1.23
     assert g.round_box((0.001, 0.004, 10.006, 20.0049)) == (0.0, 0.0, 10.01, 20.0)
 
@@ -126,7 +125,7 @@ def test_the_frame_of_a_right_page_puts_the_gutter_on_its_left() -> None:
     left = g.page_frame(p, a4, 'left')
     assert right.safe_box == (16.0, 10.0, 200.0, 287.0)
     assert left.safe_box == (10.0, 10.0, 194.0, 287.0)
-    assert right.trim_box == (0.0, 0.0, 210.0, 297.0)
+    assert (right.trim_w_mm, right.trim_h_mm) == (210.0, 297.0)
     assert right.bleed_box == (0.0, 0.0, 210.0, 297.0)
 
 

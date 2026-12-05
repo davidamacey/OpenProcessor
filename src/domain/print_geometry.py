@@ -78,11 +78,6 @@ def inches(mm: float) -> float:
     return mm / MM_PER_INCH
 
 
-def to_mm(inch: float) -> float:
-    """``inch`` in millimetres."""
-    return inch * MM_PER_INCH
-
-
 def round_mm(value: float) -> float:
     """``value`` rounded to 0.01 mm."""
     return round(value, _ROUND_MM) + 0.0
@@ -219,10 +214,6 @@ class PageFrame:
     safe_mm: float
     gutter_mm: float
     side: Side
-
-    @property
-    def trim_box(self) -> Box:
-        return (0.0, 0.0, self.trim_w_mm, self.trim_h_mm)
 
     @property
     def bleed_box(self) -> Box:
