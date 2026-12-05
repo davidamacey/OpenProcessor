@@ -491,7 +491,7 @@ def test_the_trail_links_are_at_least_24_px_high(stub, page, app_url):
         assert box['height'] >= 24 and box['width'] >= 24, (i, box)
 
 
-FOCUS_WINDOW_MS = 1000  # the audit waits this long for focus after Escape
+FOCUS_WINDOW_MS = 4000  # the viewer waits this long for the opener to be drawn again (viewerFocus WAIT_MS); a map re-draws its pins late on a loaded host
 
 
 def _focus_is_on(page, testid, image_id):
