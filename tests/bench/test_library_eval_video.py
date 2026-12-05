@@ -417,8 +417,17 @@ def test_a_webvtt_cue_two_ms_off_fails_and_one_ms_passes() -> None:
     truth = [(1.0, 2.0, 'hello')]
     assert ve_rows_search.compare_cues(truth, [(1.001, 2.0, 'hello')]) == 0
     assert ve_rows_search.compare_cues(truth, [(1.002, 2.0, 'hello')]) == 1
-    assert ve_rows_search.compare_cues(truth, [(1.0, 2.0, 'hello ')]) == 1
     assert ve_rows_search.compare_cues(truth, []) == 1  # a missing cue counts
+
+
+def test_cue_text_is_compared_with_whitespace_collapsed_and_stripped_on_both_sides() -> None:
+    truth = [(1.0, 2.0, 'Go! Move  your asses! ')]
+    assert ve_rows_search.compare_cues(truth, [(1.0, 2.0, 'Go! Move your asses!')]) == 0
+    assert ve_rows_search.compare_cues([(1.0, 2.0, 'a b')], [(1.0, 2.0, ' a\n b ')]) == 0
+    assert ve_rows_search.compare_cues(truth, [(1.0, 2.0, 'Go! Move your asses')]) == 1
+    assert ve_rows_search.compare_cues(truth, [(1.5, 2.0, 'Go! Move your asses!')]) == 1
+    two = [(1.0, 2.0, 'a '), (3.0, 4.0, 'b ')]
+    assert ve_rows_search.compare_cues(two, []) == 2
 
 
 def test_probe_words_are_the_words_no_other_video_has() -> None:

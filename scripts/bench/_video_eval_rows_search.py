@@ -138,11 +138,16 @@ def match_person(still_ids: set[str], photos_by_person: dict[str, set[str]]) -> 
 def compare_cues(
     truth: list[SrtCue], served: list[SrtCue], tol_s: float = CAPTION_TIME_TOLERANCE_S
 ) -> int:
-    """Cues of the source that the served track does not repeat: text exact, both times within ``tol_s``;
+    """Cues of the source that the served track does not repeat: text equal once runs of whitespace are collapsed
+    and the ends stripped (a WebVTT track keeps no trailing space), both times within ``tol_s``;
     cues missing or added count too."""
     bad = abs(len(truth) - len(served))
     for (t0, t1, text), (s0, s1, said) in zip(truth, served, strict=False):
-        if text != said or abs(t0 - s0) > tol_s or abs(t1 - s1) > tol_s:
+        if (
+            ' '.join(text.split()) != ' '.join(said.split())
+            or abs(t0 - s0) > tol_s
+            or abs(t1 - s1) > tol_s
+        ):
             bad += 1
     return bad
 
