@@ -33,3 +33,25 @@ describe('PersonTile', () => {
     expect(host.querySelector('[data-testid=person-pinned]')).toBeNull();
   });
 });
+
+describe('PersonTile name cue', () => {
+  const withCue = (person: PersonCard, nameCue: boolean) =>
+    mountUi(PersonTile, {
+      person,
+      selected: false,
+      selecting: false,
+      ontoggle: () => {},
+      nameCue,
+    });
+
+  it('tells how to name an unnamed person when asked to, and only then', () => {
+    expect(
+      withCue(card({ name: null }), true).querySelector('[data-testid=name-cue]')!
+        .textContent,
+    ).toContain('Open to name them');
+    expect(
+      withCue(card({ name: null }), false).querySelector('[data-testid=name-cue]'),
+    ).toBeNull();
+    expect(withCue(card(), true).querySelector('[data-testid=name-cue]')).toBeNull();
+  });
+});

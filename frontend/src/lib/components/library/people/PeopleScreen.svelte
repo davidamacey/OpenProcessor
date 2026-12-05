@@ -89,6 +89,7 @@
   let changes = $state(0);
 
   const hasUnnamed = $derived(list.items.some((p) => p.name === null));
+  const firstUnnamedId = $derived(list.items.find((p) => p.name === null)?.person_id);
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
   // The counts are read once the list has been, never beside a list the server refused.
   let listed = $state(false);
@@ -310,6 +311,7 @@
         {#snippet item(person)}
           <PersonTile
             {person}
+            nameCue={person.person_id === firstUnnamedId}
             selected={chosen.has(person.person_id)}
             {selecting}
             ontoggle={() => {

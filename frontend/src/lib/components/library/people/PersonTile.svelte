@@ -19,13 +19,17 @@
     /** People are being chosen: a press toggles instead of opening. */
     selecting: boolean;
     ontoggle: () => void;
+    /** Says how to name this person; drawn on the first unnamed person only, so a row of them is
+     *  not a row of the same hint. */
+    nameCue?: boolean;
   }
-  let { person, selected, selecting, ontoggle }: Props = $props();
+  let { person, selected, selecting, ontoggle, nameCue = false }: Props = $props();
 
   const path = $derived(
     `/library/people/${encodeURIComponent(person.person_id)}` as const,
   );
   const label = $derived(person.name ?? 'Unnamed person');
+  const showCue = $derived(nameCue && person.name === null);
 
   function press(e: MouseEvent): void {
     if (!selecting && !e.ctrlKey && !e.metaKey) return;
@@ -40,9 +44,9 @@
     class="flex w-full flex-col items-center gap-2 rounded-card p-2 hover:bg-surface-1 {person.hidden
       ? 'opacity-60'
       : ''}"
-    aria-label="{label}, {plural(person.photo_count, 'photo')}{person.hidden
-      ? ', hidden'
-      : ''}{person.pinned ? ', pinned' : ''}"
+    aria-label="{label}, {plural(person.photo_count, 'photo')}{showCue
+      ? ', open to name them'
+      : ''}{person.hidden ? ', hidden' : ''}{person.pinned ? ', pinned' : ''}"
     onclick={press}
   >
     <FaceImage
@@ -55,7 +59,7 @@
       <span
         class="line-clamp-2 w-full text-center text-body font-medium break-words {person.name
           ? 'text-fg-1'
-          : 'text-fg-3'}"
+          : 'text-fg-2'}"
         title={label}
       >
         {label}
@@ -63,6 +67,11 @@
       <span class="text-meta text-fg-2 tabular-nums">
         {plural(person.photo_count, 'photo')}
       </span>
+      {#if showCue}
+        <span class="mt-0.5 text-meta text-accent-text" data-testid="name-cue">
+          Open to name them
+        </span>
+      {/if}
       {#if person.hidden}
         <span class="mt-0.5 inline-flex items-center gap-1 text-meta text-fg-3">
           <Icon name="eye-off" size={12} />Hidden

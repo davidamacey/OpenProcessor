@@ -85,3 +85,43 @@ describe('what a person is with', () => {
     ]);
   });
 });
+
+describe('what a person is with, polish', () => {
+  it('draws each group in its own bordered box so two groups never read as one list', () => {
+    const el = mountUi(PersonRelations, {
+      personId: 'p1',
+      name: 'Ana',
+      oftenWith: [],
+      groups: [
+        group([
+          ['p1', 'Ana'],
+          ['p2', 'Bruno'],
+        ]),
+        group([
+          ['p1', 'Ana'],
+          ['p3', 'Carla'],
+        ]),
+      ],
+    });
+    const boxes = [...el.querySelectorAll('[data-testid="person-group"]')];
+    expect(boxes).toHaveLength(2);
+    for (const b of boxes) expect(b.className).toContain('border');
+  });
+
+  it('says on an unnamed chip that opening it is how to name them', () => {
+    const el = mountUi(PersonRelations, {
+      personId: 'p1',
+      name: 'Ana',
+      oftenWith: [often('p3', null)],
+      groups: [
+        group([
+          ['p1', 'Ana'],
+          ['p4', null],
+        ]),
+      ],
+    });
+    const links = [...el.querySelectorAll('a')];
+    expect(links).toHaveLength(2);
+    for (const a of links) expect(a.title).toContain('name them');
+  });
+});

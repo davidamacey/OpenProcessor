@@ -53,6 +53,8 @@ def test_people_grid_shows_named_and_unnamed_people_with_served_counts(stub, pag
     ).to_be_visible()
     names = _names(page)
     assert names[0] == 'Ana' and 'Unnamed person' in names
+    # Only the first unnamed person says how to name them; a row of the same hint would be noise.
+    expect(page.get_by_test_id('name-cue')).to_have_count(1)
     ana = data.person('Ana')
     expect(page.get_by_role('link', name=f'Ana, {ana.photo_count} photos')).to_be_visible()
     expect(page.get_by_test_id('grouping-status')).to_contain_text('Last grouped')
