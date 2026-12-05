@@ -90,7 +90,7 @@ describe('AutoLabelPanel embed_missing', () => {
     instance = mount(AutoLabelPanel, { target, props: {} });
     await vi.waitFor(() => {
       flushSync();
-      expect(target.textContent).toContain('embedding items without a vector');
+      expect(target.textContent).toContain('preparing items that cannot be searched yet');
     });
     expect(target.textContent).toContain('stage 1/3');
   });
@@ -121,7 +121,7 @@ describe('AutoLabelPanel embed_missing', () => {
     )!;
     expect(row.getAttribute('data-stage-status')).toBe('error');
     expect(row.className).toContain('danger');
-    expect(row.textContent).toContain('embedding items without a vector');
+    expect(row.textContent).toContain('preparing items that cannot be searched yet');
   });
 });
 

@@ -78,9 +78,9 @@
   // 'vlm' because that's the only stage with a meaningful total.
   const STAGE_LABEL: Record<string, string> = {
     '': 'preparing…',
-    embed_missing: 'embedding items without a vector',
-    vlm: 'VLM sweep over unvalidated crops',
-    finalize: 'final accounting',
+    embed_missing: 'preparing items that cannot be searched yet',
+    vlm: 'AI labeling of unconfirmed items',
+    finalize: 'wrapping up',
   };
 
   const ctl = createAutoLabelController(scope, () => scopeClassName);
@@ -109,11 +109,10 @@
     <div class="min-w-0 xl:max-w-md" data-testid="recluster-description">
       <h2 class="text-title font-semibold">Auto-label</h2>
       <p class="mt-0.5 text-meta text-fg-2">
-        Optionally embeds the items that have no vector, and runs the VLM over the
-        unvalidated crops (off by default — see "Run VLM labeling stage" below), then
-        finalizes. The classifier's confident labels and human validations are never
-        overwritten. The run is queued, can be paused, and is safe to cancel. Grouping the
-        items into clusters is a separate run (see Clusters below).
+        Labels the items nobody has confirmed yet. Labels you confirmed, and labels the
+        model is already sure of, stay as they are. The run waits in a queue, can be
+        paused and is safe to cancel. Grouping similar items into clusters is a separate
+        run (see Clusters below).
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
@@ -123,7 +122,7 @@
         {/if}
         <label
           class="flex items-center gap-1.5 text-meta text-fg-2"
-          title="pipeline.py's run_vlm — off by default, matching the backend. Implied automatically when a class, prompt pack or VLM endpoint is scoped above."
+          title="Off unless you ask for it. Switched on for you when a class, prompt pack or AI model is chosen above."
         >
           <input
             type="checkbox"
@@ -132,11 +131,11 @@
             disabled={busy || !scope.isDefault}
             onchange={(e) => (ctl.runVlm = (e.currentTarget as HTMLInputElement).checked)}
           />
-          Run VLM labeling stage
+          Use the AI model to label
         </label>
         <label
           class="flex items-center gap-1.5 text-meta text-fg-2"
-          title="Embed the items that have no vector (a lazy ingest policy, a failed encoder) before clustering. Off by default."
+          title="Prepare items that cannot be searched or grouped yet before the run starts. Off unless you ask for it."
         >
           <input
             type="checkbox"
@@ -145,7 +144,7 @@
             bind:checked={ctl.embedMissing}
             disabled={busy}
           />
-          Embed missing vectors first
+          Prepare unsearchable items first
         </label>
       {/if}
       {#if hasRun}

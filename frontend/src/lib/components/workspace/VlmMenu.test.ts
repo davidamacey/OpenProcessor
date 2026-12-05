@@ -16,18 +16,33 @@ function fakeWs(selection: unknown = { kind: 'none' }) {
   };
 }
 
-async function render(active: unknown, ws = fakeWs()) {
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+const OFF = { source: 'off', active: { name: null, revision: null } };
+const LIST = {
+  endpoints: [
+    { name: 'mine', source: 'stored', display_name: 'Mine' },
+    { name: 'env', source: 'env', display_name: 'Built-in' },
+  ],
+};
+
+async function render(active: unknown, ws = fakeWs(), fetchImpl?: typeof fetch) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
-      if (String(url).includes('/vlm/endpoints/active')) {
-        return new Response(JSON.stringify(active), {
-          status: active ? 200 : 500,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response('{}', { status: 404 });
-    }),
+    fetchImpl ??
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/vlm/endpoints/active')) {
+          return new Response(JSON.stringify(active), {
+            status: active ? 200 : 500,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      }),
   );
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -95,5 +110,72 @@ describe('VlmMenu', () => {
     expect(scope.querySelector('[data-testid="vlm-menu-assist"]')?.textContent).toContain(
       'the scope',
     );
+  });
+
+  describe('one-click use of the built-in VLM', () => {
+    it('activates the served built-in endpoint and enables assist', async () => {
+      const calls: { url: string; init?: RequestInit }[] = [];
+      const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        const u = String(url);
+        if (u.includes('/endpoints/env/activate'))
+          return json({ source: 'env', active: { name: 'env', revision: null } });
+        if (u.includes('/vlm/endpoints/active')) return json(OFF);
+        if (u.endsWith('/vlm/endpoints')) return json(LIST);
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+      const el = await render(OFF, fakeWs(), fetchImpl);
+      const btn = el.querySelector<HTMLButtonElement>(
+        '[data-testid="vlm-menu-use-builtin"]',
+      )!;
+      expect(btn.textContent).toContain('Use the built-in VLM');
+      btn.click();
+      await new Promise((r) => setTimeout(r, 20));
+      flushSync();
+      const post = calls.find((c) => c.url.includes('/endpoints/env/activate'))!;
+      expect(JSON.parse(String(post.init?.body))).toMatchObject({
+        revision: null,
+        force: false,
+        expected_active: { name: null, revision: null },
+      });
+      expect(
+        el.querySelector<HTMLButtonElement>('[data-testid="vlm-menu-assist"]')?.disabled,
+      ).toBe(false);
+      expect(el.querySelector('[data-testid="vlm-menu-use-builtin"]')).toBeNull();
+    });
+
+    it('shows the served refusal and stays off', async () => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('/endpoints/env/activate'))
+          return json({ detail: 'The built-in VLM is not reachable.' }, 409);
+        if (u.includes('/vlm/endpoints/active')) return json(OFF);
+        if (u.endsWith('/vlm/endpoints')) return json(LIST);
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+      const el = await render(OFF, fakeWs(), fetchImpl);
+      el.querySelector<HTMLButtonElement>(
+        '[data-testid="vlm-menu-use-builtin"]',
+      )!.click();
+      await new Promise((r) => setTimeout(r, 20));
+      flushSync();
+      expect(
+        el.querySelector('[data-testid="vlm-menu-use-error"]')?.textContent,
+      ).toContain('not reachable');
+      expect(
+        el.querySelector<HTMLButtonElement>('[data-testid="vlm-menu-assist"]')?.disabled,
+      ).toBe(true);
+    });
+
+    it('is absent when the registry serves no built-in endpoint', async () => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('/vlm/endpoints/active')) return json(OFF);
+        if (u.endsWith('/vlm/endpoints')) return json({ endpoints: [LIST.endpoints[0]] });
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+      const el = await render(OFF, fakeWs(), fetchImpl);
+      expect(el.querySelector('[data-testid="vlm-menu-use-builtin"]')).toBeNull();
+    });
   });
 });

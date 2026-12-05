@@ -71,4 +71,20 @@ describe('AutoLabelPanel.svelte', () => {
   it('does not call classesStore.acquire() — the layout already owns that ref-count', () => {
     expect(src).not.toMatch(/classesStore\.acquire\(\)/);
   });
+
+  it('describes the run in plain words: what it does, what it changes, what stays', () => {
+    for (const word of [
+      'run_vlm',
+      'unvalidated',
+      'finalizes',
+      'VLM sweep',
+      'final accounting',
+      "pipeline.py's",
+    ]) {
+      expect(view).not.toContain(word);
+    }
+    expect(view).toContain('Labels the items nobody has confirmed yet');
+    expect(view).toContain('Labels you confirmed');
+    expect(view).toContain('Use the AI model to label');
+  });
 });

@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Switching on the built-in AI model from the Workspace. In a project with no active VLM, the AI labeling menu offers "Use the built-in VLM" next to the note that Assist needs one. It activates the registry's built-in endpoint (the one served with `source: env`) through the served activation route, enables Assist and the loop at once, and shows the server's refusal as served when it cannot.
 - The print source picker (a memory or an album) asks the server for what is typed (`q`, after a short pause) instead of filtering the pages it had loaded, so a title that is not in the first pages is found. The account screen has a main landmark.
 - Choosing many faces is a gallery. On a person's faces and on "Same person? / All at once" the faces are a scrolling grid of tiles: a click or tap toggles one, Shift-click chooses the range from the last one (across a scroll), "Select all loaded (N)" chooses what is on screen and "Select all N" chooses the whole list by the server's filter (no id is sent; a face turned off inside it is an exception). Space, Shift+Arrow, Ctrl+A and Escape act through the library keymap actions (`library.toggle_select`, `library.extend_*`, `library.select_all`, `library.escape`), no new key listener. The bar of acts stays at the top of the pane while the list scrolls.
 - Confirm as the person, Not this person and Move to another person on chosen faces: each first asks the server to count (faces, photos, faces it leaves as they are) and shows that count in a dialog, then writes in ONE request. The faces leave the grid (or turn confirmed) at once with the scroll position kept, come back with the served reason when the server refuses, and an Undo toast takes the operation back and puts them where they were. Move opens a picker of the named people.
+
+### Changed
+
+- The AI labeling popover says in plain words what the run does (labels the items nobody has confirmed yet), what stays (labels you confirmed and labels the model is already sure of) and how it runs (queued, pausable, safe to cancel). The two checkboxes and the stage names lost their developer wording.
 
 ### Fixed
 
