@@ -90,6 +90,71 @@ describe('RestorePoints', () => {
     expect(chipOf(1).className).not.toContain('chip-success');
   });
 
+  it('names each Restore button by the copy it restores', async () => {
+    vi.mocked(api.getRestorePoints).mockResolvedValue(
+      page(2, 0, {
+        points: [
+          testRestorePoint({ run_id: 'a', taken_at: '2026-11-30T03:09:00Z' }),
+          testRestorePoint({ run_id: 'b', taken_at: '2026-11-29T03:09:00Z' }),
+        ],
+      }) as never,
+    );
+    mountUi(RestorePoints, { targetId: TARGET_ID });
+    await settle();
+    const names = [...document.querySelectorAll('[data-testid="restore-open"]')].map(
+      (b) => b.getAttribute('aria-label'),
+    );
+    expect(names).toEqual([
+      `Restore the copy of ${formatInstant('2026-11-30T03:09:00Z')}`,
+      `Restore the copy of ${formatInstant('2026-11-29T03:09:00Z')}`,
+    ]);
+    expect(new Set(names).size).toBe(2);
+    expect(
+      rows()[0]!.querySelector('[data-testid="restore-open"]')!.textContent,
+    ).toContain('Restore');
+  });
+
+  it('turns every Restore off, with the served reason, when the place cannot be read', async () => {
+    vi.mocked(api.getRestorePoints).mockResolvedValue(page(2) as never);
+    const reason = 'This backup place was not found, so its copies cannot be restored.';
+    mountUi(RestorePoints, { targetId: TARGET_ID, unavailable: reason });
+    await settle();
+    for (const b of document.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="restore-open"]',
+    )) {
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(b.title).toBe(reason);
+    }
+    document.querySelector<HTMLButtonElement>('[data-testid="restore-open"]')!.click();
+    flushSync();
+    expect(document.querySelector('[data-testid="restore-dialog"]')).toBeNull();
+  });
+
+  it('keeps a long list in a box of its own, reads the next page from inside it and keeps the total', async () => {
+    vi.mocked(api.getRestorePoints)
+      .mockResolvedValueOnce(page(2, 0, { next_cursor: 'c2', total: 3 }) as never)
+      .mockResolvedValueOnce(page(1, 2, { total: 3 }) as never);
+    mountUi(RestorePoints, { targetId: TARGET_ID });
+    await settle();
+    const box = document.querySelector<HTMLElement>(
+      '[data-testid="restore-points-box"]',
+    )!;
+    expect(box.className).toContain('overflow-y-auto');
+    expect(box.className).toMatch(/max-h-/);
+    expect(box.querySelectorAll('[data-testid="restore-point"]')).toHaveLength(2);
+    expect(box.querySelector('[aria-hidden="true"].h-px')).not.toBeNull();
+    const foot = document.querySelector('[data-testid="restore-points-more"]')!;
+    expect(box.contains(foot)).toBe(false);
+    expect(foot.textContent).toContain('Showing 2 of 3 copies');
+    sentinels.enter();
+    await settle();
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector('[data-testid="restore-points-more"]')).toBeNull();
+    expect(
+      document.querySelector('[data-testid="restore-points-total"]')!.textContent,
+    ).toBe('Showing 3 of 3 copies');
+  });
+
   it('says there is nothing to restore yet', async () => {
     vi.mocked(api.getRestorePoints).mockResolvedValue(page(0) as never);
     mountUi(RestorePoints, { targetId: TARGET_ID });
@@ -144,7 +209,7 @@ describe('RestorePoints', () => {
     rows()[1]!.querySelector<HTMLButtonElement>('[data-testid="restore-open"]')!.click();
     flushSync();
     const dialog = document.querySelector('[data-testid="restore-dialog"]')!;
-    expect(dialog.textContent).toContain('Copy 1');
+    expect(dialog.textContent).toContain('Summary 1');
     expect(dialog.textContent).toContain('phrase 1');
   });
 
