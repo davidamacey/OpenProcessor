@@ -5,7 +5,6 @@ import type { PhotoFaceDrawn, PersonCard } from '$contracts/ts/libraryWire';
 vi.mock('$lib/api_libraryViewer', () => ({ drawFace: vi.fn() }));
 vi.mock('$lib/api_libraryPeople', () => ({
   getPeople: vi.fn(),
-  faceSrc: (u: string) => u,
   PEOPLE_PAGE_LIMIT: 60,
 }));
 vi.mock('$lib/api_library', () => ({ undoLibraryOperation: vi.fn() }));

@@ -136,11 +136,7 @@
                   name = '';
                 }}
               />
-              <FaceImage
-                url={p.cover_url}
-                size={64}
-                class="size-8 shrink-0 rounded-full"
-              />
+              <FaceImage url={p.cover_url} class="size-8 shrink-0 rounded-full" />
               <span class="min-w-0 truncate text-body text-fg-1">{p.name}</span>
             </label>
           {/each}

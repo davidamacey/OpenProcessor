@@ -32,6 +32,9 @@
 
   /** Square faces at least this wide, as many to a row as the pane holds. */
   const FACE_PACK = gridPack<FaceCard>({ min: 120, gap: 8 });
+  /** The faces a first screen holds (a pane of 6 to 8 columns shows 3 to 4 rows): their pictures
+   *  are fetched at once and first, the rest when they scroll near. */
+  const FIRST_SCREEN_FACES = 24;
   let grid = $state<VirtualList<FaceCard>>();
 
   /** Scrolls so that the face of photo `imageId` is on screen, mounting its row. */
@@ -75,9 +78,10 @@
     kept={list}
     testid="faces-grid"
   >
-    {#snippet item(face)}
+    {#snippet item(face, index)}
       <FaceTile
         {face}
+        eager={index < FIRST_SCREEN_FACES}
         selected={selected.has(face.face_id)}
         ontoggle={() => toggle(face.face_id)}
         onopen={onopen && (() => onopen(face))}
