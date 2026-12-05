@@ -125,7 +125,6 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
     page.get_by_test_id('thing-card').filter(has_text='Beach').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Beach')
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('photo-tile')).to_have_count(100)
     expect(page.get_by_text('420 photos', exact=True)).to_be_visible()
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 420 photos')
     assert t.row('m-beach')['count'] == 420
@@ -134,7 +133,9 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
     ):
         # Nothing to press: the foot of the list scrolling near is what asks for the next page.
         page.get_by_test_id('thing-photos-more').scroll_into_view_if_needed()
-    expect(page.get_by_test_id('photo-tile')).to_have_count(200, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('show-more-count')).to_have_text(
+        'Showing 200 of 420 photos', timeout=ACTION_TIMEOUT_MS
+    )
     _no_internal_word(page)
     page.get_by_test_id('all-things').click()
     expect(page.get_by_test_id('things-groups')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

@@ -345,6 +345,8 @@ def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> 
         'after_kinds': ['photo'] * len(after),
         'before_thumbnail_urls': [_thumbnail_url(i) for i in before],
         'after_thumbnail_urls': [_thumbnail_url(i) for i in after],
+        'before_preview_urls': [_thumbnail_url(i) for i in before],
+        'after_preview_urls': [_thumbnail_url(i) for i in after],
         'position': at,
         'total': total,
         'total_capped': False,

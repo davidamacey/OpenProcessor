@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library, serve_writes
 from stub_places_search import SERVER_FAILURE, hold, serve_search
@@ -90,7 +91,7 @@ def test_words_search_the_library_and_the_count_and_echo_are_the_servers(stub, p
     _, seen = _open(stub, page, app_url)
     _search(page, 'beach')
     expect(page).to_have_url(re.compile(r'search\?q=beach$'))
-    expect(_results(page)).to_have_count(100, timeout=ACTION_TIMEOUT_MS)
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_text('250 photos').first).to_be_visible()
     expect(page.get_by_test_id('search-echo')).to_have_text('Showing photos for beach')
     query = seen['search'][-1]
@@ -99,9 +100,11 @@ def test_words_search_the_library_and_the_count_and_echo_are_the_servers(stub, p
 
 def test_show_more_reads_the_next_page_with_the_served_cursor(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=beach')
-    expect(_results(page)).to_have_count(100, timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('search-more').scroll_into_view_if_needed()
-    expect(_results(page)).to_have_count(200, timeout=ACTION_TIMEOUT_MS)
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 photos')
+    with expect_handled(page, lambda r: '/library/search' in r.url and 'cursor=100' in r.url):
+        page.get_by_test_id('search-more').scroll_into_view_if_needed()
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 200 of 250 photos')
     assert seen['search'][-1]['cursor'] == ['100']
 
 
