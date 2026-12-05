@@ -48,7 +48,9 @@
     rowKey: (row: T) => string;
     label: string;
     cell: Snippet<[T, Column<T>]>;
-    /** Height cap of the scrolling frame, a Tailwind class. */
+    /** Height cap of the scrolling frame, a Tailwind class. A table whose rows arrive a page at a
+     *  time under an `InfiniteFooter` sets `max-h-none`: the page scrolls, and a foot under a
+     *  capped frame is always near, so it would read every page at once. */
     maxHeightClass?: string;
     initialSort?: { column: string; dir: 'asc' | 'desc' };
     /** The caller sorts: `applied` is the order the rows arrive in, `sortable` says which headers

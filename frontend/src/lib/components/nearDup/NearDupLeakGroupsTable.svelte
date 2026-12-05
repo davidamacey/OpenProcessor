@@ -60,7 +60,7 @@
       rows={ctl.groups}
       rowKey={(g) => g.group_id}
       label="Object leak groups"
-      maxHeightClass="max-h-96"
+      maxHeightClass="max-h-none"
     >
       {#snippet cell(g, col)}
         {#if col.id === 'group'}

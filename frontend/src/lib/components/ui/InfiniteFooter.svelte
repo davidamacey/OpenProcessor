@@ -35,6 +35,12 @@
     /** Reads the next page; also what Retry runs. */
     onmore: () => void | Promise<void>;
     testid?: string;
+    /**
+     * Render the sentinel here (the default). A list that scrolls inside its own box with this
+     * foot outside it puts its own sentinel after its last row, inside the box: a foot outside
+     * is always within a screen of the page's visible area and would read every page.
+     */
+    sentinel?: boolean;
   }
   let {
     shown,
@@ -47,6 +53,7 @@
     compact = false,
     onmore,
     testid,
+    sentinel = true,
   }: Props = $props();
 </script>
 
@@ -75,9 +82,11 @@
       onretry={() => void onmore()}
     />
   {/if}
-  <div
-    use:infiniteScroll={{ onload: onmore, disabled: loading || !!error }}
-    aria-hidden="true"
-    class="h-px"
-  ></div>
+  {#if sentinel}
+    <div
+      use:infiniteScroll={{ onload: onmore, disabled: loading || !!error }}
+      aria-hidden="true"
+      class="h-px"
+    ></div>
+  {/if}
 </div>

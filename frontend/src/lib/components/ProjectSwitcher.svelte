@@ -1,6 +1,7 @@
 <script lang="ts">
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import { infiniteScroll } from '$lib/actions/infiniteScroll';
   /**
    * Top-bar project switcher (review §7.3). Lists the served `selectable`
    * projects with their `display_name` and a served status badge for
@@ -355,6 +356,15 @@
               {filterHeading?.toLowerCase()} in what is loaded.{:else}No project matches "{picker.query}".{/if}
           </p>
         {/each}
+        <!-- Inside the box that scrolls: the foot below sits outside it and would always be near. -->
+        <div
+          use:infiniteScroll={{
+            onload: () => picker.more(),
+            disabled: !picker.hasMore || picker.loading || !!picker.error,
+          }}
+          aria-hidden="true"
+          class="h-px"
+        ></div>
       </div>
       {#if picker.kind}
         <div class="border-t border-line px-2 py-1">
@@ -386,6 +396,7 @@
               loading={picker.loading}
               error={picker.error}
               testid="project-switcher-more-button"
+              sentinel={false}
               onmore={() => picker.more()}
             />
           {:else}

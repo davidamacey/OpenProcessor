@@ -196,19 +196,23 @@ def test_a_failed_read_shows_the_served_sentence_and_retry_loads_it(stub, page, 
     expect(page.get_by_test_id('error-state')).to_have_count(0)
 
 
-def test_many_cameras_show_a_page_at_a_time_and_more_on_request(stub, page, app_url):
+def test_many_cameras_show_a_page_at_a_time_and_the_next_when_the_end_is_near(stub, page, app_url):
     cameras = [camera_row(i, serial_suffix=f'{i:04d}') for i in range(60)]
     serve_report(stub, metadata_report(cameras=0) | {'cameras': cameras})
-    _open(page, app_url)
+    # A low window, so the end of 25 rows is more than a screen below the fold (c-nomore, 716cfb196:
+    # nothing to press, the next page is read when the foot comes within a screen).
+    _open(page, app_url, {'width': 1440, 'height': 500})
     _ready(page)
     rows = page.get_by_role('table', name='Cameras in the library').locator('tbody tr')
     expect(rows).to_have_count(25)
     expect(page.get_by_text('Showing 25 of 60 cameras')).to_be_visible()
-    page.get_by_role('button', name='Show more cameras').click()
-    expect(rows).to_have_count(50)
-    page.get_by_role('button', name='Show more cameras').click()
-    expect(rows).to_have_count(60)
     expect(page.get_by_role('button', name='Show more cameras')).to_have_count(0)
+    foot = page.get_by_test_id('cameras-more')
+    foot.scroll_into_view_if_needed()
+    expect(rows).to_have_count(50)
+    foot.scroll_into_view_if_needed()
+    expect(rows).to_have_count(60)
+    expect(foot).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
 

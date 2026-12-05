@@ -59,9 +59,10 @@ def test_picker_is_bounded_scrollable_and_searchable(stub, page, app_url):
     if shots:
         page.screenshot(path=f'{shots}/picker_open_{viewport["width"]}.png')
 
-    page.get_by_test_id('project-switcher-more-button').click()
+    # Nothing to press: reaching the end of the list reads the next page (c-nomore, 716cfb196).
+    listbox.evaluate('el => { el.scrollTop = el.scrollHeight; }')
     page.get_by_test_id('project-option-survey-30').wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert listbox.get_by_role('option').count() == 50
+    expect(listbox.get_by_role('option')).to_have_count(50)
 
     page.get_by_test_id('project-switcher-filter').fill('survey-4')
     expect(listbox.get_by_role('option')).to_have_count(10, timeout=ACTION_TIMEOUT_MS)
