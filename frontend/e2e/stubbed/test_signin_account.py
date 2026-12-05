@@ -21,7 +21,7 @@ from fixtures.wire import (
     user_self,
 )
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import expect_handled, wait_for_paint
+from harness.waits import expect_handled, scroll_to_end, wait_for_paint
 from playwright.sync_api import expect
 
 
@@ -598,9 +598,9 @@ def test_the_activity_tab_pages_through_the_served_rows(stub, page, app_url, vie
     page.get_by_test_id('activity-e2').wait_for(timeout=ACTION_TIMEOUT_MS)
     _no_sideways_scroll(page)
     shot('account_activity')
-    page.get_by_role('button', name='Load more').click()
+    scroll_to_end(page, 'list-more')
     page.get_by_test_id('activity-e3').wait_for(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_role('button', name='Load more')).to_have_count(0)
+    expect(page.get_by_test_id('list-more')).to_have_count(0)
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)

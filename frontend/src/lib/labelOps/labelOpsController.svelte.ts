@@ -6,7 +6,7 @@
  * Thin: whether an operation is undoable, what an undo would restore and
  * what it would keep (changed, holdout, stale class) are all
  * served. Nothing here counts or decides; it sequences dry run -> confirm.
- * The list pages by the served `next_cursor` (Load older), newest first.
+ * The list pages by the served `next_cursor` (read as the foot nears the screen), newest first.
  */
 import { apiErrorText } from '$lib/api_errors';
 import { getLabelOps } from '$lib/api_labelOps';

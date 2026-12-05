@@ -25,7 +25,7 @@ from fixtures.wire import (
     user_self,
 )
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import expect_handled, wait_for_paint
+from harness.waits import expect_handled, scroll_to_end, wait_for_paint
 from playwright.sync_api import expect
 from test_ingest import _base_ingest_stubs
 
@@ -394,7 +394,7 @@ def test_the_audit_log_filters_by_kind_and_person_and_pages(stub, page, app_url,
     expect(page.get_by_test_id('audit-e2')).to_contain_text('Refused')
     _no_sideways_scroll(page)
     shot('audit_log')
-    page.get_by_role('button', name='Load more').click()
+    scroll_to_end(page, 'list-more')
     page.get_by_test_id('audit-e3').wait_for(timeout=ACTION_TIMEOUT_MS)
     assert audit.reads[-1]['cursor'] == ['c2']
     page.get_by_test_id('audit-kind').select_option('sign_in_failed')

@@ -143,7 +143,7 @@ describe('ActivityTab', () => {
     await vi.waitFor(() => expect(q(failed, 'error-state')).not.toBeNull());
   });
 
-  it('shows the served sentence and outcome of each row, and pages with Load more', async () => {
+  it('shows the served sentence and outcome of each row, and reads the next page by itself', async () => {
     api.listActivity
       .mockResolvedValueOnce({
         events: [
