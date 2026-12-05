@@ -104,7 +104,7 @@ def test_review_actions_stay_within_1280x720_viewport(stub, page, app_url):
 def _stub_review(stub) -> None:
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
     stub.on('GET', r'/methods(\?|$)', METHODS)
-    stub.on('GET', r'/images/[^/]+/file$', (200, png(640, 480), 'image/png'))
+    stub.on('GET', r'/images/[^/]+/file(\?|$)', (200, png(640, 480), 'image/png'))
     stub.on(
         'GET',
         r'/review/(?!tabs)',

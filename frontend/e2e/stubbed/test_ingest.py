@@ -69,6 +69,29 @@ BULK_CONFIG = {
 }
 
 
+# The live default policy: nothing filtered, class from the proposal, embed every item. The page
+# reads `detector` and `policy` from `/ingest/config` on mount, so a served config always has both.
+DEFAULT_POLICY = {
+    'detect': {
+        'min_confidence': None,
+        'min_box_area_frac': None,
+        'max_per_image': None,
+        'classes': None,
+        'exclude_classes': [],
+        'class_resolution': 'proposal',
+    },
+    'embedding': {
+        'min_confidence': None,
+        'min_box_area_frac': None,
+        'max_per_image': None,
+        'mode': 'all',
+        'classes': [],
+    },
+    'detector': None,
+    'revision': 0,
+}
+
+
 def _base_ingest_stubs(
     stub,
     *,
@@ -114,6 +137,8 @@ def _base_ingest_stubs(
                 'source_roots': batch_source_roots or [],
             },
             'region_drain': {'poll_interval_s': 10, 'stable_polls': 3},
+            'detector': None,
+            'policy': DEFAULT_POLICY,
         },
     )
     stub.on(

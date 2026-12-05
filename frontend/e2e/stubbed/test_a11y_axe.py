@@ -16,6 +16,7 @@ from fixtures.image_editor import Editor
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_admin_locked import Audit
 from test_api_status import SERVICES, UP
 from test_assist_loop_panel import (
     open_panel,
@@ -337,6 +338,7 @@ PAGES = [
         _stub_audit,
         '[data-testid="audit-start"]',
     ),
+    ('admin-audit', '/admin/audit', Audit, '[data-testid="audit-e1"]'),
     (
         'settings-near-duplicates',
         '/p/default/settings/presets/near-dup-profiles',

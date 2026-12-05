@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A table that scrolls on its own (the audit log, and every other table in a scrolling frame) is a named region the keyboard can focus, so its rows can be scrolled without a mouse (axe `scrollable-region-focusable`).
 - The project list holds one served page (50), so a project past it was missing from the Send to project dialog, the combine sources, Show in library, the model pages' project names, the project-unavailable page, project events and the Google sign-in return. Lookups by slug now read the project by slug (`projectsStore.ensure`) and the screens that offer every project of a kind page through `next_cursor` (`listProjectPages`, bounded).
 
 ### Added

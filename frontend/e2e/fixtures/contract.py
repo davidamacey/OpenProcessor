@@ -86,7 +86,7 @@ def image_detail(
         'ImageInfo',
         image_id=image_id,
         file_name=f'{image_id}.jpg',
-        file_url=f'/images/{image_id}/file',
+        file_url=f'/curation/projects/default/images/{image_id}/file',
         **image_over,
     )
     return fill(

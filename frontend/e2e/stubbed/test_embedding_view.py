@@ -72,6 +72,7 @@ def _points() -> list[dict]:
             class_source='item_model',
             matched=True,
             colour_index=SLOT[name],
+            thumbnail_url=f'/curation/projects/default/crops/{crop_id}/thumbnail',
         )
         for crop_id, name, x, y in points
     ]

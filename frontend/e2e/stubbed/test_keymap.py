@@ -346,7 +346,8 @@ def test_keymap_rebind_persists_and_applies_live(stub, page, app_url):
         timeout=ACTION_TIMEOUT_MS
     )
 
-    # The Discard group's own row (the group name is its heading): remove 'd', add 'x'.
+    # The groups start collapsed: open Discard, then use its own row: remove 'd', add 'x'.
+    page.locator('[data-testid="group-discard"] > summary').click()
     discard_row = page.locator('[data-testid="group-discard"] tr').first
     discard_row.get_by_role('button', name='remove d').click()
     expect(discard_row.get_by_role('button', name='remove d')).to_have_count(
@@ -469,9 +470,10 @@ def test_keymap_per_context_override(stub, page, app_url):
         timeout=ACTION_TIMEOUT_MS
     )
 
-    # Expand the 'discard' verb group's "Customize per page" disclosure
-    # and rebind only the cluster.discard member row.
+    # The groups start collapsed: open the 'discard' verb group, then its
+    # "Customize per page" disclosure, and rebind only the cluster.discard member row.
     group_details = page.locator('[data-testid="group-discard"]')
+    group_details.locator('> summary').click()
     group_details.get_by_text('Customize per page').click()
     member_row = page.locator('[data-testid="member-cluster.discard"]')
     member_row.get_by_role('button', name='remove d').click()

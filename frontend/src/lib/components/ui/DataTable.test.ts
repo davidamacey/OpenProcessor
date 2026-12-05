@@ -22,6 +22,17 @@ describe('DataTable edge fade', () => {
 });
 
 describe('DataTable', () => {
+  it('is a named region the keyboard can focus to scroll it (axe scrollable-region-focusable)', () => {
+    const el = mountUi(DataTableHarness);
+    const frame = el.querySelector<HTMLElement>('[data-testid="data-table"]')!;
+    expect(frame.getAttribute('role')).toBe('region');
+    expect(frame.tabIndex).toBe(0);
+    // a name of its own: `section`s that carry the table's name would otherwise collide (axe landmark-unique)
+    expect(frame.getAttribute('aria-label')).toBe(
+      `${el.querySelector('table')!.getAttribute('aria-label')}, scrollable`,
+    );
+  });
+
   it('has a sticky header and renders one row per item through the cell snippet', () => {
     const el = mountUi(DataTableHarness);
     expect(el.querySelector('thead')!.className).toContain('sticky');

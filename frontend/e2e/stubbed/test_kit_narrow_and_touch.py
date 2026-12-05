@@ -100,22 +100,22 @@ def test_the_cells_of_a_stacked_cohort_card_are_labelled(stub, page, app_url, wi
 
 
 @at(430, 1440)
-def test_why_a_button_is_off_is_drawn_only_where_there_is_no_hover(stub, page, app_url, width):
+def test_why_a_button_is_off_is_read_out_and_told_as_a_toast_on_press(stub, page, app_url, width):
+    # the reason is never drawn beside the button (a drawn caption joined the parent's layout):
+    # assistive tech reads it, and a press on the off button says it as a toast
     _stub_policy(stub, lambda _req, _m: {})
     page.goto(f'{app_url}/p/default/settings/ingest-policy')
     save = page.get_by_test_id('policy-save')
     expect(save).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     reason = page.locator('.btn-reason')
     expect(reason).to_have_text('There are no changes to save.')
-    if width <= 1024:
-        expect(reason).to_be_visible()
-        assert (
-            reason.evaluate('el => el.getBoundingClientRect().top')
-            >= save.evaluate('el => el.getBoundingClientRect().bottom') - 1
-        )
-    else:
-        # still read out (sr-only: one pixel), never drawn
-        assert reason.evaluate('el => el.getBoundingClientRect().width') <= 1
+    assert reason.evaluate('el => el.getBoundingClientRect().width') <= 1
+    expect(save).to_have_attribute('aria-disabled', 'true')
+    save.click(force=True)
+    toast = page.locator('[aria-live=polite] > div').filter(
+        has_text='There are no changes to save.'
+    )
+    expect(toast).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
 @at(360)
@@ -148,22 +148,19 @@ def test_the_chosen_object_row_says_it_is_pressed_inside_a_named_group(stub, pag
 
 
 @at(430)
-def test_a_reason_caption_never_sits_beside_a_button_in_a_row(stub, page, app_url, width):
-    # the Save panel keeps Save and Discard in one row: the caption of the off Save belongs on the
-    # line below that row, where a finger sees it, not squeezed beside the buttons
+def test_a_reason_caption_is_never_drawn_in_a_row(stub, page, app_url, width):
+    # the Save panel keeps Save and Discard in one row: the caption of the off Save used to be
+    # drawn beside them; it is now only read out (one pixel), so it takes no room in the row
     serve_profiles(stub)
     open_editor(page, app_url)
-    beside = page.evaluate(
+    drawn = page.evaluate(
         """() => [...document.querySelectorAll('.btn-reason')]
-          .filter((r) => r.checkVisibility())
-          .map((r) => {
-            const b = r.previousElementSibling.getBoundingClientRect();
-            const c = r.getBoundingClientRect();
-            return { text: r.textContent.trim(), beside: c.top < b.bottom - 1 };
-          })
-          .filter((x) => x.beside)"""
+          .map((r) => ({ text: r.textContent.trim(), box: r.getBoundingClientRect() }))
+          .filter((x) => x.box.width > 1 || x.box.height > 1)
+          .map((x) => x.text)"""
     )
-    assert beside == []
+    assert drawn == []
+    assert page.locator('.btn-reason').count() > 0
 
 
 @at(360, 768)
