@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, DateTime, bindparam, text
 
+from src.db.queries.cover_ready import COVER_READY
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -44,11 +46,12 @@ class EventRow:
 
 @dataclass(frozen=True)
 class MemberSummary:
-    """The photos of an event a person can see: how many, and the first by time as its cover."""
+    """The photos of an event a person can see: how many, and the first by time that has a picture to
+    show as its cover (none when it holds only videos not yet analysed)."""
 
     entity_key: int
     n: int
-    cover_photo_key: int
+    cover_photo_key: int | None
 
 
 def _list_where(
@@ -156,7 +159,8 @@ async def member_summaries(
         return {}
     sql = (
         'SELECT m.entity_key, count(*) AS n, '  # nosec B608  constant fragments; values are bound
-        '(array_agg(s.photo_key ORDER BY s.taken_local NULLS LAST, s.photo_key))[1] AS cover '
+        '(array_agg(s.photo_key ORDER BY s.taken_local NULLS LAST, s.photo_key) '
+        f'FILTER (WHERE {COVER_READY}))[1] AS cover '
         'FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
         f"WHERE m.entity_key = ANY(:ev_keys) AND m.subject_kind = 'photo' AND {' AND '.join(where)} "
         'GROUP BY m.entity_key'

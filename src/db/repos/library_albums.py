@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
+from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.totals import scalar_in_budget
 from src.domain.derived_keys import cache_key
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
 _KEYS = ARRAY(BigInteger())
 # The cover is the person's pick, else the album's first photo in the person's order that the
-# library shows (a lateral probe of ix_membership_state_position, then the photo by its key); either
+# library shows and that has a picture to show (a lateral probe of ix_membership_state_position, then the photo by its key); either
 # only when the exclusion rules keep it in view ({pick_kept} and {kept}: empty, or their test of the
 # photo by the primary key of photo_state).
 _ROWS = """SELECT es.entity_key, e.entity_id, es.name, es.description, es.sort, es.member_count,
@@ -44,7 +45,7 @@ LEFT JOIN LATERAL (
   JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = es.project_id
   JOIN photos p ON p.photo_key = m.subject_key
   WHERE m.entity_key = es.entity_key AND m.subject_kind = 'photo'
-    AND s.trashed_at IS NULL AND NOT s.hidden{kept}
+    AND s.trashed_at IS NULL AND NOT s.hidden AND {ready}{kept}
   ORDER BY m.position, m.subject_key LIMIT 1
 ) first ON true"""
 _BY_KEYS = " WHERE es.entity_key = ANY(:keys) AND es.kind = 'album'"
@@ -60,7 +61,7 @@ _VISIBLE_MEMBERS = (
 
 def _rows_sql(source: str, view: Sequence[str]) -> str:
     if not view:
-        return _ROWS.format(source=source, pick_kept='', kept='')
+        return _ROWS.format(source=source, pick_kept='', kept='', ready=COVER_READY)
     tests = ' AND '.join(view)
     return _ROWS.format(
         source=source,
@@ -69,6 +70,7 @@ def _rows_sql(source: str, view: Sequence[str]) -> str:
             f'AND {tests})'
         ),
         kept=f' AND {tests}',
+        ready=COVER_READY,
     )
 
 

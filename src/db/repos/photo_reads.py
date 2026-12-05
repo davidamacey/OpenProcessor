@@ -606,12 +606,15 @@ class CropPicture(NamedTuple):
     revision: int
 
 
-async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, PictureRef]:
+async def pin_pictures(
+    session: AsyncSession, photo_keys: Sequence[int | None]
+) -> dict[int, PictureRef]:
     """The wire id and cache key of the photos ``photo_keys`` (one statement, the primary key): what
-    a cover or neighbour url is built from."""
-    if not photo_keys:
+    a cover or neighbour url is built from. A ``None`` (a group with no photo to show) is left out."""
+    wanted = sorted({k for k in photo_keys if k is not None})
+    if not wanted:
         return {}
-    result = await session.execute(PIN_PICTURES_SQL, {'keys': sorted(set(photo_keys))})
+    result = await session.execute(PIN_PICTURES_SQL, {'keys': wanted})
     return {r.photo_key: picture_of(r._mapping) for r in result}
 
 

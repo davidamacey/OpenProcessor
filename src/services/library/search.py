@@ -785,15 +785,17 @@ async def _album_shown(
     )
     covers = await pin_pictures(session, [s.cover_photo_key for s in summaries.values()])
     base = project_api_base()
-    return {
-        r.entity_key: _Shown(
+    shown: dict[int, _Shown] = {}
+    for r in rows:
+        if (summary := summaries.get(r.entity_key)) is None:
+            continue
+        cover = covers.get(summary.cover_photo_key) if summary.cover_photo_key is not None else None
+        shown[r.entity_key] = _Shown(
             r.name or '',
-            summaries[r.entity_key].n,
-            picture_thumbnail_url(base, covers[summaries[r.entity_key].cover_photo_key]),
+            summary.n,
+            None if cover is None else picture_thumbnail_url(base, cover),
         )
-        for r in rows
-        if r.entity_key in summaries
-    }
+    return shown
 
 
 async def _memory_shown(

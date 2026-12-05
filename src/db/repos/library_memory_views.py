@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.queries.cover_ready import COVER_READY
 from src.db.repos.library_memory_reads import and_conjuncts
 
 
@@ -296,7 +297,8 @@ async def eligible_covers(
     params: Mapping[str, Any],
 ) -> dict[int, int]:
     """One cover photo per memory, from its eligible photos: the person's chosen cover, else the
-    generator's cover, then its key photos, then the first photo in order."""
+    generator's cover, then its key photos, then the first photo in order; a photo with a picture to show
+    (:data:`COVER_READY`) before any other rule."""
     if not entity_keys:
         return {}
     sql = (
@@ -306,7 +308,7 @@ async def eligible_covers(
         'LEFT JOIN memory_member_details d ON d.entity_key = m.entity_key AND d.photo_key = m.subject_key '
         "WHERE m.entity_key = ANY(CAST(:entities AS bigint[])) AND m.project_id = :project AND m.subject_kind = 'photo'"
         f'{and_conjuncts(where)} '
-        'ORDER BY m.entity_key, (m.subject_key = es.cover_photo_key) DESC, '
+        f'ORDER BY m.entity_key, NOT {COVER_READY}, (m.subject_key = es.cover_photo_key) DESC, '
         "CASE d.role WHEN 'cover' THEN 0 WHEN 'key' THEN 1 ELSE 2 END, "
         'd.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key'
     )
