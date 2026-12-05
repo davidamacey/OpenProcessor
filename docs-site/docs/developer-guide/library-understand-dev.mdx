@@ -6,15 +6,16 @@ title: Sentence search and look-up (developers)
 # Sentence search, other languages and look-up, for developers
 
 Routers: `library_understand.py` (chips and look-up; `src/routers/curation/`), `library_search.py`.
-Services in `src/services/library/` (`lookup.py`, `notes.py`). Routes are under
+Services in `src/services/library/` (`understand.py`, `ask.py`, `lookup.py`, `notes.py`). Routes are under
 `/curation/projects/{project}/library` (`{L}`). Behavior in full:
 [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), sections
-"Search in a sentence", "Search in other languages", "What is this?".
+"Search in a sentence", "Questions in your own words", "Search in other languages", "What is this?".
 
 | Area | Routes |
 |---|---|
 | Chips | `GET {L}/search/understand` (`q` 1 to 500 characters; repeatable `drop`, `pick` and `apply`, at most 20 each) answers the chips (each `applied` or only offered), the parse's leftover `words`, the search `query`, the `filter` of the applied chips and, if nothing matched, `unsure` with a note |
 | Photos | `GET {L}/search` with `query` as `q` and that `filter`. Person, place, date, camera and album chips are applied; keyword, class and meaning chips (and an "or" rule of classes or keywords only) are offered, so the ranking carries them until `apply=<chip_id>` turns one into a filter; a negation ("without dogs") is always applied |
+| Questions | `POST {L}/search/ask` starts the job `library_search_ask`; `GET {L}/search/ask/{job_id}` answers `state`, `understood`, `note`, `model_label` (null: no model reads a question) |
 | Look-up | `POST {L}/photos/{image_id}/lookup` starts the job `library_lookup`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers `state`, `answer` (at most 400 characters), `caveat`, `model_label` |
 | Settings | `search_languages`, `search_language_options`, `search_translation`, `lookup_available` in `GET`/`PATCH {L}/settings` |
 
@@ -32,6 +33,9 @@ Services in `src/services/library/` (`lookup.py`, `notes.py`). Routes are under
   409 with a served sentence (`vlm_external_not_acknowledged`, `vlm_not_configured`). A second press on
   a running look-up is 409 `job_busy`. The job runs on the `interactive` queue; the answer lives in the
   job result and is cleared after an hour.
+- **A question is read by rules, never by a model**: the question words file
+  (`examples/understand/question_words/en.json`) first, then the sentence parser over the rest. No
+  request leaves the server for a question, whatever the `questions` setting says.
 - **Translation** is text only, at most 200 characters, with a 2 second budget for the gate and the call
   together; a miss searches the words as typed and the answer's `query_echo` says why.
 - **Language detection** uses Lingua; it adds about 290 MB to the API image.
