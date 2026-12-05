@@ -343,6 +343,22 @@ const TIFF_DESCRIPTIONS: &[&str] = &[
     "ProcessingSoftware",
 ];
 
+/// The tags ExifTool writes by itself when a copy gets an EXIF directory it did not have (the "mandatory"
+/// tags of an EXIF block: a copy that serves a date or a camera is given them although the file never
+/// held them in that form). They name no person, place or time, but a share serves only what the choice
+/// names, so each is deleted by name before the served tags are copied back (an explicit delete is not
+/// overridden by the automatic write, measured with ExifTool 12.76).
+const MANDATORY_STRUCTURE: &[&str] = &[
+    "IFD0:YCbCrPositioning",
+    "IFD0:XResolution",
+    "IFD0:YResolution",
+    "IFD0:ResolutionUnit",
+    "ExifIFD:ExifVersion",
+    "ExifIFD:FlashpixVersion",
+    "ExifIFD:ComponentsConfiguration",
+    "ExifIFD:ColorSpace",
+];
+
 /// The arguments of an allow-list copy, before the caller's own assignments (the rounded
 /// position): everything deleted, then `served` copied back from the original with the colour
 /// profile and the orientation.
@@ -350,6 +366,9 @@ const TIFF_DESCRIPTIONS: &[&str] = &[
 pub fn arguments(served: Served) -> Vec<String> {
     let mut out = vec!["-all=".to_owned()];
     out.extend(TIFF_DESCRIPTIONS.iter().map(|t| format!("-IFD0:{t}=")));
+    if served != Served::Nothing {
+        out.extend(MANDATORY_STRUCTURE.iter().map(|t| format!("-{t}=")));
+    }
     out.push("-tagsFromFile".to_owned());
     out.push("@".to_owned());
     out.push("-icc_profile".to_owned());
@@ -408,6 +427,27 @@ mod tests {
         let from = got.iter().position(|a| a == "-tagsFromFile").unwrap();
         assert_eq!(got[from + 1], "@");
         assert_eq!(&got[from + 2..], ["-icc_profile", "-orientation"]);
+    }
+
+    #[test]
+    fn the_tags_exiftool_adds_when_it_builds_a_directory_are_deleted_by_name() {
+        for served in [Served::Taken, Served::TakenWithTown] {
+            let args = arguments(served);
+            let from = args.iter().position(|a| a == "-tagsFromFile").unwrap();
+            for deleted in [
+                "-IFD0:YCbCrPositioning=",
+                "-IFD0:XResolution=",
+                "-IFD0:YResolution=",
+                "-IFD0:ResolutionUnit=",
+                "-ExifIFD:ExifVersion=",
+                "-ExifIFD:FlashpixVersion=",
+                "-ExifIFD:ComponentsConfiguration=",
+                "-ExifIFD:ColorSpace=",
+            ] {
+                let at = args.iter().position(|a| a == deleted);
+                assert!(at.is_some_and(|i| i < from), "{served:?}: {deleted}");
+            }
+        }
     }
 
     #[test]

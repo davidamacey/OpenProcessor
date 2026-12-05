@@ -329,6 +329,11 @@ async fn a_share_copy_keeps_only_what_the_choice_serves() {
             "{choice:?}"
         );
         for never in [
+            "IFD0:YCbCrPositioning",
+            "ExifIFD:ExifVersion",
+            "ExifIFD:ComponentsConfiguration",
+            "ExifIFD:ColorSpace",
+            "ExifIFD:FlashpixVersion",
             "ExifIFD:SerialNumber",
             "ExifIFD:LensSerialNumber",
             "ExifIFD:OwnerName",
