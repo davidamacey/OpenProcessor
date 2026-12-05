@@ -277,3 +277,63 @@ def trip_places(conn: Any, seeded: Seeded, trips: int, places: int, per_trip: in
         },
     )
     return trip_keys
+
+
+def presence_world(
+    conn: Any,
+    project: uuid.UUID,
+    *,
+    photos: int,
+    per_event: int,
+    first_photo_key: int,
+    persons: int,
+    assigned: bool,
+) -> None:
+    """The tables the presence read (G1) joins, for one project: ``photos`` shown photos grouped ``per_event`` to an
+    event, one face on each photo and a second on every other, and ``persons`` persons; the faces belong to
+    persons (``assigned``) or to none yet (an import just wrote them). The photo keys start at ``first_photo_key``.
+    Loaded past the foreign keys, as a plan seed is; no statistics are taken: the caller decides when a table is
+    analysed."""
+    a = analyser(conn)
+    n_events = photos // per_event
+    people = entities(conn, project, 'person', persons, a)
+    events = entities(conn, project, 'event', n_events, a)
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, member_count, '
+        "revision, updated_at) SELECT k, %s, 'person', 'p' || k, 'p' || k, 'active', 0, 1, now() "
+        'FROM unnest(%s::bigint[]) AS k',
+        (project, people),
+    )
+    conn.execute(
+        'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
+        'away_from_home, segmenter_version, analyser_id) '
+        "SELECT k, %(p)s, TIMESTAMP '2020-01-01' + i * interval '1 hour', "
+        "TIMESTAMP '2020-01-01' + i * interval '1 hour' + interval '30 minutes', %(n)s, false, '3', %(a)s "
+        'FROM unnest(%(events)s::bigint[]) WITH ORDINALITY AS e(k, i)',
+        {'p': project, 'a': a, 'n': per_event, 'events': events},
+    )
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        "SELECT g, %(p)s, TIMESTAMP '2020-01-01' + (g - %(f)s) * interval '10 minutes', 1, now() "
+        'FROM generate_series(%(f)s, %(f)s + %(n)s - 1) AS g',
+        {'p': project, 'f': first_photo_key, 'n': photos},
+    )
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT (%(events)s::bigint[])[1 + (g - %(f)s) / %(per)s], %(p)s, 'photo', g, 'machine' "
+        'FROM generate_series(%(f)s, %(f)s + %(n)s - 1) AS g',
+        {'p': project, 'f': first_photo_key, 'n': photos, 'per': per_event, 'events': events},
+    )
+    conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox) '
+        "SELECT %(p)s, g, gen_random_uuid(), %(a)s, '{0.1,0.1,0.3,0.3}' "
+        'FROM generate_series(%(f)s, %(f)s + %(n)s - 1) AS g, generate_series(1, 2) AS j '
+        'WHERE j = 1 OR g %% 2 = 0',
+        {'p': project, 'a': a, 'f': first_photo_key, 'n': photos},
+    )
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+        'SELECT face_key, project_id, CASE WHEN %(as)s THEN (%(people)s::bigint[])[1 + face_key %% %(np)s] END, '
+        "CASE WHEN %(as)s THEN 'assigned' ELSE 'unassigned' END FROM faces WHERE project_id = %(p)s",
+        {'p': project, 'as': assigned, 'people': people, 'np': persons},
+    )
