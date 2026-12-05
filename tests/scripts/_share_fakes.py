@@ -240,6 +240,9 @@ class FakeShareFront(FakeFront):
         self.group_cap = 100
         self.zip_entries: dict[str, bytes] = {'photo-1.jpg': b'jpeg'}  # what every share zip holds
         self.peak_groups = len(self.groups)
+        self.stranger_partner: str | None = (
+            None  # the product holds one partner share per person (409 partner_exists)
+        )
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         from scripts.bench import _share_judge as judge
@@ -357,7 +360,34 @@ class FakeShareFront(FakeFront):
             )
         return None
 
+    def special_partners(self, route: Any, path: str) -> httpx.Response | None:
+        if not route.path.endswith('/partners') and not route.path.endswith(
+            '/partners/{partner_id}'
+        ):
+            return None
+        if '/shared/' in route.path:
+            return None
+        if route.method == 'GET' and route.path.endswith('/partners'):
+            held = ['partner-1'] + ([self.stranger_partner] if self.stranger_partner else [])
+            return self.json({'partners': [{'partner_id': p} for p in held]})
+        if route.method == 'POST':
+            if self.stranger_partner:
+                return self.json(
+                    {'detail': {'error': 'name_conflict', 'reason': 'partner_exists'}}, 409
+                )
+            self.stranger_partner = new('partner')
+            return self.json({'partner_id': self.stranger_partner}, 201)
+        if route.method == 'DELETE':
+            gone = path.rsplit('/', 1)[-1]
+            if gone == self.stranger_partner:
+                self.stranger_partner = None
+            return httpx.Response(204)
+        return None
+
     def special(self, route: Any, path: str, request: httpx.Request) -> httpx.Response | None:
+        partnered = self.special_partners(route, path)
+        if partnered is not None:
+            return partnered
         grouped = self.special_groups(route, path)
         if grouped is not None:
             return grouped
