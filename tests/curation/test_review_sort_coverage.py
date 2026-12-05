@@ -59,6 +59,23 @@ async def test_zero_coverage_tab_default_falls_back_with_reason(probe: Probe) ->
 
 
 @pytest.mark.asyncio
+async def test_the_sort_the_queue_applied_is_one_of_the_options_it_serves(probe: Probe) -> None:
+    """An empty disagreements queue with no probe run is read in its fallback order; the Sort select
+    shows the applied id, so that id must be among the options or the select reads blank."""
+    from src.services.curation import review_sorts
+
+    probe.present = _absent('probe_pred_entropy')
+    _order, applied, _reason = await _build(None, 'disagreements')
+    assert applied == 'detector_disagreement_default'
+    session: Any = None  # the field coverage is the fake's
+    plain = await review_sorts.sort_options('disagreements', session, PROJECT)
+    assert applied not in {o['id'] for o in plain}
+    served = await review_sorts.sort_options('disagreements', session, PROJECT, applied=applied)
+    assert applied in {o['id'] for o in served}
+    assert [o['id'] for o in served if o['id'] != applied] == [o['id'] for o in plain]
+
+
+@pytest.mark.asyncio
 async def test_fallback_chain_ends_at_recent(probe: Probe) -> None:
     probe.present = _absent(
         'detector_confidence', 'confidence', 'probe_pred_entropy', 'vlm_confidence'
