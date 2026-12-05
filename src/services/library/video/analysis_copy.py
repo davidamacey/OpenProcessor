@@ -17,6 +17,7 @@ from src.db.repos.photos import photo_keys_by_image_id
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import TRANSCODE_BITRATE, VideoFacts
+from src.domain.wire_ids import to_wire
 from src.services.jobs.bound import bound_job_project
 from src.services.library.video import ffmpeg, job_common, mp4_copy, transcode
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
@@ -41,6 +42,10 @@ GOP: Final = '60'
 def analysis_argv(facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool) -> list[str]:
     """The ffmpeg argv that writes the first video stream of ``src`` to MP4 ``dst`` as H.264 on the card.
 
+    The source's chapters are left out (``-map_chapters -1``): the mp4 muxer would write them as a text track as long
+    as the whole film, and qtdemux, which the engine reads the file with, drops a video track shorter than a fifth
+    of the movie as a "preview" and finds no stream.
+
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
@@ -49,7 +54,7 @@ def analysis_argv(facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool) -> li
         '-y',
         *source,
         *ffmpeg.input_args(facts.container, src),
-        '-map', '0:v:0', '-an', '-sn', '-dn',
+        '-map', '0:v:0', '-map_chapters', '-1', '-an', '-sn', '-dn',
         *(['-noautoscale'] if hardware else []),
         '-vf', transcode.video_filter(facts, hardware_decode=hardware),
         '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
@@ -82,7 +87,7 @@ async def _convert(
 async def _refuse(ctx: JobContext) -> None:
     """The copy could not be made: the video is refused ``video_codec``, for good."""
     async with bound_job_project(ctx) as project, ctx.session() as session:
-        image_id = str(ctx.params['image_id'])
+        image_id = to_wire(job_common.image_id_of(ctx))
         photo = (await photo_keys_by_image_id(session, project, [image_id])).get(image_id)
         if photo is None:
             return
