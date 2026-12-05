@@ -116,6 +116,9 @@
           Assist and the loop need an active VLM.
         </span>
         {#if builtinName !== null}
+          <span class="text-meta text-fg-2" data-testid="vlm-menu-use-builtin-note">
+            Switching it on labels nothing by itself.
+          </span>
           <button
             type="button"
             class="btn"

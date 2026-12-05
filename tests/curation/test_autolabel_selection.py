@@ -143,7 +143,9 @@ async def test_a_cluster_run_ignores_the_policy_and_the_budget(
 async def test_the_cap_is_the_smaller_of_max_crops_and_what_the_budget_leaves(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    record = AutolabelRecord(policy=VlmPolicy(max_crops_per_day=4), budget=3).install(monkeypatch)
+    record = AutolabelRecord(policy=VlmPolicy(scope='all', max_crops_per_day=4), budget=3).install(
+        monkeypatch
+    )
     assert (await _select()).cap == 3
     assert (await _select(max_vlm_crops=2)).cap == 2
     assert (await _select(max_vlm_crops=50)).cap == 3

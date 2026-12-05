@@ -136,8 +136,7 @@ curl -s -X POST "$API/curation/projects/cars/vlm/endpoints/active/rollback" \
 
 `deactivate` stores the explicit off state: calls that need the project's VLM and name no
 endpoint get 409 `vlm_not_configured`, and the VLM worker idles for that project. To keep
-the VLM for explicit runs but stop the automated writers, set the VLM policy to
-`scope: off` instead ([Scope and budget](#scope-and-budget); see
+the VLM for explicit runs only, leave the VLM policy at its default `scope: off` ([Scope and budget](#scope-and-budget); see
 [Pipeline modes](./pipeline-modes.mdx)).
 
 Labeling routes (`.../vlm/label_batch`, `.../pipeline/auto_label` and others) accept a
@@ -276,8 +275,9 @@ stays `vlm_unreachable` (`result.vlm_unreachable`).
 ## Scope and budget
 
 Two automated writers label crops: `curation-vlm-worker` and the `auto_label` VLM stage
-(`run_vlm=true`). By default both label every eligible crop, a long and, on a hosted
-endpoint, paid run on a large project. A per-project policy limits them. VLM labels stay
+(`run_vlm=true`). By default (`scope: off`) both label nothing: activating a VLM turns the
+model on and starts no labeling, because labeling every eligible crop is a long and, on a
+hosted endpoint, paid run on a large project. A per-project policy chooses what they label. VLM labels stay
 unvalidated suggestions (`class_source: "vlm"`), excluded from export and the test holdout
 until a human validates them.
 
@@ -290,7 +290,7 @@ curl -s -X PUT "$API/curation/projects/cars/vlm/policy" -H 'Content-Type: applic
 
 | Field | Default | Notes |
 |---|---|---|
-| `scope` | `all` | `all`, `uncertain`, `representatives`, `off` |
+| `scope` | `off` | `off`, `all`, `uncertain`, `representatives` |
 | `conf_max` | 0.80 | `uncertain` only: detector confidence below this, or none recorded |
 | `per_cluster` | 5 | `representatives` only (1 to 100): crops nearest each cluster center; every unassigned crop is also kept |
 | `max_crops_per_day` | 0 | VLM class attempts per UTC day; 0 is unlimited |

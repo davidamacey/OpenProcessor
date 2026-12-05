@@ -30,13 +30,21 @@ def client(monkeypatch: pytest.MonkeyPatch):
 def test_get_returns_the_defaults_when_never_written(client: TestClient) -> None:
     assert client.get(URL).json() == {
         'revision': 0,
-        'scope': 'all',
+        'scope': 'off',
         'conf_max': 0.8,
         'per_cluster': 5,
         'max_crops_per_day': 0,
         'sample_frac': 1.0,
         'region_verify': 'vlm',
     }
+
+
+def test_a_project_that_never_chose_a_scope_has_the_background_worker_off(
+    client: TestClient,
+) -> None:
+    """Switching a VLM on must not start labeling the whole project: until a person picks a scope
+    the continuous worker and the auto-label VLM stage select nothing."""
+    assert client.get(URL).json()['scope'] == 'off'
 
 
 def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
@@ -46,7 +54,7 @@ def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
     assert first.json()['revision'] == 1
     got = client.get(URL).json()
     assert (got['scope'], got['per_cluster'], got['conf_max']) == ('representatives', 3, 0.8)
-    assert client.put(URL, json={'expected_revision': 1}).json()['scope'] == 'all'
+    assert client.put(URL, json={'expected_revision': 1}).json()['scope'] == 'off'
     assert current().policies['vlm_policy']['revision'] == 2
 
 

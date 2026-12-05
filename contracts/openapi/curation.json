@@ -86547,7 +86547,7 @@
             "type": "number"
           },
           "scope": {
-            "default": "all",
+            "default": "off",
             "enum": [
               "all",
               "uncertain",
@@ -86608,7 +86608,7 @@
             "type": "number"
           },
           "scope": {
-            "default": "all",
+            "default": "off",
             "enum": [
               "all",
               "uncertain",

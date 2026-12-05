@@ -33,7 +33,7 @@
     return () => ctl.abort();
   });
 
-  const scope = $derived<VlmScope>(editor.draft.scope ?? 'all');
+  const scope = $derived<VlmScope>(editor.draft.scope ?? 'off');
   const knobs = $derived(knobsFor(scope));
 
   function pick(next: VlmScope): void {

@@ -10,7 +10,7 @@ export const VLM_SCOPE_COPY: Record<VlmScope, { label: string; blurb: string }> 
   all: {
     label: 'Everything',
     blurb:
-      'The VLM labels every unlabeled, embedded crop that no human has validated. This is the default.',
+      'The VLM labels every unlabeled, embedded crop that no human has validated, in the background.',
   },
   uncertain: {
     label: 'Uncertain only',
@@ -25,7 +25,7 @@ export const VLM_SCOPE_COPY: Record<VlmScope, { label: string; blurb: string }> 
   off: {
     label: 'Off',
     blurb:
-      'The worker and auto-label runs write no VLM classes. Explicit requests for one crop or one cluster still work.',
+      'The worker and auto-label runs write no VLM classes. This is the default: switching a VLM on labels nothing by itself. Assist runs and explicit requests for one crop or one cluster still work.',
   },
 };
 

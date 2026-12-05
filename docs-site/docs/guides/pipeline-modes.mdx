@@ -153,7 +153,8 @@ curl -s -X POST $API/curation/projects/cars/vlm/endpoints/env/activate \
 
 Use `.../vlm/endpoints/host-vlm/activate` for a registered endpoint named `host-vlm`.
 
-**3. Set scope and budget before anything runs.** The default scope `all` labels every
+**3. Choose a scope and budget to label in the background.** The default scope `off` labels
+nothing by itself: activating a VLM only turns the model on. `all` labels every
 eligible crop. `representatives` labels the `per_cluster` crops nearest each cluster
 center plus every unassigned crop:
 
