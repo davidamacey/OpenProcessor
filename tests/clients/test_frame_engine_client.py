@@ -12,7 +12,7 @@ from typing import Any, cast
 import grpc
 import numpy as np
 import pytest
-from fake_clock import FakeClock
+from fake_clock import ManualClock
 from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine, triton_pool_core
@@ -188,7 +188,7 @@ async def test_an_overload_is_retried_until_the_photos_deadline_not_a_fixed_coun
 
 @pytest.mark.asyncio
 async def test_an_overload_that_outlasts_the_deadline_is_reported_as_overloaded(
-    monkeypatch: pytest.MonkeyPatch, clock: FakeClock
+    monkeypatch: pytest.MonkeyPatch, clock: ManualClock
 ) -> None:
     monkeypatch.setattr(frame_engine, 'DEADLINE_SECONDS', 20.0)  # the waits between tries use it up
     busy = _status_error(grpc.StatusCode.RESOURCE_EXHAUSTED)
@@ -280,7 +280,7 @@ class _SlabClient:
     """An engine that waits ``wait`` seconds (or until the try's deadline) and answers the slab
     overload, every time: the 2026-11-26 hang (the engine's own slab wait is 4 s)."""
 
-    def __init__(self, clock: FakeClock, wait: float = 4.0) -> None:
+    def __init__(self, clock: ManualClock, wait: float = 4.0) -> None:
         self.clock = clock
         self.wait = wait
         self.tries: list[tuple[float, float]] = []  # (clock at the call, its deadline)
@@ -296,14 +296,16 @@ class _SlabClient:
 
 
 @pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
-    fake = FakeClock()
+def clock(monkeypatch: pytest.MonkeyPatch) -> ManualClock:
+    fake = ManualClock(1000.0)
     fake.install(monkeypatch)
     return fake
 
 
 @pytest.mark.asyncio
-async def test_a_request_budget_ends_an_overloaded_call_within_the_budget(clock: FakeClock) -> None:
+async def test_a_request_budget_ends_an_overloaded_call_within_the_budget(
+    clock: ManualClock,
+) -> None:
     client = _SlabClient(clock)
     started = clock.now
     with pytest.raises(frame_engine.EngineCallError) as caught:
@@ -320,7 +322,7 @@ async def test_a_request_budget_ends_an_overloaded_call_within_the_budget(clock:
 
 
 @pytest.mark.asyncio
-async def test_no_try_is_given_more_time_than_the_budget_has_left(clock: FakeClock) -> None:
+async def test_no_try_is_given_more_time_than_the_budget_has_left(clock: ManualClock) -> None:
     client = _SlabClient(clock, wait=100.0)  # a try that would use all it is given
     started = clock.now
     with pytest.raises(frame_engine.EngineCallError):
@@ -331,7 +333,7 @@ async def test_no_try_is_given_more_time_than_the_budget_has_left(clock: FakeClo
 
 
 @pytest.mark.asyncio
-async def test_a_worker_keeps_waiting_past_the_request_budget(clock: FakeClock) -> None:
+async def test_a_worker_keeps_waiting_past_the_request_budget(clock: ManualClock) -> None:
     client = _SlabClient(clock)
     started = clock.now
     with pytest.raises(frame_engine.EngineCallError) as caught:
@@ -342,7 +344,7 @@ async def test_a_worker_keeps_waiting_past_the_request_budget(clock: FakeClock) 
 
 
 @pytest.mark.asyncio
-async def test_an_overload_that_clears_inside_the_budget_is_answered(clock: FakeClock) -> None:
+async def test_an_overload_that_clears_inside_the_budget_is_answered(clock: ManualClock) -> None:
     class Clears(_SlabClient):
         async def infer(self, model: str, inputs: list[Any], **kw: Any) -> Any:
             if len(self.tries) == 3:

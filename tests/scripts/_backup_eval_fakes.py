@@ -8,6 +8,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from fake_clock import ManualClock
 
 from scripts.bench import _eval_wire_ch9 as wire_ch9
 from scripts.bench._eval_run_ch9 import score
@@ -34,21 +35,6 @@ if TYPE_CHECKING:
     import pytest
 
 
-class FakeClock:
-    """Time that only moves when something sleeps, so a bounded wait ends at once."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-        self.slept: list[float] = []
-
-    def monotonic(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.slept.append(seconds)
-        self.now += seconds
-
-
 class FakeRunner:
     """A command runner: ``answer(argv)`` returns a ``Result`` (or ``None`` for an empty success); every call is kept."""
 
@@ -65,7 +51,7 @@ class FakeRunner:
 def make_stack(
     tmp_path: Path, runner: FakeRunner | None = None, project: str = 'op-test'
 ) -> stk.Stack:
-    return stk.Stack(project, tmp_path, tmp_path, runner or FakeRunner(), FakeClock())
+    return stk.Stack(project, tmp_path, tmp_path, runner or FakeRunner(), ManualClock())
 
 
 RUN_STAMP = 1_780_000_000
@@ -261,7 +247,7 @@ class World:
 
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
         runner = self
-        stack = stk.Stack('op-test', tmp_path, tmp_path, runner, FakeClock())
+        stack = stk.Stack('op-test', tmp_path, tmp_path, runner, ManualClock())
         papi = FakeApi()
         papi.on('GET', wire.STORAGE_TREE, lambda _p: {'enabled': True, 'n_links': self.tree_links})
         return make_ctx(stack, tmp_path, api=self.api(), papi=papi, **options)
@@ -681,7 +667,7 @@ class Repo(Rollback):
 
 def repo_ctx(world: Repo, tmp_path: Path, **options: Any) -> cx.Ctx:
     ctx = world.ctx(tmp_path, **options)
-    ctx.stack.clock = FakeClock()
+    ctx.stack.clock = ManualClock()
     return ctx
 
 
@@ -873,7 +859,7 @@ def apple_ctx(world: AppleWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     holder: dict[str, dict[str, Any]] = {}
     papi = world.papi(lambda: holder['truth'])
     runner = FakeRunner()
-    stack = stk.Stack('op-test', tmp_path, tmp_path, runner, FakeClock())
+    stack = stk.Stack('op-test', tmp_path, tmp_path, runner, ManualClock())
     stack.run = world.run
     ctx = make_ctx(stack, tmp_path / 'work', papi=papi, apple_data_root=world.src)
     original = apple_sample.make_apple_sample

@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fake_clock import ManualClock
 
 from scripts.curation.worker.client import (
     SegmenterAllHostsDown,
@@ -60,19 +61,6 @@ def _build_client(
     return sam
 
 
-class _FakeClock:
-    """Deterministic monotonic clock the SegmenterClient can borrow."""
-
-    def __init__(self, t0: float = 1000.0) -> None:
-        self.t = t0
-
-    def __call__(self) -> float:
-        return self.t
-
-    def advance(self, dt: float) -> None:
-        self.t += dt
-
-
 def _metric_value(counter: Any, **labels: str) -> float:
     return counter.labels(**labels)._value.get()
 
@@ -82,7 +70,7 @@ async def test_three_failures_open_circuit() -> None:
     """3 x HTTP-500 within 30s open the circuit; 4th call short-circuits."""
     from src.services.curation.metrics import OP_SEGMENTER_CIRCUIT_OPEN_TOTAL
 
-    clock = _FakeClock()
+    clock = ManualClock(1000.0)
     call_count = {'n': 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -118,7 +106,7 @@ async def test_three_failures_open_circuit() -> None:
 @pytest.mark.asyncio
 async def test_circuit_recovers_after_60s_window() -> None:
     """After 60s+ the host enters HALF_OPEN; a successful probe re-closes."""
-    clock = _FakeClock()
+    clock = ManualClock(1000.0)
     responses = {'mode': 'fail'}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -160,7 +148,7 @@ async def test_bounded_retry_on_read_timeout() -> None:
     """ReadTimeout then success on retry 2 — call succeeds + retry counter ticks."""
     from src.services.curation.metrics import OP_SEGMENTER_REQUEST_RETRIES_TOTAL
 
-    clock = _FakeClock()
+    clock = ManualClock(1000.0)
     seq = {'n': 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -207,7 +195,7 @@ async def test_bounded_retry_on_read_timeout() -> None:
 @pytest.mark.asyncio
 async def test_all_hosts_down_raises() -> None:
     """Two base URLs both UNHEALTHY → SegmenterAllHostsDown."""
-    clock = _FakeClock()
+    clock = ManualClock(1000.0)
 
     sam = _build_client(
         base_urls='http://sam3-fake-4a:7000,http://sam3-fake-4b:7000',
@@ -233,7 +221,7 @@ async def test_segment_multi_failed_request_is_not_an_empty_result() -> None:
     as an error (the crop stays pending), never as ``[]`` (a terminal miss),
     even before the breaker has opened."""
     sam = _build_client(
-        base_urls='http://sam3-fake-5:7000', handler=_fail_response, now_func=_FakeClock()
+        base_urls='http://sam3-fake-5:7000', handler=_fail_response, now_func=ManualClock(1000.0)
     )
     with pytest.raises(SegmenterUnavailable):
         await sam.segment_multi(_CROP_BYTES)
@@ -242,7 +230,7 @@ async def test_segment_multi_failed_request_is_not_an_empty_result() -> None:
         return httpx.Response(200, content=b'not json')
 
     sam = _build_client(
-        base_urls='http://sam3-fake-6:7000', handler=_bad_json, now_func=_FakeClock()
+        base_urls='http://sam3-fake-6:7000', handler=_bad_json, now_func=ManualClock(1000.0)
     )
     with pytest.raises(SegmenterUnavailable):
         await sam.segment_multi(_CROP_BYTES)
@@ -250,7 +238,9 @@ async def test_segment_multi_failed_request_is_not_an_empty_result() -> None:
     def _empty(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={'candidates': []})
 
-    sam = _build_client(base_urls='http://sam3-fake-7:7000', handler=_empty, now_func=_FakeClock())
+    sam = _build_client(
+        base_urls='http://sam3-fake-7:7000', handler=_empty, now_func=ManualClock(1000.0)
+    )
     assert await sam.segment_multi(_CROP_BYTES) == []
     await sam.aclose()
 
@@ -261,7 +251,7 @@ async def test_segment_failed_request_is_not_a_no_candidate_miss() -> None:
     text-hint re-pass uses: a failed request or undecodable body raises, only
     an empty candidate list is ``None``."""
     sam = _build_client(
-        base_urls='http://sam3-fake-8:7000', handler=_fail_response, now_func=_FakeClock()
+        base_urls='http://sam3-fake-8:7000', handler=_fail_response, now_func=ManualClock(1000.0)
     )
     with pytest.raises(SegmenterRequestFailed):
         await sam.segment(_CROP_BYTES)
@@ -270,7 +260,7 @@ async def test_segment_failed_request_is_not_a_no_candidate_miss() -> None:
         return httpx.Response(200, content=b'not json')
 
     sam = _build_client(
-        base_urls='http://sam3-fake-9:7000', handler=_bad_json, now_func=_FakeClock()
+        base_urls='http://sam3-fake-9:7000', handler=_bad_json, now_func=ManualClock(1000.0)
     )
     with pytest.raises(SegmenterRequestFailed):
         await sam.segment(_CROP_BYTES)
@@ -278,6 +268,8 @@ async def test_segment_failed_request_is_not_a_no_candidate_miss() -> None:
     def _empty(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={'candidates': []})
 
-    sam = _build_client(base_urls='http://sam3-fake-10:7000', handler=_empty, now_func=_FakeClock())
+    sam = _build_client(
+        base_urls='http://sam3-fake-10:7000', handler=_empty, now_func=ManualClock(1000.0)
+    )
     assert await sam.segment(_CROP_BYTES) is None
     await sam.aclose()

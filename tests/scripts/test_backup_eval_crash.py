@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fake_clock import ManualClock
 
 from scripts.bench._eval_api import EXIT_PRECONDITION
 from scripts.bench.backup_eval_rows import crash_coverage, rows_crash, stack as stk, wire
@@ -15,7 +16,6 @@ from tests.scripts._backup_eval_fakes import (
     LIVE,
     POINT,
     CrashWatch,
-    FakeClock,
     FakeRunner,
     clean_step,
     crash_world,
@@ -167,7 +167,7 @@ def test_a_journal_that_never_closes_ends_at_the_deadline(
     ctx = watch_ctx(tmp_path, monkeypatch, watch, seconds=3)
     got = rows_crash.crash_once(ctx, 2, 't1', POINT)
     assert got.finished == 0
-    assert isinstance(ctx.stack.clock, FakeClock)
+    assert isinstance(ctx.stack.clock, ManualClock)
     assert ctx.stack.clock.now <= 3.5
 
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from fake_clock import ManualClock
 
 from scripts.bench import backup_eval as kit
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
@@ -44,7 +45,6 @@ from tests.scripts._backup_eval_fakes import (
     PHOTOS_COPY,
     TRUTH,
     AppleWorld,
-    FakeClock,
     FakeRunner,
     Repo,
     Rollback,
@@ -174,7 +174,7 @@ def test_a_failed_command_names_itself(tmp_path: Path) -> None:
 
 
 def test_a_poll_ends_at_its_deadline() -> None:
-    clock = FakeClock()
+    clock = ManualClock()
     with pytest.raises(stk.StackError, match='did not happen within 10 s'):
         stk.poll(clock, lambda: None, 10, 'the thing', interval=2)
     assert clock.now == 10  # five sleeps of two seconds, then it stopped
@@ -182,7 +182,7 @@ def test_a_poll_ends_at_its_deadline() -> None:
 
 def test_a_poll_returns_the_first_answer() -> None:
     answers = iter([None, None, 'ready'])
-    assert stk.poll(FakeClock(), lambda: next(answers), 60, 'ready') == 'ready'
+    assert stk.poll(ManualClock(), lambda: next(answers), 60, 'ready') == 'ready'
 
 
 def test_the_targets_file_is_read_and_checked(tmp_path: Path) -> None:

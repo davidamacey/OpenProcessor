@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import grpc
 import pytest
-from fake_clock import FakeClock
+from fake_clock import ManualClock
 from tritonclient.utils import InferenceServerException
 
 from curation.engine_fakes import Engine
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 class _SlabEngine(Engine):
-    def __init__(self, clock: FakeClock) -> None:
+    def __init__(self, clock: ManualClock) -> None:
         super().__init__('ok', {})
         self.clock = clock
         self.tries = 0
@@ -48,9 +48,9 @@ class _SlabEngine(Engine):
 
 @pytest.fixture
 def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
-    clock = FakeClock()
+    clock = ManualClock(1000.0)
     clock.install(monkeypatch)
-    svc, _os, triton = _make_service()
+    svc, triton = _make_service()
     engine = _SlabEngine(clock)
     svc.frame_engine = engine
     loose = cast('Any', triton)
