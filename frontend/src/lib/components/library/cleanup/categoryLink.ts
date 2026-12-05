@@ -19,13 +19,18 @@ export function timelineHrefOf(filter: LibraryFilter): string {
   return `${libraryHref('/library')}${q ? `?${q}` : ''}`;
 }
 
-export type CategoryList = { kind: 'timeline'; href: string } | { kind: 'files' };
+export type CategoryList =
+  | { kind: 'timeline'; href: string }
+  | { kind: 'videos'; href: string }
+  | { kind: 'files' };
 
 /** How a category's list is reached: the served filter says the timeline; the one kind the wire
- *  documents as having its own list says the files list. A category with neither (large videos:
- *  the videos page is not built yet) has no link. */
+ *  documents as having its own list says the files list; large videos open the videos page. */
 export function listOf(category: CleanupCategory): CategoryList | null {
   if (category.filter) return { kind: 'timeline', href: timelineHrefOf(category.filter) };
   if (category.kind === 'duplicate_files') return { kind: 'files' };
+  if (category.kind === 'large_videos') {
+    return { kind: 'videos', href: libraryHref('/library/videos') };
+  }
   return null;
 }

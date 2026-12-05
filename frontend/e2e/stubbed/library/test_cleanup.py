@@ -46,13 +46,11 @@ def test_every_served_category_is_a_card_with_its_served_words(stub, page, app_u
     expect(cards.locator('h2')).to_have_text([c['title'] for c in data.categories])
     blurry = _card(page, 'blurry')
     expect(blurry.get_by_test_id('category-count')).to_have_text('1,204')
-    expect(blurry.get_by_test_id('category-freed')).to_have_text('3.0 GB')
-    expect(blurry.get_by_test_id('category-moved')).to_have_text('2.0 GB')
+    expect(blurry.get_by_test_id('category-bytes')).to_have_text('5.0 GB')
     expect(blurry.get_by_test_id('category-sentence')).to_have_text(
         'Emptying the trash frees 3.0 GB; 2.0 GB sit on your folders and only move.'
     )
-    # What nothing would move shows no moved line.
-    expect(_card(page, 'utility').get_by_test_id('category-moved')).to_have_count(0)
+    expect(blurry).not_to_contain_text('Holds')
 
 
 def test_a_category_with_a_filter_opens_its_list_in_photos(stub, page, app_url):
@@ -63,6 +61,13 @@ def test_a_category_with_a_filter_opens_its_list_in_photos(stub, page, app_url):
     link.click()
     page.wait_for_url(re.compile(r'/library\?quality=low'))
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_the_large_videos_card_opens_the_videos_page(stub, page, app_url):
+    serve_tidy(stub)
+    _open(page, app_url)
+    link = _card(page, 'large_videos').get_by_role('link', name='Show these videos')
+    expect(link).to_have_attribute('href', re.compile(r'/library/videos$'))
 
 
 def test_the_page_has_one_primary_button(stub, page, app_url):
@@ -123,6 +128,7 @@ def test_the_files_list_pages_and_copies_every_path_it_holds(stub, page, app_url
     _card(page, 'duplicate_files').get_by_test_id('category-files').click()
     rows = page.get_by_test_id('files-row')
     expect(rows.first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(rows.first).to_be_in_viewport()
     expect(page.get_by_test_id('files-sentence')).to_have_text(
         'These are files on your folders. The product never removes them.'
     )

@@ -69,8 +69,11 @@ describe('where a clean-up list opens', () => {
     });
   });
 
-  it('gives the repeated files their own list and a category with nothing no link', () => {
+  it('gives the repeated files their own list and the large videos the videos page', () => {
     expect(listOf(category({ kind: 'duplicate_files' }))).toEqual({ kind: 'files' });
-    expect(listOf(category({ kind: 'large_videos' }))).toBeNull();
+    expect(listOf(category({ kind: 'large_videos' }))).toEqual({
+      kind: 'videos',
+      href: '/p/holiday/library/videos',
+    });
   });
 });
