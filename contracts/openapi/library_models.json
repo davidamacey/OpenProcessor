@@ -27645,11 +27645,15 @@
             "after_kinds": [
               "photo"
             ],
+            "after_preview_urls": [
+              "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview?c=3f9a1c04d2b7"
+            ],
             "after_thumbnail_urls": [
               "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
             ],
             "before": [],
             "before_kinds": [],
+            "before_preview_urls": [],
             "before_thumbnail_urls": [],
             "position": 0,
             "total": 412,
@@ -27678,6 +27682,14 @@
             "title": "After Kinds",
             "type": "array"
           },
+          "after_preview_urls": {
+            "description": "The served preview url of each id of `after`, same order, with the content cache key; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "After Preview Urls",
+            "type": "array"
+          },
           "after_thumbnail_urls": {
             "description": "The served thumbnail url of each id of `after`, same order, with the content cache key; empty when not served.",
             "items": {
@@ -27704,6 +27716,14 @@
               "type": "string"
             },
             "title": "Before Kinds",
+            "type": "array"
+          },
+          "before_preview_urls": {
+            "description": "The served preview url of each id of `before`, same order, with the content cache key: what the viewer loads ahead of a step; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Preview Urls",
             "type": "array"
           },
           "before_thumbnail_urls": {
@@ -27748,6 +27768,8 @@
           "after_kinds",
           "before_thumbnail_urls",
           "after_thumbnail_urls",
+          "before_preview_urls",
+          "after_preview_urls",
           "position",
           "total",
           "total_capped",

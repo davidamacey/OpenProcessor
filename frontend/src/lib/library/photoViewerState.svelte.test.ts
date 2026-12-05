@@ -13,6 +13,8 @@ const CTX = { context: 'timeline', filter: NO_FILTER };
 
 /** The thumbnail URL the wire serves for `id`, with its cache key. */
 const served = (id: string) => `/curation/projects/p/images/${id}/thumbnail?c=key-${id}`;
+const preview = (id: string) =>
+  `/curation/projects/p/library/photos/${id}/preview?c=key-${id}`;
 
 /** What the neighbours route answers for `id` in the served list `list`: `reach` each side. */
 function answer(list: string[], id: string, reach: number) {
@@ -26,6 +28,8 @@ function answer(list: string[], id: string, reach: number) {
     after_kinds: after.map(() => 'photo'),
     before_thumbnail_urls: before.map(served),
     after_thumbnail_urls: after.map(served),
+    before_preview_urls: before.map(preview),
+    after_preview_urls: after.map(preview),
     position: i,
     total: list.length,
     total_capped: false,
@@ -468,5 +472,28 @@ describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
     );
     await s.refresh();
     expect(s.strip.find((t) => t.id === 'p3')?.thumbUrl).toBe(changed('p3'));
+  });
+
+  describe('preloadUrls', () => {
+    it('are the previews of the previous and the next photo, as the route served them', async () => {
+      serveContext(IDS);
+      const s = new PhotoViewerState();
+      await s.show('p4', CTX);
+      expect(s.preloadUrls).toEqual([preview('p3'), preview('p5')]);
+    });
+
+    it('leave out a video neighbour and the ends of the list', async () => {
+      serveContext(IDS);
+      const s = new PhotoViewerState();
+      await s.show('p0', CTX);
+      expect(s.preloadUrls).toEqual([preview('p1')]);
+      vi.mocked(getPhotoNeighbours).mockResolvedValue({
+        ...(answer(IDS, 'p4', 1) as object),
+        after_kinds: ['video'],
+      } as never);
+      const t = new PhotoViewerState();
+      await t.show('p4', CTX);
+      expect(t.preloadUrls).toEqual([preview('p3')]);
+    });
   });
 });

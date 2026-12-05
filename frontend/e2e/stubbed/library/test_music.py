@@ -159,3 +159,39 @@ def test_the_narrow_music_page_has_no_sideways_scroll_and_a_44_px_add_button(stu
     _open(page, app_url, viewport=NARROW)
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     assert page.get_by_test_id('add-track').bounding_box()['height'] >= 44
+
+
+def _wait_playing(page, track_id):
+    """The `<audio>` of the track is running: not paused and its clock has moved."""
+    page.wait_for_function(
+        """(id) => [...document.querySelectorAll('audio')]
+            .some((a) => a.src.includes(`/music/${id}/audio`) && !a.paused && a.currentTime > 0)""",
+        arg=track_id,
+        timeout=ACTION_TIMEOUT_MS,
+    )
+
+
+def test_the_play_button_of_a_track_plays_the_served_audio(stub, page, app_url):
+    data = serve_memories(stub)
+    _open(page, app_url)
+    track = data.tracks[0]
+    page.get_by_role('button', name=f'Play {track["title"]}').click()
+    expect(page.get_by_role('button', name=f'Pause {track["title"]}')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    _wait_playing(page, track['track_id'])
+    page.get_by_role('button', name=f'Pause {track["title"]}').click()
+    expect(page.get_by_role('button', name=f'Play {track["title"]}')).to_be_visible()
+
+
+def test_a_starter_track_still_being_fetched_waits_and_then_plays(stub, page, app_url):
+    data = serve_memories(stub)
+    track = data.tracks[0]
+    data.audio_not_ready[track['track_id']] = 2
+    _open(page, app_url)
+    page.get_by_role('button', name=f'Play {track["title"]}').click()
+    expect(page.get_by_role('button', name=f'Fetching {track["title"]}')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_role('button', name=f'Pause {track["title"]}')).to_be_visible(timeout=15_000)
+    _wait_playing(page, track['track_id'])

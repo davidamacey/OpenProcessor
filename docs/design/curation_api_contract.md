@@ -1974,8 +1974,11 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `/library/faces/{face_id}/thumbnail`, the phone picture routes and the share `thumbnail`, `preview` and
   `full` routes) accept an optional `c` query parameter: the photo's content cache key. Every served
   picture url carries it, so a browser or phone that holds the old picture of an edited photo fetches the
-  new one. The server ignores the value. The neighbours answer serves `before_thumbnail_urls` and
-  `after_thumbnail_urls` (parallel to `before` and `after`), and the phone `photo.v2` row serves
+  new one. The server ignores the value, except that `GET /images/{image_id}/thumbnail` and `.../file` answer
+  `Cache-Control: public, max-age=31536000, immutable` for a url that carries it (one hour without it).
+  The neighbours answer serves `before_thumbnail_urls` and `after_thumbnail_urls` (parallel to `before`
+  and `after`) and `before_preview_urls` and `after_preview_urls` (the same order; the viewer loads the
+  next and previous photo's preview ahead of a step), and the phone `photo.v2` row serves
   `content_etag`, an opaque tag that differs when the bytes differ, so the app downloads the files again.
 - `error_kind` is one of `empty`, `unservable_path`, `unsupported_type`,
   `decode_failed`, `detector_infer`, `bulk_index`, `blur_failed`, `incomplete_write`,

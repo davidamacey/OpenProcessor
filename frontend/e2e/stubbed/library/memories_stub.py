@@ -13,6 +13,7 @@ was written. A test overrides a route with a later `stub.on(...)`.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -112,6 +113,10 @@ class Memories:
     # Served page length of the memories list (all in one page when None) and what it was asked.
     page_size: int | None = None
     list_requests: list[dict[str, list[str]]] = field(default_factory=list)
+    # Reads of `GET {L}/music/{id}/audio` answered 409 `playable_not_ready` before the bytes are
+    # served, per track (a starter track the server is still downloading).
+    audio_not_ready: dict[str, int] = field(default_factory=dict)
+    audio_reads: dict[str, int] = field(default_factory=dict)
 
 
 def make_memory(n: int, count: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -521,6 +526,26 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         path = urlparse(route.request.url).path
         if re.search(r'/library/renders/[^/]+/file$', path):
             _ranged(route, (MEDIA / 'clip.webm').read_bytes(), 'video/webm')
+            return
+        audio = re.search(r'/library/music/([^/]+)/audio$', path)
+        if audio:
+            track_id = audio.group(1)
+            n = data.audio_reads[track_id] = data.audio_reads.get(track_id, 0) + 1
+            if n <= data.audio_not_ready.get(track_id, 0):
+                route.fulfill(
+                    status=409,
+                    content_type='application/json',
+                    body=json.dumps(
+                        {
+                            'detail': {
+                                'error': 'playable_not_ready',
+                                'message': 'the starter track is being fetched; try again soon',
+                            }
+                        }
+                    ),
+                )
+                return
+            _ranged(route, (MEDIA / 'clip.webm').read_bytes(), 'audio/webm')
             return
         found = re.search(r'/library/photos/([^/]+)/(thumbnail|preview)$', path)
         if found:

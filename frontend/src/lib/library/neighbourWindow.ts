@@ -49,13 +49,15 @@ function ordered(
   kind: string,
   thumbnailUrl: string,
   n: PhotoNeighbours,
-): { ids: string[]; kinds: string[]; urls: string[]; at: number } {
+): { ids: string[]; kinds: string[]; urls: string[]; previews: string[]; at: number } {
   return {
     ids: [...n.before].reverse().concat(id, n.after),
     kinds: [...n.before_kinds].reverse().concat(kind, n.after_kinds),
     urls: [...n.before_thumbnail_urls]
       .reverse()
       .concat(thumbnailUrl, n.after_thumbnail_urls),
+    // The route serves no preview for the photo it was read for, and that one is on screen.
+    previews: [...n.before_preview_urls].reverse().concat('', n.after_preview_urls),
     at: n.before.length,
   };
 }
@@ -69,7 +71,7 @@ export function around(
   thumbnailUrl: string,
   held: Held,
 ): Map<string, Held> {
-  const { ids, kinds, urls, at } = ordered(id, kind, thumbnailUrl, held.n);
+  const { ids, kinds, urls, previews, at } = ordered(id, kind, thumbnailUrl, held.n);
   const out = new Map<string, Held>();
   ids.forEach((other, j) => {
     if (j === at) return;
@@ -79,6 +81,8 @@ export function around(
     const afterKinds = kinds.slice(j + 1);
     const beforeUrls = urls.slice(0, j).reverse();
     const afterUrls = urls.slice(j + 1);
+    const beforePreviews = previews.slice(0, j).reverse();
+    const afterPreviews = previews.slice(j + 1);
     out.set(other, {
       n: {
         ...held.n,
@@ -88,6 +92,8 @@ export function around(
         after_kinds: afterKinds,
         before_thumbnail_urls: beforeUrls,
         after_thumbnail_urls: afterUrls,
+        before_preview_urls: beforePreviews,
+        after_preview_urls: afterPreviews,
         position: held.n.position === null ? null : held.n.position + (j - at),
       },
       before: held.before === Infinity ? Infinity : before.length,

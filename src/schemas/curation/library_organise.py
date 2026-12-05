@@ -753,6 +753,10 @@ class PhotoNeighbours(LibraryResponse):
         after_thumbnail_urls=[
             f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail?c=3f9a1c04d2b7'
         ],
+        before_preview_urls=[],
+        after_preview_urls=[
+            f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview?c=3f9a1c04d2b7'
+        ],
     )
 
     before: list[str] = Field(
@@ -777,6 +781,16 @@ class PhotoNeighbours(LibraryResponse):
     after_thumbnail_urls: list[str] = Field(
         default_factory=list,
         description='The served thumbnail url of each id of `after`, same order, with the content '
+        'cache key; empty when not served.',
+    )
+    before_preview_urls: list[str] = Field(
+        default_factory=list,
+        description='The served preview url of each id of `before`, same order, with the content '
+        'cache key: what the viewer loads ahead of a step; empty when not served.',
+    )
+    after_preview_urls: list[str] = Field(
+        default_factory=list,
+        description='The served preview url of each id of `after`, same order, with the content '
         'cache key; empty when not served.',
     )
     position: int | None = Field(description='Null when the photo is not in this context.')

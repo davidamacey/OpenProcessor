@@ -3055,6 +3055,8 @@ export interface PhotoNeighbours {
   after_kinds: string[];
   before_thumbnail_urls: string[];
   after_thumbnail_urls: string[];
+  before_preview_urls: string[];
+  after_preview_urls: string[];
   position: number | null;
   total: number;
   total_capped: boolean;

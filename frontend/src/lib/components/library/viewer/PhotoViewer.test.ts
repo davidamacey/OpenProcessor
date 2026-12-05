@@ -55,9 +55,10 @@ const detail = (over: Partial<PhotoDetail> = {}) =>
     ...over,
   }) as unknown as PhotoDetail;
 
-const viewerOf = (d: PhotoDetail) =>
+const viewerOf = (d: PhotoDetail, preloadUrls: string[] = []) =>
   ({
     detail: d,
+    preloadUrls,
     status: 'ready',
     error: null,
     contextFailed: false,
@@ -73,9 +74,9 @@ const viewerOf = (d: PhotoDetail) =>
     refresh: vi.fn(),
   }) as unknown as PhotoViewerState;
 
-const mount = (d: PhotoDetail, onact = vi.fn()) =>
+const mount = (d: PhotoDetail, onact = vi.fn(), preloadUrls: string[] = []) =>
   mountUi(PhotoViewer, {
-    viewer: viewerOf(d),
+    viewer: viewerOf(d, preloadUrls),
     onclose: vi.fn(),
     onstep: vi.fn(),
     onact,
@@ -247,5 +248,53 @@ describe('the look-up button', () => {
     settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
     mount(detail({ panorama: 'equirectangular' }));
     await vi.waitFor(() => expect(button()).not.toBeNull());
+  });
+});
+
+describe('the viewer picture and the photos beside it', () => {
+  const requested: string[] = [];
+  beforeEach(() => {
+    requested.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal(
+      'Image',
+      class {
+        decoding = 'auto';
+        setAttribute = vi.fn();
+        set src(url: string) {
+          requested.push(url);
+        }
+      },
+    );
+  });
+
+  it('fetches the open picture first and decodes it off the main thread', () => {
+    mount(detail());
+    const img = document.querySelector('[data-testid=viewer-image]')!;
+    expect(img.getAttribute('fetchpriority')).toBe('high');
+    expect(img.getAttribute('decoding')).toBe('async');
+  });
+
+  it('loads the previews beside the open photo once the open picture has loaded, not before', () => {
+    mount(detail(), vi.fn(), ['/p/before?c=1', '/p/after?c=2']);
+    flushSync();
+    expect(requested).toEqual([]);
+    document
+      .querySelector('[data-testid=viewer-image]')!
+      .dispatchEvent(new Event('load'));
+    flushSync();
+    expect(requested).toEqual(['/p/before?c=1', '/p/after?c=2']);
   });
 });

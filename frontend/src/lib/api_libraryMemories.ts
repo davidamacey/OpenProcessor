@@ -5,6 +5,7 @@
  * bytes are never fetched here: a page requests the served `url`.
  */
 import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
+import { ApiError, structuredErrorCode } from '$lib/api_errors';
 import type {
   Featured,
   JobRefWire,
@@ -128,6 +129,32 @@ export function listMusic(signal?: AbortSignal): Promise<MusicTracks> {
  *  ranges, so it can seek). */
 export function musicAudioUrl(trackId: string): string {
   return resolveApiUrl(`${scoped()}/library/music/${id(trackId)}/audio`);
+}
+
+/** Whether a track's audio is being served: `ready`, or `fetching` while the route answers 409
+ *  `playable_not_ready` (a starter track whose file the server is still downloading). An
+ *  `<audio>` element reports neither status nor body, so a failed element asks this one byte. */
+export async function musicAudioState(
+  trackId: string,
+  signal?: AbortSignal,
+): Promise<'ready' | 'fetching'> {
+  try {
+    await apiFetch<string>(
+      `${scoped()}/library/music/${id(trackId)}/audio`,
+      { headers: { Range: 'bytes=0-0' } },
+      signal,
+    );
+    return 'ready';
+  } catch (e) {
+    if (
+      e instanceof ApiError &&
+      e.status === 409 &&
+      structuredErrorCode(e.body) === 'playable_not_ready'
+    ) {
+      return 'fetching';
+    }
+    throw e;
+  }
 }
 
 /** `POST {L}/music`: the audio file and the licence fields as one multipart form. */

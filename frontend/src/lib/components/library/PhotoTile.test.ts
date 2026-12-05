@@ -151,3 +151,29 @@ describe('PhotoTile of a Live Photo', () => {
     expect(preview.querySelector('[data-testid="tile-clip"]')).not.toBeNull();
   });
 });
+
+describe('PhotoTile thumbnail loading', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const thumb = (el: HTMLElement) => el.querySelector('img')!;
+
+  it('fetches the thumbnail of a tile on the first screen at once and with high priority', () => {
+    vi.spyOn(HTMLImageElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 300,
+    } as DOMRect);
+    const img = thumb(mountTile(photoTile('p1')));
+    expect(img.getAttribute('loading')).toBe('eager');
+    expect(img.getAttribute('fetchpriority')).toBe('high');
+    expect(img.getAttribute('decoding')).toBe('async');
+  });
+
+  it('leaves a tile far below the first screen lazy', () => {
+    vi.spyOn(HTMLImageElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 5000,
+      bottom: 5200,
+    } as DOMRect);
+    const img = thumb(mountTile(photoTile('p1')));
+    expect(img.getAttribute('loading')).toBe('lazy');
+    expect(img.hasAttribute('fetchpriority')).toBe(false);
+  });
+});
