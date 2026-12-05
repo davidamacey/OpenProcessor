@@ -102,6 +102,7 @@ CH13_PLAN_TESTS = SCRIPTS / 'ch13_plan_tests.txt'
 CH14_PLAN_TESTS = SCRIPTS / 'ch14_plan_tests.txt'
 CH15_PLAN_TESTS = SCRIPTS / 'ch15_plan_tests.txt'
 CH16_PLAN_TESTS = SCRIPTS / 'ch16_plan_tests.txt'
+CH18_PLAN_TESTS = SCRIPTS / 'ch18_plan_tests.txt'
 
 
 def test_the_shipped_plan_list_is_valid() -> None:
@@ -130,6 +131,9 @@ def test_the_shipped_plan_list_is_valid() -> None:
     assert 'tests/db/test_sharing_plans.py' in ch15
     ch16 = seed.read_plan_tests(CH16_PLAN_TESTS)
     assert 'tests/db/test_phone_plans.py' in ch16
+    # the knowledge graph's plan tests (places, holidays, groups, trips) are on their own list
+    ch18 = seed.read_plan_tests(CH18_PLAN_TESTS)
+    assert 'tests/db/test_graph_plans.py' in ch18
     lists = [
         set(names),
         set(ch4),
@@ -143,6 +147,7 @@ def test_the_shipped_plan_list_is_valid() -> None:
         set(ch14),
         set(ch15),
         set(ch16),
+        set(ch18),
     ]
     assert all(not a & b for i, a in enumerate(lists) for b in lists[i + 1 :])
     # every plan-test module is on a list a gate runs at size (a count would break each time a lane adds one)
