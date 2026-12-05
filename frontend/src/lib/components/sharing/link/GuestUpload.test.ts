@@ -40,6 +40,17 @@ describe('GuestUpload', () => {
     expect(api.putGuestName).toHaveBeenCalledWith('l1', { name: 'Grandma' });
   });
 
+  it('draws the name label as a target of at least 24 px, the box the audit measures for a field', () => {
+    const el = mountUi(GuestUpload, {
+      linkId: 'l1',
+      view: linkView({ allow_upload: true }),
+      ondone: vi.fn(),
+    });
+    expect(el.querySelector('label[for=guest-name]')!.classList.contains('min-h-6')).toBe(
+      true,
+    );
+  });
+
   it('skips the name when the visit already has one, and shows the served limits', () => {
     const el = mountUi(GuestUpload, {
       linkId: 'l1',
