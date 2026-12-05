@@ -142,7 +142,7 @@ def test_the_models_folder_is_read_only_and_never_created_by_docker(name: str) -
         if isinstance(e, dict) and e['target'] == '/models/video'
     )
     assert models['type'] == 'bind'
-    assert models['source'] == './pytorch_models/video'
+    assert models['source'] == '${OP_MODEL_CACHE_DIR:-.}/pytorch_models/video'
     assert models['read_only'] is True
     assert models['bind'] == {'create_host_path': False}
 

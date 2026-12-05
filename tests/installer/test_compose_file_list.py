@@ -30,6 +30,7 @@ OVERLAYS = (
     'faces-off',
     'data-dir',
     'triton-cards',
+    'source-roots',
     'local',
 )
 # case name -> (.env lines, overlay files present, overlays expected after the base file, in order)
@@ -44,10 +45,11 @@ CASES = {
         ['ingest-focus'],
     ),
     'local': ([], ('local',), ['local']),
+    'source-roots': ([], ('source-roots',), ['source-roots']),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off'],
-        ('faces-off', 'data-dir', 'triton-cards', 'local'),
-        ['faces-off', 'data-dir', 'triton-cards', 'local'],
+        ('faces-off', 'data-dir', 'triton-cards', 'source-roots', 'local'),
+        ['faces-off', 'data-dir', 'triton-cards', 'source-roots', 'local'],
     ),
 }
 

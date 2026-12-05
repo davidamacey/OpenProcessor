@@ -8,7 +8,10 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr pe)
+MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr pe video)
+
+# shellcheck source=bind_dirs.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 
 # An opt-in group is in no tier's list (not in MODEL_SETUP_ALL_GROUPS): only
 # `./openprocessor models install --only GROUP` builds it. identity_text: the line reader a region
@@ -43,12 +46,13 @@ model_setup_core_encoder() {
 # has encoder mobileclip (Apple's research licence, ATTRIBUTION.md). MODEL_SETUP_BOTH_ENCODERS=1
 # (the installer's --encoder both, recorded in .install/state.json) builds both sets whichever serves.
 model_setup_groups_for_tiers() {
-    local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0
+    local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0 video=0
     model_setup_faces_enabled || faces_rc=$?
     (( faces_rc == 2 )) && return 2
     encoder="$(model_setup_core_encoder)" || return 2
     [[ "$tiers" == *" core "* ]] && core=1
     [[ "$tiers" == *" curation "* ]] && curation=1
+    [[ "$tiers" == *" video "* ]] && video=1
     [[ "$encoder" == pe || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && pe=1
     [[ "$encoder" == mobileclip || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && mobileclip=1
     for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
@@ -56,11 +60,16 @@ model_setup_groups_for_tiers() {
         case "$g" in
             pe) (( curation || (core && pe) )) && echo "$g" ;;
             mobileclip) (( core && mobileclip )) && echo "$g" ;;
+            video) (( core && video )) && echo "$g" ;;
             *) (( core )) && echo "$g" ;;
         esac
     done
     return 0
 }
+
+# The video group exports the video engine's detectors as ONNX files and a manifest; the engine builds
+# its own TensorRT engines from them in its container, so the group loads no Triton model and stamps
+# no engine. Its proof is the manifest under the weights folder (OP_MODEL_CACHE_DIR/pytorch_models).
 
 # model_setup_group_models NAME -> Triton models loaded after the group
 model_setup_group_models() {
@@ -87,6 +96,7 @@ model_setup_group_outputs() {
         identity_text) echo "$m/identity_text_reader/1/model.plan" ;;
         pe) echo "$m/pe_image_encoder/1/model.plan $m/pe_crop_encoder/1/model.plan" \
             "$m/pe_text_encoder/1/model.plan" ;;
+        video) echo "$(model_cache_weights_dir "$OP_DIR")/video/manifest.json" ;;
         *) echo "" ;;
     esac
 }

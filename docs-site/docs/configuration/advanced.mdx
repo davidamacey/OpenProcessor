@@ -89,7 +89,8 @@ other images.
 |---|---|---|
 | `OP_SOURCE_ROOT` | `/data/source` | Container path item paths resolve against; must match the mount on all four services |
 | `OP_SOURCE_ROOT_HOST` | `./data/source` in a source checkout; `./data` when the installer wrote `.env` | Host side of that mount; see [Basic configuration](basic.mdx) |
-| `OP_SOURCE_PATH_ALIASES` | unset | Extra named roots, JSON object or `alias=path,...`, the leading path segment of a stored relative image path picks the root. Compose does not mount them: bind-mount each alias path into the same four services with your own compose override file |
+| `OP_SOURCE_EXTRA_ROOTS` | unset | Extra photo folders, `alias=/host/folder,...`. Mounted read-only into every service that reads sources by the generated `docker-compose.source-roots.yml` (the installer and `./openprocessor start` write it), the video engine's media roots included |
+| `OP_SOURCE_PATH_ALIASES` | unset | Extra named roots, JSON object or `alias=path,...`, the leading path segment of a stored relative image path picks the root. Derived (`alias=/data/alias`) from `OP_SOURCE_EXTRA_ROOTS`; do not set both |
 | `OP_EXPORT_KEEP_LAST` | `5` | Keep-last retention for auto-named exports under each project's exports directory; `0` keeps all |
 | `OP_STATE_DIR` | `/var/lib/openprocessor` | Persistent state; projects nest under it |
 

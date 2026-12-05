@@ -185,6 +185,7 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/bind_dirs.sh"',
         'source "${OP_DIR}/scripts/lib/install_summary.sh"',
         'source "${OP_DIR}/scripts/lib/api_ready.sh"',
+        'source "${OP_DIR}/scripts/lib/source_roots.sh"',
         'source "${OP_DIR}/scripts/lib/setup_access.sh"',
         'source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"',
         # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR

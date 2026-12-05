@@ -36,7 +36,10 @@
 #                                    digests (local-only test builds);
 #                                    OP_IMAGE_REPO picks the repo prefix
 #   OP_TIERS / --tiers               comma list of tiers, or --all
-#   OP_GPU_PLAN / --gpu-plan         triton=1,segmenter=0,vlm=2,trainer=0 (triton=0+2: PE encoder on both)
+#   OP_ACCEPT_DEEPSTREAM_LICENCE=1 / --accept-deepstream-licence   your acceptance of NVIDIA's DeepStream
+#                                    licence for the video tier: the engine image is built on this machine
+#                                    from NVIDIA's image; unattended runs leave the tier off without it
+#   OP_GPU_PLAN / --gpu-plan         triton=1,segmenter=0,vlm=2,trainer=0,video=0 (triton=0+2: PE encoder on both)
 #   GPU_PROFILE / --profile          minimal|small|standard|full
 #   OP_VLM_URL / --vlm-remote, OP_VLM_MODEL / --vlm-model,
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
@@ -47,6 +50,9 @@
 #                                    an SSD); created if missing, the store owned by uid 1000
 #   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
 #                                    (absolute; mounted read-only at /data/source)
+#   OP_SOURCE_EXTRA_ROOTS / --extra-source-root ALIAS=DIR   more photo folders, alias=/host/folder (the flag
+#                                    repeats; the variable is a comma list): each is mounted read-only into
+#                                    every service that reads sources (docker-compose.source-roots.yml)
 #   OP_MODEL_CACHE_DIR / --model-cache DIR   the one host folder for the downloaded model files: the
 #                                    Hugging Face hub cache, the vLLM cache and the source weights
 #                                    (absolute or relative to the install dir; default ./cache and
@@ -106,7 +112,7 @@ EXIT_VERIFY=7
 EXIT_HEALTH=8
 EXIT_CONSENT=9
 
-TIER_LIST=(core curation segmenter vlm trainer cropwright render)
+TIER_LIST=(core curation segmenter vlm trainer cropwright render video)
 RETIRED_CONTROL_PLANE_ONLY="--control-plane-only (and OP_CONTROL_PLANE_ONLY) no longer exists in 0.7.0: every service needs its dependencies and the API refuses to start without Triton. Install on a machine with an NVIDIA GPU and the NVIDIA container runtime (there is no CPU inference path); an install made with the flag cannot be upgraded, so reinstall on a GPU host or stay on 0.6.0."
 
 # --- Logging (self-contained: nothing is sourced before the release is verified) ---
@@ -796,7 +802,7 @@ tier_implies() {
     case "$1" in
         curation) echo "core" ;;
         segmenter|vlm|trainer) echo "core curation" ;;
-        cropwright|render) echo "core" ;;
+        cropwright|render|video) echo "core" ;;
         *) echo "" ;;
     esac
 }
@@ -1089,7 +1095,7 @@ recommend_plan() {
         n=$((n + 1))
     done <<< "$gpus"
 
-    local tri="" vlm="" seg="" trn="" profile="" inst=1 single=0 tri_explicit=0
+    local tri="" vlm="" seg="" trn="" vid="" profile="" inst=1 single=0 tri_explicit=0
     local -a pe_extra=()
     local -a usable=()
     for (( i = 0; i < n; i++ )); do
@@ -1205,8 +1211,9 @@ recommend_plan() {
                 segmenter) seg=${pos[$val]} ;;
                 vlm) vlm=${pos[$val]} ;;
                 trainer|evaluator) trn=${pos[$val]} ;;
+                video) vid=${pos[$val]} ;;
                 *)
-                    _plan_refuse "$n" "--gpu-plan: unknown key '${key}' (triton, segmenter, vlm, trainer)" || return 1 ;;
+                    _plan_refuse "$n" "--gpu-plan: unknown key '${key}' (triton, segmenter, vlm, trainer, video)" || return 1 ;;
             esac
         done
         single=0
@@ -1272,6 +1279,9 @@ recommend_plan() {
         allowed[trainer]=1
     fi
     allowed[cropwright]=1
+    # The video engine decodes on the media card's NVDEC (MEDIA_GPU_ID); a card without NVDEC fails at its own start.
+    allowed[video]=1
+    [[ -n "$vid" ]] || vid=$seg
     # The render worker encodes on the media card (MEDIA_GPU_ID, libx264 when NVENC is absent): no VRAM floor.
     allowed[render]=1
 
@@ -1432,6 +1442,7 @@ recommend_plan() {
     echo "VLM_GPU_ID=${ids[vlm]}"
     echo "EVALUATOR_GPU_ID=${ids[trn]}"
     echo "MEDIA_GPU_ID=${ids[seg]}"
+    echo "VIDEO_ENGINE_0_GPU_ID=${ids[vid]}"
     echo "OP_TRAIN_GPU_ORDER=${ids[trn]}"
     echo "OP_TRAIN_DEFAULT_GPUS=${ids[trn]}"
     echo "OP_GPU_ALLOWED_IDS=${allowed_ids}"
@@ -1919,6 +1930,80 @@ require_mobileclip_consent() {
     [[ "$reply" == accept ]] || die "licence not accepted; nothing was installed (re-run with a larger GPU, or --encoder mobileclip to accept it)" "$EXIT_CONSENT"
 }
 
+# --- The video tier: NVIDIA's licence, the image built on this machine, the media roots ---
+
+# video_engine_image: the image the engine runs (OP_VIDEO_ENGINE_IMAGE of .env, else docker-compose.yml's
+# default tag); it is built here, never pulled. Defined in the installer, not the library, because a rollback
+# pulls images with the running installer while the restored library may be older.
+video_engine_image() {
+    local v
+    v="$(read_env_var "$ENV_FILE" OP_VIDEO_ENGINE_IMAGE 2>/dev/null || true)"
+    echo "${v:-openprocessor-video-engine:local}"
+}
+
+# video_engine_licence_words: what the person accepts before the engine image is built on this machine.
+video_engine_licence_words() {
+    cat <<'WORDS'
+The video engine is built on NVIDIA's DeepStream container image, which is under NVIDIA's own licence
+(the DeepStream container licence and SDK supplement), not under OpenProcessor's. That licence governs
+redistribution, so OpenProcessor never publishes this image: it is built here, on your machine, from
+NVIDIA's pinned image (ghcr.io/nvidia/deepstream), and stays here. Two terms to know: you may not
+publish benchmark results of DeepStream without NVIDIA's written permission, and the DeepStream parts
+may not be placed under an open-source licence. Read the licence in the image, and in
+docs/research/video_engine.md of the source, before you accept. The build downloads about 10 GB.
+WORDS
+}
+
+# video_tier_drop: leave the video tier out of SELECTED_TIERS.
+video_tier_drop() {
+    local t kept=()
+    for t in $SELECTED_TIERS; do [[ "$t" == video ]] || kept+=("$t"); done
+    SELECTED_TIERS="${kept[*]}"
+}
+
+# video_licence_gate: the video engine image is built here from NVIDIA's DeepStream container and never
+# published. Without a recorded acceptance (.install/deepstream_licence_accepted), --accept-deepstream-licence
+# or the typed word `accept` is needed; no acceptance leaves the tier off with a message, never fails the
+# install (--all and the "Everything" choice name the tier too).
+video_licence_gate() {
+    _has_tier video || return 0
+    local marker="${OP_DIR}/.install/deepstream_licence_accepted" reply=""
+    if [[ "$OP_ACCEPT_DEEPSTREAM_LICENCE" != 1 && ! -f "$marker" ]]; then
+        if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
+            log_warn "video tier left off: it builds its engine image from NVIDIA's DeepStream container on this machine, and that needs your acceptance of NVIDIA's licence. Re-run with --accept-deepstream-licence (or OP_ACCEPT_DEEPSTREAM_LICENCE=1) to add it"
+            video_tier_drop
+            return 0
+        fi
+        video_engine_licence_words >&2
+        prompt_line reply "Type 'accept' to build the video engine here (anything else leaves video analysis off): " "--accept-deepstream-licence"
+        if [[ "$reply" != accept ]]; then
+            log_warn "video tier left off: the DeepStream licence was not accepted. Videos are registered and played, but not analysed; re-run with --tiers ...,video to add it later"
+            video_tier_drop
+            return 0
+        fi
+    fi
+    ( umask 077; date -u +%Y-%m-%dT%H:%M:%SZ > "$marker" )
+}
+
+# build_video_engine_image: `docker build` of the engine from the sources the release ships, tagged as the
+# image compose runs (never pulled, never pushed). The layer cache makes a repeat run quick.
+build_video_engine_image() {
+    _has_tier video || return 0
+    local image
+    image="$(video_engine_image)"
+    [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" && -d "${OP_DIR}/native/video_engine" ]] \
+        || die "this install has no video engine sources (docker/video-engine, native/video_engine): install a release that ships them" "$EXIT_VERIFY"
+    log_step "Video engine image (built here from NVIDIA's DeepStream container; about 10 GB, a few minutes)"
+    (cd "$OP_DIR" && docker_mut build -f docker/video-engine/Dockerfile \
+        --build-context engine_src=native/video_engine --target runtime -t "$image" docker/video-engine) \
+        || die "building the video engine image failed; the same step by hand: cd ${OP_REAL_DIR} && docker build -f docker/video-engine/Dockerfile --build-context engine_src=native/video_engine --target runtime -t ${image} docker/video-engine" "$EXIT_DOCKER"
+}
+
+# video_models_ready: the detectors' manifest (pytorch_models/video/manifest.json under the model cache) exists.
+video_models_ready() {
+    [[ -f "$(model_cache_weights_dir "$OP_DIR")/video/manifest.json" ]]
+}
+
 # --- 7. Security: bind address and external VLM consent ---
 LINK_REACH_SENTENCE="Anyone who holds a share link you make can open it from wherever this address is reachable."
 require_bind_consent() {
@@ -2319,6 +2404,8 @@ pull_images() {
     local images=() img missing=() out
     out="$(compose_image_refs)" || die "compose config --images failed"
     mapfile -t images <<< "$out"
+    # The video engine's image is built on this machine (build_video_engine_image): never pulled, never in images.lock.
+    mapfile -t images < <(printf '%s\n' "${images[@]}" | grep -vxF -- "$(video_engine_image)" || true)
     ACTIVE_IMAGES=("${images[@]}")
     for img in "${images[@]}"; do
         [[ -z "$img" ]] && continue
@@ -2904,8 +2991,12 @@ Usage: setup-openprocessor.sh [options]
   --branch REF            testing install from a branch head (not reproducible)
   --image-tag TAG         run images by tag (OP_IMAGE_REPO prefix) instead of images.lock digests
   --release-dir DIR       install from locally built release assets (still checksum-verified)
-  --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render
-  --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0
+  --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render,video
+  --accept-deepstream-licence
+                          the video tier builds its engine image on this machine from NVIDIA's DeepStream
+                          container (never published): this is your acceptance of NVIDIA's licence; an
+                          unattended run without it leaves the tier off
+  --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0,video=0
                           (triton=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|full (Triton instance profile)
   --encoder pe|mobileclip|both
@@ -2922,6 +3013,9 @@ Usage: setup-openprocessor.sh [options]
   --port-base N           shift the 46xx port block to N..N+14
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
+  --extra-source-root ALIAS=DIR
+                          one more photo folder (a second drive, a share), read-only in every service that
+                          reads sources; repeat it for each folder (OP_SOURCE_EXTRA_ROOTS lists them in .env)
   --model-cache DIR       one host folder for the downloaded model files (the hub cache, the
                           vLLM cache and the weights); installs naming it share one copy
   --offline-models        no model call reaches the Hugging Face hub (needs the pinned models cached)
@@ -2988,6 +3082,7 @@ parse_args() {
     OP_IMAGE_REPO_GIVEN="${OP_IMAGE_REPO:-}"
     OP_IMAGE_REPO="${OP_IMAGE_REPO:-$OP_IMAGE_NAMESPACE}"
     OP_GPU_PLAN="${OP_GPU_PLAN:-}"
+    OP_ACCEPT_DEEPSTREAM_LICENCE="${OP_ACCEPT_DEEPSTREAM_LICENCE:-0}"
     GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
     ENCODER_FLAG=""
     SERVE_FLAG=""
@@ -3001,6 +3096,7 @@ parse_args() {
     OP_PORT_BASE="${OP_PORT_BASE:-}"
     OP_DATA_DIR="${OP_DATA_DIR:-}"
     OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
+    OP_SOURCE_EXTRA_ROOTS="${OP_SOURCE_EXTRA_ROOTS:-}"
     OP_MODEL_CACHE_DIR="${OP_MODEL_CACHE_DIR:-}"
     OP_OFFLINE_MODELS=0
     _OP_PROJECT_FLAG="${OP_PROJECT:-}"
@@ -3010,7 +3106,7 @@ parse_args() {
     OP_SKIP_MODELS=0; OP_NO_START=0; OP_FORCE=0; OP_PURGE_VOLUMES=0; OP_PURGE_DATA=0
     OP_REMOVE_IMAGES=0; OP_RESET_HF_TOKEN=0; OP_FORCE_EXISTING_DIR=0; OP_LOCAL_ONLY=0; OP_LAN=0
     OP_TLS_CERT_FILE="${OP_TLS_CERT_FILE:-}"; OP_TLS_KEY_FILE="${OP_TLS_KEY_FILE:-}"
-    local yes=0
+    local yes=0 extra_roots_flags=""
 
     while [[ $# -gt 0 ]]; do
         # shellcheck disable=SC2034 # OP_LOCAL_ONLY and OP_LAN are read by choose_cropwright_bind (scripts/lib/cropwright_access.sh)
@@ -3023,6 +3119,7 @@ parse_args() {
             --release-dir) need_arg "$@"; OP_RELEASE_DIR="$2"; shift 2 ;;
             --tiers) need_arg "$@"; OP_TIERS="$2"; shift 2 ;;
             --all) OP_TIERS="$(IFS=,; echo "${TIER_LIST[*]}")"; shift ;;
+            --accept-deepstream-licence) OP_ACCEPT_DEEPSTREAM_LICENCE=1; shift ;;
             --gpu-plan) need_arg "$@"; OP_GPU_PLAN="$2"; shift 2 ;;
             --profile) need_arg "$@"; GPU_PROFILE_FLAG="$2"; shift 2 ;;
             --encoder) need_arg "$@"; ENCODER_FLAG="$2"; shift 2 ;;
@@ -3040,6 +3137,7 @@ parse_args() {
             --port-base) need_arg "$@"; OP_PORT_BASE="$2"; shift 2 ;;
             --data-dir) need_arg "$@"; OP_DATA_DIR="$2"; shift 2 ;;
             --source-root) need_arg "$@"; OP_SOURCE_ROOT_HOST="$2"; shift 2 ;;
+            --extra-source-root) need_arg "$@"; OP_SOURCE_EXTRA_ROOTS="${extra_roots_flags:+${extra_roots_flags},}$2"; extra_roots_flags="$OP_SOURCE_EXTRA_ROOTS"; shift 2 ;;
             --model-cache) need_arg "$@"; OP_MODEL_CACHE_DIR="$2"; shift 2 ;;
             --offline-models) OP_OFFLINE_MODELS=1; shift ;;
             --with-monitoring) mon=1; shift ;;
@@ -3235,12 +3333,13 @@ print_gpu_plan() {
     local SELECTED_TIERS
     SELECTED_TIERS="$(plan_get "$plan" tiers)"
     SELECTED_TIERS="${SELECTED_TIERS//,/ }"
-    for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER GPU_PROFILE SEGMENTER_INSTANCES VLM_CATALOG_ID vlm_available_gb; do
+    for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER VIDEO_ENGINE_0_GPU_ID GPU_PROFILE SEGMENTER_INSTANCES VLM_CATALOG_ID vlm_available_gb; do
         # A service whose tier is off is not placed: the plan names it on the OFF line only.
         case "$key" in
             SEGMENTER_*) _has_tier segmenter || continue ;;
             VLM_*|vlm_*) _has_tier vlm || continue ;;
             OP_TRAIN_GPU_ORDER) _has_tier trainer || continue ;;
+            VIDEO_ENGINE_0_GPU_ID) _has_tier video || continue ;;
         esac
         # A refused plan carries only what it knows; it prints those keys, not empty ones.
         [[ -n "$refused" && -z "$(plan_get "$plan" "$key")" ]] && continue
@@ -3387,6 +3486,7 @@ disk_preflight() {
     _has_tier segmenter && image_gb=$((image_gb + 11))
     _has_tier vlm && image_gb=$((image_gb + 34))
     _has_tier trainer && image_gb=$((image_gb + 29))
+    _has_tier video && image_gb=$((image_gb + 12))
     estimate=$((image_gb + headroom))
     [[ "$DIR_STATE" == owned ]] && present="$(installed_gb "$OP_REAL_DIR")"
 
@@ -3601,6 +3701,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/install_summary.sh"
     # shellcheck source=scripts/lib/api_ready.sh
     source "${OP_DIR}/scripts/lib/api_ready.sh"
+    # shellcheck source=scripts/lib/source_roots.sh
+    source "${OP_DIR}/scripts/lib/source_roots.sh"
     # shellcheck source=scripts/lib/setup_access.sh
     source "${OP_DIR}/scripts/lib/setup_access.sh"
     refuse_retired_env "$ENV_FILE"
@@ -3718,10 +3820,11 @@ do_install() {
         fi
     fi
     SELECTED_TIERS="$(tiers_close_dependencies "$(plan_get "$plan" tiers)")"
+    video_licence_gate
     VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
     local key val
     for key in TRITON_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
-            OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE \
+            OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
             OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS SEGMENTER_INSTANCES; do
         val="$(plan_get "$plan" "$key")"
@@ -3805,12 +3908,17 @@ do_install() {
         case "$t" in
             curation|segmenter|vlm|cropwright|render) profiles+=("$t") ;;
             trainer) profiles+=(training) ;;
+            video) profiles+=(video) ;;
         esac
     done
     [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
     [[ "$STORAGE_MODE" == local-s3 ]] && profiles+=(s3local)
     env_set COMPOSE_PROFILES "$(IFS=,; echo "${profiles[*]:-}")"
     env_set OP_TIERS "${SELECTED_TIERS// /,}"
+    if _has_tier video; then
+        env_set OP_VIDEO_ANALYSE on
+        env_set_default OP_VIDEO_ENGINE_URLS video-engine-0:50051
+    fi
     host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
     if [[ -n "$OP_SOURCE_ROOT_HOST" ]]; then
         [[ -d "$OP_SOURCE_ROOT_HOST" ]] || log_warn "--source-root ${OP_SOURCE_ROOT_HOST} is not a directory yet; the API reads photos from it once it exists"
@@ -3819,6 +3927,16 @@ do_install() {
         # The default is the folder an earlier --source-root recorded, else ./data: a re-run must not
         # turn the recorded value back into the template default.
         env_set_default OP_SOURCE_ROOT_HOST "$(read_env_var "${OP_DIR}/.install/managed.env" OP_SOURCE_ROOT_HOST || echo ./data)"
+    fi
+    # More photo folders: one list in .env (OP_SOURCE_EXTRA_ROOTS); source_roots_write below mounts each into
+    # every service that reads sources. A re-run without the option keeps the installed list.
+    if [[ -n "$OP_SOURCE_EXTRA_ROOTS" ]]; then
+        local extra_alias extra_dir extra_list
+        extra_list="$(source_roots_list "$OP_SOURCE_EXTRA_ROOTS")" || die "--extra-source-root / OP_SOURCE_EXTRA_ROOTS is not usable" "$EXIT_USAGE"
+        while IFS=$'\t' read -r extra_alias extra_dir; do
+            [[ -d "$extra_dir" ]] || log_warn "--extra-source-root ${extra_alias}=${extra_dir} is not a directory yet; the services read photos from it once it exists"
+        done <<<"$extra_list"
+        env_set OP_SOURCE_EXTRA_ROOTS "$OP_SOURCE_EXTRA_ROOTS"
     fi
     # The API's /models/status sam3 row and the segmenter leg read this (#113).
     _has_tier segmenter && env_set_default OP_SEGMENTER_URL http://segmenter:8000
@@ -3847,6 +3965,7 @@ do_install() {
     else
         model_cache_make_dirs "$OP_DIR" || die "could not create the model cache folders"
     fi
+    source_roots_write "$OP_DIR" || die "could not write the extra source roots (OP_SOURCE_EXTRA_ROOTS)" "$EXIT_VERIFY"
     assert_compose_config
     # A text-only fix of a config an older install damaged: configuration, so every path keeps it
     # (--no-start, --skip-models; --dry-run only prints).
@@ -3867,9 +3986,10 @@ do_install() {
     log_step "Images"
     pull_images
     verify_image_digests
+    build_video_engine_image
     state_write
     local ids=()
-    mapfile -t ids < <(for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER; do
+    mapfile -t ids < <(for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER $(_has_tier video && echo VIDEO_ENGINE_0_GPU_ID); do
         read_env_var "$ENV_FILE" "$key"; done | tr ',' '\n' | sort -u)
     gpu_container_probe "${ids[@]}"
 
@@ -3950,7 +4070,13 @@ do_install() {
     # --- up + health ----------------------------------------------------------
     log_step "Start"
     local gate=(); [[ "$OP_SKIP_MODELS" == 1 ]] && gate=(--no-deps) # the API is 503 until models exist: do not gate dependents on it
+    # The engine mounts its detectors with create_host_path: false, so it cannot start before they exist.
+    if _has_tier video && ! video_models_ready; then
+        gate+=(--scale video-engine-0=0)
+        log_warn "the video engine is not started: its detector models are missing (the video model group did not run or failed). Run ./openprocessor models install --only video, then ./openprocessor start"
+    fi
     dc up -d --remove-orphans ${gate[@]+"${gate[@]}"} || die "compose up failed"
+    _has_tier video && log_info "video engine: it builds its TensorRT models on the first start (a few minutes); ./openprocessor status shows it healthy when it is ready"
     local health_rc=0
     run_health || health_rc=1
     if [[ "$OP_SAMPLE_DATA" == 1 ]]; then

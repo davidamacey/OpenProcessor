@@ -46,3 +46,7 @@ docker-compose.faces-off.yml	optional
 docker-compose.data-dir.yml	optional
 scripts/lib/data_dir.sh
 scripts/lib/compose_files.sh
+scripts/lib/source_roots.sh
+docker/video-engine/Dockerfile
+docker/video-engine/entrypoint.sh
+native/video_engine/**
