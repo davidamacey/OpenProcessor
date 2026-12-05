@@ -8,7 +8,10 @@ resumes), only counts the new photos that could join a saved one (``n_new_photos
 to the cap of suggested ones, every other candidate best first by its own facts, at most
 :data:`MAX_NEW_PER_BUILD` a build. A candidate of a kind of
 :data:`~src.domain.memory_catalogue.CATALOGUE_ORDER` whose photos a stored memory of an earlier kind already
-holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). A trip
+holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). A stored
+memory whose rebuild is not written (a twin, too few distinct moments, no eligible photo) and that was made under
+an older version of the rules (:data:`GENERATOR_VERSION`) is retired at once, with its reason, instead of keeping
+the picks the old rules made. A trip
 or an event whose stored memory carries a subject no candidate has any more (the events were cut anew) is
 reconciled first (:mod:`~src.services.library.memories.supersede`): a new candidate takes the untouched memory
 over, a duplicate is handed to the clean-up. Making is not offering: which memories are shown on a day is the daily
@@ -19,7 +22,7 @@ whole memories.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import (
@@ -33,7 +36,17 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
 from src.domain.graph_triggers import KNOWN_BASES
 from src.domain.meaning_evidence import leader, supported
-from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin, yields_to
+from src.domain.memory_catalogue import (
+    DUPLICATE,
+    NO_PHOTOS,
+    RE_CUT_KINDS,
+    SHARES_PHOTOS,
+    TOO_FEW_MOMENTS,
+    earlier_kinds,
+    is_twin,
+    rules_are_older,
+    yields_to,
+)
 from src.domain.memory_selection import Selection, Shot, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
@@ -79,7 +92,7 @@ if TYPE_CHECKING:
     from src.services.library.memories.eligibility import Eligibility
 
 _LOG = logging.getLogger(__name__)
-GENERATOR_VERSION = 'memories/5'
+GENERATOR_VERSION = 'memories/6'
 WRITTEN: Final = 'written'
 EMPTY: Final = 'empty'
 """No eligible photo is left for the candidate."""
@@ -87,6 +100,9 @@ TWIN: Final = 'twin'
 """A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
 DULL: Final = 'dull'
 """Too few distinct moments (look-alikes and bursts thinned) to be a memory, or none that can be its cover."""
+RETIRING: Final = {DULL: TOO_FEW_MOMENTS, TWIN: SHARES_PHOTOS, EMPTY: NO_PHOTOS}
+"""Why a rebuild that is not written retires a memory made under older rules: a rebuild that is written re-picks
+it, and one made under the current rules is kept as it is until the clean-up's own age rule."""
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 MEANING_KINDS = ('event_kind', 'theme')
@@ -111,9 +127,10 @@ class KindResult:
     """Every candidate of the slice was seen (no cancel): only then does the clean-up know tonight's."""
     present: frozenset[str] = frozenset()
     """The subjects of tonight's candidates, twins left out: the clean-up keeps their memories."""
-    superseded: frozenset[int] = frozenset()
-    """The stored memories a candidate of tonight replaces (:mod:`~src.services.library.memories.supersede`):
-    the clean-up deletes them whatever their age."""
+    retired: Mapping[int, str] = field(default_factory=dict)
+    """``entity key: reason`` of the stored memories the clean-up deletes whatever their age: the ones a candidate
+    of tonight replaces (:mod:`~src.services.library.memories.supersede`) and the ones made under older rules
+    that the rules in force no longer make (:data:`RETIRING`)."""
 
 
 def _weights(profile: MemoriesProfileBody) -> scoring.Weights:
@@ -423,6 +440,7 @@ async def _plan(
         ),
         spans,
     )
+    c = _spanning_picks(c, chosen)
     view = await _meaning_view(session, loaded, c, language, profile.theme_evidence)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
     facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
@@ -439,6 +457,15 @@ async def _plan(
     return Draft(
         c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms, subjects
     )
+
+
+def _spanning_picks(c: Candidate, chosen: Selection) -> Candidate:
+    """The candidate of a person's memory is made on the build day (it is about all the years of the person); the
+    memory's period is the days its picks span. Every other kind's period is a fact of its candidate."""
+    if c.kind != 'person' or not chosen.picks:
+        return c
+    days = [p.shot.taken.date() for p in chosen.picks]
+    return replace(c, period_start=min(days), period_end=max(days))
 
 
 def _routine(c: Candidate) -> bool:
@@ -805,6 +832,7 @@ async def build_kind(
     created = rebuilt = 0
     twins: set[str] = set()
     dull: set[str] = set()
+    retired = dict.fromkeys(t.superseded, DUPLICATE)
     bounded = False
     finished = True
     for c in t.todo:
@@ -821,6 +849,12 @@ async def build_kind(
         elif outcome == DULL:
             dull.add(c.subject)
         if outcome != WRITTEN:
+            if (
+                existing is not None
+                and outcome in RETIRING
+                and rules_are_older(existing.generator_version, GENERATOR_VERSION)
+            ):
+                retired[existing.entity_key] = RETIRING[outcome]
             continue
         if existing is None:
             created += 1
@@ -851,7 +885,7 @@ async def build_kind(
         len(twins),
         finished,
         frozenset(t.subjects - twins - dull),
-        t.superseded,
+        retired,
     )
 
 

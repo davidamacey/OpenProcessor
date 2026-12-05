@@ -75,6 +75,8 @@ class StoredMemory:
     stage: str = 'ready'
     ready_at: dt.datetime | None = None
     built_at: dt.datetime | None = None
+    generator_version: str = ''
+    """The rules the memory was made under (``memories/<n>``); empty when unknown."""
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,8 @@ async def stored_page(
     rows = await session.execute(
         text(
             "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "
-            'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at FROM memory_details d '
+            'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at, d.generator_version '
+            'FROM memory_details d '
             'CROSS JOIN LATERAL (SELECT e.state FROM entity_state e '
             'WHERE e.entity_key = d.entity_key LIMIT 1) s '
             'WHERE d.project_id = :project AND d.kind = :kind '
@@ -365,7 +368,7 @@ DELETE_CLEANABLE_SQL = text(
     'DELETE FROM entities e USING memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
     'WHERE e.entity_key = d.entity_key AND e.project_id = :project '
     f'AND e.entity_key = ANY(CAST(:keys AS bigint[])) AND {_MAY_CLEAN} '  # nosec B608  constant fragment; values are bound
-    'RETURNING e.entity_key, d.kind'
+    'RETURNING e.entity_key, e.entity_id, d.kind'
 )
 
 
@@ -379,16 +382,25 @@ async def lock_cleanable(
     return [int(r.entity_key) for r in rows]
 
 
+@dataclass(frozen=True)
+class GoneMemory:
+    """A memory the clean-up deleted: its key, the id it was served under, and its kind."""
+
+    entity_key: int
+    memory_id: uuid.UUID
+    kind: str
+
+
 async def delete_cleanable(
     session: AsyncSession, project: uuid.UUID, terms: CleanTerms, keys: Sequence[int]
-) -> list[tuple[int, str]]:
-    """Delete those of the locked ``keys`` the rule still lets go (statement C3); ``(key, kind)`` of each."""
+) -> list[GoneMemory]:
+    """Delete those of the locked ``keys`` the rule still lets go (statement C3); each one gone."""
     if not keys:
         return []
     rows = await session.execute(
         DELETE_CLEANABLE_SQL, {**terms.params(project), 'keys': list(keys)}
     )
-    return [(int(r.entity_key), str(r.kind)) for r in rows]
+    return [GoneMemory(int(r.entity_key), r.entity_id, str(r.kind)) for r in rows]
 
 
 async def mark_seen(

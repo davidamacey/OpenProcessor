@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
 JOB_KIND: Final = 'library_memories_build'
 JOB_LABEL: Final = 'Make memories'
+MAX_REMOVED_LISTED: Final = 500
+"""The most removed memories the job's result names; ``cleaned`` counts every one."""
 
 
 async def memories_enabled(session: AsyncSession, project: uuid.UUID) -> bool:
@@ -75,7 +77,9 @@ async def start_build(
 async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
     """``library_memories_build``: one slice per kind in :data:`PRODUCERS` order, then the clean-up.
     The result counts what was made and rebuilt, the kinds that stopped at the bound of new memories
-    (``bounded``) and the memories cleaned per kind (``cleaned``, left out when nothing was cleaned)."""
+    (``bounded``), the memories cleaned per kind (``cleaned``) and each memory removed with the reason it went
+    (``removed``: ``memory_id``, ``kind`` and ``reason``, at most :data:`MAX_REMOVED_LISTED`; both left out when the
+    clean-up did not run)."""
     wanted = set(ctx.params.get('kinds') or [kind for kind, _producer in PRODUCERS])
     totals: dict[str, Any] = {'created': 0, 'rebuilt': 0, 'kinds': [], 'bounded': []}
     async with bound_job_project(ctx) as project:
@@ -106,13 +110,18 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
             results.append(result)
             await ctx.progress(done + 1, len(slices), 'memories', totals)
         if len(results) == len(slices) and all(r.finished for r in results) and not ctx.cancelled():
-            totals['cleaned'] = await clean_memories(
+            cleaned = await clean_memories(
                 project,
                 [r.kind for r in results],
                 [s for r in results for s in r.present],
-                superseded=[key for r in results for key in r.superseded],
+                retired={key: why for r in results for key, why in r.retired.items()},
                 now=dt.datetime.now(dt.UTC),
             )
+            totals['cleaned'] = cleaned.counts
+            totals['removed'] = [
+                {'memory_id': str(r.memory_id), 'kind': r.kind, 'reason': r.reason}
+                for r in cleaned.removed[:MAX_REMOVED_LISTED]
+            ]
     return totals
 
 

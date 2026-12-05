@@ -10,6 +10,7 @@ from src.domain.memory_catalogue import (
     Supersession,
     earlier_kinds,
     is_twin,
+    rules_are_older,
     supersession,
     yields_to,
 )
@@ -154,3 +155,12 @@ def test_a_primary_kind_yields_to_nothing_and_no_kind_yields_to_itself() -> None
         assert kind not in yields_to(kind)
     assert not set(PRIMARY_KINDS) & set(AGGREGATE_KINDS)
     assert set(CATALOGUE_ORDER) <= {*PRIMARY_KINDS, *AGGREGATE_KINDS}
+
+
+def test_a_memory_made_under_an_older_version_of_the_rules_is_older() -> None:
+    assert rules_are_older('memories/4', 'memories/5')
+    assert rules_are_older('memories/5', 'memories/12')  # numbers, not text
+    assert not rules_are_older('memories/5', 'memories/5')
+    assert not rules_are_older('memories/6', 'memories/5')
+    assert rules_are_older('', 'memories/5')  # a version nobody can read is not trusted
+    assert rules_are_older('memories/x', 'memories/5')
