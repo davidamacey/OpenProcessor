@@ -29,7 +29,7 @@ from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 GOOD = '10.0.0.9'
 EVIL = '10.0.0.66'  # also private/allowed by policy: only the pin can tell the two apart
 METADATA = '169.254.169.254'
-CALL_BUDGET_S = 15.0  # one selection-path test with DNS failing (about 3 s here); a retry loop hits the 30 s timeout
+SLEEP_BUDGET_S = 10.0  # the most sleep one selection-path test asks for with DNS failing (3 s today); a retry loop backs off for longer
 
 
 class _Dns:
@@ -410,8 +410,6 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
             '30',
             '-p',
             'no:cacheprovider',
-            '--durations=0',
-            '--durations-min=0',
             str(here / 'test_vlm_selection_paths.py'),
         ],
         env=env,
@@ -422,8 +420,8 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
         cwd=here.parent.parent,
     )
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
-    # Each test's own run, not interpreter start-up and imports on a shared host: a retry loop
-    # against an unreachable address shows up as a slow call phase.
-    calls = [float(m.group(1)) for m in re.finditer(r'^([\d.]+)s call ', done.stdout, re.MULTILINE)]
-    assert calls, done.stdout[-3000:]
-    assert max(calls) < CALL_BUDGET_S, sorted(calls)[-5:]
+    # The sleep a test asked for, not its wall time: a retry loop against an unreachable address backs
+    # off by sleeping, and the requested time does not stretch on a loaded host.
+    found = re.search(r'^MAX_SLEEP_S ([\d.]+)$', done.stdout, re.MULTILINE)
+    assert found, done.stdout[-3000:]
+    assert float(found.group(1)) < SLEEP_BUDGET_S, found.group(0)
