@@ -17,7 +17,7 @@ def test_the_empty_body_holds_the_numbers_of_the_plan() -> None:
     body = MemoriesProfileBody.model_validate({})
     assert (body.period_min_photos_month, body.period_min_photos_year) == (80, 300)
     assert body.period_max_suggested == 12
-    assert body.selection.diversity == 0.5
+    assert body.selection.diversity == 0.3
     assert body.surfacing.max_new_per_day == 3
     assert body.minimums.on_this_day == 8
 

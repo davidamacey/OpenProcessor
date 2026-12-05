@@ -64,6 +64,9 @@ def _bound(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(job.document, 'load_set', none)
+    monkeypatch.setattr(
+        job, 'look_model', none
+    )  # the look model has its own tests; it needs the text tower
 
 
 def _builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:

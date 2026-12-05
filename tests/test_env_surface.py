@@ -103,6 +103,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # shell/compose-only var: docker-compose.data-dir.yml's ${OP_DATA_DIR} and scripts/lib/data_dir.sh
     # (the CLI's start check) are the readers, not Python code.
     'OP_DATA_DIR',
+    # shell-only var: the `openprocessor` CLI and setup-openprocessor.sh (repo root, outside the scanned roots) read it
+    # and write docker-compose.source-roots.yml from it; compose then feeds the services' own OP_SOURCE_PATH_ALIASES.
+    'OP_SOURCE_EXTRA_ROOTS',
     # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
     # so a git worktree can share the main checkout's secrets folder.
     'OP_SECRETS_DIR',

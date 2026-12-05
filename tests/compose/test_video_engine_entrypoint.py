@@ -74,6 +74,7 @@ def _run(tmp_path: Path, args: list[str], **env: str) -> Run:
         'VE_GRPC_PORT': '50051',
         'VE_METRICS_PORT': '8002',
         'VE_DRAIN_SECONDS': '30',
+        'VE_IDLE_SECONDS': '600',
         'GST_REGISTRY': str(registry),
         'CUDA_VERSION': '13.2.0.046',
         'FAKE_CALLS': str(calls),
@@ -113,6 +114,7 @@ def test_serve_builds_then_serves_with_the_flags_from_the_environment(tmp_path: 
     assert _flag(serve, '--listen') == '0.0.0.0:50051'
     assert _flag(serve, '--metrics-listen') == '0.0.0.0:8002'
     assert _flag(serve, '--drain-seconds') == '30'
+    assert _flag(serve, '--idle-timeout-seconds') == '600'
     roots = [a for a in serve.split() if a.startswith('--media-root=')]
     assert roots == [
         '--media-root=/data/store',
