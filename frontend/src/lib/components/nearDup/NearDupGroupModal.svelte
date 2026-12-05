@@ -103,7 +103,7 @@
         ),
       )}
     >
-      Open in Workspace
+      Open in workspace
     </a>
     <button type="button" class="btn-sm" onclick={onclose}>Close</button>
   </header>

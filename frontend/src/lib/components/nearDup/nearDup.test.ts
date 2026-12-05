@@ -270,6 +270,22 @@ describe('NearDupLeakGroupsTable', () => {
     ctl.dispose();
   });
 
+  it('names a group by its size, keeps the id behind a copy button and sizes the link as a button', async () => {
+    vi.mocked(api.listNearDupGroups).mockResolvedValue({
+      items: [group('11111111-1111-1111-1111-111111111111', { size: 4 })],
+      next_cursor: null,
+      empty_reason: null,
+      empty_title: null,
+    });
+    const ctl = await render();
+    await settle(() => expect(qa('near-dup-group-workspace')).toHaveLength(1));
+    expect(target.textContent).toContain('Group of 4');
+    expect(target.textContent).not.toContain('11111111-1111');
+    expect(qa('copy-id-open')).toHaveLength(1);
+    expect(q('near-dup-group-workspace')!.classList.contains('btn-sm')).toBe(true);
+    ctl.dispose();
+  });
+
   it('reads the next groups by itself, once at a time, and keeps the rows when a page fails', async () => {
     let release: (v: unknown) => void = () => {};
     vi.mocked(api.listNearDupGroups)

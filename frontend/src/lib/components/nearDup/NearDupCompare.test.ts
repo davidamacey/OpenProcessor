@@ -121,6 +121,12 @@ describe('the compare gallery', () => {
     expect(document.body.textContent).not.toContain('Cosine to representative');
   });
 
+  it('says "Open in workspace" in sentence case', async () => {
+    open({ onkept: () => {} });
+    await settle(() => expect(q('near-dup-open-workspace')).not.toBeNull());
+    expect(q('near-dup-open-workspace')!.textContent?.trim()).toBe('Open in workspace');
+  });
+
   it('marks only the served best as the suggested keep', async () => {
     open({ onkept: () => {} });
     await settle(() => expect(qa('near-dup-member')).toHaveLength(3));
