@@ -1252,3 +1252,11 @@ def test_every_choice_may_serve_the_picture_size() -> None:
 
     for choice in ('keep', 'coarse', 'drop', 'strip'):
         assert judge.photo_fields_problems(choice, {'width': 4000, 'height': 3000}) == []
+
+
+def test_the_wait_after_a_password_lock_follows_retry_after() -> None:
+    from scripts.bench import _share_rows_access as access
+
+    locked = SimpleNamespace(headers={'retry-after': '840'})
+    assert access.lock_wait_s(locked) == 842.0
+    assert access.lock_wait_s(SimpleNamespace(headers={})) == access.LOCK_WAIT_MAX_S
