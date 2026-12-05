@@ -160,7 +160,7 @@ def _expectation(route: w.Route, kind: str, link: Mapping[str, Any] | None = Non
     if route.cls == 'admin':
         return _admin_expect(kind)
     if route.cls == 'user':
-        return _user_expect(kind)
+        return _user_expect(route, kind)
     if route.cls == 'member':
         return _member_expect(kind)
     return _shared_expect(route, kind)
@@ -184,7 +184,11 @@ def _admin_expect(kind: str) -> Expect:
     return Expect(frozenset(), frozenset({'admin_required'}), 'not an admin')
 
 
-def _user_expect(kind: str) -> Expect:
+def _user_expect(route: w.Route, kind: str) -> Expect:
+    if route.fixture == 'group' and kind in _PERSONS and kind != 'owner':
+        # The standing group is the owner's; a group is per person (``groups.rename_group`` answers
+        # ``group_not_found`` for one the person did not make), so everyone else gets the one 404.
+        return Expect(_NOT_FOUND, why='a group the person did not make: the one 404')
     if kind in _PERSONS:
         return Expect(frozenset(ALLOWED_STATUSES))
     return Expect(
