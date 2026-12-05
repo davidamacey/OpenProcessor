@@ -367,6 +367,22 @@ def test_a_model_reads_the_sentence_with_its_punctuation_cut_only_where_a_chip_w
     assert qs.words_for_model(text, parsed(text)) == 'a cat at the beach'
 
 
+def test_a_name_cut_from_the_middle_leaves_the_words_around_it_apart():
+    text = 'a cat with Anna at the beach'
+    assert qs.words_for_model(text, parsed(text)) == 'a cat at the beach'
+    zh = qs.load_words('zh')
+    zh_ctx = qs.Context(TODAY, zh, southern=False, first_year=1998)
+    zh_vocab = vocabulary(
+        names={
+            'place': names(
+                'place', ('巴黎', read('place', 'locality:1', '巴黎', 9, place=['locality:1']))
+            )
+        }
+    )
+    # no space is put between two ideographs
+    assert qs.words_for_model('有巴黎人', parsed('有巴黎人', zh_vocab, zh_ctx)) == '有人'
+
+
 def test_a_sentence_with_no_name_chip_goes_to_a_model_unchanged_but_for_trimming():
     text = '  A cat,  on the beach. "Fun".  '
     assert qs.words_for_model(text, parsed(text)) == 'A cat, on the beach. "Fun".'
