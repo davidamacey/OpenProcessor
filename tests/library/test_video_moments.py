@@ -138,6 +138,7 @@ async def test_the_text_and_caption_arms_carry_their_why(monkeypatch: pytest.Mon
     assert (caption.spans[90].t_s, caption.spans[90].end_s) == (50.0, 52.0), (
         'the best cue of the video'
     )
+    assert (text.weight, caption.weight) == (moments.EXACT_WORD_WEIGHT, moments.EXACT_WORD_WEIGHT)
 
 
 def test_a_video_shows_the_span_of_the_arm_that_ranks_it_best_and_a_tie_goes_to_the_earlier_arm() -> (

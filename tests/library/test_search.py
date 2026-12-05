@@ -272,6 +272,51 @@ async def test_the_video_arms_join_the_fusion_and_a_video_keeps_the_span_of_its_
 
 
 @pytest.mark.asyncio
+async def test_a_word_in_a_caption_outranks_videos_the_meaning_lists_lead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ch14 gate typed a word spoken in one video ("barley") and the video came 27th: a video the words, the
+    meaning and the picture lists all lead adds three reciprocal ranks, a video only the caption arm holds adds
+    one, so every video with some picture near the word came first. A word read exactly in a caption (or in a
+    frame) is direct evidence and weighs :data:`moments.EXACT_WORD_WEIGHT` ranks."""
+    _patch_lists(monkeypatch, [10, 11], [Hit(10, 0.6), Hit(11, 0.5)])
+    picture = moments.Arm(
+        'picture',
+        [10, 11],
+        {k: moments.Span('picture', 1.0, 0.0, 2.0, 0.4) for k in (10, 11)},
+        {10: 0.4, 11: 0.3},
+    )
+    caption = moments.Arm(
+        'caption',
+        [99],
+        {99: moments.Span('caption', 6.0, 6.0, 8.0, 0.3)},
+        weight=moments.EXACT_WORD_WEIGHT,
+    )
+
+    async def library_arms(*args: Any, **kwargs: Any) -> list[moments.Arm]:
+        return [picture, caption]
+
+    monkeypatch.setattr(moments, 'library_arms', library_arms)
+    ranked = await rank(
+        cast('Any', None),
+        _scope(),
+        PROJECT,
+        LibraryFilterSpec(),
+        words='barley',
+        space=cast('Any', PE),
+        vector='[1]',
+        video_space=cast('Any', PE),
+    )
+    assert ranked.keys[0] == 99
+
+
+def test_a_weight_scales_what_a_list_adds_to_a_key() -> None:
+    assert fuse_ranked([[1], [2]], weights=[1.0, 3.0]) == [2, 1]
+    assert fuse_ranked([[1, 2], [2]], weights=[1.0, 1.0]) == [2, 1]
+    assert fuse_ranked([[1, 2], [2]], weights=[1.0, 0.01]) == [1, 2]
+
+
+@pytest.mark.asyncio
 async def test_a_search_without_words_reads_no_video_arm(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_lists(monkeypatch, [], [Hit(5, 0.5)])
 
