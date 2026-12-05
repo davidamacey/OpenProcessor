@@ -2,14 +2,17 @@
   /**
    * Why a memory was made and what it is about, as the server states them: its reasons as
    * sentences, a chip for each subject (a person, group, event, trip, holiday or place) and what
-   * it was made from, label and value. A person, an event and a trip open their own page; a
-   * group, a holiday and a place have no page of their own, so they are text.
+   * it was made from, label and value. A person, an event and a trip open their own page and a place
+   * the server keyed opens its photos; a group, a holiday and a place with no key have no page, so
+   * they are text.
    */
   import Chip from '$components/ui/Chip.svelte';
   import Section from '$components/ui/Section.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
   import type { MemoryAboutFact, ReasonItem } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { searchHref } from '$lib/library/searchUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
   interface Props {
     why: string[];
@@ -33,6 +36,8 @@
       return libraryHref(`/library/people/${encodeURIComponent(fact.id)}`);
     if (fact.kind === 'event' || fact.kind === 'trip')
       return libraryHref(`/library/events/${encodeURIComponent(fact.id)}`);
+    if (fact.kind === 'place' && fact.place)
+      return searchHref({ q: '', filter: { ...NO_FILTER, place: [fact.place] } });
     return null;
   }
 </script>

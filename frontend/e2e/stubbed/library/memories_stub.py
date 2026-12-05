@@ -182,7 +182,12 @@ def add_graph_memories(data: Memories, first: int = 100) -> None:
                 {'kind': 'group', 'id': 'grp-1', 'label': 'Ana, Bruno and Carla'},
                 {'kind': 'person', 'id': 'person-000', 'label': 'Ana'},
                 {'kind': 'event', 'id': 'evt-1', 'label': 'Saturday in Sintra'},
-                {'kind': 'place', 'id': 'plc-1', 'label': 'Sintra'},
+                {
+                    'kind': 'place',
+                    'id': 'plc-1',
+                    'label': 'Sintra',
+                    'place': 'locality:2267057',
+                },
             ],
             ['The three of you were together on 9 days over 4 years.'],
         ),

@@ -10,7 +10,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from memories_stub import MEMORY_URL, add_graph_memories, default_memories, serve_memories
 from people_stub import group_of, relation, serve_people
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL, serve_ranking
+from stub_data import LIBRARY_URL, serve_library, serve_ranking
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -107,12 +107,15 @@ def test_a_group_memory_says_why_and_what_it_is_about_with_links_where_there_is_
     expect(about.locator('li')).to_have_text(
         ['Ana, Bruno and Carla', 'Ana', 'Saturday in Sintra', 'Sintra']
     )
-    expect(about.get_by_role('link')).to_have_text(['Ana', 'Saturday in Sintra'])
+    expect(about.get_by_role('link')).to_have_text(['Ana', 'Saturday in Sintra', 'Sintra'])
     expect(about.get_by_role('link').first).to_have_attribute(
         'href', re.compile(r'/library/people/person-000$')
     )
-    expect(about.get_by_role('link').last).to_have_attribute(
+    expect(about.get_by_role('link').nth(1)).to_have_attribute(
         'href', re.compile(r'/library/events/evt-1$')
+    )
+    expect(about.get_by_role('link').last).to_have_attribute(
+        'href', re.compile(r'/library/search\?.*place=locality%3A2267057')
     )
 
 
@@ -209,3 +212,13 @@ def test_the_home_offer_at_430_px_fits_and_its_button_is_44_px_high(stub, page, 
     assert _scrolls_sideways(page) <= 0
     box = page.get_by_test_id('use-suggested-home').bounding_box()
     assert box and box['height'] >= 44, box
+
+
+def test_a_place_chip_opens_the_photos_taken_there_and_back_returns(stub, page, app_url):
+    _open_memory(stub, page, app_url, 'mem-101')
+    serve_library(stub)
+    page.get_by_test_id('memory-about').get_by_role('link', name='Sintra').click()
+    expect(page).to_have_url(re.compile(r'/library/search\?.*place=locality%3A2267057'))
+    expect(page.get_by_test_id('search-screen')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.go_back()
+    expect(page.get_by_test_id('memory-why')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
