@@ -83,7 +83,12 @@ async def test_the_poster_is_sent_through_the_pool_it_was_given(
         seen.append(pool)
         return analyse_stills.EngineFailure('call_failed', 'down')
 
+    class _Front:
+        async def forget_derived(self, *_args: Any, **_kw: Any) -> int:
+            return 0
+
     monkeypatch.setattr(analyse_stills, 'call_engine', call_engine)
+    monkeypatch.setattr(analyse_stills, 'get_photo_path_client', _Front)
     pool = _Pool()
 
     answer = await analyse_stills.poster(

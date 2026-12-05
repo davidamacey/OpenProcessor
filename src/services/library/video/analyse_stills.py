@@ -17,10 +17,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.clients import frame_engine
+from src.clients.photo_path import get_photo_path_client
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
-from src.domain import frame_engine_wire as wire
+from src.domain import colours, frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
 from src.services import engine_inference
 from src.services.curation.ingest_gpu_decode import GRID_RENDITION, EngineFailure, call_engine
@@ -63,22 +64,42 @@ def still_plan(values: LibraryValues) -> wire.EnginePlan:
     return engine_inference.engine_plan(branches)
 
 
-#: A still whose dark or bright share is above this (run R5's "exposure bad") or whose Laplacian variance is
-#: below :data:`POSTER_MIN_SHARPNESS` (a near-uniform frame) is never preferred as a poster to a usable one.
+#: A still whose dark or bright share is above this (run R5's "exposure bad"), whose Laplacian variance is below
+#: :data:`POSTER_MIN_SHARPNESS` (a near-uniform frame) or whose black colour share is at or above
+#: :data:`POSTER_MAX_BLACK` is never preferred as a poster to a usable one.
 POSTER_MAX_EXPOSURE: Final = 0.25
 POSTER_MIN_SHARPNESS: Final = 1.0
+#: The strength of the colour ``black`` (``src/domain/colours.py``: the share of the picture, the centre counted
+#: double) from which a still is mostly dark. The exposure share counts only pixels at grey 5 or below, so a dim
+#: frame (mean luma 14 of 255, 0.17 of its pixels at grey 5 or below) passes it. Measured on the 240 photos of a gate
+#: library against the mean luma of their 360 px thumbnail: all 9 photos of mean luma under 16 had a black strength
+#: of at least 0.70, and the only others at or above it (3 photos) had a mean luma of at most 21; a photo below 0.70
+#: had a mean luma of at least 21.5 and the lit ones had no black strength at all (under 0.35).
+POSTER_MAX_BLACK: Final = 0.70
 
 
-def frame_quality(sharpness: float, exposure: float) -> float:
-    """The quality of a still for choosing a poster. A usable still (lit, not near-uniform) scores its
-    sharpness (Laplacian variance) less the share of its pixels that are too dark or too bright, always above
-    zero; an unusable one scores below zero, ordered by the same product, so the best available is still
-    known when no still is usable. Larger is better; only comparisons within a video matter."""
+def frame_quality(sharpness: float, exposure: float, black: float = 0.0) -> float:
+    """The quality of a still for choosing a poster. A usable still (lit, not near-uniform, not mostly black)
+    scores its sharpness (Laplacian variance) less the larger of its dark or bright pixel share and its black
+    colour share, always above zero; an unusable one scores below zero, ordered by the same product, so the best
+    available is still known when no still is usable. Larger is better; only comparisons within a video matter."""
     exposure = min(max(exposure, 0.0), 1.0)
-    raw = max(sharpness, 0.0) * (1.0 - exposure)
-    if exposure <= POSTER_MAX_EXPOSURE and sharpness >= POSTER_MIN_SHARPNESS:
+    black = min(max(black, 0.0), 1.0)
+    raw = max(sharpness, 0.0) * (1.0 - max(exposure, black))
+    if (
+        exposure <= POSTER_MAX_EXPOSURE
+        and sharpness >= POSTER_MIN_SHARPNESS
+        and black < POSTER_MAX_BLACK
+    ):
         return raw
     return raw / (1.0 + raw) - 1.0
+
+
+def black_share(values: QualityValues) -> float:
+    """The strength of the colour ``black`` in a still's colours (0.0 when it is not one of its colours, which
+    means under :data:`~src.domain.colours.NEUTRAL_SHARE_MIN`, or when the engine counted none)."""
+    black = colours.NAMES.index('black')
+    return next((hit.strength for hit in values.colours or () if hit.index == black), 0.0)
 
 
 def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:
@@ -155,7 +176,9 @@ class StillAnalyser:
         boxes = [tuple(box) for box in (answer.faces or {}).get('face_boxes', [])]
         return StillAnalysis(
             vector=vector,
-            quality=None if values is None else frame_quality(values.sharpness, values.exposure),
+            quality=None
+            if values is None
+            else frame_quality(values.sharpness, values.exposure, black_share(values)),
             faces=[FaceWrite(row, None, rows.vectors[row['face_id']]) for row in rows.faces],
             face_boxes=boxes,
             text_lines=rows.text.get(self._photo_key, []),
@@ -185,13 +208,18 @@ async def poster(
 ) -> PosterResult | None:
     """The poster still through the photo engine with the three renditions written under the video's id (the
     miss path of a thumbnail reads them back), its vector and its signals; ``None`` when the engine refused
-    the picture."""
+    the picture.
+
+    The engine leaves a rendition that is already in the store alone (a photo's renditions hold the same bytes
+    whenever they are made), but a video's poster is picked again by every analysis: the old renditions are
+    forgotten first, through the front, or a re-analysis would keep the first poster."""
     derived = wire.DerivedSpec(
         project_key=project_key,
         image_id=image_id.hex,
         renditions=tuple(r.name for r in RENDITIONS),
     )
     plan = engine_inference.engine_plan(['embed_frame', 'signals'])
+    await get_photo_path_client().forget_derived(project_key, [image_id.hex])
     answer = await call_engine(
         pool,
         jpeg,
