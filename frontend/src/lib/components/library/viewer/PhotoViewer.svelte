@@ -116,6 +116,9 @@
   let showOriginal = $state(false);
 
   const detail = $derived(viewer.detail);
+  // The photo asked for. A flag changed on it (Favourite) hands the viewer a new detail of the
+  // same photo: the view below starts again only when this id changes, never for a new object.
+  const openedId = $derived(detail?.image_id ?? '');
   // The photo is drawn as a sphere: it turns by dragging, so the zoom, the faces and the text
   // layers have nothing to act on. The flat fallback (the sphere failed) shows them again.
   const sphere = $derived(
@@ -143,7 +146,7 @@
 
   // A new photo starts unzoomed; its faces are asked for again.
   $effect(() => {
-    const opened = detail?.image_id;
+    const opened = openedId;
     const leave = opened ? viewBeacon.noteAfterDwell(opened) : undefined;
     zoom = 1;
     showFaces = false;
@@ -575,7 +578,7 @@
                 ontoggle={() => (showOriginal = !showOriginal)}
               />
               {#if showText}
-                <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
+                <TextLayer imageId={openedId} width={boxW} height={boxH} />
               {/if}
               {#if drawing}
                 <DrawFace
