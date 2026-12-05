@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.graph_model import StageResult
-from src.services.library.graph import people
+from src.services.library.graph import people, places
 from src.services.library.graph.holidays import run_holidays
 
 
@@ -48,12 +48,14 @@ STAGES: Final[tuple[tuple[str, Stage], ...]] = (
     ('presence', people.presence),
     ('copresence', people.copresence),
     ('holidays', run_holidays),
+    ('places', places.places),
 )
 """The stages in the order they run: ``(name, stage)``."""
 VERSIONS: Final[tuple[tuple[str, str], ...]] = (
     ('presence', people.PRESENCE_VERSION),
     ('copresence', people.COPRESENCE_VERSION),
     ('holidays', '1'),
+    ('places', places.PLACES_VERSION),
 )
 """The version of each registered stage: ``(name, version)``."""
 

@@ -60,6 +60,7 @@ from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings as library_settings
 from src.services.library.calendar import matching as calendar_matching
+from src.services.library.graph import home_cut
 
 
 if TYPE_CHECKING:
@@ -452,11 +453,14 @@ async def run_events_job(ctx: JobContext) -> dict[str, Any]:
         async with async_session_factory()() as session, project_tx(session, project):
             analyser_id = await events_analyser(session)
             home = await _home_centre(session, project, policy)
+            cut_with = await home_cut.stored_fingerprint(session, project)
         if scope == 'full':
             counts = await build_window(
                 project, analyser_id, _full_window(), policy=policy, home=home
             )
             await _every_photo_closed(project, analyser_id)
+            async with async_session_factory()() as session, project_tx(session, project):
+                await home_cut.record_cut(session, project, cut_with)
             return {**_add(totals, counts)}
         while not ctx.cancelled():
             async with async_session_factory()() as session, project_tx(session, project):

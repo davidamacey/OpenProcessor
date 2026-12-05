@@ -11,6 +11,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from _storage_seed import analyser as storage_analyser
+
 
 @dataclass(frozen=True)
 class Seeded:
@@ -109,3 +111,52 @@ def holiday_entities(conn: Any, seeded: Seeded, n: int) -> None:
         "subdivision) SELECT entity_key, %(p)s, %(a)s, 'holiday:PT:' || lower(machine_name), 'PT', NULL FROM h",
         {'p': seeded.project, 'a': seeded.analyser, 'n': n},
     )
+
+
+def places_library(
+    conn: Any, located_one_in: int = 100, photos_per_event: int = 10
+) -> tuple[uuid.UUID, list[int]]:
+    """A library for the places reads (lane c-kg-places): ``seed_library``'s photos, of which one in
+    ``located_one_in`` keeps a position (the sparse GPS of a real library), grouped in time order into events of
+    ``photos_per_event`` photos with their ``event_details`` and ``membership_state``. Returns the project and the
+    event keys in order."""
+    from _library_seed import seed_library, vacuum
+
+    project = seed_library(conn)
+    conn.execute(
+        'UPDATE photo_state SET lat = NULL, lon = NULL, location_source = NULL '
+        'WHERE project_id = %s AND mod(photo_key, %s) <> 0',
+        (project, located_one_in),
+    )
+    a = storage_analyser(conn)
+    n_events = int(
+        conn.execute(
+            'SELECT count(*) FROM photo_state WHERE project_id = %s AND taken_local IS NOT NULL',
+            (project,),
+        ).fetchone()[0]
+        // photos_per_event
+    )
+    events = entities(conn, project, 'event', n_events, a)
+    grouped = (
+        'WITH ph AS (SELECT photo_key, taken_local, lat, lon, '
+        '(row_number() OVER (ORDER BY taken_local, photo_key) - 1) / %(per)s AS g FROM photo_state '
+        'WHERE project_id = %(p)s AND taken_local IS NOT NULL), '
+        'ev AS (SELECT k, row_number() OVER (ORDER BY k) - 1 AS g FROM unnest(%(events)s::bigint[]) k) '
+    )
+    params = {'p': project, 'per': photos_per_event, 'events': events, 'a': a}
+    conn.execute(
+        grouped
+        + 'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, weight) '
+        "SELECT ev.k, %(p)s, 'photo', ph.photo_key, 'machine', 1 FROM ph JOIN ev ON ev.g = ph.g",
+        params,
+    )
+    conn.execute(
+        grouped
+        + 'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
+        'centre_lat, centre_lon, away_from_home, segmenter_version, analyser_id) '
+        'SELECT ev.k, %(p)s, min(ph.taken_local), max(ph.taken_local), count(*), avg(ph.lat), avg(ph.lon), '
+        "false, 'v1', %(a)s FROM ph JOIN ev ON ev.g = ph.g GROUP BY ev.k",
+        params,
+    )
+    vacuum(conn, 'membership_state', 'event_details', 'photo_state', 'photo_places')
+    return project, events

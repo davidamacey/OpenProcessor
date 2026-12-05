@@ -73,7 +73,12 @@ def test_the_revision_follows_the_ingest_source_errors_index_and_is_the_head() -
     assert module.down_revision == '0050_ingest_source_errors_index'
     # 0052_ui_preferences chains after it and is the head now
     assert code_head() == '0052_ui_preferences'
-    assert ScriptDirectory.from_config(migrate.alembic_config()).get_revision(code_head()).down_revision == module.revision
+    assert (
+        ScriptDirectory.from_config(migrate.alembic_config())
+        .get_revision(code_head())
+        .down_revision
+        == module.revision
+    )
 
 
 def test_it_creates_the_four_planned_tables_with_their_columns_in_order() -> None:
