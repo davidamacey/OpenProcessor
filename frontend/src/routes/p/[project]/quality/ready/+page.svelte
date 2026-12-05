@@ -101,7 +101,10 @@
     <ReadinessChecklist checks={readiness.checks} />
 
     <Section title="Coverage per class">
-      <CoverageTable coverage={readiness.coverage} />
+      <CoverageTable
+        coverage={readiness.coverage}
+        minPhotos={readiness.min_photos_per_class}
+      />
     </Section>
   {/if}
 </div>

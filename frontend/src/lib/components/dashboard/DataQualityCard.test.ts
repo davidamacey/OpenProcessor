@@ -16,6 +16,7 @@ const READINESS: DatasetReadiness = {
   verdict: 'blocked',
   computed_at: '2026-11-12T18:20:00Z',
   coverage: [],
+  min_photos_per_class: 5,
   checks: [
     {
       id: 'test_holdout',

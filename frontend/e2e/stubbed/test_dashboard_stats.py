@@ -59,7 +59,13 @@ def serve_dashboard(stub):
     stub.on(
         'GET',
         r'/quality/readiness(\?|$)',
-        {'verdict': 'ready', 'checks': [], 'coverage': [], 'computed_at': '2026-11-12T18:20:00Z'},
+        {
+            'verdict': 'ready',
+            'checks': [],
+            'coverage': [],
+            'min_photos_per_class': 5,
+            'computed_at': '2026-11-12T18:20:00Z',
+        },
     )
     stub.on('GET', r'/crops(\?|$)', {'total': 0, 'next_cursor': None, 'limit': 30, 'crops': []})
 
@@ -124,7 +130,13 @@ def test_dashboard_labeled_breakdown_shows_the_served_rows_with_imports(stub, pa
     stub.on(
         'GET',
         r'/quality/readiness(\?|$)',
-        {'verdict': 'ready', 'checks': [], 'coverage': [], 'computed_at': '2026-11-12T18:20:00Z'},
+        {
+            'verdict': 'ready',
+            'checks': [],
+            'coverage': [],
+            'min_photos_per_class': 5,
+            'computed_at': '2026-11-12T18:20:00Z',
+        },
     )
     snapshot = {'state': {}, 'stats': stats}
     sse_body = f'event: snapshot\ndata: {json.dumps(snapshot)}\n\n'

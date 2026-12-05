@@ -77,7 +77,26 @@ READINESS: dict[str, Any] = {
             'link': None,
             'classes': [],
         },
+        {
+            'id': 'export_class_split_coverage',
+            'label': 'Class coverage in the splits',
+            'severity': 'block',
+            'message': (
+                '1 class has checked objects on fewer than 5 photos outside the test set '
+                '(Car 2). An export keeps all the objects of a photo in one split, so it cannot '
+                'give it both training and validation examples. Check objects of the class on '
+                'more photos, or leave it out of the run.'
+            ),
+            'count': 1,
+            'link': {
+                'section': 'workspace',
+                'query': 'view=clusters',
+                'label': 'Label more objects',
+            },
+            'classes': [{'class_name': 'car', 'display_name': 'Car', 'count': 2}],
+        },
     ],
+    'min_photos_per_class': 5,
     'coverage': [
         {
             'class_name': 'car',
@@ -86,6 +105,7 @@ READINESS: dict[str, Any] = {
             'machine_only': 10,
             'detector_only': 412,
             'test': 3,
+            'photos': 2,
         },
         {
             'class_name': 'person',
@@ -94,6 +114,7 @@ READINESS: dict[str, Any] = {
             'machine_only': 0,
             'detector_only': 380,
             'test': 9,
+            'photos': 120,
         },
     ],
 }
@@ -109,7 +130,7 @@ def test_rows_render_served_labels_severities_and_links(stub, page, app_url):
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}/p/default/quality/ready')
     rows = page.get_by_test_id('readiness-row')
-    expect(rows).to_have_count(5, timeout=ACTION_TIMEOUT_MS)
+    expect(rows).to_have_count(6, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('readiness-verdict')).to_contain_text('Not ready')
     first = rows.nth(0)
     expect(first).to_contain_text('Test set')
@@ -155,6 +176,7 @@ def test_a_coverage_table_that_scrolls_says_how_many_rows_are_in_view(stub, page
                 'machine_only': 0,
                 'detector_only': 0,
                 'test': 0,
+                'photos': i,
             }
             for i in range(60)
         ],
@@ -176,3 +198,20 @@ def test_a_coverage_table_that_fits_prints_no_row_total(stub, page, app_url):
         3, timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('data-table-total')).to_have_count(0)
+
+
+def test_a_class_under_the_served_minimum_is_marked_and_the_served_blocker_is_shown(
+    stub, page, app_url
+):
+    _serve(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/p/default/quality/ready')
+    coverage = page.get_by_test_id('readiness-coverage')
+    expect(coverage.get_by_test_id('coverage-under-min')).to_have_count(
+        1, timeout=ACTION_TIMEOUT_MS
+    )
+    expect(coverage.get_by_role('row').filter(has_text='Car')).to_contain_text('Under 5')
+    expect(coverage.get_by_role('row').filter(has_text='Person')).not_to_contain_text('Under')
+    blocker = page.locator('[data-check="export_class_split_coverage"]')
+    expect(blocker.get_by_test_id('readiness-severity')).to_have_text('Blocking')
+    expect(blocker).to_contain_text('fewer than 5 photos outside the test set (Car 2)')

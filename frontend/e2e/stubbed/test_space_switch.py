@@ -222,7 +222,11 @@ def test_the_drawer_carries_the_switch_on_a_phone(stub, page, app_url):
 
 def test_the_switch_opens_the_library_picker_from_the_quality_page(stub, page, app_url):
     _serve(stub, (LIBRARY_SLUG, 'family'))
-    stub.on('GET', r'/quality/readiness(\?|$)', {'verdict': 'ready', 'checks': [], 'coverage': []})
+    stub.on(
+        'GET',
+        r'/quality/readiness(\?|$)',
+        {'verdict': 'ready', 'checks': [], 'coverage': [], 'min_photos_per_class': 5},
+    )
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.goto(f'{app_url}/p/default/quality/ready')
     expect(page.get_by_test_id('space-switch-bar')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
