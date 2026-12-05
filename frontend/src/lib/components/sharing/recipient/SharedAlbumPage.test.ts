@@ -165,3 +165,13 @@ describe('SharedAlbumPage writes', () => {
     await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/shared'));
   });
 });
+
+describe('SharedAlbumPage header', () => {
+  it('says who shares it, counts the photos once and offers the tile size', async () => {
+    await open(sharedAlbum({ owner_name: 'Sam', photo_count: 2 }));
+    const header = document.querySelector('h1')!.closest('header, div')!.parentElement!;
+    expect(header.textContent).toContain('Shared by Sam');
+    expect(document.body.textContent!.match(/2 photos/g)).toHaveLength(1);
+    expect(q('tile-size')).not.toBeNull();
+  });
+});

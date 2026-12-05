@@ -9,7 +9,11 @@
   import TileSizeSlider from '$components/ui/TileSizeSlider.svelte';
   import type { TileFamily } from '$lib/library/tileLadder';
 
-  let { family, reserve = false }: { family: TileFamily; reserve?: boolean } = $props();
+  let {
+    family,
+    reserve = false,
+    persist = true,
+  }: { family: TileFamily; reserve?: boolean; persist?: boolean } = $props();
 </script>
 
 <div
@@ -20,6 +24,6 @@
   {#if reserve}
     <div class="h-6 touch:h-11"></div>
   {:else}
-    <TileSizeSlider {family} />
+    <TileSizeSlider {family} {persist} />
   {/if}
 </div>

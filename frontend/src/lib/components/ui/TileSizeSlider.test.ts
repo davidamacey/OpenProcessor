@@ -100,3 +100,15 @@ describe('TileSizeSlider', () => {
     for (const off of offs) expect(off).toHaveBeenCalled();
   });
 });
+
+describe('TileSizeSlider for a guest', () => {
+  it('moves the tiles for this visit and never saves what it is not allowed to keep', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => ok());
+    vi.stubGlobal('fetch', fetchMock);
+    const el = mountUi(TileSizeSlider, { family: 'timeline', persist: false });
+    drag(slider(el), 4, true);
+    expect(tileSizeStore.rung('timeline')).toBe(4);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

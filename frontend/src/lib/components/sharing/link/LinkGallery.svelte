@@ -12,12 +12,14 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import type { LinkView, SharedPhoto } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { getLinkPhotos, getLinkView } from '$lib/api_sharing';
   import { formatDay } from '$lib/format/date';
   import { pluralTotal } from '$lib/format/count';
   import { layoutPhotos, rowHeightFor } from '$lib/library/timelineLayout';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import GuestUpload from './GuestUpload.svelte';
   import LinkViewer from './LinkViewer.svelte';
   import ZipButton from './ZipButton.svelte';
@@ -46,7 +48,7 @@
       ? layoutPhotos(
           photos.map((p) => p.width / Math.max(1, p.height)),
           width,
-          rowHeightFor(width),
+          tileSizeStore.px('timeline', rowHeightFor(width)),
         )
       : { height: 0, boxes: [] },
   );
@@ -139,6 +141,7 @@
         : 'Photos appear here once the person who shared this link adds them.'}
     />
   {:else}
+    <TileSizeBar family="timeline" persist={false} />
     <div
       class="relative"
       style:height="{geometry.height}px"

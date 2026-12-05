@@ -14,19 +14,29 @@
 
   interface Props {
     family: TileFamily;
+    /** False where there is no person to keep a choice for (a guest of a link): the tiles change
+     *  for this visit and nothing is saved. */
+    persist?: boolean;
   }
-  let { family }: Props = $props();
+  let { family, persist = true }: Props = $props();
+
+  function choose(next: number, final: boolean): void {
+    if (persist && final) void tileSizeStore.commit(family, next);
+    else tileSizeStore.preview(family, next);
+  }
 
   const rung = $derived(tileSizeStore.rung(family));
 
   $effect(() => {
     const offs = [
       keyboardStore.registerAction('global.tile_bigger', () => {
-        void tileSizeStore.bigger(family);
+        if (persist) void tileSizeStore.bigger(family);
+        else tileSizeStore.preview(family, rung + 1);
         return true;
       }),
       keyboardStore.registerAction('global.tile_smaller', () => {
-        void tileSizeStore.smaller(family);
+        if (persist) void tileSizeStore.smaller(family);
+        else tileSizeStore.preview(family, rung - 1);
         return true;
       }),
     ];
@@ -46,8 +56,8 @@
     aria-label="Tile size"
     aria-valuetext="{RUNG_WORDS[rung]}, {rung + 1} of {RUNG_COUNT}"
     title="Tile size"
-    oninput={(e) => tileSizeStore.preview(family, Number(e.currentTarget.value))}
-    onchange={(e) => void tileSizeStore.commit(family, Number(e.currentTarget.value))}
+    oninput={(e) => choose(Number(e.currentTarget.value), false)}
+    onchange={(e) => choose(Number(e.currentTarget.value), true)}
   />
   <Icon name="square" size={16} />
 </div>

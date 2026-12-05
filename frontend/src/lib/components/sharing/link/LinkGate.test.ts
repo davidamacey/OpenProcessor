@@ -66,6 +66,8 @@ describe('LinkGate', () => {
     await vi.waitFor(() =>
       expect(el.querySelectorAll('[data-testid=link-photo]').length).toBe(2),
     );
+    // A guest can make the tiles bigger or smaller for this visit.
+    expect(q(el, 'tile-size')).not.toBeNull();
     // Pictures come from the served addresses only.
     const srcs = [...el.querySelectorAll('[data-testid=link-photo] img')].map((i) =>
       i.getAttribute('src'),

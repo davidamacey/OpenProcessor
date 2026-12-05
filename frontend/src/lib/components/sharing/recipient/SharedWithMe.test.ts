@@ -67,4 +67,37 @@ describe('SharedWithMe', () => {
     await vi.waitFor(() => expect(q('error-state').length).toBe(1));
     expect(document.body.textContent).toContain('The shared libraries did not load');
   });
+
+  it('says the page purpose once, and names a partner library owner only when the title does not', async () => {
+    vi.mocked(getSharedWithMe).mockResolvedValue({
+      albums: [sharedAlbum({ owner_name: 'Sam' })],
+      sentence: null,
+    });
+    vi.mocked(getSharedPartners).mockResolvedValue({
+      partners: [
+        partnerLibrary({
+          partner_id: 'p1',
+          title: 'Sam',
+          owner_name: 'Sam',
+          n_photos: 3,
+        }),
+        partnerLibrary({
+          partner_id: 'p2',
+          title: 'Holidays',
+          owner_name: 'Alex',
+          n_photos: 1,
+        }),
+      ],
+      sentence: null,
+    });
+    mountUi(SharedWithMe);
+    await vi.waitFor(() => expect(q('shared-partner').length).toBe(2));
+    expect(document.body.textContent).not.toContain(
+      'Albums other people share with you.',
+    );
+    const lines = [...q('shared-partner')].map((a) =>
+      a.querySelector('p:last-child')!.textContent!.trim(),
+    );
+    expect(lines).toEqual(['3 photos', 'Alex, 1 photo']);
+  });
 });
