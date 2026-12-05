@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import ImportRuns from './ImportRuns.svelte';
 
@@ -26,6 +27,8 @@ beforeEach(() => {
   getImports.mockReset();
   setScopedPrefix('/curation/projects/holiday');
 });
+
+laidOut();
 
 describe('ImportRuns', () => {
   it('shows the served sentence and each item with its source and kind', async () => {

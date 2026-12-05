@@ -95,8 +95,8 @@
     <ErrorState title="Your albums did not load" {error} onretry={() => void load()} />
   {:else}
     {#if albums.length > 0}
-      <CollectionGrid>
-        {#each albums as a (a.album_id)}
+      <CollectionGrid items={albums} itemKey={(a) => a.album_id} label="Albums">
+        {#snippet card(a)}
           <CollectionCard
             href={pageOf(a)}
             title={a.title}
@@ -105,7 +105,7 @@
             icon={a.kind === 'favourites' ? 'favourite' : 'album'}
             testid={a.kind === 'favourites' ? 'favourites-card' : 'album-card'}
           />
-        {/each}
+        {/snippet}
       </CollectionGrid>
     {/if}
     {#if onlyFavourites}

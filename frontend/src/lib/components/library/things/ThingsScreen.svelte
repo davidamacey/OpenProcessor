@@ -24,6 +24,12 @@
   import CollectionCard from '../collections/CollectionCard.svelte';
   import CollectionGrid from '../collections/CollectionGrid.svelte';
   import { thingSections } from './thingsView';
+  import VirtualList from '$components/ui/VirtualList.svelte';
+  import { gridPack } from '$lib/virtual/pack';
+
+  type ThingEntry =
+    | { kind: 'heading'; group: string; heading: string }
+    | { kind: 'thing'; thing: MeaningItem };
 
   let phase = $state<'loading' | 'off' | 'ready' | 'failed'>('loading');
   let failure = $state('');
@@ -44,7 +50,20 @@
     },
     keyOf: (t) => t.meaning_id,
   });
-  const sections = $derived(thingSections(things.items, groups));
+  const entries = $derived(
+    thingSections(things.items, groups).flatMap((section): ThingEntry[] => [
+      ...(section.heading
+        ? [{ kind: 'heading' as const, group: section.group, heading: section.heading }]
+        : []),
+      ...section.items.map((thing) => ({ kind: 'thing' as const, thing })),
+    ]),
+  );
+  /** Cards at least this wide, as many to a row as the pane holds; a heading takes a row. */
+  const THINGS_PACK = gridPack<ThingEntry>({
+    min: 180,
+    gap: 16,
+    full: (e) => e.kind === 'heading',
+  });
 
   async function load(): Promise<void> {
     phase = 'loading';
@@ -95,35 +114,39 @@
     <EmptyState icon="things" title="No things found yet" description={status?.reason}
     ></EmptyState>
   {:else}
-    <div class="flex flex-col gap-8" data-testid="things-groups">
-      {#each sections as section (section.group)}
-        <section
-          aria-labelledby={section.heading ? `things-${section.group}` : undefined}
-        >
-          {#if section.heading}
-            <h2
-              id="things-{section.group}"
-              class="mb-3 text-title font-semibold text-fg-1"
-              data-testid="things-heading"
-            >
-              {section.heading}
-            </h2>
-          {/if}
-          <CollectionGrid>
-            {#each section.items as t (t.meaning_id)}
-              <CollectionCard
-                href={hrefOf(t)}
-                title={t.label}
-                detail={pluralTotal(t.count, t.count_capped, 'photo')}
-                coverUrl={t.cover_url}
-                icon="things"
-                testid="thing-card"
-              />
-            {/each}
-          </CollectionGrid>
-        </section>
-      {/each}
-    </div>
+    <VirtualList
+      items={entries}
+      itemKey={(e) => (e.kind === 'heading' ? `heading:${e.group}` : e.thing.meaning_id)}
+      pack={THINGS_PACK}
+      columnGap={16}
+      rowGap={16}
+      label="Things"
+      total={0}
+      unknown
+      busy={things.loadingMore}
+      testid="things-groups"
+    >
+      {#snippet item(entry)}
+        {#if entry.kind === 'heading'}
+          <h2
+            id="things-{entry.group}"
+            class="mt-4 text-title font-semibold text-fg-1"
+            data-testid="things-heading"
+          >
+            {entry.heading}
+          </h2>
+        {:else}
+          <CollectionCard
+            href={hrefOf(entry.thing)}
+            title={entry.thing.label}
+            detail={pluralTotal(entry.thing.count, entry.thing.count_capped, 'photo')}
+            coverUrl={entry.thing.cover_url}
+            icon="things"
+            testid="thing-card"
+          />
+        {/if}
+      {/snippet}
+    </VirtualList>
     {#if things.hasMore}
       <InfiniteFooter
         shown={things.items.length}

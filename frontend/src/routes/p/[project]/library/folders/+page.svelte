@@ -21,6 +21,7 @@
   import { getFolders } from '$lib/api_libraryBrowse';
   import { folderPhotosHref, foldersHref } from '$lib/library/folderTrail';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
 
   const path = $derived(page.url.searchParams.get('path') ?? '');
@@ -42,10 +43,11 @@
       };
     },
     keyOf: (n) => n.path,
+    cacheKey: () => listKey('/library/folders', { path }),
   });
   $effect(() => {
     void path;
-    untrack(() => void pager.loadFirst());
+    untrack(() => void pager.loadFirst({ restore: true }));
   });
   const here = $derived(said?.path === path ? said : null);
 </script>
@@ -96,7 +98,7 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <FolderTree nodes={pager.items} />
+    <FolderTree {pager} />
     {#if pager.hasMore}
       <InfiniteFooter
         shown={pager.items.length}

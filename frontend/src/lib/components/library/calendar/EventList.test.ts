@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import EventList from './EventList.svelte';
 
@@ -8,6 +9,8 @@ vi.mock('$lib/api_libraryCalendar', () => ({ getEvents, rebuildEvents: vi.fn() }
 vi.mock('$app/state', () => ({ page: { url: new URL('http://x/') } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+
+laidOut();
 
 describe('EventList header', () => {
   beforeEach(() => {
@@ -58,10 +61,7 @@ describe('EventList header', () => {
   it('asks for the notable events by default', () => {
     mountUi(EventList);
     flushSync();
-    expect(getEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ notable: true }),
-      expect.anything(),
-    );
+    expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ notable: true }));
   });
 
   it('offers the routine days apart from the kinds', () => {

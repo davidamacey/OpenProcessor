@@ -13,22 +13,26 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import VirtualRows from '$components/ui/VirtualRows.svelte';
   import type { ImportedItem } from '$contracts/ts/libraryWire';
   import { getImports } from '$lib/api_libraryTidy';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
+  import { listKey } from '$lib/listCache';
   import { IMPORT_GUIDE_HREF } from '$lib/resourceLinks';
 
   let sentence = $state('');
-  const list = new CursorList<ImportedItem>((cursor, signal) =>
-    getImports(cursor, signal).then((res) => {
-      sentence = res.sentence;
-      return { ...res, items: res.imports };
-    }),
+  const list = new CursorList<ImportedItem>(
+    (cursor, signal) =>
+      getImports(cursor, signal).then((res) => {
+        sentence = res.sentence;
+        return { ...res, items: res.imports };
+      }),
+    () => listKey('/library/imports'),
   );
   onMount(() => {
-    void list.load();
+    void list.restore();
     return () => list.dispose();
   });
 </script>
@@ -71,9 +75,19 @@
     </EmptyState>
   {:else}
     <p class="mb-3 text-meta text-fg-2" data-testid="imports-sentence">{sentence}</p>
-    <ul class="divide-y divide-line rounded-card border border-line bg-surface-1">
-      {#each list.items as item (`${item.source_kind}/${item.subject_kind}/${item.source_ref}`)}
-        <li
+    <VirtualRows
+      items={list.items}
+      itemKey={(item) => `${item.source_kind}/${item.subject_kind}/${item.source_ref}`}
+      label="Imported items"
+      total={list.total}
+      capped={list.totalCapped}
+      unknown={list.totalUnknown}
+      busy={list.moreBusy}
+      kept={list}
+      frame
+    >
+      {#snippet row(item)}
+        <div
           class="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
           data-testid="import-row"
         >
@@ -86,9 +100,9 @@
             </span>
           </span>
           <Badge>{item.subject_label}</Badge>
-        </li>
-      {/each}
-    </ul>
+        </div>
+      {/snippet}
+    </VirtualRows>
     {#if list.nextCursor !== null}
       <InfiniteFooter
         shown={list.items.length}

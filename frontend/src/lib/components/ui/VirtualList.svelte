@@ -189,6 +189,9 @@
     };
   });
 
+  // An item is its own stacking context (virtua sets `contain: layout`), so a menu opened inside
+  // a row would sit under the next row; the row that holds the focus or an open control rises.
+  const ITEM_CLASS = 'focus-within:z-10 has-[[aria-expanded=true]]:z-10';
   const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]';
   const nextFrame = (): Promise<void> =>
@@ -258,6 +261,7 @@
       {startMargin}
       {keepMounted}
       cache={savedLayout}
+      itemProps={() => ({ class: ITEM_CLASS })}
       onscrollend={capture}
     >
       {#snippet children(row)}

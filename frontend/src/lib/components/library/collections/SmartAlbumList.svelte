@@ -96,8 +96,8 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <CollectionGrid>
-      {#each albums as a (a.smart_album_id)}
+    <CollectionGrid items={albums} itemKey={(a) => a.smart_album_id} label="Smart albums">
+      {#snippet card(a)}
         <CollectionCard
           href={libraryHref(
             `/library/smart-albums/${encodeURIComponent(a.smart_album_id)}`,
@@ -110,7 +110,7 @@
           icon="smart-album"
           testid="smart-album-card"
         />
-      {/each}
+      {/snippet}
     </CollectionGrid>
   {/if}
 </PageShell>

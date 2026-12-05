@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
+import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
 import QuarantineList from './QuarantineList.svelte';
@@ -49,6 +50,8 @@ beforeEach(() => {
   toastStore.toasts = [];
   setScopedPrefix('/curation/projects/holiday');
 });
+
+laidOut();
 
 describe('QuarantineList', () => {
   it('shows the served sentence, each file with its served state and the refusals', async () => {

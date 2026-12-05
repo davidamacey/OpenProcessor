@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { flushSync, mount, tick, unmount } from 'svelte';
-import { laidOut, VIEWPORT } from '$lib/test/layout';
+import { flushSync, mount, unmount } from 'svelte';
+import { laidOut, settle, VIEWPORT } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { keyboardStore } from '$stores/keyboard.svelte';
 import { layoutCache } from '$lib/listCache';
@@ -9,13 +9,6 @@ import type VirtualList from './VirtualList.svelte';
 
 laidOut();
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) {
-    await tick();
-    await Promise.resolve();
-    flushSync();
-  }
-}
 /** A mount the test unmounts itself: leaving a screen is what keeps its list for Back. */
 function mountAlone(props: Record<string, unknown>) {
   const host = document.createElement('div');
