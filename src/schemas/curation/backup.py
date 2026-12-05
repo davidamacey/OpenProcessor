@@ -63,7 +63,7 @@ BackupErrorCode = Literal[
 BackupVerifyMode = Literal['restore', 'check']
 """The two ways a person starts a verify: restore a copy on a scratch server, or read the repository's data.
 The schedule's own way, ``auto``, is never accepted from a person."""
-BackupAct = Literal['run', 'check']
+BackupAct = Literal['run', 'check', 'runs']
 BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
 """How a screen colors a state: served, so the frontend never names a state to pick a color."""
 MaintenanceLevel = Literal['off', 'read_only', 'offline']
@@ -467,8 +467,9 @@ class BackupTarget(LibraryResponse):
     )
     primary_act: BackupAct = Field(
         default='run',
-        description='Served: the act the state asks for first, `run` (back up now) or `check` (restore a '
-        'copy to test it); the screen makes that one button its main one.',
+        description='Served: the act the state asks for first, `run` (back up now), `check` (restore a '
+        'copy to test it) or `runs` (open the recent backups, where a failed one says why); the screen '
+        'makes that one button its main one.',
     )
     schedule: BackupSchedule = Field(default_factory=BackupSchedule)
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)

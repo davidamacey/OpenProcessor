@@ -122,7 +122,8 @@
     <span class="min-w-0 flex-1 basis-60">{target.state_message}</span>
     {#if target.see_runs_label}
       <Button
-        size="sm"
+        size={target.primary_act === 'runs' ? 'md' : 'sm'}
+        variant={target.primary_act === 'runs' ? 'primary' : 'secondary'}
         icon="recent"
         class="touch:min-h-11"
         data-testid="target-see-runs"

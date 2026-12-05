@@ -4315,10 +4315,11 @@
           },
           "primary_act": {
             "default": "run",
-            "description": "Served: the act the state asks for first, `run` (back up now) or `check` (restore a copy to test it); the screen makes that one button its main one.",
+            "description": "Served: the act the state asks for first, `run` (back up now), `check` (restore a copy to test it) or `runs` (open the recent backups, where a failed one says why); the screen makes that one button its main one.",
             "enum": [
               "run",
-              "check"
+              "check",
+              "runs"
             ],
             "title": "Primary Act",
             "type": "string"

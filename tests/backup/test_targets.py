@@ -400,6 +400,13 @@ def test_checking_is_the_main_act_only_when_no_copy_has_been_checked_lately() ->
     assert targets.target_wire(_target(), _facts(), bucket=False, now=NOW).primary_act == 'run'
 
 
+def test_a_failing_place_asks_for_the_recent_backups_first() -> None:
+    failed = _run(status='failed', error_code='dump_failed', manifest=None, bytes_added=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.state == 'failing'
+    assert served.primary_act == 'runs'
+
+
 def test_the_repository_is_shown_without_credentials_and_there_is_no_secret_field() -> None:
     served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
     assert served.repository == '/backup/local/repository'
