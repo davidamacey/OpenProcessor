@@ -147,12 +147,31 @@ def _class_name(registry: Any, class_id: int) -> str:
     return class_display_name(entry.class_name) if entry else f'class_{class_id}'
 
 
+def classes_to_judge(
+    target_classes: Sequence[int], counts: dict[int, int], *, chosen: bool
+) -> list[int]:
+    """The classes a run trains on, which the balance and test-set checks judge: the ones the
+    person chose, else those with a checked object. Export and the trainer leave a class nobody
+    labeled out, so a registry seeded with classes the project does not use never fails a check.
+    ``counts`` is the checked objects per class id (:func:`validated_counts_per_class`)."""
+    if chosen:
+        return list(target_classes)
+    return [c for c in target_classes if counts.get(c, 0) > 0]
+
+
 def class_balance_check(
     target_classes: list[int], counts: dict[int, int], registry: Any
 ) -> PreflightCheck:
     """The ``class_balance`` row: validated crops per class against the hard and recommended
     floors. ``registry`` is anything with ``get(class_id)`` returning an entry with ``class_name``;
-    the dataset readiness checklist runs this same function."""
+    the dataset readiness checklist runs this same function. ``target_classes`` are the judged
+    ones (:func:`classes_to_judge`); with none, no class has a checked object."""
+    if not target_classes:
+        return PreflightCheck(
+            name='class_balance',
+            severity='block',
+            message='No class has a checked object yet, so there is nothing to train on.',
+        )
     below_hard: list[dict[str, Any]] = []
     below_recommended: list[dict[str, Any]] = []
     for cid in target_classes:
@@ -209,9 +228,17 @@ def _weakest(rows: list[dict[str, Any]], count_key: str) -> str:
 
 
 def test_holdout_check(
-    target_classes: list[int], test_counts: dict[int, int], registry: Any
+    target_classes: list[int], test_counts: dict[int, int], registry: Any, *, frozen: bool
 ) -> PreflightCheck:
-    """The ``test_holdout`` row: test-holdout crops per class against the per-class floor."""
+    """The ``test_holdout`` row: test-holdout crops per class against the per-class floor.
+    ``target_classes`` are the judged ones (:func:`classes_to_judge`); ``frozen`` is whether any
+    object is held out now, so the advice is to freeze a test set or to freeze it again."""
+    if not target_classes:
+        return PreflightCheck(
+            name='test_holdout',
+            severity='unknown',
+            message='The test set cannot be judged until a class has a checked object.',
+        )
     thin: list[dict[str, Any]] = []
     for cid in target_classes:
         n = test_counts.get(cid, 0)
@@ -224,7 +251,7 @@ def test_holdout_check(
             message=(
                 f'{_classes_phrase(len(thin))} fewer than {MIN_TEST_CROPS_PER_CLASS} '
                 f'objects kept back for testing: {_weakest(thin, "test_crops")}. '
-                'Freeze the test set again.'
+                f'{"Freeze the test set again." if frozen else "Freeze a test set."}'
             ),
             detail={'classes': thin},
         )

@@ -13,10 +13,11 @@
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { updated } from '$app/state';
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import Toast from '$components/Toast.svelte';
   import ReauthDialog from '$components/account/ReauthDialog.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import NavigationProgress from '$components/shell/NavigationProgress.svelte';
   import type { SessionInfo } from '$lib/api_account';
   import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
   import { noteNavigation } from '$lib/navigation/historyBack';
@@ -38,6 +39,9 @@
 
   afterNavigate(({ from }) => noteNavigation(from));
 
+  // The page shell in app.html says "Loading" until the first load answers; the app takes over.
+  onMount(() => document.getElementById('boot-splash')?.remove());
+
   const title = $derived(screenTitle(page.url.pathname, page.route.id));
 
   // The global `project.*` stream keeps the switcher's list fresh: any
@@ -58,6 +62,8 @@
 <svelte:head>
   <title>{title}</title>
 </svelte:head>
+
+<NavigationProgress />
 
 {#if data.signedOut}
   <!-- The 401 already sent the page to the sign-in page; nothing of the app renders meanwhile. -->

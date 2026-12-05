@@ -78,9 +78,13 @@
     class="text-meta text-fg-2 tabular-nums"
     title="{queue.items.length.toLocaleString()} loaded of {queue.totalText}"
   >
-    {queue.items.length > 0
-      ? `#${loader.currentPosition.toLocaleString()} of ${queue.totalText}`
-      : '—'}
+    {#if queue.items.length > 0}
+      {`#${loader.currentPosition.toLocaleString()} of ${queue.totalText}`}
+    {:else if queue.loading || tabs.defaultPending}
+      Loading…
+    {:else}
+      —
+    {/if}
   </span>
   <HiddenItemsNote hidden={loader.hidden} />
   {#if loader.sortOptions.length > 0 && !loader.searchActive}

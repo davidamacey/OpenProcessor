@@ -10,7 +10,7 @@ from fastapi import Query
 
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
-from src.routers.curation._autolabel_models import AutoLabelJobState
+from src.routers.curation._autolabel_models import AutoLabelJobState, AutoLabelPlan
 from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation.pipeline_params import (
@@ -45,6 +45,36 @@ _EMBED_MISSING_DESC = (
     'failed) before the other stages, so they are labeled too. Scoped by class_id, '
     'cluster_uid and the item filter.'
 )
+
+
+@router.get('/pipeline/auto_label/plan', response_model=AutoLabelPlan)
+async def pipeline_auto_label_plan(
+    item_filter: ItemFilterQuery,
+    max_vlm_crops: Annotated[int, Query(ge=0, le=100000)] = 0,
+    classifier_confidence_skip_vlm: Annotated[float, Query(ge=0.0, le=1.0)] = 0.80,
+    class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
+    cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,
+    vlm_scope: Annotated[VlmScope | None, Query(description=_VLM_SCOPE_DESC)] = None,
+) -> AutoLabelPlan:
+    """How many items a run with these options would send to the VLM (``run_vlm=true``), counted
+    from the same selection and cap the run takes. Shown before Start; an empty answer says why."""
+    from src.services.curation.autolabel.selection import plan_vlm_stage
+
+    try:
+        refuse_pending(item_filter)
+    except FilterNotMovedError as exc:
+        raise rejection(422, 'invalid_request', str(exc)) from exc
+    plan = await plan_vlm_stage(
+        class_id=class_id,
+        cluster_uid=cluster_uid,
+        classifier_confidence_skip_vlm=classifier_confidence_skip_vlm,
+        item_filter=item_filter,
+        max_vlm_crops=max_vlm_crops,
+        scope_override=vlm_scope,
+    )
+    return AutoLabelPlan(
+        scope=plan.scope, selected=plan.selected, cap=plan.cap, empty_reason=plan.empty_reason
+    )
 
 
 @router.post(

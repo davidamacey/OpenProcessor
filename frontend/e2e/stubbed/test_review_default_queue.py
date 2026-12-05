@@ -6,7 +6,7 @@ Undo."""
 from __future__ import annotations
 
 from fixtures.contract import job
-from fixtures.wire import make_item, review_tab, review_tabs
+from fixtures.wire import REGION_PROFILE, make_item, review_tab, review_tabs, session_info
 from harness.constants import ACTION_TIMEOUT_MS, review_url
 from harness.label_ops import stub_label_op_undo
 from playwright.sync_api import expect
@@ -78,6 +78,56 @@ def test_no_queue_opens_the_served_default_tab(stub, page, app_url):
     expect(page.get_by_test_id('review-queue-label')).to_have_text('Check machine labels')
     # The Detections order was never read: only the served queue.
     assert seen and all('/review/check_machine' in u for u in seen), seen
+
+
+def test_the_review_tab_opens_the_served_default_queue(stub, page, app_url):
+    seen = serve(stub, [item(0), item(1)], ['check_machine'])
+    page.goto(f'{app_url}/p/default/workspace?view=detections')
+    expect(page.get_by_test_id('queue-check_machine')).to_contain_text('2')
+    page.get_by_test_id('view-tab-review').click(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url('**queue=check_machine*', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('queue-counter').first).to_contain_text(
+        '#1 of 2', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('review-queue-label')).to_have_text('Check machine labels')
+    assert seen, 'the served queue was never read'
+
+
+def test_a_rail_queue_opens_in_review(stub, page, app_url):
+    seen = serve(stub, [item(0), item(1)], ['check_machine', 'to_label'])
+    page.goto(f'{app_url}/p/default/workspace?view=detections')
+    page.get_by_test_id('view-tab-review').click(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url('**queue=check_machine*', timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('queue-to_label').click(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url('**queue=to_label*', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('review-queue-label')).to_have_text('To label')
+    assert any('/review/to_label' in u for u in seen), seen
+
+
+def test_a_queue_change_rereads_no_layout_data(stub, page, app_url):
+    """A change of the address query (the Review tab, a queue in the rail) is not a new page: the
+    layouts' session, region profile and keymap reads happen once, not on every URL write. On a
+    busy API those reads made Review look hung."""
+    serve(stub, [item(0), item(1)], ['check_machine', 'to_label'])
+    layout_reads: list[str] = []
+
+    def counted(body):
+        def handler(request, _match):
+            layout_reads.append(request.url)
+            return (200, body)
+
+        return handler
+
+    stub.on('GET', r'/auth/session$', counted(session_info()))
+    stub.on('GET', r'/health$', counted({'status': 'ok', 'region_profile': REGION_PROFILE}))
+    page.goto(f'{app_url}/p/default/workspace?view=detections')
+    expect(page.get_by_test_id('queue-check_machine')).to_contain_text('2')
+    before = len(layout_reads)
+    page.get_by_test_id('view-tab-review').click(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url('**queue=check_machine*', timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('queue-to_label').click(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_url('**queue=to_label*', timeout=ACTION_TIMEOUT_MS)
+    assert layout_reads[before:] == [], layout_reads[before:]
 
 
 def test_a_validated_item_has_no_confirm(stub, page, app_url):

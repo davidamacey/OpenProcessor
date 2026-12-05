@@ -136,8 +136,7 @@ curl -s -X POST "$API/curation/projects/cars/vlm/endpoints/active/rollback" \
 
 `deactivate` stores the explicit off state: calls that need the project's VLM and name no
 endpoint get 409 `vlm_not_configured`, and the VLM worker idles for that project. To keep
-the VLM for explicit runs but stop the automated writers, set the VLM policy to
-`scope: off` instead ([Scope and budget](#scope-and-budget); see
+the VLM for explicit runs only, leave the VLM policy at its default `scope: off` ([Scope and budget](#scope-and-budget); see
 [Pipeline modes](./pipeline-modes.mdx)).
 
 Labeling routes (`.../vlm/label_batch`, `.../pipeline/auto_label` and others) accept a
@@ -275,9 +274,14 @@ stays `vlm_unreachable` (`result.vlm_unreachable`).
 
 ## Scope and budget
 
-Two automated writers label crops: `curation-vlm-worker` and the `auto_label` VLM stage
-(`run_vlm=true`). By default both label every eligible crop, a long and, on a hosted
-endpoint, paid run on a large project. A per-project policy limits them. VLM labels stay
+The background worker, `curation-vlm-worker`, labels crops only under the project's policy. By
+default (`scope: off`) it labels nothing: activating a VLM turns the model on and starts no
+labeling, because labeling every eligible crop is a long and, on a hosted endpoint, paid run
+on a large project. The policy chooses what the worker labels. An `auto_label` run
+(`run_vlm=true`) is a request a person made, so it does not take its scope from the policy:
+it uses the `vlm_scope` it was started with, and with none it labels the whole project (`all`).
+The policy's daily budget and sample fraction still apply to it, and `GET .../pipeline/auto_label/plan`
+(the options of `auto_label/start`) answers how many items a run would send before you start it. VLM labels stay
 unvalidated suggestions (`class_source: "vlm"`), excluded from export and the test holdout
 until a human validates them.
 
@@ -290,21 +294,22 @@ curl -s -X PUT "$API/curation/projects/cars/vlm/policy" -H 'Content-Type: applic
 
 | Field | Default | Notes |
 |---|---|---|
-| `scope` | `all` | `all`, `uncertain`, `representatives`, `off` |
+| `scope` | `off` | `off`, `all`, `uncertain`, `representatives` |
 | `conf_max` | 0.80 | `uncertain` only: detector confidence below this, or none recorded |
 | `per_cluster` | 5 | `representatives` only (1 to 100): crops nearest each cluster center; every unassigned crop is also kept |
 | `max_crops_per_day` | 0 | VLM class attempts per UTC day; 0 is unlimited |
 | `region_verify` | `vlm` | `vlm` or `none` (boxes accepted without a VLM); a per-item `region_run_verify` from an assist `segment` run wins |
 | `sample_frac` | 1.0 | Above 0 up to 1; a stable hash-chosen fraction of crop ids |
 
-`off` stops both automated writers. The write needs the `expected_revision` you read (409
-`revision_conflict` when stale). The worker re-reads the policy about every 30 seconds; the
-next `auto_label` run uses it at once and can override with `vlm_scope=<scope>`. The policy
-is cloned with the project.
+`off` stops the background worker. The write needs the `expected_revision` you read (409
+`revision_conflict` when stale). The worker re-reads the policy about every 30 seconds. An
+`auto_label` run takes its scope from `vlm_scope=<scope>` (default `all`), not from the
+policy's `scope`; `vlm_scope=off` is the run's own way to ask for nothing. The policy is
+cloned with the project.
 
 An explicit request is never limited by the policy: an assist run over a cluster or named
 crops, an `auto_label` run with `cluster_uid`, and labeling named crops. A human-validated
-crop is never selected under any scope. When a policy leaves nothing to label, the VLM stage
+crop is never selected under any scope. When nothing is left to label, the VLM stage
 reports why (`skipped` with the reason).
 
 ## Assist runs

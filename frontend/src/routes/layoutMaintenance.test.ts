@@ -14,6 +14,7 @@ import { maintenance } from '$stores/maintenance.svelte';
 vi.mock('$app/state', () => ({
   page: { url: new URL('http://x/p/default/library/backup'), route: { id: null } },
   updated: { current: false },
+  navigating: { to: null },
 }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
 vi.mock('$lib/sse', () => ({

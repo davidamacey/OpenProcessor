@@ -13,6 +13,7 @@ with a step, the same shape as the one in `test_writes.py`.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.request
@@ -33,6 +34,13 @@ UPLOAD_TIMEOUT_S = 300.0
 MAX_SHEETS = 20
 SHEET_CROPS = 24
 PHASE_TIMEOUT_S = 900.0
+# The periodic cluster refresh: `OP_CLUSTER_REFRESH_INTERVAL_S` of the backend (default 120 s, the
+# tick in `src/config/cluster_profile.py`). A project never clustered starts a run on the first
+# tick that sees the pool still and no photo stored within one tick (the settle window), so a run
+# can start two ticks after ingest ends; it then takes up to `CLUSTER_RUN_S`.
+CLUSTER_TICK_ENV = 'OP_CLUSTER_REFRESH_INTERVAL_S'
+DEFAULT_CLUSTER_TICK_S = 120.0
+CLUSTER_RUN_S = 240.0
 _RUN_NAME = re.compile(r'^[a-z0-9][a-z0-9_-]{2,40}$')
 _TRAIN_DONE = ('finished', 'failed', 'cancelled', 'skipped')
 
@@ -303,18 +311,30 @@ def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
     return listed if listed['items'] else None
 
 
-def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> dict[str, Any]:
+def cluster_refresh_wait_s(environ: Any = None) -> float:
+    """How long the periodic refresh may take to serve a first partition after ingest: the settle
+    window (one tick) plus one tick to see the pool still, plus the run (`CLUSTER_RUN_S`). The
+    tick is the backend's, read from the same environment variable, else its default."""
+    source = os.environ if environ is None else environ
+    tick = float(source.get(CLUSTER_TICK_ENV, DEFAULT_CLUSTER_TICK_S))
+    return 2 * tick + CLUSTER_RUN_S
+
+
+def ensure_clusters(
+    api: Any, prefix: str, *, refresh_wait_s: float | None = None
+) -> dict[str, Any]:
     """The served cluster list once it has clusters.
 
-    The periodic refresh makes a partition; when none serves within `refresh_wait_s`, one run is
-    queued (`POST /clusters/runs`) and followed to its end. A workspace's cluster profile defaults
+    The periodic refresh makes a partition; when none serves within `refresh_wait_s` (default
+    :func:`cluster_refresh_wait_s`), one run is queued (`POST /clusters/runs`) and followed to its
+    end. A workspace's cluster profile defaults
     to `activation: human`, so the run's partition is then activated (`PUT /clusters/activation`,
     a first activation) as the cluster screen's first load does.
     """
     with_clusters = poll(
         'the periodic refresh to serve clusters',
         lambda: _with_items(_clusters(api, prefix)),
-        timeout_s=refresh_wait_s,
+        timeout_s=cluster_refresh_wait_s() if refresh_wait_s is None else refresh_wait_s,
         or_none=True,
     )
     if with_clusters is not None:
@@ -360,6 +380,15 @@ def registry(api: Any, prefix: str) -> dict[str, dict[str, Any]]:
     """The active classes by name (class identity is the name)."""
     listed = _json(api.get(f'{prefix}/classes'), 'classes', 200)
     return {c['class_name']: c for c in listed['classes'] if not c.get('deprecated')}
+
+
+def trainable_classes(
+    classes: dict[str, dict[str, Any]], names: set[str]
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Of the named classes, those the trainer will take (adequacy is not `block`), and the
+    validated count of each one the registry holds. Classes are matched by name."""
+    counts = {n: int(classes[n]['validated_count']) for n in names if n in classes}
+    return [classes[n] for n in names if n in classes and classes[n]['adequacy'] != 'block'], counts
 
 
 def validated_in_cluster(api: Any, prefix: str, uid: str) -> int:

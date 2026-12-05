@@ -8,12 +8,14 @@ import { onDestroy, onMount } from 'svelte';
 import {
   AUTO_LABEL_LIVE_STATUSES,
   cancelAutoLabel,
+  getAutoLabelPlan,
   getAutoLabelStatus,
   pauseAutoLabel,
   resumeAutoLabel,
   startAutoLabel,
   unknownStrategyDetail,
   type AutoLabelJobState,
+  type AutoLabelPlan,
   type AutoLabelStatus,
 } from '$lib/api_autoLabel';
 import { apiErrorText } from '$lib/api_errors';
@@ -48,6 +50,10 @@ export function createAutoLabelController(
   // long-running pipeline run, so gate it behind an explicit confirm
   // step the way the dashboard's other one-shot actions already are.
   let confirmOpen: boolean = $state(false);
+  // What the VLM stage would label, as the server counts it, shown before Start.
+  let plan: AutoLabelPlan | null = $state(null);
+  let planError: string | null = $state(null);
+  let planSeq = 0;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   // G5: explicit control for pipeline.py's `run_vlm` (default False
   // server-side) — off by default here too, matching the backend. A
@@ -77,6 +83,19 @@ export function createAutoLabelController(
 
   function requestStart(): void {
     confirmOpen = true;
+    plan = null;
+    planError = null;
+    const params = scope.toStartParams();
+    if (!resolveAutoLabelRunVlm(params, runVlm)) return;
+    // The count is the server's: the run's own selection, counted before Start.
+    const asked = ++planSeq;
+    void getAutoLabelPlan({ max_vlm_crops: 0, ...params })
+      .then((p) => {
+        if (asked === planSeq) plan = p;
+      })
+      .catch((e: unknown) => {
+        if (asked === planSeq) planError = apiErrorText(e);
+      });
   }
 
   function closeConfirmStart(): void {
@@ -221,6 +240,12 @@ export function createAutoLabelController(
     },
     get confirmOpen() {
       return confirmOpen;
+    },
+    get plan() {
+      return plan;
+    },
+    get planError() {
+      return planError;
     },
     get runVlm() {
       return runVlm;

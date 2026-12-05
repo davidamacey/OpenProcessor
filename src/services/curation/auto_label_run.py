@@ -35,9 +35,9 @@ from src.services.curation.autolabel.run_state import Run, start_cancellable_sta
 from src.services.curation.autolabel.run_vlm import resolve_run_vlm
 from src.services.curation.autolabel.selection import (
     SelectionCursor,
-    count_selected,
     count_unvalidated_remaining,
     explain_empty_vlm_selection,
+    planned_count,
     resolve_vlm_selection,
     scope_of,
     skipped_vlm_stage,
@@ -188,9 +188,7 @@ async def run_auto_label(
         max_vlm_crops=max_vlm_crops,
         scope_override=vlm_scope,
     )
-    selected = await count_selected(selection)
-    if selection.cap is not None:
-        selected = min(selected, selection.cap)
+    selected = await planned_count(selection)
     stages['unvalidated_after_promote'] = selected
     if not selected or selection.where is None:
         stages['vlm'] = skipped_vlm_stage(

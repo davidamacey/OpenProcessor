@@ -234,6 +234,16 @@ def test_an_empty_filter_is_refused() -> None:
     assert info.value.detail['error'] == 'invalid_request'
 
 
+def test_an_empty_filter_is_refused_in_words_a_person_can_act_on() -> None:
+    """The assist dialog shows this sentence when it opens with nothing in scope."""
+    with pytest.raises(RequestRejectedError) as info:
+        validate_request(_request({'kind': 'filter', 'filter': {}}))
+    message = info.value.detail['message']
+    assert message.startswith('Choose what to label first')
+    assert 'Auto-label' in message
+    assert 'filter target' not in message
+
+
 def test_a_size_without_a_representative_sample_is_refused() -> None:
     with pytest.raises(RequestRejectedError):
         validate_request(_request(_cluster(), sample={'mode': 'all', 'size': 5}))

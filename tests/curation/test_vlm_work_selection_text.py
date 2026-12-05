@@ -125,12 +125,12 @@ async def test_the_scope_and_the_embedded_filter_are_inlined_with_their_own_para
 
 def test_the_scope_filter_off_selects_nothing_and_a_sample_is_a_stable_hash() -> None:
     assert scope_filter(VlmPolicy(scope='off'), reps=None, part=None) is None
-    half = scope_filter(VlmPolicy(sample_frac=0.5), reps=None, part=None)
+    half = scope_filter(VlmPolicy(scope='all', sample_frac=0.5), reps=None, part=None)
     assert half is not None
     assert half.where == '(abs(hashtext(s.crop_id::text)) % 10000) / 10000.0 < :frac'
     assert half.params == {'frac': 0.5}
     assert 'random' not in half.where
-    whole = scope_filter(VlmPolicy(), reps=None, part=None)
+    whole = scope_filter(VlmPolicy(scope='all'), reps=None, part=None)
     assert whole is not None
     assert whole.where == ''
 
@@ -201,7 +201,7 @@ async def _fetch(policy: VlmPolicy, **over: Any) -> list[str]:
 async def test_a_poll_is_one_session_and_passes_the_in_flight_ids_and_the_retry_window(
     poll: SimpleNamespace,
 ) -> None:
-    assert await _fetch(VlmPolicy(), exclude_ids=['x1', 'x2']) == ['c1']
+    assert await _fetch(VlmPolicy(scope='all'), exclude_ids=['x1', 'x2']) == ['c1']
     assert poll.sessions == 1
     (call,) = poll.calls
     assert (call['limit'], call['busy'], call['skip_conf']) == (64, ['x1', 'x2'], 0.8)
@@ -215,10 +215,10 @@ async def test_the_scope_off_and_a_spent_budget_ask_nothing_and_the_budget_caps_
 ) -> None:
     assert await _fetch(VlmPolicy(scope='off')) == []
     poll.remaining = 0
-    assert await _fetch(VlmPolicy(max_crops_per_day=5)) == []
+    assert await _fetch(VlmPolicy(scope='all', max_crops_per_day=5)) == []
     assert poll.calls == []
     poll.remaining = 3
-    await _fetch(VlmPolicy(max_crops_per_day=5))
+    await _fetch(VlmPolicy(scope='all', max_crops_per_day=5))
     assert poll.calls[0]['limit'] == 3
 
 
@@ -230,6 +230,6 @@ async def test_an_empty_classifier_source_list_warns_once(
 ) -> None:
     poll.sources = []
     monkeypatch.setattr(vlm_pending, '_classifier_sources_empty_warned', False)
-    await _fetch(VlmPolicy())
-    await _fetch(VlmPolicy())
+    await _fetch(VlmPolicy(scope='all'))
+    await _fetch(VlmPolicy(scope='all'))
     assert capsys.readouterr().out.count('classifier_class_sources() is empty') == 1

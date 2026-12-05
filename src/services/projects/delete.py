@@ -263,8 +263,10 @@ async def delete_project(
     if confirm != slug:
         raise rejection(422, 'confirm_mismatch', f"confirm must equal the slug '{slug}'")
 
+    # With ``force`` the running jobs do not refuse the delete: the finish cancels each one through
+    # the job system and waits for it to stop (:func:`_wait_for_drain`) before anything is removed.
     jobs = await blocking_jobs(record)
-    if jobs:
+    if jobs and not force:
         raise rejection(
             409,
             'project_busy',

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.export_counts import pending_region_items, validated_counts_per_class
+from src.db.repos.near_dup_holdout import holdout_total
 from src.db.session import project_tx
 from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_cuda_visible_devices
 from src.services.classes.registry import get_class_registry
@@ -37,6 +38,7 @@ from src.services.training.preflight_checks import (
     append_single_class_data_checks,
     augmentation_preset_error,
     class_balance_check,
+    classes_to_judge,
     free_gb,
     ingest_idle_check,
     read_export_manifest,
@@ -299,9 +301,10 @@ def _include_classes_check(spec: TrainJobSpec, include_classes: list[int]) -> Pr
 
 
 async def _multi_class_data_checks(
-    session: AsyncSession, target_classes: list[int]
+    session: AsyncSession, target_classes: list[int], *, chosen: bool
 ) -> list[PreflightCheck]:
-    """Per-class validated counts and test-holdout coverage of the export cohort (one statement covers both)."""
+    """Per-class validated counts and test-holdout coverage of the export cohort, judged over the
+    classes the run trains on (:func:`classes_to_judge`)."""
     if not target_classes:
         # Test-holdout is still emitted so the UI can render the row.
         return [
@@ -322,10 +325,12 @@ async def _multi_class_data_checks(
         counts, test_counts = await validated_counts_per_class(
             session, project_id, target_classes, excluded_detector_ids=choice.analyser_ids
         )
+        frozen = await holdout_total(session, project_id) > 0
     registry = await get_class_registry().snapshot()
+    judged = classes_to_judge(target_classes, counts, chosen=chosen)
     return [
-        class_balance_check(target_classes, counts, registry),
-        test_holdout_check(target_classes, test_counts, registry),
+        class_balance_check(judged, counts, registry),
+        test_holdout_check(judged, test_counts, registry, frozen=frozen),
     ]
 
 
@@ -419,7 +424,11 @@ async def _data_checks(
     if is_single_class:
         append_single_class_data_checks(checks, manifest)
     else:
-        checks.extend(await _multi_class_data_checks(session, target_classes))
+        checks.extend(
+            await _multi_class_data_checks(
+                session, target_classes, chosen=bool(spec.include_classes)
+            )
+        )
     append_label_scan_checks(checks, spec, manifest, is_single_class)
 
 

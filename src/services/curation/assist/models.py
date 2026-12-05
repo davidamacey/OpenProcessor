@@ -172,8 +172,8 @@ def validate_request(request: AssistRunRequest) -> None:
             raise _invalid('crop_ids must not repeat')
     if isinstance(target, FilterTarget) and target.filter.is_empty():
         raise _invalid(
-            'a filter target needs at least one filter field; a whole-project run is the '
-            'auto-label job'
+            'Choose what to label first: select some objects, open a cluster or set a filter. '
+            'Labeling the whole project is what Auto-label does.'
         )
     if request.sample.mode == 'all' and request.sample.size is not None:
         raise _invalid('sample.size applies to sample.mode "representative"')

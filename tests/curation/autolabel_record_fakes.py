@@ -63,7 +63,7 @@ class AutolabelRecord:
 
     by_class: dict[int | None, list[str]] = field(default_factory=dict)
     items: list[Item] = field(default_factory=list)
-    policy: VlmPolicy = field(default_factory=VlmPolicy)
+    policy: VlmPolicy = field(default_factory=lambda: VlmPolicy(scope='all'))
     budget: int | None = None
     wheres: list[FilterSql] = field(default_factory=list)
     pages: list[tuple[int, int]] = field(default_factory=list)

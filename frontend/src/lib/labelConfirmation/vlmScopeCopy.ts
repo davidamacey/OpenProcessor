@@ -10,7 +10,7 @@ export const VLM_SCOPE_COPY: Record<VlmScope, { label: string; blurb: string }> 
   all: {
     label: 'Everything',
     blurb:
-      'The VLM labels every unlabeled, embedded crop that no human has validated. This is the default.',
+      'The VLM labels every unlabeled, embedded crop that no human has validated, in the background.',
   },
   uncertain: {
     label: 'Uncertain only',
@@ -25,7 +25,7 @@ export const VLM_SCOPE_COPY: Record<VlmScope, { label: string; blurb: string }> 
   off: {
     label: 'Off',
     blurb:
-      'The worker and auto-label runs write no VLM classes. Explicit requests for one crop or one cluster still work.',
+      'The background worker writes no VLM classes. This is the default: switching a VLM on labels nothing by itself. Auto-label runs, assist runs and explicit requests still work.',
   },
 };
 
@@ -41,7 +41,7 @@ export function knobsFor(scope: VlmScope): VlmKnob[] {
 }
 
 export const VLM_POLICY_EFFECT =
-  "Takes effect on the VLM worker's next poll (within about 30 seconds) and on the next auto-label run. Stored labels are untouched. A VLM label is a suggestion until a human validates it, whatever the scope.";
+  "Takes effect on the VLM worker's next poll (within about 30 seconds). Stored labels are untouched. A VLM label is a suggestion until a human validates it, whatever the scope.";
 
 /** How the region worker verifies the boxes the segmenter proposes. */
 export const REGION_VERIFY_COPY: Record<

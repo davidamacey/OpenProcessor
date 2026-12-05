@@ -10,6 +10,7 @@ vi.mock('$lib/projectPaths', () => ({ projectHref: (p: string) => `/p/default${p
 
 import { visit as visitUrl } from '$lib/test/pageState.svelte';
 import { nextStepsStore } from '$stores/nextSteps.svelte';
+import { reviewTabsVocabularyStore } from '$stores/reviewTabsVocabulary.svelte';
 import {
   createWorkspaceController,
   type WorkspaceController,
@@ -61,6 +62,44 @@ describe('WorkspaceController', () => {
     expect(c.url.scope).toEqual({ kind: 'cluster', id: 'u1' });
     expect(c.selection).toBe(selection);
     expect(opts).toMatchObject({ replace: false, reset: false });
+  });
+
+  describe('opening Review', () => {
+    afterEach(() => reviewTabsVocabularyStore.resetForProjectChange());
+    const served = (tab: string | null) => {
+      reviewTabsVocabularyStore.loaded = true;
+      reviewTabsVocabularyStore.defaultTab = tab;
+    };
+    const written = () => new URLSearchParams(lastGoto().href.split('?')[1]);
+
+    it('lands on the served default queue in the same write', () => {
+      served('check_machine');
+      visit('?view=detections');
+      make().setView('review');
+      expect(written().get('view')).toBe('review');
+      expect(written().get('queue')).toBe('check_machine');
+      expect(nav.goto).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the queue already chosen', () => {
+      served('check_machine');
+      visit('?view=detections&queue=to_label');
+      make().setView('review');
+      expect(written().get('queue')).toBe('to_label');
+    });
+
+    it('keeps walking the grid list when an item is in focus', () => {
+      served('check_machine');
+      visit('?view=detections&focus=item%3Acrop-1');
+      make().setView('review');
+      expect(written().has('queue')).toBe(false);
+    });
+
+    it('opens no queue until the vocabulary is served', () => {
+      visit('?view=detections');
+      make().setView('review');
+      expect(written().has('queue')).toBe(false);
+    });
   });
 
   it('switching to a view with another selection kind clears the selection', () => {

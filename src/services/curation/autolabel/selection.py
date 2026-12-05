@@ -5,8 +5,10 @@ Two scopes:
 * **Global sweep** (default): every eligible item except those the VLM need not see: classifier-labeled
   at or above the skip confidence, ``vlm_unmatched`` (it already failed once), items the region worker's
   combined call classified in the last 24 h, and items whose last VLM class attempt in the retry window
-  came back empty. Optionally narrowed to one ``class_id`` and by the project's VLM scope policy
-  (:mod:`~src.services.curation.vlm_policy`).
+  came back empty. Optionally narrowed to one ``class_id``. The run's scope is the ``vlm_scope`` it was
+  started with, else the whole project: the project policy's stored scope belongs to the background
+  worker (:mod:`~src.services.curation.vlm_policy`), and an Auto-label a person starts is never empty
+  because of it. The policy's budget and sample still apply.
 * **Cluster scope** (``cluster_uid`` set on ``POST /pipeline/auto_label[/start]``): an operator
   explicitly asked for this cluster, so every eligible member is labeled. The scope policy does not
   apply to an explicit request.
@@ -96,6 +98,11 @@ async def _scope_sql(
     return scope, item_filter_sql(probe, filter_scope)
 
 
+def run_scope(scope_override: str | None) -> str:
+    """The scope of a sweep run: the one it was started with, else the whole project."""
+    return 'all' if scope_override is None else scope_override
+
+
 async def resolve_vlm_selection(
     *,
     class_id: int | None,
@@ -115,8 +122,8 @@ async def resolve_vlm_selection(
     """
     cap = max_vlm_crops if max_vlm_crops > 0 else None
     policy = None if cluster_uid is not None else await get_vlm_policy()
-    if policy is not None and scope_override is not None:
-        policy = policy.model_copy(update={'scope': scope_override})
+    if policy is not None:
+        policy = policy.model_copy(update={'scope': run_scope(scope_override)})
     moment = now or datetime.now(UTC)
 
     async def read(session: AsyncSession, project: uuid.UUID) -> VlmSelection:
@@ -132,9 +139,7 @@ async def resolve_vlm_selection(
         )
         scope_policy = scope_filter(policy, reps=reps, part=part)
         if scope_policy is None:
-            return VlmSelection(
-                None, scope, embedded, cap, "the project's VLM scope policy is 'off'"
-            )
+            return VlmSelection(None, scope, embedded, cap, "this run's VLM scope is 'off'")
         remaining = await budget_left(session, project, policy)
         if remaining == 0:
             spent = f"today's VLM budget ({policy.max_crops_per_day} crops) is spent"
@@ -150,6 +155,58 @@ async def resolve_vlm_selection(
         return VlmSelection(where, scope, embedded, capped)
 
     return await _read(read)
+
+
+@dataclass(frozen=True)
+class VlmPlan:
+    """What an auto-label run would send to the VLM, asked before it starts."""
+
+    scope: str | None
+    """The sweep's scope (``None`` for a cluster run, which labels every member)."""
+    selected: int
+    """Items the run would label, after its ``max_vlm_crops`` and the day's budget."""
+    cap: int | None
+    empty_reason: str | None
+    """Why ``selected`` is 0; ``None`` when it is not."""
+
+
+async def plan_vlm_stage(
+    *,
+    class_id: int | None,
+    cluster_uid: uuid.UUID | None,
+    classifier_confidence_skip_vlm: float,
+    item_filter: ItemFilter | None,
+    max_vlm_crops: int,
+    scope_override: str | None,
+) -> VlmPlan:
+    """The count a person sees before starting a run: the same selection and cap the run takes,
+    counted once. An empty answer says why."""
+    selection = await resolve_vlm_selection(
+        class_id=class_id,
+        cluster_uid=cluster_uid,
+        classifier_confidence_skip_vlm=classifier_confidence_skip_vlm,
+        item_filter=item_filter,
+        max_vlm_crops=max_vlm_crops,
+        scope_override=scope_override,
+    )
+    selected = await planned_count(selection)
+    reason = None
+    if not selected:
+        reason = selection.empty_reason or await explain_empty_vlm_selection(selection)
+    return VlmPlan(
+        scope=None if cluster_uid is not None else run_scope(scope_override),
+        selected=selected,
+        cap=selection.cap,
+        empty_reason=reason,
+    )
+
+
+async def planned_count(selection: VlmSelection) -> int:
+    """How many items the run will label: the count of its selection, within its cap."""
+    if selection.where is None:
+        return 0
+    selected = await count_selected(selection)
+    return selected if selection.cap is None else min(selected, selection.cap)
 
 
 async def count_selected(selection: VlmSelection) -> int:
@@ -254,11 +311,15 @@ async def explain_empty_vlm_selection(selection: VlmSelection) -> str:
 __all__ = [
     'COMBINED_RECENT_WINDOW',
     'SelectionCursor',
+    'VlmPlan',
     'VlmSelection',
     'count_selected',
     'count_unvalidated_remaining',
     'explain_empty_vlm_selection',
+    'plan_vlm_stage',
+    'planned_count',
     'resolve_vlm_selection',
+    'run_scope',
     'scope_of',
     'skipped_vlm_stage',
 ]

@@ -24,8 +24,14 @@ let ruleWarningsLogged = false;
 export const load: LayoutLoad = async ({
   params,
   parent,
+  route,
   url,
+  untrack,
 }): Promise<{ resolution: ProjectResolution | null }> => {
+  // Reading `url` reruns this load (session-scoped reads, the region profile, the keymap) on every
+  // URL write, and the workspace writes its state to the query constantly. `route.id` and
+  // `params` rerun it when the page or the project changes, not when only the query does.
+  void route.id;
   const { projectsError } = await parent();
   if (projectsError) return { resolution: null };
 
@@ -34,7 +40,10 @@ export const load: LayoutLoad = async ({
 
   // A library has no pages of the workspace sections (their routes refuse it): a bookmark to one
   // lands on the library home, before any scoped call fires.
-  const away = sectionRedirect(url.pathname, kindOf(resolution.project));
+  const away = sectionRedirect(
+    untrack(() => url.pathname),
+    kindOf(resolution.project),
+  );
   if (away) redirect(307, away);
 
   projectsStore.select(resolution.project);

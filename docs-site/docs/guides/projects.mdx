@@ -103,8 +103,10 @@ The real delete needs `confirm` equal to the slug and answers 202 with status `d
 removal runs in the background. Poll `GET /curation/projects/{project}` until 404, or follow
 `project.deleted` on `GET /curation/events`. A failed finish leaves the record `deleting`;
 repeat the call to retry. Recreating a deleted slug gives `slug_retired`, so scripts need a
-fresh slug each run. `force=true` skips only the shared-model refusal, not the busy check, the
-last-active check or `default` protection.
+fresh slug each run. Without `force`, running jobs refuse the delete (409 `project_busy`). `force=true` lets it
+start past them: the background finish cancels each running job through the job system and
+waits for it to stop before anything is removed. It also skips the shared-model refusal for
+uploaded models. It does not skip the last-active check or `default` protection.
 
 ## Pause and resume
 
@@ -129,7 +131,7 @@ Body shape: `{"detail": {"error": "<code>", "message": "...", ...}}`.
 | 409 | `slug_taken`, `slug_retired` | Create with a used or retired slug |
 | 409 | `revision_conflict` | Stale `expected_revision` (`current_revision` returned) |
 | 409 | `invalid_transition` | For example archiving a project that is not `active` |
-| 409 | `project_busy` | Running jobs (`jobs` lists them); a worker finishing its last batch clears within about 15 seconds |
+| 409 | `project_busy` | Running jobs (`jobs` lists them; `force=true` on a delete cancels them instead); a worker finishing its last batch clears within about 15 seconds |
 | 409 | `last_active_project`, `project_protected` | Would leave no active project; delete of `default` |
 | 409 | `in_use` | Delete while another project depends on a shared model |
 | 409 | `clone_source_not_ready`, `target_not_empty` | Clone source not `active`/`archived`; clone into a project with data |

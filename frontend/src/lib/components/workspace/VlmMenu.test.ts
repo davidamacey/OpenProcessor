@@ -129,9 +129,17 @@ describe('VlmMenu', () => {
         '[data-testid="vlm-menu-use-builtin"]',
       )!;
       expect(btn.textContent).toContain('Use the built-in VLM');
+      expect(
+        el.querySelector('[data-testid="vlm-menu-use-builtin-note"]')?.textContent,
+      ).toContain('labels nothing by itself');
       btn.click();
       await new Promise((r) => setTimeout(r, 20));
       flushSync();
+      // Switching the model on is the only write: no labeling, assist or pipeline call follows.
+      const writes = calls.filter((c) => (c.init?.method ?? 'GET') !== 'GET');
+      expect(writes.map((c) => c.url)).toEqual([
+        expect.stringContaining('/endpoints/env/activate'),
+      ]);
       const post = calls.find((c) => c.url.includes('/endpoints/env/activate'))!;
       expect(JSON.parse(String(post.init?.body))).toMatchObject({
         revision: null,
