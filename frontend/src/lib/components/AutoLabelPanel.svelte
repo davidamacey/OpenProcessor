@@ -204,6 +204,21 @@
           ? ' and runs the VLM labeling stage'
           : ''}. This can run for a while.
       </p>
+      {#if ctl.plan}
+        <p class="mb-4 text-meta text-fg-1" data-testid="auto-label-plan">
+          {#if ctl.plan.selected > 0}
+            {`${ctl.plan.selected.toLocaleString()} ${ctl.plan.selected === 1 ? 'object' : 'objects'} will be sent to the AI model.`}
+          {:else}
+            Nothing would be sent to the AI model{ctl.plan.empty_reason
+              ? `: ${ctl.plan.empty_reason}`
+              : ''}.
+          {/if}
+        </p>
+      {:else if ctl.planError}
+        <p class="mb-4 text-meta text-warn-text" data-testid="auto-label-plan-error">
+          Could not count what would be labeled: {ctl.planError}
+        </p>
+      {/if}
       <div class="flex justify-end gap-2">
         <button type="button" class="btn" onclick={closeConfirmStart} disabled={busy}>
           Cancel

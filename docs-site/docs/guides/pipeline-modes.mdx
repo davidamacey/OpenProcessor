@@ -92,7 +92,8 @@ The default once the `curation` profile is up: every detection is embedded
 
 **The VLM is off until you activate one.** `OP_VLM_URL` only defines the `env` endpoint a
 project may opt into; `curation-vlm-worker` and the auto-label VLM stage skip a project
-without an active endpoint.
+without an active endpoint. An active endpoint alone labels nothing: the worker needs a
+scope in the project's VLM policy, and an auto-label run is started by a person.
 
 ```bash
 curl -s $API/curation/projects/cars/vlm/endpoints/active   # "source":"off" on a new project
@@ -168,7 +169,9 @@ curl -s -X PUT $API/curation/projects/cars/vlm/policy \
 The continuous worker re-reads the policy about every 30 seconds.
 
 **4. Run it.** Continuously, `curation-vlm-worker` labels embedded, unvalidated items
-inside the policy. Or queue one job (a background job; poll `auto_label/status`):
+inside the policy (nothing while its `scope` is `off`). Or queue one job (a background job;
+poll `auto_label/status`). A run labels the whole project unless you give `vlm_scope`;
+`GET .../pipeline/auto_label/plan` with the same options says how many items it would send:
 
 ```bash
 curl -s -X POST "$API/curation/projects/cars/pipeline/auto_label/start?run_vlm=true&embed_missing=true"
@@ -248,7 +251,7 @@ Human-validated members are sent for a suggestion but their class is never writt
 | Chosen crops | `POST $API/assist/runs`, `target` `{"kind":"crops","crop_ids":[...]}` |
 | A class, confidence or size band | `POST $API/pipeline/auto_label/start?run_vlm=true&vlm=env&class_id=3&conf_max=0.5` (same filters as the crop list) |
 | A budget | add `max_vlm_crops=200` to `auto_label/start` |
-| Representatives only | `vlm_scope=representatives`, or the project [VLM policy](./vlm-selection.mdx#scope-and-budget) |
+| Representatives only | `vlm_scope=representatives` on the run; the project [VLM policy](./vlm-selection.mdx#scope-and-budget) sets the same for the background worker |
 
 A cluster run returns a proposal (the agreed class, vote distribution, proposed new-class
 slugs, attribute summary). Apply it only on purpose:

@@ -1,9 +1,10 @@
 """The per-project VLM scope policy: which crops the VLM class writers may label.
 
 Distinct from the ingest policy (which governs what ingest stores and embeds):
-this one limits the two automated VLM class writers, the continuous
-``curation-vlm-worker`` and the ``auto_label`` VLM stage. An explicit request
-(an assist run, a ``cluster_id``-scoped auto-label run, a single-crop label) is never limited by it.
+this one limits the continuous ``curation-vlm-worker``. An explicit request
+(an assist run, an auto-label run, a single-crop label) is never limited by its scope: an
+auto-label run takes the ``vlm_scope`` it was started with, else the whole project, and uses only
+this policy's budget, sample and knobs.
 
 Scopes:
 

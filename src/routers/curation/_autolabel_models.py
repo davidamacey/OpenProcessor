@@ -60,7 +60,28 @@ class AutoLabelActionResponse(AutoLabelJobState):
     done: bool = Field(description='There was a job to pause or resume.')
 
 
-__all__ = ['AutoLabelActionResponse', 'AutoLabelCancelResponse', 'AutoLabelJobState']
+class AutoLabelPlan(BaseModel):
+    """``GET /pipeline/auto_label/plan``: what the run's VLM stage would label, before it starts."""
+
+    scope: str | None = Field(
+        description=(
+            'The sweep scope the run would use: the `vlm_scope` asked for, else `all` (the '
+            'whole project). Null for a `cluster_uid` run, which labels every member.'
+        )
+    )
+    selected: int = Field(
+        description='Items the VLM stage would label, within `max_vlm_crops` and the day budget.'
+    )
+    cap: int | None = Field(description='Most items the run may label; null for no limit.')
+    empty_reason: str | None = Field(description='Why `selected` is 0; null when it is not.')
+
+
+__all__ = [
+    'AutoLabelActionResponse',
+    'AutoLabelCancelResponse',
+    'AutoLabelJobState',
+    'AutoLabelPlan',
+]
 
 
 class AutoLabelRunSummary(BaseModel):

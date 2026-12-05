@@ -146,6 +146,28 @@ export function startAutoLabel(
   );
 }
 
+/** `GET /pipeline/auto_label/plan`: what the VLM stage would label, counted by the server. */
+export interface AutoLabelPlan {
+  /** The sweep scope (the one asked for, else the whole project); null for a cluster run. */
+  scope: string | null;
+  selected: number;
+  cap: number | null;
+  /** Why `selected` is 0; null when it is not. */
+  empty_reason: string | null;
+}
+
+export function getAutoLabelPlan(
+  params: Pick<AutoLabelStartParams, 'max_vlm_crops' | 'class_id'> = {},
+  signal?: AbortSignal,
+): Promise<AutoLabelPlan> {
+  const { max_vlm_crops, class_id } = params;
+  return apiFetch<AutoLabelPlan>(
+    `${scoped()}/pipeline/auto_label/plan${qs({ max_vlm_crops, class_id })}`,
+    {},
+    signal,
+  );
+}
+
 export function getAutoLabelStatus(signal?: AbortSignal): Promise<AutoLabelJobState> {
   return apiFetch<AutoLabelJobState>(
     `${scoped()}/pipeline/auto_label/status`,

@@ -67,7 +67,8 @@
   <div class="flex flex-col gap-1">
     <h2 class="text-title font-semibold">VLM scope</h2>
     <p class="text-meta text-fg-2">
-      Which crops the always-on VLM worker and auto-label runs label, and how many a day.
+      Which crops the always-on VLM worker labels in the background, and how many a day.
+      An Auto-label run you start labels the whole project unless you scope it.
     </p>
   </div>
 

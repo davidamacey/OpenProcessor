@@ -86,11 +86,24 @@ async def test_a_filter_that_asks_for_vectorless_states_only_selects_nothing(
 
 
 @pytest.mark.asyncio
-async def test_policy_off_selects_nothing_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_run_with_no_scope_of_its_own_labels_the_whole_project_whatever_the_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stored scope is for the background worker. An explicit Auto-label run that names none
+    means "label the whole project": never silently empty because the worker's scope is off."""
     AutolabelRecord(policy=VlmPolicy(scope='off')).install(monkeypatch)
     selection = await _select()
+    assert selection.where is not None
+    assert selection.empty_reason is None
+
+
+@pytest.mark.asyncio
+async def test_policy_off_selects_nothing_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run started with ``vlm_scope=off`` asked for nothing, and the reason says so."""
+    AutolabelRecord(policy=VlmPolicy(scope='all')).install(monkeypatch)
+    selection = await _select(scope_override='off')
     assert selection.where is None
-    assert selection.empty_reason == "the project's VLM scope policy is 'off'"
+    assert selection.empty_reason == "this run's VLM scope is 'off'"
 
 
 @pytest.mark.asyncio
@@ -98,11 +111,42 @@ async def test_the_vlm_scope_parameter_beats_the_stored_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     AutolabelRecord(policy=VlmPolicy(scope='off')).install(monkeypatch)
-    assert (await _select()).where is None
     assert (await _select(scope_override='all')).where is not None
     uncertain = await _select(scope_override='uncertain')
     assert uncertain.where is not None
     assert uncertain.where.params['conf_max'] == 0.8
+
+
+@pytest.mark.asyncio
+async def test_the_planned_count_is_what_the_run_will_label_before_its_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    AutolabelRecord(policy=VlmPolicy(scope='off')).install(monkeypatch)
+    counted: list[Any] = []
+
+    async def count(selection: Any) -> int:
+        counted.append(selection)
+        return 40
+
+    monkeypatch.setattr(sel, 'count_selected', count)
+    plan = await sel.plan_vlm_stage(
+        class_id=None,
+        cluster_uid=None,
+        classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=25,
+        scope_override=None,
+    )
+    assert (plan.scope, plan.selected, plan.cap, plan.empty_reason) == ('all', 25, 25, None)
+    off = await sel.plan_vlm_stage(
+        class_id=None,
+        cluster_uid=None,
+        classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=0,
+        scope_override='off',
+    )
+    assert (off.selected, off.empty_reason) == (0, "this run's VLM scope is 'off'")
 
 
 @pytest.mark.asyncio
@@ -118,7 +162,7 @@ async def test_representatives_scope_reads_the_served_representatives(
         return {uuid.UUID(int=1).hex}, part
 
     monkeypatch.setattr(sel, 'served_representatives', served)
-    selection = await _select()
+    selection = await _select(scope_override='representatives')
     assert selection.where is not None
     assert asked == [2]
     assert selection.where.params['reps'] == [uuid.UUID(int=1)]
