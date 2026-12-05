@@ -236,6 +236,12 @@ def _key_expect(route: w.Route, kind: str) -> Expect:
         return Expect(
             _NOT_FOUND, codes, 'a key limited to one library is refused on every shared route'
         )
+    if route.role == 'partner':
+        return Expect(
+            _NOT_FOUND,
+            codes,
+            'the key stands for a viewer, not the partner of this share: the one 404',
+        )
     have = role_on_album(kind)
     if route.method in ('GET', 'HEAD') and (
         route.role == 'person' or (have and w.ROLE_RANK[have] >= w.ROLE_RANK.get(route.role, 99))
@@ -340,7 +346,7 @@ def effective_header(name: str, value: str | None) -> str:
 def header_problems(headers: Mapping[str, str], kind: str) -> list[str]:
     """Headers of D9 that an answer lacks or sets wrongly. ``kind``: ``json``, ``picture`` or ``page``."""
     low = {k.lower(): v for k, v in headers.items()}
-    want = w.HEADERS_PICTURE if kind == 'picture' else w.HEADERS_JSON
+    want = w.HEADERS_JSON if kind == 'json' else w.HEADERS_PICTURE
     bad = [
         f'{k}: {low.get(k)!r}'
         for k, v in want.items()
@@ -351,6 +357,9 @@ def header_problems(headers: Mapping[str, str], kind: str) -> list[str]:
         if not all(x in cc for x in w.PICTURE_CACHE_WORDS) or 'public' in cc:
             bad.append(f'cache-control: {cc!r}')
     if kind == 'page':
+        cc = low.get('cache-control', '')
+        if 'no-store' not in [x.strip() for x in cc.lower().split(',')]:
+            bad.append(f'cache-control: {cc!r}')
         bad += csp_problems(low.get('content-security-policy', ''))
     return bad
 

@@ -149,12 +149,26 @@ def group_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
 # ------------------------------------------------------------------ partner
 
 
+def read_partner(person: Caller, base: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The partner's timeline, all pages, and the library card the product shows for it. An answer that is no 200
+    stops the row with its status and code: an unreadable timeline must not read as an empty one."""
+    card = person.send('GET', base)
+    first = person.send('GET', f'{base}/photos?limit=1')
+    for name, a in (('library', card), ('photos', first)):
+        if a.status != w.HTTP_OK:
+            raise sw.StepError(
+                f'the partner cannot read {name} of {base}: {a.status} {a.code or ""}'.strip()
+            )
+    return Reader(person, base, 'partner').pages(), {
+        k: (card.json() or {}).get(k) for k in ('n_photos', 'details', 'allow_download')
+    }
+
+
 def partner(run: Run) -> RowResult:
     res = RowResult('partner')
     sw.wait_processed(run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest))
-    p = run.person('partner')
     base = f'{w.R}/partners/{run.world.ids["partner_id"]}'
-    rows = Reader(p, base, 'partner').pages()
+    rows, res.detail['partner_library'] = read_partner(run.person('partner'), base)
     served = [str(r['image_id']) for r in rows]
     shared = [i for i in run.manifest.items if i.shared and i.image_id]
     expected = [
@@ -236,24 +250,23 @@ def link_image_ids(guest: Caller, link: dict[str, Any]) -> set[str]:
     return {str(p['image_id']) for p in link_reader(guest, link).pages()}
 
 
-def uploaded_ids(a: Answer) -> list[str]:
-    """The photos an upload made new (``status`` ``success``); a duplicate names a photo the library already held."""
-    return [
-        str(r['image_id'])
-        for r in (a.json() or {}).get('results', [])
-        if r.get('status') == 'success' and r.get('image_id')
-    ]
+def accepted_count(a: Answer) -> int:
+    """How many photos an upload answered as taken (``success``). A guest's answer holds no photo id: the product
+    keeps a sender from telling a new photo from one the library already held (finding B9), so the new photos are
+    found by what the share serves after the upload."""
+    return sum(1 for r in (a.json() or {}).get('results', []) if r.get('status') == 'success')
 
 
-def wait_served(read: Reader, ids: list[str], timeout: float = sw.PROCESSED_WAIT_S) -> list[str]:
-    """Wait, bounded, until the share serves every one of ``ids`` (a photo is served only once it is processed);
-    the ids still missing at the bound (none when all came)."""
+def wait_added(
+    read: Reader, before: set[str], count: int, timeout: float = sw.PROCESSED_WAIT_S
+) -> set[str]:
+    """Wait, bounded, until the share serves ``count`` photos that it did not serve in ``before`` (a photo is served
+    only once it is processed); the photos that came, fewer than ``count`` at the bound."""
     deadline = time.monotonic() + timeout
     while True:
-        served = {str(p['image_id']) for p in read.pages()}
-        missing = [i for i in ids if i not in served]
-        if not missing or time.monotonic() >= deadline:
-            return missing
+        added = {str(p['image_id']) for p in read.pages()} - before
+        if len(added) >= count or time.monotonic() >= deadline:
+            return added
         time.sleep(sw.POLL_S)
 
 
@@ -274,10 +287,10 @@ def upload(run: Run) -> RowResult:
     sent = [new_jpeg(run, n) for n in range(2)]
     before = link_image_ids(guest, link)
     ok = share_upload(guest, path, sent)
-    new = uploaded_ids(ok)
-    missing = wait_served(link_reader(guest, link), new)
-    added = link_image_ids(guest, link) - before
-    res.add('guest_upload_shows_sender', 'guest uploads appear after processing and the owner sees who sent them', (ok.status, len(new), len(added), missing, link_uploads(run, link).get('guests')), ok.status == w.HTTP_OK and len(new) == len(sent) and not missing and added == set(new) and judge.guest_counted(link_uploads(run, link), GUEST, len(sent)))  # fmt: skip
+    taken = accepted_count(ok)
+    added = wait_added(link_reader(guest, link), before, taken)
+    guests = link_uploads(run, link)
+    res.add('guest_upload_shows_sender', 'guest uploads appear after processing and the owner sees who sent them', (ok.status, taken, len(added), guests.get('guests')), ok.status == w.HTTP_OK and taken == len(sent) and len(added) == len(sent) and judge.guest_counted(guests, GUEST, len(sent)))  # fmt: skip
     over = share_upload(
         guest, path, [new_jpeg(run, 100 + n) for n in range(link['upload_max_files'] + 1)]
     )
@@ -348,9 +361,9 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         f'{w.R}/albums/{fx["share_id"]}/copy',
         json={'from_project': run.world.projects['faces_b'], 'image_ids': images},
     )
-    result: dict[str, Any] = {}
+    seen: dict[str, Any] = {'start': (ref.status, ref.code)}
     if ref.pick('id'):
-        result = wait_copy(family, fx['share_id'], str(ref.pick('id')))
+        seen |= wait_copy(family, fx['share_id'], str(ref.pick('id')))
     sw.act(
         family,
         run.world.lib('faces_b'),
@@ -358,18 +371,24 @@ def contributor_copy(run: Run) -> list[judge.Check]:
         images[:1],
         {'set': {'hidden': False}},
     )
-    return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", result, judge.copy_refusal_counted(result))]  # fmt: skip
+    return [judge.Check('copy_refuses_kept_out', "a copy of a photo the contributor's own rule keeps out is refused and counted", seen, judge.copy_refusal_counted(seen.get('result') or {}))]  # fmt: skip
 
 
 def wait_copy(
     person: Caller, share_id: str, job_id: str, timeout: float = WAIT_S
 ) -> dict[str, Any]:
-    """The result of a copy the person started, read from the recipient's own copy route (a bounded poll): the global
-    job route does not show a share job to the contributor."""
+    """How a copy the person started stands (``status``, ``message``, ``result``), read from the recipient's own copy
+    route (a bounded poll): the global job route does not show a share job to the contributor. The last answer
+    is returned when the copy has not ended at the bound, with its status or error code."""
     deadline = time.monotonic() + timeout
     body: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        body = person.send('GET', f'{w.R}/albums/{share_id}/copy/{job_id}').json() or {}
+        a = person.send('GET', f'{w.R}/albums/{share_id}/copy/{job_id}')
+        body = a.json() or {}
+        if a.status != w.HTTP_OK:
+            body = {'status': f'answered {a.status} {a.code or ""}'.strip()}
+            if a.status < w.SERVER_ERROR:
+                break
         if body.get('status') in (
             'completed',
             'completed_with_errors',
@@ -379,7 +398,7 @@ def wait_copy(
         ):
             break
         time.sleep(POLL_S)
-    return dict(body.get('result') or {})
+    return {k: body.get(k) for k in ('status', 'message', 'result')}
 
 
 # ------------------------------------------------------------------ comments
@@ -574,15 +593,26 @@ def chaos_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
 # ------------------------------------------------------------------ people
 
 
-def identity_of_person(
+def person_votes(
     person: Caller, library: str, person_id: str, truth: dict[str, str]
-) -> str | None:
-    """The identity most of a person's photos belong to (at least 70 %), else ``None``."""
+) -> dict[str, int]:
+    """How many of a person's photos belong to each planted identity."""
     votes: dict[str, int] = {}
     for p in Reader(person, library, 'person').pages('/timeline/photos', person=person_id):
         who = truth.get(str(p['image_id']))
         if who:
             votes[who] = votes.get(who, 0) + 1
+    return votes
+
+
+def identity_of_person(
+    person: Caller, library: str, person_id: str, truth: dict[str, str]
+) -> str | None:
+    """The identity most of a person's photos belong to (at least 70 %), else ``None``."""
+    return identity_of_votes(person_votes(person, library, person_id, truth))
+
+
+def identity_of_votes(votes: dict[str, int]) -> str | None:
     best = max(votes.items(), key=lambda kv: kv[1], default=None)
     return best[0] if best and best[1] >= 0.7 * sum(votes.values()) else None
 
@@ -599,13 +629,26 @@ def mark_never_share(
     ``never_share``). A person the library does not hold or an answer that is no success stops the row: without a
     never-share person the row would judge nothing."""
     by_identity: dict[str, str] = {}
-    for card in people_cards(owner, library):
-        who = identity_of_person(owner, library, card['person_id'], truth)
-        if who:
-            by_identity.setdefault(who, card['person_id'])
+    spread: dict[
+        str, tuple[int, int]
+    ] = {}  # identity -> (photos in its best person, that person's photos)
+    cards = people_cards(owner, library)
+    for card in cards:
+        votes = person_votes(owner, library, card['person_id'], truth)
+        for who, n in votes.items():
+            if n > spread.get(who, (0, 0))[0]:
+                spread[who] = (n, sum(votes.values()))
+        owner_of = identity_of_votes(votes)
+        if owner_of:
+            by_identity.setdefault(owner_of, card['person_id'])
     for who in identities:
         if who not in by_identity:
-            raise sw.StepError(f'no person of {who} in {library}: nobody to mark never-share')
+            best, of = spread.get(who, (0, 0))
+            raise sw.StepError(
+                f'no person of {who} in {library}: nobody to mark never-share '
+                f'({len(cards)} people listed; the best person holds {best} of {of} photos of {who}, '
+                f'a person needs 70 % of its photos from one identity)'
+            )
         sw.need(
             owner.send(
                 'PUT',

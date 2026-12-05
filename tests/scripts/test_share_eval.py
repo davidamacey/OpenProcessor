@@ -563,6 +563,18 @@ def test_headers_of_d9_are_checked_per_kind() -> None:
     assert judge.header_problems(GOOD_JSON, 'page') == ['content-security-policy: missing']
 
 
+def test_a_share_page_may_say_no_store_with_the_words_of_the_front() -> None:
+    """The front's page locations send ``no-cache, no-store, must-revalidate`` as ``/index.html`` does; D9's exact
+    ``no-store`` is for the JSON answers of the API."""
+    csp = {'Content-Security-Policy': "default-src 'self'"}
+    nginx = {**GOOD_JSON, **csp, 'Cache-Control': 'no-cache, no-store, must-revalidate'}
+    assert judge.header_problems(nginx, 'page') == []
+    assert judge.header_problems(nginx, 'json')
+    assert judge.header_problems({**GOOD_JSON, **csp, 'Cache-Control': 'max-age=60'}, 'page') == [
+        "cache-control: 'max-age=60'"
+    ]
+
+
 def test_robots_and_server_paths() -> None:
     assert judge.robots_problems('User-agent: *\nDisallow: /s/\n') == []
     assert judge.robots_problems('User-agent: *\n')

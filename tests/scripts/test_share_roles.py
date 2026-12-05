@@ -102,31 +102,48 @@ def served_after(first_call: int, ids: list[str], others: int = 304) -> Caller:
     return stub_front(handler)
 
 
-def test_the_wait_is_for_the_ids_that_were_sent_not_for_a_count(
+def test_the_wait_is_for_photos_the_share_did_not_serve_before(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(roles.time, 'sleep', lambda _s: None)
-    guest = served_after(
-        3, ['new-1', 'new-2']
-    )  # 304 photos stand there before the upload: a count is met at once
-    missing = roles.wait_served(
-        roles.link_reader(guest, {'link_id': 'l'}), ['new-1', 'new-2'], 60.0
-    )
-    assert missing == []
+    guest = served_after(3, ['new-1', 'new-2'])  # 304 photos stand there before the upload
+    before = {p['image_id'] for p in photos(304)}
+    added = roles.wait_added(roles.link_reader(guest, {'link_id': 'l'}), before, 2, 60.0)
+    assert added == {'new-1', 'new-2'}
 
 
-def test_the_wait_names_the_ids_that_never_came(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_wait_ends_at_its_bound_with_the_photos_that_came(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(roles.time, 'sleep', lambda _s: None)
     guest = served_after(10**6, ['new-1'])
-    missing = roles.wait_served(roles.link_reader(guest, {'link_id': 'l'}), ['new-1'], 0.05)
-    assert missing == ['new-1']
+    before = {p['image_id'] for p in photos(304)}
+    assert roles.wait_added(roles.link_reader(guest, {'link_id': 'l'}), before, 1, 0.05) == set()
 
 
-def test_the_ids_of_an_upload_are_the_new_photos_it_answered() -> None:
+def test_an_upload_answer_of_a_guest_counts_taken_photos_without_any_id() -> None:
+    """The answer of a link upload holds a status for each file and no photo id (a sender cannot tell a new photo
+    from a known one)."""
     a = httpx.Response(
         200,
-        content=json.dumps({'results': [
-            {'image_id': 'a', 'status': 'success'}, {'image_id': 'b', 'status': 'duplicate'}, {'image_id': None, 'status': 'failed'},
-        ]}).encode(),
+        content=json.dumps({'results': [{'status': 'success'}, {'status': 'success'}, {'status': 'failed'}]}).encode(),
     )  # fmt: skip
-    assert roles.uploaded_ids(Answer(a.status_code, a.headers, a.content)) == ['a']
+    assert roles.accepted_count(Answer(a.status_code, a.headers, a.content)) == 2
+
+
+def test_a_copy_poll_that_is_refused_ends_at_once_and_says_what_answered() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={'detail': {'error': 'share_not_found'}})
+
+    got = roles.wait_copy(stub_front(handler), 'share-1', 'job-1', 600.0)
+    assert got == {'status': 'answered 404 share_not_found', 'message': None, 'result': None}
+
+
+def test_a_finished_copy_carries_its_result() -> None:
+    result = {'added': 1, 'not_added': 0, 'left_out_by_rules': 1, 'cancelled': False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'status': 'completed', 'message': 'm', 'result': result})
+
+    got = roles.wait_copy(stub_front(handler), 'share-1', 'job-1', 600.0)
+    assert got['result'] == result
