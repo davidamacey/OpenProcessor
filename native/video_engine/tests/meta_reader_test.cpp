@@ -46,6 +46,10 @@ struct Batch {
   }
 };
 
+double raw_seconds(std::uint32_t /*slot*/, std::uint64_t pts_ns) {
+  return static_cast<double>(pts_ns) / 1e9;
+}
+
 TEST(MetaReader, ReadsFramesObjectsParentsAndTheTerminatedList) {
   Batch b;
   NvDsFrameMeta* f0 = b.frame(3, 2'500'000'000ULL, true);
@@ -71,7 +75,7 @@ TEST(MetaReader, ReadsFramesObjectsParentsAndTheTerminatedList) {
   um->base_meta.meta_type = NVDS_TRACKER_TERMINATED_LIST_META;
   nvds_add_user_meta_to_batch(b.meta, um);
 
-  const BatchRead read = read_batch(b.meta, nullptr);
+  const BatchRead read = read_batch(b.meta, nullptr, raw_seconds);
   um->user_meta_data = nullptr;  // the batch owns nothing of `misc`
 
   ASSERT_EQ(read.frames.size(), 2U);
@@ -100,6 +104,19 @@ TEST(MetaReader, ReadsFramesObjectsParentsAndTheTerminatedList) {
   EXPECT_EQ(read.terminated_without_frame.at(9).front(), 7U);
 }
 
+TEST(MetaReader, EveryTimeIsTheSlotsStreamTimeOfTheOriginalPts) {
+  Batch b;
+  b.frame(1, 2'000'000'000ULL, true);
+  b.frame(2, 2'000'000'000ULL, true);
+  const BatchRead read = read_batch(b.meta, nullptr, [](std::uint32_t slot, std::uint64_t pts) {
+    // Slot 1's stream starts 0.5 s into its buffer times, slot 2's at zero.
+    return static_cast<double>(pts) / 1e9 - (slot == 1 ? 0.5 : 0.0);
+  });
+  ASSERT_EQ(read.frames.size(), 2U);
+  EXPECT_DOUBLE_EQ(read.frames[0].frame.t_s, 1.5);
+  EXPECT_DOUBLE_EQ(read.frames[1].frame.t_s, 2.0);
+}
+
 TEST(MetaReader, HostMemoryCountsAsHostFrameBytes) {
   EXPECT_TRUE(is_host_memory(NVBUF_MEM_SYSTEM));
   EXPECT_TRUE(is_host_memory(NVBUF_MEM_CUDA_PINNED));
@@ -117,7 +134,7 @@ TEST(MetaReader, HostMemoryCountsAsHostFrameBytes) {
   surface.batchSize = 1;
   surface.memType = NVBUF_MEM_SYSTEM;
   surface.surfaceList = &params;
-  const BatchRead read = read_batch(b.meta, &surface);
+  const BatchRead read = read_batch(b.meta, &surface, raw_seconds);
   ASSERT_EQ(read.frames.size(), 1U);
   EXPECT_EQ(read.frames[0].frame.host_frame_bytes, 115200U);
   EXPECT_EQ(read.frames[0].frame.size.width, 320U);

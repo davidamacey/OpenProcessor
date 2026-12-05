@@ -116,7 +116,7 @@ if(OP_VE_PIPELINE)
   target_link_libraries(op_video_meta PUBLIC op_video_core op_video_ds_headers PkgConfig::GST
                                              ${OP_VE_NVDS_META})
   op_ve_strict(op_video_meta)
-  add_library(op_video_slots STATIC src/pipeline/slots.cpp)
+  add_library(op_video_slots STATIC src/pipeline/slots.cpp src/pipeline/stream_clock.cpp)
   target_link_libraries(op_video_slots PUBLIC op_video_core PkgConfig::GST)
   op_ve_strict(op_video_slots)
 
@@ -185,7 +185,7 @@ if(OP_VE_TESTS)
     target_link_libraries(op_video_parser_tests PRIVATE op_video_parsers op_video_ds_headers)
 
     op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/config_render_test.cpp
-               tests/meta_reader_test.cpp tests/slots_test.cpp)
+               tests/meta_reader_test.cpp tests/slots_test.cpp tests/stream_clock_test.cpp)
     target_link_libraries(op_video_pipeline_tests PRIVATE op_video_config op_video_meta
                                                           op_video_slots)
     target_compile_definitions(op_video_pipeline_tests PRIVATE
