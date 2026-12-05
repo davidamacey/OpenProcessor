@@ -18,11 +18,11 @@ afterEach(() => {
 describe('ClassChip as an applied filter', () => {
   it('has its own remove button like every other filter chip, with the extra items in a menu beside it', () => {
     const onremove = vi.fn();
-    const el = mountUi(ClassChip, { className: 'car', onremove });
+    const el = mountUi(ClassChip, { className: 'dog', onremove });
     const x = el.querySelector<HTMLButtonElement>('[data-testid="filter-chip-remove"]');
     expect(x).not.toBeNull();
     expect(el.querySelector('[data-testid="class-chip"]')!.textContent).toContain(
-      'Object: car',
+      'Object: dog',
     );
     expect(el.querySelector('[data-testid="class-chip-menu"]')).not.toBeNull();
     x!.click();
