@@ -583,7 +583,8 @@ def test_a_list_never_holds_a_face_another_person_confirmed_or_a_locked_photo(
     w = world
     ada, bea, near = _suggested_of_ada(w)
     w.claim(near[0], bea, 'face_confirmed')  # Bea's own now: no longer one of Ada's suggestions
-    w.sql('UPDATE photo_state SET locked = true WHERE photo_key = %s', w.photo(11))
+    # a locked photo is always hidden too (ck_photo_state_locked_hidden): the list leaves it out either way
+    w.sql('UPDATE photo_state SET locked = true, hidden = true WHERE photo_key = %s', w.photo(11))
     seen = _call(
         w,
         edits.decide_faces(
