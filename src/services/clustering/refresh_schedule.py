@@ -11,7 +11,9 @@ without a stack.
   a run would move its members). The request is kept and runs after.
 * It starts when ingest is quiet: the pool did not change since the previous tick, no region work
   is unfinished and no image was ingested within the settle window (a slow ingest batch leaves the
-  count flat between ticks). While ingest runs, new items are already assigned to the serving
+  count flat between ticks). The window is two ticks for a project that already serves clusters
+  and one tick for a project never clustered (:func:`settle_window_s`): nothing is serving that a
+  run in the middle of an ingest could disturb, and a person who just ingested waits for it. While ingest runs, new items are already assigned to the serving
   partition's prototypes at ingest time.
 * ``max_deferral_s`` bounds the wait so a long ingest never starves clustering.
 * Requests coalesce: one pending clock per project, however many ticks cross the threshold. A
@@ -29,6 +31,12 @@ from src.services.clustering.run import MIN_POOL
 
 
 ACTIVE_JOB_STATUSES = frozenset({'queued', 'running', 'paused', 'cancelling'})
+
+
+def settle_window_s(interval_s: int, *, built: int) -> int:
+    """How far back a stored photo still counts as running ingest: one tick when the project was
+    never clustered (``built`` 0), two otherwise."""
+    return interval_s if built == 0 else 2 * interval_s
 
 
 class Action(Enum):

@@ -37,6 +37,7 @@ from src.services.clustering.refresh_schedule import (
     Observation,
     Policy,
     ProjectSchedule,
+    settle_window_s,
     step,
 )
 from src.services.curation.assist_loop import service as assist_loop
@@ -66,7 +67,7 @@ POOL_COUNT_CAP = 100_000_000
 
 
 def refresh_interval_s() -> int:
-    """The beat interval (``0`` turns the tick off); ingest within twice of it counts as recent."""
+    """The beat interval (``0`` turns the tick off); ingest within :func:`settle_window_s` of it counts as recent."""
     return env_int(REFRESH_INTERVAL_ENV, DEFAULT_REFRESH_INTERVAL_S, minimum=0)
 
 
@@ -192,7 +193,7 @@ async def _start(project: uuid.UUID, level: str, vector_field: str) -> str | Non
     return str(started.job.id)
 
 
-async def _refresh(project: TickProject, now: float, settle_s: int) -> None:
+async def _refresh(project: TickProject, now: float, interval_s: int) -> None:
     if not (await get_ingest_policy()).clustering.automatic:
         return
     if not await _consumer_live():
@@ -203,12 +204,15 @@ async def _refresh(project: TickProject, now: float, settle_s: int) -> None:
         profile, _pin = await load_profile(session, project.id, TARGET, space.vector_field)
     state = await load_refresh_state()
     sched = _clock(state)
-    count, unfinished, recent = await _pool_facts(project.id, settle_s)
+    built = await _built_pool(project.id, profile.level, space.vector_field)
+    count, unfinished, recent = await _pool_facts(
+        project.id, settle_window_s(interval_s, built=built)
+    )
     action = step(
         sched,
         Observation(
             count=count,
-            built=await _built_pool(project.id, profile.level, space.vector_field),
+            built=built,
             unfinished=unfinished,
             tracked_status=await _tracked_status(project.id, sched.job_id),
             busy=await _live_run(project.id),
@@ -247,9 +251,9 @@ async def _refresh(project: TickProject, now: float, settle_s: int) -> None:
 
 async def tick(*, now: float | None = None) -> TickReport:
     clock = time.time() if now is None else now
-    settle_s = 2 * refresh_interval_s()
+    interval_s = refresh_interval_s()
 
     async def one(project: TickProject) -> None:
-        await _refresh(project, clock, settle_s)
+        await _refresh(project, clock, interval_s)
 
     return await for_each_project(CLUSTER_REFRESH, one, task='op.periodic.cluster_refresh')

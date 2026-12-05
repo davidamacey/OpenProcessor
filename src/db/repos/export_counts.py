@@ -66,6 +66,29 @@ def per_class_sql() -> str:
     )
 
 
+# The photos an export can split for each class: those holding a cohort item of the class, outside
+# the frozen test set. An export cuts splits by photo and puts a photo that holds any frozen item in
+# test, so a photo with a held-out item of any class does not count. The rows are read through
+# ``ix_item_state_class_updated`` like ``_PER_CLASS`` and each distinct photo's held-out lookup is
+# ``ix_item_state_photo_rank``; the read stops at ``:limit`` rows.
+_PHOTOS_PER_CLASS = (
+    'SELECT k.class_id, t.n FROM unnest(CAST(:class_ids AS integer[])) AS k(class_id) '
+    'CROSS JOIN LATERAL (SELECT count(DISTINCT q.photo_key) AS n FROM ('
+    'SELECT s.photo_key FROM item_state s '
+    'WHERE s.project_id = :project AND s.class_id = k.class_id AND {exportable} '
+    'AND {in_choice} AND NOT s.holdout AND NOT EXISTS (SELECT 1 FROM item_state h '
+    'WHERE h.photo_key = s.photo_key AND h.project_id = :project AND h.holdout) '
+    'LIMIT :limit) q) t'
+)
+
+
+def photos_per_class_sql() -> str:
+    """The per-class count of photos an export can split, each read to ``:limit`` rows."""
+    return _PHOTOS_PER_CLASS.format(
+        exportable=exportable_clause('s'), in_choice=detector_in_clause('s', _EXCLUDED)
+    )
+
+
 COVERAGE_SQL = text(
     'SELECT class_id, '
     'coalesce(sum(n) FILTER (WHERE class_validated), 0)::bigint, '
@@ -173,6 +196,31 @@ async def validated_counts_per_class(
     return validated, test
 
 
+async def photos_per_class(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    class_ids: Sequence[int],
+    cap: int = TOTAL_CAP,
+    *,
+    excluded_detector_ids: Sequence[int],
+) -> dict[int, int]:
+    """``{class_id: photos}`` for ``class_ids``: the photos an export can split for the class (see
+    ``_PHOTOS_PER_CLASS``); a class with none counts 0. The read stops at ``cap`` cohort rows, so a
+    count is exact below the cap and a lower bound at it."""
+    photos = dict.fromkeys(class_ids, 0)
+    if not class_ids:
+        return photos
+    params = {
+        'project': project_id,
+        'class_ids': list(class_ids),
+        'excluded_detectors': list(excluded_detector_ids),
+        'limit': cap + 1,
+    }
+    for class_id, n in await session.execute(text(photos_per_class_sql()), params):
+        photos[class_id] = min(int(n), cap)
+    return photos
+
+
 class ClassCoverageCounts(NamedTuple):
     """Items of one class (not excluded) by how far a person has checked them."""
 
@@ -228,6 +276,8 @@ __all__ = [
     'coverage_per_class',
     'pending_region_items',
     'per_class_sql',
+    'photos_per_class',
+    'photos_per_class_sql',
     'unlabeled_on_exportable',
     'validated_counts_per_class',
 ]

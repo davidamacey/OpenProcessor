@@ -141,6 +141,30 @@ def test_the_per_class_count_with_a_choice_keeps_the_class_index(planned: Planne
     assert rows_read(plan) <= 3 * TOTAL_CAP, plan
 
 
+def test_the_photos_per_class_count_keeps_the_class_index_and_the_photo_lookup(
+    planned: Planned,
+) -> None:
+    plan = explain_sql(
+        planned.conn,
+        counts.photos_per_class_sql()
+        .replace(':project', '%(project)s')
+        .replace(':limit', '%(limit)s')
+        .replace(':class_ids', '%(class_ids)s')
+        .replace(':excluded_detectors', '%(off)s'),
+        {
+            'project': planned.project,
+            'limit': TOTAL_CAP + 1,
+            'class_ids': [0, 1, 2, 3, 4],
+            'off': planned.ids[:1],
+        },
+        analyze=True,
+    )
+    assert 'ix_item_state_class_updated' in plan, plan
+    assert 'ix_item_state_photo_rank' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
+    assert rows_read(plan) <= 3 * TOTAL_CAP, plan
+
+
 def test_the_unlabeled_count_with_a_choice_keeps_the_photo_index(planned: Planned) -> None:
     plan = explain_sql(
         planned.conn,

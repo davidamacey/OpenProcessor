@@ -178,6 +178,34 @@ def test_recent_ingest_defers_until_the_deferral_ends(pg, world) -> None:
     assert len(runs(pg, project)) == 1
 
 
+def photos_stored_ago(pg, project: uuid.UUID, seconds: int) -> None:
+    sql(
+        pg,
+        "UPDATE photos SET created_at = now() - %s * interval '1 second' WHERE project_id = %s",
+        seconds,
+        project,
+    )
+
+
+def test_a_new_project_starts_its_first_run_one_tick_after_its_last_photo(pg, world) -> None:
+    project = make_project(pg)
+    consumer(pg)
+    photos_stored_ago(pg, project, 150)  # past one tick (120 s), inside two
+    tick()
+    assert len(runs(pg, project)) == 1
+
+
+def test_a_clustered_project_still_waits_two_ticks_for_its_ingest_to_settle(pg, world) -> None:
+    project = make_project(pg)
+    consumer(pg)
+    built(pg, project, 50)
+    grow_pool(pg, project, 50 + GROWTH_THRESHOLD)
+    photos_stored_ago(pg, project, 150)
+    tick()
+    tick()  # the pool is flat now; only the settle window still holds the run back
+    assert runs(pg, project) == []
+
+
 def test_items_waiting_for_the_region_stage_defer_until_the_deferral_ends(pg, world) -> None:
     project = make_project(pg)
     consumer(pg)

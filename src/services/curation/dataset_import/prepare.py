@@ -255,6 +255,16 @@ def _mapping_issues(resolved: ResolvedMapping, view: ProjectView) -> list[Datase
     return issues
 
 
+def split_issues(scan: DatasetScan) -> list[DatasetIssue]:
+    """Info: the dataset files frames under splits (an export keeps them) but none is ``train``,
+    so an export of it has train 0 and training is refused later. A dataset that declares no
+    split at all is split by the export, so it gets no issue."""
+    declared = [e.split for e in scan.entries if e.split]
+    if declared and 'train' not in declared:
+        return [_issue('no_train_split', count=len(declared))]
+    return []
+
+
 def _index_mismatch_issue(
     scan: DatasetScan, view: ProjectView, dataset_ids: dict[str, int]
 ) -> DatasetIssue | None:
@@ -318,6 +328,7 @@ async def prepare_import(
     )
     issues = list(scan.issues.issues())
     issues.extend(_mapping_issues(resolved, view))
+    issues.extend(split_issues(scan))
     mismatch = _index_mismatch_issue(scan, view, scan.class_ids)
     if mismatch is not None:
         issues.append(mismatch)
@@ -450,4 +461,5 @@ __all__ = [
     'pin_project_view',
     'prepare_import',
     'registry_class_views',
+    'split_issues',
 ]
