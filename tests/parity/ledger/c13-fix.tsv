@@ -1,0 +1,2 @@
+# Lane c13-fix: a token without the role claim is the empty group list when a role claim is configured.
+tests/auth/test_oidc.py::test_a_token_without_the_role_claim_leaves_the_role_alone	python: tests/auth/test_oidc.py::test_a_token_without_the_role_claim_falls_to_the_default_role

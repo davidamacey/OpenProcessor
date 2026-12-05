@@ -402,8 +402,10 @@ device trusts the authority once, and **passkeys will not work** with it, so it 
 **Single sign-on (OpenID Connect).** Set `OP_OIDC_ISSUER`, `OP_OIDC_CLIENT_ID` and put the client secret in the
 file `OP_OIDC_CLIENT_SECRET_FILE` names (never in `.env`). Register the redirect address
 `<OP_PUBLIC_URL>/curation/auth/oidc/callback` with the provider, ask for the scopes `openid email profile`, and
-send a groups claim if you want administrators (`OP_OIDC_ROLE_CLAIM`, `OP_OIDC_ADMIN_GROUP`). The provider's
-addresses must be https. Settings are in `env.template` under "Accounts and sign-in". Providers that work the
+send a groups claim if you want administrators (`OP_OIDC_ROLE_CLAIM`, `OP_OIDC_ADMIN_GROUP`). While
+`OP_OIDC_ROLE_CLAIM` is set, a sign-in whose token has no such claim counts as a person in no group, and a
+provider such as Dex leaves the claim out for exactly that person: they become a user at that sign-in (the owner
+is never changed). The provider's addresses must be https. Settings are in `env.template` under "Accounts and sign-in". Providers that work the
 same way: Authelia, Authentik, Pocket ID and Keycloak; in each, make an OpenID Connect client (confidential,
 authorization code with PKCE) and copy its issuer address, client id and secret.
 

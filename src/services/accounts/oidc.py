@@ -359,11 +359,13 @@ async def _first_sign_in(
 
 def _claimed_role(settings: AccountSettings, claims: dict[str, Any]) -> str | None:
     """``admin`` when the role claim lists the administrator group, ``user`` when it lists anything else
-    or nothing, ``None`` when no claim is configured or the token has none."""
+    or nothing, ``None`` when no claim is configured. A token without the claim is an empty list: a
+    provider (Dex) omits ``groups`` for a person in none, and that person must lose the role (fail
+    closed). A claim that is present but neither a string nor a list is malformed and changes nothing."""
     name = settings.oidc_role_claim
-    if name is None or name not in claims:
+    if name is None:
         return None
-    value = claims[name]
+    value = claims.get(name, [])
     groups = [value] if isinstance(value, str) else value
     if not isinstance(groups, list):
         return None

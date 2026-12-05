@@ -508,14 +508,30 @@ def test_the_role_claim_demotes_a_person_who_left_the_admin_group(
     assert sso.world.kinds().count('oidc_claims_applied') == 2
 
 
-def test_a_token_without_the_role_claim_leaves_the_role_alone(
+def test_a_token_without_the_role_claim_falls_to_the_default_role(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Dex omits ``groups`` for a person in none: with a role mapping configured that is the empty set,
+    so a person removed from every provider group is demoted (fail closed)."""
     _claims_on(monkeypatch)
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP]})
     sso.sign_in(subject='ann')
-    assert _only_person(sso).role == 'admin'
-    assert sso.world.kinds().count('oidc_claims_applied') == 1
+    assert _only_person(sso).role == 'user'
+    assert sso.world.kinds().count('oidc_claims_applied') == 2
+
+
+def test_a_new_person_without_the_role_claim_is_a_user_when_a_mapping_is_configured(
+    sso: Sso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _claims_on(monkeypatch)
+    sso.sign_in(subject='ann')
+    assert _only_person(sso).role == 'user'
+
+
+def test_the_role_claim_absent_changes_nothing_without_a_mapping(sso: Sso) -> None:
+    sso.sign_in(subject='ann')
+    assert _only_person(sso).role == 'user'
+    assert 'oidc_claims_applied' not in sso.world.kinds()
 
 
 def test_without_a_configured_role_claim_the_admin_group_promotes_nobody(sso: Sso) -> None:
@@ -534,7 +550,7 @@ def test_the_claim_name_and_the_admin_group_are_settings(
     assert _only_person(sso).role == 'admin'
 
 
-@pytest.mark.parametrize('value', [7, None, {'a': 1}, True])
+@pytest.mark.parametrize('value', [7, {'a': 1}, True])
 def test_a_role_claim_that_is_not_a_list_of_groups_changes_nothing(
     sso: Sso, monkeypatch: pytest.MonkeyPatch, value: Any
 ) -> None:
