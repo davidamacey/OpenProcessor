@@ -292,7 +292,7 @@ def test_a_rule_that_is_gone_says_so_and_links_back(stub, page, app_url):
     serve_exclusions(stub)
     _open(page, app_url, f'{EXCLUSIONS_URL}/rule-099', ready='error-state')
     expect(page.get_by_text('This rule was not found. It may have been removed.')).to_be_visible()
-    expect(page.get_by_role('link', name='All rules')).to_be_visible()
+    expect(page.get_by_role('link', name='Back to Exclusions')).to_be_visible()
 
 
 # --- reset and the switch ---------------------------------------------------------------------

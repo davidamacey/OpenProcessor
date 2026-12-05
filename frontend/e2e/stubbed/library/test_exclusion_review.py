@@ -98,7 +98,7 @@ def test_deciding_the_last_photo_ends_in_an_empty_state_with_the_way_back(stub, 
     _open(page, app_url)
     page.get_by_test_id('review-yes').click()
     expect(page.get_by_text('Nothing to review')).to_be_visible()
-    expect(page.get_by_role('link', name='Back to the rule').last).to_have_attribute(
+    expect(page.get_by_test_id('page-back')).to_have_attribute(
         'href', f'{LIBRARY_URL}/exclusions/rule-001'
     )
 

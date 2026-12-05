@@ -104,7 +104,7 @@ def test_the_back_link_of_a_person_steps_back_after_a_visit_and_goes_up_when_ope
     # opened directly: no page of the app before, so the link goes to the parent screen
     page.goto(f'{app_url}{PEOPLE}/{ana.id}')
     back = page.get_by_test_id('page-back')
-    expect(back).to_have_attribute('aria-label', 'Back to All people', timeout=ACTION_TIMEOUT_MS)
+    expect(back).to_have_attribute('aria-label', 'Back to People', timeout=ACTION_TIMEOUT_MS)
     back.click()
     expect(page).to_have_url(f'{app_url}{PEOPLE}', timeout=ACTION_TIMEOUT_MS)
     # reached from the list: the link is Back, with the list as it was left
