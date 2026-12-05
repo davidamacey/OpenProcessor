@@ -143,6 +143,25 @@ def test_prepare_highlight_writes_frames_loudness_and_the_excluded_flag(tmp_path
     assert any('ebur128' in ' '.join(c) for c in ctx.run_ffmpeg.calls)  # type: ignore[union-attr]
 
 
+def test_a_highlight_of_a_clip_without_audio_has_its_frames_and_no_loudness(tmp_path: Path) -> None:
+    ctx = _highlight_ctx(tmp_path)
+    ctx.run_ffprobe = fx.FakeFfprobe(silent=('v1.mp4',))
+    ve_rows_judged.prepare_highlight(ctx)
+    rows = [json.loads(x) for x in (tmp_path / 'highlight_sheet.jsonl').read_text().splitlines()]
+    silent, sound = rows[1], rows[0]
+    assert len(silent['frames']) == 3
+    assert (silent['loud_at_start'], silent['loud_at_end']) == (None, None)
+    assert silent['loud_note'] == 'no audio stream'
+    assert (sound['loud_at_start'], sound['loud_note']) == (-20.0, None)
+    ebur = [c for c in ctx.run_ffmpeg.calls if 'ebur128' in ' '.join(c)]  # type: ignore[union-attr]
+    assert len(ebur) == 1  # the clip without audio was never given to the loudness graph
+
+
+def test_the_rubric_says_a_missing_loudness_is_not_judged_rather_than_quiet() -> None:
+    assert 'null' in rub.HIGHLIGHT_RUBRIC
+    assert 'no audio' in rub.HIGHLIGHT_RUBRIC
+
+
 def _answers(tmp_path: Path, ids: list[str], good: int) -> None:
     rows = [
         {'id': i, 'subject_in_view': n < good, 'blurred': False, 'cut_mid_word': None}

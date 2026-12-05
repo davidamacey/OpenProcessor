@@ -186,6 +186,7 @@ JUDGED_VIDEOS = (
 def make_ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ve_ctx.Ctx:
     if set_v is None:
         set_v = vin.load_set_v(manifest(tmp_path, [file_entry(v) for v in JUDGED_VIDEOS]))
+    kw.setdefault('run_ffprobe', FakeFfprobe())
     return ve_ctx.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
 
 
@@ -275,3 +276,22 @@ class FakeFfmpeg:
             Path(stats.group(1)).write_text(f'n:1 Y:1 U:1 V:1 All:{self.ssim} (10.0)\n')
         else:
             Path(argv[-1]).write_bytes(b'frame')
+
+
+class FakeFfprobe:
+    """Stands in for ffprobe: the streams and container tags of a file, by its name (a file nothing is said of
+    has one video and one audio stream and a container ``creation_time``)."""
+
+    def __init__(self, silent: tuple[str, ...] = (), undated: tuple[str, ...] = ()) -> None:
+        self.silent = silent
+        self.undated = undated
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]) -> str:
+        self.calls.append(argv)
+        name = Path(argv[-1]).name
+        streams = [{'codec_type': 'video', 'width': 640}]
+        if name not in self.silent:
+            streams.append({'codec_type': 'audio'})
+        tags = {} if name in self.undated else {'creation_time': '2019-05-01T10:00:00.000000Z'}
+        return json.dumps({'streams': streams, 'format': {'duration': '60.0', 'tags': tags}})

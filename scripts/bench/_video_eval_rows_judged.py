@@ -74,6 +74,10 @@ def _curve(
     return rub.parse_momentary(out_file.read_text())
 
 
+def _has_audio(ctx: Ctx, src: Path) -> bool:
+    return bool(rub.parse_media(ctx.probe(rub.media_argv(src)))['audio_streams'])
+
+
 def excluded_label(ctx: Ctx, items: dict[str, Item], judged: list[dict[str, Any]]) -> str | None:
     """The judged person the exclusion rows rule out: the first label whose stills the library groups."""
     people = persons_of_stills(ctx.api, items, judged)
@@ -120,18 +124,24 @@ def prepare_highlight(ctx: Ctx) -> int:
             out.parent.mkdir(parents=True, exist_ok=True)
             _ffmpeg(ctx, rub.reference_frame_argv(src, t, out, JUDGE_FRAME_WIDTH_PX))
             frames.append(str(out))
-        curve = _curve(
-            ctx,
-            src,
-            max(0.0, span['start_s'] - 1.0),
-            span['end_s'] - span['start_s'] + 2.0,
-            folder / f.id / 'loudness.txt',
+        # a clip with no audio stream has nothing for ebur128 to write: its loudness is not measured
+        curve = (
+            _curve(
+                ctx,
+                src,
+                max(0.0, span['start_s'] - 1.0),
+                span['end_s'] - span['start_s'] + 2.0,
+                folder / f.id / 'loudness.txt',
+            )
+            if _has_audio(ctx, src)
+            else None
         )
         rows.append(
             {
                 'id': f.id, 'video': f.name, 'start_s': span['start_s'], 'end_s': span['end_s'], 'frames': frames,
-                'loud_at_start': rub.loudness_near(curve, span['start_s']),
-                'loud_at_end': rub.loudness_near(curve, span['end_s']),
+                'loud_at_start': None if curve is None else rub.loudness_near(curve, span['start_s']),
+                'loud_at_end': None if curve is None else rub.loudness_near(curve, span['end_s']),
+                'loud_note': 'no audio stream' if curve is None else None,
                 'in_excluded_span': _overlaps(span['start_s'], span['end_s'], _excluded_spans(set_v, judged, label, f.name)) if label else None,
             }
         )  # fmt: skip
