@@ -656,4 +656,6 @@ _CROP_PHOTO: Final = re.compile(r'/photos/([^/?#]+)/')
 def proposal_identity(proposal: Mapping[str, Any], truth: Mapping[str, str]) -> str | None:
     """The planted identity of the photo a proposal's ``crop_url`` points at (``.../photos/<image id>/thumbnail``)."""
     found = _CROP_PHOTO.search(str(proposal.get('crop_url') or ''))
-    return truth.get(found.group(1)) if found else None
+    if not found:
+        return None
+    return {w.wire_id(k): v for k, v in truth.items()}.get(w.wire_id(found.group(1)))

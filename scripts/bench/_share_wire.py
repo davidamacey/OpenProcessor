@@ -34,6 +34,13 @@ GROUPS_AT_ONCE: Final = (
     2  # most groups the authz matrix holds beyond the standing one: a spare and one cell's
 )
 
+
+def wire_id(value: object) -> str:
+    """An id as the kit compares ids: lower case, no hyphens. The product serves a photo as 32 hex digits
+    (``src/domain/wire_ids.py``) and a person hyphenated; a kit that compares by text reads either form."""
+    return str(value).replace('-', '').lower()
+
+
 LINK_ADDRESS_PAGE: Final = '/s/l/{link_id}'
 
 # D9 of the chapter file: on every share answer and page.

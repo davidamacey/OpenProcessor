@@ -598,8 +598,9 @@ def person_votes(
 ) -> dict[str, int]:
     """How many of a person's photos belong to each planted identity."""
     votes: dict[str, int] = {}
+    known = {w.wire_id(k): v for k, v in truth.items()}
     for p in Reader(person, library, 'person').pages('/timeline/photos', person=person_id):
-        who = truth.get(str(p['image_id']))
+        who = known.get(w.wire_id(p['image_id']))
         if who:
             votes[who] = votes.get(who, 0) + 1
     return votes
@@ -617,9 +618,10 @@ def identity_of_votes(votes: dict[str, int]) -> str | None:
     return best[0] if best and best[1] >= 0.7 * sum(votes.values()) else None
 
 
-def people_cards(person: Caller, library: str) -> list[dict[str, Any]]:
-    """Every person card of the library, all pages."""
-    return Reader(person, library, 'people').pages('/people', key='people')
+def people_cards(person: Caller, library: str, *, hidden: bool = False) -> list[dict[str, Any]]:
+    """Every person card of the library, all pages; ``hidden`` adds the people the owner or the grouping hid."""
+    extra = {'include_hidden': 'true'} if hidden else {}
+    return Reader(person, library, 'people').pages('/people', key='people', **extra)
 
 
 def mark_never_share(
@@ -632,7 +634,7 @@ def mark_never_share(
     spread: dict[
         str, tuple[int, int]
     ] = {}  # identity -> (photos in its best person, that person's photos)
-    cards = people_cards(owner, library)
+    cards = people_cards(owner, library, hidden=True)
     for card in cards:
         votes = person_votes(owner, library, card['person_id'], truth)
         for who, n in votes.items():
@@ -646,8 +648,9 @@ def mark_never_share(
             best, of = spread.get(who, (0, 0))
             raise sw.StepError(
                 f'no person of {who} in {library}: nobody to mark never-share '
-                f'({len(cards)} people listed; the best person holds {best} of {of} photos of {who}, '
-                f'a person needs 70 % of its photos from one identity)'
+                f'({len(cards)} people listed, hidden ones too, for {len(set(truth.values()))} planted '
+                f'identities of which {len(spread)} appear in a person; the best person holds {best} of {of} '
+                f'photos of {who}, a person needs 70 % of its photos from one identity)'
             )
         sw.need(
             owner.send(
