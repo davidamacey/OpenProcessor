@@ -14,6 +14,7 @@
   import SlotGallery from '$lib/components/slots/SlotGallery.svelte';
   import UnembeddedBanner from '$components/embedding/UnembeddedBanner.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
+  import { plural } from '$lib/format/plural';
   import { similarAction } from '$lib/clusters/similarAction';
   import type { ClusterListController } from '$lib/clusters/clusterListController.svelte';
   import type { ClusterSearchModes } from '$lib/clusters/clusterSearchModes.svelte';
@@ -82,6 +83,11 @@
       </span>
       {#if modes.similarTo || modes.imageQueryName}
         <UnembeddedBanner count={modes.searchUnembedded} context="search" />
+      {/if}
+      {#if modes.searchSel.size > 0}
+        <span class="tabular-nums text-fg-1" role="status" data-testid="search-selected">
+          {plural(modes.searchSel.size, 'crop')} selected
+        </span>
       {/if}
       <span class="grow"></span>
     </div>

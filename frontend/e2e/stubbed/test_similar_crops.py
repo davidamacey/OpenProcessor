@@ -101,6 +101,27 @@ def test_more_like_this_from_cluster_card(stub, page, app_url):
     assert not errors, errors[:3]
 
 
+def test_choosing_a_result_says_how_many_are_chosen_and_a_dialog_gives_focus_back(
+    stub, page, app_url
+):
+    serve_similar(stub)
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto(f'{app_url}/p/default/workspace?view=clusters&similar_to=crop-0')
+    expect(page.get_by_test_id('search-summary')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('search-selected')).to_have_count(0)
+    page.get_by_role('button', name='Select crop crop-1').click()
+    expect(page.get_by_test_id('search-selected')).to_have_text('1 crop selected')
+    expect(page.get_by_role('button', name='Select crop crop-1')).to_have_attribute(
+        'aria-pressed', 'true'
+    )
+    opener = page.get_by_role('button', name='Show crop details').first
+    opener.click()
+    expect(page.get_by_role('dialog')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(opener).to_be_focused()
+
+
 def test_more_like_this_from_review_pane(stub, page, app_url):
     from test_a11y_axe import serve_review  # imported here: that module imports this one
 

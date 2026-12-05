@@ -54,6 +54,18 @@ describe('CropCard selection control', () => {
     }
   });
 
+  it('takes focus on the button that opens a dialog, so closing it returns focus there', () => {
+    // The grid's drag zone keeps a pressed button from taking focus; a dialog returns focus to
+    // whatever held it when it opened.
+    const el = render({ ondetail: () => {} });
+    for (const name of ['Show crop details', 'Expand']) {
+      const opener = el.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+      (document.activeElement as HTMLElement | null)?.blur();
+      opener.click();
+      expect(document.activeElement, name).toBe(opener);
+    }
+  });
+
   it('reflects the selected state on the select button', () => {
     const el = render({ selected: true });
     expect(el.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed')).toBe(
