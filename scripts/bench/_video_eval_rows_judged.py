@@ -103,6 +103,13 @@ def _curve(
     return rub.parse_momentary(out_file.read_text())
 
 
+def _file_has_pause(ctx: Ctx, src: Path, folder: Path) -> bool:
+    """Whether the whole file dips to the speech threshold or below somewhere (one ebur128 run over the file)."""
+    out = folder / 'loudness_file.txt'
+    _ffmpeg(ctx, rub.loudness_file_argv(src, out))
+    return rub.file_has_pause(rub.parse_momentary(out.read_text()))
+
+
 def _has_audio(ctx: Ctx, src: Path) -> bool:
     return bool(rub.parse_media(ctx.probe(rub.media_argv(src)))['audio_streams'])
 
@@ -165,8 +172,12 @@ def prepare_highlight(ctx: Ctx) -> int:
             if _has_audio(ctx, src)
             else None
         )
+        has_audio = curve is not None
+        has_pause = _file_has_pause(ctx, src, folder / f.id) if has_audio else False
+        has_cues = bool(f.caption_truth)
         rows.append(
             {
+                'file_has_pause': has_pause, 'file_has_cues': has_cues, 'cut_rule_applies': has_pause or has_cues,
                 'id': f.id, 'video': f.name, 'start_s': span['start_s'], 'end_s': span['end_s'], 'frames': frames,
                 'loud_at_start': None if curve is None else rub.loudness_near(curve, span['start_s']),
                 'loud_at_end': None if curve is None else rub.loudness_near(curve, span['end_s']),
@@ -193,11 +204,17 @@ def row_highlight(ctx: Ctx) -> list[dict[str, Any]]:
     answers_path = ctx.answers or ctx.work / ANSWERS_NAME
     if not answers_path.is_file():
         refuse(f'{answers_path} is missing: the judge has not answered the sheet yet')
+    if any('cut_rule_applies' not in r for r in sheet):
+        refuse(f'{ctx.work / SHEET_NAME} predates cut_rule_applies: run highlight --prepare again')
     answers = [json.loads(line) for line in answers_path.read_text().splitlines() if line.strip()]
     problems = rub.answer_problems(answers, [r['id'] for r in sheet])
     if problems:
         refuse('the judge file is not valid: ' + '; '.join(problems[:5]))
-    good = sum(rub.good_by_rubric(a) for a in answers)
+    by_id = {r['id']: r for r in sheet}
+    good = sum(
+        rub.good_by_rubric({**a, 'cut_mid_word': rub.cut_mid_word_of(a, by_id[a['id']])})
+        for a in answers
+    )
     flagged = [r['in_excluded_span'] for r in sheet]
     return [
         judge_rate(HIGHLIGHT_GOOD, good, len(sheet)),
