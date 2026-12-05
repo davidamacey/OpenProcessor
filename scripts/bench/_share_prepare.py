@@ -282,6 +282,11 @@ def prepare_people(
     world.ids['never_share'] = split.never_share
 
 
+# The owner owns main (the shared library) and faces_a; faces_b is the family account's, which the owner's key page
+# does not list. The limited key must name a library the owner owns other than main.
+LIMITED_KEY_LIBRARY: Final = 'faces_a'
+
+
 def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
     """A ``library.read`` key of the viewer, and one of the owner limited to another library than the shared one (only
     a library's own people list it on the key page: the viewer, who holds an album share, is answered 404
@@ -298,7 +303,13 @@ def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
         sw.need(owner.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
         or []
     )  # the project list carries no wire id; the key page names each library by it
-    other = next(o['value'] for o in options if o.get('label') == world.projects['faces_b'])
+    label = world.projects[LIMITED_KEY_LIBRARY]
+    other = next((o['value'] for o in options if o.get('label') == label), None)
+    if other is None:
+        refuse(
+            f'the owner key page does not list {label!r} ({LIMITED_KEY_LIBRARY}); it lists '
+            f'{sorted(str(o.get("label")) for o in options)}: the kit expects the owner to own it'
+        )
     limited = sw.need(
         owner.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': other}),
         'limited key',

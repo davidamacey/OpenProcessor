@@ -10,6 +10,7 @@ import pytest
 from scripts.bench import (
     _video_eval_bars as ve_bars,
     _video_eval_ctx as ve_ctx,
+    _video_eval_rows_intake as ve_rows_intake,
     _video_eval_rows_judged as ve_rows_judged,
     _video_rubrics as rub,
     _video_set_v_input as vin,
@@ -143,6 +144,25 @@ def test_prepare_highlight_writes_frames_loudness_and_the_excluded_flag(tmp_path
     assert any('ebur128' in ' '.join(c) for c in ctx.run_ffmpeg.calls)  # type: ignore[union-attr]
 
 
+def test_a_highlight_of_a_clip_without_audio_has_its_frames_and_no_loudness(tmp_path: Path) -> None:
+    ctx = _highlight_ctx(tmp_path)
+    ctx.run_ffprobe = fx.FakeFfprobe(silent=('v1.mp4',))
+    ve_rows_judged.prepare_highlight(ctx)
+    rows = [json.loads(x) for x in (tmp_path / 'highlight_sheet.jsonl').read_text().splitlines()]
+    silent, sound = rows[1], rows[0]
+    assert len(silent['frames']) == 3
+    assert (silent['loud_at_start'], silent['loud_at_end']) == (None, None)
+    assert silent['loud_note'] == 'no audio stream'
+    assert (sound['loud_at_start'], sound['loud_note']) == (-20.0, None)
+    ebur = [c for c in ctx.run_ffmpeg.calls if 'ebur128' in ' '.join(c)]  # type: ignore[union-attr]
+    assert len(ebur) == 1  # the clip without audio was never given to the loudness graph
+
+
+def test_the_rubric_says_a_missing_loudness_is_not_judged_rather_than_quiet() -> None:
+    assert 'null' in rub.HIGHLIGHT_RUBRIC
+    assert 'no audio' in rub.HIGHLIGHT_RUBRIC
+
+
 def _answers(tmp_path: Path, ids: list[str], good: int) -> None:
     rows = [
         {'id': i, 'subject_in_view': n < good, 'blurred': False, 'cut_mid_word': None}
@@ -222,11 +242,62 @@ def _memory_ctx(
         {
             f'/library/memories/m{k}/renders': {'render_id': 'r1', 'job_id': 'j1'}
             for k in range(n_memories)
-        },
+        }
+        | {'/library/media/capture_time': {}},
     )
     ctx = fx.make_ctx(api, set_v, tmp_path)
     ctx.run_ffmpeg = ffmpeg
     return ctx
+
+
+@pytest.fixture(autouse=True)
+def builds(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The product's event and memories builds are the memories kit's ``build``; here it only records."""
+    calls: list[Any] = []
+
+    def record(api: Any, timeout: float) -> int:
+        calls.append(list(api.calls))
+        return 1
+
+    monkeypatch.setattr(ve_rows_judged, 'build_memories', record)
+    return calls
+
+
+def test_clip_dates_are_fixed_and_fall_on_a_few_distinct_days() -> None:
+    names = [f'c{n:02d}.mp4' for n in range(ve_rows_judged.DATED_CLIPS)]
+    dates = ve_rows_judged.clip_dates(names)
+    assert dates == ve_rows_judged.clip_dates(names)  # no clock, no randomness
+    assert len(set(dates.values())) == len(names)
+    assert len({d[:10] for d in dates.values()}) == ve_rows_judged.DATED_DAYS
+    assert all(len(d) == len('2023-06-10T10:00:00') and 'Z' not in d for d in dates.values())
+
+
+def test_prepare_memories_dates_the_clips_then_builds_then_renders(
+    tmp_path: Path, builds: list[Any]
+) -> None:
+    ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg())
+    ve_rows_judged.prepare_memories(ctx)
+    dated = [c for c in ctx.api.calls if c[1] == '/library/media/capture_time']
+    assert dated == [
+        (
+            'POST',
+            '/library/media/capture_time',
+            {'selection': {'media_ids': ['i1']}, 'set_taken_local': '2023-06-10T10:00:00'},
+        )
+    ]
+    assert json.loads((tmp_path / 'memories_dates.json').read_text()) == {
+        'a.mp4': '2023-06-10T10:00:00'
+    }
+    assert len(builds) == 1  # one build, after the dates and before any memory is read
+    assert builds[0][-1][:2] == ('POST', '/library/media/capture_time')
+    assert not any(c[1] == '/library/memories' for c in builds[0])
+
+
+def test_prepare_memories_refuses_when_no_set_v_clip_is_in_the_library(tmp_path: Path) -> None:
+    ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg())
+    ctx.api.gets['/library/timeline/photos'] = {'photos': [], 'next_cursor': None}
+    with pytest.raises(SystemExit):
+        ve_rows_judged.prepare_memories(ctx)
 
 
 def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path) -> None:
@@ -263,6 +334,13 @@ def test_score_memories_passes_matching_frames_audible_speech_and_ducked_music(
     assert {r['verdict'] for r in ve_rows_judged.row_memories(_records(tmp_path, [_clip()]))} == {
         'pass'
     }
+
+
+def test_score_memories_names_how_many_clips_the_kit_dated(tmp_path: Path) -> None:
+    ctx = _records(tmp_path, [_clip()])
+    assert ve_rows_judged.row_memories(ctx)[0]['dated_clips'] is None
+    (tmp_path / 'memories_dates.json').write_text(json.dumps({'a.mp4': 'x', 'b.mp4': 'y'}))
+    assert ve_rows_judged.row_memories(ctx)[0]['dated_clips'] == 2
 
 
 def test_score_memories_fails_each_broken_fact(tmp_path: Path) -> None:
@@ -311,3 +389,50 @@ def test_prepare_and_score_together_are_refused() -> None:
         ev.main(
             ['--row', 'highlight', '--prepare', '--score', '--project', 'x', '--work', '/tmp/x']
         )
+
+
+# --- the ingest row asks for a date only of clips whose container carries one ---
+
+
+def _ingest_ctx(tmp_path: Path, undated: tuple[str, ...]) -> ve_ctx.Ctx:
+    names = ('d0', 'd1', 'n0', 'n1')
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry(n) for n in names]))
+    tiles = [
+        fx.tile(f'i{n}', taken_local=None) if n in ('d1', 'n1') else fx.tile(f'i{n}') for n in names
+    ]
+    ctx = fx.make_ctx(
+        fx.FakeApi(fx.library(tiles, {f'i{n}': f'{n}.mp4' for n in names})), set_v, tmp_path
+    )
+    ctx.run_ffprobe = fx.FakeFfprobe(undated=undated)
+    return ctx
+
+
+def _incomplete(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return next(r for r in rows if r['bar'] == ve_bars.INGEST_INCOMPLETE_ITEMS.name)
+
+
+def test_a_clip_without_a_container_date_is_exempt_from_the_date_but_one_with_it_is_not(
+    tmp_path: Path,
+) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4', 'n1.mp4'))
+    row = _incomplete(ve_rows_intake.row_ingest(ctx))
+    assert row['files'] == ['d1.mp4']  # dated container, no date served
+    assert row['value'] == 1
+    assert row['exempt_no_container_date'] == 2
+
+
+def test_a_missing_poster_still_fails_a_clip_with_no_container_date(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4', 'n1.mp4'))
+    ctx.api.gets['/library/videos/in1'] = fx.detail('n1.mp4', poster_url=None)
+    assert _incomplete(ve_rows_intake.row_ingest(ctx))['files'] == ['d1.mp4', 'n1.mp4']
+
+
+def test_each_file_is_probed_once_and_the_answer_is_kept_in_the_work_dir(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, undated=('n0.mp4',))
+    ve_rows_intake.row_ingest(ctx)
+    first = len(ctx.run_ffprobe.calls)  # type: ignore[union-attr]
+    ve_rows_intake.row_ingest(ctx)
+    assert first == 4
+    assert len(ctx.run_ffprobe.calls) == first  # type: ignore[union-attr]
+    kept = json.loads((tmp_path / 'container_dates.json').read_text())
+    assert kept == {'d0.mp4': True, 'd1.mp4': True, 'n0.mp4': False, 'n1.mp4': True}

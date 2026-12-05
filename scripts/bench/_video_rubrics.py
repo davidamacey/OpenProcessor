@@ -157,6 +157,21 @@ def media_argv(path: Path) -> list[str]:
     ]  # fmt: skip
 
 
+CONTAINER_DATE_TAGS = ('creation_time', 'com.apple.quicktime.creationdate')
+
+
+def container_tags_argv(path: Path) -> list[str]:
+    """The container's own tags (``format_tags``): where a capture date is kept, if the file has one."""
+    return ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', str(path)]
+
+
+def parse_has_container_date(json_text: str) -> bool:
+    """The container carries a capture date: a ``creation_time`` tag or the QuickTime ``creationdate`` tag
+    with a value (tag names are case-insensitive)."""
+    tags = json.loads(json_text).get('format', {}).get('tags') or {}
+    return any(str(v).strip() for k, v in tags.items() if k.lower() in CONTAINER_DATE_TAGS)
+
+
 def parse_media(json_text: str) -> dict[str, float | int | None]:
     """``duration_s``, widest video ``width_px`` and ``audio_streams`` from ffprobe's JSON."""
     data = json.loads(json_text)
@@ -235,14 +250,16 @@ MUSIC_INAUDIBLE_DB = 99.0
 HIGHLIGHT_RUBRIC = f"""\
 You are shown the frames of one highlight clip of a home video (the start, the middle and the end of the
 span), and two numbers: the loudness of the sound at the first and the last second of the span (LUFS,
-momentary; {SILENCE_LUFS:g} or lower is silence; above {SPEECH_MIN_LUFS:g} there is sound). Answer three questions about this clip only.
+momentary; {SILENCE_LUFS:g} or lower is silence; above {SPEECH_MIN_LUFS:g} there is sound). A loudness of null (with a
+loud_note of "no audio stream") means the clip has no sound track: nothing was measured, so it is not quiet and
+not loud; judge it on the frames alone. Answer three questions about this clip only.
 
 1. subject_in_view: is there a clear subject (a person, an animal or an object the shot is about) in view in
    the frames? true or false.
 2. blurred: is the picture blurred (motion blur or out of focus) so that the subject is hard to see in
    more than one of the frames? true or false.
 3. cut_mid_word: if the sound at the start or the end of the span is above {SPEECH_MIN_LUFS:g} LUFS, does the clip begin or
-   end in the middle of speech or of a sound? true or false; null when the sound at both ends is silence.
+   end in the middle of speech or of a sound? true or false; null when the sound at both ends is silence or the clip has no audio.
 
 Write one JSON object per clip on its own line: {{"id": "<id of the sheet row>", "subject_in_view": true,
 "blurred": false, "cut_mid_word": null}}. Do not name anyone. Do not add keys.

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
+from scripts.bench import _video_rubrics as rub
 from scripts.bench._eval_api import API_PREFIX, Api, paged, refuse
 
 
@@ -120,12 +121,19 @@ class Ctx:
     project: str = ''
     ingest_root: str | None = None
     run_ffmpeg: Callable[[list[str]], None] | None = None
+    run_ffprobe: Callable[[list[str]], str] | None = None
     answers: Path | None = None
     store_root: Path | None = None
     truth: Path | None = None
     ref_api: Any = None
     reference_map: Path | None = None
     vtt_cues: Callable[[str], list[SrtCue]] | None = None
+
+    def probe(self, argv: list[str]) -> str:
+        """ffprobe's stdout for ``argv``: the injected step, else the kit's ffprobe (see ``rub.ffprobe_of``)."""
+        if self.run_ffprobe is not None:
+            return self.run_ffprobe(argv)
+        return rub.run_ffprobe(rub.ffprobe_of(self.ffmpeg, self.ffprobe), argv)
 
     def need_set_v(self) -> SetV:
         if self.set_v is None:

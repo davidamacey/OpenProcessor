@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +13,8 @@ from scripts.bench._eval_api import refuse
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from scripts.bench._video_set_v_input import SetV, VideoFile
 
 from scripts.bench._video_eval_bars import (
     INGEST_FAILED_FILES,
@@ -44,9 +47,13 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     items = library_items(ctx.api, tiles, ctx.set_v)
     clips = set_v.of_kind('clip')
     missing = [f.name for f in clips if f.name not in items]
+    dated = container_dates(ctx, set_v, [f for f in clips if f.name in items])
     incomplete = [
-        f.name for f in clips if f.name in items and not _has_date_length_poster(items[f.name])
+        f.name
+        for f in clips
+        if f.name in items and not _has_date_length_poster(items[f.name], dated[f.name])
     ]
+    exempt = sum(1 for f in clips if f.name in items and not dated[f.name])
     crafted = set_v.of_kind('crafted_bad')
     wrong_code = [
         f.name
@@ -62,7 +69,11 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     rows = [
         judge_threshold(INGEST_FAILED_FILES, len(missing), len(clips), files=missing[:10]),
         judge_threshold(
-            INGEST_INCOMPLETE_ITEMS, len(incomplete), len(clips), files=incomplete[:10]
+            INGEST_INCOMPLETE_ITEMS,
+            len(incomplete),
+            len(clips),
+            files=incomplete[:10],
+            exempt_no_container_date=exempt,
         ),
         judge_threshold(
             INGEST_REFUSAL_CODE_WRONG, len(wrong_code), len(crafted), files=wrong_code[:10]
@@ -74,9 +85,27 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     return rows
 
 
-def _has_date_length_poster(item: Item) -> bool:
+CONTAINER_DATES_NAME = 'container_dates.json'
+
+
+def container_dates(ctx: Ctx, set_v: SetV, files: list[VideoFile]) -> dict[str, bool]:
+    """Per clip name: does the file's own container carry a capture date (ffprobe ``format_tags``)? A file is
+    probed once; the answers are kept in ``container_dates.json`` of the work dir. A file's mtime is never a
+    capture time, so a clip with no container date is expected to have none in the library."""
+    path = ctx.work / CONTAINER_DATES_NAME
+    kept: dict[str, bool] = json.loads(path.read_text()) if path.is_file() else {}
+    for f in files:
+        if f.name not in kept:
+            kept[f.name] = rub.parse_has_container_date(
+                ctx.probe(rub.container_tags_argv(set_v.root / f.file))
+            )
+    path.write_text(json.dumps(kept, indent=2, sort_keys=True))
+    return {f.name: kept[f.name] for f in files}
+
+
+def _has_date_length_poster(item: Item, needs_date: bool = True) -> bool:
     return bool(
-        item.tile.get('taken_local')
+        (item.tile.get('taken_local') or not needs_date)
         and item.tile.get('duration_s') is not None
         and item.detail.get('poster_url')
     )

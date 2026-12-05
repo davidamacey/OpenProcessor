@@ -88,6 +88,9 @@ ROUTE_CLIP = '/library/videos/{}/clip'
 ROUTE_STORAGE = '/library/storage'
 
 
+ROUTE_CAPTURE_TIME = '/library/media/capture_time'
+
+
 ROUTE_RENDERS = '/library/memories/{}/renders'
 
 
