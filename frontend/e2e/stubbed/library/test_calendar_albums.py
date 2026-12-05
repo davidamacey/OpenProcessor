@@ -277,7 +277,7 @@ def test_an_event_note_is_saved_with_its_revision_and_a_stale_one_is_refused(stu
     note = page.get_by_test_id('note-text')
     note.fill('Grandma came')
     note.press('Control+Enter')
-    expect(page.get_by_text('Note saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('Note saved', exact=True)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert _writes(stub, 'PATCH')[-1][1] == {'note': 'Grandma came', 'expected_revision': 2}
     data.extras[one]['revision'] = 9
     note.fill('Grandma and Ana')
