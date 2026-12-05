@@ -269,11 +269,11 @@ def prepare_people(
     world.ids['never_share'] = split.never_share
 
 
-def make_keys(world: sw.World, viewer: Caller, member: Caller) -> None:
-    """A ``library.read`` key of the viewer, and one of the library's member limited to the main library (only a
-    member may limit a key to a library: the viewer, who holds an album share, is answered 404 project_not_found)."""
+def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
+    """A ``library.read`` key of the viewer, and one of the owner limited to the main library (only the library's
+    owner lists it on the key page: the viewer, who holds an album share, is answered 404 project_not_found)."""
     sw.step_up(viewer, world.accounts['viewer']['password'])
-    sw.step_up(member, world.accounts['member']['password'])
+    sw.step_up(owner, world.accounts['owner']['password'])
     plain = sw.need(
         viewer.send(
             'POST', f'{w.U}/api_keys', json={'name': 'ek15 read', 'scopes': list(KEY_SCOPES)}
@@ -281,12 +281,12 @@ def make_keys(world: sw.World, viewer: Caller, member: Caller) -> None:
         'read key',
     )
     options = (
-        sw.need(member.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
+        sw.need(owner.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
         or []
     )  # the project list carries no wire id; the key page names each library by it
     main = next(o['value'] for o in options if o.get('label') == world.projects['main'])
     limited = sw.need(
-        member.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': main}),
+        owner.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': main}),
         'limited key',
     )  # fmt: skip
     world.ids['keys'] = {
@@ -332,6 +332,6 @@ def run_prepare(
     prepare_small(world, callers['doomed'], 'doomed', src, work, link=True)
     prepare_small(world, callers['other'], 'other', src, work, link=False)
     prepare_people(world, owner, callers['family'], planted.plan_people(src, seed), work)
-    make_keys(world, callers['viewer'], callers['member'])
+    make_keys(world, callers['viewer'], owner)
     world.save(work)
     return world
