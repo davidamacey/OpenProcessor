@@ -270,8 +270,9 @@ def prepare_people(
 
 
 def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
-    """A ``library.read`` key of the viewer, and one of the owner limited to the main library (only the library's
-    owner lists it on the key page: the viewer, who holds an album share, is answered 404 project_not_found)."""
+    """A ``library.read`` key of the viewer, and one of the owner limited to another library than the shared one (only
+    a library's own people list it on the key page: the viewer, who holds an album share, is answered 404
+    project_not_found, and an owner key limited to the shared library would simply work on it)."""
     sw.step_up(viewer, world.accounts['viewer']['password'])
     sw.step_up(owner, world.accounts['owner']['password'])
     plain = sw.need(
@@ -284,9 +285,9 @@ def make_keys(world: sw.World, viewer: Caller, owner: Caller) -> None:
         sw.need(owner.send('GET', f'{w.U}/api_keys'), 'key page').json().get('library_options')
         or []
     )  # the project list carries no wire id; the key page names each library by it
-    main = next(o['value'] for o in options if o.get('label') == world.projects['main'])
+    other = next(o['value'] for o in options if o.get('label') == world.projects['faces_b'])
     limited = sw.need(
-        owner.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': main}),
+        owner.send('POST', f'{w.U}/api_keys', json={'name': 'ek15 limited', 'scopes': list(KEY_SCOPES), 'project_id': other}),
         'limited key',
     )  # fmt: skip
     world.ids['keys'] = {
