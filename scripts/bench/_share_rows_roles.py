@@ -14,6 +14,7 @@ from scripts.bench import (
 )
 from scripts.bench._eval_api import judge as bar_judge
 from scripts.bench._share_judge import RowResult
+from scripts.bench._share_rows_privacy import Reader
 
 
 if TYPE_CHECKING:
@@ -39,21 +40,14 @@ CRAFTED: Final = (
 )  # fmt: skip
 
 
-def settle(run: Run, extra: int = 0) -> None:
-    """Wait until the planted photos and ``extra`` photos added since have every signal."""
-    sw.wait_processed(
-        run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest) + extra
-    )
-
-
 def shared_with_me(person: Caller) -> set[str]:
     body = person.send('GET', w.R).json() or {}
     return {str(a.get('share_id')) for a in body.get('albums', [])}
 
 
 def album_ids(person: Caller, share_id: str) -> list[str]:
-    body = person.send('GET', f'{w.R}/albums/{share_id}/photos?limit=200').json() or {}
-    return [str(p['image_id']) for p in body.get('photos', [])]
+    """Every photo of the album share, all pages (a share can hold more than one page)."""
+    return [str(p['image_id']) for p in Reader(person, f'{w.R}/albums/{share_id}', 'album').pages()]
 
 
 # ------------------------------------------------------------------ roles
@@ -160,19 +154,7 @@ def partner(run: Run) -> RowResult:
     sw.wait_processed(run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest))
     p = run.person('partner')
     base = f'{w.R}/partners/{run.world.ids["partner_id"]}'
-    rows: list[dict[str, Any]] = []
-    cursor = None
-    for _ in range(100):
-        body = (
-            p.send(
-                'GET', f'{base}/photos?limit=200' + (f'&cursor={cursor}' if cursor else '')
-            ).json()
-            or {}
-        )
-        rows += body.get('photos', [])
-        cursor = body.get('next_cursor')
-        if not cursor:
-            break
+    rows = Reader(p, base, 'partner').pages()
     served = [str(r['image_id']) for r in rows]
     shared = [i for i in run.manifest.items if i.shared and i.image_id]
     expected = [
@@ -245,9 +227,34 @@ def link_uploads(run: Run, link: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def link_reader(guest: Caller, link: dict[str, Any]) -> Reader:
+    return Reader(guest, f'{w.V}/{link["link_id"]}', 'link')
+
+
 def link_image_ids(guest: Caller, link: dict[str, Any]) -> set[str]:
-    body = guest.send('GET', f'{w.V}/{link["link_id"]}/photos?limit=200').json() or {}
-    return {str(p['image_id']) for p in body.get('photos', [])}
+    """Every photo the link serves, all pages."""
+    return {str(p['image_id']) for p in link_reader(guest, link).pages()}
+
+
+def uploaded_ids(a: Answer) -> list[str]:
+    """The photos an upload made new (``status`` ``success``); a duplicate names a photo the library already held."""
+    return [
+        str(r['image_id'])
+        for r in (a.json() or {}).get('results', [])
+        if r.get('status') == 'success' and r.get('image_id')
+    ]
+
+
+def wait_served(read: Reader, ids: list[str], timeout: float = sw.PROCESSED_WAIT_S) -> list[str]:
+    """Wait, bounded, until the share serves every one of ``ids`` (a photo is served only once it is processed);
+    the ids still missing at the bound (none when all came)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        served = {str(p['image_id']) for p in read.pages()}
+        missing = [i for i in ids if i not in served]
+        if not missing or time.monotonic() >= deadline:
+            return missing
+        time.sleep(sw.POLL_S)
 
 
 def outcomes(a: Answer) -> list[str]:
@@ -267,9 +274,10 @@ def upload(run: Run) -> RowResult:
     sent = [new_jpeg(run, n) for n in range(2)]
     before = link_image_ids(guest, link)
     ok = share_upload(guest, path, sent)
-    settle(run, len(sent))
+    new = uploaded_ids(ok)
+    missing = wait_served(link_reader(guest, link), new)
     added = link_image_ids(guest, link) - before
-    res.add('guest_upload_shows_sender', 'guest uploads appear after processing and the owner sees who sent them', (ok.status, len(added), link_uploads(run, link).get('guests')), ok.status == w.HTTP_OK and len(added) == len(sent) and judge.guest_counted(link_uploads(run, link), GUEST, len(sent)))  # fmt: skip
+    res.add('guest_upload_shows_sender', 'guest uploads appear after processing and the owner sees who sent them', (ok.status, len(new), len(added), missing, link_uploads(run, link).get('guests')), ok.status == w.HTTP_OK and len(new) == len(sent) and not missing and added == set(new) and judge.guest_counted(link_uploads(run, link), GUEST, len(sent)))  # fmt: skip
     over = share_upload(
         guest, path, [new_jpeg(run, 100 + n) for n in range(link['upload_max_files'] + 1)]
     )
@@ -307,10 +315,7 @@ def remove_link_uploads(run: Run, link: dict[str, Any], uploaded: set[str]) -> l
     job = ref.pick('job_id')
     if job:
         sw.wait_job(owner, str(job), library=lib)
-    trash = {
-        str(p['image_id'])
-        for p in (owner.send('GET', f'{lib}/trash?limit=200').json() or {}).get('photos', [])
-    }
+    trash = {str(p['image_id']) for p in Reader(owner, lib, 'trash').pages('/trash')}
     return [
         judge.Check(
             'remove_uploads',
@@ -573,16 +578,42 @@ def identity_of_person(
     person: Caller, library: str, person_id: str, truth: dict[str, str]
 ) -> str | None:
     """The identity most of a person's photos belong to (at least 70 %), else ``None``."""
-    body = (
-        person.send('GET', f'{library}/timeline/photos?person={person_id}&limit=200').json() or {}
-    )
     votes: dict[str, int] = {}
-    for p in body.get('photos', []):
+    for p in Reader(person, library, 'person').pages('/timeline/photos', person=person_id):
         who = truth.get(str(p['image_id']))
         if who:
             votes[who] = votes.get(who, 0) + 1
     best = max(votes.items(), key=lambda kv: kv[1], default=None)
     return best[0] if best and best[1] >= 0.7 * sum(votes.values()) else None
+
+
+def people_cards(person: Caller, library: str) -> list[dict[str, Any]]:
+    """Every person card of the library, all pages."""
+    return Reader(person, library, 'people').pages('/people', key='people')
+
+
+def mark_never_share(
+    owner: Caller, library: str, truth: dict[str, str], identities: list[str]
+) -> None:
+    """Mark the person of each identity never-share (``PUT {L}/people/{person_id}/share_optout``, ``ShareOptout``:
+    ``never_share``). A person the library does not hold or an answer that is no success stops the row: without a
+    never-share person the row would judge nothing."""
+    by_identity: dict[str, str] = {}
+    for card in people_cards(owner, library):
+        who = identity_of_person(owner, library, card['person_id'], truth)
+        if who:
+            by_identity.setdefault(who, card['person_id'])
+    for who in identities:
+        if who not in by_identity:
+            raise sw.StepError(f'no person of {who} in {library}: nobody to mark never-share')
+        sw.need(
+            owner.send(
+                'PUT',
+                f'{library}/people/{by_identity[who]}/share_optout',
+                json={'never_share': True},
+            ),
+            f'never-share of {who}',
+        )
 
 
 def people(run: Run) -> RowResult:
@@ -599,21 +630,9 @@ def people(run: Run) -> RowResult:
         for v in run.world.ids['faces_b_images'].values()
         if v['image_id']
     }
-    for who in run.world.ids['never_share']:
-        pid = next(
-            (
-                p
-                for p in (owner.send('GET', f'{la}/people?limit=200').json() or {}).get(
-                    'people', []
-                )
-                if identity_of_person(owner, la, p['person_id'], truth_a) == who
-            ),
-            None,
-        )
-        if pid:
-            owner.send('PUT', f'{la}/people/{pid["person_id"]}/share_optout', json={'optout': True})
+    mark_never_share(owner, la, truth_a, run.world.ids['never_share'])
     proposals: list[dict[str, Any]] = []
-    for card in (family.send('GET', f'{lb}/people?limit=200').json() or {}).get('people', []):
+    for card in people_cards(family, lb):
         ref = family.send('POST', f'{lb}/people/{card["person_id"]}/links/find')
         if ref.pick('id'):
             sw.wait_job(family, str(ref.pick('id')), library=lb)

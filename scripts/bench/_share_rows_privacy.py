@@ -15,7 +15,12 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from scripts.bench import _share_judge as judge, _share_wire as w, _share_world as sw
+from scripts.bench import (
+    _share_content as content,
+    _share_judge as judge,
+    _share_wire as w,
+    _share_world as sw,
+)
 from scripts.bench._share_judge import RowResult
 
 
@@ -50,14 +55,18 @@ class Reader:
         q = '&'.join(f'{k}={v}' for k, v in params.items() if v is not None)
         return self.caller.send('GET', f'{self.base}{suffix}' + (f'?{q}' if q else ''))
 
-    def pages(self) -> list[dict[str, Any]]:
+    def pages(
+        self, suffix: str = '/photos', key: str = 'photos', **params: Any
+    ) -> list[dict[str, Any]]:
+        """Every row under ``key`` of a cursor list at ``{base}{suffix}``: the first request carries no cursor, each
+        next one the ``next_cursor`` of the page before."""
         rows: list[dict[str, Any]] = []
         cursor: str | None = None
         for n in range(MAX_PAGES):
-            a = self.get('/photos', limit=PAGE_LIMIT, cursor=cursor)
-            self.texts[f'{self.label} page {n}'] = a.text
+            a = self.get(suffix, limit=PAGE_LIMIT, cursor=cursor, **params)
+            self.texts[f'{self.label}{suffix} page {n}'] = a.text
             body = a.json() or {}
-            rows += body.get('photos', [])
+            rows += body.get(key, [])
             cursor = body.get('next_cursor')
             if not cursor:
                 break
@@ -123,7 +132,10 @@ def fetch_zip(visitor: Caller, link_id: str) -> tuple[str | None, bytes | None]:
     return str(export), None
 
 
-def zip_parts(data: bytes) -> tuple[list[str], str, dict[str, bytes]]:
+def zip_parts(
+    data: bytes, limit: int | None = READBACK_ENTRIES
+) -> tuple[list[str], str, dict[str, bytes]]:
+    """Entry names, the manifest text and the bytes of the first ``limit`` picture entries (all when ``None``)."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         names = z.namelist()
         manifest = next(
@@ -137,11 +149,7 @@ def zip_parts(data: bytes) -> tuple[list[str], str, dict[str, bytes]]:
         return (
             names,
             manifest,
-            {
-                n: z.read(n)
-                for n in names[:READBACK_ENTRIES]
-                if not n.lower().endswith(('.json', '.xmp'))
-            },
+            {n: z.read(n) for n in names[:limit] if not n.lower().endswith(('.json', '.xmp'))},
         )
 
 
@@ -200,22 +208,55 @@ def privacy(run: Run) -> RowResult:
         not problems,
     )
     res.checks += zip_privacy(run)
+    res.checks += confirmed_faces_check(run)
     res.detail['leaks'] = leaked[:30]
     res.detail['first_read_while_unprocessed'] = not processed
     return res
 
 
+def never_shared_files(run: Run) -> dict[str, bytes]:
+    """The bytes of every planted photo no share may serve, as the kit staged and uploaded them."""
+    return {
+        i.file: (run.work / 'main' / i.file).read_bytes()
+        for i in run.manifest.items
+        if not i.shared
+    }
+
+
+def confirmed_faces_check(run: Run) -> list[judge.Check]:
+    """Every planted person_block and person_hide photo has its face confirmed to the person of the rule: a face the
+    model cannot recognise is covered only because the owner said whose it is (``--prepare`` records the count)."""
+    recorded = run.world.ids.get('confirmed_faces') or {}
+    seen: dict[str, Any] = {}
+    ok = True
+    for kind in sw.PERSON_RULE_LEVELS:
+        want = len([i for i in run.manifest.of_kind(kind) if i.image_id])
+        got: dict[str, Any] | None = recorded.get(kind)
+        seen[kind] = got or 'no record: run --prepare again'
+        ok = ok and got is not None and got['photos'] == want == got['faces']
+    return [
+        judge.Check(
+            'planted_faces_confirmed',
+            'every planted person_block and person_hide photo has its face confirmed to the rule person',
+            seen,
+            ok,
+        )
+    ]
+
+
 def zip_privacy(run: Run) -> list[judge.Check]:
     """A zip of each details choice holds no planted photo, no marker (unless ``keep``), neutral names and a counts-only manifest."""
     out = []
+    never = never_shared_files(run)
     for choice in ('keep', 'coarse', 'drop', 'strip'):
         link = run.world.links[choice]
         _, data = fetch_zip(run.visitor(choice), link['link_id'])
         if data is None:
             out.append(judge.Check(f'zip_{choice}', 'a share zip completes', 'no zip', False))
             continue
-        names, manifest, _ = zip_parts(data)
+        names, manifest, entries = zip_parts(data, limit=None)
         bad = judge.zip_problems(names, manifest, choice, forbidden_for(run, choice))
+        bad += content.leaked_entries(entries, never)
         out.append(
             judge.Check(
                 f'zip_{choice}',

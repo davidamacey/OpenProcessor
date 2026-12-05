@@ -29,6 +29,7 @@ class FakeFront:
         self.images: dict[str, str] = {}  # image_id -> file name
         self.calls: list[tuple[str, str]] = []
         self.links: dict[str, dict[str, Any]] = {}
+        self.confirmed: dict[str, list[str]] = {}  # person_id -> face ids confirmed to it
         self.table: list[tuple[str, str, Any]] = [
             ('POST', r'/auth/login$', self.login),
             ('POST', r'/auth/reauth$', lambda *_: httpx.Response(204)),
@@ -50,6 +51,7 @@ class FakeFront:
                 lambda *_: self.json(self.summary()),
             ),
             ('GET', rf'/library/photos/{ID}$', self.photo),
+            ('POST', rf'/people/{ID}/faces/confirm$', self.confirm_faces),
             (
                 'POST',
                 r'/trash/empty$',
@@ -163,8 +165,21 @@ class FakeFront:
         return self.json({'secret': 'opk_' + uuid.uuid4().hex}, 201)
 
     def photo(self, path: str, body: dict[str, Any], request: httpx.Request) -> httpx.Response:
-        name = self.images.get(path.rsplit('/', 1)[-1], '')
-        return self.json({'faces': [{'person_id': 'p-' + name.split('-')[0]}]})
+        image = path.rsplit('/', 1)[-1]
+        name = self.images.get(image, '')
+        face = {'face_id': 'f-' + image, 'box': [0.1, 0.1, 0.3, 0.3], 'name': None}
+        return self.json({'faces': [{**face, 'person_id': 'p-' + name.split('-')[0]}]})
+
+    def confirm_faces(
+        self, path: str, body: dict[str, Any], request: httpx.Request
+    ) -> httpx.Response:
+        """``POST {L}/people/{person_id}/faces/confirm`` (``FaceActRequest``): ``face_ids`` are needed."""
+        faces = body.get('face_ids')
+        if not faces:
+            return self.json({'detail': 'face_ids or select'}, 422)
+        person = path.split('/people/')[1].split('/', maxsplit=1)[0]
+        self.confirmed.setdefault(person, []).extend(faces)
+        return self.json({'n_faces': len(faces), 'n_photos': len(faces), 'n_skipped': 0, 'dry_run': False, 'person_id': person, 'op_id': 'op-1'})  # fmt: skip
 
     def summary(self) -> dict[str, Any]:
         """Every image done, and one video the library still counts as pending (the product's old count)."""
@@ -223,6 +238,7 @@ class FakeShareFront(FakeFront):
             'group-1'
         }  # the groups the owner holds (the product refuses a hundred and first)
         self.group_cap = 100
+        self.zip_entries: dict[str, bytes] = {'photo-1.jpg': b'jpeg'}  # what every share zip holds
         self.peak_groups = len(self.groups)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -389,7 +405,8 @@ class FakeShareFront(FakeFront):
         if route.method == 'GET' and path.endswith('/zip/exp-1/file'):
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, 'w') as z:
-                z.writestr('photo-1.jpg', b'jpeg')
+                for name, blob in self.zip_entries.items():
+                    z.writestr(name, blob)
                 z.writestr('manifest.json', '{"photos": 1}')
             return httpx.Response(200, content=buf.getvalue(), headers=self.share_headers())
         return None
