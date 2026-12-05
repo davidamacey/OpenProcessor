@@ -97,6 +97,9 @@ class Candidate:
     about_event: int | None = None
     """The event a ``last_seen`` memory is about (its photos are the person's at that event)."""
     scope: Scope | None = None
+    away_days: frozenset[dt.date] | None = None
+    """The local days a trip was away from home (the days of its events that are away): a trip holds the
+    photos of those days only. ``None`` for every other candidate."""
     away_from_home: bool = False
     occasion: float = 0.0
     years_ago: int | None = None

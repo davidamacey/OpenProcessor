@@ -34,10 +34,11 @@ from src.domain import memory_mood, memory_scoring as scoring
 from src.domain.graph_triggers import KNOWN_BASES
 from src.domain.meaning_evidence import leader, supported
 from src.domain.memory_catalogue import RE_CUT_KINDS, earlier_kinds, is_twin, yields_to
-from src.domain.memory_selection import Selection, select
+from src.domain.memory_selection import Selection, Shot, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
     GROUP_SHARE,
+    MIN_YEARS,
     PERSON_SHARE,
     PLAIN,
     choose_variant,
@@ -89,6 +90,8 @@ DULL: Final = 'dull'
 MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 MEANING_KINDS = ('event_kind', 'theme')
+YEARS_KINDS = ('person', 'group')
+"""The kinds whose title may claim many years."""
 
 
 @dataclass(frozen=True)
@@ -236,6 +239,19 @@ def _graph_variant(c: Candidate, pool: shots.Pool, facts: dict[str, Any]) -> str
     return None
 
 
+def _years_variant(variant: str, chosen: Selection, facts: dict[str, Any]) -> str:
+    """The title variant of a person or group memory by the years its picks span: "year by year" and "over the
+    years" are said only of picks from at least :data:`MIN_YEARS` distinct years; fewer name the year or the
+    two years (``first_year`` and ``last_year``)."""
+    years = sorted({p.shot.taken.year for p in chosen.picks})
+    if len(years) >= MIN_YEARS:
+        return variant
+    facts['year'], facts['first_year'], facts['last_year'] = years[0], years[0], years[-1]
+    if variant == PLAIN:
+        return variant
+    return 'year' if len(years) == 1 else 'span'
+
+
 def title_facts(
     c: Candidate,
     pool: shots.Pool,
@@ -267,6 +283,8 @@ def title_facts(
     top = [name for name, share in shares.items() if share >= PERSON_SHARE]
     if top and 'person' not in facts:
         facts['person'] = top[0]
+    if c.kind in YEARS_KINDS:
+        variant = _years_variant(variant, chosen, facts)
     graph_variant = _graph_variant(c, pool, facts)
     if graph_variant is not None:
         variant, event_kind = graph_variant, None
@@ -379,7 +397,7 @@ async def _plan(
     held = [h for h in held if h.entity_key != mine]
     yielded = {h.photo_key for h in held if h.kind in yields_to(c.kind)}
     cut = curate(
-        [s for s in pool.shots if s.photo_key not in yielded],
+        [s for s in pool.shots if s.photo_key not in yielded and _in_trip(c, s)],
         int(c.facts.get('days', 1)),
         profile,
         featured,
@@ -427,6 +445,12 @@ def _routine(c: Candidate) -> bool:
     """An event of one day that nothing but its many photos makes stand out: not away from home and with no
     first visit, reunion, group or occasion behind it."""
     return c.kind == 'event' and not c.away_from_home and (c.graph is None or not c.graph.terms())
+
+
+def _in_trip(c: Candidate, s: Shot) -> bool:
+    """Whether a photo belongs to the memory's days away from home (every photo for a candidate that is not a
+    trip): a trip holds no photo of a day at home."""
+    return c.away_days is None or s.taken.date() in c.away_days
 
 
 def _twin(

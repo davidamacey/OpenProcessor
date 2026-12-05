@@ -152,3 +152,57 @@ def test_the_graph_alone_can_lift_a_quiet_day_into_a_memory(
     rows = [_row(100 + d, d) for d in range(30)] + [_row(1, 40, photos=20)]
     graph = {1: GraphFacts(first_place=1.0, reunion=1.0)}  # 0.5 + 0.5 against the bar of 0.8
     assert [c.subject for c in _candidates(monkeypatch, rows, graph=graph)] == ['event:1']
+
+
+def _child(key: int, trip: int | None, day: int, *, away: bool, days: int = 1) -> reads.EventRow:
+    start = DAY0 + dt.timedelta(days=day)
+    return reads.EventRow(
+        key, 'event', start, start + dt.timedelta(days=days - 1, hours=2), 9, None, away, trip
+    )
+
+
+def test_a_trip_is_away_on_the_days_of_its_away_events_only() -> None:
+    rows = [
+        _child(1, 50, 2, away=True),
+        _child(2, 50, 3, away=True, days=2),
+        _child(3, 50, 6, away=False),  # a day at home inside the trip
+        _child(4, 51, 9, away=False),
+        _child(5, None, 3, away=True),  # an away event of no trip
+    ]
+    days = candidates._away_days(rows)
+    day = DAY0.date()
+    assert days == {50: frozenset(day + dt.timedelta(days=d) for d in (2, 3, 4))}
+    assert 51 not in days
+
+
+def test_a_trip_with_no_away_event_is_no_candidate_and_one_with_some_spans_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def counts(_s: Any, _p: Any, keys: Any, *_a: Any) -> dict[int, int]:
+        return dict.fromkeys(keys, 20)
+
+    monkeypatch.setattr(candidates.reads, 'eligible_counts', counts)
+    ctx = BuildContext(None, PROFILE, dt.date(2026, 7, 1), Eligibility((), {}))
+    trips = [
+        reads.EventRow(50, 'trip', DAY0, DAY0 + dt.timedelta(days=20), 99, None, True, None),
+        reads.EventRow(51, 'trip', DAY0, DAY0 + dt.timedelta(days=20), 99, None, True, None),
+    ]
+    away = candidates._away_days([_child(1, 50, 5, away=True), _child(2, 50, 7, away=True)])
+    found = asyncio.run(
+        candidates._from_entities(
+            SimpleNamespace(),  # type: ignore[arg-type]
+            ctx,
+            'trip',
+            [[t] for t in trips],
+            1,
+            away=away,
+        )
+    )
+    (only,) = found
+    assert only.entity_key == 50
+    assert (only.period_start, only.period_end) == (
+        DAY0.date() + dt.timedelta(days=5),
+        DAY0.date() + dt.timedelta(days=7),
+    )
+    assert only.facts['days'] == 2, 'the days away, not the span'
+    assert only.away_days == frozenset(DAY0.date() + dt.timedelta(days=d) for d in (5, 7))

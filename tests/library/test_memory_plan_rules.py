@@ -157,6 +157,15 @@ def test_the_cover_is_not_a_cover_another_memory_has(monkeypatch: pytest.MonkeyP
     assert again.chosen.cover.shot.photo_key != taken
 
 
+def test_a_trip_holds_no_photo_of_a_day_at_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    days = frozenset(dt.date(2026, 5, d) for d in (3, 4, 5))
+    trip = replace(_candidate('trip'), away_days=days)
+    spread = [_shot(k, hours=k * 3) for k in range(60)]  # a week of photos, eight a day
+    draft = _plan(monkeypatch, trip, spread)
+    assert {p.shot.taken.date() for p in draft.chosen.picks} <= days
+    assert len(_keys(draft)) >= 8
+
+
 def test_a_routine_single_day_needs_a_full_memory_of_moments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -268,7 +268,7 @@ def test_the_graph_kinds_are_titled_by_the_group_and_by_the_last_time_with_a_per
     assert fill_title('group', None, 'group', {**ALWAYS, 'people': names}, EN, 'en') == (
         'Ana, Ben and 3 more, over the years'
     )
-    assert fill_title('group', None, 'plain', ALWAYS, EN, 'en') == 'Together over the years'
+    assert fill_title('group', None, 'plain', ALWAYS, EN, 'en') == 'Together, 2024'
     assert fill_title('last_seen', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en') == (
         'The last time with Ana'
     )
@@ -276,7 +276,7 @@ def test_the_graph_kinds_are_titled_by_the_group_and_by_the_last_time_with_a_per
 
 def test_a_group_with_no_named_member_falls_to_the_plain_title_never_to_a_guess() -> None:
     assert fill_title('group', None, 'group', {**ALWAYS, 'people': []}, EN, 'en') == (
-        'Together over the years'
+        'Together, 2024'
     )
 
 

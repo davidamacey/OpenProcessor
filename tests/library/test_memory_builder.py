@@ -53,6 +53,15 @@ def candidate(kind: str = 'trip', **facts: Any) -> Candidate:
     )
 
 
+def over_years(*years: int) -> Selection:
+    """A selection with one pick in each of ``years``."""
+    picks = tuple(
+        pick(replace(shot(k, 1), taken=dt.datetime(y, 6, 1, 12, tzinfo=dt.UTC)), 0, k)
+        for k, y in enumerate(years, start=1)
+    )
+    return Selection(picks, 1)
+
+
 def pool_of(*named: tuple[int, str, int]) -> shots.Pool:
     people = {
         key: reads.PersonInPhoto(0, key, name, count, 0.1, 0.0, 0.0, 0.1, 0.1)
@@ -79,7 +88,8 @@ def test_a_period_memory_is_titled_by_its_unit_and_a_person_memory_by_the_person
     month = candidate('period', unit='month')
     assert builder.title_facts(month, pool, chosen, None, TEMPLATES, 'en').variant == 'month'
     who = candidate('person', person='Ana')
-    assert builder.title_facts(who, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
+    spread = over_years(2018, 2020, 2023)
+    assert builder.title_facts(who, pool, spread, None, TEMPLATES, 'en').variant == 'person'
 
 
 def test_a_birthday_with_an_age_and_a_rediscover_across_years_have_their_own_variants() -> None:
@@ -234,7 +244,14 @@ def test_a_group_memory_is_titled_by_its_named_members_and_a_last_seen_one_by_th
         pool_of((1, 'Ana', 9), (2, 'Ben', 9), (3, 'Kai', 9)).people,
     )
     group = replace(candidate('group'), members=(1, 2), entity_key=None)
-    found = builder.title_facts(group, pool, chosen, None, TEMPLATES, 'en')
+    spread = Selection(
+        tuple(
+            replace(p, shot=replace(p.shot, taken=dt.datetime(y, 6, 1, tzinfo=dt.UTC)))
+            for p, y in zip(over_years(2018, 2020, 2023).picks, (2018, 2020, 2023), strict=True)
+        ),
+        1,
+    )
+    found = builder.title_facts(group, pool, spread, None, TEMPLATES, 'en')
     assert found.variant == 'group'
     assert sorted(found.facts['people']) == ['Ana', 'Ben'], 'Kai is no member of the group'
     nobody = {1: reads.PersonInPhoto(0, 1, None, 9, 0.1, 0.0, 0.0, 0.1, 0.1)}
@@ -303,6 +320,38 @@ def test_a_memory_stores_the_graph_terms_that_fired_beside_its_reasons() -> None
 
 def test_the_generator_version_names_the_graph_titles_and_the_about_rows() -> None:
     assert builder.GENERATOR_VERSION == 'memories/4'
+
+
+def test_year_by_year_needs_picks_from_three_distinct_years() -> None:
+    pool = pool_of()
+    who = candidate('person', person='Ana')
+    for years, variant in (
+        ((2024,), 'year'),
+        ((2023, 2024, 2024), 'span'),
+        ((2020, 2022, 2024), 'person'),
+    ):
+        found = builder.title_facts(who, pool, over_years(*years), None, TEMPLATES, 'en')
+        assert found.variant == variant, years
+    one = builder.title_facts(who, pool, over_years(2024, 2024), None, TEMPLATES, 'en')
+    assert fill_title('person', None, one.variant, one.facts, TEMPLATES, 'en') == 'Ana, 2024'
+    two = builder.title_facts(who, pool, over_years(2023, 2024), None, TEMPLATES, 'en')
+    assert fill_title('person', None, two.variant, two.facts, TEMPLATES, 'en') == (
+        'Ana, 2023 to 2024'
+    )
+
+
+def test_a_group_of_three_months_is_not_over_the_years() -> None:
+    pool = shots.Pool(
+        (shot(1, 1, people=frozenset({1, 2})),), pool_of((1, 'Ana', 9), (2, 'Ben', 9)).people
+    )
+    group = replace(candidate('group'), members=(1, 2), entity_key=None)
+    found = builder.title_facts(group, pool, over_years(2024, 2024), None, TEMPLATES, 'en')
+    assert (
+        fill_title('group', None, found.variant, found.facts, TEMPLATES, 'en')
+        == 'Ana and Ben, 2024'
+    )
+    bare = builder.title_facts(group, pool_of(), over_years(2024), None, TEMPLATES, 'en')
+    assert fill_title('group', None, bare.variant, bare.facts, TEMPLATES, 'en') == 'Together, 2024'
 
 
 def test_only_an_event_with_nothing_but_its_photos_behind_it_is_routine() -> None:
