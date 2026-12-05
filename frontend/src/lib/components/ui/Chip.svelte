@@ -2,7 +2,8 @@
   /**
    * A small tag (the xs control tier). Static by default; with `onclick` it is a button, and
    * `pressed` makes it a filter toggle (accent when on); with `href` (an app path, such as
-   * `libraryHref` gives) it is a link to that page. `onremove` adds a close button named
+   * `libraryHref` gives) it is a link to that page and ends in an arrow, so it reads as a link beside a static chip.
+   * `onremove` adds a close button named
    * by `removeLabel`. Tones are the `.chip-*` classes in app.css; `suggested` is a dashed outline for something offered, not yet applied.
    */
   import type { Snippet } from 'svelte';
@@ -57,6 +58,9 @@
 {#if href}
   <a class={cls} href={resolve(href as '/')} {title}>
     {@render content()}
+    <span data-testid="chip-opens" class="inline-flex">
+      <Icon name="chevron-right" size={12} />
+    </span>
   </a>
 {:else if onclick}
   <button type="button" class={cls} aria-pressed={pressed} {disabled} {title} {onclick}>

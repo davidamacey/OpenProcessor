@@ -45,7 +45,7 @@
 {#if why.length > 0 || about.length > 0 || reasons.length > 0}
   <Section
     title="Why this memory"
-    description="What it was made from and how many photos it holds."
+    description="Why it was made, who and where it is about, and how many photos it holds."
   >
     <div class="flex flex-col gap-2" data-testid="memory-why">
       {#if why.length > 0}
@@ -56,7 +56,12 @@
         </ul>
       {/if}
       {#if about.length > 0}
-        <ul class="flex flex-wrap items-center gap-1" data-testid="memory-about">
+        <h3 id="memory-about-title" class="text-meta text-fg-2">About</h3>
+        <ul
+          class="flex flex-wrap items-center gap-1"
+          aria-labelledby="memory-about-title"
+          data-testid="memory-about"
+        >
           {#each about as fact (fact.kind + fact.id)}
             {@const href = target(fact)}
             <li>
@@ -70,7 +75,7 @@
       {#if reasons.length > 0}
         <dl class="flex flex-col gap-2 text-body" data-testid="memory-reasons">
           {#each reasons as reason, i (i)}
-            <div class="min-w-0">
+            <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <dt class="text-meta text-fg-2">{reason.label}</dt>
               <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
             </div>

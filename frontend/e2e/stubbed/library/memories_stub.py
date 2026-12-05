@@ -152,7 +152,7 @@ def make_memory(n: int, count: int | None = None) -> tuple[dict[str, Any], dict[
         **card,
         chapters=chapters,
         title_source='template',
-        reasons=[model('ReasonItem', label='Photos from one trip', value='92%')],
+        reasons=[model('ReasonItem', label='Photos in this memory', value='14')],
         meanings=[],
         revision=4,
         about=[],

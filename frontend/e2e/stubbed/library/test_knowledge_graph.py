@@ -103,6 +103,7 @@ def test_a_group_memory_says_why_and_what_it_is_about_with_links_where_there_is_
     why = page.get_by_test_id('memory-why')
     expect(page.get_by_role('heading', name='Why this memory')).to_be_visible()
     expect(why).to_contain_text('The three of you were together on 9 days over 4 years.')
+    expect(why.get_by_role('heading', name='About')).to_be_visible()
     about = page.get_by_test_id('memory-about')
     expect(about.locator('li')).to_have_text(
         ['Ana, Bruno and Carla', 'Ana', 'Saturday in Sintra', 'Sintra']
@@ -136,7 +137,7 @@ def test_a_memory_the_graph_did_not_touch_keeps_its_reasons_and_gains_no_subject
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{MEMORY_URL}/mem-1')
     expect(page.get_by_test_id('memory-reasons')).to_contain_text(
-        'Photos from one trip', timeout=ACTION_TIMEOUT_MS
+        'Photos in this memory', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('memory-about')).to_have_count(0)
     expect(page.get_by_role('heading', name='Why this memory')).to_have_count(1)

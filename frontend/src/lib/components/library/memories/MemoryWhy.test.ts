@@ -75,6 +75,39 @@ describe('why a memory was made', () => {
   });
 });
 
+describe('the block says what it holds', () => {
+  const props = {
+    why: ['Made from one trip.'],
+    about: [about('person', 'p1', 'Ana'), about('group', 'g1', 'Ana and Bruno')],
+    reasons: [{ label: 'Photos in this memory', value: '14' }],
+  };
+
+  it('heads the subject chips with "About" and describes all three parts', () => {
+    const el = mountUi(MemoryWhy, props);
+    const about = q(el, 'memory-about')!;
+    expect(
+      about.previousElementSibling!.textContent!.trim(),
+      'the chips have a heading',
+    ).toBe('About');
+    expect(about.getAttribute('aria-labelledby')).toBe(about.previousElementSibling!.id);
+    expect(el.textContent).toContain('Why it was made, who and where it is about');
+  });
+
+  it('marks a chip that opens a page and not one that is only text', () => {
+    const el = mountUi(MemoryWhy, props);
+    const [link, text] = [...q(el, 'memory-about')!.querySelectorAll('li > *')];
+    expect(link!.querySelector('[data-testid="chip-opens"]')).not.toBeNull();
+    expect(text!.querySelector('[data-testid="chip-opens"]')).toBeNull();
+  });
+
+  it('keeps a reason with its number on one line, as "label value"', () => {
+    const el = mountUi(MemoryWhy, props);
+    const row = q(el, 'memory-reasons')!.querySelector('dt')!.parentElement!;
+    expect(row.className).toContain('flex');
+    expect(row.textContent).toContain('Photos in this memory');
+  });
+});
+
 describe('a place subject', () => {
   it('opens the photos of the place the server keyed, and is text without a key', () => {
     const el = mountUi(MemoryWhy, {

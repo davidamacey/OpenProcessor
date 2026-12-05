@@ -52,7 +52,7 @@ def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_u
     expect(page.get_by_test_id('chapter-photo').first).to_have_attribute(
         'title', 'A photo from mem-1-p1'
     )
-    expect(page.get_by_test_id('memory-reasons')).to_contain_text('Photos from one trip')
+    expect(page.get_by_test_id('memory-reasons')).to_contain_text('Photos in this memory')
     expect(page.get_by_test_id('memory-save')).to_have_attribute(
         'title', 'Keep this memory in your Saved list'
     )
