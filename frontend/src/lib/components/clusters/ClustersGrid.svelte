@@ -1,7 +1,7 @@
 <script lang="ts">
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Icon from '$components/ui/Icon.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import EmptyNextSteps from '$components/workspace/EmptyNextSteps.svelte';
   import { gridArrowKeys } from '$lib/actions/gridArrowKeys';
@@ -20,6 +20,7 @@
   import type { SlotGalleryController } from '$lib/slots/slotGalleryController.svelte';
   import type { Crop } from '$lib/types';
   import type { ItemFilter, ItemFilterQuery } from '$lib/types_itemFilter';
+  import { backLabel } from '$lib/projectPaths';
 
   // The /clusters content area: one of the mode swaps (search, ignored,
   // item text, matching items, slot gallery) or the card
@@ -54,6 +55,10 @@
          grid, not a new page. Infinite scroll is not offered: {API_PREFIX}/search/text isn't
          paginated the way the cluster grid's sentinel expects. -->
     <div class="mb-3 flex flex-wrap items-center gap-2 text-meta">
+      <BackButton
+        label={backLabel('/workspace?view=clusters')}
+        onback={modes.exitSearchMode}
+      />
       <span class="flex items-center gap-2 text-fg-2" data-testid="search-summary">
         <strong class="text-fg-1">{modes.searchTotal.toLocaleString()}</strong>
         {#if modes.similarTo}
@@ -79,14 +84,6 @@
         <UnembeddedBanner count={modes.searchUnembedded} context="search" />
       {/if}
       <span class="grow"></span>
-      <button
-        type="button"
-        class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
-        onclick={modes.exitSearchMode}
-      >
-        <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Back to
-        clusters
-      </button>
     </div>
     {#if modes.similarError}
       <p class="text-body text-warn-text" role="status" data-testid="similar-error">
@@ -136,6 +133,10 @@
     <!-- Ignored bucket (G7): excluded crops, restorable via
          batch_unexclude. Same mode-swap pattern as search above. -->
     <div class="mb-3 flex flex-wrap items-center gap-2 text-meta">
+      <BackButton
+        label={backLabel('/workspace?view=clusters')}
+        onback={modes.exitIgnoredMode}
+      />
       <span class="text-fg-2">
         <strong class="text-fg-1">{modes.ignoredTotal.toLocaleString()}</strong>
         ignored crop{modes.ignoredTotal === 1 ? '' : 's'}
@@ -148,14 +149,6 @@
         disabled={modes.ignoredSel.size === 0}
       >
         Restore selected ({modes.ignoredSel.size})
-      </button>
-      <button
-        type="button"
-        class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
-        onclick={modes.exitIgnoredMode}
-      >
-        <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Back to
-        clusters
       </button>
     </div>
     {#if modes.ignoredLoading && modes.ignoredItems.length === 0}
@@ -183,20 +176,16 @@
   {:else if modes.itemTextModeActive}
     <!-- Item-text search results (G8). -->
     <div class="mb-3 flex flex-wrap items-center gap-2 text-meta">
+      <BackButton
+        label={backLabel('/workspace?view=clusters')}
+        onback={modes.exitItemTextMode}
+      />
       <span class="text-fg-2">
         <strong class="text-fg-1">{modes.itemTextTotal.toLocaleString()}</strong>
         result{modes.itemTextTotal === 1 ? '' : 's'} for
         <span class="font-medium text-accent-text">"{modes.itemTextQuery}"</span>
       </span>
       <span class="grow"></span>
-      <button
-        type="button"
-        class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
-        onclick={modes.exitItemTextMode}
-      >
-        <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Back to
-        clusters
-      </button>
     </div>
     {#if modes.itemTextLoading && modes.itemTextItems.length === 0}
       <p class="text-body text-fg-3">Loading...</p>

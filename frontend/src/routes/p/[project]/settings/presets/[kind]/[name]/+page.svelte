@@ -8,7 +8,6 @@
    * active ref.
    */
   import { page } from '$app/state';
-  import { resolve } from '$app/paths';
   import ConfigDescriptionField from '$components/config/ConfigDescriptionField.svelte';
   import ConfigSavePanel from '$components/config/ConfigSavePanel.svelte';
   import PresetActivateDialog from '$components/presets/PresetActivateDialog.svelte';
@@ -16,10 +15,11 @@
   import PresetSchemaHelp from '$components/presets/PresetSchemaHelp.svelte';
   import { createPresetEditor } from '$lib/presets/presetEditorController.svelte';
   import { presetKindBySlug, presetPath } from '$lib/presets/presetKinds';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo } from '$lib/projectPaths';
   import { setCrumbName } from '$stores/crumbName.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -54,11 +54,11 @@
     <p class="text-body text-fg-2" data-testid="preset-unknown-kind">
       There is no such kind of preset.
     </p>
-    <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
+    <BackButton {...backTo('/settings')} />
   {:else}
     <PageHeader
       title={ed.doc?.display_name ?? name}
-      back={{ label: kind.title, href: projectHref(presetPath(kind)) }}
+      back={backTo(presetPath(kind), { name: kind.title })}
     >
       {#snippet meta()}
         {#if ed.doc}

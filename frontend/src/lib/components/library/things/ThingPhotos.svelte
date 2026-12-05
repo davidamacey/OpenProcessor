@@ -4,9 +4,7 @@
    * grid and tile. The title is the thing's served label, read from the server with the photos.
    * Selecting photos brings up the same bulk bar as every list.
    */
-  import { resolve } from '$app/paths';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
@@ -19,12 +17,11 @@
   import { pluralTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
-  import { backClick } from '$lib/navigation/historyBack';
   import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
   import { untrack } from 'svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     thingId: string;
@@ -82,19 +79,8 @@
       description={photos.loaded && photos.total > 0
         ? pluralTotal(photos.total, photos.totalCapped, 'photo')
         : undefined}
-    >
-      {#snippet actions()}
-        <a
-          class="btn"
-          href={resolve(libraryHref('/library/things') as '/')}
-          onclick={backClick}
-          data-testid="all-things"
-        >
-          <Icon name="arrow-left" size={16} />
-          All things
-        </a>
-      {/snippet}
-    </PageHeader>
+      back={backTo('/library/things')}
+    />
     <div class="md:pointer-events-none md:absolute md:inset-0">
       <LibraryBulkBar
         selection={list.selection}
@@ -122,13 +108,7 @@
         icon="things"
         title="No photos in this thing"
         description="Photos recognised as this thing appear here."
-      >
-        {#snippet action()}
-          <a class="btn" href={resolve(libraryHref('/library/things') as '/')}>
-            Back to things
-          </a>
-        {/snippet}
-      </EmptyState>
+      />
     {:else}
       <FlatPhotoGrid pager={photos} {list} label="Photos of this thing" />
       {#if photos.hasMore}

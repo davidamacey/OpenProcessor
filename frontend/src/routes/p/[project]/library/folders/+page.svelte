@@ -19,10 +19,11 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { FolderNode } from '$contracts/ts/libraryWire';
   import { getFolders } from '$lib/api_libraryBrowse';
-  import { folderPhotosHref, foldersHref } from '$lib/library/folderTrail';
+  import { folderPhotosHref, foldersHref, trailOfPath } from '$lib/library/folderTrail';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { listKey } from '$lib/listCache';
   import { createPager } from '$lib/pager.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   const path = $derived(page.url.searchParams.get('path') ?? '');
 
@@ -50,10 +51,20 @@
     untrack(() => void pager.loadFirst({ restore: true }));
   });
   const here = $derived(said?.path === path ? said : null);
+  // One level up; the breadcrumb below the title still shows every level.
+  const back = $derived.by(() => {
+    if (path === '') return undefined;
+    const trail = trailOfPath(path);
+    return {
+      label:
+        trail.length > 1 ? trail[trail.length - 2]!.name : backLabel('/library/folders'),
+      href: foldersHref(trail.length > 1 ? trail[trail.length - 2]!.path : ''),
+    };
+  });
 </script>
 
 <PageShell width="full">
-  <PageHeader title="Folders" description={here?.sentence}>
+  <PageHeader title="Folders" description={here?.sentence} {back}>
     {#snippet actions()}
       {#if path !== ''}
         <a

@@ -16,7 +16,6 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { getPrintCandidates } from '$lib/api_libraryPrints';
   import { plural } from '$lib/format/plural';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import type { Crop } from './cropMath';
   import ExportPanel from './ExportPanel.svelte';
   import PageActs from './PageActs.svelte';
@@ -33,6 +32,7 @@
     RESOLUTION_TONES,
     distinctSentences,
   } from './printWords';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     printId: string;
@@ -186,7 +186,7 @@
     description={current.doc && current.doc.state === 'draft'
       ? plural(current.pages.length, 'page')
       : undefined}
-    back={{ label: 'Prints and books', href: libraryHref('/library/prints') }}
+    back={backTo('/library/prints')}
   />
 
   {#if current.status === 'loading'}

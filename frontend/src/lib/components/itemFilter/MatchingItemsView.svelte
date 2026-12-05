@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from '$components/ui/Icon.svelte';
   /**
    * "Matching items" on /clusters: every item the shared filter matches, as a
    * flat crop grid, with run-on-selection actions (ignore, restore, label,
@@ -21,6 +20,8 @@
   import { undoStore } from '$stores/undo.svelte';
   import type { Crop } from '$lib/types';
   import type { ItemFilter, ItemFilterQuery } from '$lib/types_itemFilter';
+  import BackButton from '$components/ui/BackButton.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   interface Props {
     /** The filter as query parameters (for the list) and as a body (for the
@@ -75,6 +76,7 @@
   class="mb-3 flex flex-wrap items-center gap-2 text-meta"
   data-testid="matching-header"
 >
+  <BackButton label={backLabel('/workspace?view=clusters')} onback={onexit} />
   <span class="text-fg-2">
     <strong class="text-fg-1" data-testid="matching-total">{pager.totalText}</strong>
     matching item{pager.total === 1 ? '' : 's'}
@@ -104,13 +106,6 @@
       })}
   >
     Assist on all matching…
-  </button>
-  <button
-    type="button"
-    class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
-    onclick={onexit}
-  >
-    <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Back to clusters
   </button>
 </div>
 

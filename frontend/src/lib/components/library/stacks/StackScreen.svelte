@@ -23,7 +23,7 @@
   import { plural } from '$lib/format/plural';
   import { runAct } from '$lib/library/libraryActs';
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
-  import { backClick } from '$lib/navigation/historyBack';
+  import { backTo } from '$lib/projectPaths';
 
   let { groupId }: { groupId: string } = $props();
 
@@ -77,6 +77,7 @@
       ? `${store.stack.reason_label}. ${TOP_SOURCE_LABEL[store.stack.top_source] ?? store.stack.top_source}. Photos are listed best first.`
       : undefined}
     describing={store.status === 'loading'}
+    back={backTo('/library/stacks')}
   >
     {#snippet actions()}
       {#if store.status === 'ready'}
@@ -122,16 +123,6 @@
       {/if}
     {/snippet}
   </PageHeader>
-  <div class="mb-3">
-    <a
-      class="btn-sm"
-      href={resolve(libraryHref('/library/stacks') as '/')}
-      onclick={backClick}
-      data-testid="back-to-stacks"
-    >
-      All stacks
-    </a>
-  </div>
 
   {#if decided}
     <div

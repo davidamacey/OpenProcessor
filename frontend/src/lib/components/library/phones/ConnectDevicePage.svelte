@@ -14,6 +14,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { connectDevice } from '$lib/api_libraryPhones';
+  import { backTo } from '$lib/projectPaths';
 
   interface Params {
     device_name: string;
@@ -66,7 +67,7 @@
     <PageHeader
       title="Connect this {label}"
       description="Let the Cropwright app on your {label} back up to this library."
-      back={{ label: 'Back to the app', href: '/' }}
+      back={backTo('/')}
     />
     {#if !complete}
       <EmptyState

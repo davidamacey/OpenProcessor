@@ -20,7 +20,7 @@
   import { PROFILE_ACTIVE_COPY } from '$lib/profiles/profileCopy';
   import { createProfileList } from '$lib/profiles/profileListController.svelte';
   import { profilesAvailability } from '$lib/profiles/profilesAvailability.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import type { RegionProfileSummary } from '$lib/types_profiles';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
@@ -53,10 +53,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader
-    title="Region profiles"
-    back={{ label: 'Settings', href: projectHref('/settings') }}
-  />
+  <PageHeader title="Region profiles" back={backTo('/settings')} />
   <p class="text-body text-fg-2">
     A region profile says which part of an item to find (and whether to read text on it):
     which item classes to search, the detector and segmenter that propose boxes, and how

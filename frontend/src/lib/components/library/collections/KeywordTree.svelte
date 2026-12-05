@@ -32,6 +32,7 @@
   import { keywordRows, matchingKeywords } from './keywordTree';
   import KeywordNameDialog from './KeywordNameDialog.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -148,31 +149,14 @@
     title={shown}
     filter={{ ...NO_FILTER, keyword: [shown] }}
     failedTitle="The photos with this keyword did not load"
+    back={backTo('/library/keywords')}
   >
-    {#snippet actions()}
-      <a
-        class="btn"
-        href={resolve(libraryHref('/library/keywords') as '/')}
-        data-testid="all-keywords"
-      >
-        All keywords
-      </a>
-    {/snippet}
     {#snippet empty()}
       <EmptyState
         icon="keyword"
         title="No photos have this keyword"
         description="Add the keyword to a photo from its information panel."
-      >
-        {#snippet action()}
-          <a
-            class="btn btn-primary"
-            href={resolve(libraryHref('/library/keywords') as '/')}
-          >
-            Back to all keywords
-          </a>
-        {/snippet}
-      </EmptyState>
+      />
     {/snippet}
   </LibraryPhotoList>
 {:else}

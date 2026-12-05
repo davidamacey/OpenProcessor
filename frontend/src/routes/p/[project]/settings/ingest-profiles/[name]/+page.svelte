@@ -86,7 +86,6 @@
     name={profileName}
     doc={ed.doc}
     listPath="/settings/ingest-policy"
-    listLabel="Ingest policy"
     lineage
   />
 

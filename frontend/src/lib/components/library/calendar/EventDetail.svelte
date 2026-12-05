@@ -37,13 +37,14 @@
     formatSpan,
     wordsOf,
   } from './calendarLabels';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     eventId: string;
   }
   let { eventId }: Props = $props();
 
-  const back = { label: 'Events and trips', href: libraryHref('/library/events') };
+  const back = backTo('/library/events');
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);

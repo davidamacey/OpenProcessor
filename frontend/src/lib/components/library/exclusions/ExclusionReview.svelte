@@ -23,9 +23,9 @@
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { formatTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { backClick } from '$lib/navigation/historyBack';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   interface Props {
     ruleId: string;
@@ -87,18 +87,8 @@
     description={rule
       ? `Photos that might be covered by the rule for ${rule.subject_label}.`
       : undefined}
-  >
-    {#snippet actions()}
-      <a
-        class="btn btn-ghost touch:min-h-11"
-        href={resolve(libraryHref(backPath) as '/')}
-        onclick={backClick}
-        data-testid="review-back"
-      >
-        Back to the rule
-      </a>
-    {/snippet}
-  </PageHeader>
+    back={backTo(backPath, { name: rule?.subject_label })}
+  />
 
   {#if list.status === 'loading'}
     <div class="grid gap-6 md:grid-cols-2" data-testid="review-loading">
@@ -116,13 +106,7 @@
       icon="circle-check"
       title="Nothing to review"
       description="Every photo this rule might cover has been decided. New ones appear when new photos are processed."
-    >
-      {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}>
-          Back to the rule
-        </a>
-      {/snippet}
-    </EmptyState>
+    />
   {:else}
     <p
       class="mb-3 text-body text-fg-2 tabular-nums"

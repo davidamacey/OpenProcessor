@@ -17,7 +17,7 @@
   import { datasetsAvailability } from '$lib/datasets/datasetsAvailability.svelte';
   import { serverPathIngestAvailable } from '$lib/ingest/ingestConfig';
   import { IngestShell, setIngestShell } from '$lib/ingest/ingestShell.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { panelFor } from '$lib/projects/projectPanels';
   import { projectsStore } from '$stores/projects.svelte';
   import { regionProfileStore } from '$stores/regionProfile.svelte';
@@ -60,13 +60,19 @@
       : []),
     { id: 'activity', label: 'Activity', href: projectHref('/ingest?tab=activity') },
   ]);
+  // An import job's page hangs under the Import dataset tab.
+  const onJobPage = $derived(page.url.pathname.includes('/ingest/imports/'));
   const shownTab = $derived(
     tabItems.some((t) => t.id === shell.tab) ? shell.tab : 'upload',
   );
 </script>
 
 <PageShell>
-  <PageHeader title="Ingest" description="Bring images into the project.">
+  <PageHeader
+    title="Ingest"
+    description="Bring images into the project."
+    back={onJobPage ? backTo('/ingest?tab=import') : undefined}
+  >
     {#snippet meta()}
       {#if shell.servedConfig?.detector}
         <Chip

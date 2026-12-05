@@ -15,7 +15,7 @@
     createEmbeddingSpaces,
     type SpaceAction,
   } from '$lib/embeddingSpaces/embeddingSpacesController.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo } from '$lib/projectPaths';
   import { EMBEDDING_TARGETS, type EmbeddingSpaceView } from '$lib/types_embeddingSpaces';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -44,7 +44,7 @@
 
 <div class="flex flex-col gap-4">
   <PageHeader
-    back={{ label: 'Settings', href: projectHref('/settings') }}
+    back={backTo('/settings')}
     title="Embedding spaces"
     description="A space is one set of vectors for a target made by one encoder version. A project always has a primary space; register a candidate to build another, then promote it when the server allows."
   >

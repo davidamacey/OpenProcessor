@@ -19,6 +19,8 @@
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
   import { undoStore } from '$stores/undo.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   interface Props {
     ws: WorkspaceController;
@@ -80,15 +82,11 @@
 
 <div class="border-b border-line px-4 py-2.5" data-testid="cluster-scope-header">
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-    <button
-      type="button"
-      class="btn shrink-0"
-      title="Back to all clusters"
+    <BackButton
+      label={backLabel('/workspace?view=clusters')}
+      onback={() => ws.openCluster(null)}
       data-testid="scope-back"
-      onclick={() => ws.openCluster(null)}
-    >
-      <Icon name="arrow-left" size={14} />All clusters
-    </button>
+    />
     <h1 class="sr-only">Cluster {view.clusterName ?? displayNoText(card ?? {})}</h1>
     <div
       class="flex items-baseline gap-2 text-title font-semibold"

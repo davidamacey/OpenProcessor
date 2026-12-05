@@ -3,13 +3,14 @@
   import AuditTable from '$components/admin/AuditTable.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
+  import { backTo } from '$lib/projectPaths';
 </script>
 
 <PageShell width="full">
   <PageHeader
     title="Audit log"
     description="Sign-ins, refusals and changes to people, newest first."
-    back={{ label: 'Back to the app', href: '/' }}
+    back={backTo('/')}
   />
   <AuditTable />
 </PageShell>

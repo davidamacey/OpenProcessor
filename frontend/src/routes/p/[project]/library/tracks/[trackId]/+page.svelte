@@ -37,6 +37,7 @@
     pointIndexAt,
     timeAt,
   } from '$lib/library/trackTime';
+  import { backTo } from '$lib/projectPaths';
 
   const trackId = $derived(page.params.trackId ?? '');
   const store = new TrackStore();
@@ -92,7 +93,7 @@
 <PageShell width="full">
   <PageHeader
     title={track?.title ?? 'Track'}
-    back={{ label: 'All tracks', href: libraryHref('/library/places?view=tracks') }}
+    back={backTo('/library/places?view=tracks')}
     description={track
       ? `${formatRange(from, to)}, ${plural(track.n_points, 'point')}`
       : undefined}

@@ -110,7 +110,7 @@ describe('ImageDetails', () => {
     expect(plain.querySelector('[data-testid="back-to-cell"]')).toBeNull();
   });
 
-  it('names the photos of the cell it came from in Back to the cell', async () => {
+  it('names the photos of the cell it came from in its back button', async () => {
     vi.mocked(getImage).mockResolvedValue(imageDetail());
     activeMap.ctl = { summary: { images: 14 } } as never;
     const mounted = mountUi(ImageDetails, {
@@ -125,18 +125,18 @@ describe('ImageDetails', () => {
     await tick();
     flushSync();
     expect(mounted.querySelector('[data-testid="back-to-cell"]')!.textContent).toContain(
-      'Back to the cell (14 photos)',
+      'Map cell (14 photos)',
     );
     activeMap.ctl = { summary: { images: 1 } } as never;
     flushSync();
     expect(mounted.querySelector('[data-testid="back-to-cell"]')!.textContent).toContain(
-      'Back to the cell (1 photo)',
+      'Map cell (1 photo)',
     );
     activeMap.ctl = null;
     flushSync();
     expect(
       mounted.querySelector('[data-testid="back-to-cell"]')!.textContent?.trim(),
-    ).toBe('Back to the cell');
+    ).toBe('Map cell');
   });
 
   it('opens the lightbox when the preview is clicked', async () => {

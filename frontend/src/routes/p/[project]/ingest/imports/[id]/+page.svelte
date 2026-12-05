@@ -86,10 +86,6 @@
 </script>
 
 <div class="mt-4 space-y-6">
-  <a class="link-meta gap-1" href={resolve(projectHref('/ingest?tab=import'))}>
-    Import dataset
-  </a>
-
   <DatasetsGate>
     {#snippet children(formats)}
       {#if job.loadError && !job.job}

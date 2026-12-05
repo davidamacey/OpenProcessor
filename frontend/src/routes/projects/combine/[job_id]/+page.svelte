@@ -24,6 +24,7 @@
   import CombineStepResult from '$components/combine/CombineStepResult.svelte';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
@@ -92,7 +93,7 @@
   </header>
 
   <main class="mx-auto w-full max-w-4xl flex-1 space-y-4 p-4">
-    <PageHeader title="Combine job" />
+    <PageHeader title="Combine job" back={backTo('/projects/combine')} />
     {#if job.notFound}
       <p class="text-body text-danger-text" data-testid="combine-job-not-found">
         {job.notFound}

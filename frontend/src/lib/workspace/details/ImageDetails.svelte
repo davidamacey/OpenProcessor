@@ -15,6 +15,7 @@
   import type { ImageDetailResponse } from '$lib/types_images';
   import { keymapStore } from '$stores/keymap.svelte';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
+  import BackButton from '$components/ui/BackButton.svelte';
 
   let { ws, id }: { ws: WorkspaceController; id: string | null } = $props();
 
@@ -47,16 +48,13 @@
     {@const counts = detail.counts}
     <section class="space-y-3 text-body" data-testid="image-details">
       {#if ws.previousFocus?.kind === 'cell'}
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
+        <BackButton
+          label={cellPhotos != null
+            ? `Map cell (${cellPhotos.toLocaleString()} photo${cellPhotos === 1 ? '' : 's'})`
+            : 'Map cell'}
+          onback={() => ws.setFocus(ws.previousFocus)}
           data-testid="back-to-cell"
-          onclick={() => ws.setFocus(ws.previousFocus)}
-        >
-          <Icon name="arrow-left" size={14} />Back to the cell{cellPhotos != null
-            ? ` (${cellPhotos.toLocaleString()} photo${cellPhotos === 1 ? '' : 's'})`
-            : ''}
-        </button>
+        />
       {/if}
       <div
         class="relative overflow-hidden rounded border border-line bg-surface-0"
