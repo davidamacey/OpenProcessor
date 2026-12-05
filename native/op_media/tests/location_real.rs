@@ -272,6 +272,14 @@ async fn a_strip_copy_of_each_format_holds_nothing_but_the_profile_and_the_orien
             "{name}: the orientation is kept"
         );
         assert!(
+            tags_of_every_gps_group(&pool, &out).await.is_empty(),
+            "{name}: no GPS tag of any group is left"
+        );
+        assert_eq!(
+            after["Composite:ImageSize"], before["Composite:ImageSize"],
+            "{name}: the copy is still a picture of the same size"
+        );
+        assert!(
             after.keys().any(|k| k.starts_with("ICC_Profile:")),
             "{name}: the colour profile is kept"
         );
@@ -381,4 +389,55 @@ async fn a_strip_that_cannot_remove_a_detail_is_refused_with_the_tag_named() {
         }
         other => panic!("the copy must be refused with its tag named: {other:?}"),
     }
+}
+
+/// The JPEG of [`BASE`] with an Adobe APP14 segment (version 100, no flags, colour transform YCbCr) right
+/// after the start-of-image marker: the segment ExifTool keeps when it deletes every tag.
+fn base_with_adobe_segment() -> Vec<u8> {
+    let base = base64::engine::general_purpose::STANDARD
+        .decode(BASE)
+        .expect("base64");
+    let segment = b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x01";
+    [&base[..2], segment.as_slice(), &base[2..]].concat()
+}
+
+#[tokio::test]
+#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
+async fn a_strip_copy_of_a_jpeg_with_an_adobe_segment_is_made_and_still_opens() {
+    let pool = real_pool().await;
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("adobe.jpg");
+    std::fs::write(&plain, base_with_adobe_segment()).expect("the jpeg is written");
+    let full = dir.path().join("adobe-full.jpg");
+    let gps: Vec<String> = FULL.iter().map(|a| (*a).to_owned()).collect();
+    pool.write_copy(&plain, &full, &gps)
+        .await
+        .expect("a file that carries a position");
+    let before = everything(&pool, &full).await;
+    assert!(
+        before.contains_key("Adobe:ColorTransform"),
+        "the source holds the segment"
+    );
+    assert!(
+        before.contains_key("GPS:GPSLatitude"),
+        "the source holds a position"
+    );
+    let out = dir.path().join("adobe-strip.jpg");
+    share_copy(&pool, &full, &out, LocationChoice::Strip)
+        .await
+        .expect("a strip copy of a file with an Adobe segment is not refused");
+    let after = everything(&pool, &out).await;
+    assert_eq!(leftovers(&after, Served::Nothing), Vec::<String>::new());
+    assert!(tags_of_every_gps_group(&pool, &out).await.is_empty());
+    assert_eq!(after["Composite:ImageSize"], before["Composite:ImageSize"]);
+}
+
+/// Every tag of ExifTool's `GPS` groups of every family that a read of the file at `file` lists.
+async fn tags_of_every_gps_group(pool: &ExifToolPool, file: &Path) -> Vec<String> {
+    everything(pool, file)
+        .await
+        .keys()
+        .filter(|k| k.to_ascii_lowercase().contains("gps"))
+        .cloned()
+        .collect()
 }
