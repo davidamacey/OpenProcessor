@@ -9,7 +9,7 @@ The render row holds the timeline and preset frozen when the person asked. The j
    fetched into the render's scratch folder when the store is a bucket) and FFmpeg seeks to its span;
 3. builds the filtergraph (``ffmpeg_graph.py``) and runs FFmpeg through ``video.ffmpeg.run`` (a
    hardened child with a timeout, progress and cancel), NVENC when this process's self-test proved it
-   and libx264 otherwise, and libx264 again when NVENC fails to open a session;
+   and libx264 otherwise, and libx264 again when a NVENC run fails for a reason the CPU may not share;
 4. writes the file atomically (``<id>.part.mp4`` then a rename) to ``projects/<slug>/library/renders/``
    and marks the row ``done``.
 
@@ -70,6 +70,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 LIMIT_MARGIN_S: Final = 120
+LOGGED_STDERR_CHARS: Final = 4000
+CPU_CANNOT_CURE: Final = frozenset({'cancelled', 'timeout', 'out_of_space', 'source_unreadable'})
+"""Failures a second run on the CPU would meet again; any other failure of a hardware run is tried on the
+CPU, whose own failure is then the one stored (NVENC's open failure carries no word that names it: the live
+text was ``Could not open encoder before EOF`` and ``-22 (Invalid argument)``)."""
 PROGRESS_EVERY_S: Final = 2.0
 PROGRESS_WRITE_WAIT_S: Final = 5.0
 SENTENCES: Final = {
@@ -204,7 +209,8 @@ class _Progress:
 async def _encode(
     ctx: JobContext, graph: BuiltGraph, graph_file: Path, output: Path, encoder: Encoder
 ) -> Encoder:
-    """Run FFmpeg; NVENC that cannot open a session is retried once on the CPU. The encoder that ran."""
+    """Run FFmpeg; a hardware run that fails for a reason other than :data:`CPU_CANNOT_CURE` is retried
+    once on the CPU. The encoder that ran."""
     attempts: list[Encoder] = [encoder] if encoder == 'cpu' else [encoder, 'cpu']
     started = time.monotonic()
     loop = asyncio.get_running_loop()
@@ -227,12 +233,12 @@ async def _encode(
             job_id=str(ctx.job_id),
             encoder=kind,
             returncode=result.returncode,
-            stderr=result.stderr_tail[-500:],
+            stderr=result.stderr_tail[-LOGGED_STDERR_CHARS:],
         )
         reason = ffmpeg.classify(
             result.returncode, result.stderr_tail, result.timed_out, result.cancelled
         )
-        if reason != 'encoder_unavailable':
+        if reason in CPU_CANNOT_CURE:
             break
     raise _failure(reason)
 
