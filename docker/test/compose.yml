@@ -74,6 +74,8 @@ x-process-env: &process-env
   # with an active ingest profile takes its secondary from the profile, none in the harness's
   # `harness_detector`, so it takes the engine stage. No secondary model is ever called.
   OP_INGEST_SECONDARY_DETECTOR_MODEL: seeded_classifier
+  # The deployment's primary item proposer (env.template documents this model as the default); the fake Triton serves it.
+  OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
   OP_API_LOOPBACK_URL: http://api:8000
@@ -398,6 +400,8 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
+      # The restore's maintenance file, read-only, as the product's front mounts it (without the folder the front fails closed).
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/run/op-maintenance:ro
     tmpfs:
       - /tmp
     ports:
