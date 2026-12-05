@@ -43,9 +43,11 @@ KIND = 'library_motion_photos'
 REQUESTER = 'library_motion_photos'
 PAGE = 100
 """Photos per call: the front keeps each clip in memory (at most the cap) while it writes it."""
-ANALYSER = ('motion_photo', '2')
+ANALYSER = ('motion_photo', '3')
 """Version 2 strips the camera's location from every kept clip; a new version reopens the work list, so clips kept
-by version 1 (with their location) are taken out again."""
+by version 1 (with their location) are taken out again. Version 3 takes out again the clips version 2 refused
+``location_remains`` when ExifTool had no place tag to remove from them (it answered "copied", not "created", and the
+front read that as a failure): 31 of 32 good motion photos of the ch14 gate library stayed refused after the fix."""
 
 
 @dataclass
