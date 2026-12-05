@@ -64,6 +64,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A refusal on a share route (a link's 404, a recipient's 403) says `Cache-Control: no-store`.** Only the share's successful answers did; a 404 is cacheable by default, so a cache could keep "no such link".
 - **`X-Process-Time` is sent to a signed-in person or key only.** A share link's 404 carried it and it varied (13 ms against 28 ms), so the time of an answer told whether a link existed. A stranger and a link visitor get no timing header. The inference routes' JSON bodies also no longer carry the header twice.
 - **A share page or answer carries one `Referrer-Policy`, `no-referrer`.** nginx added the snippet's `strict-origin-when-cross-origin` and the share location's `no-referrer` as two header lines, which a browser reads as one list. The location now chooses the value of the one header the snippet adds.
 - **An upload refused part way through (over the person's storage, over a cap, no sign-in) now reaches the browser as its 413, 401 or 404, not as a 502.** The front answered and closed with the rest of the photo unread; the connection was reset and nginx, which streams the upload, lost the answer ("writev() failed (32: Broken pipe)"). The front now reads and discards what is left of the body, within 30 seconds and the size the route accepts, before it closes, as RFC 9112 section 9.6 describes. Nothing of the refused upload is kept.
