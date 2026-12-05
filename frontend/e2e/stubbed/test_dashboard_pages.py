@@ -44,7 +44,13 @@ def _serve(stub, steps=STEPS):
     stub.on(
         'GET',
         r'/quality/readiness(\?|$)',
-        {'verdict': 'ready', 'checks': [], 'coverage': [], 'computed_at': '2026-11-12T18:20:00Z'},
+        {
+            'verdict': 'ready',
+            'checks': [],
+            'coverage': [],
+            'min_photos_per_class': 5,
+            'computed_at': '2026-11-12T18:20:00Z',
+        },
     )
 
 
