@@ -55,12 +55,8 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     ]
     exempt = sum(1 for f in clips if f.name in items and not dated[f.name])
     crafted = set_v.of_kind('crafted_bad')
-    wrong_code = [
-        f.name
-        for f in crafted
-        if f.name not in items
-        or items[f.name].detail.get('analysis', {}).get('refusal') != f.refusal_code
-    ]
+    refusals = {f.name: crafted_refusal(f, items.get(f.name)) for f in crafted}
+    wrong_code = [name for name, r in refusals.items() if r['served_code'] != r['expected']]
     erased = [n for n in ctx.measurements.get('erased', []) if n in items]
     lives = set_v.of_kind('live_still')
     no_clip = [
@@ -76,13 +72,32 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
             exempt_no_container_date=exempt,
         ),
         judge_threshold(
-            INGEST_REFUSAL_CODE_WRONG, len(wrong_code), len(crafted), files=wrong_code[:10]
+            INGEST_REFUSAL_CODE_WRONG,
+            len(wrong_code),
+            len(crafted),
+            files=wrong_code[:10],
+            crafted=refusals,
         ),
         judge_threshold(INGEST_TOMBSTONES_REGISTERED, len(erased), files=erased[:10]),
         judge_threshold(INGEST_LIVE_PAIRS_MISSING, len(no_clip), len(lives), files=no_clip[:10]),
     ]
     rows.append(_rescan_row(ctx, video_count(tiles)))
     return rows
+
+
+NOT_REGISTERED = 'not_registered'
+
+
+def crafted_refusal(f: VideoFile, item: Item | None) -> dict[str, str | None]:
+    """What the library served for one crafted file beside what the set expects of it: its analysis state
+    and refusal code, or ``not_registered`` when the library holds no item for it. Kept for every crafted
+    file, passing or not, so a missed bar shows a product answer or a wrong expectation at a glance."""
+    analysis = item.detail.get('analysis', {}) if item else {}
+    return {
+        'expected': f.refusal_code,
+        'served_status': analysis.get('state') or NOT_REGISTERED,
+        'served_code': analysis.get('refusal'),
+    }
 
 
 CONTAINER_DATES_NAME = 'container_dates.json'
@@ -192,6 +207,7 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     ssims: list[float] = []
     lumas: list[float] = []
     wrong_tiles: list[str] = []
+    unmeasured: list[str] = []
     outside = 0
     for f, item in analysed:
         url = item.detail.get('poster_url')
@@ -199,7 +215,14 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
             no_poster.append(f.name)
         else:
             poster = ctx.fetch.get_file(url, ctx.work / 'posters' / f'{f.id}.jpg')
-            ssim, luma = checks(set_v.root / f.file, poster, item.detail['analysis']['poster_t_s'])
+            try:
+                ssim, luma = checks(
+                    set_v.root / f.file, poster, item.detail['analysis']['poster_t_s']
+                )
+            except rub.FfmpegError as exc:
+                # one file ffmpeg cannot compare is not measurable; the rest are still scored
+                unmeasured.append(f'{f.name}: not measurable: {exc}')
+                ssim = luma = None
             ssims += [] if ssim is None else [ssim]
             lumas += [] if luma is None else [luma]
         tiles_ok, bad = check_storyboard(
@@ -209,11 +232,12 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
         if not tiles_ok:
             wrong_tiles.append(f.name)
     n = len(analysed)
+    lost = {'not_measurable': unmeasured} if unmeasured else {}
     return [
         judge_threshold(POSTER_MISSING, len(no_poster), n, files=no_poster[:10]),
-        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims)),
-        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas)),
-        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas)),
+        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims), **lost),
+        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas), **lost),
+        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas), **lost),
         judge_threshold(STORYBOARD_TILES_WRONG, len(wrong_tiles), n, files=wrong_tiles[:10]),
         judge_threshold(STORYBOARD_CUES_OUTSIDE, outside, n),
     ]

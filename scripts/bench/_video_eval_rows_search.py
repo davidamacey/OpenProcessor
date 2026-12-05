@@ -26,6 +26,7 @@ from scripts.bench._video_eval_bars import (
     PEOPLE_JOIN,
     PEOPLE_PURITY,
     TEXT_FOUND_AT_MOMENT,
+    info_row,
     judge_rate,
     judge_threshold,
     ratio,
@@ -318,14 +319,14 @@ def row_text(ctx: Ctx) -> list[dict[str, Any]]:
     lost = not_measurable(set_v, {r['video'] for r in planted})
     return [
         judge_rate(TEXT_FOUND_AT_MOMENT, found, measured, found_any_moment=anywhere, **lost),
-        {
-            'bar': NATURAL_TEXT_FOUND,
-            'verdict': 'info',
-            'n': measured_n,
-            'k': found_n,
-            'found_any_moment': anywhere_n,
+        info_row(
+            NATURAL_TEXT_FOUND,
+            found_n / measured_n if measured_n else None,
+            n=measured_n,
+            k=found_n,
+            found_any_moment=anywhere_n,
             **not_measurable(set_v, {r['video'] for r in natural}),
-        },
+        ),
     ]
 
 

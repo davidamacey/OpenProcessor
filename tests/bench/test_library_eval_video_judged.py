@@ -300,6 +300,28 @@ def test_prepare_memories_refuses_when_no_set_v_clip_is_in_the_library(tmp_path:
         ve_rows_judged.prepare_memories(ctx)
 
 
+def test_prepare_memories_stop_message_carries_the_last_served_job_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg())
+    ctx.api.gets['/jobs/j1'] = {
+        'status': 'failed',
+        'error_code': 'encoder_unavailable',
+        'error_message': 'the render service has no working video encoder',
+        'attempt': 1,
+        'max_attempts': 1,
+        'progress': {'done': 3},
+    }
+    with pytest.raises(SystemExit) as stop:
+        ve_rows_judged.prepare_memories(ctx)
+    assert stop.value.code == 8
+    err = capsys.readouterr().err
+    assert 'the render of memory m0 did not complete' in err
+    assert 'job j1 ended failed after' in err
+    assert "error_code='encoder_unavailable'" in err
+    assert 'attempt=1/1' in err
+
+
 def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path) -> None:
     ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg(speech='-20', mix='-26', ssim=0.97))
     assert ve_rows_judged.prepare_memories(ctx) == 3  # one memory: fewer than ten

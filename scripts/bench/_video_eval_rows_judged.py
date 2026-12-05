@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -273,6 +274,17 @@ def date_clips(ctx: Ctx, set_v: SetV, items: dict[str, Item]) -> dict[str, str]:
     return dates
 
 
+def _job_state(api: Any, job_id: str, status: str, elapsed_s: float) -> str:
+    """The last state the product served for a job that ended without completing, and the time the run waited:
+    the stop message shows what the job said (``error_code``, ``error_message``, attempt, progress)."""
+    job = api.get(f'/jobs/{job_id}')
+    return (
+        f'job {job_id} ended {status} after {elapsed_s:.0f} s; served '
+        f'error_code={job.get("error_code")!r} error_message={job.get("error_message")!r} '
+        f'attempt={job.get("attempt")}/{job.get("max_attempts")} progress={job.get("progress")!r}'
+    )
+
+
 def prepare_memories(ctx: Ctx) -> int:
     """Date a fixed selection of clips, build events and memories through the product, then render up to ten
     memories that hold clips and measure every clip: frames against the source span (ssim) and the loudness of
@@ -290,9 +302,14 @@ def prepare_memories(ctx: Ctx) -> int:
         clips = [s for s in shots if s.get('clip')]
         if not clips or len(records) >= MEMORY_SAMPLE:
             continue
+        began = time.monotonic()
         started = ctx.api.post(ROUTE_RENDERS.format(card['memory_id']), {'preset': RENDER_PRESET})
-        if wait_job(ctx.api, started['job_id'], JOB_TIMEOUT_S) != 'completed':
-            refuse(f'the render of memory {card["memory_id"]} did not complete')
+        status = wait_job(ctx.api, started['job_id'], JOB_TIMEOUT_S)
+        if status != 'completed':
+            refuse(
+                f'the render of memory {card["memory_id"]} did not complete: '
+                + _job_state(ctx.api, started['job_id'], status, time.monotonic() - began)
+            )
         render = ctx.api.get(ROUTE_RENDER.format(started['render_id']))
         folder = ctx.work / 'memories' / card['memory_id']
         file = ctx.fetch.get_file(render['file_url'], folder / 'render.mp4')

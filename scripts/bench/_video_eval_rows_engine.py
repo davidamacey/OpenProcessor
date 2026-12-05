@@ -46,6 +46,7 @@ from scripts.bench._video_eval_bars import (
     judge_threshold,
     median_of,
     ratio,
+    recorded_row,
     video_hours_per_wall_hour,
     void_under_load,
 )
@@ -455,12 +456,11 @@ def row_engine(ctx: Ctx) -> list[dict[str, Any]]:
             if (i := library_items(ctx.api, library_tiles(ctx.api), ctx.set_v).get(f.name))
         ]
         rows.append(
-            {
-                'bar': 'photo_ingest_rate_during_backlog',
-                'verdict': 'recorded',
-                'value': _photo_rate(ctx, ids),
-                'value_unit': 'photos per s',
-            }
+            recorded_row(
+                'photo_ingest_rate_during_backlog',
+                _photo_rate(ctx, ids),
+                value_unit='photos per s',
+            )
         )
     return [*rows, *row_licence(ctx), *row_int8(ctx)]
 

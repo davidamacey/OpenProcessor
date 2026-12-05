@@ -63,11 +63,12 @@ def reference_frame_argv(
 
 
 def ssim_argv(a: Path, b: Path, stats_file: Path) -> list[str]:
-    """SSIM of two pictures, both scaled to the poster width first so the sizes agree."""
-    graph = (
-        f'[0:v]scale={POSTER_WIDTH_PX}:-2[a];[1:v]scale={POSTER_WIDTH_PX}:-2[b];'
-        f'[a][b]ssim=stats_file={stats_file}'
-    )
+    """SSIM of two pictures, both scaled to one fixed box so the sizes agree. ``scale=W:-2`` is not enough: it
+    rounds each height from its own aspect, so a 360x203 poster and a 360x202 frame came out 360x204 and
+    360x202 and the ``ssim`` filter refused them (ffmpeg exit 234, build w26). Both get the same stretch, so
+    the score still compares like with like."""
+    box = f'scale={POSTER_WIDTH_PX}:{POSTER_WIDTH_PX}'
+    graph = f'[0:v]{box}[a];[1:v]{box}[b];[a][b]ssim=stats_file={stats_file}'
     return ['-i', str(a), '-i', str(b), '-lavfi', graph, '-f', 'null', '-']
 
 
