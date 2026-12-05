@@ -468,11 +468,15 @@ def refresh_near_duplicates(api: Any, prefix: str) -> None:
 
 
 def freeze_holdout(api: Any, prefix: str) -> dict[str, Any]:
-    return _json(
+    """Freeze the holdout, then wait until the near-duplicate levels are current again: the freeze
+    makes them stale (`near_dup_stale`), and the export refuses until they are not."""
+    frozen: dict[str, Any] = _json(
         api.post(f'{prefix}/test_holdout/freeze?force=true', data={'percent': 10}),
         'freeze holdout',
         200,
     )
+    refresh_near_duplicates(api, prefix)
+    return frozen
 
 
 def export_yolo(api: Any, prefix: str) -> None:
