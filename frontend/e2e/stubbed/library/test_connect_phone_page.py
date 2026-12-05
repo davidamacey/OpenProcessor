@@ -86,5 +86,6 @@ def test_a_refusal_is_shown_in_the_served_sentence_with_try_again(stub, page, ap
 def test_an_address_without_the_values_asks_to_start_again_from_the_app(stub, page, app_url):
     serve_phones(stub)
     _open(page, app_url, query='platform=ios', ready='empty-state')
-    expect(page.get_by_text('Open this page from the app')).to_be_visible()
+    expect(page.get_by_text('This page needs the app')).to_be_visible()
+    expect(page.get_by_test_id('connect-open-app')).to_have_text('Open the app')
     expect(page.get_by_test_id('connect-device')).to_have_count(0)
