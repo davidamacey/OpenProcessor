@@ -265,7 +265,10 @@ async def test_the_video_arms_join_the_fusion_and_a_video_keeps_the_span_of_its_
     )
     assert ranked.keys[0] == 90, 'a video both arms found is first'
     assert set(ranked.keys) == {3, 90, 91}
-    assert ranked.moments[90].why == 'picture'
+    assert ranked.moments[90].why == 'caption', (
+        'the words are said there, the picture only resembles them'
+    )
+    assert ranked.moments[90].t_s == 7.0
     assert ranked.moments[91].why == 'caption'
     assert 3 not in ranked.moments
     assert ranked.cosines[90] == 0.4
