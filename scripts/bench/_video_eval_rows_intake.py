@@ -55,12 +55,8 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     ]
     exempt = sum(1 for f in clips if f.name in items and not dated[f.name])
     crafted = set_v.of_kind('crafted_bad')
-    wrong_code = [
-        f.name
-        for f in crafted
-        if f.name not in items
-        or items[f.name].detail.get('analysis', {}).get('refusal') != f.refusal_code
-    ]
+    refusals = {f.name: crafted_refusal(f, items.get(f.name)) for f in crafted}
+    wrong_code = [name for name, r in refusals.items() if r['served_code'] != r['expected']]
     erased = [n for n in ctx.measurements.get('erased', []) if n in items]
     lives = set_v.of_kind('live_still')
     no_clip = [
@@ -76,13 +72,32 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
             exempt_no_container_date=exempt,
         ),
         judge_threshold(
-            INGEST_REFUSAL_CODE_WRONG, len(wrong_code), len(crafted), files=wrong_code[:10]
+            INGEST_REFUSAL_CODE_WRONG,
+            len(wrong_code),
+            len(crafted),
+            files=wrong_code[:10],
+            crafted=refusals,
         ),
         judge_threshold(INGEST_TOMBSTONES_REGISTERED, len(erased), files=erased[:10]),
         judge_threshold(INGEST_LIVE_PAIRS_MISSING, len(no_clip), len(lives), files=no_clip[:10]),
     ]
     rows.append(_rescan_row(ctx, video_count(tiles)))
     return rows
+
+
+NOT_REGISTERED = 'not_registered'
+
+
+def crafted_refusal(f: VideoFile, item: Item | None) -> dict[str, str | None]:
+    """What the library served for one crafted file beside what the set expects of it: its analysis state
+    and refusal code, or ``not_registered`` when the library holds no item for it. Kept for every crafted
+    file, passing or not, so a missed bar shows a product answer or a wrong expectation at a glance."""
+    analysis = item.detail.get('analysis', {}) if item else {}
+    return {
+        'expected': f.refusal_code,
+        'served_status': analysis.get('state') or NOT_REGISTERED,
+        'served_code': analysis.get('refusal'),
+    }
 
 
 CONTAINER_DATES_NAME = 'container_dates.json'
