@@ -24,6 +24,7 @@ export const gatewayConf = read('nginx-gateway.conf');
 export const headersConf = read('nginx-security-headers.conf');
 export const tlsConf = read('nginx-tls.conf');
 export const cspConf = read('nginx-csp.conf');
+export const shareCspConf = read('nginx-csp-share.conf');
 
 export interface Rendered {
   status: number | null;

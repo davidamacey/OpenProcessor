@@ -45,6 +45,7 @@ COPY nginx-accel-file.conf /etc/nginx/snippets/accel-file.conf
 COPY nginx-gateway.conf /etc/nginx/snippets/gateway-subpaths.conf
 COPY nginx-tls.conf /etc/nginx/snippets/tls.conf
 COPY nginx-csp.conf /etc/nginx/snippets/csp.conf
+COPY nginx-csp-share.conf /etc/nginx/snippets/csp-share.conf
 COPY --chmod=0755 docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
 USER 101
 
