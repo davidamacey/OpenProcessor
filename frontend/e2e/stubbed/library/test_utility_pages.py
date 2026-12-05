@@ -198,6 +198,7 @@ def test_picking_the_photo_to_keep_in_a_group_of_three(stub, page, app_url):
     page.get_by_role('button', name='Keep this, move to trash').click()
     expect(page.get_by_test_id('near-dup-group-modal')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
     assert 'group=' not in page.url
+    expect(page.locator('[data-testid=duplicate-groups]:focus-within')).to_have_count(1)
     keeps = [(p.rsplit('/', 1)[-1], b) for m, p, b in stub.calls if p.endswith('/keep_top')]
     assert keeps == [
         ('keep_top', {'dry_run': True, 'image_id': 'img-c'}),
