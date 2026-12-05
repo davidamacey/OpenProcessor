@@ -171,6 +171,41 @@ def _face_tracks(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+PLAN_PERSONS = 1_000
+
+
+@seeded('entities')
+def _persons(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A thousand persons for the exemplars of the tracks to be placed in."""
+    conn.execute(
+        'INSERT INTO entities (entity_key, project_id, kind) '
+        "OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PLAN_PERSONS},
+    )
+
+
+@seeded('entity_state')
+def _person_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PLAN_PERSONS},
+    )
+
+
+@seeded('face_state')
+def _exemplar_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Every exemplar of a track has a state: a third assigned to a person, a third suggested, a third none."""
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+        'SELECT exemplar_face_key, project_id, '
+        'CASE WHEN exemplar_face_key %% 3 = 2 THEN NULL ELSE %(base)s + 1 + exemplar_face_key %% %(n)s END, '
+        "CASE exemplar_face_key %% 3 WHEN 0 THEN 'assigned' WHEN 1 THEN 'suggested' ELSE 'unassigned' END "
+        'FROM video_face_tracks WHERE project_id = %(p)s',
+        {'p': project, 'base': base, 'n': PLAN_PERSONS},
+    )
+
+
 @seeded('text_lines')
 def _text_lines(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
@@ -1171,6 +1206,32 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
         'video_face_tracks',
         'pk_video_face_tracks',
     )
+
+
+def test_the_face_tracks_of_a_video_are_one_range_of_the_primary_key_in_track_order(world) -> None:
+    """Pending the wave run: ``GET {L}/videos/{image_id}/face_tracks``. The tracks are one range of
+    ``pk_video_face_tracks`` already in the order of the page (no sort), the exemplar's face, state and person
+    are read by their primary keys, and a hidden-person set does not change that."""
+    from src.db.repos import video_people_reads
+
+    conn, params = world
+    sql = _own(video_people_reads._TRACK_PAGE)
+    for hidden in ([], [params['video']]):
+        bound = {
+            **params,
+            'photo': params['video'],
+            'after': -(2**31),
+            'hidden': hidden,
+            'limit': 51,
+        }
+        assert_plan(conn, bound, sql, 'video_face_tracks', 'pk_video_face_tracks')
+        assert_plan(conn, bound, sql, 'faces', 'pk_faces')
+        assert_plan(conn, bound, sql, 'face_state', 'pk_face_state')
+        assert_plan(conn, bound, sql, 'entity_state', 'pk_entity_state')
+        assert_plan(conn, bound, sql, 'entities', 'pk_entities')
+        assert 'Sort' not in explain(conn, sql, bound, project=params['p']), (
+            'the page is read in key order'
+        )
 
 
 # --- the statements of the OpenTranscribe transcripts (lane L-OT): V34 to V40 ------------------

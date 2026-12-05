@@ -31,6 +31,8 @@ EXPECTED_ANALYSIS = {
     'VideoPersonSpan',
     'VideoPerson',
     'VideoPeople',
+    'VideoFaceTrack',
+    'VideoFaceTracks',
     'VideoObjectSpan',
     'VideoObject',
     'VideoTranscript',
@@ -105,7 +107,7 @@ def test_no_field_holds_an_integer_key() -> None:
 
 def test_every_literal_is_listed_with_its_words() -> None:
     found = {n for module in MODULES for n in _literals(module)}
-    assert found == set(WORDS)
+    assert found - {'FaceState'} == set(WORDS)  # FaceState is the people's own vocabulary, reused
 
 
 @pytest.mark.parametrize('name', sorted(WORDS))
@@ -167,6 +169,19 @@ def test_a_video_has_at_most_200_spans_and_a_person_list_is_one_page() -> None:
     wire.VideoPeople.model_validate({**people, 'people': [person] * 50})
     with pytest.raises(ValidationError):
         wire.VideoPeople.model_validate({**people, 'people': [person] * 51})
+
+
+def test_a_face_track_page_is_bounded_and_a_track_never_ends_before_it_starts() -> None:
+    page = _example(wire.VideoFaceTracks)
+    track = _example(wire.VideoFaceTrack)
+    wire.VideoFaceTracks.model_validate({**page, 'tracks': [track] * 200})
+    with pytest.raises(ValidationError):
+        wire.VideoFaceTracks.model_validate({**page, 'tracks': [track] * 201})
+    wire.VideoFaceTrack.model_validate({**track, 'end_s': track['start_s']})
+    with pytest.raises(ValidationError):
+        wire.VideoFaceTrack.model_validate({**track, 'end_s': track['start_s'] - 1})
+    with pytest.raises(ValidationError):
+        wire.VideoFaceTrack.model_validate({**track, 'state': 'rejected'})
 
 
 def test_moments_are_at_most_200_per_video() -> None:
@@ -345,7 +360,8 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_the_routes_of_the
             "['/library/videos/analyse', '/library/videos/{image_id}/captions/{caption_id}.vtt', "
             "'/library/videos/{image_id}/moments', '/library/photos/{image_id}/motion/playback', "
             "'/library/photos/{image_id}/motion/playback', "
-            "'/library/videos/{image_id}/people', '/library/videos/{image_id}/transcript/refresh', "
+            "'/library/videos/{image_id}/people', '/library/videos/{image_id}/face_tracks', "
+            "'/library/videos/{image_id}/transcript/refresh', "
             "'/library/videos/{image_id}/trim', '/library/videos/{image_id}/trim', "
             "'/library/videos/{image_id}/clip', '/library/videos/{image_id}/clip', "
             "'/library/videos/{image_id}/clip/file']"

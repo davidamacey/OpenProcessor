@@ -55,6 +55,14 @@ def _cover_url(spans: list[people_reads.TrackSpan], key: str) -> str | None:
     return face_thumbnail_url(project_api_base(), to_wire(best.exemplar_face_id), key)
 
 
+async def analysis_note(session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID) -> str:
+    """The served sentence of where the video's analysis stands while it is not done (what an empty list of the
+    video's people or face tracks says), empty once it is."""
+    row = await dispatch_reads.analysis_row(session, project, image_id)
+    analysis = None if row is None else build_analysis(row, on=await analysis_running())
+    return '' if analysis is None or analysis.state == 'done' else analysis.words
+
+
 async def read_video_people(
     session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
 ) -> VideoPeople | None:
@@ -82,9 +90,5 @@ async def read_video_people(
         )
         for key, card in cards.items()
     ][:MAX_PEOPLE_PER_VIDEO]
-    note = ''
-    if not people:
-        row = await dispatch_reads.analysis_row(session, project, image_id)
-        analysis = None if row is None else build_analysis(row, on=await analysis_running())
-        note = '' if analysis is None or analysis.state == 'done' else analysis.words
+    note = '' if people else await analysis_note(session, project, image_id)
     return VideoPeople(image_id=str(image_id), people=people, note=note)
