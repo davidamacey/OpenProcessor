@@ -97,6 +97,11 @@ def picture_thumbnail_url(prefix: str, picture: PictureRef) -> str:
     return thumbnail_url(prefix, picture.image_id, picture.cache_key)
 
 
+def picture_preview_url(prefix: str, picture: PictureRef) -> str:
+    """:func:`preview_url` of a photo read as a :class:`~src.db.repos.photo_reads.PictureRef`."""
+    return preview_url(prefix, picture.image_id, picture.cache_key)
+
+
 def file_url(prefix: str, image_id: str, key: str) -> str:
     """``GET /images/{id}/file`` of a photo, with the cache key of its content."""
     return f'{prefix}/images/{image_id}/file?c={key}'

@@ -48,6 +48,11 @@ def _url(key: int, key_of: dict[int, str] = KEY) -> str:
     return f'{project_api_base()}/images/{WIRE[key]}/thumbnail?c={key_of[key]}'
 
 
+def _preview(key: int, key_of: dict[int, str] = KEY) -> str:
+    """The served preview of photo ``key``: what the viewer loads ahead of a step."""
+    return f'{project_api_base()}/library/photos/{WIRE[key]}/preview?c={key_of[key]}'
+
+
 def test_the_order_of_the_list_reaches_the_spec_of_a_filter_context() -> None:
     f = LibraryFilterSpec()
     assert timeline.context_spec('timeline', f).order == 'taken'
@@ -137,6 +142,8 @@ async def test_a_search_steps_through_its_ranked_list(
     assert got.after == ([] if following is None else [WIRE[following]])
     assert got.before_thumbnail_urls == ([] if previous is None else [_url(previous)])
     assert got.after_thumbnail_urls == ([] if following is None else [_url(following)])
+    assert got.before_preview_urls == ([] if previous is None else [_preview(previous)])
+    assert got.after_preview_urls == ([] if following is None else [_preview(following)])
     assert (got.position, got.total, got.total_capped) == (position, 3, False)
 
 
@@ -244,6 +251,8 @@ async def test_a_track_steps_through_the_photos_taken_along_it(
     }  # no content hash: the file fingerprint
     assert got.before_thumbnail_urls == [_url(10, track_keys)]
     assert got.after_thumbnail_urls == [_url(30, track_keys)]
+    assert got.before_preview_urls == [_preview(10, track_keys)]
+    assert got.after_preview_urls == [_preview(30, track_keys)]
     assert (got.total, got.total_capped) == (3, False)
     assert seen['track'] == track
     assert (got.before_kinds, got.after_kinds) == (['photo'], ['video'])

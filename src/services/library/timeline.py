@@ -52,7 +52,7 @@ from src.schemas.curation.library_organise import (
     TimelineLocate,
     TimelinePhotos,
 )
-from src.services.curation.image_facts import picture_thumbnail_url
+from src.services.curation.image_facts import picture_preview_url, picture_thumbnail_url
 from src.services.library import list_pages, query
 
 
@@ -359,11 +359,14 @@ def neighbours_answer(
     total: Total,
 ) -> PhotoNeighbours:
     """The neighbours answer of two lists of photo keys: each side's ids, kinds and thumbnail urls
-    (with the content cache key), nearest first."""
+    and preview urls (with the content cache key), nearest first."""
     prefix = project_api_base()
 
     def urls(keys: Sequence[int]) -> list[str]:
         return [picture_thumbnail_url(prefix, pictures[k]) for k in keys]
+
+    def previews(keys: Sequence[int]) -> list[str]:
+        return [picture_preview_url(prefix, pictures[k]) for k in keys]
 
     return PhotoNeighbours(
         before=[pictures[k].image_id for k in before_keys],
@@ -372,6 +375,8 @@ def neighbours_answer(
         after_kinds=[kinds[k] for k in after_keys],
         before_thumbnail_urls=urls(before_keys),
         after_thumbnail_urls=urls(after_keys),
+        before_preview_urls=previews(before_keys),
+        after_preview_urls=previews(after_keys),
         position=position,
         **total.as_wire(),
     )
