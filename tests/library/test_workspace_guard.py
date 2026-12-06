@@ -73,7 +73,7 @@ WORKSPACE_ONLY: dict[str, str] = {
     '/vlm': 'VLM labeling of the project photos',
     '/next_steps': 'the labeling loop of a workspace',
     '/exclude_reasons': 'the vocabulary of workspace crop exclusion',
-    '/identity_text': 'the groups and words of the text read on the objects of the project photos',
+    '/identity_text': 'the groups and words of the text read on the objects of the project photos (its policy route is open to a library)',
     '/region_text': 'the text readings (reread, vote, runs) of the objects of the project photos',
 }
 

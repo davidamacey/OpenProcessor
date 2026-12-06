@@ -18,6 +18,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos.identity_text_policies import PolicyRevisionConflictError, PolicyRow
 from src.schemas.curation.library_identity_text import IdentityTextPolicyUpdate
 from src.services.curation import identity_text_policy as service
+from src.services.system_capabilities import IdentityTextStatus
 
 
 PROJECT = uuid.UUID(int=1)
@@ -31,7 +32,14 @@ async def _tx(_session: object, _project: uuid.UUID) -> Any:
 
 @pytest.fixture(autouse=True)
 def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'row': None, 'rows': {}, 'puts': [], 'library': True, 'starts': []}
+    state: dict[str, Any] = {
+        'row': None,
+        'rows': {},
+        'puts': [],
+        'library': True,
+        'starts': [],
+        'available': True,
+    }
 
     async def read(_session: object, project: uuid.UUID) -> PolicyRow | None:
         return state['rows'].get(project, state['row'])
@@ -53,6 +61,16 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             raise RequestRejectedError(409, {'error': 'job_busy', 'message': 'a text job runs'})
         return SimpleNamespace(job=SimpleNamespace(id=JOB))
 
+    async def status() -> IdentityTextStatus:
+        state['status_reads'] = state.get('status_reads', 0) + 1
+        return IdentityTextStatus(
+            state['available'],
+            None if state['available'] else 'model_not_built',
+            'install it',
+            'pair',
+        )
+
+    monkeypatch.setattr(service, 'identity_text_status', status)
     monkeypatch.setattr(service, 'project_tx', _tx)
     monkeypatch.setattr(service, 'project_is_library', is_library)
     monkeypatch.setattr(service, 'start_job', start)
@@ -250,3 +268,48 @@ async def test_a_source_with_no_row_leaves_the_target_without_one(
 def test_any_other_mode_value_is_a_422_of_the_wire_model(mode: str) -> None:
     with pytest.raises(ValidationError):
         update(mode)
+
+
+@pytest.mark.asyncio
+async def test_a_library_cannot_turn_plate_reading_on_without_the_detector(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins['available'] = False
+    with pytest.raises(service.PolicyRefusedError) as raised:
+        await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+    assert (raised.value.status, raised.value.code) == (409, 'identity_text_unavailable')
+    assert str(raised.value) == 'install it'
+    assert stand_ins['puts'] == []
+
+
+@pytest.mark.asyncio
+async def test_turning_plate_reading_off_never_needs_the_detector(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins['available'] = False
+    policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
+    assert policy.mode == 'off'
+    assert stand_ins.get('status_reads', 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_brings_its_own_detector_so_it_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins.update(available=False, library=False)
+    policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+    assert policy.mode == 'raw'
+    assert stand_ins.get('status_reads', 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_library_may_turn_it_on_when_the_detector_is_installed(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+    assert policy.mode == 'raw'
+    assert stand_ins['status_reads'] == 1

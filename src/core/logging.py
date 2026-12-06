@@ -68,6 +68,7 @@ REDACTED_KEYS = frozenset(
         'text_vlm',
         'text_ocr',
         'region_text',
+        'identity_text',
         'same_text_as',
         'reading',
         'readings',
@@ -76,7 +77,7 @@ REDACTED_KEYS = frozenset(
     }
 )
 """Keys that hold a reading of text on an object, or a model's reply that may hold one: the stored
-fields of a reading, the crops list's text filters and the replies a reader or a VLM gave."""
+fields of a reading, the text filters of the crops list and of the library's plate filter, and the replies a reader or a VLM gave."""
 _REDACT_DEPTH = 8
 
 

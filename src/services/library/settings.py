@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, get_args
 from cachetools import TTLCache
 
 from src.config.faces import faces_enabled
+from src.config.identity_text import identity_text_ceiling
 from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
 from src.db.repos import (
@@ -48,10 +49,12 @@ from src.schemas.curation.library_create import (
     VlmTitles,
 )
 from src.schemas.curation.library_organise import PlaceRef
+from src.services.curation.identity_text_mode import project_mode
 from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
 from src.services.library.memories.labeler import active_labeler
 from src.services.projects.counter_watch import get_counter_watch
 from src.services.rejections import rejection
+from src.services.system_capabilities import identity_text_status
 
 
 if TYPE_CHECKING:
@@ -61,6 +64,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.labeling.vlm_labeler import VlmLabeler
+    from src.services.system_capabilities import IdentityTextStatus
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
@@ -343,12 +347,27 @@ async def lookup_available() -> bool:
     return labeler is not None and await labeler_on_this_host(labeler)
 
 
+async def _plate_reading(
+    session: AsyncSession, project_id: uuid.UUID, status: IdentityTextStatus
+) -> dict[str, Any]:
+    """The plate reading fields of the settings: the mode in force (the policy row under the ceiling, read
+    through the one rule), and whether and how plates can be read here. Inside ``project_tx``."""
+    ceiling_off = identity_text_ceiling() == 'off'
+    return {
+        'identity_text_mode': await project_mode(session, project_id),
+        'identity_text_available': status.available and not ceiling_off,
+        'identity_text_unavailable_reason': 'ceiling_off' if ceiling_off else status.reason,
+        'identity_text_reader': status.reader,
+    }
+
+
 async def _wire(
     session: AsyncSession,
     project_id: uuid.UUID,
     values: LibraryValues,
     *,
     lookup_available: bool = False,
+    plates: IdentityTextStatus,
 ) -> LibrarySettings:
     inferred = await home_inferred(session, project_id, values)
     return LibrarySettings(
@@ -382,6 +401,7 @@ async def _wire(
         health_check_minutes=values.health_check_minutes,
         health_check_share=values.health_check_share,
         video_transcript=values.video_transcript,
+        **await _plate_reading(session, project_id, plates),
         revision=values.revision,
     )
 
@@ -389,9 +409,14 @@ async def _wire(
 async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> LibrarySettings:
     """``GET {L}/settings``."""
     available = await lookup_available()
+    plates = await identity_text_status()
     async with project_tx(session, project_id):
         return await _wire(
-            session, project_id, await read_values(session, project_id), lookup_available=available
+            session,
+            project_id,
+            await read_values(session, project_id),
+            lookup_available=available,
+            plates=plates,
         )
 
 
@@ -401,6 +426,7 @@ async def patch_settings(
     """``PATCH {L}/settings``: 422 for a value outside its choices, 409 ``revision_conflict`` when
     ``expected_revision`` is not the row's revision."""
     available = await lookup_available()
+    plates = await identity_text_status()
     async with project_tx(session, project_id):
         row = await repo.get_settings(session, project_id, for_update=True)
         stored = {} if row is None else row.library
@@ -431,4 +457,5 @@ async def patch_settings(
             project_id,
             values_of(saved.library, saved.revision),
             lookup_available=available,
+            plates=plates,
         )

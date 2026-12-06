@@ -79,6 +79,7 @@ import src.routers.curation.library_exclusions
 import src.routers.curation.library_exports
 import src.routers.curation.library_exposure
 import src.routers.curation.library_folders
+import src.routers.curation.library_identity_text
 import src.routers.curation.library_imports
 import src.routers.curation.library_locked
 import src.routers.curation.library_meanings
@@ -102,6 +103,7 @@ import src.routers.curation.library_timeline
 import src.routers.curation.library_today
 import src.routers.curation.library_tracks
 import src.routers.curation.library_understand
+import src.routers.curation.library_vehicles
 import src.routers.curation.library_video_analysis
 import src.routers.curation.library_video_playback
 import src.routers.curation.library_videos

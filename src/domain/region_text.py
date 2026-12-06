@@ -122,6 +122,11 @@ FRAGMENT_MIN_CHARS = 3
 """pg_trgm extracts no trigram from a shorter fragment, so its search would read every row."""
 VARIANT_MAX_ALPHABET = 40
 VARIANT_MAX_KEY = 12
+NEAR_MIN_KEY = 3
+"""The shortest key the two-edit probe takes (``txt.near_folds``): a shorter one is within two edits of
+nearly every fold."""
+NEAR_MAX_EDITS = 2
+"""The most edits ``txt.deletion_keys`` keys for: the deletion neighbourhood of a fold token."""
 
 
 class TextTooShortError(ValueError):
@@ -325,21 +330,33 @@ class BoxTextQuery:
     folds: tuple[str, ...] | None = None
     fragment: str | None = None
     trigram: tuple[str, float] | None = None
+    near: tuple[str, int] | None = None
 
 
 def box_text_query(
-    text: str, match: TextMatch, confusables: Mapping[str, str], charset: str
+    text: str,
+    match: TextMatch,
+    confusables: Mapping[str, str],
+    charset: str,
+    *,
+    max_edits: int = 1,
 ) -> BoxTextQuery:
     """The query form of one search under a profile's confusable map and ``text_charset``.
 
     ``fuzzy`` takes the variant list when the profile's alphabet is closed (every key of 1 to
-    :data:`VARIANT_MAX_KEY` characters), else the trigram form.
+    :data:`VARIANT_MAX_KEY` characters), else the trigram form. ``max_edits=2`` (the library's
+    plate search) asks the deletion-key probe instead, for a key of :data:`NEAR_MIN_KEY` to
+    :data:`VARIANT_MAX_KEY` characters; the edit budget changes only the ``fuzzy`` form.
 
     Raises:
         TextTooShortError: a fragment under :data:`FRAGMENT_MIN_CHARS` characters.
-        FuzzyNotSupportedError: an open-alphabet fuzzy key :func:`trigram_threshold` refuses.
-        ValueError: no letter or digit is left after the fold.
+        FuzzyNotSupportedError: an open-alphabet fuzzy key :func:`trigram_threshold` refuses, or a
+            two-edit key outside the probe's lengths.
+        ValueError: no letter or digit is left after the fold, or ``max_edits`` is not 1 or 2.
     """
+    if max_edits not in range(1, NEAR_MAX_EDITS + 1):
+        msg = f'max_edits must be 1 or {NEAR_MAX_EDITS}, not {max_edits}'
+        raise ValueError(msg)
     if match == 'fragment':
         return BoxTextQuery(fragment=fragment_key(text, confusables))
     key = fold(text, confusables)
@@ -348,6 +365,14 @@ def box_text_query(
         raise ValueError(msg)
     if match == 'exact':
         return BoxTextQuery(folds=(key,))
+    if max_edits == NEAR_MAX_EDITS:
+        if not NEAR_MIN_KEY <= len(key) <= VARIANT_MAX_KEY:
+            msg = (
+                f'a search with {NEAR_MAX_EDITS} wrong characters needs a key of {NEAR_MIN_KEY} to '
+                f'{VARIANT_MAX_KEY} letters or digits; {key!r} has {len(key)}'
+            )
+            raise FuzzyNotSupportedError(msg)
+        return BoxTextQuery(near=(key, max_edits))
     variants = distance1_variants(key, variant_alphabet(charset, confusables))
     if variants is not None:
         return BoxTextQuery(folds=tuple(variants))

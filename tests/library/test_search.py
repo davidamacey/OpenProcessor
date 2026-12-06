@@ -85,7 +85,9 @@ def _patch_lists(
     async def no_video_rows(*args: Any, **kwargs: Any) -> list[Any]:
         return []
 
+    no_plates = no_video_rows
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
+    monkeypatch.setattr(search.identity_text_filter, 'typed_text_keys', no_plates)
     monkeypatch.setattr(search, 'search_space', search_space)
 
     async def no_class(*args: Any, **kwargs: Any) -> tuple[str, ...]:

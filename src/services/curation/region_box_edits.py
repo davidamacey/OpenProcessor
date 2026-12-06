@@ -235,6 +235,30 @@ def patch_builder(
     return build
 
 
+def add_box_builder(bbox_norm: Sequence[float], *, text: str | None, op_id: str) -> Builder:
+    """A box a person drew in the source frame (with its text when given), the siblings untouched:
+    the list is the boxes shown now plus the new one."""
+
+    def build(seen: Seen) -> Act:
+        validate_bbox_norm(bbox_norm)
+        shown = shown_boxes(seen)
+        edits = [BoxEdit(b.box_id) for b in shown] + [
+            BoxEdit(None, tuple(float(v) for v in bbox_norm), None, text)  # type: ignore[arg-type]
+        ]
+        return _act(
+            lambda: regions.put_regions(
+                seen.view,
+                shown,
+                edits,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+            )
+        )
+
+    return build
+
+
 def batch_state_builder(
     box_ids_by_crop: Mapping[str, Sequence[str]],
     state: str,
@@ -313,6 +337,7 @@ def reason_builder(reason: str | None, *, expected_revision: int | None, op_id: 
 __all__ = [
     'BOX_MATCH_TOLERANCE',
     'RegionRevisionConflictError',
+    'add_box_builder',
     'batch_state_builder',
     'box_seq_of',
     'parent_to_source_bbox',

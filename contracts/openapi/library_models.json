@@ -6646,6 +6646,7 @@
               "workspaces",
               "faces",
               "copy_text",
+              "identity_text",
               "semantic_search",
               "phone_upload",
               "model_upload"
@@ -8238,6 +8239,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -9490,6 +9524,39 @@
             ],
             "default": null,
             "title": "Has Location"
+          },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
           },
           "keyword": {
             "anyOf": [
@@ -10981,6 +11048,39 @@
             ],
             "default": null,
             "title": "Has Location"
+          },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
           },
           "keyword": {
             "anyOf": [
@@ -13342,6 +13442,39 @@
             ],
             "default": null,
             "title": "Has Location"
+          },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
           },
           "keyword": {
             "anyOf": [
@@ -15741,6 +15874,71 @@
         "title": "IcsUrlRequest",
         "type": "object"
       },
+      "IdentityTextCorrection": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/photos/{image_id}/identity_text/{box_id}?vehicle_item=...``: the text a person says\nthe plate holds; it is never replaced by a later automatic reading.",
+        "examples": [
+          {
+            "text": "AB-123-CD"
+          }
+        ],
+        "properties": {
+          "text": {
+            "description": "Letters and digits, with spaces, hyphens and dots; at most 16 characters (422 `text_charset` or `text_length`).",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "IdentityTextCorrection",
+        "type": "object"
+      },
+      "IdentityTextDraw": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on a vehicle.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "text": "AB-123-CD",
+            "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside the vehicle (422 `box_outside_vehicle`).",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "text": {
+            "description": "As in the correction.",
+            "title": "Text",
+            "type": "string"
+          },
+          "vehicle_item": {
+            "title": "Vehicle Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_item",
+          "bbox_norm",
+          "text"
+        ],
+        "title": "IdentityTextDraw",
+        "type": "object"
+      },
       "IdentityTextErrorDetail": {
         "additionalProperties": false,
         "description": "The ``detail`` of the policy route's refusals: 409 and 422.",
@@ -15754,7 +15952,8 @@
           "error": {
             "enum": [
               "revision_conflict",
-              "identity_text_mode_above_ceiling"
+              "identity_text_mode_above_ceiling",
+              "identity_text_unavailable"
             ],
             "title": "Error",
             "type": "string"
@@ -15936,6 +16135,7 @@
               "off",
               "raw"
             ],
+            "purge_job_id": null,
             "raw_retention_days": 90,
             "revision": 3
           },
@@ -16081,6 +16281,133 @@
           "expected_revision"
         ],
         "title": "IdentityTextPolicyUpdate",
+        "type": "object"
+      },
+      "IdentityTextReading": {
+        "additionalProperties": false,
+        "description": "One plate reading: where the plate is, what it says and how sure the readers are.",
+        "examples": [
+          {
+            "agreement": "disagree",
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b1",
+            "reader": "line_reader",
+            "source": "machine",
+            "text": "AB-123-CD",
+            "texts": {
+              "line_reader": "AB-123-CD",
+              "ocr": "A8-123-CD"
+            },
+            "tier": "partial",
+            "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+          }
+        ],
+        "properties": {
+          "agreement": {
+            "description": "`agree`: both readers read the same text. `disagree`: they differ, `texts` holds both. `single`: one reader read it, or a person typed it.",
+            "enum": [
+              "agree",
+              "disagree",
+              "single"
+            ],
+            "title": "Agreement",
+            "type": "string"
+          },
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2] normalized 0..1 in the photo.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reader of `text`; null when a person typed it.",
+            "title": "Reader"
+          },
+          "source": {
+            "description": "`person` once a person typed or corrected the text.",
+            "enum": [
+              "machine",
+              "person"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "description": "The reading to show: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each reader's text, by reader id, when `agreement` is `disagree`; else null.",
+            "title": "Texts"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confident",
+                  "partial",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How sure the reading is; null when it was typed.",
+            "title": "Tier"
+          },
+          "vehicle_item": {
+            "description": "The vehicle the plate lies on. A box id is unique only inside its vehicle, so the edit routes take this too.",
+            "title": "Vehicle Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_item",
+          "box_id",
+          "bbox_norm",
+          "text",
+          "tier",
+          "agreement",
+          "texts",
+          "reader",
+          "source"
+        ],
+        "title": "IdentityTextReading",
         "type": "object"
       },
       "IdentityTextWord": {
@@ -18205,6 +18532,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -18869,6 +19229,10 @@
             },
             "home_inferred_since": "2020-02-01",
             "home_place": null,
+            "identity_text_available": true,
+            "identity_text_mode": "raw",
+            "identity_text_reader": "pair",
+            "identity_text_unavailable_reason": null,
             "language": "en",
             "language_options": [
               "en"
@@ -19013,6 +19377,48 @@
                 "type": "null"
               }
             ]
+          },
+          "identity_text_available": {
+            "description": "Whether plates can be read here: the plate detector is installed and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `identity_text_unavailable`).",
+            "title": "Identity Text Available",
+            "type": "boolean"
+          },
+          "identity_text_mode": {
+            "description": "The plate reading mode in force: `raw` reads and stores the text of plates, `off` reads none (the lower of the library's own choice and the deployment ceiling). It is changed with `PUT {P}/identity_text/policy`, never here; read only.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Identity Text Mode",
+            "type": "string"
+          },
+          "identity_text_reader": {
+            "description": "`pair`: two readers check each other. `ocr_only`: the plate reader is not installed, so PP-OCR reads alone and the screen says so.",
+            "enum": [
+              "pair",
+              "ocr_only"
+            ],
+            "title": "Identity Text Reader",
+            "type": "string"
+          },
+          "identity_text_unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model_not_built",
+                  "footprint_off",
+                  "gpu_too_small",
+                  "tier_off",
+                  "ceiling_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `identity_text_available` is false; null when it is true.",
+            "title": "Identity Text Unavailable Reason"
           },
           "language": {
             "description": "A code of `language_options`.",
@@ -19172,6 +19578,10 @@
           "health_check_minutes",
           "health_check_share",
           "video_transcript",
+          "identity_text_mode",
+          "identity_text_available",
+          "identity_text_unavailable_reason",
+          "identity_text_reader",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -24787,6 +25197,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -27370,6 +27813,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -28388,6 +28864,11 @@
             "hdr_kind": "gain_map",
             "hdr_label": "HDR (gain map)",
             "height": 3000,
+            "identity_text": {
+              "count": 2,
+              "state": "done",
+              "to_check": 1
+            },
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "keywords": [
               "Travel/Portugal"
@@ -28576,6 +29057,9 @@
             "title": "Height",
             "type": "integer"
           },
+          "identity_text": {
+            "$ref": "#/components/schemas/PhotoIdentityText"
+          },
           "image_id": {
             "title": "Image Id",
             "type": "string"
@@ -28730,6 +29214,7 @@
           "place",
           "objects",
           "text",
+          "identity_text",
           "title",
           "caption",
           "keywords",
@@ -29096,6 +29581,98 @@
           "payload"
         ],
         "title": "PhotoHint",
+        "type": "object"
+      },
+      "PhotoIdentityText": {
+        "additionalProperties": false,
+        "description": "What the plate reading found in a photo, for the info panel's one line. The readings\nthemselves come from `GET {L}/photos/{image_id}/identity_text`.",
+        "examples": [
+          {
+            "count": 2,
+            "state": "done",
+            "to_check": 1
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Readings of the photo; 0 while `off`.",
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`off` while plate reading is off for the library, `pending` until the photo has been read, `done` when it holds a reading, `none_found` when it was read and holds none.",
+            "enum": [
+              "off",
+              "pending",
+              "done",
+              "none_found"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to_check": {
+            "description": "Readings whose two readers disagree: the person is asked to check them.",
+            "minimum": 0,
+            "title": "To Check",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "count",
+          "to_check"
+        ],
+        "title": "PhotoIdentityText",
+        "type": "object"
+      },
+      "PhotoIdentityTextReadings": {
+        "additionalProperties": false,
+        "description": "The photo's readings, vehicle by vehicle in key order, boxes in reading order; bounded.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "readings": [
+              {
+                "agreement": "disagree",
+                "bbox_norm": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "box_id": "b1",
+                "reader": "line_reader",
+                "source": "machine",
+                "text": "AB-123-CD",
+                "texts": {
+                  "line_reader": "AB-123-CD",
+                  "ocr": "A8-123-CD"
+                },
+                "tier": "partial",
+                "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "readings"
+        ],
+        "title": "PhotoIdentityTextReadings",
         "type": "object"
       },
       "PhotoMeaning": {
@@ -30732,6 +31309,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -31042,6 +31652,40 @@
           }
         },
         "title": "PlacesQuery",
+        "type": "object"
+      },
+      "PlateReadingErrorDetail": {
+        "additionalProperties": false,
+        "description": "The `detail` of a refusal of the plate routes.",
+        "examples": [
+          {
+            "error": "identity_text_off",
+            "message": "Plate reading is off."
+          }
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "identity_text_off",
+              "text_charset",
+              "text_length",
+              "box_outside_vehicle",
+              "reading_not_found",
+              "vehicle_not_found"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "PlateReadingErrorDetail",
         "type": "object"
       },
       "PlaybackPlan": {
@@ -36891,6 +37535,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -42639,6 +43316,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -44364,6 +45074,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "keyword": {
             "anyOf": [
               {
@@ -45050,6 +45793,39 @@
             "default": null,
             "title": "Has Location"
           },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
+          },
           "image_id": {
             "anyOf": [
               {
@@ -45714,6 +46490,39 @@
             ],
             "default": null,
             "title": "Has Location"
+          },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
           },
           "keyword": {
             "anyOf": [
@@ -48952,6 +49761,394 @@
           "require_passkey"
         ],
         "title": "UserSelf",
+        "type": "object"
+      },
+      "Vehicle": {
+        "additionalProperties": false,
+        "description": "One vehicle: a plate text and the photos it is read in.",
+        "examples": [
+          {
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+            "first_seen": "2019-06-14T18:22:05",
+            "last_seen": "2024-03-02T09:10:00",
+            "photo_count": 14,
+            "text": "AB-123-CD",
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "cover_image_id": {
+            "description": "The photo with the clearest reading: a person typed it, else both readers agree, else the readers' own tier; ties go to the newest photo.",
+            "title": "Cover Image Id",
+            "type": "string"
+          },
+          "cover_thumbnail_url": {
+            "title": "Cover Thumbnail Url",
+            "type": "string"
+          },
+          "first_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the earliest dated photo; null when none is dated.",
+            "title": "First Seen"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the latest dated photo; null when none is dated.",
+            "title": "Last Seen"
+          },
+          "photo_count": {
+            "description": "Photos of the library that hold the plate.",
+            "minimum": 1,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The clearest reading of it as read or typed: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "description": "The plate text folded as the search folds it (upper case letters and digits): the id of the detail routes.",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "text",
+          "photo_count",
+          "first_seen",
+          "last_seen",
+          "cover_image_id",
+          "cover_thumbnail_url"
+        ],
+        "title": "Vehicle",
+        "type": "object"
+      },
+      "VehiclePage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles``: one page of vehicles in the asked order, ties by plate text.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "vehicles": [
+              {
+                "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+                "first_seen": "2019-06-14T18:22:05",
+                "last_seen": "2024-03-02T09:10:00",
+                "photo_count": 14,
+                "text": "AB-123-CD",
+                "vehicle_id": "AB123CD"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vehicles",
+          "next_cursor"
+        ],
+        "title": "VehiclePage",
+        "type": "object"
+      },
+      "VehiclePhoto": {
+        "additionalProperties": false,
+        "description": "One photo of a vehicle with the reading of the plate in it.",
+        "examples": [
+          {
+            "readings": [
+              {
+                "agreement": "disagree",
+                "bbox_norm": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "box_id": "b1",
+                "reader": "line_reader",
+                "source": "machine",
+                "text": "AB-123-CD",
+                "texts": {
+                  "line_reader": "AB-123-CD",
+                  "ocr": "A8-123-CD"
+                },
+                "tier": "partial",
+                "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+              }
+            ],
+            "tile": {
+              "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+              "analysis_words": null,
+              "aspect": 1.5,
+              "badges": [
+                "location",
+                "raw"
+              ],
+              "duration_s": null,
+              "duration_words": null,
+              "favourite": false,
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+              "media_kind": "photo",
+              "motion_url": null,
+              "panorama": null,
+              "pick": "none",
+              "preview_url": null,
+              "stack_size": null,
+              "taken_local": "2019-06-14T18:22:05",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+              "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+            }
+          }
+        ],
+        "properties": {
+          "readings": {
+            "description": "The vehicle's readings in this photo (one per plate box, usually one), each with its box in the photo.",
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "tile": {
+            "$ref": "#/components/schemas/PhotoTile"
+          }
+        },
+        "required": [
+          "tile",
+          "readings"
+        ],
+        "title": "VehiclePhoto",
+        "type": "object"
+      },
+      "VehiclePhotos": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles/{vehicle_id}/photos``: the photos holding the plate, newest first, paged.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "photos": [
+              {
+                "readings": [
+                  {
+                    "agreement": "disagree",
+                    "bbox_norm": [
+                      0.42,
+                      0.55,
+                      0.61,
+                      0.63
+                    ],
+                    "box_id": "b1",
+                    "reader": "line_reader",
+                    "source": "machine",
+                    "text": "AB-123-CD",
+                    "texts": {
+                      "line_reader": "AB-123-CD",
+                      "ocr": "A8-123-CD"
+                    },
+                    "tier": "partial",
+                    "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+                  }
+                ],
+                "tile": {
+                  "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                  "analysis_words": null,
+                  "aspect": 1.5,
+                  "badges": [
+                    "location",
+                    "raw"
+                  ],
+                  "duration_s": null,
+                  "duration_words": null,
+                  "favourite": false,
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                  "media_kind": "photo",
+                  "motion_url": null,
+                  "panorama": null,
+                  "pick": "none",
+                  "preview_url": null,
+                  "stack_size": null,
+                  "taken_local": "2019-06-14T18:22:05",
+                  "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+                }
+              }
+            ],
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/VehiclePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "VehiclePhotos",
+        "type": "object"
+      },
+      "VehiclePhotosQuery": {
+        "additionalProperties": false,
+        "description": "The paging query of ``GET {L}/vehicles/{vehicle_id}/photos``.",
+        "examples": [
+          {
+            "limit": 100
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "VehiclePhotosQuery",
+        "type": "object"
+      },
+      "VehiclesQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles``.",
+        "examples": [
+          {
+            "limit": 50,
+            "match": "fragment",
+            "q": "AB12",
+            "sort": "count"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "match": {
+            "default": "exact",
+            "description": "`exact`, `fragment` (3 characters or more) or `fuzzy` (up to 2 wrong characters, 3 to 12 characters).",
+            "enum": [
+              "exact",
+              "fragment",
+              "fuzzy"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plate text to find, matched as `match` says; `ABC-123` and `ABC123` are one. Under 3 letters or digits a fragment is refused (400 `text_too_short`).",
+            "title": "Q"
+          },
+          "sort": {
+            "default": "count",
+            "description": "`count`: most photos first. `last_seen`: seen most recently first.",
+            "enum": [
+              "count",
+              "last_seen"
+            ],
+            "title": "Sort",
+            "type": "string"
+          }
+        },
+        "title": "VehiclesQuery",
         "type": "object"
       },
       "VerifyAnswer": {

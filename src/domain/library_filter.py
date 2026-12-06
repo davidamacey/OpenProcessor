@@ -11,6 +11,8 @@ import datetime as dt
 from dataclasses import dataclass, fields
 from typing import Literal
 
+from src.domain.region_text import TextMatch
+
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked']
 Quality = Literal['low', 'ok']
@@ -49,6 +51,8 @@ class LibraryFilterSpec:
     size_max_bytes: int | None = None
     colour: tuple[str, ...] | None = None
     media_kind: str | None = None
+    identity_text: str | None = None
+    identity_text_match: TextMatch | None = None
     # a term of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
 

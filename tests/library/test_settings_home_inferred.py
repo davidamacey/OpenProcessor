@@ -13,6 +13,7 @@ import pytest
 
 from src.domain.graph_places import HOME, INFERRED, SETTING, PlaceFact, StoredPlace
 from src.services.library import settings
+from src.services.system_capabilities import IdentityTextStatus
 
 
 PROJECT = uuid.UUID(int=31)
@@ -70,6 +71,18 @@ def test_no_home_serves_nothing(stored: list[StoredPlace]) -> None:
     assert _ask() is None
 
 
+PLATES = IdentityTextStatus(True, None, 'ok', 'pair')
+
+
+async def _no_plate_reading(*_a: Any) -> dict[str, Any]:
+    return {
+        'identity_text_mode': 'raw',
+        'identity_text_available': True,
+        'identity_text_unavailable_reason': None,
+        'identity_text_reader': 'pair',
+    }
+
+
 def test_the_settings_answer_carries_the_inferred_home_and_its_day(
     stored: list[StoredPlace], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,7 +94,10 @@ def test_the_settings_answer_carries_the_inferred_home_and_its_day(
         return None if key is None else PlaceRef(key=key, name='Portugal')
 
     monkeypatch.setattr(settings, 'place_ref', place)
-    wire = asyncio.run(settings._wire(cast('Any', None), PROJECT, settings.LibraryValues()))
+    monkeypatch.setattr(settings, '_plate_reading', _no_plate_reading)
+    wire = asyncio.run(
+        settings._wire(cast('Any', None), PROJECT, settings.LibraryValues(), plates=PLATES)
+    )
     assert wire.home_inferred is not None
     assert wire.home_inferred.key == 'country:PT'
     assert wire.home_inferred_since == dt.date(2020, 2, 1)

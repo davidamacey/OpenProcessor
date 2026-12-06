@@ -90,6 +90,10 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     health_check_minutes: 60,
     health_check_share: 0.05,
     video_transcript: false,
+    identity_text_mode: 'raw',
+    identity_text_available: true,
+    identity_text_unavailable_reason: null,
+    identity_text_reader: 'pair',
     revision: 1,
     ...over,
   };

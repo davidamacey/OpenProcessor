@@ -14,12 +14,13 @@ unload leaves exactly that state, and the readiness rule of plan section 6.6 rea
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
 from src.config.faces import faces_enabled
 from src.config.footprint import HOME_FOOTPRINTS, footprint, value
+from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.video_engine import VideoEngineSettings
 from src.db.repos import gpu_devices, serving_reports
@@ -68,6 +69,7 @@ LABELS: Final[dict[CapabilityFeatureName, str]] = {
     'workspaces': 'Workspaces',
     'faces': 'Faces',
     'copy_text': 'Copy text from photos',
+    'identity_text': 'Plate text',
     'semantic_search': 'Search by meaning',
     'phone_upload': 'Phone backup',
     'model_upload': 'Model upload',
@@ -238,6 +240,55 @@ def _copy_text(facts: Facts) -> CapabilityFeature:
     )
 
 
+@dataclass(frozen=True)
+class IdentityTextStatus:
+    """Whether plates can be read here, why not, and which readers read them."""
+
+    available: bool
+    reason: CapabilityReason | None
+    words: str
+    reader: Literal['pair', 'ocr_only']
+
+
+def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
+    """The plate detector and PP-OCR are needed; the plate reader is not (PP-OCR reads alone, and the
+    screen says so)."""
+    models = get_settings().models
+    reader: Literal['pair', 'ocr_only'] = 'pair' if TEXT_READER_MODEL in built else 'ocr_only'
+    if TEXT_DETECTOR_MODEL not in built:
+        return IdentityTextStatus(
+            False,
+            'model_not_built',
+            f'Plate reading needs the plate detector ({TEXT_DETECTOR_MODEL}), which this server does '
+            f'not have built. Install it with: ./openprocessor models install --only {TEXT_DETECTOR_MODEL}',
+            reader,
+        )
+    missing = [m for m in (models.OCR_DET_MODEL, models.OCR_REC_MODEL) if m not in built]
+    if missing:
+        return IdentityTextStatus(
+            False,
+            'model_not_built',
+            f'Plate reading needs {", ".join(missing)}, which this server does not have built. '
+            'Install it with: ./openprocessor models install --only ocr',
+            reader,
+        )
+    words = (
+        'Plates are found and read by two readers that check each other.'
+        if reader == 'pair'
+        else 'Plates are found and read by PP-OCR alone: the plate reader is not installed '
+        '(./openprocessor models install --only identity_text).'
+    )
+    return IdentityTextStatus(True, None, words, reader)
+
+
+def _identity_text(facts: Facts) -> CapabilityFeature:
+    status = identity_text_status_of(facts.built_models)
+    if status.available:
+        return _on('identity_text', status.words)
+    assert status.reason is not None
+    return _off('identity_text', status.reason, status.words)
+
+
 def _semantic_search(facts: Facts) -> CapabilityFeature:
     name: CapabilityFeatureName = 'semantic_search'
     if not facts.semantic_search_enabled:
@@ -285,6 +336,7 @@ _RULES: Final[tuple[Callable[[Facts], CapabilityFeature], ...]] = (
     _workspaces,
     _faces,
     _copy_text,
+    _identity_text,
     _semantic_search,
     _phone_upload,
     _model_upload,
@@ -306,6 +358,20 @@ def _triton_position() -> int:
     raw = env_optional_str('TRITON_GPU_ID')
     first = (raw or '0').split(',')[0].strip()
     return int(first) if first.isdigit() else 0
+
+
+def _on_demand(name: str) -> bool:
+    return env_bool('OP_TRITON_ON_DEMAND', value(name, 'OP_TRITON_ON_DEMAND') == 'true')
+
+
+async def identity_text_status() -> IdentityTextStatus:
+    """The plate-reading status of this deployment: one read of the serving inventory."""
+    async with (
+        async_session_factory()() as session,
+        deployment_tx(session, 'plate reading status: the serving inventory'),
+    ):
+        states = await session.run_sync(serving_reports.model_states)
+    return identity_text_status_of(built_models(states, on_demand=_on_demand(footprint())))
 
 
 async def _read_facts() -> Facts:
@@ -330,10 +396,7 @@ async def _read_facts() -> Facts:
             compute_capability=card.compute_capability,
             budget_mib=int(value(name, 'MIN_FREE_VRAM_MIB')),
         ),
-        built_models=built_models(
-            states,
-            on_demand=env_bool('OP_TRITON_ON_DEMAND', value(name, 'OP_TRITON_ON_DEMAND') == 'true'),
-        ),
+        built_models=built_models(states, on_demand=_on_demand(name)),
         endpoint_configured=await _endpoint_configured(),
         faces_enabled=faces_enabled(),
         semantic_search_enabled=env_bool('OP_SEMANTIC_SEARCH_ENABLED', default=True),
@@ -362,9 +425,12 @@ async def system_capabilities() -> SystemCapabilities:
 
 __all__ = [
     'Facts',
+    'IdentityTextStatus',
     'SystemCapabilities',
     'built_models',
     'export_off_words',
     'features',
+    'identity_text_status',
+    'identity_text_status_of',
     'system_capabilities',
 ]

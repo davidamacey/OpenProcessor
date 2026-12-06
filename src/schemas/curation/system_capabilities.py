@@ -26,6 +26,7 @@ CapabilityFeatureName = Literal[
     'workspaces',
     'faces',
     'copy_text',
+    'identity_text',
     'semantic_search',
     'phone_upload',
     'model_upload',

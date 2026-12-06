@@ -76,6 +76,7 @@ from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import parse_point_key
+from src.domain.region_text import TextMatch
 from src.domain.wire_ids import WireIdError, parse_dashed, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
@@ -86,7 +87,7 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
-from src.services.library import culling_profile, settings as library_settings
+from src.services.library import culling_profile, identity_text_filter, settings as library_settings
 from src.services.library.meanings import document as meanings_document, status as meanings_status
 
 
@@ -205,6 +206,7 @@ async def library_scope(
     rules: Sequence[Mapping[str, Any]] = (),
     persons: Sequence[str] = (),
     points: Sequence[str] = (),
+    typed_text: tuple[str, TextMatch] | None = None,
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -216,7 +218,9 @@ async def library_scope(
     that same read of merge chains, each class rule's class with the others; its current image-level
     near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter); and
     whether the loaded places-of-interest set holds each landmark id of ``points`` and of the rules (one
-    read; a filter that names a landmark the set lacks is refused, never read as another one).
+    read; a filter that names a landmark the set lacks is refused, never read as another one); and the
+    ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
+    (:mod:`src.services.library.identity_text_filter`; 400 for a refusal).
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
@@ -257,6 +261,11 @@ async def library_scope(
     person_keys = await _person_keys(session, project_id, sorted(named_persons))
     run = await near_dup_repo.current_run(session, project_id, 'image')
     held = await points_repo.loaded_ids(session, sorted(wanted_points))
+    typed = (
+        None
+        if typed_text is None
+        else await identity_text_filter.resolve(session, project_id, *typed_text)
+    )
     return LibraryScope(
         location_policy=policy,
         project_id=project_id,
@@ -271,6 +280,8 @@ async def library_scope(
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
+        box_text=None if typed is None else typed.query,
+        box_text_keys=None if typed is None else typed.item_keys,
     )
 
 
@@ -285,6 +296,13 @@ def _point_ids(values: Iterable[str]) -> set[uuid.UUID]:
         if point is not None:
             found.add(point)
     return found
+
+
+def typed_text_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, TextMatch] | None:
+    """The typed plate a filter names and how it matches: what :func:`library_scope` resolves for it."""
+    if f.identity_text is None:
+        return None
+    return f.identity_text, f.identity_text_match or 'exact'
 
 
 def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

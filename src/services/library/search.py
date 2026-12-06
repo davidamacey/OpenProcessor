@@ -82,7 +82,7 @@ from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
-from src.services.library import event_lists, query, settings, timeline
+from src.services.library import event_lists, identity_text_filter, query, settings, timeline
 from src.services.library.exclusion_filters import view_filter, visible_photo_keys
 from src.services.library.meanings import document
 from src.services.library.memories.eligibility import eligibility
@@ -308,6 +308,13 @@ async def rank(
         lists.append(keys)
         weights.append(1.0)
         bounded = bounded or len(keys) >= SEARCH_DEPTH
+        plates = await identity_text_filter.typed_text_keys(
+            session, project_id, built.where, built.params, words, limit=SEARCH_DEPTH
+        )
+        if plates:
+            lists.append(plates)
+            weights.append(1.0)
+            bounded = bounded or len(plates) >= SEARCH_DEPTH
     if vector is not None:
         hits = await meaning_hits(session, project_id, space, vector, built, excluded)
         lists.append([h.item_key for h in hits])
