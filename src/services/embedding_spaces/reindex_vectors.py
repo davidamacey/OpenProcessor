@@ -5,8 +5,9 @@ A run reads the subjects of the space's target from the record in key order
 (:func:`~src.db.repos.vectors.replace_vectors`, :func:`~src.db.repos.vectors.replace_box_vectors`),
 each against the revision the page read: a subject that moved since is skipped and left for the next
 pass. A subject the encoder could not embed gets a ``vector_gaps`` row. After the fill the space's
-HNSW index is built concurrently and checked valid before the space can become ``ready``
-(:mod:`src.services.vector_index.build`).
+vchordrq index is built concurrently, its lists sized for the rows the table holds, swapped in and checked
+valid before the space can become ``ready`` (:mod:`src.services.vector_index.build`); the spec it was built
+with is recorded on the space. A ``relist`` run does only that, for a ready space that outgrew its lists.
 """
 
 from __future__ import annotations
@@ -162,7 +163,12 @@ class RecordReindexIndex(ReindexIndex):
         return {k: _floats(v) for k, v in stored.items()}
 
     async def finish(self, space: repo.SpaceRow) -> None:
-        await build.build_index(space.vector_table, space.vector_index)
+        rows = await self.count_with_vector(space)
+        spec = space.vector_index.sized(rows=rows, dim=space.dim)
+        await build.build_index(space.vector_table, spec)
+        if spec != space.vector_index:
+            async with async_session_factory()() as session, project_tx(session, space.project_id):
+                await repo.set_vector_index(session, space.project_id, space.id, spec)
 
     async def clear(self, space: repo.SpaceRow) -> None:
         """``failed`` empties the table (the fill starts again); ``retiring`` drops it."""

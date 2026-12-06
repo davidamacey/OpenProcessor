@@ -37,13 +37,19 @@ class _Result:
     def scalar_one(self) -> int:
         return int(self._rows[0])
 
+    def scalar_one_or_none(self) -> Any:
+        return self._rows[0] if self._rows else None
+
 
 class _Session:
     """Records each statement and its values; ``counts`` answers the two count statements in order."""
 
-    def __init__(self, counts: list[int], rows: list[Any] | None = None) -> None:
+    def __init__(
+        self, counts: list[int], rows: list[Any] | None = None, lists: int | None = 16
+    ) -> None:
         self.counts = list(counts)
         self.rows = rows or []
+        self.lists = lists
         self.statements: list[tuple[str, dict[str, Any]]] = []
 
     async def execute(self, statement: Any, values: dict[str, Any] | None = None) -> _Result:
@@ -53,6 +59,8 @@ class _Session:
             return _Result([self.counts.pop(0)])
         if sql.startswith('SELECT set_config'):
             return _Result([])
+        if sql.startswith('SELECT substring('):
+            return _Result([] if self.lists is None else [str(self.lists)])
         return _Result(self.rows)
 
 
@@ -76,8 +84,8 @@ def _run(session: _Session, space: Any, **kw: Any) -> Any:
     [
         (0, paths.SearchPath.EXACT),
         (paths.EXACT_MAX_ROWS, paths.SearchPath.EXACT),
-        (paths.EXACT_MAX_ROWS + 1, paths.SearchPath.ITERATIVE),
-        (paths.PLAIN_MIN_ROWS, paths.SearchPath.ITERATIVE),
+        (paths.EXACT_MAX_ROWS + 1, paths.SearchPath.PREFILTER),
+        (paths.PLAIN_MIN_ROWS, paths.SearchPath.PREFILTER),
         (paths.PLAIN_MIN_ROWS + 1, paths.SearchPath.PLAIN),
     ],
 )
@@ -85,19 +93,40 @@ def test_the_filtered_row_count_picks_the_path(rows: int, path: paths.SearchPath
     assert paths.choose_path(rows) is path
 
 
-def test_ef_search_follows_the_depth_within_pgvectors_limit() -> None:
-    assert paths.ef_search_for(10) == paths.DEFAULT_EF_SEARCH
-    assert paths.ef_search_for(500) == 500
-    assert paths.ef_search_for(5_000) == paths.MAX_EF_SEARCH
-
-
-def test_only_the_iterative_path_turns_the_iterative_scan_on() -> None:
-    assert paths.scan_settings(paths.SearchPath.ITERATIVE, 30).iterative_scan == 'relaxed_order'
-    plain = paths.scan_settings(paths.SearchPath.PLAIN, 30)
-    assert plain.iterative_scan == 'off'
-    assert plain.max_scan_tuples == paths.ITERATIVE_MAX_SCAN_TUPLES
+def test_a_plain_search_reads_the_default_share_of_the_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(paths.PROBES_PERCENT_ENV, raising=False)
+    plain = paths.scan_settings(paths.SearchPath.PLAIN, 30, kept=10**6, lists=1024)
+    assert plain == vector_search.ScanSettings(128, paths.EPSILON, prefilter=False)
     with pytest.raises(ValueError, match='exact'):
-        paths.scan_settings(paths.SearchPath.EXACT, 30)
+        paths.scan_settings(paths.SearchPath.EXACT, 30, kept=10, lists=1024)
+
+
+def test_a_prefiltered_search_turns_prefilter_on_and_reads_enough_lists_for_its_depth() -> None:
+    narrow = paths.scan_settings(
+        paths.SearchPath.PREFILTER, 2_000, kept=20_000, lists=1024, percent=12.5
+    )
+    assert narrow.prefilter
+    assert narrow.probes == 410
+    wide = paths.scan_settings(
+        paths.SearchPath.PREFILTER, 10, kept=150_000, lists=1024, percent=12.5
+    )
+    assert wide.probes == 128
+
+
+def test_the_share_of_the_lists_is_the_one_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(paths.PROBES_PERCENT_ENV, '25')
+    assert paths.scan_settings(paths.SearchPath.PLAIN, 10, kept=10**6, lists=1024).probes == 256
+    monkeypatch.setenv(paths.PROBES_PERCENT_ENV, '0')
+    with pytest.raises(ValueError, match=paths.PROBES_PERCENT_ENV):
+        paths.probes_percent()
+
+
+def test_the_settings_are_bound_as_text_for_set_config() -> None:
+    values = vector_search.scan_values(vector_search.ScanSettings(40, 1.9, prefilter=True))
+    assert values == {'probes': '40', 'epsilon': '1.9', 'prefilter': 'on'}
+    assert vector_search.SCAN_SETTINGS_SQL.count('true)') == 3  # each for the transaction only
 
 
 def test_an_empty_scope_answers_without_a_search() -> None:
@@ -123,17 +152,57 @@ def test_a_small_scope_is_read_exactly_and_sorted_by_distance() -> None:
     assert [h.item_key for h in out.hits] == [2, 1]
 
 
-def test_a_large_scope_is_read_by_the_index_with_the_scan_settings() -> None:
-    session = _Session(counts=[paths.EXACT_MAX_ROWS + 1, 0], rows=[_row(1, 0.5), _row(2, 0.2)])
+def _ten_rows() -> list[Any]:
+    return [_row(k, 1.0 - k / 20) for k in range(1, 11)]
+
+
+def test_a_middle_scope_is_read_by_the_index_with_the_filter_as_a_prefiltered_subplan() -> None:
+    session = _Session(counts=[paths.EXACT_MAX_ROWS + 1, 0], rows=_ten_rows())
     out = _run(session, _space(Target.ITEM, TABLE))
-    assert out.path is paths.SearchPath.ITERATIVE
+    assert out.path is paths.SearchPath.PREFILTER
+    lists_sql, lists_values = session.statements[-3]
+    assert 'reloptions' in lists_sql
+    assert lists_values['index'].startswith('vec.rq_v7_i_pe_item_v1_')
     settings_sql, settings_values = session.statements[-2]
-    assert 'set_config' in settings_sql
-    assert settings_values['mode'] == 'relaxed_order'
+    assert 'vchordrq.probes' in settings_sql
+    assert settings_values['prefilter'] == 'on'
     sql, _ = session.statements[-1]
     assert 'MATERIALIZED' not in sql
+    assert (
+        'EXISTS (SELECT 1 FROM item_state s WHERE s.item_key = v.subject_key '
+        'AND s.project_id = :search_project AND s.holdout = FALSE OFFSET 0)'
+    ) in sql
     assert 'ORDER BY v.embedding <=> CAST(:search_vector AS halfvec) LIMIT' in sql
-    assert [h.item_key for h in out.hits] == [2, 1]  # the relaxed order is sorted again
+    assert [h.item_key for h in out.hits] == list(range(10, 0, -1))  # sorted again by distance
+
+
+def test_a_large_scope_is_a_plain_index_scan_with_the_filter_on_its_rows() -> None:
+    session = _Session(counts=[paths.PLAIN_MIN_ROWS + 1, 0], rows=_ten_rows())
+    out = _run(session, _space(Target.ITEM, TABLE))
+    assert out.path is paths.SearchPath.PLAIN
+    _, settings_values = session.statements[-2]
+    assert settings_values == {'probes': '2', 'epsilon': '1.9', 'prefilter': 'off'}
+    sql, _ = session.statements[-1]
+    assert 'EXISTS' not in sql
+    assert 's.holdout = FALSE' in sql
+
+
+def test_a_space_with_no_index_yet_is_read_exactly() -> None:
+    session = _Session(counts=[paths.PLAIN_MIN_ROWS + 1, 0], rows=_ten_rows(), lists=None)
+    out = _run(session, _space(Target.ITEM, TABLE))
+    assert out.path is paths.SearchPath.EXACT
+    assert not any('set_config' in s for s, _ in session.statements)
+    assert 'MATERIALIZED' in session.statements[-1][0]
+
+
+def test_a_short_prefiltered_answer_falls_back_to_the_exact_read() -> None:
+    """The probed lists held fewer survivors than wanted: the exact read, bounded by the cap, answers."""
+    session = _Session(counts=[paths.EXACT_MAX_ROWS + 1, 0], rows=[_row(1, 0.5), _row(2, 0.2)])
+    out = _run(session, _space(Target.ITEM, TABLE))
+    assert out.path is paths.SearchPath.EXACT
+    assert 'EXISTS (SELECT 1' in session.statements[-2][0]
+    assert 'MATERIALIZED' in session.statements[-1][0]
+    assert len(out.hits) == 2
 
 
 def test_the_query_own_subject_is_left_out() -> None:

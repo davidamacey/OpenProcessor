@@ -31,6 +31,7 @@ from src.services.near_duplicates import candidates
 from src.services.near_duplicates.grouping import copied, group_edges, with_lineage
 from src.services.near_duplicates.runs import Env, RunSummary, write_and_flip
 from src.services.near_duplicates.vectors import MemberDoc, fetch_members, project_source
+from src.services.vector_index.search import apply_plain_settings
 
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ async def _item_edges(env: Env, members: Mapping[int, MemberDoc]) -> list[tuple[
             by_group.setdefault(tuple(sorted(group)), []).append(key)
     edges: list[tuple[int, int, float]] = []
     async with env.scope() as session:
+        await apply_plain_settings(session, table, env.plan.k)
         for scope, keys in sorted(by_group.items()):
             found = await knn_by_keys(
                 session, project, table=table, keys=keys, k=env.plan.k, target=Target.ITEM,
@@ -92,6 +94,7 @@ async def _new_edges(env: Env, members: Mapping[int, MemberDoc]) -> list[tuple[i
         return await _item_edges(env, members)
     project, table, _dim = project_source(env)
     async with env.scope() as session:
+        await apply_plain_settings(session, table, env.plan.k)
         found = await knn_by_keys(
             session, project, table=table, keys=sorted(members), k=env.plan.k, target=Target.FRAME
         )

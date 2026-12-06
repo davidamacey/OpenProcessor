@@ -195,10 +195,42 @@ async def test_a_failed_subject_gets_a_gap_and_a_moved_one_writes_nothing(
     assert calls['record_gaps'] == [(space.id, [(4, 'failed'), (9, 'failed')])]
 
 
-async def test_the_index_is_built_after_the_fill(calls: dict[str, list[Any]]) -> None:
+def _rows(monkeypatch: pytest.MonkeyPatch, held: int) -> None:
+    async def count_stored(_s: Any, _table: str) -> int:
+        return held
+
+    monkeypatch.setattr(mod.reads, 'count_stored', count_stored)
+
+
+async def test_the_index_is_built_after_the_fill_sized_for_the_rows_and_recorded(
+    monkeypatch: pytest.MonkeyPatch, calls: dict[str, list[Any]]
+) -> None:
+    """1M vectors: 1,024 lists (``src.domain.vector_index.target_lists``); the space records the spec."""
+    _rows(monkeypatch, 1_000_000)
+    monkeypatch.setattr(mod.repo, 'set_vector_index', _record_into(calls, 'set_vector_index'))
     space = _space()
     await mod.RecordReindexIndex().finish(space)
+    sized = VectorIndexSpec(lists=1024, sampling_factor=256)
+    assert calls['build_index'] == [(space.vector_table, sized)]
+    assert calls['set_vector_index'] == [(space.project_id, space.id, sized)]
+
+
+async def test_an_index_already_sized_for_its_rows_records_nothing_new(
+    monkeypatch: pytest.MonkeyPatch, calls: dict[str, list[Any]]
+) -> None:
+    _rows(monkeypatch, 5_000)
+    monkeypatch.setattr(mod.repo, 'set_vector_index', _record_into(calls, 'set_vector_index'))
+    space = _space()  # VectorIndexSpec(): one list, what 5,000 rows get
+    await mod.RecordReindexIndex().finish(space)
     assert calls['build_index'] == [(space.vector_table, space.vector_index)]
+    assert 'set_vector_index' not in calls
+
+
+def _record_into(log: dict[str, list[Any]], name: str) -> Any:
+    async def call(_session: Any, *args: Any) -> None:
+        log.setdefault(name, []).append(args)
+
+    return call
 
 
 @pytest.mark.parametrize(

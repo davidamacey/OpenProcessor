@@ -453,6 +453,17 @@ async def list_evaluations(
 # --- the project's configuration epoch (the projects row is owned by the projects repository) -----
 
 
+async def set_vector_index(
+    session: AsyncSession, project_id: uuid.UUID, space_id: uuid.UUID, spec: VectorIndexSpec
+) -> None:
+    """Record the spec the space's index was last built with (its lists and samples per list)."""
+    await session.execute(
+        update(EmbeddingSpace)
+        .where(EmbeddingSpace.project_id == project_id, EmbeddingSpace.id == space_id)
+        .values(vector_index=spec.model_dump(mode='json'))
+    )
+
+
 async def bump_config_epoch(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Increment ``projects.config_epoch`` and return the new value (every worker re-reads on it)."""
     epoch = await session.scalar(

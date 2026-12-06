@@ -76,7 +76,7 @@ class EmbeddingSpaceView(BaseModel):
         'or when the route does not ask (promote).',
     )
     run_mode: str | None = Field(
-        default=None, description='Mode of that run (build, backfill, clear).'
+        default=None, description='Mode of that run (build, backfill, clear, relist).'
     )
     run_status: str | None = Field(
         default=None,

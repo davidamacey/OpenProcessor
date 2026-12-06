@@ -9,6 +9,11 @@ subject with a ``vector_gaps`` row is left out (:func:`has_hole_to_fill`), and w
 same ``embedding_reindex`` backfill job the ``POST .../build`` route starts
 (:func:`~src.services.embedding_spaces.start.build_again`).
 
+The same tick keeps every ready space's vchordrq index sized for its rows: the lists of an IVF index are fixed
+at build ("the centroids never move", https://vchord.pgsty.com/docs/vchord/usage/indexing/), so a space whose row
+estimate left its band (:func:`src.domain.vector_index.needs_new_lists`, Immich's rule and slack) gets a ``relist``
+run of the same job, which rebuilds only the index beside the live one and swaps it in.
+
 The job is the singleton of its space (the exclusive scope ``<target>:<space_key>``): a start while one is live answers
 ``job_busy`` and waits for the next tick, and the idempotency key carries the time slot, so a message delivered twice
 starts one job. A space that is not ready (building, failed, retiring) is left to the job that owns it.
@@ -26,6 +31,7 @@ from src.db.repos import reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Status, Target
+from src.domain.vector_index import needs_new_lists
 from src.services.embedding_spaces import start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
@@ -83,33 +89,60 @@ async def has_hole_to_fill(session: AsyncSession, project_id: uuid.UUID, space: 
     return bool(found)
 
 
+async def outgrown_lists(
+    session: AsyncSession, project_id: uuid.UUID, spaces: list[SpaceRow]
+) -> list[SpaceRow]:
+    """The ready spaces whose index lists no longer fit their row estimate (one catalogue read)."""
+    ready = [s for s in spaces if s.status is Status.READY]
+    if not ready:
+        return []
+    async with project_tx(session, project_id):
+        rows = await reads.estimated_rows(session, [s.vector_table for s in ready])
+    return [s for s in ready if needs_new_lists(s.vector_index.lists, rows.get(s.vector_table, 0))]
+
+
+async def _start(
+    session: AsyncSession, project_id: uuid.UUID, space: SpaceRow, mode: ReindexMode, key: str
+) -> bool:
+    """Start one run; ``False`` when the space's job is busy (the next tick tries again)."""
+    try:
+        await start.build_again(
+            session,
+            project_id,
+            RecordCapacity(project_id),
+            target=space.target,
+            key=space.space_key,
+            mode=mode,
+            batch_size=BATCH_SIZE,
+            idempotency_key=key,
+            requested_by=BEAT_REQUESTER,
+        )
+    except RequestRejectedError as busy:
+        if not is_job_busy(busy):
+            raise
+        return False
+    return True
+
+
 async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
     """Start the backfill of each non-primary ready space of the project that has a hole; the keys of the spaces
     started."""
     started: list[str] = []
     async with async_session_factory()() as session:
         async with project_tx(session, project_id):
-            spaces = lagging_candidates(await list_spaces(session, project_id, live_only=True))
-        for space in spaces:
-            if not await has_hole_to_fill(session, project_id, space):
+            live = await list_spaces(session, project_id, live_only=True)
+        relisted: set[uuid.UUID] = set()
+        for space in await outgrown_lists(session, project_id, live):
+            key = f'vector_relist:{space.id}:{slot}'
+            if await _start(session, project_id, space, ReindexMode.RELIST, key):
+                relisted.add(space.id)
+                started.append(f'{space.space_key} (relist)')
+        for space in lagging_candidates(live):
+            if space.id in relisted or not await has_hole_to_fill(session, project_id, space):
                 continue
-            try:
-                await start.build_again(
-                    session,
-                    project_id,
-                    RecordCapacity(project_id),
-                    target=space.target,
-                    key=space.space_key,
-                    mode=ReindexMode.BACKFILL,
-                    batch_size=BATCH_SIZE,
-                    idempotency_key=f'embedding_backfill:{space.id}:{slot}',
-                    requested_by=BEAT_REQUESTER,
-                )
-            except RequestRejectedError as busy:
-                if not is_job_busy(busy):
-                    raise
-                continue
-            started.append(space.space_key)
+            key = f'embedding_backfill:{space.id}:{slot}'
+            if await _start(session, project_id, space, ReindexMode.BACKFILL, key):
+                started.append(space.space_key)
     return started
 
 

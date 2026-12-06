@@ -4,10 +4,10 @@ Each statement of ``src/db/repos/vector_search.py`` runs for real on a project o
 sit in the project's own tables, and its ``EXPLAIN`` is read (the pattern of ``test_events_cursor.py``
 and ``test_item_reads.py``, with the planner set as they set it so a plan that could use an index
 must). Pass rule: the exact path reads the filtered rows through the vector table's primary key,
-holds no sequential scan of the vector table and sorts by distance; the index path shows
-``Index Scan using hv_*``; the counts and the stored-vector reads probe by key. A last test proves a
+holds no sequential scan of the vector table and sorts by distance; the counts and the stored-vector reads probe by key. A last test proves a
 search under another project's scope reads nothing (row security; the predicate is written out too).
-Recall and latency at a million vectors belong to the speed benchmark, not here.
+The index paths (the vchordrq scan, plain and prefiltered) are ``test_vchord_index.py``. Recall and latency at a
+million vectors belong to the speed benchmark, not here.
 """
 
 from __future__ import annotations
@@ -26,10 +26,8 @@ from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos import reindex_reads, vector_search, vectors
 from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import Target, VectorIndexSpec
+from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
-from src.services.vector_index import paths, statements
-from src.services.vector_index.build import build_index
 
 
 if TYPE_CHECKING:
@@ -66,7 +64,7 @@ def test_the_exact_path_reads_the_filtered_rows_by_key_and_sorts_by_distance(
     _no_scan_of(plans, table)
     assert f'Index Scan using {_bare(table)}_pkey on {_bare(table)}' in plan, plan
     assert 'Sort' in plan, plan
-    assert 'Index Scan using hv_' not in plan, plan
+    assert 'Index Scan using rq_' not in plan, plan
     assert len(hits) == LIMIT
     assert [h.distance for h in hits] == sorted(h.distance for h in hits)
 
@@ -94,45 +92,6 @@ def test_the_exact_path_of_a_box_space_joins_box_state_and_reads_the_box_table_b
     assert f'Index Scan using {_bare(table)}_pkey on {_bare(table)}' in plans[-1], plans[-1]
     assert len(hits) == LIMIT
     assert {h.box_id for h in hits} == {'b1'}
-
-
-def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, search_world: World) -> None:
-    """pgvector uses an HNSW index for ``ORDER BY embedding <=> q LIMIT n`` with the operator class of
-    the distance (``halfvec_cosine_ops`` for ``<=>``); a ``WHERE`` is applied to its candidates
-    (pgvector 0.8.7, the version the compose files pin: README, "Querying", "Filtering" and
-    "Troubleshooting: Why isn't a query using an index?", https://github.com/pgvector/pgvector#readme:
-    the query needs an ``ORDER BY`` on the distance operator and a ``LIMIT``; on a small table a table
-    scan may be faster, which is why the table holds a hundred thousand rows). The index is built with
-    the smallest ``m`` and ``ef_construction`` pgvector accepts (``ef_construction >= 2 * m``; the plan
-    does not depend on them, a build at the product's 128 over a hundred thousand 1024-dimension
-    vectors takes minutes) and dropped again, so the other tests of the module read the table without
-    it. No planner option is set."""
-    table = search_world.item_space.vector_table
-    asyncio.run(build_index(table, VectorIndexSpec(m=4, ef_construction=8)))
-    settings = paths.scan_settings(paths.SearchPath.ITERATIVE, LIMIT)
-
-    async def run(session: _Session) -> Any:
-        await vector_search.apply_scan_settings(session, settings)
-        return await vector_search.search_indexed(
-            session,
-            search_world.project,
-            target=Target.ITEM,
-            table=table,
-            vector=vector_literal([0.5] * search_world.dim),
-            where=EXACT_WHERE,
-            params={},
-            excluded_key=None,
-            limit=LIMIT,
-        )
-
-    try:
-        hits, plans = _plan_run(pg, run)
-    finally:
-        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-            conn.execute(statements.drop_index_statement(table))
-    assert 'Index Scan using hv_' in plans[-1], plans[-1]
-    assert 'Sort' not in plans[-1], plans[-1]  # the order of the answer comes from the index
-    assert 0 < len(hits) <= LIMIT
 
 
 def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(

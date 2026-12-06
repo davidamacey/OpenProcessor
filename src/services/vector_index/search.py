@@ -3,7 +3,7 @@
 The caller opens the transaction (``project_tx``) after the query vector is made, so no session is
 held across the engine call. The filter is an ``item_state`` predicate (``FilterSql``); the search
 counts what it keeps, capped, and :func:`~src.services.vector_index.paths.choose_path` picks the
-exact read or the HNSW index. A box space ranks boxes; the answer keeps each item's best box. A frame
+exact read, the prefiltered vchordrq scan or the plain one, with the probes sized from the index's lists. A box space ranks boxes; the answer keeps each item's best box. A frame
 space (the library's) ranks photos: its filter is a ``photo_state`` predicate over alias ``s`` and a
 hit's ``item_key`` is the ``photo_key``. A face space ranks faces: a hit's ``item_key`` is the ``face_key``
 and the faces of a trashed photo are never in it.
@@ -103,8 +103,13 @@ async def search_space(
     if kept == 0:
         return SpaceHits([], None, unembedded)
     path = choose_path(kept)
+    lists = None
+    if path is not SearchPath.EXACT:
+        lists = await vector_search.index_lists(session, space.vector_table)
+        if lists is None:  # no valid index yet (the space is filling or rebuilding its first one)
+            path = SearchPath.EXACT
 
-    async def read(fn: vector_search.Reader) -> list[Hit]:
+    async def read(fn: vector_search.Reader, **extra: bool) -> list[Hit]:
         return await fn(
             session,
             project_id,
@@ -115,13 +120,36 @@ async def search_space(
             params=where.params,
             excluded_key=excluded_key,
             limit=wanted,
+            **extra,
         )
 
-    if path is SearchPath.EXACT:
+    if path is SearchPath.EXACT or lists is None:
         rows = await read(vector_search.search_exact)
     else:
-        await vector_search.apply_scan_settings(session, scan_settings(path, wanted))
-        # relaxed_order returns rows approximately in order: sort what came back
-        rows = sorted(await read(vector_search.search_indexed), key=lambda hit: hit.distance)
+        await vector_search.apply_scan_settings(
+            session, scan_settings(path, wanted, kept=kept, lists=lists)
+        )
+        prefilter = path is SearchPath.PREFILTER
+        # rows come back approximately in order (vchordrq docs, "Approximate ordering"): sort them
+        rows = sorted(
+            await read(vector_search.search_indexed, prefilter=prefilter),
+            key=lambda hit: hit.distance,
+        )
+        if prefilter and len(rows) < min(wanted, kept):
+            # the probed lists held fewer survivors than asked for: the exact read is bounded by the cap
+            rows = await read(vector_search.search_exact)
+            path = SearchPath.EXACT
     ranked = best_per_item(rows, depth) if target is Target.BOX else rows
     return SpaceHits(ranked[:depth], path, unembedded)
+
+
+async def apply_plain_settings(session: AsyncSession, table: str, depth: int) -> bool:
+    """Set the plain scan settings of ``table``'s index for the transaction (the near-duplicate kNN
+    reads); ``False`` when the table has no valid index yet."""
+    lists = await vector_search.index_lists(session, table)
+    if lists is None:
+        return False
+    await vector_search.apply_scan_settings(
+        session, scan_settings(SearchPath.PLAIN, depth, kept=PLAIN_MIN_ROWS + 1, lists=lists)
+    )
+    return True

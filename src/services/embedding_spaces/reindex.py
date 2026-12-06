@@ -47,6 +47,9 @@ class ReindexMode(StrEnum):
     BUILD = 'build'
     BACKFILL = 'backfill'
     CLEAR = 'clear'
+    #: Rebuild only the index of a ready space, its lists sized for the rows it holds now (a space that
+    #: outgrew its lists, ``src.domain.vector_index.needs_new_lists``); nothing is encoded or written.
+    RELIST = 'relist'
 
 
 class EmbeddingReindexParams(BaseModel):
@@ -318,6 +321,20 @@ async def _clear(ctx: JobContext, params: EmbeddingReindexParams, index: Reindex
     return {'mode': 'clear', 'space_key': row.space_key}
 
 
+async def _relist(ctx: JobContext, params: EmbeddingReindexParams, index: ReindexIndex) -> Any:
+    """Rebuild the index of a ready space for its current rows (the swap keeps an index in place)."""
+    row = await _space(ctx, params)
+    if row.status is not Status.READY:
+        raise EmbeddingSpaceError(
+            'embedding_space_state',
+            f'{row.space_key} is {row.status.value}; only a ready space is resized',
+        )
+    await index.finish(row)
+    async with ctx.session() as session:
+        await reindex_runs.finish_run(session, ctx.job_id)
+    return {'mode': 'relist', 'space_key': row.space_key}
+
+
 async def _clear_if_abandoned(
     ctx: JobContext, params: EmbeddingReindexParams, index: ReindexIndex
 ) -> None:
@@ -340,6 +357,8 @@ async def run_reindex(ctx: JobContext, index: ReindexIndex, encoder: Encoder) ->
     params = EmbeddingReindexParams.model_validate(dict(ctx.params))
     if params.mode is ReindexMode.CLEAR:
         return await _clear(ctx, params, index)
+    if params.mode is ReindexMode.RELIST:
+        return await _relist(ctx, params, index)
     space = await _begin(ctx, params, await _space(ctx, params), index)
     scope = params.scope or {}
     cursor = Cursor.load(ctx.resume_from)

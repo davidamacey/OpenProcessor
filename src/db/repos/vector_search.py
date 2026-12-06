@@ -16,10 +16,16 @@ Three reads, picked by :func:`src.services.vector_index.paths.choose_path`:
 
 * :func:`count_filtered`: how many subjects the filter keeps, capped (the path choice);
 * :func:`search_exact`: the filtered rows read by their key and sorted by distance (a materialised
-  step keeps the planner off the HNSW order, so the answer is exact);
-* :func:`search_indexed`: ``ORDER BY embedding <=> q LIMIT n`` over the join, so the space's HNSW
-  index serves it, with ``hnsw.ef_search``, ``hnsw.iterative_scan`` and ``hnsw.max_scan_tuples`` set
-  for the transaction (https://github.com/pgvector/pgvector, "Filtering", "Iterative Index Scans").
+  step keeps the planner off the index order, so the answer is exact);
+* :func:`search_indexed`: ``ORDER BY embedding <=> q LIMIT n``, so the space's VectorChord ``vchordrq``
+  index serves it, with ``vchordrq.probes``, ``vchordrq.epsilon`` and ``vchordrq.prefilter`` set for the
+  transaction (:func:`apply_scan_settings`; https://vchord.pgsty.com/docs/vchord/usage/indexing/,
+  .../usage/filtering/). Plain, the filter is a join applied to the scan's rows; prefiltered, it is an
+  ``EXISTS (... OFFSET 0)`` subplan on the vector table's scan (``OFFSET 0`` keeps the planner from turning
+  it into a join), which vchordrq evaluates before it reranks a candidate.
+
+:func:`index_lists` reads the list count of the space's index from the catalogue (the options text the
+build wrote), so the probes always match the index that is there, also while a rebuild swaps it.
 
 The distance is cosine (``halfvec_cosine_ops``); a score is ``1 - distance``.
 """
@@ -31,7 +37,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy import text
 
-from src.db.vector_names import checked_table
+from src.db.vector_ddl import SCHEMA
+from src.db.vector_names import checked_table, index_name
 from src.domain.derived_keys import cache_key
 from src.domain.embedding_spaces import Target
 from src.domain.item_geometry import crop_revision
@@ -47,11 +54,23 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ScanSettings:
-    """The ``hnsw.*`` settings of one index search (set for the transaction)."""
+    """The ``vchordrq.*`` settings of one index search (set for the transaction)."""
 
-    ef_search: int
-    iterative_scan: str
-    max_scan_tuples: int
+    probes: int
+    epsilon: float
+    prefilter: bool
+
+
+SCAN_SETTINGS_SQL = (
+    "SELECT set_config('vchordrq.probes', :probes, true), "
+    "set_config('vchordrq.epsilon', :epsilon, true), "
+    "set_config('vchordrq.prefilter', :prefilter, true)"
+)
+INDEX_LISTS_SQL = (
+    "SELECT substring(array_to_string(c.reloptions, ' ') from 'lists = \\[([0-9]+)\\]') "
+    'FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid '
+    'WHERE c.oid = to_regclass(:index) AND i.indisvalid'
+)
 
 
 _ITEM_FROM = 'item_state s'
@@ -298,19 +317,48 @@ async def search_exact(
     return _hits(rows.all(), target)
 
 
+def scan_values(settings: ScanSettings) -> dict[str, str]:
+    """The bound values of :data:`SCAN_SETTINGS_SQL` (``set_config`` takes text)."""
+    return {
+        'probes': str(settings.probes),
+        'epsilon': repr(float(settings.epsilon)),
+        'prefilter': 'on' if settings.prefilter else 'off',
+    }
+
+
 async def apply_scan_settings(session: AsyncSession, settings: ScanSettings) -> None:
-    """Set the HNSW scan settings for the current transaction (``set_config(..., true)``)."""
-    await session.execute(
-        text(
-            "SELECT set_config('hnsw.ef_search', :ef, true), "
-            "set_config('hnsw.iterative_scan', :mode, true), "
-            "set_config('hnsw.max_scan_tuples', :tuples, true)"
-        ),
-        {
-            'ef': str(settings.ef_search),
-            'mode': settings.iterative_scan,
-            'tuples': str(settings.max_scan_tuples),
-        },
+    """Set the vchordrq scan settings for the current transaction (``set_config(..., true)``)."""
+    await session.execute(text(SCAN_SETTINGS_SQL), scan_values(settings))
+
+
+async def index_lists(session: AsyncSession, table: str) -> int | None:
+    """The list count of the space's valid vchordrq index, or ``None`` when it has none (yet)."""
+    row = await session.execute(text(INDEX_LISTS_SQL), {'index': f'{SCHEMA}.{index_name(table)}'})
+    found = row.scalar_one_or_none()
+    return None if found is None else int(found)
+
+
+def indexed_sql(
+    target: Target, table: str, where: str, exclude: str | None, *, prefilter: bool
+) -> str:
+    """The statement of :func:`search_indexed`. Prefiltered, the filter moves into a correlated
+    ``EXISTS (... OFFSET 0)`` on the vector row, a subplan of the index scan; the outer join only fetches
+    the columns of the rows that pass."""
+    source, subject = _from(target)
+    vec = checked_table(table)
+    if prefilter:
+        condition = ' AND '.join(p for p in (_PROJECT, exclude) if p)
+        condition += (
+            f' AND EXISTS (SELECT 1 FROM {source} WHERE {subject} = v.subject_key '  # nosec B608  validated name
+            f'AND {_where(where, None)} OFFSET 0)'
+        )
+    else:
+        condition = _where(where, exclude)
+    return (
+        f'SELECT {_columns(target)} '  # nosec B608  validated name, bound values
+        f'FROM {source} JOIN {vec} v ON v.subject_key = {subject} '
+        f'WHERE {condition} '
+        'ORDER BY v.embedding <=> CAST(:search_vector AS halfvec) LIMIT :search_limit'
     )
 
 
@@ -325,21 +373,16 @@ async def search_indexed(
     params: Mapping[str, object],
     excluded_key: int | None,
     limit: int,
+    prefilter: bool = False,
 ) -> list[Hit]:
-    """The ``limit`` nearest subjects by the space's HNSW index (an approximate answer), the filter
-    applied to the index's candidates. Call :func:`apply_scan_settings` first in the transaction.
+    """The ``limit`` nearest subjects by the space's vchordrq index (an approximate answer), the filter
+    a join over the scan's rows or, ``prefilter``, a subplan the scan evaluates. Call
+    :func:`apply_scan_settings` first in the transaction.
 
     A box space returns up to ``limit`` boxes; the caller keeps each item's best one."""
-    source, subject = _from(target)
-    vec = checked_table(table)
     exclude, extra = _exclusion(target, excluded_key=excluded_key)
     rows = await session.execute(
-        text(
-            f'SELECT {_columns(target)} '  # nosec B608  validated name, bound values
-            f'FROM {source} JOIN {vec} v ON v.subject_key = {subject} '
-            f'WHERE {_where(where, exclude)} '
-            'ORDER BY v.embedding <=> CAST(:search_vector AS halfvec) LIMIT :search_limit'
-        ),
+        text(indexed_sql(target, table, where, exclude, prefilter=prefilter)),
         {
             **params,
             **extra,
@@ -408,7 +451,8 @@ class Neighbour:
 
 def knn_frame_sql(table: str) -> str:
     """The ``:knn_k`` nearest frames of each given frame: a lateral ordered scan per query row, so
-    the table's HNSW index serves each (``ORDER BY embedding <=> q.embedding LIMIT``). The query's own
+    the table's vchordrq index serves each (``ORDER BY embedding <=> q.embedding LIMIT``; the caller sets
+    the probes first, :func:`apply_scan_settings`). The query's own
     row is excluded. ``:knn_scope`` (photo keys) narrows the neighbours when given."""
     vec = checked_table(table)
     return (
