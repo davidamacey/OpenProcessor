@@ -36,6 +36,8 @@ fn a_new_store_has_the_tables_and_the_current_version() {
             "hint_queue",
             "local_assets",
             "photos",
+            "shared_album_members",
+            "shared_albums",
             "sqlite_sequence",
             "uploads"
         ]

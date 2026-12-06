@@ -20,12 +20,12 @@ use schemars::JsonSchema;
 use serde_json::{Map, Value};
 
 use crate::wire::{
-    AlbumMemberRow, AlbumRow, AnnotationsRequest, BackupCheckAnswer, BackupCheckRequest,
-    DeviceConnectAnswer, DeviceConnectRequest, DeviceReport, DeviceTokenRequest,
-    ImportBatchRequest, ImportBatchResult, LibraryOpResponse, PhoneConfig, PhoneConnect,
-    PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoDetail, PhotoRow, SyncAckRequest, SyncLine,
-    SyncResetRequest, SyncStreamRequest, TrashRequest, VerifyAnswer, VerifyRequest,
+    AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, DeviceConnectAnswer,
+    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportBatchResult,
+    PhoneConfig, PhoneConnect, PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoRow,
+    SyncAckRequest, SyncLine, SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
+use crate::wire_detail::{AnnotationsRequest, LibraryOpResponse, PhotoDetail, TrashRequest};
 use crate::wire_hints::{
     HintBatch, HintBatchAnswer, HintItem, LabelsHintPayload, ScoreHintPayload, TextHintPayload,
     TitleDraftAnswer, TitleDraftBatch, TitleRequests,
@@ -35,16 +35,7 @@ use crate::wire_hints::{
 /// for the kinds it reads (`APP_KINDS`), so the server never sends it these; a line the phone
 /// reads must not be listed (a test), and a line of the contract that is neither read nor listed
 /// fails the comparison.
-const LINES_NOT_READ: &[(&str, &str)] = &[
-    (
-        "shared_album.v1",
-        "shared albums are read by the lane that builds their section, not by this core yet",
-    ),
-    ("shared_album.delete.v1", "as shared_album.v1"),
-    ("shared_album.set.v1", "as shared_album.v1"),
-    ("shared_album_member.v1", "as shared_album.v1"),
-    ("shared_album_member.delete.v1", "as shared_album.v1"),
-];
+const LINES_NOT_READ: &[(&str, &str)] = &[];
 
 /// Fields of the contract's models that the phone does not read (or, for a request, does not send),
 /// each with why: `(model, field, why)`. A contract field the phone lacks is allowed only when it is

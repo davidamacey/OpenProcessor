@@ -110,6 +110,11 @@ pub enum Route<'a> {
     Thumbnail(&'a str),
     /// `GET {L}/phone/photos/{image_id}/preview`.
     Preview(&'a str),
+    /// `GET {L}/phone/shared/{share_id}/photos/{image_id}/thumbnail`: a photo of an album shared
+    /// with the person (the share's own picture, never the owner's route).
+    SharedThumbnail(&'a str, &'a str),
+    /// `GET {L}/phone/shared/{share_id}/photos/{image_id}/preview`.
+    SharedPreview(&'a str, &'a str),
     /// `GET {L}/photos/{image_id}`: one photo's detail.
     PhotoDetail(&'a str),
     /// `POST {L}/photos/annotations`: the favourite act.
@@ -186,6 +191,8 @@ impl Route<'_> {
             Self::Config
             | Self::Thumbnail(_)
             | Self::Preview(_)
+            | Self::SharedThumbnail(..)
+            | Self::SharedPreview(..)
             | Self::PhotoDetail(_)
             | Self::Original(_)
             | Self::Member(..)
@@ -242,6 +249,12 @@ impl Route<'_> {
             Self::Member(id, role) => format!("{base}/phone/photos/{id}/members/{role}"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),
             Self::Preview(id) => format!("{base}/phone/photos/{id}/preview"),
+            Self::SharedThumbnail(share, id) => {
+                format!("{base}/phone/shared/{share}/photos/{id}/thumbnail")
+            }
+            Self::SharedPreview(share, id) => {
+                format!("{base}/phone/shared/{share}/photos/{id}/preview")
+            }
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),
             Self::AuthStatus => "/curation/auth/status".to_owned(),
             Self::ListProjects(_) => "/curation/projects".to_owned(),

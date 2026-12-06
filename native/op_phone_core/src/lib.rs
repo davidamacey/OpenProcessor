@@ -27,7 +27,9 @@ pub mod stub;
 pub mod titles;
 pub mod upload_answer;
 pub mod wire;
+pub mod wire_detail;
 pub mod wire_hints;
+pub mod wire_shared;
 
 #[cfg(test)]
 mod wire_contract;

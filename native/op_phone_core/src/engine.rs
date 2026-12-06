@@ -166,6 +166,9 @@ impl SyncEngine {
         for image_id in &outcome.refreshed {
             self.drop_files(image_id);
         }
+        for image_id in &outcome.shared_withdrawn {
+            self.drop_files(image_id);
+        }
         if outcome.reset {
             report.reset = true;
             self.clear_files()?;
@@ -174,9 +177,13 @@ impl SyncEngine {
             self.client.drop_checkpoints(&self.kinds, cancel).await?;
             return Ok(true);
         }
-        if outcome.photos || outcome.albums {
-            self.changes
-                .publish(outcome.photos, outcome.albums, false, outcome.withdrawn);
+        if outcome.photos || outcome.albums || outcome.shared {
+            self.changes.publish(
+                outcome.photos,
+                outcome.albums || outcome.shared,
+                false,
+                outcome.withdrawn,
+            );
         }
         if outcome.horizon.is_some() {
             report.horizon.clone_from(&outcome.horizon);

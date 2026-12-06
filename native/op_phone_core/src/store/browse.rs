@@ -398,14 +398,14 @@ pub fn albums_page(
 
 /// How an album orders its photos: the word the server serves in `AlbumRow.sort`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AlbumOrder {
+pub(super) enum AlbumOrder {
     Position,
     TakenAsc,
     TakenDesc,
 }
 
 impl AlbumOrder {
-    fn of(word: &str) -> Result<Self, StoreError> {
+    pub(super) fn of(word: &str) -> Result<Self, StoreError> {
         match word {
             "position" => Ok(Self::Position),
             "taken_asc" => Ok(Self::TakenAsc),

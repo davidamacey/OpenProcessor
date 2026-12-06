@@ -4,16 +4,16 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use op_phone_core::cache::Cache;
+use op_phone_core::cache::{Cache, Variant};
 use op_phone_core::client::{
     ApiClient, CancelToken, ClientError, Credential, RetryPolicy, Route, Transport,
 };
 use op_phone_core::engine::SyncEngine;
-use op_phone_core::store::{Store, albums, checkpoints, photos};
+use op_phone_core::store::{Store, albums, checkpoints, photos, shared};
 use op_phone_core::stub::{Scenario, StubTransport};
 use op_phone_core::wire::{
-    CheckItem, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportItem, Platform,
-    VerifyItem,
+    APP_KINDS, CheckItem, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportItem,
+    Platform, VerifyItem,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -59,6 +59,8 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::ImportBatch
         | Route::Thumbnail(_)
         | Route::Preview(_)
+        | Route::SharedThumbnail(..)
+        | Route::SharedPreview(..)
         | Route::PhotoDetail(_)
         | Route::Annotate
         | Route::Trash
@@ -197,7 +199,12 @@ async fn the_acks_the_code_exchange_and_the_pictures_are_served_too() {
         "the stub trashes what is named"
     );
     assert_eq!(client.restore(&named, &none).await.unwrap(), 3);
-    for route in [Route::Thumbnail("p1"), Route::Preview("p1")] {
+    for route in [
+        Route::Thumbnail("p1"),
+        Route::Preview("p1"),
+        Route::SharedThumbnail("s1", "p1"),
+        Route::SharedPreview("s1", "p1"),
+    ] {
         let picture = client.call_bytes(route, &none).await.unwrap();
         assert_eq!(&picture[1..4], b"PNG");
     }
@@ -245,6 +252,71 @@ async fn the_full_scenario_fills_the_store_with_the_examples_and_ends_at_the_hor
             .unwrap()
             .iter()
             .all(|a| a.xid == 7_330_300)
+    );
+}
+
+#[tokio::test]
+async fn the_full_scenario_fills_the_shared_tables_when_the_shared_kinds_are_asked() {
+    let store = shared_store();
+    let dir = TempDir::new().unwrap();
+    let cache = Arc::new(Cache::open(dir.path(), 1 << 20).unwrap());
+    let all: Vec<String> = APP_KINDS.iter().map(|k| (*k).to_owned()).collect();
+    let engine = SyncEngine::new(
+        Arc::clone(&store),
+        stub(Scenario::Full),
+        vec![Arc::clone(&cache)],
+        op_phone_core::changes::Changes::new(),
+        all,
+    );
+    engine.sync(&CancelToken::new()).await.unwrap();
+    let line =
+        &contract("contracts/json/phone_lines.json")["$defs"]["SharedAlbumLine"]["examples"][0];
+    let share = line["data"]["share_id"].as_str().unwrap();
+    let album = line["data"]["album_id"].as_str().unwrap();
+    let image = {
+        let guard = store.lock().unwrap();
+        let shared_albums = shared::albums_page(guard.conn(), None, 10).unwrap();
+        assert_eq!(shared_albums.items.len(), 1);
+        assert_eq!(shared_albums.items[0].share_id, share);
+        let member = shared::album_page(guard.conn(), share, album, None, 10).unwrap();
+        assert_eq!(member.items.len(), 1, "the example's member");
+        member.items[0].image_id.clone()
+    };
+    // A shared picture is fetched through the share's route and cached once.
+    let path = stub(Scenario::Full)
+        .shared_picture(
+            &cache,
+            Variant::Thumbnail,
+            share,
+            &image,
+            &CancelToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(path.exists());
+    // The next stream's snapshot no longer lists the share: the album and the file go.
+    let mut guard = store.lock().unwrap();
+    let outcome = op_phone_core::feed::apply_page(
+        &mut guard,
+        &[r#"{"type":"shared_album.set.v1","data":{"share_ids":[]}}"#.to_owned()],
+    )
+    .unwrap();
+    assert_eq!(outcome.shared_withdrawn, std::slice::from_ref(&image));
+    drop(guard);
+    cache.remove_photo(&image).unwrap();
+    assert!(cache.get(Variant::Thumbnail, &image).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_stream_that_does_not_ask_for_the_shared_kinds_carries_no_shared_line() {
+    let (engine, store, _dir) = engine(Scenario::Full);
+    engine.sync(&CancelToken::new()).await.unwrap();
+    let guard = store.lock().unwrap();
+    assert!(
+        shared::albums_page(guard.conn(), None, 10)
+            .unwrap()
+            .items
+            .is_empty()
     );
 }
 

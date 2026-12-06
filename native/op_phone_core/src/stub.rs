@@ -13,7 +13,9 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use crate::client::{ByteStream, Request, Response, Route, TransportError};
-use crate::wire::{BackupCheckRequest, SyncStreamRequest, TrashRequest, VerifyRequest};
+use crate::wire::{BackupCheckRequest, SyncStreamRequest, VerifyRequest};
+use crate::wire_detail::TrashRequest;
+use crate::wire_shared::{KIND_SHARED_ALBUM, KIND_SHARED_ALBUM_MEMBER};
 
 const EXAMPLES: &str = include_str!(concat!(env!("OUT_DIR"), "/stub_examples.json"));
 
@@ -139,18 +141,23 @@ impl StubTransport {
         self.example("TitleRequests")
     }
 
+    /// The kinds a stream request asks for, in the order asked.
+    fn asked_kinds(request: &Request<'_>) -> Vec<String> {
+        request
+            .body
+            .as_deref()
+            .and_then(|body| serde_json::from_slice::<SyncStreamRequest>(body).ok())
+            .map_or_else(Vec::new, |asked| asked.kinds)
+    }
+
     /// The last line of a stream: the example's horizon with one checkpoint per kind asked for, in
     /// the order asked, as the server writes it (the example names the kinds of the day it was made).
     fn complete_line(&self, request: &Request<'_>) -> Value {
         let mut line = self.example("CompleteLine");
-        let asked: Option<SyncStreamRequest> = request
-            .body
-            .as_deref()
-            .and_then(|body| serde_json::from_slice(body).ok());
+        let asked = Self::asked_kinds(request);
         let horizon = line["data"]["horizon"].as_str().unwrap_or("0").to_owned();
-        if let Some(asked) = asked.filter(|asked| !asked.kinds.is_empty()) {
+        if !asked.is_empty() {
             let acks: Vec<String> = asked
-                .kinds
                 .iter()
                 .map(|kind| format!("{kind}:{horizon}:0:0"))
                 .collect();
@@ -227,7 +234,10 @@ impl StubTransport {
                 body: PICTURE.to_vec(),
                 retry_after: None,
             },
-            Route::Thumbnail(_) | Route::Preview(_) => Response {
+            Route::Thumbnail(_)
+            | Route::Preview(_)
+            | Route::SharedThumbnail(..)
+            | Route::SharedPreview(..) => Response {
                 status: 200,
                 body: PICTURE.to_vec(),
                 retry_after: None,
@@ -268,8 +278,18 @@ impl StubTransport {
             Scenario::Full | Scenario::Empty => {
                 let mut lines: Vec<Value> = Vec::new();
                 if self.scenario == Scenario::Full {
-                    for name in ["PhotoV2Line", "AlbumLine", "AlbumMemberLine"] {
-                        lines.push(self.example(name));
+                    let asked = Self::asked_kinds(request);
+                    for (name, kind) in [
+                        ("PhotoV2Line", None),
+                        ("AlbumLine", None),
+                        ("AlbumMemberLine", None),
+                        ("SharedAlbumSetLine", Some(KIND_SHARED_ALBUM)),
+                        ("SharedAlbumLine", Some(KIND_SHARED_ALBUM)),
+                        ("SharedAlbumMemberLine", Some(KIND_SHARED_ALBUM_MEMBER)),
+                    ] {
+                        if kind.is_none_or(|kind| asked.iter().any(|a| a == kind)) {
+                            lines.push(self.example(name));
+                        }
                     }
                 }
                 lines.push(self.complete_line(request));

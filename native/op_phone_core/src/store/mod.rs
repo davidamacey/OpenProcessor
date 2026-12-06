@@ -16,6 +16,7 @@ pub mod hints;
 pub mod migrate;
 pub mod photos;
 pub mod schema;
+pub mod shared;
 pub mod space;
 pub mod uploads;
 

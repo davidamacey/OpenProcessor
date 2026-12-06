@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use crate::ack::{Ack, AckError};
-use crate::store::{Store, StoreError, albums, assets, checkpoints, clear_synced, photos};
+use crate::store::{Store, StoreError, albums, assets, checkpoints, clear_synced, photos, shared};
 use crate::wire::SyncLine;
 
 /// Why a page was refused (nothing of it was stored).
@@ -104,6 +104,10 @@ pub struct PageOutcome {
     /// Any album row or membership was upserted or deleted (a photo's delete line also removes its
     /// memberships).
     pub albums: bool,
+    /// Any shared album or shared photo was stored or removed.
+    pub shared: bool,
+    /// Photos no shared album holds any more: the cache drops their pictures.
+    pub shared_withdrawn: Vec<String>,
 }
 
 /// Apply a page of lines in one transaction.
@@ -124,6 +128,7 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
     store.write(|tx| {
         let mut outcome = PageOutcome::default();
         let mut touched = BTreeSet::new();
+        let mut left_shares: Vec<String> = Vec::new();
         for line in &parsed {
             let mut acks: Vec<&str> = Vec::new();
             match line {
@@ -166,6 +171,14 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
                     outcome.albums = true;
                     acks.push(ack);
                 }
+                SyncLine::SharedAlbum { .. }
+                | SyncLine::SharedAlbumDelete { .. }
+                | SyncLine::SharedAlbumMember { .. }
+                | SyncLine::SharedAlbumMemberDelete { .. }
+                | SyncLine::SharedAlbumSnapshot { .. } => {
+                    outcome.shared = true;
+                    acks.extend(apply_shared(tx, line, &mut left_shares)?);
+                }
                 SyncLine::Reset { .. } => {
                     clear_synced(tx)?;
                     outcome = PageOutcome {
@@ -173,6 +186,7 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
                         ..PageOutcome::default()
                     };
                     touched.clear();
+                    left_shares.clear();
                 }
                 SyncLine::Complete { data, ack } => {
                     outcome.horizon = Some(data.horizon.clone());
@@ -188,6 +202,41 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
         for kind in touched {
             outcome.acks.extend(checkpoints::get(tx, &kind)?);
         }
+        outcome.shared_withdrawn = shared::unreferenced(tx, &left_shares)?;
         Ok(outcome)
+    })
+}
+
+/// Apply a shared-album line; returns the ack the line carries (the snapshot carries none).
+/// `left` collects the photos a removal may have left unheld by every shared album.
+fn apply_shared<'a>(
+    tx: &rusqlite::Transaction<'_>,
+    line: &'a SyncLine,
+    left: &mut Vec<String>,
+) -> Result<Option<&'a str>, StoreError> {
+    Ok(match line {
+        SyncLine::SharedAlbum { data, ack } => {
+            shared::upsert_album(tx, data)?;
+            Some(ack.as_str())
+        }
+        SyncLine::SharedAlbumDelete { data, ack } => {
+            left.extend(shared::delete_album(tx, &data.share_id, &data.album_id)?);
+            Some(ack.as_str())
+        }
+        SyncLine::SharedAlbumMember { data, ack } => {
+            shared::upsert_member(tx, data)?;
+            Some(ack.as_str())
+        }
+        SyncLine::SharedAlbumMemberDelete { data, ack } => {
+            shared::delete_member(tx, &data.share_id, &data.album_id, &data.image_id)?;
+            left.push(data.image_id.clone());
+            Some(ack.as_str())
+        }
+        SyncLine::SharedAlbumSnapshot { data } => {
+            left.extend(shared::keep_shares(tx, &data.share_ids)?);
+            None
+        }
+        // The caller sends shared lines only.
+        _ => None,
     })
 }

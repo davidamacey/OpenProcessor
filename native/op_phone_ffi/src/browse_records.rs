@@ -7,9 +7,8 @@ use op_phone_core::changes::StoreChange as CoreChange;
 use op_phone_core::client::download::MediaPart as CorePart;
 use op_phone_core::client::library::{MediaRequest as CoreRequest, OriginalFile as CoreFile};
 use op_phone_core::store::browse::{MonthCount as CoreMonth, Page};
-use op_phone_core::wire::{
-    AlbumRow, DetailMediaKind, HdrKind, Media, PhotoDetail, PhotoHint as CoreHint, PhotoRow,
-};
+use op_phone_core::wire::{AlbumRow, HdrKind, Media, PhotoRow};
+use op_phone_core::wire_detail::{DetailMediaKind, PhotoDetail, PhotoHint as CoreHint};
 use op_phone_core::wire_hints::{HintKind as CoreHintKind, HintPayload as CorePayload};
 
 use crate::hints::{HintKind, HintPayload, LabelScore, TextLine};

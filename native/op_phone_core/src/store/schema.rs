@@ -6,14 +6,21 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 7;
+pub const CURRENT_VERSION: u32 = 8;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
-pub const SYNCED_TABLES: &[&str] = &["album_members", "albums", "photos", "checkpoints"];
+pub const SYNCED_TABLES: &[&str] = &[
+    "album_members",
+    "albums",
+    "shared_album_members",
+    "shared_albums",
+    "photos",
+    "checkpoints",
+];
 
 const V1: &str = "
 -- What the feed sent (one row per photo, album and membership the person may see).
@@ -201,4 +208,50 @@ CREATE INDEX uploads_failed ON uploads (local_ref, resource_kind) WHERE attempts
 // the first sync that carries an etag sets it, and only a later change of a stored etag drops files.
 const V7: &str = "
 ALTER TABLE photos ADD COLUMN content_etag TEXT;
+";
+
+// The albums other people share with the person (chapter 17, `store/shared.rs`). Read-only copies of
+// the feed's `shared_album.v1` and `shared_album_member.v1` rows, keyed by the share because one
+// album id belongs to one library but a person may read shares of several. A member holds only what
+// the share's details choice lets out (a withheld field is null). One index per read, each named
+// for the query that needs it.
+const V8: &str = "
+CREATE TABLE shared_albums (
+    share_id       TEXT NOT NULL,
+    album_id       TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    cover_image_id TEXT,
+    count          INTEGER NOT NULL,
+    sort           TEXT NOT NULL,
+    shared_by      TEXT,
+    details        TEXT NOT NULL CHECK (details IN ('keep', 'coarse', 'drop', 'strip')),
+    allow_download INTEGER NOT NULL CHECK (allow_download IN (0, 1)),
+    updated        TEXT NOT NULL,
+    PRIMARY KEY (share_id, album_id)
+) WITHOUT ROWID;
+-- shared_albums_page
+CREATE INDEX shared_albums_by_name ON shared_albums (name COLLATE NOCASE, share_id, album_id);
+
+CREATE TABLE shared_album_members (
+    share_id   TEXT NOT NULL,
+    album_id   TEXT NOT NULL,
+    image_id   TEXT NOT NULL,
+    position   REAL NOT NULL,
+    aspect     REAL NOT NULL,
+    thumbhash  TEXT,
+    taken_local TEXT,
+    taken_utc  TEXT,
+    place      TEXT,
+    file_name  TEXT,
+    alt        TEXT NOT NULL,
+    taken_sort TEXT GENERATED ALWAYS AS (ifnull(taken_local, '')) VIRTUAL,
+    PRIMARY KEY (share_id, album_id, image_id)
+) WITHOUT ROWID;
+-- shared_album_page in the album's own order, and by capture time
+CREATE INDEX shared_members_by_position
+    ON shared_album_members (share_id, album_id, position, image_id);
+CREATE INDEX shared_members_by_taken
+    ON shared_album_members (share_id, album_id, taken_sort, image_id);
+-- which cached files a withdrawal leaves unreferenced
+CREATE INDEX shared_members_by_photo ON shared_album_members (image_id);
 ";
