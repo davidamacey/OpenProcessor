@@ -81,6 +81,7 @@ def seed_playable(
     job_id: uuid.UUID | None = None,
     size_bytes: int = 0,
     failure: str | None = None,
+    facts_digest: str | None = None,
     age_s: float = 0,
     played_ago_s: float = 0,
 ) -> int:
@@ -88,7 +89,7 @@ def seed_playable(
     [(key,)] = sql(
         pg,
         'INSERT INTO video_playables (project_id, photo_key, mode, state, job_id, bytes, failure, '
-        'created_at, last_played_at) VALUES (%s, %s, %s, %s, %s, %s, %s, '
+        'facts_digest, created_at, last_played_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '
         'now() - make_interval(secs => %s), now() - make_interval(secs => %s)) RETURNING playable_key',
         project,
         photo_key,
@@ -97,6 +98,7 @@ def seed_playable(
         job_id,
         size_bytes,
         failure,
+        facts_digest,
         age_s,
         played_ago_s,
     )
