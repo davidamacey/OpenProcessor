@@ -115,7 +115,7 @@ jobs:
             exit 0
           fi
 
-          CHANGED="$(git diff --name-only $RANGE)"
+          CHANGED="$(git diff --name-only "$RANGE")"
           echo "Changed files:"
           echo "$CHANGED"
 

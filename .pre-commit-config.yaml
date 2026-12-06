@@ -84,6 +84,13 @@ repos:
     hooks:
       - id: taplo-format
 
+  # GitHub Actions workflows: syntax, expressions, action inputs and the shell of every `run:` (through the
+  # shellcheck on PATH). https://github.com/rhysd/actionlint
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
     rev: v2.15.1
