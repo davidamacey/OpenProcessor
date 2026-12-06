@@ -1094,3 +1094,69 @@ def test_the_owner_session_follows_each_step_up_and_reads_the_library_without_a_
     plan = shared_rows.choose_photos(owner)
     assert len(plan['plain']) == shared_rows.PLAIN
     assert any(path.endswith('/library/timeline/buckets') for path in seen)
+
+
+# ------------------------------------------------------------------ shared row: two defects of the 6 Dec run
+
+
+def _second_person(handler: Any) -> shared_rows.Person:
+    transport = httpx.MockTransport(handler)
+    return shared_rows.Person(
+        shared_rows.Browser('http://t', 'https://x', 's@example.test', 'pw', transport),
+        's@example.test', 'pw', 'u', 'lib2',
+    )  # fmt: skip
+
+
+def test_the_second_persons_device_key_is_asked_for_with_the_allowed_origin() -> None:
+    """The token route is under chapter 13's CSRF rule: without the Origin header it answers 403 and the row
+    stopped with "the second person got no device key"."""
+    origins: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith('/devices/connect'):
+            return httpx.Response(
+                200, json={'redirect': 'x://connect?code=c&state=' + _state(request)}
+            )
+        if path.endswith('/device/token'):
+            origins.append(request.headers.get('origin'))
+            if request.headers.get('origin') != 'https://x':
+                return httpx.Response(403, json={'detail': 'csrf'})
+            return httpx.Response(200, json={'secret': 'op_k', 'key': {'key_id': 'k1'}})
+        if path.endswith('/phone/devices'):
+            return httpx.Response(200, json={})
+        return httpx.Response(204, headers={'set-cookie': '__Host-op_session=s; Path=/'})
+
+    def _state(request: httpx.Request) -> str:
+        return json.loads(request.content)['state']
+
+    person = _second_person(handler)
+    http, _ = shared_rows.phone_of(person, 'http://t', httpx.MockTransport(handler))
+    http.close()
+    assert origins == ['https://x']
+
+
+def test_the_limited_key_is_limited_by_the_id_the_key_page_names_for_the_library() -> None:
+    """The project list carries no wire id, so a key made with ``project_id: null`` was not limited at all and was
+    served a shared picture (a false red). The key page names each library by its id."""
+    made: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == 'GET' and path.endswith('/account/api_keys'):
+            return httpx.Response(
+                200, json={'keys': [], 'library_options': [{'label': 'lib2', 'value': 'uuid-2'}]}
+            )
+        if request.method == 'POST' and path.endswith('/account/api_keys'):
+            made.append(json.loads(request.content)['project_id'])
+            return httpx.Response(201, json={'secret': 'op_limited'})
+        if '/phone/shared/' in path:
+            return httpx.Response(404 if made == ['uuid-2'] else 200)
+        return httpx.Response(204, headers={'set-cookie': '__Host-op_session=s; Path=/'})
+
+    person = _second_person(handler)
+    accepted = shared_rows.limited_key_accepted(
+        person, 'http://t', 'sid', 'img', httpx.MockTransport(handler)
+    )
+    assert made == ['uuid-2']
+    assert accepted == 0
