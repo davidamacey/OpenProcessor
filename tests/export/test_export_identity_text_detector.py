@@ -86,3 +86,16 @@ def test_main_refuses_an_asset_that_is_not_the_pinned_file(
     monkeypatch.setattr(exp, 'WORK_DIR', tmp_path / 'work')
     assert exp.main(['--skip-tensorrt', '--asset-source', str(assets)]) == 1
     assert 'pinned' in capsys.readouterr().err
+
+
+def test_main_with_no_asset_source_is_unavailable_not_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit 3 and the marker the installer reads: the group is reported unavailable, the install goes on."""
+    empty = tmp_path / 'assets'
+    empty.mkdir()
+    monkeypatch.setattr(exp, 'WORK_DIR', tmp_path / 'work')
+    assert exp.main(['--skip-tensorrt', '--asset-source', str(empty)]) == exp.EXIT_UNAVAILABLE == 3
+    err = capsys.readouterr().err
+    assert 'ONNX assets unavailable' in err
+    assert 'OP_ONNX_ASSET_SOURCE' in err

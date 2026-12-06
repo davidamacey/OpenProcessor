@@ -166,6 +166,9 @@ cmd_models_install() {
             log_error "the rebuild failed for: ${MODEL_SETUP_STALE_GROUPS}; the old engines keep serving; see ${PROJECT_DIR}/.install/logs"
             return 1
         fi
+        if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
+            log_warn "no ONNX asset set to install from for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; set OP_ONNX_ASSET_SOURCE in .env (a folder, a file:// URL or an https:// URL), then run ./openprocessor models install --only <group>"
+        fi
         log_success "model groups done"
     else
         log_error "some model groups failed; see ${PROJECT_DIR}/.install/logs"

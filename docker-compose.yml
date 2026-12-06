@@ -2066,6 +2066,8 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
+      # The release bundle's ONNX asset set (scripts/release/build_deploy_bundle.sh); empty when the bundle has none.
+      - ./onnx_assets:/app/onnx_assets:ro
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
     ulimits:

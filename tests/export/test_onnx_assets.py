@@ -52,14 +52,15 @@ def test_a_file_that_is_not_the_pinned_digest_is_refused_and_not_kept(
 ) -> None:
     (folder / 'm.onnx').write_bytes(b'something else')
     dest = tmp_path / 'm.onnx'
-    with pytest.raises(assets.AssetError, match='pinned'):
+    with pytest.raises(assets.AssetError, match='pinned') as err:
         assets.fetch('m.onnx', dest, DIGEST, source=str(folder))
+    assert not isinstance(err.value, assets.AssetUnavailableError)  # a wrong file is a failure
     assert not dest.exists()
     assert not list(tmp_path.glob('*.part'))
 
 
 def test_a_missing_asset_is_refused_by_name(folder: Path, tmp_path: Path) -> None:
-    with pytest.raises(assets.AssetError, match=r'other\.onnx'):
+    with pytest.raises(assets.AssetUnavailableError, match=r'other\.onnx'):
         assets.fetch('other.onnx', tmp_path / 'o.onnx', DIGEST, source=str(folder))
 
 
@@ -117,7 +118,7 @@ def test_a_download_failure_names_the_local_folder_option(
         raise requests.ConnectionError('no route')
 
     monkeypatch.setattr(requests, 'get', fake_get)
-    with pytest.raises(assets.AssetError, match='OP_ONNX_ASSET_SOURCE'):
+    with pytest.raises(assets.AssetUnavailableError, match='OP_ONNX_ASSET_SOURCE'):
         assets.fetch('m.onnx', tmp_path / 'm.onnx', DIGEST, source='https://example.invalid/r')
 
 

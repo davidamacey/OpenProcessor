@@ -179,3 +179,22 @@ def test_the_table_covers_every_onnx_of_the_default_install_groups(pub) -> None:
     wanted = {p for p in wanted if 'mobileclip' not in p}
     published = {a.onnx for a in pub.ASSETS}
     assert wanted <= published, sorted(wanted - published)
+
+
+def test_verify_names_a_model_the_set_does_not_carry(pub, source: Path, tmp_path: Path) -> None:
+    """A bundle built from a partial set must fail: the default install needs every model."""
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['identity_text_detector'])
+    problems = pub.verify(out)
+    assert any('pe_image_encoder' in p and 'not in the set' in p for p in problems)
+    assert pub.verify(out, only=['identity_text_detector']) == []
+
+
+def test_verify_on_the_command_line_fails_for_a_partial_set(
+    pub, source: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['identity_text_detector'])
+    assert pub.main(['--verify', str(out)]) == 1
+    assert 'pe_image_encoder' in capsys.readouterr().err
+    assert pub.main(['--verify', str(out), '--only', 'identity_text_detector']) == 0

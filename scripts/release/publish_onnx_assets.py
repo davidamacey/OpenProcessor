@@ -3,7 +3,7 @@
 
 Usage:
     scripts/release/publish_onnx_assets.py --source-dir DIR --out DIR [--release X.Y.Z] [--only NAME ...]
-    scripts/release/publish_onnx_assets.py --verify DIR
+    scripts/release/publish_onnx_assets.py --verify DIR [--only NAME ...]
 
 ``--source-dir`` has the layout of an install (``pytorch_models/`` and ``models/``, the paths the export
 steps of ``scripts/lib/model_setup.sh`` write), plus ``pytorch_models/identity_text_detector/`` with the
@@ -250,12 +250,14 @@ def _write_asset(asset: Asset, files: dict[str, Path], out: Path) -> dict[str, o
     }
 
 
-def verify(folder: Path) -> list[str]:
+def verify(folder: Path, only: list[str] | None = None) -> list[str]:
     """What is wrong with a published set: a file that differs from SHA256SUMS or the manifest, a missing
-    or an unlisted file. An empty list is a good set."""
+    or an unlisted file, and a model the set does not carry (``only`` names the models it must carry,
+    default every model of the table). An empty list is a good set."""
     sums_file = folder / 'SHA256SUMS'
-    if not sums_file.is_file():
-        return [f'{folder}: no SHA256SUMS']
+    manifest_file = folder / 'manifest.json'
+    if not sums_file.is_file() or not manifest_file.is_file():
+        return [f'{folder}: no SHA256SUMS or manifest.json']
     problems: list[str] = []
     recorded: dict[str, str] = {}
     for line in sums_file.read_text(encoding='utf-8').splitlines():
@@ -272,11 +274,17 @@ def verify(folder: Path) -> list[str]:
         for p in sorted(folder.iterdir())
         if p.name != 'SHA256SUMS' and p.name not in recorded
     ]
-    manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+    manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
     problems += [
         f'{m["file"]}: manifest SHA-256 differs from the file'
         for m in manifest['models']
         if (folder / m['file']).is_file() and _sha256(folder / m['file']) != m['sha256']
+    ]
+    carried = {m['name'] for m in manifest['models']}
+    problems += [
+        f'{a.name}: not in the set (the manifest lists {sorted(carried)})'
+        for a in _select(only)
+        if a.name not in carried
     ]
     return problems
 
@@ -286,12 +294,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--source-dir', type=Path, help='folder with the install layout')
     parser.add_argument('--out', type=Path, help='new or empty folder for the asset set')
     parser.add_argument('--release', help='release version (default: the VERSION file)')
-    parser.add_argument('--only', nargs='+', metavar='NAME', help='publish only these models')
+    parser.add_argument(
+        '--only',
+        nargs='+',
+        metavar='NAME',
+        help='publish only these models (with --verify: the models the set must carry)',
+    )
     parser.add_argument('--verify', type=Path, metavar='DIR', help='check a built set and exit')
     args = parser.parse_args(argv)
     try:
         if args.verify:
-            problems = verify(args.verify)
+            problems = verify(args.verify, args.only)
             for problem in problems:
                 print(f'ERROR: {problem}', file=sys.stderr)
             return 1 if problems else 0

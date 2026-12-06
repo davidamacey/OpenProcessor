@@ -3,9 +3,10 @@
 The source is the first of: the ``source`` argument, ``OP_ONNX_ASSET_SOURCE``, the release URL of this
 version. It is a folder (an absolute path or a relative one), a ``file://`` URL of a folder, or an
 ``https://`` base URL; any other scheme is refused, and so is a plain ``http://`` URL. The release URL is
-the one a published release has; until a release carries the set, point ``OP_ONNX_ASSET_SOURCE`` at a
-folder built with the publisher (inside the export image, a folder under the mounted
-``/app/pytorch_models`` is visible).
+the one a published release has. An install resolves the source in this order: ``OP_ONNX_ASSET_SOURCE`` set
+by the user (shell or ``.env``), then the ``onnx_assets/`` folder of the release bundle
+(``scripts/release/build_deploy_bundle.sh`` ships it; the installer passes ``/app/onnx_assets``), then the
+release URL.
 
 Every file is checked against the SHA-256 its caller pins, so a source can be a plain mirror: a file that
 differs is never kept.
@@ -30,7 +31,12 @@ _VERSION_FILE = Path(__file__).resolve().parent.parent / 'VERSION'
 
 
 class AssetError(RuntimeError):
-    """The asset cannot be fetched, or it is not the pinned file."""
+    """The asset cannot be used: not the pinned file, or a source that is not allowed."""
+
+
+class AssetUnavailableError(AssetError):
+    """No source has the file (missing from the folder, or the release URL does not answer): not a
+    fault of the install, and the caller can carry on without the model."""
 
 
 def sha256_of(path: Path) -> str:
@@ -56,8 +62,9 @@ def fetch(file: str, dest: Path, sha256: str, *, source: str | None = None) -> P
     """Put the asset ``file`` at ``dest`` and return it; a ``dest`` that already has the pinned digest is kept.
 
     Raises:
-        AssetError: the source scheme is not allowed, the file is not there, or its SHA-256 is not
-            ``sha256`` (the file is not kept).
+        AssetUnavailableError: the file is not at the source, or the release URL cannot be reached.
+        AssetError: the source scheme is not allowed, or the file's SHA-256 is not ``sha256`` (the
+            file is not kept).
     """
     if dest.is_file() and sha256_of(dest) == sha256:
         return dest
@@ -88,7 +95,7 @@ def _copy(base: str, file: str, partial: Path) -> None:
                 for block in r.iter_content(BLOCK):
                     out.write(block)
         except requests.RequestException as exc:
-            raise AssetError(
+            raise AssetUnavailableError(
                 f'cannot download {url} ({exc}); if no release carries the ONNX assets yet, set '
                 f'{SOURCE_ENV} to a folder built with scripts/release/publish_onnx_assets.py'
             ) from exc
@@ -101,6 +108,6 @@ def _copy(base: str, file: str, partial: Path) -> None:
         raise AssetError(f'{base}: use a folder, a file:// URL or an https:// URL')
     path = folder / file
     if not path.is_file():
-        raise AssetError(f'{path}: no such asset file')
+        raise AssetUnavailableError(f'{path}: no such asset file')
     with path.open('rb') as src, partial.open('wb') as out:
         shutil.copyfileobj(src, out, BLOCK)

@@ -24,7 +24,7 @@ import ast
 import sys
 from pathlib import Path
 
-from onnx_assets import AssetError, fetch
+from onnx_assets import AssetError, AssetUnavailableError, fetch
 
 from src.services.training.onnx_head import nms_free_head_problem
 
@@ -34,6 +34,10 @@ ONNX_FILE = f'{MODEL_NAME}.onnx'
 # The published file (``scripts/release/publish_onnx_assets.py`` copies ``best.onnx`` of the run).
 ONNX_SHA256 = 'd0f7eec23f21ce3e1c057358c169e2ac9deaaddccc9b1c28d8da02f24b872073'
 MAX_BATCH = 32
+#: The exit code of "no asset set to install from": the installer reports the group unavailable and goes on
+#: (``scripts/lib/model_setup.sh`` reads the marker below in the step log).
+EXIT_UNAVAILABLE = 3
+UNAVAILABLE_MARKER = 'ONNX assets unavailable'
 
 _PROJECT_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = _PROJECT_DIR / 'models'
@@ -106,6 +110,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.skip_tensorrt:
             return 0
         print(f'plan: {build(onnx_path)}')
+    except AssetUnavailableError as exc:
+        print(
+            f'{UNAVAILABLE_MARKER}: {exc}. Set OP_ONNX_ASSET_SOURCE (in .env) to a folder, a file:// URL or an '
+            'https:// URL of the asset set (scripts/release/publish_onnx_assets.py builds one), then run '
+            './openprocessor models install --only identity_text_detector. The group is skipped; '
+            'the install goes on without plate detection.',
+            file=sys.stderr,
+        )
+        return EXIT_UNAVAILABLE
     except (AssetError, ValueError, RuntimeError, OSError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1

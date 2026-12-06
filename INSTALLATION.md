@@ -654,11 +654,15 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
 
 - `identity_text_detector`: the plate detector, OpenProcessor's own YOLO26n trained on public Open Images
   photos (AGPL-3.0, with the attribution file of its training images and a model card). Part of the default
-  install. Its ONNX is a release asset: the group fetches it from `OP_ONNX_ASSET_SOURCE` (a folder, a
-  `file://` URL or an `https://` base URL; by default the release of this version), checks its SHA-256 and builds
-  the TensorRT engine on your GPU. For intended use, see its model card: reading plates in your own photos, not
-  surveillance and not owner lookup. A folder made by `scripts/release/publish_onnx_assets.py` works as the
-  source, which is how to use the group before a release carries the asset.
+  install. Its ONNX is a release asset. The group looks for the asset set in this order: `OP_ONNX_ASSET_SOURCE`
+  if you set it (a folder, a `file://` URL or an `https://` base URL; in the export container a folder must be
+  under `./onnx_assets` or the model cache's `pytorch_models`), then the `onnx_assets/` folder the release bundle
+  ships (installed beside `docker-compose.yml`), then the release URL of this version. Every file is checked
+  against the SHA-256 the export script pins, and the engine is built on your GPU. A bundle built without an
+  asset set, with no release carrying it, installs normally and reports the group `unavailable` with the
+  variable to set; nothing fails. Intended use: reading plates in your own photos, not surveillance and not owner
+  lookup (the model card travels with the weights). `scripts/release/publish_onnx_assets.py` builds an asset
+  set locally; `scripts/release/build_deploy_bundle.sh` puts one in the bundle (`ONNX_ASSETS_DIR`).
 - `identity_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights licence not stated by
   the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR. It is installed on
   request.

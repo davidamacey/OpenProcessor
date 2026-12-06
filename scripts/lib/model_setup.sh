@@ -59,6 +59,11 @@ classify_failure() {
         echo "permanent:stale_image"
         return 0
     fi
+    # export/export_identity_text_detector.py: no asset set to install from (not a fault of the install).
+    if grep -q 'ONNX assets unavailable' "$logfile"; then
+        echo "permanent:assets_unavailable"
+        return 0
+    fi
     # 401/403 only in an HTTP/status context: a bare " 403 " (e.g.
     # "downloaded 403 files") is not an auth failure.
     if grep -qE 'GatedRepoError|HTTP[^0-9]{0,12}(401|403)([^0-9]|$)|[Ss]tatus( code)?[: =]+(401|403)([^0-9]|$)|(401|403) (Client Error|Unauthorized|Forbidden)' "$logfile"; then
@@ -93,6 +98,9 @@ permanent_hint() {
     case "$1" in
         permanent:stale_image)
             echo "image is stale or wrong; run 'openprocessor repair --images'"
+            ;;
+        permanent:assets_unavailable)
+            echo "no ONNX asset set to install from; set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of one (scripts/release/publish_onnx_assets.py builds it)"
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
@@ -296,13 +304,31 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_stamps.sh"
 # read, here and never in triton-server, which only serves engines. The API image has none of them.
 _ms_export() { dc run --rm --no-deps -T -w /app "${_MS_TRT_ENV[@]}" model-export "$@"; }
 
+# _ms_onnx_source_env: the OP_ONNX_ASSET_SOURCE=... the export container must be given, or nothing. The order
+# of export/onnx_assets.py: a value the user set (this shell, else .env, which compose's env_file hands over
+# on its own), then the release bundle's onnx_assets/ folder as the container sees it (/app/onnx_assets), then
+# nothing: the export falls back to the release URL.
+_ms_onnx_source_env() {
+    local in_env
+    if [[ -n "${OP_ONNX_ASSET_SOURCE:-}" ]]; then
+        printf 'OP_ONNX_ASSET_SOURCE=%s' "$OP_ONNX_ASSET_SOURCE"
+        return 0
+    fi
+    in_env="$(awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_ONNX_ASSET_SOURCE" { v = substr($0, i + 1) } END { print v }' "${OP_DIR:?OP_DIR not set}/.env" 2> /dev/null || true)"
+    [[ -n "$in_env" ]] && return 0
+    [[ -f "${OP_DIR}/onnx_assets/manifest.json" ]] && printf 'OP_ONNX_ASSET_SOURCE=/app/onnx_assets'
+    return 0
+}
+
 # _ms_trt_env: the build target, workspace and crop encoder size the one-shot export containers must see.
 # `dc run` does not inherit this shell's environment, so they are passed with -e; the
 # target is always explicit (GPU_PROFILE=minimal or small resolves to small here, once).
 _ms_trt_env() {
-    local target
+    local target onnx_src
     target="$(trt_target)" || return 1
     _MS_TRT_ENV=(-e "OP_TRT_BUILD_TARGET=${target}")
+    onnx_src="$(_ms_onnx_source_env)"
+    [[ -n "$onnx_src" ]] && _MS_TRT_ENV+=(-e "$onnx_src")
     [[ -n "${OP_TRT_WORKSPACE_GB:-}" ]] && _MS_TRT_ENV+=(-e "OP_TRT_WORKSPACE_GB=${OP_TRT_WORKSPACE_GB}")
     [[ -n "${PE_CROP_SIZE:-}" ]] && _MS_TRT_ENV+=(-e "PE_CROP_SIZE=${PE_CROP_SIZE}")
     return 0
@@ -544,9 +570,19 @@ _ms_keep_old_engines() {
     _ms_record "$group" stale "$secs"
 }
 
+# _ms_assets_unavailable GROUP: the group's last step log carries the "no ONNX asset set" marker.
+_ms_assets_unavailable() {
+    local log
+    for log in "$(_model_setup_logdir)/${1}"_*.log; do
+        [[ -f "$log" ]] && grep -q 'ONNX assets unavailable' "$log" && return 0
+    done
+    return 1
+}
+
 # model_setup_run_group NAME
-# Returns 0 on success or skip, 1 on failure, 3 when a rebuilt engine did not load, and 4 when the
-# rebuild of an existing engine failed but the old build keeps serving (_ms_keep_old_engines).
+# Returns 0 on success or skip, 1 on failure, 3 when a rebuilt engine did not load, 4 when the
+# rebuild of an existing engine failed but the old build keeps serving (_ms_keep_old_engines), and 5 when
+# the group has no ONNX asset set to install from (recorded "unavailable"; not a failure).
 # Records the result.
 model_setup_run_group() {
     local group="$1" started models m outputs refresh=0
@@ -586,6 +622,11 @@ model_setup_run_group() {
     started=$SECONDS
     log_step "model group: ${group}"
     if ! _ms_run_group_steps "$group" _ms_retry3; then
+        if _ms_assets_unavailable "$group"; then
+            log_warn "group ${group}: no ONNX asset set to install from; it is skipped and the install goes on. Set OP_ONNX_ASSET_SOURCE in .env, then run ./openprocessor models install --only ${group}"
+            _ms_record "$group" unavailable $((SECONDS - started))
+            return 5
+        fi
         _ms_keep_old_engines "$group" "$refresh" $((SECONDS - started)) && return 4
         _ms_record "$group" failed $((SECONDS - started))
         return 1
@@ -630,11 +671,13 @@ model_setup_restart_triton_fallback() {
 # not stop later independent groups. Prints the failed groups on stdout's
 # last line as "failed_groups=a,b" and returns the number that failed. A group whose rebuild
 # failed while its old engines keep serving is not a failure: it is listed in
-# MODEL_SETUP_STALE_GROUPS (space separated) for the caller to report.
+# MODEL_SETUP_STALE_GROUPS (space separated) for the caller to report; a group with no ONNX asset set to
+# install from is not a failure either: it is listed in MODEL_SETUP_UNAVAILABLE_GROUPS.
 model_setup_run_groups() {
     local tiers="$1" only="${2:-}" g rc failed=() load_failed=()
     local groups=()
     MODEL_SETUP_STALE_GROUPS=""
+    MODEL_SETUP_UNAVAILABLE_GROUPS=""
     if [[ -n "$only" ]]; then
         groups=("$only")
         if [[ "$only" == faces ]] && ! model_setup_faces_enabled; then
@@ -657,6 +700,8 @@ model_setup_run_groups() {
             load_failed+=("$g")
         elif ((rc == 4)); then
             MODEL_SETUP_STALE_GROUPS+="${MODEL_SETUP_STALE_GROUPS:+ }${g}"
+        elif ((rc == 5)); then
+            MODEL_SETUP_UNAVAILABLE_GROUPS+="${MODEL_SETUP_UNAVAILABLE_GROUPS:+ }${g}"
         else
             failed+=("$g")
         fi

@@ -15,6 +15,14 @@
 # download, fetched from the same origin as the files it covers; it is not
 # an authenticity signature (see the README's paranoid-install section).
 #
+# The ONNX asset set of the default models (scripts/release/publish_onnx_assets.py) goes into the same
+# tarball under onnx_assets/, and into SHA256SUMS, so the installer verifies it with everything else and
+# the export container reads it from there (OP_ONNX_ASSET_SOURCE=/app/onnx_assets). The set is a folder
+# built locally; its source is the env var ONNX_ASSETS_DIR (default <SRC_DIR>/artifacts_local/onnx_assets/
+# <version>). The set must pass `publish_onnx_assets.py --verify` (every model of the table, or the models
+# named in ONNX_ASSETS_ONLY, space separated); a set that fails stops the build. With no set the bundle is
+# built without one and says so: its install reports the plate detector group unavailable.
+#
 # Refuses an images.lock that is not fully digest-pinned, or that lacks a key of
 # scripts/lib/image_keys.sh, unless ALLOW_UNPINNED_LOCK=1 (used only by the test
 # fixtures and the local proof builds, which install by --image-tag).
@@ -55,6 +63,26 @@ if [[ "${ALLOW_UNPINNED_LOCK:-0}" != 1 ]]; then
     done
 fi
 
+assets="${ONNX_ASSETS_DIR:-${src}/artifacts_local/onnx_assets/${ref#v}}"
+asset_files=()
+if [[ -f "${assets}/manifest.json" ]]; then
+    only=()
+    read -r -a only <<< "${ONNX_ASSETS_ONLY:-}"
+    verify_args=(--verify "$assets")
+    ((${#only[@]})) && verify_args+=(--only "${only[@]}")
+    python3 "$(dirname "${BASH_SOURCE[0]}")/publish_onnx_assets.py" "${verify_args[@]}" || {
+        echo "the ONNX asset set in ${assets} failed verification; nothing was built" >&2
+        exit 1
+    }
+    while IFS= read -r f; do
+        asset_files+=("$f")
+    done < <(cd "$assets" && find . -maxdepth 1 -type f -printf '%f\n' | sort)
+else
+    echo "WARNING: NO ONNX ASSET SET at ${assets} (set ONNX_ASSETS_DIR, build one with scripts/release/publish_onnx_assets.py)." >&2
+    echo "         This bundle carries no ONNX files: its install reports the plate detector group unavailable until" >&2
+    echo "         OP_ONNX_ASSET_SOURCE names an asset set or a release carries it." >&2
+fi
+
 mkdir -p "$out"
 list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
@@ -78,8 +106,13 @@ done < "${src}/release-manifest.txt"
 sort -u -o "$list" "$list"
 
 tarball="openprocessor-deploy-${ref}.tar.gz"
+asset_args=()
+if ((${#asset_files[@]})); then
+    asset_args=(-C "$assets" --transform='s,^\./,onnx_assets/,')
+    for f in "${asset_files[@]}"; do asset_args+=("./${f}"); done
+fi
 tar -czf "${out}/${tarball}" --owner=0 --group=0 --numeric-owner --sort=name \
-    --mtime='@0' -C "$src" -T "$list"
+    --mtime='@0' -C "$src" -T "$list" "${asset_args[@]}"
 
 (
     cd "$src"
@@ -87,6 +120,9 @@ tar -czf "${out}/${tarball}" --owner=0 --group=0 --numeric-owner --sort=name \
         sha256sum "$f"
     done < "$list"
 ) > "${out}/SHA256SUMS"
+for f in "${asset_files[@]}"; do
+    printf '%s  onnx_assets/%s\n' "$(sha256sum < "${assets}/${f}" | cut -d' ' -f1)" "$f" >> "${out}/SHA256SUMS"
+done
 (cd "$out" && sha256sum "$tarball") >> "${out}/SHA256SUMS"
 
 cp "${src}/setup-openprocessor.sh" "${src}/release-manifest.txt" "$out/"
