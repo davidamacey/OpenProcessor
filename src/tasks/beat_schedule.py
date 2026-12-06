@@ -76,6 +76,7 @@ LIBRARY_ZIP_EXPIRE_MINUTE = 45
 SHARE_SWEEP_MINUTE = 20
 LIBRARY_HEALTH_MINUTE = 45
 VIDEO_TRANSCRIPT_REFRESH_AT = (3, 40)
+IDENTITY_TEXT_RETENTION_AT = (2, 50)
 """The daily sweep that reads transcripts again runs at this hour and minute (server time)."""
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
@@ -227,6 +228,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['identity_text_purge'] = _every(
         'op.periodic.identity_text_purge', IDENTITY_TEXT_PURGE_INTERVAL_S
+    )
+    schedule['identity_text_retention'] = _daily_at(
+        'op.periodic.identity_text_retention', *IDENTITY_TEXT_RETENTION_AT
     )
     schedule['phone_sync_prune'] = _every(
         'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S

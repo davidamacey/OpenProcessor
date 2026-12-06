@@ -53,6 +53,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.project_delete_sweep': TaskQueues.PERIODIC,
     'op.periodic.region_text_vote': TaskQueues.PERIODIC,
     'op.periodic.identity_text_purge': TaskQueues.PERIODIC,
+    'op.periodic.identity_text_retention': TaskQueues.PERIODIC,
     'op.periodic.staged_analysis': TaskQueues.PERIODIC,
     'op.periodic.phone_sync_prune': TaskQueues.PERIODIC,
     'op.periodic.phone_marks_reconcile': TaskQueues.PERIODIC,
