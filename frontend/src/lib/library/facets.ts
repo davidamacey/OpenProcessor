@@ -173,6 +173,15 @@ function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
       without: { ...filter, identity_text: null, identity_text_match: null },
     });
   }
+  if (filter.identity_text_to_check) {
+    out.push({
+      id: 'plate-check',
+      kind: 'other',
+      kindLabel: 'Plate text',
+      label: identityTextWords.control('to_check').label,
+      without: { ...filter, identity_text_to_check: null },
+    });
+  }
   if (filter.rule) {
     out.push({
       id: 'rule',

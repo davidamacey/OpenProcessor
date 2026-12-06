@@ -1,6 +1,6 @@
 /**
  * Plate readings of a library photo (`{prefix}/library/photos/{image_id}/identity_text`): the
- * readings of one photo, a person's correction and "not a plate".
+ * readings of one photo, a person's correction, "not a plate" and a plate drawn by hand.
  * Every write answers the photo's readings again, so the caller shows what the server holds.
  * Wire models are the generated `contracts/ts/libraryWire.ts`. The library's mode is the
  * policy of `$lib/api_identityText`, and the switch lives in the library settings.
@@ -8,6 +8,7 @@
 import { apiFetch, scoped } from '$lib/api';
 import type {
   IdentityTextCorrection,
+  IdentityTextDraw,
   PhotoIdentityTextReadings,
 } from '$contracts/ts/libraryWire';
 
@@ -38,6 +39,19 @@ export function correctReading(
     `${readingsPath(imageId)}/${id(boxId)}?vehicle_item=${id(vehicleItem)}`,
     { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(body) },
   );
+}
+
+/** `POST .../identity_text`: a plate the detector missed, drawn on the photo with its text. The
+ *  server finds the vehicle the box lies on; 422 `box_outside_vehicle` when it lies on none. */
+export function drawReading(
+  imageId: string,
+  body: IdentityTextDraw,
+): Promise<PhotoIdentityTextReadings> {
+  return apiFetch<PhotoIdentityTextReadings>(readingsPath(imageId), {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `DELETE .../identity_text/{box_id}?vehicle_item=`: "not a plate"; no later pass makes it again. */

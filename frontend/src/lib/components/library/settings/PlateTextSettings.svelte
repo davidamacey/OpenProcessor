@@ -5,18 +5,22 @@
    * not a library setting, so a change reads the policy for its revision and writes against it;
    * the page then reads the settings again. The switch cannot be turned on while the plate
    * detector is not installed (409 `identity_text_unavailable`, shown as the server worded it).
-   * Turning it off removes the stored readings, so it asks first.
+   * Turning it off removes the stored readings, so it asks first. While it is off the section
+   * shows how many photos reading would look at, and a button that removes whatever text remains.
+   * Every sentence is the server's, from the words document.
    */
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import SettingSwitch from '$components/library/calendar/SettingSwitch.svelte';
+  import PlateTextRemove from '$components/library/settings/PlateTextRemove.svelte';
+  import PlateTurnOnEstimate from '$components/library/settings/PlateTurnOnEstimate.svelte';
   import Section from '$components/ui/Section.svelte';
   import type { LibrarySettings } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getIdentityTextPolicy, putIdentityTextPolicy } from '$lib/api_identityText';
   import { plural } from '$lib/format/plural';
   import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
-  import { modeAfterToggle, plateSwitch, reasonText } from '$lib/library/plateSwitch';
+  import { modeAfterToggle, plateSwitch } from '$lib/library/plateSwitch';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -42,10 +46,11 @@
     return () => ctrl.abort();
   });
 
+  const reason = $derived(words.unavailable(sw.reason ?? 'unavailable'));
   const help = $derived(
     sw.unavailable && !sw.on
-      ? `This server cannot read plates: ${reasonText(sw.reason ?? 'unavailable').toLowerCase()}.`
-      : 'The plates of vehicles in your photos are read and kept as text. You can search for them, see them in a photo and look up a vehicle. A share leaves them out unless you include them.',
+      ? [reason.label, reason.help].filter((w) => w !== '').join('. ') + '.'
+      : words.control('switch').help,
   );
 
   /** Puts the library's mode; the policy is read first for the revision to write against. */
@@ -85,13 +90,19 @@
 
 <Section title="Privacy" description="What the library reads from your photos and keeps.">
   <SettingSwitch
-    label="Plate text"
+    label={words.control('switch').label}
     {help}
     checked={sw.on}
     disabled={busy || (sw.unavailable && !sw.on)}
     testid="setting-plate-text"
     onchange={toggle}
   />
+  {#if !sw.on && !sw.unavailable}
+    <PlateTurnOnEstimate />
+  {/if}
+  {#if !sw.on}
+    <PlateTextRemove />
+  {/if}
   {#if sw.on && sw.singleReader}
     <p class="text-meta text-fg-2" data-testid="plate-single-reader">
       {words.agreement('single').label}. {words.agreement('single').help}
@@ -115,17 +126,14 @@
 
 {#if confirmingOff}
   <ConfirmDialog
-    title="Turn plate text off"
-    confirmLabel="Turn off and remove"
+    title={words.control('turn_off').label}
+    confirmLabel={words.control('turn_off').label}
     danger
     {busy}
     onconfirm={() => void confirmOff()}
     oncancel={() => (confirmingOff = false)}
   >
-    <p class="text-body text-fg-1">
-      Plates are no longer read, and the plate text already stored for your photos is
-      removed. Your photos stay.
-    </p>
+    <p class="text-body text-fg-1">{words.control('turn_off').help}</p>
     {#if error}
       <p class="mt-2 text-meta text-danger-text" role="alert">{error}</p>
     {/if}

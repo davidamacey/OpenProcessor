@@ -18,6 +18,7 @@
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
+  import DrawPlateDialog from '$components/library/viewer/DrawPlateDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
   import VideoPane from '$components/library/video/VideoPane.svelte';
   import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
@@ -42,6 +43,7 @@
   import { isVideoDetail } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import { hasReadings } from '$lib/library/plateView';
+  import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
@@ -74,6 +76,14 @@
   // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
   let drawing = $state(false);
   let drawn = $state<Box | null>(null);
+  // Drawing a plate: the same layer, started from the info panel's "Add a plate" (the store's
+  // `drawing`), then the box waiting for the text.
+  let drawnPlate = $state<Box | null>(null);
+  const plateSubject = $derived({
+    noun: 'plate',
+    confirm: identityTextWords.control('add_plate').label,
+    icon: 'car' as const,
+  });
   const narrow = new MediaQuery('max-width: 767px');
   // A 384 px information column beside the photo leaves a tablet window half a photo, so it
   // sits beside the photo only from 1024 px; below that it opens as a drawer over it.
@@ -162,6 +172,8 @@
     showPlates = platesInContext;
     drawing = false;
     drawn = null;
+    plateReadings.drawing = false;
+    drawnPlate = null;
     lookingUp = false;
     showOriginal = false;
     loaded = false;
@@ -610,6 +622,13 @@
                   oncancel={() => void stopDrawing()}
                 />
               {/if}
+              {#if plateReadings.drawing}
+                <DrawFace
+                  subject={plateSubject}
+                  onconfirm={(box) => (drawnPlate = box)}
+                  oncancel={() => (plateReadings.drawing = false)}
+                />
+              {/if}
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
               {/if}
@@ -709,6 +728,21 @@
       // Reading the detail again resets the view; the faces are shown once it has the new one.
       await viewer.refresh();
       showFaces = true;
+    }}
+  />
+{/if}
+
+{#if drawnPlate && detail}
+  <DrawPlateDialog
+    imageId={detail.image_id}
+    box={drawnPlate}
+    onclose={() => (drawnPlate = null)}
+    onsaved={async () => {
+      plateReadings.drawing = false;
+      drawnPlate = null;
+      // The photo's plate row changes (a first plate), so the detail is read again.
+      await viewer.refresh();
+      showPlates = true;
     }}
   />
 {/if}

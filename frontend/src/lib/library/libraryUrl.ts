@@ -53,6 +53,7 @@ const BBOX_KEY = 'bbox';
 const RULE_KEY = 'rule';
 const TEXT_KEY = 'identity_text';
 const TEXT_MATCH_KEY = 'identity_text_match';
+const TO_CHECK_KEY = 'identity_text_to_check';
 /** The match kinds of a text search the address may name (the wire's `PlateMatch`). */
 const TEXT_MATCHES = ['exact', 'fragment', 'fuzzy'];
 
@@ -84,12 +85,16 @@ function ruleOf(raw: string | null): string | null {
  *  match kind it does not have is dropped. */
 function textOf(
   params: ParamsIn,
-): Pick<LibraryFilter, 'identity_text' | 'identity_text_match'> {
+): Pick<
+  LibraryFilter,
+  'identity_text' | 'identity_text_match' | 'identity_text_to_check'
+> {
   const text = params.get(TEXT_KEY) || null;
   const match = params.get(TEXT_MATCH_KEY);
   return {
     identity_text: text,
     identity_text_match: text && match && TEXT_MATCHES.includes(match) ? match : null,
+    identity_text_to_check: params.get(TO_CHECK_KEY) === 'true' ? true : null,
   };
 }
 
@@ -133,6 +138,7 @@ export function writeBrowseTerms(params: URLSearchParams, filter: LibraryFilter)
     if (filter.identity_text_match)
       params.set(TEXT_MATCH_KEY, filter.identity_text_match);
   }
+  if (filter.identity_text_to_check) params.set(TO_CHECK_KEY, 'true');
 }
 
 /** The query string (without the `?`) of a filter; empty for nothing narrowed. */
@@ -163,6 +169,7 @@ const FILTER_KEYS = [
   RULE_KEY,
   TEXT_KEY,
   TEXT_MATCH_KEY,
+  TO_CHECK_KEY,
 ];
 
 /** The same address with its filter terms replaced by `filter`'s; every other key of the

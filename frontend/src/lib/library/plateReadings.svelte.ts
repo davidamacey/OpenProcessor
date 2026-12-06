@@ -5,7 +5,12 @@
  * what is shown is what the server holds. A refusal is shown as the server worded it and the
  * readings are read again, so a reading another tab changed or removed is never edited blind.
  */
-import { correctReading, getPhotoReadings, rejectReading } from '$lib/api_libraryPlates';
+import {
+  correctReading,
+  drawReading,
+  getPhotoReadings,
+  rejectReading,
+} from '$lib/api_libraryPlates';
 import { apiErrorText, structuredDetail } from '$lib/api_errors';
 import type {
   IdentityTextReading,
@@ -16,12 +21,14 @@ export interface PlateApi {
   get: typeof getPhotoReadings;
   correct: typeof correctReading;
   reject: typeof rejectReading;
+  draw: typeof drawReading;
 }
 
 const API: PlateApi = {
   get: getPhotoReadings,
   correct: correctReading,
   reject: rejectReading,
+  draw: drawReading,
 };
 
 /** The served code of the refusal that says plate reading is off for the library. */
@@ -35,6 +42,8 @@ export class PlateReadings {
   error = $state<string | null>(null);
   /** A write is in flight. */
   busy = $state(false);
+  /** The viewer is waiting for a box to be drawn for a plate the detector missed. */
+  drawing = $state(false);
 
   #abort: AbortController | null = null;
   readonly #api: PlateApi;
@@ -105,6 +114,13 @@ export class PlateReadings {
     );
   }
 
+  /** A plate drawn by hand on `imageId`: its box in the photo and the text; the server finds the
+   *  vehicle. A photo with no plate has no readings read yet, so they are read first. */
+  async draw(imageId: string, box: readonly number[], text: string): Promise<boolean> {
+    await this.ensure(imageId);
+    return this.#write(() => this.#api.draw(imageId, { bbox_norm: [...box], text }));
+  }
+
   dismissError(): void {
     this.error = null;
   }
@@ -117,6 +133,7 @@ export class PlateReadings {
     this.readings = [];
     this.error = null;
     this.busy = false;
+    this.drawing = false;
   }
 }
 

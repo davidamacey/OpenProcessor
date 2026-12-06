@@ -59,6 +59,7 @@ describe('the whole filter of a list rides in the address', () => {
       media_kind: null,
       identity_text: null,
       identity_text_match: null,
+      identity_text_to_check: true,
     },
   };
 

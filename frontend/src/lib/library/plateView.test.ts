@@ -22,8 +22,8 @@ const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading =
 });
 
 describe('the state of a photo plate row', () => {
-  it('knows the five served states', () => {
-    for (const state of ['off', 'unavailable', 'pending', 'done', 'none_found']) {
+  it('knows the four served states', () => {
+    for (const state of ['off', 'pending', 'done', 'none_found']) {
       expect(platePhase({ state })).toBe(state);
     }
   });
@@ -34,7 +34,7 @@ describe('the state of a photo plate row', () => {
 
   it('reads the readings only when the photo holds some', () => {
     expect(hasReadings({ state: 'done' })).toBe(true);
-    for (const state of ['off', 'unavailable', 'pending', 'none_found']) {
+    for (const state of ['off', 'pending', 'none_found']) {
       expect(hasReadings({ state })).toBe(false);
     }
   });

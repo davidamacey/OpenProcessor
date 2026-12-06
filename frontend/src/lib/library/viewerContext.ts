@@ -59,6 +59,7 @@ const FLAG_TERMS = [
   'not_in_album',
   'has_location',
   'collapse_stacks',
+  'identity_text_to_check',
 ] as const satisfies readonly FilterKey[];
 const LIST_TERMS = [
   'class_name',

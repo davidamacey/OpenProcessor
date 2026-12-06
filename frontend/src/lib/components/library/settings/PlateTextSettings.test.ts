@@ -38,11 +38,12 @@ function open(over = {}, onchanged = vi.fn().mockResolvedValue(undefined)) {
   return { el, onchanged };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetAllMocks();
   identityTextWords.reset();
   api.getIdentityTextWords.mockResolvedValue(WORDS_FIXTURE);
   api.getIdentityTextPolicy.mockResolvedValue(POLICY);
+  await identityTextWords.ensure();
 });
 
 describe('PlateTextSettings', () => {
@@ -75,7 +76,7 @@ describe('PlateTextSettings', () => {
       identity_text_unavailable_reason: 'model_not_built',
     });
     expect(box(el).disabled).toBe(true);
-    expect(el.textContent).toContain('model not built');
+    expect(el.textContent).toContain(WORDS_FIXTURE.unavailable.model_not_built!.label);
   });
 
   it('shows the server sentence when turning it on is refused, and keeps the switch off', async () => {

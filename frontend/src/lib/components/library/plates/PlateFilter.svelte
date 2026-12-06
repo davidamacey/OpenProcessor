@@ -99,5 +99,22 @@
       </Button>
     </form>
     <p class="mt-1 text-meta text-fg-2" data-testid="plate-filter-help">{help}</p>
+    <label class="mt-2 flex items-start gap-2 text-body touch:min-h-11">
+      <input
+        type="checkbox"
+        class="mt-1"
+        checked={filter.identity_text_to_check === true}
+        onchange={(e) =>
+          onchange({
+            ...filter,
+            identity_text_to_check: e.currentTarget.checked ? true : null,
+          })}
+        data-testid="plate-filter-check"
+      />
+      <span>
+        <span class="block text-fg-1">{words.control('to_check').label}</span>
+        <span class="block text-meta text-fg-2">{words.control('to_check').help}</span>
+      </span>
+    </label>
   </Section>
 {/if}

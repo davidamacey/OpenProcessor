@@ -2,7 +2,8 @@
   /**
    * "Plate text", a section of the photo info panel after "Objects found": each plate reading of
    * the photo with how sure the readers are (served words), a mark when a person typed it, and
-   * the edits: change the text, "Use this reading" when the readers disagree, and "Not a plate".
+   * the edits: change the text, "Use this reading" when the readers disagree, "Not a plate", and
+   * "Add a plate" for one the detector missed (the viewer then asks for a box).
    * A write answers the photo's readings again; a refusal is shown as the server worded it over
    * a fresh read. While plate reading is off, unavailable or not done for the photo the section
    * says so and holds no reading.
@@ -72,6 +73,22 @@
   }
 </script>
 
+{#snippet addPlate()}
+  <div class="mt-2">
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="square-dashed"
+      disabled={plateReadings.busy}
+      title={words.control('add_plate').help}
+      data-testid="plate-add"
+      onclick={() => (plateReadings.drawing = true)}
+    >
+      {words.control('add_plate').label}
+    </Button>
+  </div>
+{/snippet}
+
 <section class="px-4 py-3" aria-labelledby="info-plates" data-testid="info-plates">
   <h2 id="info-plates" class="mb-1 text-body font-semibold text-fg-1">Plate text</h2>
 
@@ -79,8 +96,9 @@
     <p class="text-body text-fg-3" data-testid="plate-state">{words.offSentence}</p>
   {:else if phase !== 'done'}
     <p class="text-body text-fg-3" data-testid="plate-state" data-state={phase}>
-      {humanizeId(phase)}
+      {words.state(phase).label}
     </p>
+    {@render addPlate()}
   {:else if !mine || plateReadings.status === 'loading' || plateReadings.status === 'idle'}
     <Skeleton lines={2} class="w-40" />
   {:else if plateReadings.status === 'failed' || plateReadings.status === 'off'}
@@ -107,8 +125,9 @@
     {/if}
     {#if plateReadings.readings.length === 0}
       <p class="text-body text-fg-3" data-testid="plate-state" data-state="none_found">
-        {humanizeId('none_found')}
+        {words.state('none_found').label}
       </p>
+      {@render addPlate()}
     {:else}
       <ul class="flex flex-col gap-3" data-testid="plate-readings">
         {#each plateReadings.readings as r (key(r))}
@@ -127,8 +146,13 @@
                 </Chip>
               {/if}
               {#if isPersonText(r)}
-                <span data-testid="plate-corrected">
-                  <Chip tone="accent" icon="check">Corrected by you</Chip>
+                <span
+                  data-testid="plate-corrected"
+                  title={words.control('corrected').help}
+                >
+                  <Chip tone="accent" icon="check">
+                    {words.control('corrected').label}
+                  </Chip>
                 </span>
               {/if}
             </div>
@@ -158,10 +182,10 @@
                       variant="ghost"
                       disabled={plateReadings.busy}
                       data-testid="plate-use-reading"
-                      aria-label="Use this reading: {o.text}"
+                      aria-label="{words.control('use_reading').label}: {o.text}"
                       onclick={() => void plateReadings.correct(r, o.text)}
                     >
-                      Use this reading
+                      {words.control('use_reading').label}
                     </Button>
                   </li>
                 {/each}
@@ -220,28 +244,30 @@
                   data-testid="plate-not-a-plate"
                   onclick={() => (removing = r)}
                 >
-                  Not a plate
+                  {words.control('not_a_plate').label}
                 </Button>
               </div>
             {/if}
           </li>
         {/each}
       </ul>
+      {@render addPlate()}
     {/if}
   {/if}
 </section>
 
 {#if removing}
   <ConfirmDialog
-    title="Not a plate"
-    confirmLabel="Not a plate"
+    title={words.control('not_a_plate').label}
+    confirmLabel={words.control('not_a_plate').label}
     danger
     busy={plateReadings.busy}
     onconfirm={() => void confirmRemove()}
     oncancel={() => (removing = null)}
   >
     <p class="text-body text-fg-1">
-      The reading {removing.text} is removed, and no later pass reads this box again.
+      <span class="font-mono">{removing.text}</span>
+      {words.control('not_a_plate').help}
     </p>
   </ConfirmDialog>
 {/if}

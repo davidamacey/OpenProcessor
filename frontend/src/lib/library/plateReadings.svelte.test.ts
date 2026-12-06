@@ -32,6 +32,7 @@ function api(over: Partial<PlateApi> = {}): PlateApi {
     get: vi.fn().mockResolvedValue(answer(reading())),
     correct: vi.fn(),
     reject: vi.fn(),
+    draw: vi.fn(),
     ...over,
   } as PlateApi;
 }
@@ -137,5 +138,38 @@ describe('the readings of the open photo', () => {
     finish(answer(reading({ text: 'A' })));
     expect(await first).toBe(true);
     expect(a.correct).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a plate by its box and text and shows the readings the server answers', async () => {
+    const drawn = reading({ box_id: 'b9', text: 'ZZ-99', source: 'person', tier: null });
+    const draw = vi.fn().mockResolvedValue(answer(reading(), drawn));
+    const store = new PlateReadings(api({ draw }));
+    await store.ensure('p1');
+    store.drawing = true;
+    expect(await store.draw('p1', [0.4, 0.5, 0.5, 0.6], 'ZZ-99')).toBe(true);
+    expect(draw).toHaveBeenCalledWith('p1', {
+      bbox_norm: [0.4, 0.5, 0.5, 0.6],
+      text: 'ZZ-99',
+    });
+    expect(store.readings.map((r) => r.box_id)).toEqual(['b1', 'b9']);
+  });
+
+  it('shows the server sentence when a drawn plate lies on no vehicle', async () => {
+    const draw = vi
+      .fn()
+      .mockRejectedValue(
+        refusal('box_outside_vehicle', 'The box is outside every vehicle.', 422),
+      );
+    const store = new PlateReadings(api({ draw }));
+    await store.ensure('p1');
+    expect(await store.draw('p1', [0, 0, 0.1, 0.1], 'ZZ99')).toBe(false);
+    expect(store.error).toBe('The box is outside every vehicle.');
+  });
+
+  it('stops asking for a box when it is reset', async () => {
+    const store = new PlateReadings(api());
+    store.drawing = true;
+    store.reset();
+    expect(store.drawing).toBe(false);
   });
 });

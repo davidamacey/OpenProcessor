@@ -163,6 +163,12 @@ describe('the chips of the browse terms', () => {
     expect(close.without.identity_text_match).toBeNull();
   });
 
+  it('names the plates to check by the served word and takes the term out', () => {
+    const [t] = term({ identity_text_to_check: true });
+    expect(termText(t!)).toBe('Plate text: To check');
+    expect(t!.without.identity_text_to_check).toBeNull();
+  });
+
   it('shows a grouped filter as one chip that takes it out', () => {
     const [t] = term({ rule: '{"match":"all","rules":[]}' });
     expect(termText(t!)).toBe('Grouped filter');

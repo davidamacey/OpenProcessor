@@ -57,6 +57,16 @@ describe('a plate text in an address', () => {
     ).toBeNull();
   });
 
+  it('reads the plates to check and writes them back, and leaves them out when false', () => {
+    const f = filterOf(url('?identity_text_to_check=true'));
+    expect(f.identity_text_to_check).toBe(true);
+    expect(filterQuery(f)).toBe('identity_text_to_check=true');
+    expect(
+      filterOf(url('?identity_text_to_check=false')).identity_text_to_check,
+    ).toBeNull();
+    expect(filterQuery({ ...NO_FILTER, identity_text_to_check: false })).toBe('');
+  });
+
   it('has no match without a plate', () => {
     expect(filterOf(url('?identity_text_match=exact'))).toEqual(NO_FILTER);
     expect(filterQuery({ ...NO_FILTER, identity_text_match: 'exact' })).toBe('');

@@ -6,14 +6,8 @@
 import type { IdentityTextReading, PhotoIdentityText } from '$contracts/ts/libraryWire';
 
 /** The states of a photo's plate row, as the server names them. */
-export type PlatePhase = 'off' | 'unavailable' | 'pending' | 'done' | 'none_found';
-const PHASES: readonly PlatePhase[] = [
-  'off',
-  'unavailable',
-  'pending',
-  'done',
-  'none_found',
-];
+export type PlatePhase = 'off' | 'pending' | 'done' | 'none_found';
+const PHASES: readonly PlatePhase[] = ['off', 'pending', 'done', 'none_found'];
 
 /** The state of a photo's plate row; a state this build does not know is shown as pending, the
  *  one that asks nothing of the person. */

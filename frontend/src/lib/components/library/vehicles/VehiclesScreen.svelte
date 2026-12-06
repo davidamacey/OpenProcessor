@@ -25,7 +25,9 @@
     type VehicleSort,
   } from '$lib/api_libraryVehicles';
   import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { resolve } from '$app/paths';
+  import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import {
     VEHICLE_SORTS,
@@ -124,7 +126,22 @@
   <PageHeader
     title="Vehicles"
     description="Vehicles found by the plate read in their photos."
-  />
+  >
+    {#snippet actions()}
+      {#if phase === 'ready'}
+        <a
+          class="btn touch:min-h-11"
+          href={resolve(
+            `${libraryHref('/library')}?${filterQuery({ ...NO_FILTER, identity_text_to_check: true })}` as '/',
+          )}
+          title={words.control('to_check').help}
+          data-testid="vehicles-to-check"
+        >
+          {words.control('to_check').label}
+        </a>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
   {#if phase !== 'off'}
     <div

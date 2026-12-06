@@ -430,6 +430,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
         context: 'smart_album:a1',
         order: 'added',
         q: null,
+        language: null,
         example_image_id: null,
         reach: STRIP_REACH,
       });

@@ -1,7 +1,7 @@
 /**
  * The words of text on an object, as the server serves them (`GET {P}/identity_text/words`): the
- * label and help line of every mode, match kind and tier, and the two sentences of an empty
- * screen. A screen holds no word of its own, and an id the answer lacks is shown as its humanised
+ * label and help line of every mode, match kind, tier, plate state, unavailable reason and plate
+ * control, and the two sentences of an empty screen. A screen holds no word of its own, and an id the answer lacks is shown as its humanised
  * id, never hidden. One read serves every screen of a session: `ensure()` asks once, joins a read
  * in flight, and asks again only after a failure.
  */
@@ -39,6 +39,13 @@ export const identityTextWords = {
   tier: (id: string): IdentityTextWord => wordsOf(served?.tiers, id),
   /** How the two readers stand to each other (`agree`, `disagree`, `single`). */
   agreement: (id: string): IdentityTextWord => wordsOf(served?.agreements, id),
+  /** What the plate row of a photo says while it shows no reading (`pending`, `none_found`). */
+  state: (id: string): IdentityTextWord => wordsOf(served?.states, id),
+  /** Why plates cannot be read here, by the served reason id. */
+  unavailable: (reason: string): IdentityTextWord => wordsOf(served?.unavailable, reason),
+  /** A button, chip or switch of the plate screens by its control id; its help is the sentence of
+   *  its confirm. */
+  control: (id: string): IdentityTextWord => wordsOf(served?.controls, id),
   /** Read the words unless they are in; never rejects, a failure is `error`. */
   ensure(): Promise<void> {
     if (served) return Promise.resolve();

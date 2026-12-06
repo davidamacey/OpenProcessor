@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getPhotoReadings: vi.fn(),
   correctReading: vi.fn(),
   rejectReading: vi.fn(),
+  drawReading: vi.fn(),
   getIdentityTextWords: vi.fn(),
 }));
 vi.mock('$lib/api_libraryPlates', () => api);
@@ -196,12 +197,30 @@ describe('PlateTextInPhoto', () => {
   });
 
   it('holds no reading while the photo is pending or has none', async () => {
-    for (const state of ['pending', 'none_found', 'unavailable']) {
+    for (const state of ['pending', 'none_found'] as const) {
       const el = await mounted([], state);
       expect(el.querySelector('[data-testid=plate-readings]')).toBeNull();
+      expect(text(el, 'plate-state')).toBe(WORDS_FIXTURE.states[state]!.label);
       expect(el.querySelector(`[data-state=${state}]`)).not.toBeNull();
     }
     expect(api.getPhotoReadings).not.toHaveBeenCalled();
+  });
+
+  it('offers "Add a plate" in its served words and asks the viewer for a box', async () => {
+    const el = await mounted([reading()]);
+    const add = el.querySelector<HTMLButtonElement>('[data-testid=plate-add]')!;
+    expect(add.textContent?.trim()).toBe(WORDS_FIXTURE.controls.add_plate!.label);
+    expect(plateReadings.drawing).toBe(false);
+    add.click();
+    flushSync();
+    expect(plateReadings.drawing).toBe(true);
+  });
+
+  it('offers "Add a plate" on a photo with no plate found, and not while reading is off', async () => {
+    const none = await mounted([], 'none_found');
+    expect(none.querySelector('[data-testid=plate-add]')).not.toBeNull();
+    const off = await mounted([], 'off');
+    expect(off.querySelector('[data-testid=plate-add]')).toBeNull();
   });
 
   it('shows the server sentence when the readings could not be read', async () => {
