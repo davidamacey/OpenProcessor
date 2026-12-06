@@ -8,6 +8,8 @@
 #                libraries" at start. `ldd` lists each missing one as "not found"
 #                (https://man7.org/linux/man-pages/man1/ldd.1.html).
 #
+# The server finds libtritonserver.so by its RUNPATH ($ORIGIN/../lib) and the backend by the copy the
+# server already loaded, so the check puts that folder on the search path for the backend's ldd.
 # The checks start no GPU work: the image's own entrypoint is replaced by `sh`.
 #
 # Usage: smoke_image_binaries.sh CHECK IMAGE
@@ -35,7 +37,7 @@ check_triton_libs() {
     local out
     # ldd exits 1 for a file it cannot read; the loop's own status carries that through `set -e`
     out="$("$DOCKER_BIN" run --rm --entrypoint sh "$IMAGE" -c \
-        "for f in ${TRITON_BINARIES[*]}; do ldd \"\$f\" || exit 1; done" 2>&1)" || {
+        "export LD_LIBRARY_PATH=/opt/tritonserver/lib:\$LD_LIBRARY_PATH; for f in ${TRITON_BINARIES[*]}; do ldd \"\$f\" || exit 1; done" 2>&1)" || {
             echo "[smoke] FAIL  ldd could not run on ${TRITON_BINARIES[*]} in $IMAGE" >&2
             printf '%s\n' "$out" | sed 's/^/[smoke]   /' >&2
             return 1
