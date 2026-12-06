@@ -16,6 +16,7 @@ from fastapi import Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import status as service
@@ -35,7 +36,7 @@ async def near_duplicate_status(session: DbSessionDep) -> wire.NearDupStatus:
     '/near_duplicates/runs', response_model=wire.NearDupRunStarted, status_code=202, tags=[TAG]
 )
 async def start_near_duplicate_run(
-    session: DbSessionDep, body: wire.NearDupRunRequest
+    session: DbSessionDep, body: wire.NearDupRunRequest, _job_key: JobStartKey = None
 ) -> wire.NearDupRunStarted:
     """Start a full build (`mode` full) or the incremental pass (`incremental`) of one level."""
     return await service.start_run(session, current_project_id(), body, REQUESTER)

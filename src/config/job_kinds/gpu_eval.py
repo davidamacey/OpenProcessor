@@ -15,5 +15,6 @@ KINDS: tuple[JobKind, ...] = (
         soft_limit_s=24 * 3600,
         hard_limit_s=24 * 3600 + 900,
         max_queue_wait_s=24 * 3600,
+        exclusive_group='bakeoff',
     ),
 )

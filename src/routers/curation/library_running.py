@@ -17,6 +17,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import (
@@ -51,7 +52,9 @@ async def get_library_statistics(session: DbSessionDep) -> LibraryStatistics:
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def refresh_library_statistics(session: DbSessionDep) -> JobRefWire:
+async def refresh_library_statistics(
+    session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Count the library again (a job). While one runs, the answer is that running job."""
     return await statistics.start_refresh(session, current_project_id())
 
@@ -88,7 +91,7 @@ async def get_health_report(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def run_health_check(session: DbSessionDep) -> JobRefWire:
+async def run_health_check(session: DbSessionDep, _job_key: JobStartKey = None) -> JobRefWire:
     """Run the check now (a job). While one runs, the answer is that running job."""
     return await health_report.start_run(session, current_project_id())
 

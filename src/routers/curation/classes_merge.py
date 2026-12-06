@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._class_models import ClassMergeRequest
 from src.routers.curation._common import get_class_registry, router
 from src.schemas.curation.classes import ClassMergeDryRun
@@ -50,6 +51,7 @@ async def merge_class(
     payload: ClassMergeRequest,
     session: DbSessionDep,
     dry_run: Annotated[bool, Query(description='Report counts; change nothing.')] = False,
+    _job_key: JobStartKey = None,
 ) -> dict[str, Any] | JSONResponse:
     """Queue the merge of ``source_id`` into ``target_id``: 202 with the ``class_merge`` job.
 

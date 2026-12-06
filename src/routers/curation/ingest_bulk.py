@@ -19,6 +19,7 @@ from src.config.storage import allowed_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._ingest_bulk_models import (
@@ -65,6 +66,7 @@ async def start_bulk_ingest(
     body: BulkIngestRequest,
     session: DbSessionDep,
     registry: RegistryDep,
+    _job_key: JobStartKey = None,
 ) -> BulkIngestRun:
     """Start a run over a folder, manifest, S3 bucket/prefix or registered source, or
     resume the interrupted, canceled or partly failed run of the same source

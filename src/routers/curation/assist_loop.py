@@ -9,9 +9,10 @@ plan, the pins, one loop per project, the lock rule, rollback) live in
 
 from typing import Annotated
 
-from fastapi import Header, Query
+from fastapi import Query
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import IdempotencyKeyHeader
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.schemas.curation.assist_loop import (
@@ -34,7 +35,7 @@ from src.services.curation.list_cursor import CursorError
 async def create_assist_loop(
     body: AssistLoopRequest,
     session: DbSessionDep,
-    idempotency_key: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AssistLoopState:
     """Size an auto-label loop, and queue it unless ``dry_run`` (the default).
 

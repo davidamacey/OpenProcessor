@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
@@ -151,7 +152,9 @@ async def _edit(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def edit_capture_time(body: CaptureTimeRequest, session: DbSessionDep) -> MetadataOpResponse:
+async def edit_capture_time(
+    body: CaptureTimeRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> MetadataOpResponse:
     """Shift the capture time, set the UTC offset, or set the time of the selected photos. The
     file's time stays; a correction is a claim over it. `dry_run` shows a sample before and after;
     more than 200 photos run as a job (`job_id`)."""
@@ -161,7 +164,9 @@ async def edit_capture_time(body: CaptureTimeRequest, session: DbSessionDep) -> 
 @router.post(
     '/library/media/location', response_model=MetadataOpResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def edit_location(body: LocationRequest, session: DbSessionDep) -> MetadataOpResponse:
+async def edit_location(
+    body: LocationRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> MetadataOpResponse:
     """Put the selected photos at a position (409 `location_forbidden` under the `drop` policy)."""
     return await _edit('location', body, body.selection, session, dry_run=body.dry_run)
 
@@ -169,7 +174,9 @@ async def edit_location(body: LocationRequest, session: DbSessionDep) -> Metadat
 @router.post(
     '/library/media/text', response_model=MetadataOpResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def edit_text(body: TextRequest, session: DbSessionDep) -> MetadataOpResponse:
+async def edit_text(
+    body: TextRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> MetadataOpResponse:
     """Set the title and/or caption of the selected photos; an empty string clears a field."""
     return await _edit('text', body, body.selection, session, dry_run=body.dry_run)
 
@@ -177,7 +184,9 @@ async def edit_text(body: TextRequest, session: DbSessionDep) -> MetadataOpRespo
 @router.post(
     '/library/media/keywords', response_model=MetadataOpResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def edit_keywords(body: KeywordsRequest, session: DbSessionDep) -> MetadataOpResponse:
+async def edit_keywords(
+    body: KeywordsRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> MetadataOpResponse:
     """Tag the selected photos with keyword paths (created when missing) and take others off."""
     return await _edit('keywords', body, body.selection, session, dry_run=body.dry_run)
 
@@ -189,7 +198,7 @@ async def edit_keywords(body: KeywordsRequest, session: DbSessionDep) -> Metadat
     dependencies=LIBRARY,
 )
 async def geotag_from_track(
-    track_id: str, body: GeotagRequest, session: DbSessionDep
+    track_id: str, body: GeotagRequest, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> MetadataOpResponse:
     """Place photos that have no position from the track (ExifTool's interpolation and
     extrapolation limits). 404 for a track of another project; 409 `location_forbidden`."""
@@ -206,7 +215,9 @@ async def geotag_from_track(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def export_sidecars(body: SidecarExportRequest, session: DbSessionDep) -> JobRefWire:
+async def export_sidecars(
+    body: SidecarExportRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Queue the export of XMP sidecars of the selected photos, or of every photo a person edited.
     The files are made by ExifTool under the library's derived folder, never beside an original (409
     `sidecars_beside_disabled`); 409 `job_busy` while another export runs. Sidecars are for photos:

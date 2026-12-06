@@ -13,11 +13,12 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from src.config.projects import DEFAULT_SLUG
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import IdempotencyKeyHeader
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._project_deps import (
@@ -96,14 +97,6 @@ async def require_create_clone_source(request: Request, body: CreateProjectReque
     """The same rule for ``clone_settings_from`` of a create."""
     if body.clone_settings_from:
         await require_owned_slug(request, body.clone_settings_from)
-
-
-IdempotencyKey = Annotated[
-    str | None,
-    Header(
-        alias='Idempotency-Key', description='8-200 characters; a repeat answers the first job.'
-    ),
-]
 
 
 @global_router.get('/projects', response_model=ProjectsResponse)
@@ -239,7 +232,7 @@ async def create_project(
     body: CreateProjectRequest,
     response: Response,
     session: DbSessionDep,
-    idempotency_key: IdempotencyKey = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> ProjectLifecycleResponse:
     """Claim the slug and queue the create: **202** with the ``building`` record and the
     ``project_create`` job in ``job_id``. The directories, vector tables and clone run in the job; the

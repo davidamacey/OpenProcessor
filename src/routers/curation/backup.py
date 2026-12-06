@@ -20,6 +20,7 @@ from typing import Annotated
 from fastapi import Query
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation.maintenance import current_state
 from src.routers.curation.projects import global_router
@@ -102,7 +103,9 @@ async def list_restore_points(
 @global_router.post(
     '/backup/targets/{target_id}/run', response_model=JobRefWire, status_code=202, tags=[TAG]
 )
-async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
+async def run_backup_now(
+    session: DbSessionDep, target_id: str, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Back up this target now, as a job. While a backup job already runs, the answer is that job."""
     return await targets.start_run(session, target_id)
 
@@ -111,7 +114,7 @@ async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
     '/backup/targets/{target_id}/verify', response_model=JobRefWire, status_code=202, tags=[TAG]
 )
 async def verify_backup_now(
-    session: DbSessionDep, target_id: str, body: BackupVerifyRequest
+    session: DbSessionDep, target_id: str, body: BackupVerifyRequest, _job_key: JobStartKey = None
 ) -> JobRefWire:
     """Check a backup; `run_id` names it, `null` is the newest. `mode` `restore` (the default) restores it on a
     scratch server and counts what came back; `check` reads the repository's data, the same share as the
@@ -121,7 +124,9 @@ async def verify_backup_now(
 
 
 @global_router.post('/backup/restore', response_model=JobRefWire, status_code=202, tags=[TAG])
-async def start_restore(session: DbSessionDep, body: RestoreRequest) -> JobRefWire:
+async def start_restore(
+    session: DbSessionDep, body: RestoreRequest, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Restore the library to a restore point, as a job: it prepares a copy beside the live library while the
     app is read-only, then switches to it. 422 when `confirm` is not the point's served phrase; 404 for an
     unknown target or point; 409 while another backup job runs. A refusal found by the job (a restore under way,
@@ -130,7 +135,7 @@ async def start_restore(session: DbSessionDep, body: RestoreRequest) -> JobRefWi
 
 
 @global_router.post('/backup/restore/undo', response_model=JobRefWire, status_code=202, tags=[TAG])
-async def undo_restore(session: DbSessionDep) -> JobRefWire:
+async def undo_restore(session: DbSessionDep, _job_key: JobStartKey = None) -> JobRefWire:
     """Put the library back as it was before the last restore, as a job: the app turns read-only and the kept
     library is switched back in; the restored one is removed. 404 when no library is kept; 409 while another
     backup job runs. A restore under way fails the job with its served sentence."""
@@ -140,7 +145,9 @@ async def undo_restore(session: DbSessionDep) -> JobRefWire:
 @global_router.post(
     '/backup/restore/discard_previous', response_model=JobRefWire, status_code=202, tags=[TAG]
 )
-async def discard_previous_library(session: DbSessionDep) -> JobRefWire:
+async def discard_previous_library(
+    session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Free the space of the library kept from before the last restore, as a job; the restore can no longer be
     undone. 404 when no library is kept; 409 while another backup job runs."""
     return await finish.start_finish(session, 'discard_previous')

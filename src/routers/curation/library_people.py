@@ -19,6 +19,7 @@ from fastapi import Depends, HTTPException, Query, Response
 from src.config.project_context import current_project_id
 from src.core.cache_headers import KEYED_PRIVATE
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.db.session import async_session_factory
 from src.routers.curation._common import router
@@ -110,7 +111,9 @@ async def merge_people(body: PeopleMergeRequest) -> Person:
     tags=[TAG],
     dependencies=FACES_ON,
 )
-async def start_grouping_run(body: GroupingRunRequest, session: DbSessionDep) -> JobRefWire:
+async def start_grouping_run(
+    body: GroupingRunRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Queue a grouping run: `full` regroups every face into people, `incremental` places the faces
     ingest left pending. Named people and the answers a person gave are kept. 409 `job_busy` while
     one runs."""
@@ -159,7 +162,7 @@ async def patch_person(person_id: str, body: PersonPatch) -> Person:
 @router.post(
     '/library/people/purge', response_model=ForgetResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def purge_faces(body: ForgetRequest) -> ForgetResponse:
+async def purge_faces(body: ForgetRequest, _job_key: JobStartKey = None) -> ForgetResponse:
     """Remove every face and person face recognition found in this library: the "Remove faces found so
     far" of a library whose face recognition is off. A dry run serves the face count (`n_faces`) the
     person confirms by sending it back as `confirm_count`; without `dry_run` the answer carries the
@@ -237,7 +240,9 @@ async def split_person(person_id: str, body: SplitRequest) -> SplitResponse:
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def forget_person(person_id: str, body: ForgetRequest) -> ForgetResponse:
+async def forget_person(
+    person_id: str, body: ForgetRequest, _job_key: JobStartKey = None
+) -> ForgetResponse:
     """Forget a person: its faces and their vectors and files go, the photos and their other faces
     stay, and the smart albums that name it stop matching. `dry_run` answers the counts; the write
     needs `confirm_count` (the face count seen, 409 `confirm_mismatch` when it changed) and answers

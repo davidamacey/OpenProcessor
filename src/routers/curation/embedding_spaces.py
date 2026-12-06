@@ -11,10 +11,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, Header, Query
+from fastapi import Depends, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import IdempotencyKeyHeader, JobStartKey
 from src.domain.display_names import (
     RUN_MODE_LABELS,
     RUN_STATUS_LABELS,
@@ -61,12 +62,6 @@ from src.services.jobs.service import rejection
 if TYPE_CHECKING:
     from src.services.embedding_spaces.reindex_runs import LatestRun
 
-IdempotencyKey = Annotated[
-    str | None,
-    Header(
-        alias='Idempotency-Key', description='8-200 characters; a repeat answers the first job.'
-    ),
-]
 TargetQuery = Annotated[
     Target, Query(description='The target of the space (item, box, frame, face).')
 ]
@@ -235,7 +230,7 @@ async def register_embedding_space(
     body: EmbeddingSpaceRegisterRequest,
     session: DbSessionDep,
     capacity: CapacityDep,
-    idempotency_key: IdempotencyKey = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> EmbeddingSpaceStartResponse:
     """Register a candidate space and start its build. 409 `embedding_space_exists`, 422
     `embedding_model_unavailable`, 409 `embedding_capacity_unknown` when the subject count cannot be read."""
@@ -265,7 +260,7 @@ async def build_embedding_space(
     body: EmbeddingBuildRequest,
     session: DbSessionDep,
     capacity: CapacityDep,
-    idempotency_key: IdempotencyKey = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> EmbeddingSpaceStartResponse:
     """Re-start a failed or canceled build, or backfill documents a ready space lacks. 409
     `job_busy` while another job works on the space."""
@@ -317,7 +312,7 @@ async def promote_embedding_space(
     tags=['Embedding'],
 )
 async def retire_embedding_space(
-    space_key: str, target: TargetQuery, session: DbSessionDep
+    space_key: str, target: TargetQuery, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> EmbeddingSpaceStartResponse:
     """Retire an optional space and queue its `clear` run. The primary cannot be retired."""
     result = await start.retire_and_clear(

@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
@@ -73,7 +74,7 @@ async def set_stack_top(session: DbSessionDep, group_id: str, body: StackTopRequ
     dependencies=LIBRARY,
 )
 async def keep_stack_top(
-    session: DbSessionDep, group_id: str, body: StackKeepTopRequest
+    session: DbSessionDep, group_id: str, body: StackKeepTopRequest, _job_key: JobStartKey = None
 ) -> LibraryOpResponse:
     """Move the other photos of the stack to the trash as one operation (`op_id` undoes it); no source
     file is touched. `dry_run` counts them."""
@@ -90,7 +91,9 @@ async def make_stack(session: DbSessionDep, body: StackMakeRequest) -> Stack:
 @router.delete(
     '/library/stacks/{group_id}', response_model=LibraryOpResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def unstack(session: DbSessionDep, group_id: str) -> LibraryOpResponse:
+async def unstack(
+    session: DbSessionDep, group_id: str, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Break the stack: its photos are never grouped together again by a duplicate run. One operation
     (`op_id` undoes it). 422 `stack_too_large` for a stack of more than 30 photos."""
     return await stacks.unstack(session, current_project_id(), group_id)

@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.library_points import PointsInstallRequest, PointsStatus
 from src.services.library import points_job
@@ -34,7 +35,9 @@ async def get_library_points(session: DbSessionDep) -> PointsStatus:
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def install_library_points(session: DbSessionDep, body: PointsInstallRequest) -> PointsStatus:
+async def install_library_points(
+    session: DbSessionDep, body: PointsInstallRequest, _job_key: JobStartKey = None
+) -> PointsStatus:
     """Download and load the data set as a job, for the countries named or the whole world. While an install
     runs anywhere in the deployment, the answer is 409 with a sentence."""
     try:

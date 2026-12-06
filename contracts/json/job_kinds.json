@@ -345,7 +345,7 @@
     {
       "api_scopes": [],
       "auto_resume": false,
-      "exclusive_group": null,
+      "exclusive_group": "bakeoff",
       "exclusive_scope": "",
       "gpu_affinity": "none",
       "hard_limit_s": 87300,
@@ -2351,7 +2351,7 @@
         "curation.write"
       ],
       "auto_resume": false,
-      "exclusive_group": null,
+      "exclusive_group": "train",
       "exclusive_scope": "",
       "gpu_affinity": "none",
       "hard_limit_s": 260100,
@@ -2371,7 +2371,7 @@
     {
       "api_scopes": [],
       "auto_resume": false,
-      "exclusive_group": null,
+      "exclusive_group": "vlm_label_batch",
       "exclusive_scope": "",
       "gpu_affinity": "none",
       "hard_limit_s": 11700,

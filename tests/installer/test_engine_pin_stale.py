@@ -227,3 +227,31 @@ def test_the_summary_lists_a_stale_group_with_its_repair_command_not_as_failed(
     assert 'STALE model groups' in out
     assert 'rebuild: ./openprocessor models repair --only ocr' in out
     assert 'Failed model groups' not in out
+
+
+def _export_image_lines(tmp_path: Path, bash, docker_stub: str) -> str:
+    (tmp_path / '.install').mkdir(exist_ok=True)
+    return bash(
+        f'source {REPO_ROOT / "scripts/lib/install_summary.sh"}; OP_DIR="{tmp_path}"; '
+        f'{docker_stub}; '
+        'read_env_var() { echo 1; }; log_step() { :; }; _short_ref() { echo r; }; '
+        '_has_tier() { return 1; }; is_loopback_ipv4() { return 0; }; log_warn() { :; }; '
+        'OP_REAL_DIR=/x; INSTALL_REF=r; RESOLVED_MODE=m; IMAGE_MODE=i; OP_PROJECT=p; '
+        'SELECTED_TIERS=core; HEALTH_RESULT=ok; OP_IMAGE_REPO=r; OP_IMAGE_TAG=t; '
+        'OP_WITH_MONITORING=0; OP_DOCS_URL=; OP_BIND_ADDRESS=127.0.0.1; OP_NO_START=0; '
+        'print_summary localhost'
+    ).stdout
+
+
+def test_the_summary_prints_the_space_removing_the_export_image_frees(tmp_path: Path, bash) -> None:
+    out = _export_image_lines(
+        tmp_path, bash, 'docker() { [ "$1 $2" = "image inspect" ] && echo 12884901888; }'
+    )
+    assert 'docker image rm 1' in out
+    assert 'frees about 12.0 GB' in out
+
+
+def test_the_summary_still_names_the_command_when_the_size_is_unknown(tmp_path: Path, bash) -> None:
+    out = _export_image_lines(tmp_path, bash, 'docker() { return 1; }')
+    assert 'docker image rm 1' in out
+    assert 'frees about' not in out

@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from src.config.curation_accessors import base_curation_config
 from src.core.auth import Principal, PrincipalDep, current_principal, request_context
+from src.core.job_start_key import JobStartKey
 from src.domain.share_words import ACTIVITY_PAGE
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common_models import CacheKeyQ
@@ -388,6 +389,7 @@ async def post_shared_copy(
     body: SharedCopy,
     principal: PrincipalDep,
     response: Response,
+    _job_key: JobStartKey = None,
 ) -> JobRefWire:
     """Copy photos of your own library into the album (a contributor or an editor). The job reads each photo under
     your library's own rules, never copies one the album's library already holds, and answers how many photos were

@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Header, HTTPException, Query
+from fastapi import HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import IdempotencyKeyHeader
 from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._cursor_params import cursor_refused
 from src.schemas.curation.config_common import JobRefWire
@@ -34,12 +35,6 @@ from src.services.curation.list_cursor import CursorError
 
 TAG = 'Text on objects'
 PageParams = Annotated[PageQuery, Query()]
-IdempotencyKey = Annotated[
-    str | None,
-    Header(
-        alias='Idempotency-Key', description='8-200 characters; a repeat answers the first job.'
-    ),
-]
 
 
 @router.get('/identity_text/groups', response_model=IdentityTextGroups, tags=[TAG])
@@ -67,7 +62,7 @@ async def reread_region_text(
     session: DbSessionDep,
     body: RegionTextRereadRequest,
     _profile: RegionProfileDep,
-    idempotency_key: IdempotencyKey = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> JobRefWire:
     """Read the text of the accepted stored boxes of the items the filter keeps, with the OCR reader
     of the active region profile, boxes a person or an import validated included. It writes only
@@ -90,7 +85,7 @@ async def vote_region_text(
     session: DbSessionDep,
     body: RegionTextVoteRequest,
     _profile: RegionProfileDep,
-    idempotency_key: IdempotencyKey = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> JobRefWire:
     """Vote again over the photos of one object, by the method and basis of the active region
     profile (the method `off` writes nothing). A reading a person typed decides its group. 409

@@ -7236,6 +7236,26 @@
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -8195,6 +8215,28 @@
       "post": {
         "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_persons_cluster_post",
+        "parameters": [
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "responses": {
           "202": {
             "content": {
@@ -8205,6 +8247,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -8281,6 +8333,26 @@
               "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -10428,6 +10500,26 @@
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -11252,6 +11344,28 @@
       "post": {
         "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_v1_persons_cluster_post",
+        "parameters": [
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "responses": {
           "202": {
             "content": {
@@ -11262,6 +11376,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -11340,6 +11464,26 @@
               "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
             }
           }
         ],

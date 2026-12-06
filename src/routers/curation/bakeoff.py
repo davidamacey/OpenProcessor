@@ -48,6 +48,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.core.logging import get_logger
 from src.routers.curation._common import router
 from src.schemas.bakeoff.datasets import EvalDataset, EvalDatasetList
@@ -214,7 +215,9 @@ async def bakeoff_baseline_models(profile: str | None = None) -> BaselineModelLi
 
 
 @router.post('/bakeoff/run', response_model=BakeoffRunAccepted)
-async def bakeoff_run(payload: BakeoffRunRequest, session: DbSessionDep) -> BakeoffRunAccepted:
+async def bakeoff_run(
+    payload: BakeoffRunRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> BakeoffRunAccepted:
     """Start a comparison as a ``bakeoff`` job for the evaluator worker.
 
     Order: resolve + validate (400/422) -> ``status.json`` ``queued`` -> ``start_job`` (the job

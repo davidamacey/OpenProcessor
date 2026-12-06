@@ -22,7 +22,12 @@ print_summary() {
     export_ref="$(read_env_var "$ENV_FILE" OP_EXPORT_IMAGE || true)"
     [[ -n "$export_ref" ]] || export_ref="${OP_IMAGE_REPO}/openprocessor-export:${OP_IMAGE_TAG}"
     echo "  export image: ${export_ref}"
-    echo "                kept for re-exports (models repair, export); to reclaim its disk space: docker image rm ${export_ref}"
+    local export_bytes frees=""
+    export_bytes="$(docker image inspect --format '{{.Size}}' "$export_ref" 2>/dev/null || true)"
+    if [[ "$export_bytes" =~ ^[0-9]+$ ]]; then
+        frees=" (frees about $(awk -v b="$export_bytes" 'BEGIN { printf "%.1f GB", b / 1073741824 }'))"
+    fi
+    echo "                kept for re-exports (models repair, export); to reclaim its disk space: docker image rm ${export_ref}${frees}"
     echo ""
     echo "  URLs:"
     echo "    API docs    http://${h}:${api}/docs"

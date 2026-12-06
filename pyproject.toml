@@ -412,6 +412,7 @@ exempt-modules = [
     "fastapi",                                   # UploadFile, Request, ... in handler signatures
     "src.domain.region_text",                    # TextMatch: FastAPI evaluates Query annotations
     "src.core.db_session",                       # DbSessionDep
+    "src.core.job_start_key",                    # JobStartKey, IdempotencyKeyHeader
     "src.core.dependencies",                     # dependency aliases
     "src.routers.curation._item_filter_params",  # ItemFilterQuery
     "src.routers.curation._image_query_params",  # ImageViewQuery

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.routers.curation._accept_machine_models import AcceptMachineRequest
 from src.routers.curation._common import RegistryDep, router
@@ -69,6 +70,7 @@ async def undo_op(
     op_id: str,
     payload: LabelOpUndoRequest,
     session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> Any:
     """Undo a bulk label or move: every claim the operation made is withdrawn, item by item.
 
@@ -99,6 +101,7 @@ async def adopt_detector(
     payload: AdoptDetectorRequest,
     registry: RegistryDep,
     session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> Any:
     """Give the items the detector named but nobody classed that class, as an undoable operation.
 
@@ -165,6 +168,7 @@ async def accept_machine(
     payload: AcceptMachineRequest,
     registry: RegistryDep,
     session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> Any:
     """Validate the machine's class on every item whose label clears a bar, as an undoable operation.
 

@@ -12,6 +12,7 @@ after the host command ran and a probe recorded the new model root.
 from __future__ import annotations
 
 from src.config.env import env_optional_str, env_str
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._vlm_endpoint_models import (
     CATALOG_STATUS_LABELS,
@@ -103,7 +104,9 @@ async def get_local_vlm() -> VlmLocalStatus:
 @global_router.post(
     '/vlm/local/select', response_model=VlmLocalStatus, status_code=202, tags=['VLM']
 )
-async def select_local_vlm(payload: VlmLocalSelectRequest) -> VlmLocalStatus:
+async def select_local_vlm(
+    payload: VlmLocalSelectRequest, _job_key: JobStartKey = None
+) -> VlmLocalStatus:
     """Record the desired local model (202): the host applies it with
     ``openprocessor vlm use <id>`` (``restart_required`` says so)."""
     local = await _local_status()

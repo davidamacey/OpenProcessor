@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import HTTPException, Query
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.routers.curation._vlm_route_models import VlmBatchAccepted, VlmLabelBatchRequest
 from src.routers.curation.pipeline_params import ACKNOWLEDGE_EXTERNAL_DESC, VLM_DESC
@@ -61,6 +62,7 @@ async def vlm_label_batch(
     session: DbSessionDep,
     vlm: Annotated[str | None, Query(description=VLM_DESC)] = None,
     acknowledge_external: Annotated[bool, Query(description=ACKNOWLEDGE_EXTERNAL_DESC)] = False,
+    _job_key: JobStartKey = None,
 ) -> dict[str, Any]:
     """Queue up to 64 crops for the VLM; answers 202 with the job id.
 

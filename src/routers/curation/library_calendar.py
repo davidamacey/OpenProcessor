@@ -23,6 +23,7 @@ from starlette.datastructures import UploadFile
 
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.core.wire_json import WireRoute
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
@@ -274,7 +275,9 @@ async def patch_calendar_sources(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def sync_calendar_account(account_id: str, session: DbSessionDep) -> JobRefWire:
+async def sync_calendar_account(
+    account_id: str, session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Sync the account's switched-on calendars now (the 15-minute tick starts the same job). 409
     `calendar_needs_reauth` until the person reconnects, 409 `job_busy` while one of its syncs runs."""
     return await sources.start_sync(session, current_project_id(), account_id)

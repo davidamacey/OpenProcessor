@@ -14,6 +14,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._cursor_params import CursorQ
 from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
@@ -135,7 +136,9 @@ async def get_person_links(person_id: str) -> PersonLinks:
     response_model=JobRefWire,
     dependencies=FACES_ON,
 )
-async def find_person_links(person_id: str, session: DbSessionDep) -> JobRefWire:
+async def find_person_links(
+    person_id: str, session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Queue the search for this person in the libraries shared with you. 409 `job_busy` while it runs."""
     return await people.start_find(session, current_project_id(), person_id)
 
@@ -287,7 +290,7 @@ async def get_link_uploads(link_id: str) -> LinkUploads:
 @router.delete(
     '/shares/links/{link_id}/uploads', response_model=LibraryOpResponse, dependencies=OWNER_ONLY
 )
-async def delete_link_uploads(link_id: str) -> LibraryOpResponse:
+async def delete_link_uploads(link_id: str, _job_key: JobStartKey = None) -> LibraryOpResponse:
     """Move every photo the link's guests added to the trash, as one operation that can be undone (`op_id`);
     more than 200 photos run as a job (`job_id`). The photos stay in the album until the trash is emptied."""
     return await uploads.remove_link_uploads(current_project_id(), link_id)

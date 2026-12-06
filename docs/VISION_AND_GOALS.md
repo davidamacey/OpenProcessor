@@ -151,8 +151,9 @@ Decided by the owner on 2026-11-15:
   moves its work by exporting and importing labelled datasets.
 - **Accounts and sign-in, no internet hardening.** The API asks who is calling on every route
   but the public ones. It still stays unpublished beyond loopback, a LAN or a private network.
-- **A trained model is kept when a photo of its training set is erased later;** the missing
-  photo is recorded.
+- **A trained model is kept when a photo of its training set is erased later,** and so is
+  the copy of that photo the model saw; the erase dialog says how many stay and in which
+  projects (owner decision of 17 November, replacing the earlier "record the missing photo").
 
 Still not shipped in any release:
 

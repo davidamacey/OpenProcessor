@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from src.config.faces import require_faces
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.core_binding import bind_core
 from src.services import core_people
 
@@ -185,7 +186,7 @@ class DeleteResponse(BaseModel):
 
 
 @router.post('/cluster', response_model=ClusterAccepted, status_code=202)
-async def cluster_faces() -> ClusterAccepted:
+async def cluster_faces(_job_key: JobStartKey = None) -> ClusterAccepted:
     """
     Queue the grouping of every indexed face into persons.
 
@@ -316,6 +317,7 @@ async def delete_person(
             description='If true, erase the faces with the person. If false, they stay unassigned.'
         ),
     ] = False,
+    _job_key: JobStartKey = None,
 ) -> DeleteResponse:
     """
     Delete a person; the work is a queued erasure job (202).

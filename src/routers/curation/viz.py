@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 from src.config.env import env_bool, env_int
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._latest_job_models import VizProjectionCancelResponse, VizProjectionState
@@ -70,6 +71,7 @@ async def viz_projection_rebuild(
     session: DbSessionDep,
     scope: str = Query('residual', pattern='^(residual|cluster)$'),
     cluster_uid: uuid.UUID | None = Query(None),
+    _job_key: JobStartKey = None,
 ) -> Any:
     """Queue the UMAP-viz fit job. Never fits inline: answers `202` with the job's state (`409
     job_busy` while one is active); poll ``GET {prefix}/viz/projection/status``."""

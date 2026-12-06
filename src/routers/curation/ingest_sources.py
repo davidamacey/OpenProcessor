@@ -19,6 +19,7 @@ from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -377,7 +378,7 @@ async def resolve_bulk_source(body: BulkIngestRequest) -> IngestSource:
     status_code=202,
 )
 async def run_ingest_source(
-    source_id: str, session: DbSessionDep, registry: RegistryDep
+    source_id: str, session: DbSessionDep, registry: RegistryDep, _job_key: JobStartKey = None
 ) -> BulkIngestRun:
     """Run now: scan the source and ingest what is new, or resume its interrupted run."""
     return await start_run_now(session, await _load(source_id), registry)

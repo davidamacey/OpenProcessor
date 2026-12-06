@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from src.config.batch_sync import batch_sync_max
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._batch_job_models import BatchJobAccepted
 from src.routers.curation._class_models import ResolveNewClassRequest, ResolveNewClassResponse
 from src.routers.curation._common import get_class_registry, router
@@ -97,6 +98,7 @@ async def resolve_new_class_proposal(
     payload: ResolveNewClassRequest,
     session: DbSessionDep,
     dry_run: bool = Query(False, description='Report the match without writing or creating.'),
+    _job_key: JobStartKey = None,
 ) -> ResolveNewClassResponse | JSONResponse:
     """Bulk-resolve every new-class queue item proposing ``label`` — the
     same selection ``GET /review/new_class_proposals`` and its summary use

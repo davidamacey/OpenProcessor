@@ -15,6 +15,7 @@ from fastapi import Depends, Query
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -52,7 +53,9 @@ async def list_library_quarantine(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def restore_library_quarantine(body: QuarantineRestoreRequest) -> LibraryOpResponse:
+async def restore_library_quarantine(
+    body: QuarantineRestoreRequest, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Put quarantined files back where they were (the same bytes, checked by SHA-256) and bring their
     photos back: each file is queued in its source and the source's run starts, so no walk is needed.
     A file that cannot move back stays in quarantine and counts under `changes.refused`."""

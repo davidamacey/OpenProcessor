@@ -204,6 +204,7 @@ async def start_run(
         TRAIN_KIND,
         project,
         params=params,
+        scope=f'{prepared.model_family}:{prepared.model_size}:{prepared.profile}',
         requested_by=requested_by,
         with_rows=with_rows,
     )

@@ -18,6 +18,7 @@ from fastapi import Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.services.curation.assist.apply import apply_proposal
@@ -79,6 +80,7 @@ async def create_assist_run(
     body: AssistRunRequest,
     session: DbSessionDep,
     response: Response,
+    _job_key: JobStartKey = None,
 ) -> AssistRunState:
     """Plan an assist run, and queue it unless ``dry_run`` (the default).
 

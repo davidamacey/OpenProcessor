@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
@@ -128,7 +129,9 @@ async def _members(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def add_album_photos(album_id: str, body: TrashRequest) -> LibraryOpResponse:
+async def add_album_photos(
+    album_id: str, body: TrashRequest, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Add a selection to the end of the album, as one operation `album_add`; a photo already in it is
     left alone. More than 200 photos run as a job (`job_id`)."""
     return await _members(album_id, 'add', body)
@@ -140,7 +143,9 @@ async def add_album_photos(album_id: str, body: TrashRequest) -> LibraryOpRespon
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def remove_album_photos(album_id: str, body: TrashRequest) -> LibraryOpResponse:
+async def remove_album_photos(
+    album_id: str, body: TrashRequest, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Take a selection out of the album, as one operation `album_remove`. More than 200 photos run
     as a job (`job_id`)."""
     return await _members(album_id, 'remove', body)

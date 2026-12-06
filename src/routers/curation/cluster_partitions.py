@@ -15,6 +15,7 @@ from fastapi import Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.routers.curation._common import router
@@ -47,7 +48,9 @@ def _view(row: PartitionRow) -> ClusterPartitionView:
 
 
 @router.post('/clusters/runs', response_model=ClusterRunAccepted, status_code=202)
-async def start_cluster_run(session: DbSessionDep, body: ClusterRunRequest) -> ClusterRunAccepted:
+async def start_cluster_run(
+    session: DbSessionDep, body: ClusterRunRequest, _job_key: JobStartKey = None
+) -> ClusterRunAccepted:
     """Queue a clustering run for a target; 409 `job_busy` while one for that space is active."""
     space = await embedding_space(_TARGETS[body.target])
     started = await start_run(
@@ -85,7 +88,7 @@ async def get_cluster_partition(
 
 @router.put('/clusters/activation', response_model=ClusterActivationAccepted, status_code=202)
 async def activate_cluster_partition(
-    session: DbSessionDep, body: ClusterActivationRequest
+    session: DbSessionDep, body: ClusterActivationRequest, _job_key: JobStartKey = None
 ) -> ClusterActivationAccepted:
     """Activate a ready partition; 409 `partition_conflict` if the serving partition or revision moved."""
     project = current_project_id()

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.config.batch_sync import batch_sync_max
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.domain.claim_kinds import ClaimKind
 from src.routers.curation._batch_job_models import BatchJobAccepted
 from src.routers.curation._common import RegionProfileDep, router
@@ -71,7 +72,10 @@ async def undo_crop_region(crop_id: str, _profile: RegionProfileDep) -> dict[str
     },
 )
 async def undo_crop_regions(
-    payload: CropRegionUndoBatchRequest, session: DbSessionDep, _profile: RegionProfileDep
+    payload: CropRegionUndoBatchRequest,
+    session: DbSessionDep,
+    _profile: RegionProfileDep,
+    _job_key: JobStartKey = None,
 ) -> CropUndoBatchResponse | JSONResponse:
     """Batch form of ``POST /crops/{crop_id}/region/undo`` — undo a bulk
     region write by passing the same ``crop_ids``. Each crop is stepped back
