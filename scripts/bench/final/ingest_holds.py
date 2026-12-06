@@ -56,7 +56,7 @@ from ch4_live_api import ApiError, LiveApi  # sibling scripts, not packages
 from ch4_load_library import ensure_source, project_row
 
 from scripts.bench.final.stitch import MAX_HOLD_S, mean_cores
-from scripts.bench.scale_run import take_sample
+from scripts.bench.footprint.sample import take_sample
 from scripts.lib import api_auth
 
 
@@ -215,7 +215,7 @@ def gpu_use(prefix: str, gpus: Sequence[int]) -> dict[str, Any]:
 
 class HoldSampler(threading.Thread):
     """Samples the host, the cards and the stack's containers every ``every`` seconds while a hold
-    runs: ``take_sample`` of ``scripts/bench/scale_run.py`` (nvidia-smi, /proc, docker stats) plus who
+    runs: ``take_sample`` of ``scripts/bench/footprint/sample.py`` (NVML, /proc, cgroups) plus who
     uses the chosen cards."""
 
     def __init__(

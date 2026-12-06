@@ -1,0 +1,42 @@
+# Footprint bars (plan docs/design/deployment_profiles_plan.md section 11.1). Every value below is a PROPOSAL until lane 10
+# measures it and the coordinator confirms it (status proposed -> measured). status report: printed, never fails.
+# Not here (checked by their own tests or by hand): /ready across an idle unload, engine build time, capability rows for off features.
+footprint	card	metric	op	value	status
+tiny	-	always_on_containers	le	10	proposed
+tiny	-	stack_rest_gib	le	4.5	proposed
+tiny	-	stack_peak_gib	le	6.0	proposed
+tiny	-	vm_floor_min_mem_available_mib	ge	1024	proposed
+tiny	-	library_photos	ge	10000	proposed
+tiny	-	timeline_photos_p95_ms	le	500	proposed
+tiny	-	search_p95_ms	le	1500	proposed
+tiny	-	people_p95_ms	le	500	proposed
+tiny	-	periodic_wait_p95_s	le	30	proposed
+tiny	-	valkey_peak_pct_of_max	le	50	proposed
+tiny	-	failed_photos	le	0	proposed
+small	-	always_on_containers	le	10	proposed
+small	-	stack_rest_gib	le	6.5	proposed
+small	-	stack_peak_gib	le	10	proposed
+small	-	vm_floor_min_mem_available_mib	ge	1024	proposed
+small	-	library_photos	ge	50000	proposed
+small	-	timeline_photos_p95_ms	le	300	proposed
+small	-	search_p95_ms	le	800	proposed
+small	-	people_p95_ms	le	300	proposed
+small	-	periodic_wait_p95_s	le	30	proposed
+small	-	valkey_peak_pct_of_max	le	50	proposed
+small	-	failed_photos	le	0	proposed
+tiny	3.2	vram_peak_gib	le	3.2	proposed
+tiny	3.2	photos_per_min	ge	0	report
+small	12	vram_peak_gib	le	10.5	proposed
+small	8	vram_peak_gib	le	7.0	proposed
+small	12	photos_per_min	ge	60	proposed
+small	8	photos_per_min	ge	40	proposed
+standard	-	stack_rest_gib	le	12	proposed
+standard	-	always_on_containers	le	0	report
+standard	-	stack_peak_gib	le	0	report
+standard	-	vm_floor_min_mem_available_mib	ge	0	report
+standard	-	vram_peak_gib	le	0	report
+standard	-	photos_per_min	ge	0	report
+standard	-	timeline_photos_p95_ms	le	0	report
+standard	-	search_p95_ms	le	0	report
+standard	-	people_p95_ms	le	0	report
+standard	-	failed_photos	le	0	proposed

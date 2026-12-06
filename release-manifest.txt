@@ -33,6 +33,7 @@ scripts/lib/trt_engine_batch.tsv
 scripts/lib/vlm_catalog.sh
 scripts/lib/vlm_switch.sh
 scripts/lib/image_keys.sh
+scripts/lib/footprint.sh
 scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
 scripts/lib/cropwright_access.sh
