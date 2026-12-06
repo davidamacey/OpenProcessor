@@ -54,15 +54,23 @@ async def test_label_batch_answers_with_a_job_and_queues_one_row(pg, bound, prod
     assert producer.sent() == [out['job_id']]
 
 
-async def test_a_second_label_batch_while_one_is_active_is_not_blocked_but_a_broker_outage_is_503(
+async def test_a_second_label_batch_while_one_is_active_is_409_and_a_broker_outage_is_503(
     pg, bound, producer, wakes
 ):
-    await _label(['a'])
-    await _label(['b'])  # no exclusivity: both queued
-    assert len(producer.sent()) == 2
+    first = await _label(['a'])
+    with pytest.raises(RequestRejectedError) as busy:  # one active label batch per project
+        await _label(['b'])
+    assert (busy.value.status_code, busy.value.detail['error']) == (409, 'job_busy')
+    assert busy.value.detail['active_job_id'] == first['job_id']
+    assert producer.sent() == [first['job_id']]
+    sql(
+        pg,
+        "UPDATE jobs SET status = 'cancelled', finished_at = now() WHERE id = %s",
+        first['job_id'],
+    )
     producer.fail_send = True
     with pytest.raises(RequestRejectedError) as down:
         await _label(['c'])
     assert (down.value.status_code, down.value.detail['error']) == (503, 'queue_unavailable')
     states = sql(pg, 'SELECT status FROM jobs WHERE project_id = %s ORDER BY created_at', bound)
-    assert [s[0] for s in states] == ['queued', 'queued', 'failed']
+    assert [s[0] for s in states] == ['cancelled', 'failed']
