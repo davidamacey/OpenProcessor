@@ -1,0 +1,33 @@
+Places of interest: licence note
+================================
+
+What this is
+------------
+A list of landmarks (parks, museums, stations, historic sites and similar classes) with a name, a class,
+a position and a country, filtered from the places theme of Overture Maps (https://overturemaps.org) to
+rows with a confidence of at least 0.5 that are not permanently closed. OpenProcessor uses it to name
+the nearest landmark within 100 metres of a photo, offline.
+
+Credit
+------
+Places of interest by the Overture Maps Foundation (https://overturemaps.org), from Meta, Microsoft,
+Foursquare and other sources. Attribution page: https://docs.overturemaps.org/attribution/
+
+Licences of the sources in this file
+------------------------------------
+The places theme has no licence of its own; each row keeps the licence of its source. The file holds only
+rows from these three, and no ODbL (share-alike) data:
+
+* CDLA Permissive 2.0 (Meta, Microsoft, PinMeTo and others), https://cdla.dev/permissive-2-0/
+  Pass the agreement text on with shared data (this note names it); no attribution, no share-alike.
+* Apache License 2.0 (Foursquare), https://www.apache.org/licenses/LICENSE-2.0
+  The notice of Foursquare's rows is NOTICE.txt in this folder; it must travel with the data.
+  Foursquare's rows were transformed to the Overture schema by Overture and filtered here.
+* CC0 1.0 (AllThePlaces), https://creativecommons.org/publicdomain/zero/1.0/
+
+None of them asks you to share your photos or your server.
+
+Checks
+------
+SHA256SUMS lists every file of this release asset set; the manifest names the SHA-256 of the data file
+and of NOTICE.txt, which OpenProcessor checks before it loads anything.

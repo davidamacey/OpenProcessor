@@ -90,6 +90,11 @@ _YOLO = (
     'Ultralytics YOLO11s, NMS-free end-to-end export, https://github.com/ultralytics/ultralytics. '
     'AGPL-3.0: the source of OpenProcessor, which builds and serves this model, is the corresponding source.'
 )
+_YOLO26 = (
+    'Ultralytics YOLO26 small (yolo26s.pt), NMS-free end-to-end export for the video engine (export/video_models.py), '
+    'https://github.com/ultralytics/ultralytics. AGPL-3.0: the source of OpenProcessor, which builds and '
+    'serves this model, is the corresponding source. The labels.txt beside it is the COCO class list.'
+)
 _DETECTOR = (
     'OpenProcessor licence plate detector (YOLO26n, one class), trained by this project on Open Images V7 '
     'images listed as CC BY 2.0 with CC BY 4.0 annotations (Google LLC); the author and original URL of every '
@@ -108,6 +113,14 @@ ASSETS: tuple[Asset, ...] = (
         'AGPL-3.0',
         'Ultralytics YOLO11',
         _YOLO,
+    ),
+    Asset(
+        'yolo26_small_end2end',
+        'pytorch_models/video/yolo26_small/model.fp32.onnx',
+        'AGPL-3.0',
+        'Ultralytics YOLO26',
+        _YOLO26,
+        (Extra('labels.txt', source='pytorch_models/video/yolo26_small/labels.txt'),),
     ),
     Asset(
         'ppocrv6_det_medium',

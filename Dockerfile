@@ -236,6 +236,32 @@ RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/si
     && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/eval
 
 # -----------------------------------------------------------------------------
+# builder-engine: TensorRT alone on top of the runtime set (no PyTorch, no ModelOpt, no export tools)
+# -----------------------------------------------------------------------------
+FROM builder AS builder-engine
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+COPY requirements-export.txt ./
+
+# The pins come from requirements-export.txt, the one place that names the TensorRT version the Triton
+# image asserts, so the plans built here load in Triton. tests/test_dockerfile_hygiene.py keeps the list.
+RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
+    && grep -E '^(tensorrt-cu13|polygraphy|onnx-graphsurgeon)==' requirements-export.txt | sed 's/[[:space:]]*#.*//' > engine-requirements.txt \
+    && [ "$(wc -l < engine-requirements.txt)" -eq 3 ] \
+    && pip install --user --no-warn-script-location \
+        -c /tmp/runtime.freeze \
+        --extra-index-url https://pypi.nvidia.com \
+        -r engine-requirements.txt \
+    && pip freeze --user | LC_ALL=C sort > /tmp/engine.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/runtime.freeze /tmp/engine.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime packages changed:" "$missing" >&2; exit 1; }; } \
+    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
+        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
+        /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
+    && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/engine
+
+# -----------------------------------------------------------------------------
 # runtime-base: base + the runtime site-packages (the layers every target shares)
 # -----------------------------------------------------------------------------
 FROM base AS runtime-base
@@ -305,6 +331,42 @@ LABEL org.opencontainers.image.title="OpenProcessor Model Export" \
 # Build identity: the commit this image was built from (docker-compose.yml passes it as a
 # build arg). Last, so a new commit rewrites only metadata. A runtime OP_BUILD_SHA still
 # overrides -- see env.template.
+ARG OP_BUILD_SHA=""
+ENV OP_BUILD_SHA=${OP_BUILD_SHA}
+LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
+
+# -----------------------------------------------------------------------------
+# engine-builder: builds TensorRT plans from the released ONNX files, without the PyTorch export toolchain
+# -----------------------------------------------------------------------------
+# The ONNX of the default models is a release asset (scripts/release/publish_onnx_assets.py,
+# export/onnx_assets.py fetches it by SHA-256), so a box that only needs plans for its own GPU needs
+# TensorRT, Polygraphy and the ONNX tools, not torch, ModelOpt or the export scripts' model packages.
+# It runs the plan builders of export/ (yolo_trt_build.py, build_pe_engine.py): they import neither torch
+# nor ultralytics. Not started by any compose service yet; the first-boot path of the cloud box uses it.
+FROM runtime-base AS engine-builder
+
+COPY --from=builder-engine --chown=appuser:appuser /delta/engine/ /home/appuser/.local/
+
+# The plan builders import only these two modules of the application (the rest of src/ stays out).
+COPY --chown=appuser:appuser src/utils/__init__.py src/utils/atomic_write.py src/utils/uint8_input.py ./src/utils/
+COPY --chown=appuser:appuser export/ ./export/
+COPY --chown=appuser:appuser scripts/lib/trt_engine_batch.tsv ./scripts/lib/
+COPY --chown=appuser:appuser VERSION ./
+
+ENV PYTHONPATH=/app:/app/export
+ENV LD_LIBRARY_PATH=/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib
+
+USER appuser
+
+CMD ["python", "-c", "import tensorrt; print(tensorrt.__version__)"]
+
+LABEL org.opencontainers.image.title="OpenProcessor Engine Builder" \
+      org.opencontainers.image.description="TensorRT plan builder for the released ONNX files (no PyTorch)" \
+      org.opencontainers.image.vendor="OpenProcessor" \
+      org.opencontainers.image.authors="OpenProcessor Contributors" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor" \
+      org.opencontainers.image.documentation="https://github.com/davidamacey/OpenProcessor/blob/main/README.md"
 ARG OP_BUILD_SHA=""
 ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
