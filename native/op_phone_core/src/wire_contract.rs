@@ -74,6 +74,11 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     ),
     (
         "PhotoDetail",
+        "identity_text",
+        "the plate reading's count and state are for the web viewer's info panel; the info sheet shows no plate text",
+    ),
+    (
+        "PhotoDetail",
         "near_dup_group_id",
         "the web viewer shows it; the info sheet does not",
     ),
