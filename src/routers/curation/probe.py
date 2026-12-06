@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.domain.model_families import PROBE_ARCHITECTURES
 from src.routers.curation._common import router
 
@@ -93,7 +94,9 @@ async def _resolve_probe_weights(train_job_id: str) -> Path:
 
 
 @router.post('/probe/run', response_model=ProbeStatusResponse, status_code=202)
-async def probe_run(payload: ProbeRunRequest, session: DbSessionDep) -> dict[str, Any]:
+async def probe_run(
+    payload: ProbeRunRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> dict[str, Any]:
     """Queue a probe pass from a finished training run's export (202 with the job).
 
     ``409`` when the referenced training job isn't finished or has no exported checkpoint, and

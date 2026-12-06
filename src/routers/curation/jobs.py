@@ -16,6 +16,7 @@ from fastapi import Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.jobs import JobPage, JobView
@@ -50,7 +51,9 @@ async def get_project_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
 
 
 @router.post('/jobs/{job_id}/retry', response_model=JobRefWire, status_code=202)
-async def retry_project_job(session: DbSessionDep, job_id: uuid.UUID) -> JobRefWire:
+async def retry_project_job(
+    session: DbSessionDep, job_id: uuid.UUID, _job_key: JobStartKey = None
+) -> JobRefWire:
     """A failed job again, as a new job of the same kind and parameters; the failed row keeps its
     history. 409 `invalid_transition` for a job that did not fail, 409 `job_busy` while another job
     of its group is active, 404 `not_found` for another project's id."""

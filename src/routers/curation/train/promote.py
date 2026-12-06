@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Path as PathParam, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.schemas.train_promote import PromoteJobStatus, PromoteRequest, ReloadPromotedResponse
 from src.services.engine_inference import forget_detector_size
 from src.services.jobs import status as job_status
@@ -45,6 +46,7 @@ async def promote_run_job(
             )
         ),
     ] = False,
+    _job_key: JobStartKey = None,
 ) -> PromoteJobStatus:
     """Promote a finished training run into the Triton model repo, as a job.
 

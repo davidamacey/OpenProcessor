@@ -28,6 +28,7 @@ from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.config.project_context import current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.core.store_response import store_response
 from src.db.session import async_session_factory, project_tx
 from src.routers.curation._common import router
@@ -82,7 +83,7 @@ LIBRARY = [Depends(require_library)]
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def analyse_videos(body: LibrarySelection) -> JobRefWire:
+async def analyse_videos(body: LibrarySelection, _job_key: JobStartKey = None) -> JobRefWire:
     """Analyze the chosen videos again: their analysis starts over (a frame with a face a person confirmed is
     kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
     whose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is
@@ -232,7 +233,7 @@ async def get_video_face_tracks_route(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def refresh_transcript(image_id: str) -> JobRefWire:
+async def refresh_transcript(image_id: str, _job_key: JobStartKey = None) -> JobRefWire:
     """Read the video's transcript again from OpenTranscribe (the speakers may have been named there since), or
     send the sound of a video whose transcript failed again. The answer is the job. 404 for a video this
     library does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the
@@ -285,7 +286,9 @@ async def delete_video_trim(image_id: str, session: DbSessionDep) -> VideoDetail
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def post_video_clip(image_id: str, body: VideoClipRequest) -> JobRefWire:
+async def post_video_clip(
+    image_id: str, body: VideoClipRequest, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Save a copy of the video's trim or of its highlight as a new file; the original is never changed. The
     answer is the job. 404 for a video this library does not show; 409 `clip_no_trim` or `clip_no_highlight`
     when there is nothing to copy, and `job_busy` while a copy of this video is being made."""

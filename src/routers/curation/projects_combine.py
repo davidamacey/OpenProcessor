@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from src.core.job_start_key import JobStartKey
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation.projects import global_router
 from src.services.projects.combine import service
@@ -44,7 +45,9 @@ async def combine_preview(body: CombineRequest) -> CombinePreview:
 
 
 @global_router.post('/projects/combine', response_model=CombineStartResponse, status_code=202)
-async def combine_start(body: CombineStartRequest) -> CombineStartResponse:
+async def combine_start(
+    body: CombineStartRequest, _job_key: JobStartKey = None
+) -> CombineStartResponse:
     return CombineStartResponse(**await service.start(body))
 
 
@@ -59,5 +62,5 @@ async def combine_cancel(job_id: str) -> CombineJobResponse:
 
 
 @global_router.post('/projects/combine/{job_id}/resume', response_model=CombineJobResponse)
-async def combine_resume(job_id: str) -> CombineJobResponse:
+async def combine_resume(job_id: str, _job_key: JobStartKey = None) -> CombineJobResponse:
     return CombineJobResponse(**await service.resume(job_id))

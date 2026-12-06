@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from src.config.curation_accessors import base_curation_config
 from src.core.auth import request_context, set_link_cookie
 from src.core.client_ip import client_address
+from src.core.job_start_key import JobStartKey
 from src.core.store_response import store_response
 from src.domain.share_words import (
     LINK_PASSWORD_LOCK_WORDS,
@@ -189,7 +190,9 @@ async def get_link_download(image_id: str, scope: LinkScopeDep) -> Response:
 
 
 @visitor_router.post('/zip', status_code=202, response_model=JobRefWire)
-async def post_link_zip(link_id: str, response: Response, scope: LinkScopeDep) -> JobRefWire:
+async def post_link_zip(
+    link_id: str, response: Response, scope: LinkScopeDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Start the zip of the link's photos (one at a time per link, five a day)."""
     _pictures.set_no_store(response)
     return await share_zip.start(scope, _link_uuid(link_id))

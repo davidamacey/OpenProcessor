@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import Query
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
 from src.routers.curation._autolabel_models import AutoLabelJobState, AutoLabelPlan
 from src.routers.curation._common import router
@@ -100,6 +101,7 @@ async def pipeline_auto_label_start(
     embed_missing: Annotated[bool, Query(description=_EMBED_MISSING_DESC)] = False,
     vlm_scope: Annotated[VlmScope | None, Query(description=_VLM_SCOPE_DESC)] = None,
     vlm_attributes: Annotated[bool, Query(description=VLM_ATTRIBUTES_DESC)] = False,
+    _job_key: JobStartKey = None,
 ) -> dict[str, Any]:
     """Queue auto_label as a background job and answer 202 with its state.
 

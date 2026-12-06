@@ -18,6 +18,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
@@ -124,7 +125,9 @@ async def build_meanings(session: DbSessionDep, body: MeaningsBuildRequest) -> J
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def remove_meaning_photo(meaning_id: str, photo_id: str) -> LibraryOpResponse:
+async def remove_meaning_photo(
+    meaning_id: str, photo_id: str, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """ "Not this": take a wrong match away, as one operation `keyword_tag` that undo brings back. The
     removal stays after every re-run. 404 when the photo is not a match of the thing."""
     return await remove.remove_match(current_project_id(), meaning_id, photo_id)

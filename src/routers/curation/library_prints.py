@@ -14,6 +14,7 @@ from fastapi import Depends, Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.core.store_response import store_response
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
@@ -69,7 +70,9 @@ async def get_print_templates(kind: Annotated[PrintKind | None, Query()] = None)
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def create_print(session: DbSessionDep, body: PrintCreate) -> PrintStarted:
+async def create_print(
+    session: DbSessionDep, body: PrintCreate, _job_key: JobStartKey = None
+) -> PrintStarted:
     """Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a
     range of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue
     lays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served
@@ -127,7 +130,9 @@ async def put_print(session: DbSessionDep, print_id: str, body: PrintEdit) -> Pr
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def relayout_print(session: DbSessionDep, print_id: str, body: PrintRelayout) -> JobRefWire:
+async def relayout_print(
+    session: DbSessionDep, print_id: str, body: PrintRelayout, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Lay the document out again from its source (a job on the interactive queue; read the document until its
     `state` is `draft`). With `keep_edited` (the default) the locked slots and the edited texts stay and the
     rest is laid out again; a photo that may no longer be printed is dropped. A failed layout is retried the
@@ -194,7 +199,9 @@ async def delete_print(session: DbSessionDep, print_id: str) -> Response:
         },
     },
 )
-async def export_print(session: DbSessionDep, print_id: str) -> PrintOutputStarted:
+async def export_print(
+    session: DbSessionDep, print_id: str, _job_key: JobStartKey = None
+) -> PrintOutputStarted:
     """Make the file of a print: a PDF, or for prints a zip of tagged JPEGs. A job (one per library); poll
     `GET .../output`. A photo that can no longer be printed refuses the export and names the pages."""
     return await exports.start(session, current_project_id(), print_id)

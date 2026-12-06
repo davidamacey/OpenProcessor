@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from src.config.env import env_bool
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.routers.curation._latest_job_models import (
     ScoresCancelResponse,
@@ -42,7 +43,9 @@ class ScoresComputeRequest(BaseModel):
 
 
 @router.post('/scores/compute', status_code=202, response_model=ScoresState)
-async def scores_compute(payload: ScoresComputeRequest, session: DbSessionDep) -> dict[str, Any]:
+async def scores_compute(
+    payload: ScoresComputeRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> dict[str, Any]:
     """Queue the scoring job (202 with its state; 409 `job_busy` while one is active)."""
     if not _scores_enabled():
         raise HTTPException(

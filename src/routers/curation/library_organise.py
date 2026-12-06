@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.schemas.curation.library_metadata import LibraryOperations, MetadataOpResponse
@@ -50,7 +51,9 @@ async def _act(act: PhotoAct, request: AnnotationsRequest | TrashRequest) -> Lib
 @router.post(
     '/library/photos/annotations', response_model=LibraryOpResponse, dependencies=[LibraryGuard]
 )
-async def annotate_photos(request: AnnotationsRequest) -> LibraryOpResponse:
+async def annotate_photos(
+    request: AnnotationsRequest, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Set favorite, pick, archive or hidden on a selection, as one operation. A photo already at
     the asked value is left alone. More than 200 photos run as a job (`job_id`)."""
     try:
@@ -61,7 +64,7 @@ async def annotate_photos(request: AnnotationsRequest) -> LibraryOpResponse:
 
 
 @router.post('/library/photos/trash', response_model=LibraryOpResponse, dependencies=[LibraryGuard])
-async def trash_photos(request: TrashRequest) -> LibraryOpResponse:
+async def trash_photos(request: TrashRequest, _job_key: JobStartKey = None) -> LibraryOpResponse:
     """Move a selection to the trash, as one operation."""
     return await _act(trash_act(), request)
 
@@ -69,7 +72,7 @@ async def trash_photos(request: TrashRequest) -> LibraryOpResponse:
 @router.post(
     '/library/photos/restore', response_model=LibraryOpResponse, dependencies=[LibraryGuard]
 )
-async def restore_photos(request: TrashRequest) -> LibraryOpResponse:
+async def restore_photos(request: TrashRequest, _job_key: JobStartKey = None) -> LibraryOpResponse:
     """Move a selection out of the trash, as one operation."""
     return await _act(restore_act(), request)
 
@@ -87,7 +90,9 @@ async def list_trash(session: DbSessionDep, page: Annotated[TrashQuery, Query()]
 
 
 @router.post('/library/trash/empty', response_model=TrashEmptyResponse, dependencies=[LibraryGuard])
-async def empty_trash(request: TrashEmptyRequest) -> TrashEmptyResponse:
+async def empty_trash(
+    request: TrashEmptyRequest, _job_key: JobStartKey = None
+) -> TrashEmptyResponse:
     """Erase everything in the trash for good: photos, videos and GPS tracks. A dry run answers the
     counts and the copies a trained model keeps; the real call needs `confirm_count` (photos plus videos
     plus tracks; 409 when the trash changed) and starts a job."""
@@ -117,7 +122,7 @@ async def list_operations(
     response_model=MetadataOpResponse,
     dependencies=[LibraryGuard],
 )
-async def undo_operation(op_id: str) -> MetadataOpResponse:
+async def undo_operation(op_id: str, _job_key: JobStartKey = None) -> MetadataOpResponse:
     """Undo one library operation: its claims are withdrawn, a later change to the same photo is
     kept. An operation already undone answers `n_media` 0."""
     try:

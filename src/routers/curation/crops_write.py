@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.routers.curation._common import RegistryDep, get_class_registry, router
 from src.routers.curation._crop_write_models import (
@@ -100,7 +101,9 @@ async def _queue_relabel(
         202: {'model': LabelOpAccepted},
     },
 )
-async def batch_label_crops(payload: CropBatchLabelRequest, session: DbSessionDep) -> Any:
+async def batch_label_crops(
+    payload: CropBatchLabelRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> Any:
     """Bulk label many crops with a single class_id.
 
     The write is queued as a recorded operation (202 with the job id and the ``op_id``);
@@ -148,7 +151,9 @@ async def batch_label_crops(payload: CropBatchLabelRequest, session: DbSessionDe
         202: {'model': LabelOpAccepted},
     },
 )
-async def move_crops(payload: CropMoveRequest, session: DbSessionDep) -> Any:
+async def move_crops(
+    payload: CropMoveRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> Any:
     """Move crops into a cluster of the serving item partition.
 
     Placement only: the crops join the cluster (``cluster_assigned_by='edit'``), a human-owned

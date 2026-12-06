@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation.train._export_ref import export_not_found
 from src.services.curation.export_support import ExportNotFoundError
 from src.services.training import job_campaigns, jobs as train_jobs
@@ -37,6 +38,7 @@ async def start_train(
     request: TrainStartRequest,
     session: DbSessionDep,
     force: Annotated[bool, Query(description='Bypass blocking preflight checks')] = False,
+    _job_key: JobStartKey = None,
 ) -> StartTrainResponse:
     """Validate, run preflight, and queue the run as a ``train`` job.
 
@@ -90,6 +92,7 @@ async def start_campaign(
     campaign: TrainCampaignSpec,
     session: DbSessionDep,
     force: Annotated[bool, Query(description='Bypass blocking preflight checks')] = False,
+    _job_key: JobStartKey = None,
 ) -> StartCampaignResponse:
     """Submit a multi-size training campaign.
 

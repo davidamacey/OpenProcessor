@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.source_backfill import SourceBackfillRequest, SourceBackfillStarted
 from src.services.jobs.service import start_job
@@ -28,7 +29,7 @@ REQUESTER = 'curation-api'
     tags=['Source backfill'],
 )
 async def start_source_backfill(
-    session: DbSessionDep, body: SourceBackfillRequest | None = None
+    session: DbSessionDep, body: SourceBackfillRequest | None = None, _job_key: JobStartKey = None
 ) -> SourceBackfillStarted:
     """Start the pass over the stored images: content key, capture metadata, location policy."""
     steps = None if body is None else body.steps

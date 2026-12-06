@@ -13,6 +13,7 @@ from fastapi import Depends
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import ClearFailedRequest, Queues, StageRunRequest
@@ -69,7 +70,9 @@ async def clear_library_failed_jobs(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def run_library_stage(session: DbSessionDep, stage: str, body: StageRunRequest) -> JobRefWire:
+async def run_library_stage(
+    session: DbSessionDep, stage: str, body: StageRunRequest, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Run a stage again for the photos that miss it (`scope` `missing`). 409 `validation_failed` for a
     scope the stage does not offer (see `scopes` of `GET {L}/queues`) or while its queue is paused,
     409 `job_busy` while its job runs, 404 `not_found` for an unknown stage."""

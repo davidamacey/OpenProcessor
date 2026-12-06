@@ -14,6 +14,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
@@ -77,7 +78,9 @@ async def culling_suggestions(
 @router.post(
     '/library/culling/apply', response_model=LibraryOpResponse, tags=[TAG], dependencies=LIBRARY
 )
-async def apply_culling(body: CullingApplyRequest) -> LibraryOpResponse:
+async def apply_culling(
+    body: CullingApplyRequest, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Mark the suggested picks and rejects among the selected photos, as one operation (`op_id`
     undoes it). A photo that already has a mark is left as it is. `dry_run` counts what would change. At
     most 200 photos at a time (422 otherwise)."""

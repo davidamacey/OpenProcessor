@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._reprocess_models import (
@@ -72,7 +73,10 @@ async def _with_items(
 
 @router.post('/reprocess', response_model=ReprocessWireResponse)
 async def reprocess_batch(
-    body: ReprocessRequest, registry: RegistryDep, session: DbSessionDep
+    body: ReprocessRequest,
+    registry: RegistryDep,
+    session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> ReprocessWireResponse:
     """Re-run one or more scopes (``detect`` / ``open_vocab`` / ``region`` / ``vlm`` /
     ``embed``) over images, items or a filter. Dry run by default: the
@@ -84,7 +88,11 @@ async def reprocess_batch(
 
 @router.post('/images/{image_id}/reprocess', response_model=ReprocessWireResponse)
 async def reprocess_image(
-    image_id: str, body: ReprocessOneRequest, registry: RegistryDep, session: DbSessionDep
+    image_id: str,
+    body: ReprocessOneRequest,
+    registry: RegistryDep,
+    session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> ReprocessWireResponse:
     """The explicit per-image button: apply (``dry_run`` false) by default.
     The response carries the image's items as written."""
@@ -106,7 +114,11 @@ async def reprocess_image(
 
 @router.post('/crops/{crop_id}/reprocess', response_model=ReprocessWireResponse)
 async def reprocess_crop(
-    crop_id: str, body: ReprocessOneRequest, registry: RegistryDep, session: DbSessionDep
+    crop_id: str,
+    body: ReprocessOneRequest,
+    registry: RegistryDep,
+    session: DbSessionDep,
+    _job_key: JobStartKey = None,
 ) -> ReprocessWireResponse:
     """The explicit per-item button: apply by default. The response carries
     the item as written; a locked set with nothing to regenerate reports

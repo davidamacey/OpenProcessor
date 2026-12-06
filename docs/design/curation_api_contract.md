@@ -1579,6 +1579,14 @@ job; the `Idempotency-Key` header makes a repeated start return the first job (`
 idempotency_key_reused` when the same key is sent with different parameters; a repeated project
 create whose project was deleted since answers `409 idempotency_key_spent`).
 
+Every route that starts a job takes the `Idempotency-Key` header (8 to 190 characters), and
+`tests/jobs/test_job_start_routes_idempotent.py` fails for one that does not. A route that starts
+one job binds the key to its first job (`JobStartKey`, `src/core/job_start_key.py`); the re-embed,
+which starts several, builds its own keys from it. The kinds without a one-active-per-scope rule
+(edits of a chosen set of photos, an interactive question) are listed in that test with a reason; a
+training run is exclusive per model (family, size, profile), a bake-off and a VLM label batch per
+project.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/jobs` | a project's jobs, newest first. Query `kind`, `status`, `cursor`, `limit`. Keyset pages |

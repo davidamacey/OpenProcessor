@@ -543,6 +543,8 @@ refreshes when the event stream says it finished.
 - **One at a time.** A kind that may run once per project (or once per scope) is *exclusive*: a
   second start answers `409 job_busy` naming the active job. A repeat of the same start with the
   same `Idempotency-Key` header returns the first job.
+  Every start route takes that header. The page you are on disables the start button while the
+  served state says one is queued or running, so a reload still shows it.
 - **Crash recovery.** A worker that dies leaves a job the reaper (every 30 seconds) marks
   `interrupted`; a resumable job is resumed, others can be resumed by hand. A queue whose worker
   profile never started has its jobs failed with that reason, so they do not wait forever.

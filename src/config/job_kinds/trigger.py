@@ -44,5 +44,6 @@ KINDS: tuple[JobKind, ...] = (
         soft_limit_s=3 * 3600,
         hard_limit_s=3 * 3600 + 15 * 60,
         max_queue_wait_s=3600,
+        exclusive_group='vlm_label_batch',
     ),
 )

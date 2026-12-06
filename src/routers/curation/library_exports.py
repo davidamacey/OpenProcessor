@@ -13,6 +13,7 @@ from fastapi import Depends, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.core.store_response import store_response
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
@@ -46,7 +47,9 @@ async def estimate_library_zip(body: ZipEstimateRequest, session: DbSessionDep) 
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def start_library_zip(body: ZipExportRequest, session: DbSessionDep) -> JobRefWire:
+async def start_library_zip(
+    body: ZipExportRequest, session: DbSessionDep, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Make one zip of the selected photos (a job; one at a time per library). 422 `zip_too_large`,
     `zip_empty` or `zip_location_not_allowed` with a served sentence."""
     return await zip_export.start_zip(session, current_project_id(), body)

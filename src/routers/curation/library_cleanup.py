@@ -16,6 +16,7 @@ from fastapi import Depends, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
@@ -69,7 +70,9 @@ async def list_duplicate_files(
 @router.post(
     '/library/cleanup/merge', response_model=CleanupMergeResult, tags=[TAG], dependencies=LIBRARY
 )
-async def merge_near_copies(body: CleanupMergeRequest) -> CleanupMergeResult:
+async def merge_near_copies(
+    body: CleanupMergeRequest, _job_key: JobStartKey = None
+) -> CleanupMergeResult:
     """Keep the best photo of each named stack of near copies (or of all of them): it takes the others'
     albums, keywords, favorite, captions and agreed place, and they go to the trash, as one operation
     (`op_id` undoes it). A stack a trained model used, in the test holdout, holding a pick on another

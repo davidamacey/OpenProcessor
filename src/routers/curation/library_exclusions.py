@@ -20,6 +20,7 @@ from fastapi import Depends, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
@@ -61,7 +62,9 @@ async def list_exclusions(session: DbSessionDep) -> ExclusionRules:
 @router.post(
     '/library/exclusions', response_model=ExclusionCreated, tags=[TAG], dependencies=LIBRARY
 )
-async def create_exclusion(session: DbSessionDep, body: ExclusionRuleCreate) -> ExclusionCreated:
+async def create_exclusion(
+    session: DbSessionDep, body: ExclusionRuleCreate, _job_key: JobStartKey = None
+) -> ExclusionCreated:
     """A new rule, enabled. It applies on the next read of every surface. 422 for a person or album
     the library does not hold, a yearly date given by a holiday the library's country does not have (or
     with no holiday country set), or a library that holds 200 rules already. A person rule starts a
@@ -124,7 +127,9 @@ async def patch_exclusion(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def delete_exclusion(session: DbSessionDep, rule_id: str) -> LibraryOpResponse:
+async def delete_exclusion(
+    session: DbSessionDep, rule_id: str, _job_key: JobStartKey = None
+) -> LibraryOpResponse:
     """Delete the rule: everything it left out comes back on the next read. `op_id` is the
     operation to undo, which brings the rule and the decisions made under it back."""
     try:
@@ -155,7 +160,9 @@ async def exclusion_coverage(session: DbSessionDep, rule_id: str) -> ExclusionCo
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def sweep_exclusion(session: DbSessionDep, rule_id: str) -> JobRefWire:
+async def sweep_exclusion(
+    session: DbSessionDep, rule_id: str, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Search the library again for the photos of the rule's person (a job). 404 for an unknown rule,
     422 for a rule that names no person, 409 `job_busy` while a sweep of the rule runs. The job fails
     with `exclusion_thresholds_missing` when the library's face model has no fitted thresholds."""
@@ -188,7 +195,7 @@ async def list_exclusion_candidates(
     dependencies=LIBRARY,
 )
 async def decide_exclusion_candidates(
-    rule_id: str, body: ExclusionDecisionRequest
+    rule_id: str, body: ExclusionDecisionRequest, _job_key: JobStartKey = None
 ) -> LibraryOpResponse:
     """Keep photos under the rule (`forced`) or release them (`released`), as one operation `op_id`
     undoes. A candidate face is confirmed or rejected for the rule's person with it. A photo id the

@@ -17,6 +17,7 @@ from fastapi import Depends, HTTPException, Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.domain.library_rules import RuleError
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._common import router
@@ -148,7 +149,9 @@ async def list_automation_runs(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def run_automation(session: DbSessionDep, rule_id: str) -> JobRefWire:
+async def run_automation(
+    session: DbSessionDep, rule_id: str, _job_key: JobStartKey = None
+) -> JobRefWire:
     """Run the rule now: the same job the five-minute tick starts, for this rule only, one run at a time per
     library. The answer is the job; its runs list shows what it did, each run undoable."""
     return await automations.start_run(session, current_project_id(), rule_id)

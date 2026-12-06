@@ -34,6 +34,10 @@
     s.selectedRuns.length + s.selectedBaselines.length + s.customRefs.length,
   );
   const canRun = $derived(s.selectedDatasets.length > 0 && nModels > 0);
+  // The runs list is served, so a reload still knows a comparison is queued or running.
+  const liveRun = $derived(
+    s.runs.find((r) => r.state === 'queued' || r.state === 'running'),
+  );
 
   function datasetName(id: string): string {
     return s.datasets.find((d) => d.id === id)?.name ?? id;
@@ -157,10 +161,12 @@
     <div class="mt-4 flex flex-wrap items-center gap-3">
       <Button
         variant="primary"
-        disabled={!canRun || s.submitting}
+        disabled={!canRun || s.submitting || !!liveRun}
         disabledReason={s.submitting
           ? 'A comparison is being started.'
-          : 'Select at least one dataset and one model.'}
+          : liveRun
+            ? 'A comparison is already queued or running for this project.'
+            : 'Select at least one dataset and one model.'}
         onclick={() => {
           s.runError = null;
           confirming = true;

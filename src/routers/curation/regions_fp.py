@@ -24,6 +24,7 @@ from fastapi import HTTPException, Query
 
 from src.config.project_context import current_project, current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.domain.list_totals import Total
 from src.routers.curation._common import RegionProfileDep, router
@@ -104,6 +105,7 @@ async def build_fp_centroids_endpoint(
         description='After the build, move regions within this L2 distance of an FP '
         'sub-centroid into the false_positive state (tight, near-certain matches). 0 disables.',
     ),
+    _job_key: JobStartKey = None,
 ) -> RegionFpCentroidsStarted:
     """Sub-type the false-positive boxes and (re)build the FP centroid store, as a job.
 

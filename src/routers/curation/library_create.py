@@ -17,6 +17,7 @@ from src.config.project_context import current_project_id
 from src.core.cache_headers import UNKEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
 from src.routers.curation._range_send import SingleRangeFileResponse
@@ -322,7 +323,9 @@ async def delete_music(session: DbSessionDep, track_id: str) -> Response:
     tags=[MUSIC_TAG],
     dependencies=[*LIBRARY, DISK_GUARD],
 )
-async def start_render(session: DbSessionDep, memory_id: str, body: RenderRequest) -> RenderStarted:
+async def start_render(
+    session: DbSessionDep, memory_id: str, body: RenderRequest, _job_key: JobStartKey = None
+) -> RenderStarted:
     """Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`
     serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
     uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose

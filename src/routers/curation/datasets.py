@@ -14,6 +14,7 @@ from fastapi import File, Query, Response, UploadFile
 
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
+from src.core.job_start_key import JobStartKey
 from src.db.session import async_session_factory
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
@@ -105,7 +106,9 @@ async def _prepare(request: DatasetPreviewRequest, registry: ClassRegistry) -> P
     response_model=DatasetUploadAccepted,
     status_code=202,
 )
-async def upload_dataset(file: Annotated[UploadFile, File()]) -> DatasetUploadAccepted:
+async def upload_dataset(
+    file: Annotated[UploadFile, File()], _job_key: JobStartKey = None
+) -> DatasetUploadAccepted:
     """Store the archive and queue its extraction (`dataset_upload_extract`); nothing is
     extracted in the request. Poll the job: its result names the extracted `dataset_path`."""
 
@@ -142,7 +145,10 @@ async def preview_dataset(body: DatasetPreviewRequest, registry: RegistryDep) ->
     '/datasets/imports', dependencies=[DISK_GUARD], response_model=DatasetImportJob, status_code=202
 )
 async def start_dataset_import(
-    body: DatasetImportRequest, response: Response, registry: RegistryDep
+    body: DatasetImportRequest,
+    response: Response,
+    registry: RegistryDep,
+    _job_key: JobStartKey = None,
 ) -> DatasetImportJob:
     prepared = await _prepare(body, registry)
     if body.expected_import_key and body.expected_import_key != prepared.import_key:
@@ -310,7 +316,7 @@ async def cancel_dataset_import(import_id: str) -> DatasetImportJob:
 @router.post(
     '/datasets/imports/{import_id}/resume', response_model=DatasetImportJob, status_code=202
 )
-async def resume_dataset_import(import_id: str) -> DatasetImportJob:
+async def resume_dataset_import(import_id: str, _job_key: JobStartKey = None) -> DatasetImportJob:
     """Queue the rest of the import. Nothing is scanned in the request: the worker scans the
     dataset again and fails the job if it changed since the import started."""
     view = await _open(import_id)

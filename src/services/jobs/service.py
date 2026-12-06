@@ -34,7 +34,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import job_events, jobs as repo
 from src.db.session import deployment_tx, project_tx
 from src.domain import job_states as js
-from src.services.jobs import dispatch as dispatching
+from src.services.jobs import dispatch as dispatching, request_key
 from src.services.jobs.blockers import VLM_UNAVAILABLE, resume_blocker, vlm_ready
 from src.tasks.runtime.event_wakeup import wake
 
@@ -229,7 +229,11 @@ async def start_job(
     With ``outbox`` the session is instead inside the caller's project transaction: the row is
     inserted there and added to ``outbox``, nothing is committed or sent, and a 409 ``job_busy``
     leaves the caller's transaction usable (the insert runs in a savepoint).
+
+    A start given no ``idempotency_key`` takes the one the request bound (``request_key``), once.
     """
+    if idempotency_key is None:
+        idempotency_key = request_key.take()
     if outbox is not None:
         if project is None:
             raise ValueError(

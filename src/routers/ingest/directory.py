@@ -18,6 +18,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import JobStartKey
 from src.routers.core_binding import bind_core
 from src.routers.curation._common import RegistryDep
 from src.routers.curation._ingest_bulk_wire import open_run
@@ -150,6 +151,7 @@ async def ingest_directory(
     ] = True,
     enable_clip: Annotated[bool, Query(description='Must be true')] = True,
     defer_heavy_ops: Annotated[bool, Query(description='Must be false')] = False,
+    _job_key: JobStartKey = None,
 ) -> DirectoryIngestAccepted:
     """Queue the ingest of a server-side directory and answer with its job."""
     refuse_unsupported(

@@ -7,6 +7,7 @@ the coordinates already stored and answers its job id.
 """
 
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.location_policy import LocationPolicyResponse, LocationPolicyUpdate
@@ -22,7 +23,7 @@ async def get_location_policy_route() -> LocationPolicyResponse:
 
 @router.put('/location_policy', response_model=LocationPolicyResponse, tags=['Location policy'])
 async def put_location_policy_route(
-    body: LocationPolicyUpdate, session: DbSessionDep
+    body: LocationPolicyUpdate, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> LocationPolicyResponse:
     """Change the policy (409 `revision_conflict` on a stale `expected_revision`)."""
     try:
