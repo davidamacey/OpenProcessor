@@ -663,7 +663,7 @@ sweep on the merged tree; speed rows recorded under the evidence clause.
 - Reading a photo by key (plan 18 section 12): decided: the optional input `source` (BYTES, shape [1], exclusive
   with `image`), a JSON document of `key`, `size` and `imohash` (`read_by_key` in
   `contracts/json/frame_engine_v1.json`). The engine resolves the key under configured read-only
-  roots (`landing`, `source`; the rule and the resolve are in `native/op_local_file`), answers the
+  roots (`landing`, `source`; the rule and the resolve are in `native/op_local_file`) and, under a local store directory, the three project files of `check_stored_source` (a kept original, the kept still of a video frame, a poster rendition; a still or poster is read only with a `derived` input of the same project), answers the
   photo statuses `missing`, `changed`, `too_large` and `unreadable`, and the request faults
   `bad_source_json`, `bad_source_field`, `bad_key`, `unknown_root`, `bad_claim` and
   `root_not_configured`, in the generator of that file and the plan cases; compose mounts the landing zone and source roots read-only into `frame-engine`. The engine

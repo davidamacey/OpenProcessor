@@ -115,6 +115,32 @@ async fn a_missing_stored_original_is_not_found_and_one_that_does_not_match_its_
     .await;
 }
 
+/// A kept video still is read from a local store only: on a bucket the key is refused, whether or
+/// not the object is there, and nothing is fetched into the landing folder.
+#[tokio::test]
+async fn a_video_still_on_a_bucket_is_a_bad_key_and_nothing_is_fetched() {
+    bounded("bucket_still_refused", async {
+        let b = Bucketed::new().await;
+        let video = "0123456789abcdef0123456789abcdef";
+        let still = format!("projects/{PROJECT}/derived/video/{video}/stills/000012500.jpg");
+        let poster = format!("projects/{PROJECT}/derived/thumbs/{video}/grid_360.jpg");
+        b.put(&still, &host_image("jpeg_baseline_420_small.jpg"))
+            .await;
+
+        let got = results(
+            &b.post("fingerprint", json!({"keys": [still, poster]}))
+                .await,
+        );
+
+        for entry in &got {
+            assert_eq!(error_kind(entry), "bad_key", "{entry}");
+        }
+        assert_eq!(b.landing_files(), Vec::<PathBuf>::new());
+        b.stop().await;
+    })
+    .await;
+}
+
 /// A request whose future is dropped while it holds the file (the client is gone) must not leave
 /// the file: the task here holds it and never finishes, then is aborted.
 #[tokio::test]

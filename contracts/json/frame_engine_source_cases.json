@@ -25,6 +25,22 @@
       "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 6812345}"
     },
     {
+      "built": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg\", \"size\": 6812345}",
+      "id": "video_still_key",
+      "imohash": "8e0124d8a93f5a1b7c6d2e3f40516273",
+      "key": "projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg",
+      "size": 6812345,
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg\", \"size\": 6812345}"
+    },
+    {
+      "built": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_360.jpg\", \"size\": 6812345}",
+      "id": "poster_rendition_key",
+      "imohash": "8e0124d8a93f5a1b7c6d2e3f40516273",
+      "key": "projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_360.jpg",
+      "size": 6812345,
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_360.jpg\", \"size\": 6812345}"
+    },
+    {
       "built": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"source/empty.jpg\", \"size\": 0}",
       "id": "empty_file",
       "imohash": "8e0124d8a93f5a1b7c6d2e3f40516273",
@@ -313,6 +329,66 @@
       "id": "original_one_segment_too_deep",
       "message": "unknown_root: 'projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/x'",
       "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/x\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_video_id_uppercase",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789ABCDEF0123456789ABCDEF/stills/000012500.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789ABCDEF0123456789ABCDEF/stills/000012500.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_video_id_short",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789abcdef0123456789abcde/stills/000012500.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcde/stills/000012500.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_time_not_nine_digits",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/12500.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/12500.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_other_extension",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.png'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.png\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_one_segment_too_deep",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/x/000012500.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/x/000012500.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "still_project_with_a_leading_zero",
+      "message": "unknown_root: 'projects/07/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/07/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "derived_video_storyboard",
+      "message": "unknown_root: 'projects/7/derived/video/0123456789abcdef0123456789abcdef/storyboard/0.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/video/0123456789abcdef0123456789abcdef/storyboard/0.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "derived_thumbs_motion_clip",
+      "message": "unknown_root: 'projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/motion.mp4'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/motion.mp4\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "poster_unknown_rendition",
+      "message": "unknown_root: 'projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_999.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_999.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "poster_image_id_uppercase",
+      "message": "unknown_root: 'projects/7/derived/thumbs/0123456789ABCDEF0123456789ABCDEF/grid_360.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/thumbs/0123456789ABCDEF0123456789ABCDEF/grid_360.jpg\", \"size\": 7}"
     },
     {
       "fault": "unknown_root",

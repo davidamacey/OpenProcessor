@@ -66,7 +66,8 @@ impl From<KeyError> for ItemError {
             KeyError::Invalid { .. }
             | KeyError::UnknownRoot { .. }
             | KeyError::NotLocal { .. }
-            | KeyError::NotAnOriginal { .. } => ErrorKind::BadKey,
+            | KeyError::NotAnOriginal { .. }
+            | KeyError::NotAStoredSource { .. } => ErrorKind::BadKey,
             KeyError::OutsideRoot { .. } => ErrorKind::NotAllowed,
             KeyError::Unresolvable { source, .. } => match source.kind() {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
@@ -141,6 +142,10 @@ mod tests {
         let kind_of = |e: KeyError| ItemError::from(e).kind;
         assert_eq!(
             kind_of(KeyError::NotAnOriginal { key: key() }),
+            ErrorKind::BadKey
+        );
+        assert_eq!(
+            kind_of(KeyError::NotAStoredSource { key: key() }),
             ErrorKind::BadKey
         );
         assert_eq!(

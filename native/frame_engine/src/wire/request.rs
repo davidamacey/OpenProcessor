@@ -21,7 +21,7 @@ use super::bytes_tensor::unpack;
 use super::contract::contract;
 use super::derived::parse_derived;
 use super::plan::{EnginePlan, PlanError, parse_plan};
-use super::source::parse_source;
+use super::source::{check_source_project, parse_source};
 use crate::photo::derived_files::DerivedRequest;
 use crate::proto::ModelInferRequest;
 use crate::proto::model_infer_request::InferInputTensor;
@@ -192,7 +192,9 @@ pub fn parse_request(request: &ModelInferRequest) -> Result<ParsedRequest, Reque
     let image = if has_image {
         ImageInput::Bytes(element)
     } else {
-        ImageInput::File(parse_source(&element)?)
+        let file = parse_source(&element)?;
+        check_source_project(&file, derived.as_ref())?;
+        ImageInput::File(file)
     };
     Ok(ParsedRequest {
         image,
@@ -512,6 +514,72 @@ mod tests {
         assert_eq!(derived.project.0, 12);
         assert_eq!(derived.cuts.len(), 1);
         assert!(parse_request(&good()).expect("good").derived.is_none());
+    }
+
+    /// A request that reads `key` by its claim and writes the files of `DERIVED` (project 12).
+    fn keyed_with_derived(key: &str, derived: Option<&str>) -> ModelInferRequest {
+        let mut r = match derived {
+            Some(d) => with_derived(PLAN, d),
+            None => good(),
+        };
+        let image = r
+            .inputs
+            .iter()
+            .position(|t| t.name == "image")
+            .expect("an image input");
+        r.inputs.remove(image);
+        r.raw_input_contents.remove(image);
+        tensor(&mut r, "source", "BYTES", &[1], source_doc(key));
+        r
+    }
+
+    const VIDEO: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn a_kept_video_still_is_read_only_for_the_project_whose_files_are_written() {
+        for key in [
+            format!("projects/12/derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!("projects/12/derived/thumbs/{VIDEO}/grid_360.jpg"),
+        ] {
+            let parsed = parse_request(&keyed_with_derived(&key, Some(DERIVED))).expect("same");
+            let ImageInput::File(file) = parsed.image else {
+                panic!("a file, not bytes");
+            };
+            assert_eq!(file.key(), key);
+            // another project's still, and a still with no derived input to scope it, are refused
+            let other = key.replace("projects/12/", "projects/13/");
+            assert_eq!(
+                refusal(&keyed_with_derived(&other, Some(DERIVED))),
+                format!("source_project: '{other}'")
+            );
+            assert_eq!(
+                refusal(&keyed_with_derived(&key, None)),
+                format!("source_project: '{key}'")
+            );
+        }
+    }
+
+    #[test]
+    fn a_near_miss_of_a_video_still_key_is_an_unknown_root_before_any_scope_check() {
+        for key in [
+            format!("projects/12/derived/video/{VIDEO}/storyboard/0.jpg"),
+            format!("projects/12/derived/video/{VIDEO}/stills/12500.jpg"),
+            format!(
+                "projects/12/derived/video/{}/stills/000012500.jpg",
+                VIDEO.to_uppercase()
+            ),
+            format!("projects/12/derived/video/{VIDEO}/stills/../remux.mp4"),
+        ] {
+            let want = if key.contains("..") {
+                "bad_key"
+            } else {
+                "unknown_root"
+            };
+            assert_eq!(
+                refusal(&keyed_with_derived(&key, Some(DERIVED))),
+                format!("{want}: '{key}'")
+            );
+        }
     }
 
     #[test]

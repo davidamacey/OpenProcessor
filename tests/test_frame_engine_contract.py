@@ -148,7 +148,46 @@ def _key_fault(key: str) -> str | None:
         return 'unknown_root'
     if len(parts) == 1:
         return 'bad_key'
-    return None if parts[0] in _LOCAL_ROOTS or _is_original(parts) else 'unknown_root'
+    kept = _is_original(parts) or _is_video_still(parts) or _is_poster_rendition(parts)
+    return None if parts[0] in _LOCAL_ROOTS or kept else 'unknown_root'
+
+
+def _plain_project(project: str) -> bool:
+    """A project key with no sign and no leading zero that fits 63 bits."""
+    plain = project.isascii() and project.isdigit() and (project == '0' or project[0] != '0')
+    return plain and int(project) < 2**63
+
+
+def _is_video_still(parts: list[str]) -> bool:
+    """``projects/<project key>/derived/video/<32 hex>/stills/<9 digits>.jpg``."""
+    if len(parts) != 7 or parts[0] != 'projects' or parts[2:4] != ['derived', 'video']:
+        return False
+    _, project, _, _, video, folder, name = parts
+    stem, dot, extension = name.partition('.')
+    return (
+        _plain_project(project)
+        and len(video) == 32
+        and set(video) <= _LOWER_HEX
+        and folder == 'stills'
+        and len(stem) == 9
+        and stem.isascii()
+        and stem.isdigit()
+        and (dot, extension) == ('.', 'jpg')
+    )
+
+
+def _is_poster_rendition(parts: list[str]) -> bool:
+    """``projects/<project key>/derived/thumbs/<32 hex>/<rendition>.jpg``, a rendition of the table."""
+    if len(parts) != 6 or parts[0] != 'projects' or parts[2:4] != ['derived', 'thumbs']:
+        return False
+    _, project, _, _, image, name = parts
+    renditions = {f'{r}.jpg' for r in ('grid_360', 'mid_720', 'preview_1600')}
+    return (
+        _plain_project(project)
+        and len(image) == 32
+        and set(image) <= _LOWER_HEX
+        and name in renditions
+    )
 
 
 def _is_original(parts: list[str]) -> bool:
@@ -157,10 +196,9 @@ def _is_original(parts: list[str]) -> bool:
     if len(parts) != 5 or parts[0] != 'projects' or parts[2] != 'originals':
         return False
     _, project, _, prefix, digest = parts
-    plain = project.isascii() and project.isdigit() and (project == '0' or project[0] != '0')
     return (
-        plain
-        and int(project) < 2**63
+        _plain_project(project)
+        and len(prefix) == 2
         and len(digest) == 64
         and set(digest) <= _LOWER_HEX
         and digest.startswith(prefix)

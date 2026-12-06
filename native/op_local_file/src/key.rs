@@ -96,6 +96,12 @@ pub enum KeyError {
         /// The key as given.
         key: String,
     },
+    /// The key is none of the three files a local store may be read as a photo from: a kept
+    /// original, a kept video still or a poster rendition (see [`check_stored_source`]).
+    NotAStoredSource {
+        /// The key as given.
+        key: String,
+    },
     /// The key's path could not be resolved on disk (it does not exist, or cannot be read).
     Unresolvable {
         /// The key as given.
@@ -118,6 +124,12 @@ impl fmt::Display for KeyError {
             }
             Self::NotAnOriginal { key } => {
                 write!(f, "storage key {key:?} is not the key of a kept original")
+            }
+            Self::NotAStoredSource { key } => {
+                write!(
+                    f,
+                    "storage key {key:?} is not the key of a kept original, a kept video still or a poster rendition"
+                )
             }
             Self::Unresolvable { key, source } => {
                 write!(f, "storage key {key:?} cannot be resolved: {source}")
@@ -202,14 +214,95 @@ fn original_project(key: &str) -> Option<i64> {
     ) else {
         return None;
     };
-    let lower_hex = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    let plain_number = !project.is_empty()
+    (prefix.len() == 2 && hash.len() == 64 && lower_hex(hash) && hash.starts_with(prefix))
+        .then(|| plain_project(project))
+        .flatten()
+}
+
+/// The thumbnails a video's poster is read from, smallest first: the three renditions the photo
+/// engine writes (`RENDITIONS` of `native/frame_engine/src/photo/derived_files.rs`, which a test
+/// there checks against this list).
+pub const POSTER_RENDITIONS: [&str; 3] = ["grid_360", "mid_720", "preview_1600"];
+
+/// Check that `key` is a file a local store may be read as a photo from, and answer its project
+/// key. Exactly three shapes, each with the project as in [`check_original`], and nothing else
+/// (no other derived kind, no extra segment, no `..`, lower-case hex only):
+///
+/// - a kept original, `projects/<project>/originals/<xx>/<sha256>`;
+/// - the kept still of a video frame,
+///   `projects/<project>/derived/video/<32 hex>/stills/<9 digits>.jpg` (the frame a face was found
+///   in, which the face is cut from);
+/// - a rendition of the poster, `projects/<project>/derived/thumbs/<32 hex>/<rendition>.jpg` with
+///   `<rendition>` one of [`POSTER_RENDITIONS`] (what the render of a video with no stored
+///   rendition of its own is read from).
+///
+/// The rule only names the project; the caller compares it with the project it is bound to.
+///
+/// # Errors
+///
+/// [`KeyError::NotAStoredSource`] for any other key.
+pub fn check_stored_source(key: &str) -> Result<i64, KeyError> {
+    original_project(key)
+        .or_else(|| video_still_project(key))
+        .or_else(|| poster_project(key))
+        .ok_or_else(|| KeyError::NotAStoredSource {
+            key: key.to_owned(),
+        })
+}
+
+fn video_still_project(key: &str) -> Option<i64> {
+    let mut parts = key.split('/');
+    let ("projects", project, "derived", "video", video, "stills", file, None) = (
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next(),
+    ) else {
+        return None;
+    };
+    let ms = file.strip_suffix(".jpg")?;
+    (video.len() == 32
+        && lower_hex(video)
+        && ms.len() == 9
+        && ms.bytes().all(|b| b.is_ascii_digit()))
+    .then(|| plain_project(project))
+    .flatten()
+}
+
+fn poster_project(key: &str) -> Option<i64> {
+    let mut parts = key.split('/');
+    let ("projects", project, "derived", "thumbs", image, file, None) = (
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next(),
+    ) else {
+        return None;
+    };
+    let rendition = file.strip_suffix(".jpg")?;
+    (image.len() == 32 && lower_hex(image) && POSTER_RENDITIONS.contains(&rendition))
+        .then(|| plain_project(project))
+        .flatten()
+}
+
+fn lower_hex(s: &str) -> bool {
+    s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A project key as the store writes it: decimal digits, no sign, no leading zero (`0` itself is
+/// allowed), fitting an `i64`.
+fn plain_project(project: &str) -> Option<i64> {
+    let plain = !project.is_empty()
         && project.bytes().all(|b| b.is_ascii_digit())
         && (project == "0" || !project.starts_with('0'));
-    if !(plain_number && hash.len() == 64 && lower_hex(hash) && hash.starts_with(prefix)) {
-        return None;
-    }
-    project.parse().ok()
+    if plain { project.parse().ok() } else { None }
 }
 
 #[cfg(test)]
@@ -312,5 +405,137 @@ mod tests {
                 "{bad:?} must be refused"
             );
         }
+    }
+
+    const VIDEO: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn the_key_of_a_kept_video_still_gives_its_project() {
+        for (key, project) in [
+            (
+                format!("projects/12/derived/video/{VIDEO}/stills/000012500.jpg"),
+                12,
+            ),
+            (
+                format!("projects/0/derived/video/{VIDEO}/stills/000000000.jpg"),
+                0,
+            ),
+            (
+                format!(
+                    "projects/{}/derived/video/{VIDEO}/stills/999999999.jpg",
+                    i64::MAX
+                ),
+                i64::MAX,
+            ),
+        ] {
+            assert_eq!(check_stored_source(&key).unwrap(), project, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_a_poster_rendition_gives_its_project() {
+        for name in POSTER_RENDITIONS {
+            let key = format!("projects/7/derived/thumbs/{VIDEO}/{name}.jpg");
+            assert_eq!(check_stored_source(&key).unwrap(), 7, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_a_kept_original_is_a_stored_source_too() {
+        assert_eq!(
+            check_stored_source(&format!("projects/12/originals/ab/{HASH}")).unwrap(),
+            12
+        );
+    }
+
+    #[test]
+    fn a_near_miss_of_a_still_or_a_poster_is_no_stored_source() {
+        let still = |folder: &str, video: &str, dir: &str, file: &str| {
+            format!("projects/{folder}/derived/video/{video}/{dir}/{file}")
+        };
+        let video_upper = VIDEO.to_uppercase();
+        let short = &VIDEO[..31];
+        let long = format!("{VIDEO}0");
+        for bad in [
+            // another project's root, or a project that is not a plain number
+            format!("projects/007/derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!("projects/-7/derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!("projects//derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!(
+                "projects/{}/derived/video/{VIDEO}/stills/000012500.jpg",
+                u64::MAX
+            ),
+            format!("landing/1/derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!("store/projects/1/derived/video/{VIDEO}/stills/000012500.jpg"),
+            // a derived path that is not a still
+            format!("projects/1/derived/video/{VIDEO}/storyboard/0.jpg"),
+            format!("projects/1/derived/video/{VIDEO}/remux-3/remux.mp4"),
+            format!("projects/1/derived/video/{VIDEO}/analysis-r1.mp4"),
+            format!("projects/1/derived/crops/{VIDEO}/0123456789abcdef_0.jpg"),
+            format!("projects/1/derived/exports/{VIDEO}/stills/000012500.jpg"),
+            format!("projects/1/derived/thumbs/{VIDEO}/stills/000012500.jpg"),
+            format!("projects/1/derived/thumbs/{VIDEO}/motion.mp4"),
+            format!("projects/1/derived/thumbs/{VIDEO}/grid_999.jpg"),
+            format!("projects/1/derived/thumbs/{VIDEO}/grid_360.png"),
+            format!("projects/1/derived/thumbs/{VIDEO}/GRID_360.jpg"),
+            format!("projects/1/derived/raw_previews/ab/{HASH}.jpg"),
+            // extra or missing segments, parent steps, another extension
+            still("1", VIDEO, "stills/extra", "000012500.jpg"),
+            still("1", VIDEO, "stills", "000012500.jpg/"),
+            still("1", VIDEO, "stills", "../000012500.jpg"),
+            still("1", "..", "stills", "000012500.jpg"),
+            format!("projects/1/derived/video/{VIDEO}/stills"),
+            format!("projects/1/derived/video/{VIDEO}/000012500.jpg"),
+            format!("projects/1/derived/thumbs/{VIDEO}/grid_360.jpg/x"),
+            "projects/1/derived/thumbs/grid_360.jpg".to_owned(),
+            still("1", VIDEO, "stills", "000012500.jpeg"),
+            still("1", VIDEO, "stills", "000012500"),
+            // the frame time is exactly nine digits
+            still("1", VIDEO, "stills", "12500.jpg"),
+            still("1", VIDEO, "stills", "0000125000.jpg"),
+            still("1", VIDEO, "stills", "00001250a.jpg"),
+            still("1", VIDEO, "stills", "-00012500.jpg"),
+            // the video id is exactly 32 lower-case hex characters
+            still("1", short, "stills", "000012500.jpg"),
+            still("1", &long, "stills", "000012500.jpg"),
+            still("1", &video_upper, "stills", "000012500.jpg"),
+            still(
+                "1",
+                "0123456789abcdef0123456789abcdeg",
+                "stills",
+                "000012500.jpg",
+            ),
+            format!("projects/1/derived/thumbs/{short}/grid_360.jpg"),
+            format!("projects/1/derived/thumbs/{video_upper}/grid_360.jpg"),
+            String::new(),
+        ] {
+            assert!(
+                matches!(
+                    check_stored_source(&bad),
+                    Err(KeyError::NotAStoredSource { .. })
+                ),
+                "{bad:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn an_original_check_refuses_a_still_and_a_poster() {
+        for key in [
+            format!("projects/1/derived/video/{VIDEO}/stills/000012500.jpg"),
+            format!("projects/1/derived/thumbs/{VIDEO}/grid_360.jpg"),
+        ] {
+            assert!(
+                matches!(check_original(&key), Err(KeyError::NotAnOriginal { .. })),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_folder_of_an_original_is_the_first_two_characters_of_its_hash() {
+        let one = format!("projects/1/originals/a/{HASH}");
+        assert!(check_original(&one).is_err());
+        assert!(check_stored_source(&one).is_err());
     }
 }
