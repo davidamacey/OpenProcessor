@@ -26,6 +26,7 @@ from src.core.logging import get_logger
 from src.db.engine import get_poll_engine
 from src.db.repos import projects as repo
 from src.db.session import sync_deployment_tx
+from src.services.projects.counter_watch import get_counter_watch
 from src.services.projects.records import record_from_row
 
 
@@ -53,11 +54,8 @@ class PostgresProjectSource:
     """The registry's reads over the poll engine, each in its own short deployment transaction."""
 
     def read_revision(self) -> int:
-        with (
-            Session(get_poll_engine()) as session,
-            sync_deployment_tx(session, 'project registry revision poll'),
-        ):
-            return repo.read_projects_revision_sync(session)
+        """The registry's revision, read with the other counters the process watches in one statement."""
+        return get_counter_watch().read_now().get(repo.PROJECTS_REVISION, 0)
 
     def read_all(self) -> tuple[list[ProjectRecord], frozenset[str]]:
         with (

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import and_, bindparam, delete, func, insert, or_, select, text, update
 
 from src.db.models.accounts import ApiKey, AuditEvent, AuthFlow, Passkey, User, UserSession
+from src.db.repos.deployment_counters import bump_accounts_revision_sync
 
 
 if TYPE_CHECKING:
@@ -293,7 +294,9 @@ def revoke_all_sessions(session: Session) -> int:
 
 
 def revoke_job_keys(session: Session) -> int:
-    return _rowcount(session.execute(REVOKE_JOB_KEYS_SQL))
+    revoked = _rowcount(session.execute(REVOKE_JOB_KEYS_SQL))
+    bump_accounts_revision_sync(session)
+    return revoked
 
 
 def append_restore_audit(session: Session, run_id: uuid.UUID, count: int) -> None:

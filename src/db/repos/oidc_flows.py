@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import insert, select, update
 
 from src.db.models.accounts import AuthFlow, Passkey, User, UserSession
+from src.db.repos.deployment_counters import bump_accounts_revision
 
 
 if TYPE_CHECKING:
@@ -142,7 +143,10 @@ async def link_pending(
         )
         .values(oidc_issuer=issuer, oidc_subject=subject, state='active', updated_at=now)
     )
-    return int(result.rowcount) == 1
+    linked = int(result.rowcount) == 1
+    if linked:
+        await bump_accounts_revision(session)
+    return linked
 
 
 async def set_session_issuer(session: AsyncSession, session_key: int, issuer: str) -> None:

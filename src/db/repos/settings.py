@@ -23,6 +23,7 @@ from src.db.models.config import (
     ProjectState,
 )
 from src.db.repos.config import DEFAULT_ACTOR, RevisionConflictError, bump_epoch
+from src.db.repos.deployment_counters import bump_settings_revision
 from src.domain.location_policy import LOCATION_POLICIES
 
 
@@ -135,6 +136,7 @@ async def merge_library_keys(
             set_={'library': ProjectSettings.library.op('||')(dict(keys))},
         )
     )
+    await bump_settings_revision(session, project_id)
 
 
 async def put_settings(
@@ -185,6 +187,7 @@ async def put_settings(
     if not won:
         current = await get_settings(session, project_id)
         raise RevisionConflictError(current.revision if current else 0)
+    await bump_settings_revision(session, project_id)
     row = await get_settings(session, project_id)
     if row is None:
         msg = 'settings vanished inside their own transaction'

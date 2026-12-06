@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
+from src.db.repos.deployment_counters import bump_accounts_revision
 from src.domain.account_records import (
     FlowRecord,
     KeyRecord,
@@ -132,7 +133,10 @@ async def activate(session: AsyncSession, user_key: int, now: dt.datetime) -> bo
         .where(User.user_key == user_key, User.state == 'pending')
         .values(state='active', updated_at=now)
     )
-    return _changed(result) == 1
+    changed = _changed(result) == 1
+    if changed:
+        await bump_accounts_revision(session)
+    return changed
 
 
 async def oidc_linked(session: AsyncSession, user_key: int) -> bool:
@@ -518,6 +522,7 @@ async def set_role(session: AsyncSession, user_key: int, role: str, now: dt.date
     await session.execute(
         update(User).where(User.user_key == user_key).values(role=role, updated_at=now)
     )
+    await bump_accounts_revision(session)
 
 
 async def set_quota(
@@ -544,6 +549,7 @@ async def set_user_state(
         .where(User.user_key == user_key)
         .values(state=state, disabled_at=disabled_at, updated_at=now)
     )
+    await bump_accounts_revision(session)
 
 
 async def has_sign_in_method(session: AsyncSession, user_key: int) -> bool:
@@ -564,7 +570,10 @@ async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetim
         .where(ApiKey.user_key == user_key, ApiKey.revoked_at.is_(None))
         .values(revoked_at=now)
     )
-    return _changed(result)
+    ended = _changed(result)
+    if ended:
+        await bump_accounts_revision(session)
+    return ended
 
 
 # --- the administrator's list of people ------------------------------------------------------
@@ -674,6 +683,7 @@ async def schedule_deletion(
         .where(User.user_key == user_key)
         .values(state='deleting', delete_after=delete_after, updated_at=now)
     )
+    await bump_accounts_revision(session)
 
 
 async def cancel_deletion(
@@ -685,6 +695,7 @@ async def cancel_deletion(
         .where(User.user_key == user_key)
         .values(state=state, delete_after=None, updated_at=now)
     )
+    await bump_accounts_revision(session)
 
 
 async def people_due_for_deletion(
@@ -720,7 +731,10 @@ async def tombstone_user(session: AsyncSession, user_key: int, now: dt.datetime)
             require_passkey=False,
         )
     )
-    return _changed(result) == 1
+    changed = _changed(result) == 1
+    if changed:
+        await bump_accounts_revision(session)
+    return changed
 
 
 # --- passkeys and passkey flows (statements A8 and A9) -------------------------------------

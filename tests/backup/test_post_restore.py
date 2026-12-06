@@ -69,6 +69,7 @@ class RecordingSession:
         self.statements: list[tuple[str, dict[str, Any]]] = []
         self.live_jobs = live_jobs
         self.restore_row = restore_row
+        self.info: dict[str, Any] = {}
 
     def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _Result:
         sql = str(getattr(statement, 'text', statement))

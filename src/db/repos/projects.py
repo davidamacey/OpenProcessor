@@ -16,7 +16,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.classes import ClassRegistry
 from src.db.models.config import ProjectKeymap, ProjectSettings
-from src.db.models.projects import PRE_DELETE_STATUSES, DeploymentCounter, Project, ProjectSlug
+from src.db.models.projects import PRE_DELETE_STATUSES, Project, ProjectSlug
+from src.db.repos.deployment_counters import bump_counter
 from src.db.repos.project_members import projects_of
 from src.domain.storage_keys import make_key
 
@@ -259,13 +260,6 @@ def retired_slugs_sync(session: Session) -> list[str]:
     return list(session.execute(stmt).scalars().all())
 
 
-def read_projects_revision_sync(session: Session) -> int:
-    value = session.scalar(
-        select(DeploymentCounter.value).where(DeploymentCounter.name == PROJECTS_REVISION)
-    )
-    return int(value or 0)
-
-
 async def get_by_slug(session: AsyncSession, slug: str) -> ProjectRow | None:
     return await session.run_sync(get_by_slug_sync, slug)
 
@@ -279,16 +273,8 @@ async def get_by_lock_key(session: AsyncSession, lock_key: int) -> ProjectRow | 
     return await session.run_sync(lambda sync: _one_sync(sync, Project.lock_key == lock_key))
 
 
-async def bump_projects_revision(session: AsyncSession) -> int:
-    stmt = (
-        pg_insert(DeploymentCounter)
-        .values(name=PROJECTS_REVISION, value=1)
-        .on_conflict_do_update(
-            index_elements=[DeploymentCounter.name], set_={'value': DeploymentCounter.value + 1}
-        )
-        .returning(DeploymentCounter.value)
-    )
-    return int((await session.execute(stmt)).scalar_one())
+async def bump_projects_revision(session: AsyncSession) -> None:
+    await bump_counter(session, PROJECTS_REVISION)
 
 
 # ---------------------------------------------------------------- create and load

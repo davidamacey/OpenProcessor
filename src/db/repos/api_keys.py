@@ -20,6 +20,7 @@ from src.db.models.accounts import ApiKey, ProjectMember
 from src.db.models.projects import Project
 from src.db.queries.keyset import SortKey, keyset_clause, order_by, sort_spec
 from src.db.repos.accounts import PRUNE_BATCH
+from src.db.repos.deployment_counters import bump_accounts_revision, bump_accounts_revision_sync
 from src.domain.api_key_records import KeyRow, OwnedLibrary
 
 
@@ -197,6 +198,7 @@ async def revoke_person_key(
     row = result.one_or_none()
     if row is None:
         return None
+    await bump_accounts_revision(session)
     return row[0] if row[0] is not None else uuid.UUID(int=0)
 
 
@@ -216,7 +218,10 @@ async def revoke_live_service_keys(
         .values(revoked_at=now)
         .returning(ApiKey.id)
     )
-    return list(result.scalars())
+    ended = list(result.scalars())
+    if ended:
+        await bump_accounts_revision(session)
+    return ended
 
 
 # --- a job's keys (synchronous: the job runtime and the reaper) -------------------------------
@@ -267,7 +272,10 @@ def revoke_job_keys(session: Session, job_ids: Sequence[uuid.UUID], now: dt.date
         )
         .values(revoked_at=now)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult.rowcount
+    ended = int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult.rowcount
+    if ended:
+        bump_accounts_revision_sync(session)
+    return ended
 
 
 def project_owner(session: Session, project_id: uuid.UUID) -> int | None:
