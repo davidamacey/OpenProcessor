@@ -6,3 +6,4 @@ tests/db/test_library9_plans.py
 tests/db/test_library9_stage3_plans.py
 tests/db/test_path_repair_plans.py
 tests/db/test_photo_refresh_plans.py
+tests/db/test_search_copy_plans.py

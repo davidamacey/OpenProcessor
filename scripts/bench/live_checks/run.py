@@ -52,6 +52,7 @@ from scripts.bench.live_checks import (
 )
 from scripts.bench.live_checks.ctx import Api, Ctx, pg_connect, read_api_key
 from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 
 
 ROW_ERRORS: Final = (
@@ -76,8 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--api', default='http://127.0.0.1:5403')
     p.add_argument(
-        '--api-key-file', type=Path, required=True, help='file holding the API key; never printed'
+        '--api-key-file',
+        type=Path,
+        default=None,
+        help='file holding the API key (never printed); else --api-key or $OP_API_KEY',
     )
+    api_auth.add_api_key_argument(p)
     p.add_argument('--rows', nargs='+', choices=sorted(ROWS), default=list(ROWS))
     p.add_argument('--out', type=Path, default=Path('artifacts_local/live_checks'))
     p.add_argument(
@@ -134,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
             rows_db.reset(conn)
         print('pg_stat_statements reset; run the workload, then the rows with --since-reset')
         return 0
-    api = Api(args.api, read_api_key(args.api_key_file), curation_api_prefix())
+    key = read_api_key(args.api_key_file) if args.api_key_file else api_auth.api_key(args)
+    api = Api(args.api, key, curation_api_prefix())
     ctx = Ctx(args, api)
     args.out.mkdir(parents=True, exist_ok=True)
     results: list[v.Row] = []

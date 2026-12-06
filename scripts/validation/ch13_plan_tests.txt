@@ -1,1 +1,2 @@
 tests/db/test_accounts_plans.py
+tests/db/test_serving_reports_plans.py
