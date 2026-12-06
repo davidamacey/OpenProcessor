@@ -88,3 +88,38 @@ def test_the_vchordrq_build_is_the_products_spec_sized_for_the_rows() -> None:
     assert built['spec'] == VectorIndexSpec().sized(rows=1_000_000, dim=1024).model_dump()
     assert 'lists = [1024]' in conn.sql[1]
     assert built['index_bytes'] == 1234.0
+
+
+def test_text_queries_must_be_a_non_empty_matrix() -> None:
+    assert bench.check_text_queries(np.ones((3, 4), dtype=np.float16)).dtype == np.float32
+    for bad in (np.ones(4), np.ones((0, 4))):
+        with pytest.raises(ValueError, match='text queries'):
+            bench.check_text_queries(bad)
+
+
+def test_the_tuned_share_is_chosen_per_query_kind() -> None:
+    def cell(arm: str, kind: str, percent: float, recall: float, p95: float) -> bench.Row:
+        return bench.Row('pe', arm, 0.0, str(percent), recall, p95 / 2, p95, kind)
+
+    hnsw = [cell('hnsw', 'image', 0.0, 0.99, 10.0), cell('hnsw', 'text', 0.0, 0.98, 10.0)]
+    rq = [
+        cell('vchordrq', 'image', 6.25, 0.99, 5.0),
+        cell('vchordrq', 'image', 12.5, 0.995, 6.0),
+        cell('vchordrq', 'text', 6.25, 0.93, 5.0),  # text needs more lists read
+        cell('vchordrq', 'text', 12.5, 0.975, 6.0),
+    ]
+    assert bench.tuned_probes_percent(rq, hnsw, 'image') == 6.25
+    assert bench.tuned_probes_percent(rq, hnsw, 'text') == 12.5
+    assert bench.tuned_probes_percent(rq, hnsw) == 12.5
+    body, markdown = bench.report(
+        {'pe': {'rows': 1, 'dim': 2, 'builds': _builds(), 'cells': rq + hnsw}}
+    )
+    assert body['tuned_probes_percent_by_kind'] == {'image': 6.25, 'text': 12.5}
+    assert 'Tuned for text queries: 12.5' in markdown
+
+
+def _builds() -> dict[str, dict[str, float]]:
+    return {
+        'hnsw': {'build_s': 300.0, 'index_bytes': 2.6e9},
+        'vchordrq': {'build_s': 90.0, 'index_bytes': 0.2e9},
+    }

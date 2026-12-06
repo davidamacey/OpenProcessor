@@ -21,6 +21,13 @@ applies), it times every query with the product's scan settings (vchordrq: ``pat
 ``--probes-percent``; HNSW: ``ef_search`` 160 and ``relaxed_order`` iterative scans as the product ran
 them) and scores recall@10 against the exact float32 answer.
 
+``--text-queries PATH.npy`` adds a second query kind: text embeddings (an M x D array, D the dimension of the
+image vectors, so for the PE encoder only) searched against the image vectors, with their own exact float32
+top-10 as truth, for every filter and probes share like the held-out image queries. Text queries sit farther
+from the image vectors than an image's neighbours do (0.978 against 0.996 recall at the same probes in
+docs/research/vector_index_vectorchord.md section 3), so the tuned share is reported per query kind. An
+encoder whose dimension differs from the file's is run on its image queries only.
+
 The bars (docs/research/vector_index_vectorchord.md section 10.5, and the lane brief's 0.95):
 
 1. recall@10 >= 0.95 at every filter, and no more than 0.005 under HNSW's;
@@ -87,6 +94,7 @@ class Row:
     recall: float
     p50_ms: float
     p95_ms: float
+    kind: str = 'image'
 
 
 # ---- pure parts -----------------------------------------------------------------------------------
@@ -106,14 +114,29 @@ def split_queries(vectors: np.ndarray, queries: int) -> tuple[np.ndarray, np.nda
     return data[:-queries], data[-queries:]
 
 
-def tuned_probes_percent(rows: Sequence[Row], hnsw: Sequence[Row]) -> float | None:
-    """The smallest probes share whose every vchordrq cell meets the recall and latency bars."""
-    base = {(r.encoder, r.fraction): r for r in hnsw}
+def check_text_queries(text: np.ndarray) -> np.ndarray:
+    """The text queries as a float32 M x D array; anything else is refused."""
+    queries = np.asarray(text, dtype=np.float32)
+    if queries.ndim != 2 or len(queries) == 0:
+        msg = f'text queries must be a non-empty M x D array, got shape {queries.shape}'
+        raise ValueError(msg)
+    return queries
+
+
+def tuned_probes_percent(
+    rows: Sequence[Row], hnsw: Sequence[Row], kind: str | None = None
+) -> float | None:
+    """The smallest probes share whose every vchordrq cell meets the recall and latency bars; with ``kind`` only
+    the cells of that query kind count."""
+    if kind is not None:
+        rows = [r for r in rows if r.kind == kind]
+        hnsw = [r for r in hnsw if r.kind == kind]
+    base = {(r.encoder, r.kind, r.fraction): r for r in hnsw}
     by_percent: dict[float, list[Row]] = {}
     for row in rows:
         by_percent.setdefault(float(row.setting), []).append(row)
     for percent in sorted(by_percent):
-        if all(_meets(r, base.get((r.encoder, r.fraction))) for r in by_percent[percent]):
+        if all(_meets(r, base.get((r.encoder, r.kind, r.fraction))) for r in by_percent[percent]):
             return percent
     return None
 
@@ -229,37 +252,43 @@ def run_encoder(
     queries: int,
     fractions: Sequence[float],
     percents: Sequence[float],
+    text: np.ndarray | None = None,
 ) -> dict[str, Any]:
     data, held = split_queries(vectors, queries)
     rows, dim = data.shape
+    sets = [('image', held)]
+    if text is not None and text.shape[1] == dim:
+        sets.append(('text', text))
     groups = {f: groups_for(rows, f) for f in fractions}
     _load(conn, data, groups)
     filters = [(0.0, 'true', np.ones(rows, dtype=bool))] + [
         (f, f'g{i} = 1', groups[f] == 1) for i, f in enumerate(fractions)
     ]
-    truth = {f: exact_topk(data, held, mask, K) for f, _, mask in filters}
+    truth = {(k, f): exact_topk(data, q, mask, K) for k, q in sets for f, _, mask in filters}
     builds: dict[str, dict[str, Any]] = {}
     cells: list[Row] = []
     for arm in ('hnsw', 'vchordrq'):
         builds[arm] = _build(conn, arm, rows, dim)
         lists = int(builds[arm]['spec'].get('lists', 1))
-        for fraction, where, _ in filters:
-            for percent in percents if arm == 'vchordrq' else (0.0,):
-                for statement in _settings_sql(arm, percent, fraction, lists, rows):
-                    conn.execute(statement)
-                found, ms = _time_queries(conn, held, where)
-                summary = latency_summary(ms)
-                cells.append(
-                    Row(
-                        name,
-                        arm,
-                        fraction,
-                        str(percent),
-                        recall_at_k(truth[fraction], found, K),
-                        summary['p50_ms'],
-                        summary['p95_ms'],
+        for kind, asked in sets:
+            for fraction, where, _ in filters:
+                for percent in percents if arm == 'vchordrq' else (0.0,):
+                    for statement in _settings_sql(arm, percent, fraction, lists, rows):
+                        conn.execute(statement)
+                    found, ms = _time_queries(conn, asked, where)
+                    summary = latency_summary(ms)
+                    cells.append(
+                        Row(
+                            name,
+                            arm,
+                            fraction,
+                            str(percent),
+                            recall_at_k(truth[kind, fraction], found, K),
+                            summary['p50_ms'],
+                            summary['p95_ms'],
+                            kind,
+                        )
                     )
-                )
     conn.execute(f'DROP TABLE {TABLE}')
     return {'rows': rows, 'dim': dim, 'builds': builds, 'cells': cells}
 
@@ -269,9 +298,12 @@ def report(results: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
     hnsw = [c for c in cells if c.arm == 'hnsw']
     rq = [c for c in cells if c.arm == 'vchordrq']
     tuned = tuned_probes_percent(rq, hnsw)
+    kinds = sorted({c.kind for c in cells})
+    tuned_by_kind = {k: tuned_probes_percent(rq, hnsw, k) for k in kinds}
     verdicts = {name: build_verdicts(r['builds']) for name, r in results.items()}
     body = {
         'tuned_probes_percent': tuned,
+        'tuned_probes_percent_by_kind': tuned_by_kind,
         'build_verdicts': verdicts,
         'encoders': {
             name: {
@@ -288,11 +320,16 @@ def report(results: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
         '',
         f'Tuned OP_VECTOR_PROBES_PERCENT: {tuned if tuned is not None else "none meets the bars"}',
         '',
-        '| Encoder | Arm | Filter share | Probes % | Recall@10 | p50 ms | p95 ms |',
-        '|---|---|---|---|---|---|---|',
+        *(
+            f'Tuned for {k} queries: {v if v is not None else "none meets the bars"}'
+            for k, v in tuned_by_kind.items()
+        ),
+        '',
+        '| Encoder | Queries | Arm | Filter share | Probes % | Recall@10 | p50 ms | p95 ms |',
+        '|---|---|---|---|---|---|---|---|',
     ]
     lines += [
-        f'| {c.encoder} | {c.arm} | {c.fraction:g} | {c.setting} | {c.recall:.3f} | '
+        f'| {c.encoder} | {c.kind} | {c.arm} | {c.fraction:g} | {c.setting} | {c.recall:.3f} | '
         f'{c.p50_ms:.1f} | {c.p95_ms:.1f} |'
         for c in cells
     ]
@@ -313,12 +350,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--queries', type=int, default=300)
     parser.add_argument('--filter-fraction', type=float, action='append', default=None)
     parser.add_argument('--probes-percent', type=float, action='append', default=None)
+    parser.add_argument(
+        '--text-queries',
+        type=Path,
+        default=None,
+        help='an M x D .npy of text embeddings: a second query kind against the image vectors',
+    )
     parser.add_argument('--out-dir', type=Path, required=True)
     args = parser.parse_args(argv)
     fractions = args.filter_fraction or [0.0026, 0.03]
     percents = args.probes_percent or [3.0, 6.25, 12.5, 25.0]
     import psycopg
 
+    text = check_text_queries(np.load(args.text_queries)) if args.text_queries else None
     results: dict[str, dict[str, Any]] = {}
     with psycopg.connect(args.dsn, autocommit=True) as conn:
         conn.execute('CREATE EXTENSION IF NOT EXISTS vchord CASCADE')
@@ -333,6 +377,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 queries=args.queries,
                 fractions=fractions,
                 percents=percents,
+                text=text,
             )
     body, markdown = report(results)
     args.out_dir.mkdir(parents=True, exist_ok=True)
