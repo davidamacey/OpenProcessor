@@ -211,6 +211,7 @@ export interface AlbumShareSettings {
   details: string;
   allow_download: boolean;
   comments_enabled: boolean;
+  include_plate_text: boolean;
 }
 
 export interface AlbumSubject {
@@ -2163,6 +2164,7 @@ export interface LinkCreate {
   expires_in_days: number;
   details: string;
   allow_download: boolean;
+  include_plate_text: boolean;
   allow_upload: boolean;
   upload_max_files: number | null;
   upload_max_bytes: number | null;
@@ -2175,6 +2177,7 @@ export interface LinkEdit {
   expires_in_days: number | null;
   details: string | null;
   allow_download: boolean | null;
+  include_plate_text: boolean | null;
   allow_upload: boolean | null;
   upload_max_files: number | null;
   upload_max_bytes: number | null;
@@ -2771,11 +2774,13 @@ export interface PartnerCreate {
   user_id: string;
   details: string;
   allow_download: boolean;
+  include_plate_text: boolean;
 }
 
 export interface PartnerEdit {
   details: string | null;
   allow_download: boolean | null;
+  include_plate_text: boolean | null;
 }
 
 export interface PartnerLibrary {
@@ -2801,6 +2806,7 @@ export interface PartnerShare {
   display_name: string;
   details: string;
   allow_download: boolean;
+  include_plate_text: boolean;
   created_at: string;
 }
 
@@ -4154,6 +4160,7 @@ export interface ShareLink {
   expires_at: string;
   details: string;
   allow_download: boolean;
+  include_plate_text: boolean;
   allow_upload: boolean;
   upload_max_files: number | null;
   upload_max_bytes: number | null;
@@ -4363,6 +4370,7 @@ export interface SharedPhotoDetail {
   exposure: string | null;
   file_name: string | null;
   people: SharedPerson[];
+  identity_text: string[];
   can_download: boolean;
   can_comment: boolean;
   liked_by_me: boolean;

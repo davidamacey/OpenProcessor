@@ -72,6 +72,7 @@ export function photoDetail(
     exposure: '1/250 s, f/8, ISO 100',
     file_name: null,
     people: [],
+    identity_text: [],
     can_download: true,
     can_comment: false,
     liked_by_me: false,

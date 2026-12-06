@@ -1568,7 +1568,8 @@
             "settings": {
               "allow_download": true,
               "comments_enabled": true,
-              "details": "coarse"
+              "details": "coarse",
+              "include_plate_text": false
             },
             "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
             "shared": true
@@ -1627,7 +1628,8 @@
           {
             "allow_download": true,
             "comments_enabled": true,
-            "details": "coarse"
+            "details": "coarse",
+            "include_plate_text": false
           }
         ],
         "properties": {
@@ -1648,6 +1650,12 @@
             ],
             "title": "Details",
             "type": "string"
+          },
+          "include_plate_text": {
+            "default": false,
+            "description": "Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.",
+            "title": "Include Plate Text",
+            "type": "boolean"
           }
         },
         "required": [
@@ -19483,6 +19491,7 @@
             "details": "coarse",
             "expires_in_days": 30,
             "image_ids": null,
+            "include_plate_text": false,
             "password": "an example passphrase",
             "slug": null,
             "target": "album",
@@ -19550,6 +19559,12 @@
             "default": null,
             "description": "Set for a `photos` link.",
             "title": "Image Ids"
+          },
+          "include_plate_text": {
+            "default": false,
+            "description": "Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.",
+            "title": "Include Plate Text",
+            "type": "boolean"
           },
           "password": {
             "anyOf": [
@@ -19705,6 +19720,18 @@
             "default": null,
             "description": "Days from now.",
             "title": "Expires In Days"
+          },
+          "include_plate_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Plate Text"
           },
           "password": {
             "anyOf": [
@@ -25222,6 +25249,7 @@
           {
             "allow_download": true,
             "details": "coarse",
+            "include_plate_text": false,
             "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
           }
         ],
@@ -25240,6 +25268,12 @@
             ],
             "title": "Details",
             "type": "string"
+          },
+          "include_plate_text": {
+            "default": false,
+            "description": "Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.",
+            "title": "Include Plate Text",
+            "type": "boolean"
           },
           "user_id": {
             "title": "User Id",
@@ -25291,6 +25325,18 @@
             ],
             "default": null,
             "title": "Details"
+          },
+          "include_plate_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Plate Text"
           }
         },
         "title": "PartnerEdit",
@@ -25421,6 +25467,7 @@
             "created_at": "2026-12-01T09:30:00Z",
             "details": "coarse",
             "display_name": "Alex",
+            "include_plate_text": false,
             "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
             "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
           }
@@ -25448,6 +25495,10 @@
             "title": "Display Name",
             "type": "string"
           },
+          "include_plate_text": {
+            "title": "Include Plate Text",
+            "type": "boolean"
+          },
           "partner_id": {
             "title": "Partner Id",
             "type": "string"
@@ -25463,6 +25514,7 @@
           "display_name",
           "details",
           "allow_download",
+          "include_plate_text",
           "created_at"
         ],
         "title": "PartnerShare",
@@ -25479,6 +25531,7 @@
                 "created_at": "2026-12-01T09:30:00Z",
                 "details": "coarse",
                 "display_name": "Alex",
+                "include_plate_text": false,
                 "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
                 "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
               }
@@ -37963,6 +38016,7 @@
             "details": "coarse",
             "expires_at": "2026-12-31T09:30:00Z",
             "has_password": true,
+            "include_plate_text": false,
             "last_opened_at": "2026-12-02T18:00:00Z",
             "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
             "n_photos": 120,
@@ -38027,6 +38081,10 @@
           },
           "has_password": {
             "title": "Has Password",
+            "type": "boolean"
+          },
+          "include_plate_text": {
+            "title": "Include Plate Text",
             "type": "boolean"
           },
           "last_opened_at": {
@@ -38144,6 +38202,7 @@
           "expires_at",
           "details",
           "allow_download",
+          "include_plate_text",
           "allow_upload",
           "upload_max_files",
           "upload_max_bytes",
@@ -38170,6 +38229,7 @@
               "details": "coarse",
               "expires_at": "2026-12-31T09:30:00Z",
               "has_password": true,
+              "include_plate_text": false,
               "last_opened_at": "2026-12-02T18:00:00Z",
               "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
               "n_photos": 120,
@@ -38237,6 +38297,7 @@
                 "details": "coarse",
                 "expires_at": "2026-12-31T09:30:00Z",
                 "has_password": true,
+                "include_plate_text": false,
                 "last_opened_at": "2026-12-02T18:00:00Z",
                 "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
                 "n_photos": 120,
@@ -39577,6 +39638,9 @@
             "file_name": "IMG_0042.JPG",
             "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
             "height": 3024,
+            "identity_text": [
+              "ABC123"
+            ],
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "lens": "RF24-105mm F4 L IS USM",
             "liked_by_me": false,
@@ -39690,6 +39754,14 @@
             "title": "Height",
             "type": "integer"
           },
+          "identity_text": {
+            "description": "The photo's plate text (the readings of its text boxes), only when the share's owner turned plate text on for this share.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Identity Text",
+            "type": "array"
+          },
           "image_id": {
             "title": "Image Id",
             "type": "string"
@@ -39795,6 +39867,7 @@
           "exposure",
           "file_name",
           "people",
+          "identity_text",
           "can_download",
           "can_comment",
           "liked_by_me",

@@ -60,6 +60,7 @@ def _row(**changes: Any) -> LinkRow:
         'created_at': NOW,
         'last_opened_at': None,
         'password_hash': None,
+        'include_plate_text': False,
     }
     values.update(changes)
     return LinkRow(**values)
@@ -113,6 +114,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             has_password=values['password_hash'] is not None,
             is_key_link=values['key_hash'] is not None,
             details=values['details'],
+            include_plate_text=values['include_plate_text'],
             share_key=values['share_key'],
             album_entity_key=3 if values['share_key'] else None,
         )
@@ -460,6 +462,29 @@ async def test_removing_the_password_ends_the_sessions_too(world: World) -> None
     )
     assert 'delete_sessions' in world.names()
     assert dict(world.events)['update_link']['password_hash'] is None
+
+
+@pytest.mark.asyncio
+async def test_a_link_leaves_plate_text_out_unless_made_with_the_switch_on(world: World) -> None:
+    await _create(_album_link())
+    assert world.inserted['include_plate_text'] is False
+    answer = await _create(_album_link(include_plate_text=True))
+    assert world.inserted['include_plate_text'] is True
+    assert answer.link.include_plate_text is True
+
+
+@pytest.mark.asyncio
+async def test_the_switch_is_edited_alone_and_a_link_edit_without_it_leaves_it(
+    world: World,
+) -> None:
+    await links.edit_link(
+        SESSION, PROJECT, str(world.row.link_id), LinkEdit(include_plate_text=True), CONTEXT
+    )
+    assert dict(world.events)['update_link'] == {'include_plate_text': True}
+    assert 'delete_sessions' not in world.names()
+    world.events.clear()
+    await links.edit_link(SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='Trip'), CONTEXT)
+    assert dict(world.events)['update_link'] == {'title': 'Trip'}
 
 
 @pytest.mark.asyncio

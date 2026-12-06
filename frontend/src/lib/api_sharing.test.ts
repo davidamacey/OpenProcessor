@@ -34,6 +34,7 @@ describe('owner routes ({L})', () => {
       details: 'coarse',
       allow_download: true,
       comments_enabled: false,
+      include_plate_text: false,
     });
     await api.addGrant('a1', { user_id: 'u1', group_id: null, role: 'viewer' });
     await api.editGrant('a1', 'g1', { role: 'editor' });
@@ -68,6 +69,7 @@ describe('owner routes ({L})', () => {
       expires_in_days: 30,
       details: 'keep',
       allow_download: true,
+      include_plate_text: false,
       allow_upload: false,
       upload_max_files: null,
       upload_max_bytes: null,
@@ -88,7 +90,12 @@ describe('owner routes ({L})', () => {
 
   it('manages partners and the links of a person', async () => {
     await api.listPartners();
-    await api.addPartner({ user_id: 'u1', details: 'drop', allow_download: true });
+    await api.addPartner({
+      user_id: 'u1',
+      details: 'drop',
+      allow_download: true,
+      include_plate_text: false,
+    });
     await api.editPartner('p1', { allow_download: false });
     await api.revokePartner('p1');
     await api.getPersonLinks('pe1');

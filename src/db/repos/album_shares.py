@@ -69,6 +69,7 @@ class ShareRow(NamedTuple):
     details: str
     allow_download: bool
     comments_enabled: bool
+    include_plate_text: bool
 
 
 class GrantRow(NamedTuple):
@@ -97,6 +98,7 @@ _SHARE_COLUMNS = (
     AlbumShare.details,
     AlbumShare.allow_download,
     AlbumShare.comments_enabled,
+    AlbumShare.include_plate_text,
 )
 
 
@@ -155,12 +157,18 @@ async def update_settings(
     details: str,
     allow_download: bool,
     comments_enabled: bool,
+    include_plate_text: bool,
 ) -> None:
     """Set what every person of the share is allowed (they read it at their next request)."""
     await session.execute(
         update(AlbumShare)
         .where(AlbumShare.share_key == share_key)
-        .values(details=details, allow_download=allow_download, comments_enabled=comments_enabled)
+        .values(
+            details=details,
+            allow_download=allow_download,
+            comments_enabled=comments_enabled,
+            include_plate_text=include_plate_text,
+        )
     )
 
 

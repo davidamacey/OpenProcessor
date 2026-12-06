@@ -104,6 +104,7 @@ class ShareScope:
     comments_enabled: bool
     recipient_project_id: uuid.UUID | None
     rule: SharedEligibility
+    include_plate_text: bool = False
 
     @property
     def project_id(self) -> uuid.UUID:
@@ -217,6 +218,7 @@ async def album_binding(
             comments_enabled=share.comments_enabled,
             recipient_project_id=own,
             rule=rule,
+            include_plate_text=share.include_plate_text,
         )
 
 
@@ -249,6 +251,7 @@ async def partner_binding(
             comments_enabled=False,
             recipient_project_id=None,
             rule=rule,
+            include_plate_text=share.include_plate_text,
         )
 
 
@@ -331,4 +334,5 @@ async def link_binding(
             comments_enabled=False,
             recipient_project_id=None,
             rule=rule,
+            include_plate_text=link.include_plate_text,
         )

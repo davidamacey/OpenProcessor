@@ -74,6 +74,7 @@
         user_id: picked.user_id,
         details,
         allow_download: allowDownload,
+        include_plate_text: false,
       });
       toastStore.success(`${picked.display_name} can now see this library`);
       adding = false;

@@ -378,12 +378,32 @@ def test_a_policy_that_keeps_no_position_makes_strip_and_drop_the_only_choices(
         'details': 'strip',
         'allow_download': False,
         'comments_enabled': False,
+        'include_plate_text': False,
     }
     row = shared.conn.execute(
         'SELECT details, allow_download, comments_enabled FROM album_shares WHERE share_key = %s',
         (shared.lib.share,),
     ).fetchone()
     assert row == ('strip', False, False)
+
+
+def test_the_plate_text_switch_is_saved_with_the_settings_and_a_put_without_it_turns_it_off(
+    client: TestClient, shared: Shared
+) -> None:
+    owner = as_person(shared.lib.owner)
+    base_body = {'details': 'strip', 'allow_download': True, 'comments_enabled': True}
+    on = client.put(
+        share_url(shared), json={**base_body, 'include_plate_text': True}, headers=owner
+    )
+    assert on.status_code == 200
+    assert on.json()['settings']['include_plate_text'] is True
+    assert client.get(share_url(shared), headers=owner).json()['settings']['include_plate_text']
+    stored = shared.conn.execute(
+        'SELECT include_plate_text FROM album_shares WHERE share_key = %s', (shared.lib.share,)
+    ).fetchone()
+    assert stored == (True,)
+    off = client.put(share_url(shared), json=base_body, headers=owner)
+    assert off.json()['settings']['include_plate_text'] is False
 
 
 @pytest.mark.parametrize(
@@ -417,6 +437,7 @@ def test_an_album_that_is_not_shared_is_served_with_the_default_settings_and_no_
         'details': 'coarse',
         'allow_download': True,
         'comments_enabled': True,
+        'include_plate_text': False,
     }
     assert body['not_shared']['total'] == 0
 

@@ -77,6 +77,7 @@ class LinkRow(NamedTuple):
     created_at: dt.datetime
     last_opened_at: dt.datetime | None
     password_hash: str | None
+    include_plate_text: bool
 
 
 _COLUMNS = (
@@ -101,6 +102,7 @@ _COLUMNS = (
     ShareLink.created_at,
     ShareLink.last_opened_at,
     ShareLink.password_hash,
+    ShareLink.include_plate_text,
 )
 
 

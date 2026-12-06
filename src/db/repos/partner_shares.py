@@ -43,6 +43,7 @@ class LibraryPartner(NamedTuple):
     details: str
     allow_download: bool
     created_at: dt.datetime
+    include_plate_text: bool
 
 
 _LIBRARY_COLUMNS = (
@@ -52,6 +53,7 @@ _LIBRARY_COLUMNS = (
     PartnerShare.details,
     PartnerShare.allow_download,
     PartnerShare.created_at,
+    PartnerShare.include_plate_text,
 )
 
 
@@ -103,6 +105,7 @@ async def insert_partner(
     partner_user_key: int,
     details: str,
     allow_download: bool,
+    include_plate_text: bool,
 ) -> LibraryPartner | None:
     """A new partner share; ``None`` when the library already has one for this person (one per partner)."""
     stmt = (
@@ -113,6 +116,7 @@ async def insert_partner(
             partner_user_key=partner_user_key,
             details=details,
             allow_download=allow_download,
+            include_plate_text=include_plate_text,
         )
         .on_conflict_do_nothing(index_elements=['project_id', 'partner_user_key'])
         .returning(*_LIBRARY_COLUMNS)
@@ -122,13 +126,20 @@ async def insert_partner(
 
 
 async def update_partner(
-    session: AsyncSession, partner_key: int, *, details: str, allow_download: bool
+    session: AsyncSession,
+    partner_key: int,
+    *,
+    details: str,
+    allow_download: bool,
+    include_plate_text: bool,
 ) -> None:
     """Set the choices of a partner share (by primary key)."""
     await session.execute(
         update(PartnerShare)
         .where(PartnerShare.partner_key == partner_key)
-        .values(details=details, allow_download=allow_download)
+        .values(
+            details=details, allow_download=allow_download, include_plate_text=include_plate_text
+        )
     )
 
 
@@ -152,6 +163,7 @@ def partners_of_person_stmt(
             PartnerShare.partner_user_key,
             PartnerShare.details,
             PartnerShare.allow_download,
+            PartnerShare.include_plate_text,
         )
         .join(Project, Project.id == PartnerShare.project_id)
         .where(PartnerShare.partner_user_key == user_key)

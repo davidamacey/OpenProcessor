@@ -67,6 +67,7 @@
         expires_in_days: days,
         details,
         allow_download: allowDownload,
+        include_plate_text: false,
         allow_upload: allowUpload,
         upload_max_files: allowUpload ? maxFiles : null,
         upload_max_bytes: allowUpload ? Math.round(maxGib * GIB) : null,

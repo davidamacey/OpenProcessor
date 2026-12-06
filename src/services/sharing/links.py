@@ -191,6 +191,7 @@ async def _wire(
                 expires_at=_iso(row.expires_at),
                 details=row.details,
                 allow_download=row.allow_download,
+                include_plate_text=row.include_plate_text,
                 allow_upload=row.allow_upload,
                 upload_max_files=row.upload_max_files if row.allow_upload else None,
                 upload_max_bytes=row.upload_max_bytes if row.allow_upload else None,
@@ -383,6 +384,7 @@ async def create_link(
                 'expires_at': now + dt.timedelta(days=body.expires_in_days or DEFAULT_EXPIRY_DAYS),
                 'details': body.details,
                 'allow_download': body.allow_download,
+                'include_plate_text': body.include_plate_text,
                 'allow_upload': body.allow_upload,
                 'upload_max_files': (body.upload_max_files or UPLOAD_FILES_DEFAULT)
                 if body.allow_upload
@@ -452,6 +454,8 @@ async def _changes(
         values['details'] = body.details
     if 'allow_download' in fields and body.allow_download is not None:
         values['allow_download'] = body.allow_download
+    if 'include_plate_text' in fields and body.include_plate_text is not None:
+        values['include_plate_text'] = body.include_plate_text
     if fields & {'allow_upload', 'upload_max_files', 'upload_max_bytes'}:
         values.update(_upload_values(body, row))
     ends_sessions = False

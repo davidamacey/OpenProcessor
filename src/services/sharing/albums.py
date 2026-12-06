@@ -245,6 +245,7 @@ async def _view(project: uuid.UUID, album_id: str) -> AlbumShare:
         details=share.details if share else _default_details(allowed),
         allow_download=True if share is None else share.allow_download,
         comments_enabled=True if share is None else share.comments_enabled,
+        include_plate_text=False if share is None else share.include_plate_text,
     )
     return AlbumShare(
         album_id=album.entity_id,
@@ -280,6 +281,7 @@ async def put_settings(
             details=body.details,
             allow_download=body.allow_download,
             comments_enabled=body.comments_enabled,
+            include_plate_text=body.include_plate_text,
         )
     return await _view(project, album_id)
 

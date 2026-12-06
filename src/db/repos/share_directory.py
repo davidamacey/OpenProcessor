@@ -70,6 +70,7 @@ class LinkRecord(NamedTuple):
     password_hash: str | None
     expires_at: dt.datetime
     revoked_at: dt.datetime | None
+    include_plate_text: bool = False
 
 
 class LinkSessionRecord(NamedTuple):
@@ -92,6 +93,7 @@ class AlbumShareRecord(NamedTuple):
     details: str
     allow_download: bool
     comments_enabled: bool
+    include_plate_text: bool = False
 
 
 class PartnerRecord(NamedTuple):
@@ -103,6 +105,7 @@ class PartnerRecord(NamedTuple):
     partner_user_key: int
     details: str
     allow_download: bool
+    include_plate_text: bool = False
 
 
 class SharedWithPerson(NamedTuple):
@@ -125,6 +128,7 @@ _LINK_COLUMNS = (
     ShareLink.password_hash,
     ShareLink.expires_at,
     ShareLink.revoked_at,
+    ShareLink.include_plate_text,
 )
 _ALBUM_COLUMNS = (
     AlbumShare.share_key,
@@ -135,6 +139,7 @@ _ALBUM_COLUMNS = (
     AlbumShare.details,
     AlbumShare.allow_download,
     AlbumShare.comments_enabled,
+    AlbumShare.include_plate_text,
 )
 
 
@@ -189,6 +194,7 @@ def partner_by_id_stmt(partner_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
             PartnerShare.partner_user_key,
             PartnerShare.details,
             PartnerShare.allow_download,
+            PartnerShare.include_plate_text,
         )
         .join(Project, Project.id == PartnerShare.project_id)
         .where(PartnerShare.partner_id == partner_id)
