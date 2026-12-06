@@ -102,6 +102,17 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _YOLO_INPUT,
         EngineOutputContract(kind='end2end_boxes', shapes=[[300, 6]], dtypes=['fp32']),
     ),
+    # The plate detector (models/identity_text_detector): the YOLO26 head and the same input as the
+    # other detectors, one class.
+    Shipped(
+        'identity_text_detector',
+        'yolo26',
+        'detect',
+        'fp16',
+        640,
+        _YOLO_INPUT,
+        EngineOutputContract(kind='end2end_boxes', shapes=[[300, 6]], dtypes=['fp32']),
+    ),
     Shipped(
         TritonModelConfig.FACE_DETECT_MODEL,
         'scrfd',
