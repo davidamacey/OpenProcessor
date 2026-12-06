@@ -133,3 +133,74 @@ footprint_preload() {
         *) return 1 ;;
     esac
 }
+
+# _footprint_gib MIB -> "7.0": the MiB figure in GiB with one decimal, for the words of a refusal.
+_footprint_gib() {
+    printf '%d.%d\n' "$(($1 / 1024))" "$((($1 % 1024) * 10 / 1024))"
+}
+
+# footprint_auto RAM_MIB FREE_MIB -> the footprint `auto` picks (plan section 7.2): the largest whose RAM floor
+# (MIN_RAM_MIB) and free-VRAM floor (AUTO_MIN_FREE_VRAM_MIB) the host holds. RAM_MIB is the memory Docker gets
+# (the WSL VM's limit under WSL2), FREE_MIB the free VRAM of the Triton card. Prints nothing and returns
+# non-zero when even `tiny` does not fit, or a reading is not a number.
+footprint_auto() {
+    local ram="$1" free="$2" f pick=""
+    [[ "$ram" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]] || return 1
+    for f in "${FOOTPRINTS[@]}"; do
+        if ((ram >= $(footprint_value "$f" MIN_RAM_MIB) && free >= $(footprint_value "$f" AUTO_MIN_FREE_VRAM_MIB))); then
+            pick="$f"
+        fi
+    done
+    [[ -n "$pick" ]] || return 1
+    echo "$pick"
+}
+
+# footprint_fits FOOTPRINT RAM_MIB FREE_MIB -> 0 when the host holds the footprint's floors (MIN_RAM_MIB, then
+# MIN_FREE_VRAM_MIB). Otherwise prints why, in words for the user, and returns 1.
+footprint_fits() {
+    local name="$1" ram="$2" free="$3" need_ram need_free
+    need_ram="$(footprint_value "$name" MIN_RAM_MIB)" || {
+        echo "unknown footprint '${name}' (known: ${FOOTPRINTS[*]})"; return 1
+    }
+    need_free="$(footprint_value "$name" MIN_FREE_VRAM_MIB)"
+    [[ "$ram" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]] || {
+        echo "footprint ${name}: the host's RAM or free VRAM could not be read"; return 1
+    }
+    if ((ram < need_ram)); then
+        echo "footprint ${name} needs $(_footprint_gib "$need_ram") GiB of RAM for Docker and this host gives it $(_footprint_gib "$ram") GiB"
+        return 1
+    fi
+    if ((free < need_free)); then
+        echo "footprint ${name} needs $(_footprint_gib "$need_free") GiB of free VRAM on the Triton card and it has $(_footprint_gib "$free") GiB"
+        return 1
+    fi
+}
+
+# The table keys that are .env settings (the rest, API_WORKERS_CAP, the floors and OP_DEFAULT_TIERS, are read
+# by the installer and written nowhere). tests/installer/test_footprint_choice.py keeps this list and that
+# set equal to the table.
+FOOTPRINT_ENV_KEYS=(
+    OP_HOME_BULK_CONCURRENCY OP_HOME_FAST_CONCURRENCY OP_HOME_MAX_MEMORY_PER_CHILD_KB OP_STOP_GRACE_HOME
+    OP_HOME_BULK_MEM_LIMIT OP_HOME_FAST_MEM_LIMIT OP_HOME_API_MEM_LIMIT OP_HOME_TRITON_MEM_RESERVATION
+    OP_PG_SHARED_BUFFERS OP_PG_MAX_CONNECTIONS OP_PG_MEM_LIMIT OP_PG_EFFECTIVE_CACHE_SIZE OP_PG_WORK_MEM
+    OP_PG_MAINTENANCE_WORK_MEM OP_VALKEY_MAXMEMORY OP_VALKEY_MEM_LIMIT OP_DB_API_CONNECTIONS_TOTAL
+    OP_TRITON_ON_DEMAND OP_TRITON_IDLE_UNLOAD_S OP_STAGED_INGEST
+)
+
+# footprint_env_lines FOOTPRINT FREE_GB -> the KEY=VALUE lines the installer and `openprocessor footprint set`
+# write into .env: OP_FOOTPRINT always; for a home footprint (tiny, small) every non-empty cell of the table
+# and OP_TRITON_PRELOAD for the card (footprint_preload). `standard` writes its name only: its values are the
+# compose defaults and the host-sized PostgreSQL and worker values of host_sizing.sh (a test keeps the
+# `standard` cells equal to the compose defaults).
+footprint_env_lines() {
+    local name="$1" key cell preload
+    footprint_valid "$name" || return 1
+    echo "OP_FOOTPRINT=${name}"
+    [[ "$name" != standard ]] || return 0
+    for key in "${FOOTPRINT_ENV_KEYS[@]}"; do
+        cell="$(footprint_value "$name" "$key")"
+        [[ -z "$cell" ]] || echo "${key}=${cell}"
+    done
+    preload="$(footprint_preload "$name" "$2")" || return 1
+    [[ -z "$preload" ]] || echo "OP_TRITON_PRELOAD=${preload}"
+}
