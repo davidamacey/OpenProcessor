@@ -44762,12 +44762,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -44840,12 +44840,12 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           },
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
@@ -44857,11 +44857,11 @@
             "duration_s": 245.3,
             "duration_words": "4:05",
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "video",
             "moment": {
               "end_s": 42.0,
-              "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
+              "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
               "start_s": 40.0,
               "t_s": 41.0,
               "time_words": "0:41",
@@ -44871,7 +44871,7 @@
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
