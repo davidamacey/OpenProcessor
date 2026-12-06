@@ -425,6 +425,9 @@ PARTIAL_INDEXES |= db_audit.PARTIAL_INDEXES
 PLAIN_INDEXES |= db_audit.PLAIN_INDEXES
 PLAIN_INDEXES -= db_audit.DROPPED_INDEXES
 
+# 0062: a space's newest relist runs, read by the back-off of the index beat
+PARTIAL_INDEXES |= {'ix_embedding_reindex_runs_relist'}
+
 
 @pytest.fixture(scope='module')
 def catalog(pg: PgDatabase):
