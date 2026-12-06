@@ -479,6 +479,7 @@ def check_envfiles() -> list[str]:
                 local = re.search(rf'\$\{{?{name}\b', doc_text)
                 if (
                     not name.startswith('OP_')
+                    and name not in _FOREIGN_ENV_NAMES
                     and not local
                     and not re.search(rf'\b{name}\b', corpus)
                 ):
@@ -494,7 +495,13 @@ _ENV_CONTEXT_RE = re.compile(r'\benv(?:ironment)?\b|\.env\b|variable|\bexport\b|
 # the monitoring stack, the frontend build config).
 _NAME_EXTRA_ROOTS = ('export', 'models', 'monitoring', 'frontend/src', 'frontend/static')
 # Variables that belong to a tool the code does not read itself.
-_FOREIGN_ENV_NAMES = frozenset({'LD_LIBRARY_PATH'})
+_FOREIGN_ENV_NAMES = frozenset(
+    {
+        'LD_LIBRARY_PATH',
+        # The Packer DigitalOcean plugin reads its API token from this variable (deploy/cloud/digitalocean).
+        'DIGITALOCEAN_TOKEN',
+    }
+)
 
 
 def check_env_names() -> list[str]:
