@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from prometheus_client import Gauge
 
 
+DEFAULT_SERVER = 'default'
+"""The name of the single server a deployment with no active serving profile uses (``TRITON_URL``)."""
+
 OUTSTANDING = Gauge(
     'op_triton_router_outstanding',
     'Triton calls this process has in flight, by server.',
@@ -57,7 +60,7 @@ class TritonRouter:
     @classmethod
     def single(cls, url: str) -> TritonRouter:
         """The default install: one server, always eligible, exactly the behaviour before routing."""
-        router = cls({'default': url})
+        router = cls({DEFAULT_SERVER: url})
         router._ready = None
         return router
 

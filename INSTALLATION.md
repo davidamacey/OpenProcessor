@@ -705,8 +705,9 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
   lookup (the model card travels with the weights). `scripts/release/publish_onnx_assets.py` builds an asset
   set locally; `scripts/release/build_deploy_bundle.sh` puts one in the bundle (`ONNX_ASSETS_DIR`).
 - `identity_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
-  the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR. It is installed on
-  request.
+  the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR, and a reading
+  both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
+  say so.
 
 `./openprocessor models install --only identity_text_detector` (or `--only identity_text`) builds one group.
 

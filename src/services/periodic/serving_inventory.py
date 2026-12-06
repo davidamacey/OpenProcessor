@@ -1,10 +1,13 @@
-"""``op.periodic.serving_inventory``: what each Triton server of the active profile really serves.
+"""``op.periodic.serving_inventory``: what each Triton server of the deployment really serves.
 
-Every minute the tick reads each server of the active ``serving_profile`` (Triton's
+Every minute the tick reads each server of the active ``serving_profile``, or the single default server
+(``TRITON_URL``, named :data:`~src.clients.triton_router.DEFAULT_SERVER`) when no profile is active, as the
+router serves (docs/ARCHITECTURE.md, "Serving profile and the Triton router"). For each it reads Triton's
 ``/v2/repository/index`` for the model states, the Prometheus metrics for the cards it names) and
 writes ``serving_reports`` (one row per server, model and version; a model gone from the index is
 deleted) and refreshes ``gpu_devices.seen_at`` for each card the metrics carry in a ``gpu_uuid``
-label. A server that does not answer has all its rows marked ``unavailable``: the router sends
+label. Rows of a server the deployment no longer has (the default server once a profile is active,
+or a server dropped from the profile) are deleted. A server that does not answer has all its rows marked ``unavailable``: the router sends
 nothing to a server whose report lacks the model, so an unreachable one fails closed.
 
 Triton's ports are those of its image (HTTP 8000); the profile names the gRPC and metrics
@@ -21,6 +24,8 @@ import httpx
 from prometheus_client.parser import text_string_to_metric_families
 from sqlalchemy import text
 
+from src.clients.triton_router import DEFAULT_SERVER
+from src.config import get_settings
 from src.core.logging import get_logger
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
@@ -29,6 +34,7 @@ from src.services.config_store.research_kinds import active_serving_profile
 logger = get_logger(__name__)
 
 HTTP_PORT = 8000
+METRICS_PORT = 8002
 TIMEOUT_S = 5.0
 _STATES = {'READY': 'ready', 'LOADING': 'loading', 'UNLOADING': 'unloading'}
 
@@ -42,6 +48,7 @@ _DELETE_GONE = text(
     "DELETE FROM serving_reports WHERE server = :server AND NOT (model || '/' || version) "
     '= ANY(:present)'
 )
+_DELETE_OTHER_SERVERS = text('DELETE FROM serving_reports WHERE NOT server = ANY(:servers)')
 _UNAVAILABLE = text(
     "UPDATE serving_reports SET state = 'unavailable', seen_at = now() WHERE server = :server"
 )
@@ -62,6 +69,19 @@ def gpu_uuids(metrics_text: str) -> set[str]:
     }
 
 
+def servers_of(
+    active: tuple[Any, int] | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The servers to read and the instances per model: the active profile's, or the default server."""
+    if active is None:
+        url = get_settings().triton_url
+        return [
+            {'name': DEFAULT_SERVER, 'grpc_url': url, 'metrics_url': f'{_host(url)}:{METRICS_PORT}'}
+        ], {}
+    body = active[0].body
+    return list(body['servers']), dict(body.get('instances', {}))
+
+
 async def _read_server(
     client: httpx.AsyncClient, server: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], set[str]]:
@@ -76,16 +96,15 @@ async def _read_server(
 
 
 async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
-    """Refresh every server of the active profile; ``{'servers': n, 'unreachable': m}``."""
-    active = await active_serving_profile()
-    if active is None:
-        return {'servers': 0, 'unreachable': 0}
-    body = active[0].body
+    """Refresh every server of the deployment; ``{'servers': n, 'unreachable': m}``."""
+    servers, instances = servers_of(await active_serving_profile())
+    async with async_session_factory()() as session, deployment_tx(session, 'serving'):
+        await session.execute(_DELETE_OTHER_SERVERS, {'servers': [s['name'] for s in servers]})
     owned = client is None
     http = client or httpx.AsyncClient(timeout=TIMEOUT_S)
     unreachable = 0
     try:
-        for server in body['servers']:
+        for server in servers:
             name = server['name']
             try:
                 index, uuids = await _read_server(http, server)
@@ -101,7 +120,7 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
                     'model': entry['name'],
                     'version': int(entry.get('version') or 0),
                     'state': _STATES.get(entry.get('state', ''), 'unavailable'),
-                    'instances': body.get('instances', {}).get(entry['name']),
+                    'instances': instances.get(entry['name']),
                 }
                 for entry in index
             ]
@@ -117,4 +136,4 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
     finally:
         if owned:
             await http.aclose()
-    return {'servers': len(body['servers']), 'unreachable': unreachable}
+    return {'servers': len(servers), 'unreachable': unreachable}

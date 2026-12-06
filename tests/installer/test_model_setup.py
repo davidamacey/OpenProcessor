@@ -220,7 +220,16 @@ def test_step_logs_never_default_to_the_working_directory(tmp_path: Path, bash) 
 
 def test_groups_follow_the_tiers(bash) -> None:
     core = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert core == ['preflight', 'base', 'yolo', 'faces', 'ocr', 'identity_text_detector', 'pe']
+    assert core == [
+        'preflight',
+        'base',
+        'yolo',
+        'faces',
+        'ocr',
+        'identity_text_detector',
+        'identity_text',
+        'pe',
+    ]
     cur = bash(_source('model_setup_groups_for_tiers "core curation"')).stdout.split()
     assert cur == core
     only = bash(_source('model_setup_groups_for_tiers "curation"')).stdout.split()
@@ -239,6 +248,7 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
         'faces',
         'ocr',
         'identity_text_detector',
+        'identity_text',
     ]
     explicit = bash(
         _source('OP_CORE_ENCODER=pe model_setup_groups_for_tiers "core"')
@@ -529,7 +539,15 @@ def _faces_off(extra: str) -> str:
 
 def test_faces_off_skips_the_faces_group(bash) -> None:
     got = bash(_faces_off('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert got == ['preflight', 'base', 'yolo', 'ocr', 'identity_text_detector', 'pe']
+    assert got == [
+        'preflight',
+        'base',
+        'yolo',
+        'ocr',
+        'identity_text_detector',
+        'identity_text',
+        'pe',
+    ]
 
 
 def test_faces_off_leaves_the_face_models_out_of_the_required_list(bash) -> None:
@@ -661,3 +679,17 @@ def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(b
     )
     assert loaded <= preload, sorted(loaded - preload)
     assert required <= preload, sorted(required - preload)
+
+
+def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
+    """Owner, 5 Dec 2026 (plate plan, "Owner answers"): the plate reader ships in the default install and reads
+    beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red, and
+    Triton preloads it so a restart keeps it (the standard footprint's preload is the compose default)."""
+    groups = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
+    assert 'identity_text' in groups
+    assert bash(_source('model_setup_group_models identity_text')).stdout.split() == [
+        'identity_text_reader'
+    ]
+    required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
+    assert 'identity_text_reader' not in required
+    assert 'identity_text_reader' in default_triton_preload()

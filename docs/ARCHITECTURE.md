@@ -597,8 +597,9 @@ the models each keeps resident (`load_list`), the instances per model, the GPU i
 settings and the interactive and bulk priorities. With no profile active the router is the single default server
 (`TRITON_URL`), exactly as before.
 
-`op.periodic.serving_inventory` (every 60 s) asks each server which models are ready and
-writes `serving_reports`; only `ready` rows count, so a server the inventory could not
+`op.periodic.serving_inventory` (every 60 s) asks each server (the single default server,
+named `default`, when no profile is active) which models are ready and writes
+`serving_reports`, dropping the rows of servers the deployment no longer has; only `ready` rows count, so a server the inventory could not
 reach gets no call. `src/services/serving_router.py` builds the per-process
 `TritonRouter` from the profile and those reports; every Triton caller (the async pool, the
 sync inference, analyze, OCR, embed and visual-search paths, the detection worker) asks the

@@ -2,10 +2,13 @@
 
 Two analysers, two ledger kinds, so a changed reader re-reads the stored boxes without finding them again:
 
-* ``identity_text_boxes``: the photo's vehicles at least :data:`IDENTITY_TEXT_VEHICLE_MIN_PX` long are cut and
-  searched for plates by the plate detector (the engine's ``region`` branch, one call per photo); at most
+* ``identity_text_boxes``: a photo with a vehicle is searched for plates by the plate detector (the engine's
+  ``region`` branch, one call per photo) on the whole photo, letterboxed to the detector's input as research run
+  R-DET measured it, and on a cut of each vehicle at least :data:`IDENTITY_TEXT_VEHICLE_MIN_PX` long. A whole-photo
+  find that repeats a cut's find is dropped; the others go to the smallest vehicle holding most of them. At most
   :data:`BOXES_PER_VEHICLE` boxes per vehicle are stored as accepted machine boxes of the vehicle's item
-  (``region_boxes``, no text). A photo with no such vehicle is settled with nothing found, without an engine call.
+  (``region_boxes``, no text); a plate in no vehicle is counted (a stored plate hangs on a vehicle item). A photo
+  with no vehicle is settled with nothing found, without an engine call.
 * ``identity_text_read``: the stored plate boxes at least :data:`IDENTITY_TEXT_READ_MIN_PX` high are read by both
   readers (the pair read the workspace's re-read uses, :func:`~src.services.curation.region_text_reread.read_item`)
   and the readings stored through ``apply``. A photo with no plate box settles with nothing read.
@@ -22,12 +25,14 @@ is never recreated or replaced: the person's claim stays above a machine box and
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.library_identity_text import (
     BOXES_PER_VEHICLE,
     BOXES_READ_PER_PHOTO,
+    IDENTITY_TEXT_DUPLICATE_IOU,
+    IDENTITY_TEXT_IN_VEHICLE_MIN,
     IDENTITY_TEXT_READ_MIN_PX,
     IDENTITY_TEXT_VEHICLE_MIN_PX,
     LIBRARY_PLATE_PROFILE,
@@ -44,6 +49,7 @@ from src.db.repos.analysers import (
 )
 from src.db.repos.library_text_box_reads import Vehicle, text_boxes_of_photos, vehicles_of_photos
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
+from src.domain.box_overlap import iou
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.region_text_reread import read_item, write_reads
 from src.services.detection.cascade_detect.region_detector import RegionDetector
@@ -61,6 +67,7 @@ if TYPE_CHECKING:
 
     from src.config import DetectionProfile
     from src.db.repos.library_text_box_reads import PlatePhoto
+    from src.db.repos.region_text_reread import Box4
     from src.services.detection.cascade_detect.candidate import RegionCandidate
     from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
     from src.services.detection.region_text_rules import RegionTextRules
@@ -72,6 +79,9 @@ READ_ANALYSER: Final = 'identity_text_read'
 NO_VEHICLE: Final = 'no_vehicle'
 NO_PLATE: Final = 'no_plate'
 FILE_MISSING: Final = 'file_missing'
+OUTSIDE_VEHICLE: Final = 'outside_vehicle'
+WHOLE_PHOTO: Final = (0.0, 0.0, 1.0, 1.0)
+"""The whole photo as a region of the engine call: the detector letterboxes it to its input size."""
 
 OWN_COUNTS: Final = (
     'photos',
@@ -80,6 +90,7 @@ OWN_COUNTS: Final = (
     'no_vehicle',
     'no_plate',
     'file_missing',
+    'outside_vehicle',
     'boxes_asked',
 )
 
@@ -105,6 +116,9 @@ def boxes_params(profile: DetectionProfile) -> dict[str, Any]:
         'vehicle_classes': list(VEHICLE_CLASSES),
         'vehicles_per_photo': VEHICLES_PER_PHOTO,
         'boxes_per_vehicle': BOXES_PER_VEHICLE,
+        'whole_photo': True,
+        'duplicate_iou': IDENTITY_TEXT_DUPLICATE_IOU,
+        'in_vehicle_min': IDENTITY_TEXT_IN_VEHICLE_MIN,
     }
 
 
@@ -154,14 +168,20 @@ async def make_plan(
 
 
 def select_vehicles(vehicles: Sequence[Vehicle]) -> dict[int, list[Vehicle]]:
-    """Per photo, the vehicles at least :data:`IDENTITY_TEXT_VEHICLE_MIN_PX` long, in the order given (largest
-    first), at most :data:`VEHICLES_PER_PHOTO` of them."""
+    """Per photo, its vehicles in the order given (largest first), at most :data:`VEHICLES_PER_PHOTO` of them:
+    the ones a found plate may be stored on."""
     chosen: dict[int, list[Vehicle]] = {}
     for v in vehicles:
         found = chosen.setdefault(v.photo_key, [])
-        if v.long_side_px >= IDENTITY_TEXT_VEHICLE_MIN_PX and len(found) < VEHICLES_PER_PHOTO:
+        if len(found) < VEHICLES_PER_PHOTO:
             found.append(v)
-    return {k: v for k, v in chosen.items() if v}
+    return chosen
+
+
+def cut_out(vehicle: Vehicle) -> bool:
+    """Whether the vehicle is also searched on a cut of its own: at least :data:`IDENTITY_TEXT_VEHICLE_MIN_PX`
+    long, so a plate on it is high enough to read at the cut's resolution."""
+    return vehicle.long_side_px >= IDENTITY_TEXT_VEHICLE_MIN_PX
 
 
 def keep_plates(found: Sequence[RegionCandidate]) -> list[RegionCandidate]:
@@ -169,10 +189,64 @@ def keep_plates(found: Sequence[RegionCandidate]) -> list[RegionCandidate]:
     return sorted(found, key=lambda c: c.score, reverse=True)[:BOXES_PER_VEHICLE]
 
 
-def _new_box(vehicle: Vehicle, plate: RegionCandidate, profile: DetectionProfile) -> NewBox:
-    """A found plate as a machine box: its frame is the photo's, the detector answered in the vehicle's."""
+def _area(box: Sequence[float]) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def clipped(plate: Sequence[float], vehicle: Box4) -> Box4:
+    """``plate`` cut to the inside of ``vehicle`` (both in the photo's frame)."""
+    return (
+        max(plate[0], vehicle[0]),
+        max(plate[1], vehicle[1]),
+        min(plate[2], vehicle[2]),
+        min(plate[3], vehicle[3]),
+    )
+
+
+def holder_of(plate: Sequence[float], vehicles: Sequence[Vehicle]) -> Vehicle | None:
+    """The smallest vehicle holding at least :data:`IDENTITY_TEXT_IN_VEHICLE_MIN` of the plate's area, else ``None``."""
+    area = _area(plate)
+    if area <= 0.0:
+        return None
+    holding = [
+        v for v in vehicles if _area(clipped(plate, v.bbox)) / area >= IDENTITY_TEXT_IN_VEHICLE_MIN
+    ]
+    return min(holding, key=lambda v: _area(v.bbox), default=None)
+
+
+def _in_photo(plate: RegionCandidate, frame: Box4) -> RegionCandidate:
+    return replace(plate, bbox_norm=crop_norm_to_source_norm(plate.bbox_norm, frame))
+
+
+def merge_finds(
+    vehicles: Sequence[Vehicle],
+    cut_finds: dict[int, list[RegionCandidate]],
+    whole_finds: Sequence[RegionCandidate],
+) -> tuple[dict[int, list[RegionCandidate]], int]:
+    """The plates of each vehicle (by item key, photo frame) and how many whole-photo plates lie in no vehicle.
+
+    ``cut_finds`` are a vehicle cut's plates already in the photo's frame. A whole-photo plate overlapping one of
+    them by :data:`IDENTITY_TEXT_DUPLICATE_IOU` is that plate; any other goes, clipped, to :func:`holder_of`."""
+    merged = {v.item_key: list(cut_finds.get(v.item_key, [])) for v in vehicles}
+    seen = [p.bbox_norm for found in cut_finds.values() for p in found]
+    outside = 0
+    for plate in whole_finds:
+        if any(iou(plate.bbox_norm, other) >= IDENTITY_TEXT_DUPLICATE_IOU for other in seen):
+            continue
+        holder = holder_of(plate.bbox_norm, vehicles)
+        if holder is None:
+            outside += 1
+            continue
+        merged[holder.item_key].append(
+            replace(plate, bbox_norm=clipped(plate.bbox_norm, holder.bbox))
+        )
+    return merged, outside
+
+
+def _new_box(plate: RegionCandidate, profile: DetectionProfile) -> NewBox:
+    """A found plate as a machine box, in the photo's frame."""
     return NewBox(
-        bbox=crop_norm_to_source_norm(plate.bbox_norm, vehicle.bbox),
+        bbox=plate.bbox_norm,
         state='accepted',
         score=plate.score,
         detector=profile.detector_model,
@@ -206,16 +280,21 @@ async def _search_photo(
             LedgerEntry(photo_key, BOXES_KIND, plan.boxes_analyser, 'failed', FILE_MISSING)
         )
         return
-    found = await detector.detect_batch_multi(photo, [v.bbox for v in vehicles])
+    cuts = [v for v in vehicles if cut_out(v)]
+    *found, whole = await detector.detect_batch_multi(photo, [*(v.bbox for v in cuts), WHOLE_PHOTO])
+    cut_finds = {
+        v.item_key: [_in_photo(p, v.bbox) for p in candidates]
+        for v, candidates in zip(cuts, found, strict=True)
+    }
+    merged, outside = merge_finds(vehicles, cut_finds, whole)
+    counts[OUTSIDE_VEHICLE] += outside
     n_found = 0
-    for vehicle, candidates in zip(vehicles, found, strict=True):
-        plates = keep_plates(candidates)
+    for vehicle in vehicles:
+        plates = keep_plates(merged[vehicle.item_key])
         n_found += len(plates)
         page.items.append(
             RegionItemResult(
-                vehicle.item_key,
-                plan.boxes_analyser,
-                [_new_box(vehicle, p, plan.profile) for p in plates],
+                vehicle.item_key, plan.boxes_analyser, [_new_box(p, plan.profile) for p in plates]
             )
         )
     counts['vehicles'] += len(vehicles)
@@ -339,10 +418,15 @@ __all__ = [
     'BOXES_KIND',
     'OWN_COUNTS',
     'READ_KIND',
+    'WHOLE_PHOTO',
     'Plan',
+    'clipped',
+    'cut_out',
     'find_plates',
+    'holder_of',
     'keep_plates',
     'make_plan',
+    'merge_finds',
     'read_plates',
     'select_vehicles',
     'waiting',

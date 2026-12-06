@@ -117,11 +117,15 @@ def test_a_policy_write_needs_expected_revision_and_bounds_the_retention() -> No
 # --- groups and runs --------------------------------------------------------
 
 
-def test_no_group_is_served_while_the_effective_mode_is_off() -> None:
+def test_the_groups_wire_carries_groups_under_any_mode() -> None:
+    """Whether ``off`` empties the page is the marking rule of the service (a library holds no group, a
+    workspace whose regions are ordinary text keeps its groups: ``identity_text_groups.list_groups`` and
+    ``tests/library/test_library_text_marking_paths.py``); the wire cannot know the marking, so it refuses
+    neither (c8802a77a)."""
     body = _example(IdentityTextGroups)
     assert IdentityTextGroups.model_validate(body).effective_mode == 'raw'
-    with pytest.raises(ValidationError, match='effective mode is off'):
-        IdentityTextGroups.model_validate({**body, 'effective_mode': 'off'})
+    off = IdentityTextGroups.model_validate({**body, 'effective_mode': 'off'})
+    assert len(off.groups) == len(body['groups'])
     empty = IdentityTextGroups.model_validate({**body, 'effective_mode': 'off', 'groups': []})
     assert empty.groups == []
 

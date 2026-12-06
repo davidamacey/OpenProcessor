@@ -8,17 +8,16 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr identity_text_detector pe video)
+MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr identity_text_detector identity_text pe video)
 
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 
-# An opt-in group is in no tier's list (not in MODEL_SETUP_ALL_GROUPS): only
-# `./openprocessor models install --only GROUP` builds it. identity_text: the line reader a region
-# profile picks with text_recognizer = line_reader (ATTRIBUTION.md: the weights' training data are
-# not stated, so it is never installed by default).
 # identity_text_detector is in the default list: the plate detector, our own model, whose ONNX is a release
 # asset (scripts/release/publish_onnx_assets.py) that export/export_identity_text_detector.py fetches.
+# identity_text is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
+# reader) that reads each plate cut beside PP-OCR; the owner accepts its weights as published, and
+# ATTRIBUTION.md states plainly that their licence and training data are not given by the publisher.
 
 # model_setup_faces_enabled -> 0 faces on, 1 faces off (OP_FACES_ENABLED), 2 not a boolean.
 # The same vocabulary as src/config/env.py: a malformed value is an error, never a guess.
@@ -159,14 +158,14 @@ model_setup_all_models() {
 }
 
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
-# models the API's /health waits on. OCR and the plate detector are installed on every profile but do not gate
-# readiness (an opt-in feature never turns /ready red), and the PE text tower stays optional (the ONNX Runtime
-# fallback build exists).
+# models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
+# but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
+# the reader PP-OCR reads alone), and the PE text tower stays optional (the ONNX Runtime fallback build exists).
 model_setup_required_models() {
     local g m out=() groups
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
     for g in $groups; do
-        [[ "$g" == ocr || "$g" == identity_text_detector ]] && continue
+        [[ "$g" == ocr || "$g" == identity_text_detector || "$g" == identity_text ]] && continue
         for m in $(model_setup_group_models "$g"); do
             [[ "$m" == pe_text_encoder ]] || out+=("$m")
         done

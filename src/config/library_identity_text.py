@@ -21,7 +21,15 @@ LINE_READER: Final = 'identity_text_reader'
 IDENTITY_TEXT_READ_MIN_PX: Final = 32
 """A plate box at least this high, in native pixels, is read; a smaller one stays a box with no reading."""
 IDENTITY_TEXT_VEHICLE_MIN_PX: Final = 534
-"""A vehicle whose long side, in native pixels, is at least this is searched for plates: ``ceil(32 / 0.06)``."""
+"""A vehicle whose long side, in native pixels, is at least this is also cut out and searched on its own:
+``ceil(32 / 0.06)``. Every photo with a vehicle is searched whole as well (the detector's measured use, research
+run R-DET), so a smaller vehicle's plate, or one cut by the frame, is still found."""
+IDENTITY_TEXT_DUPLICATE_IOU: Final = 0.5
+"""A plate the whole photo shows that overlaps one a vehicle cut found at least this much is the same plate (the
+match overlap of the claims, ``LABEL_IOU_MATCH``); the cut's find is kept, seen at the higher resolution."""
+IDENTITY_TEXT_IN_VEHICLE_MIN: Final = 0.5
+"""A plate found on the whole photo is stored on the smallest vehicle holding at least this share of its area,
+clipped to that vehicle (the reader cuts inside the vehicle); one in no vehicle is counted, not stored."""
 IDENTITY_TEXT_DETECTOR_FLOOR: Final = 0.5022
 
 VEHICLE_CLASSES: Final = ('car', 'truck', 'bus', 'motorcycle')

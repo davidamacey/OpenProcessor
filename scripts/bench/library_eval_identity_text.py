@@ -13,10 +13,11 @@ API runs in a container, the import reads the COCO file and the photos by their 
 Run R7 (``docs/research/identity_text_eval.md``) measured two readers on the public OpenALPR end-to-end set
 (444 photos, one text file each). This script measures the same set again through the product: it sets the
 library's text mode to ``raw``, saves and activates the given region profile with ``identity_text`` on and
-the recogniser of one reader (a profile revision per reader), imports the set's rectangles as suggestions
+the recogniser of one reader (a profile revision per reader), pauses the project's region stage (so a profile
+detector cannot replace the hand boxes before they are checked), imports the set's rectangles as suggestions
 (``label_trust`` ``suggestion``: stored ``proposed`` boxes), accepts them through ``POST regions/batch_box_state``
 as the stand-in for the person who checked the truth boxes (the set becomes person-validated and locked),
-re-reads them (``POST region_text/reread``, whose answer is a job reference) and scores each reader with the
+resumes the stage, re-reads them (``POST region_text/reread``, whose answer is a job reference) and scores each reader with the
 metrics of R7's ``score.py``. Only the boxes the import brought are scored, and a re-read whose own run
 (``GET region_text/runs``, found by the job's id) read fewer boxes than matched the truth is refused. The bars are not moved: the script reports what R7's rules give and whether each reader's exact
 match falls inside the 95 % Wilson interval of R7's row for that reader.
@@ -64,6 +65,7 @@ from src.domain.region_text import normalize
 
 
 TEXT_ROUTE = '/region_text'
+STAGE_ROUTE = '/region_stage'
 EXIT_OK = 0
 EXIT_MISSED = 1
 EXIT_UNREGISTERED = 2
@@ -580,16 +582,34 @@ def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
     for reader, recogniser in reader_recognisers(profile).items():
         save_profile(api, profile, recogniser)
         if matched is None:
-            import_rectangles(api, args, build_coco(truth, class_name), class_name)
-            matched = match_crops(list_crops(api), truth, image_names(api))
-            if len(matched) != len(truth):
-                raise MatchRefusedError(len(matched), len(truth))
-            accept_boxes(api, matched)
+            matched = import_and_accept(api, args, truth, class_name)
         reread(api, len(matched))
         crops = list_crops(api)
         reads[reader] = read_texts(crops, matched)
     rows = {TODAYS: TODAYS, LINE_READER: args.reader_row}
     return score_run(truth, reads, {r: rows[r] for r in reads})
+
+
+def import_and_accept(
+    api: HttpApi, args: argparse.Namespace, truth: list[Truth], class_name: str
+) -> dict[str, tuple[str, str]]:
+    """Import the rectangles, match them and accept them with the project's region stage paused.
+
+    A profile that names a detector (the shipped plate profile does) runs the region stage on the imported
+    vehicles, and its newer generation of machine boxes hides the import's ``proposed`` boxes before they can be
+    matched. Paused (``POST region_stage/pause``: the stage fetches nothing for the project and loses nothing),
+    the hand boxes are accepted first; after the resume the stage still runs, but a box set a person closed
+    keeps the generation it saw (``src/domain/fold_boxes.py``). The stage is resumed on every way out."""
+    api.post(STAGE_ROUTE + '/pause', {})
+    try:
+        import_rectangles(api, args, build_coco(truth, class_name), class_name)
+        matched = match_crops(list_crops(api), truth, image_names(api))
+        if len(matched) != len(truth):
+            raise MatchRefusedError(len(matched), len(truth))
+        accept_boxes(api, matched)
+    finally:
+        api.post(STAGE_ROUTE + '/resume', {})
+    return matched
 
 
 class RouteRefusedError(Exception):

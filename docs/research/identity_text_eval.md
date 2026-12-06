@@ -1,8 +1,10 @@
 # Plate text: reader, confident tier and the burst vote (run R7)
 
-Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P parked by the owner on 21 November 2026 (no GPU window).
+Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P parked by the owner on 21 November 2026 (no GPU window), then scored 6 December 2026 (section "Set P"; its reference check failed).
 
-Decision (owner, 21 November 2026): plate boxes are read by `fast-plate-ocr` `cct-s-v2-global-model` (401 of 444 public plates exact, 90.3%, +14.2 points over today's reader, interval +10.4 to +18.0); PP-OCR stays the reader of text over the whole image. The set P half is parked until a GPU window: its tooling and its bars are merged and nothing on set P was scored. The confident tier is not shown (45 of 222 test plates confident, lower bound 0.88) and the vote is not measured.
+Decision (set P half, 6 December 2026): the two-model reference failed its precondition (rule 1) in both attempts (exact match on the public-check crops 93.8% with Haiku passes, 95.3% with Sonnet passes, against 0.97), so by the registered rule the set P reference is not used: the dedicated reader is neither confirmed nor refused on set P, every set P half of a bar is "not shown on set P", and the vote is not measured (11 and 16 groups of 3 against 30 needed) and stays off. The registered fallback makes the plate reader a choice with PP-OCR the default read and leaves lane T1 unrun. What ships follows the owner's answer of 5 December 2026 instead (plate plan, "Owner answers"): the plate reader is in the default install and reads every plate cut beside PP-OCR, a reading both agree on is `confident`, and the two texts are served when they differ (plan section 2.3). The exploratory set P numbers below do not contradict that: the dedicated reader is never worse than PP-OCR on a scored cut.
+
+Earlier decision (owner, 21 November 2026): plate boxes are read by `fast-plate-ocr` `cct-s-v2-global-model` (401 of 444 public plates exact, 90.3%, +14.2 points over today's reader, interval +10.4 to +18.0); PP-OCR stays the reader of text over the whole image. The set P half is parked until a GPU window: its tooling and its bars are merged and nothing on set P was scored. The confident tier is not shown (45 of 222 test plates confident, lower bound 0.88) and the vote is not measured.
 
 ## Question
 
@@ -192,7 +194,7 @@ By region (exact match; today's / `cct-s-v2` / `cct-xs-v2`): Brazil (114) 93.0 /
 The public half of the bar (at least 2 points on the public test half, interval above 0) is cleared by both
 models, far outside what a 2-point difference would need (the sample is 222 plates, so a 2-point difference
 alone would not be visible; these differences are). The bar needs the same on set P and throughput no worse
-than today's text path; neither is measured (set P is parked, see the Decision line), so on this evidence alone the reader decision rested on the public half; the owner took it on 21 November 2026. A caution for the
+than today's text path; neither was measured then (set P was parked), so the 21 November decision rested on the public half; the set P half of 6 December could not confirm it either (its reference check failed, section "Set P"). A caution for the
 owner: the OpenALPR boxes are hand-made tight boxes, not detector boxes, and a model's training data may
 overlap public plate sets; set P is the check that matters.
 
@@ -213,12 +215,12 @@ coverages are therefore not comparable.
 The bar cannot be shown on this half whatever the reader does (at least 368 clean confident readings are
 needed, the half has 222 plates), and these rates are also below 0.99 with coverage below 30%. The cuts sit at
 the extreme top of the score range: the model's probabilities are near 1 for most readings, so a precision
-of 0.99 on the dev half is only reached with almost no coverage. The tier would be judged on set P, which is parked; it is not shown.
+of 0.99 on the dev half is only reached with almost no coverage. The tier would be judged on set P, where it is not shown either (section "Set P").
 
 ### P3: the vote
 
-Not measured (set P parked): it needs the set P transcriptions and at least 30 groups of 3 or more photos with the same
-settled plate text. The published multi-frame set is not requested (owner, 17 November). Until measured, the
+Not measured: on set P (6 December) 11 and 16 groups held the same reference text, under the 30 groups of 3 or more photos with the same
+settled plate text needed. The published multi-frame set is not requested (owner, 17 November). Until measured, the
 vote stays off by default (lane PT2).
 
 ### P5: throughput
@@ -228,7 +230,54 @@ quiet card).
 
 ### Set P
 
-Parked by the owner on 21 November 2026 (no GPU window). To close it: the Haiku transcriptions and a project holding set P plate region boxes, then `scripts/research/identity_text/setp_inputs.py` and `evaluate.py setp` (usage in each file's docstring).
+Parked by the owner on 21 November 2026 (no GPU window) and scored on 6 December 2026 (chapter 18, row R7P), by
+the 21 November amendment. Counts, rates and intervals only; no picture, path or plate text of set P is here, and
+the raw private outputs stay under `artifacts_local/research/R7/` (not tracked).
+
+How it ran, with its deviations stated:
+
+- Steps 1 to 3 (select, detect with the registered private detector, sheets) ran on 21 November: boxes in 266 of
+  the 1,000 reader photos (285 boxes; 249 photos with exactly one) and in 192 of 707 vote photos (207 boxes); 492
+  set P tiles and the 200 public-check crops on 58 sheets.
+- Today's reader was PP-OCRv6 medium (detector and recogniser, ONNX Runtime, FP32) through a local copy of the
+  pipeline feeding the product's dominant-text rule and plate profile, because the stack could not be used. Its
+  check on the 444 OpenALPR plates: 339 exact (76.4%) against 338 (76.1%) through the stack on 20 November.
+- Two transcription attempts, each two independent hosted-model passes over the shuffled sheets (attempt 1 Haiku,
+  then attempt 2 Sonnet after rule 1 failed); both are reported in full and neither is chosen for its result. The
+  owner's 17 November allowance covered this run only.
+- The plate plan's 5 December change to bar 3 (the pair rule in place of the per-character cut) was not written
+  here before scoring, so the pair-rule numbers below are reported as information, as the run reported them.
+
+**Rule 1 (reference check): failed.** Attempt 1 kept 161 of 200 public crops (80.5%) and matched the human text
+on 151 (93.8%); attempt 2 kept 170 (85.0%) and matched 162 (95.3%); the bar is 160 kept and 0.97 exact. The
+reference agreed on 274 of 492 boxes in attempt 1 (20 disagreed, 198 illegible) and on 331 in attempt 2 (1 and
+160).
+
+**Truth-free numbers (registered, always reported; part reader, 285 boxes; Wilson 95%).** Reading rate: PP-OCR
+77.9% (72.7 to 82.3), `cct-s-v2` 89.5% (85.4 to 92.5), `cct-xs-v2` 87.7% (83.4 to 91.0). Exact agreement:
+`cct-s-v2` with PP-OCR 49.8% (44.1 to 55.6), `cct-xs-v2` with PP-OCR 50.5% (44.8 to 56.3), the two dedicated
+readers 59.3% (53.5 to 64.8), all three 46.7% (41.0 to 52.5). Part vote (207 boxes): `cct-s-v2` with PP-OCR
+44.0%, all three 40.6%.
+
+**Exploratory, reference forced on (information only, not a decision).** Exact match on the agreed boxes:
+
+| Attempt (agreed boxes) | PP-OCR | `cct-s-v2` | `cct-xs-v2` | `cct-s-v2` minus PP-OCR (95% CI, McNemar p) | `cct-xs-v2` minus PP-OCR |
+|---|---|---|---|---|---|
+| 1, Haiku (171) | 79.5% | 81.3% | 81.3% | +1.8 (-5.3 to +8.8), p 0.75 | +1.8 (-4.7 to +8.2), p 0.72 |
+| 2, Sonnet (204) | 74.0% | 81.4% | 79.4% | +7.4 (+0.5 to +13.7), p 0.044 | +5.4 (-1.0 to +11.8), p 0.13 |
+
+On the public half the gap was 14.2 points; on set P it is 7.4 (attempt 2) or none (attempt 1). The reference
+drops the illegible and disagreed boxes, probably the hard ones, and its public-check exactness is under 0.97.
+Agreement of a dedicated reader with PP-OCR, scored against the reference: `cct-s-v2` 188 of 197 (95.4%, 91.5
+to 97.6) in attempt 1 and 216 of 220 (98.2%, 95.4 to 99.3) in attempt 2, covering 72% and 66% of the reference
+boxes; `cct-xs-v2` 94.7% and 97.3%. The registered bar for agreement (G-2c) is on public data.
+
+**Tier and vote.** The per-character tier is not shown (204 agreed boxes; 1,227 needed). The vote is not
+measured: 11 and 16 groups of at least 3 photos with the same reference text, under the 30 needed.
+
+**Throughput (rule 5).** Not run: it is owed only when rules 1 and 2 clear. Information only (GPU, ONNX Runtime
+CUDA, a loaded host, not a quiet card): `cct-s-v2` 136 plates/s at batch 1 and 1,352 at batch 32; `cct-xs-v2` 148
+and 2,856.
 
 ## Reproduce
 

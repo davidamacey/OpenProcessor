@@ -264,6 +264,16 @@ at a time, and that is one photo.
    ingest before relying on them), whose **long side is at least `IDENTITY_TEXT_VEHICLE_MIN_PX` native
    pixels** (a constant in `src/config/`, set in section 4.3). At most 16 boxes per photo, largest first.
    A photo with no parent box is settled `skipped`, with no engine call.
+   **Change, 6 Dec 2026 (ch18 gate B3).** The vehicle search alone found 230 of 443 OpenALPR plates (EU 4 of
+   108: a 576 x 432 photo's car is never 534 px long), against 0.95 for the detector on whole photos (R-DET).
+   So every photo with a vehicle item (any size) is also searched whole, letterboxed to the detector's 640
+   input as R-DET measured it, in the same engine call as the vehicle cuts (the whole photo is the last
+   region). Vehicles at least the floor long are still cut out. A whole-photo plate overlapping a cut's plate
+   by IoU 0.5 or more is that plate (the cut's is kept); any other is stored, clipped, on the smallest vehicle
+   holding at least half of its area; one in no vehicle is counted `outside_vehicle` and not stored, because
+   every stored plate hangs on a vehicle item (readings, edits and search name it). The constants
+   `IDENTITY_TEXT_DUPLICATE_IOU` and `IDENTITY_TEXT_IN_VEHICLE_MIN` are in `src/config/library_identity_text.py` and in the
+   box analyser's parameters, so the change searches every photo again.
 2. One engine call through the product's existing `RegionDetector.detect_batch_multi`
    (`src/services/detection/cascade_detect/region_detector.py`: plan `region` only,
    `RegionDetectorSpec(model='identity_text_detector', input_size=640, letterbox_fill=114,
@@ -307,7 +317,7 @@ a test fails if a writer is added without it.
 |---|---|---|
 | Parent boxes per photo | at most 16 | pass A step 1 |
 | Plate boxes per vehicle, per photo read | at most 2, at most 16 read | pass A step 3, pass B step 1 |
-| Engine requests per photo, worst case | A: 1 region call. B: at most 16 cuts calls and at most 32 reader calls (16 plates times 2 readers). The usual car photo: 1 + 1 + 2 | here |
+| Engine requests per photo, worst case | A: 1 region call (the whole photo plus at most 16 vehicle cuts). B: at most 16 cuts calls and at most 32 reader calls (16 plates times 2 readers). The usual car photo: 1 + 1 + 2 | here |
 | Deadline | every engine call carries `deadline_s` (the lane copies the region stage's value); the job has a per-page time budget and stops the page at it, leaving the rest `pending` | job |
 | Concurrency and admission | `open_pool(pool_size=2, max_concurrent=4)`; engine back-pressure `OP_FRAME_ENGINE_MAX_IN_FLIGHT` (`RESOURCE_EXHAUSTED`, client backoff) | existing |
 | Queue | `library`, pausable (`PAUSABLE_QUEUES`) | existing |
