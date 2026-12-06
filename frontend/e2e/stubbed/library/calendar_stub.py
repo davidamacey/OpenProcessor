@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections_stub import serve_collections
 from encoder_stub import serve_encoder
 from fixtures.wire import library_model
+from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX, serve_library, tile
 from stub_places_search import suggestions
 
@@ -638,6 +639,7 @@ def _serve_settings(stub: Any, data: CalendarData) -> None:
         return data.settings
 
     stub.on('GET', r'/library/settings$', read)
+    serve_holiday_places(stub)
     stub.on('PATCH', r'/library/settings$', patch)
     stub.on('GET', r'/library/meanings/status$', lambda *_: data.things)
     stub.on(

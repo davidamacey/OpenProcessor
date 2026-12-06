@@ -185,6 +185,8 @@ class Stub:
             'PATCH', rf'^{re.escape(api_prefix)}/account/ui_preferences$', self._change_preferences
         )
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
+        # The About dialog and the sign-in footer read the deployment facts (global, no project).
+        self.on('GET', rf'^{re.escape(api_prefix)}/about$', library_model('AboutInfo'))
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
         # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares
         # about the placement registers its own.

@@ -22,6 +22,7 @@ from collections_stub import serve_collections
 from encoder_stub import serve_encoder
 from fixtures.contract import fill
 from fixtures.wire import library_model as model
+from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX
 
 
@@ -349,6 +350,7 @@ def serve_tidy(
     d.lib = serve_collections(stub).lib
     # The library settings page also reads the search model and what things in photos say.
     serve_encoder(stub)
+    serve_holiday_places(stub)
     stub.on(
         'GET',
         r'/library/meanings/status$',
