@@ -15,8 +15,10 @@ import _db_audit_plan as plan
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from sqlalchemy import Column
 
+from scripts.db import migrate
 from src.db.base import Base
 from src.db.schema_check import code_head
 
@@ -44,7 +46,14 @@ def test_the_revision_follows_the_vchord_indexes_and_is_the_head() -> None:
     assert module.revision == '0055_query_indexes'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0054_vchord_indexes'
-    assert code_head() == '0055_query_indexes'
+    # 0056_playable_attempts follows it and is the head
+    assert code_head() == '0056_playable_attempts'
+    assert (
+        ScriptDirectory.from_config(migrate.alembic_config())
+        .get_revision('0056_playable_attempts')
+        .down_revision
+        == module.revision
+    )
 
 
 def test_the_revision_builds_exactly_the_planned_indexes_concurrently() -> None:

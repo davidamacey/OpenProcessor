@@ -68,7 +68,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision == '0047_colour_strengths'
     assert module.down_revision in named
-    assert code_head() == '0055_query_indexes'
+    assert code_head() == '0056_playable_attempts'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

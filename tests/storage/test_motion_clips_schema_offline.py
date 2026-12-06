@@ -52,7 +52,7 @@ def test_the_revision_follows_the_catch_up_and_is_the_head() -> None:
     assert module.revision == '0041_motion_clips'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0040_installed_catchup'
-    assert code_head() == '0055_query_indexes'
+    assert code_head() == '0056_playable_attempts'
 
 
 def test_it_creates_the_one_planned_table_with_its_policy() -> None:
@@ -132,7 +132,8 @@ def test_the_models_hold_the_planned_columns_of_the_clips_and_the_copies() -> No
     clip = Base.metadata.tables['motion_clips']
     assert sorted(c.name for c in clip.columns) == sorted(plan.COLUMNS['motion_clips'])
     copies = [c.name for c in Base.metadata.tables['video_playables'].columns]
-    assert copies[-1] == 'photo_key'
+    # 0041 appends photo_key; 0056 appends attempts and facts_digest after it
+    assert copies[-3:] == ['photo_key', 'attempts', 'facts_digest']
     assert 'video_key' not in copies
 
 

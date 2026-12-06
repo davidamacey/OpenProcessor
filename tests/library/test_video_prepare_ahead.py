@@ -17,7 +17,7 @@ from src.config.advisory_locks import LIBRARY_VIDEO_PREPARE
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.db.repos import video_prepare_reads as reads
-from src.domain import storyboard_retry as retry
+from src.domain import prepare_retry as retry
 from src.domain.video_codec import facts_of_row
 from src.domain.video_playback import universal_version
 from src.services.library.video import lifecycle, prepare_ahead as ahead
@@ -43,11 +43,25 @@ def candidate(
     made: tuple[str, ...] = (),
     storyboard: bool = True,
     kind: Literal['video', 'motion'] = 'video',
+    failed: dict[str, reads.FailedMode] | None = None,
     **over: Any,
 ) -> reads.Candidate:
     return reads.Candidate(
-        key, uuid.UUID(int=key), facts(**over), frozenset(made), storyboard, kind
+        key,
+        uuid.UUID(int=key),
+        facts(**over),
+        frozenset(made) | frozenset(failed or ()),
+        storyboard,
+        kind,
+        failed or {},
     )
+
+
+def failed_mode(
+    *, attempts: int = 1, since_s: float = 0.0, failure: str = 'timeout', **over: Any
+) -> reads.FailedMode:
+    """A failed row at the facts of ``candidate(...)`` with the same ``over`` (digest of those facts)."""
+    return reads.FailedMode(attempts, retry.facts_digest(facts(**over)), failure, since_s)
 
 
 # --- which versions -----------------------------------------------------------------------------
@@ -440,3 +454,40 @@ async def test_the_attempts_of_a_source_are_read_in_one_statement(world: World) 
     await world.run()
     assert len(world.asked_keys) == 1
     assert len(world.asked_keys[0]) == 2 * retry.MAX_ATTEMPTS
+
+
+def test_a_failed_version_is_made_again_only_after_its_backoff() -> None:
+    early = candidate(
+        1, **H264, failed={'preview': failed_mode(since_s=retry.BACKOFF_S[0] - 1, **H264)}
+    )
+    assert ahead.missing_modes(early, encoder=True) == []
+    due = candidate(1, **H264, failed={'preview': failed_mode(since_s=retry.BACKOFF_S[0], **H264)})
+    assert ahead.missing_modes(due, encoder=True) == ['preview']
+
+
+def test_a_failed_version_waits_longer_after_each_attempt_and_stops_at_the_bound() -> None:
+    second = candidate(1, **H264, failed={'preview': failed_mode(attempts=2, since_s=3599, **H264)})
+    assert ahead.missing_modes(second, encoder=True) == []
+    spent = candidate(
+        1,
+        **H264,
+        failed={'preview': failed_mode(attempts=retry.MAX_ATTEMPTS, since_s=10**9, **H264)},
+    )
+    assert ahead.missing_modes(spent, encoder=True) == []
+
+
+def test_a_version_that_failed_at_other_facts_is_made_again_at_once() -> None:
+    stale = reads.FailedMode(
+        3, retry.facts_digest(facts(duration_s=770.0)), 'unsupported_input', 5.0
+    )
+    found = candidate(1, **H264, failed={'preview': stale})
+    assert ahead.missing_modes(found, encoder=True) == ['preview']
+
+
+def test_a_version_that_cannot_succeed_waits_for_changed_facts() -> None:
+    refused = candidate(
+        1,
+        **H264,
+        failed={'preview': failed_mode(failure='unsupported_input', since_s=10**9, **H264)},
+    )
+    assert ahead.missing_modes(refused, encoder=True) == []

@@ -22,6 +22,7 @@ import _phone2_plan as phone2
 import _phone_plan as phone
 import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
+import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
 import _video_plan as video14
 
@@ -400,6 +401,8 @@ ADDED_COLUMNS_0047 = colour.ADDED_COLUMNS
 ADDED_COLUMNS_0048 = phone2.ADDED_COLUMNS
 # revision 0051: why an event or trip counts as away
 ADDED_COLUMNS_0051 = graph.ADDED_COLUMNS
+# revision 0056: a prepared copy's attempt count and the digest of the facts it started at
+ADDED_COLUMNS_0056 = playable_attempts.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -415,6 +418,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0047.get(table, ()),  # 0047
         *ADDED_COLUMNS_0048.get(table, ()),  # 0048
         *ADDED_COLUMNS_0051.get(table, ()),  # 0051
+        *ADDED_COLUMNS_0056.get(table, ()),  # 0056
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

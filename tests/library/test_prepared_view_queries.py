@@ -32,6 +32,8 @@ COLUMNS: dict[str, Any] = {
     'failure': None,
     'dead': False,
     'since_update_s': 3.0,
+    'attempts': 1,
+    'facts_digest': None,
 }
 
 

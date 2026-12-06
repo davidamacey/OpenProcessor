@@ -21,6 +21,7 @@ import _memories8_plan as chapter8
 import _motion_plan as motion
 import _phone2_plan as phone2
 import _place_parents_plan as place_parents
+import _playable_attempts_plan as playable_attempts
 import _video_plan as chapter14
 import pytest
 from _storage_render import create_table_columns, create_tables, statements
@@ -100,6 +101,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *colour.ADDED_COLUMNS.get(table, ()),  # and 0047 to the signals
             *phone2.ADDED_COLUMNS.get(table, ()),  # and 0048 to the capture
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
+            *playable_attempts.ADDED_COLUMNS.get(table, ()),  # and 0056 to the prepared copies
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(

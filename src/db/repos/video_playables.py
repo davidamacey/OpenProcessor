@@ -45,6 +45,8 @@ class PlayableRow:
     failure: str | None
     dead: bool
     since_update_s: float
+    attempts: int
+    facts_digest: str | None
 
 
 @dataclass(frozen=True)
@@ -141,7 +143,8 @@ _DEAD = (
 )
 _VIEW_COLUMNS = (
     'p.playable_key, p.state, p.job_id, j.status AS job_status, p.ready_s, p.bytes, '
-    f'p.failure, {_DEAD} AS dead, extract(epoch FROM now() - p.updated_at) AS since_update_s'
+    f'p.failure, {_DEAD} AS dead, extract(epoch FROM now() - p.updated_at) AS since_update_s, '
+    'p.attempts, p.facts_digest'
 )
 _VIEW = text(
     f'SELECT {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
@@ -163,8 +166,8 @@ _VIEW_BY_PHOTO = text(
     'OR EXISTS (SELECT 1 FROM motion_clips mc WHERE mc.photo_key = ph.photo_key))'
 )
 _INSERT = text(
-    'INSERT INTO video_playables (project_id, photo_key, mode, state) '
-    "VALUES (:project, :photo_key, :mode, 'preparing') "
+    'INSERT INTO video_playables (project_id, photo_key, mode, state, attempts, facts_digest) '
+    "VALUES (:project, :photo_key, :mode, 'preparing', :attempts, :digest) "
     'ON CONFLICT (photo_key, mode) DO NOTHING RETURNING playable_key'
 )
 _FIND = text(
@@ -173,7 +176,7 @@ _FIND = text(
 )
 _DELETE_ONE = text(
     "DELETE FROM video_playables WHERE playable_key = :key AND project_id = :project AND state <> 'ready' "
-    'RETURNING playable_key'
+    'RETURNING playable_key, attempts, facts_digest'
 )
 _SET_JOB = text(
     'UPDATE video_playables SET job_id = :job_id WHERE playable_key = :key AND job_id IS NULL '
@@ -231,6 +234,8 @@ def _row(row: Any) -> PlayableRow:
         row.failure,
         row.dead,
         float(row.since_update_s),
+        row.attempts,
+        row.facts_digest,
     )
 
 
@@ -286,30 +291,45 @@ async def view_by_image_id(
 
 
 async def insert_or_get(
-    session: AsyncSession, project: uuid.UUID, photo_key: int, mode: str
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_key: int,
+    mode: str,
+    digest: str,
+    attempts: int = 1,
 ) -> tuple[int | None, bool]:
-    """``(playable_key, created)``: the row this call made, or the winner's when it lost the race.
+    """``(playable_key, created)``: the row this call made (attempt ``attempts`` at the facts of ``digest``), or
+    the winner's when it lost the race.
 
     The key is ``None`` only when the winner's row was removed again before it could be read.
     """
     params = {'project': project, 'photo_key': photo_key, 'mode': mode}
-    made = (await session.execute(_INSERT, params)).scalar_one_or_none()
+    insert = {**params, 'attempts': attempts, 'digest': digest}
+    made = (await session.execute(_INSERT, insert)).scalar_one_or_none()
     if made is not None:
         return made, True
     return (await session.execute(_FIND, params)).scalar_one_or_none(), False
 
 
 async def supersede(
-    session: AsyncSession, project: uuid.UUID, old_key: int, photo_key: int, mode: str
+    session: AsyncSession,
+    project: uuid.UUID,
+    old_key: int,
+    photo_key: int,
+    mode: str,
+    digest: str,
 ) -> tuple[int | None, bool]:
     """Delete the dead or failed row ``old_key`` and insert the next attempt: ``(key, created)``.
 
+    The next attempt counts one more than the old row when the facts (``digest``) are the same, else it is the first.
+
     A row someone else already replaced (or that became ``ready``) is left alone: ``(None, False)``.
     """
-    gone = await session.execute(_DELETE_ONE, {'key': old_key, 'project': project})
-    if gone.first() is None:
+    gone = (await session.execute(_DELETE_ONE, {'key': old_key, 'project': project})).one_or_none()
+    if gone is None:
         return None, False
-    return await insert_or_get(session, project, photo_key, mode)
+    attempts = gone.attempts + 1 if gone.facts_digest == digest else 1
+    return await insert_or_get(session, project, photo_key, mode, digest, attempts)
 
 
 async def set_job(session: AsyncSession, playable_key: int, job_id: uuid.UUID) -> bool:

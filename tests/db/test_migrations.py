@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0055_query_indexes'
+HEAD = '0056_playable_attempts'
 
 
 def test_there_is_exactly_one_head() -> None:

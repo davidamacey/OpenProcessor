@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from _video_fakes import video_row
 
-from src.domain import storyboard_retry as retry
+from src.db.repos.video_playables import PlayableRow
+from src.domain import prepare_retry as retry
 from src.domain.video_codec import facts_of_row
+from src.services.library.video import lifecycle
 
 
 def digest(duration_s: float) -> str:
@@ -57,3 +59,53 @@ def test_changed_stream_facts_start_over_at_once() -> None:
     assert retry.next_attempt(1, fixed, history, 1001.0) == retry.attempt_key(1, fixed, 0)
     assert retry.attempt_keys(1, fixed)[0] == retry.attempt_key(1, fixed, 0)
     assert len(retry.attempt_keys(1, fixed)) == retry.MAX_ATTEMPTS
+
+
+def due(**over: object) -> bool:
+    args: dict = {
+        'attempts': 1,
+        'row_digest': 'd',
+        'digest': 'd',
+        'failure': 'timeout',
+        'since_failure_s': 0.0,
+    }
+    return retry.playable_retry_due(**{**args, **over})
+
+
+def test_a_failed_version_waits_the_same_schedule_as_a_storyboard() -> None:
+    for attempts, wait in enumerate([900, 3600, 14400, 86400, 86400], start=1):
+        assert not due(attempts=attempts, since_failure_s=wait - 1)
+        assert due(attempts=attempts, since_failure_s=wait)
+
+
+def test_a_failed_version_stops_at_the_attempt_bound_and_for_a_permanent_failure() -> None:
+    assert not due(attempts=retry.MAX_ATTEMPTS, since_failure_s=10**9)
+    assert not due(failure='unsupported_input', since_failure_s=10**9)
+
+
+def test_changed_facts_or_an_unknown_digest_retry_a_version_at_once() -> None:
+    assert due(row_digest='old', failure='unsupported_input', attempts=retry.MAX_ATTEMPTS)
+    assert due(row_digest=None)
+
+
+def _row(**over: object):
+    base: dict = {
+        'playable_key': 1,
+        'state': 'failed',
+        'job_id': None,
+        'job_status': None,
+        'ready_s': None,
+        'bytes': 0,
+        'failure': 'unsupported_input',
+        'dead': False,
+        'since_update_s': 1.0,
+        'attempts': 1,
+        'facts_digest': 'd',
+    }
+    return PlayableRow(**{**base, **over})
+
+
+def test_a_request_replaces_a_recent_failure_when_the_facts_changed() -> None:
+    assert not lifecycle._restartable(_row(), 'd')
+    assert lifecycle._restartable(_row(), 'other')
+    assert not lifecycle._restartable(_row(state='ready', failure=None), 'other')
