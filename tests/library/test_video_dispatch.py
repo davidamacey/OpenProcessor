@@ -259,6 +259,24 @@ async def test_nothing_is_queued_when_the_engines_have_no_capacity(started: Harn
     assert started.jobs == []
 
 
+@pytest.mark.asyncio
+async def test_videos_pending_while_the_engines_are_away_are_queued_by_the_next_tick(
+    started: Harness,
+) -> None:
+    """An engine restart (an upgrade) loses nothing: a tick with no reachable engine queues nothing and leaves
+    every pending video pending, and the first tick after an engine answers queues them."""
+    p = project('holiday')
+    started.libraries[p.id] = Library(backlog=backlog_of(3))
+    down = ReplicaStatus('b:50051', None, 'unreachable')
+    assert await dispatch.dispatch([down], [p], now=NOW, clock=0.0) == {'holiday': 0}
+    assert started.jobs == []
+    assert len(started.libraries[p.id].backlog) == 3
+    assert await dispatch.dispatch([ready(4)], [p], now=NOW, clock=0.0) == {'holiday': 3}
+    assert sorted(params['image_id'] for _, params in started.jobs) == sorted(
+        to_wire(uuid.UUID(int=key)) for key in (1, 2, 3)
+    )
+
+
 def test_a_refused_or_waiting_video_is_never_in_a_work_list() -> None:
     for statement in (reads.FRESH_SQL, reads.BACKLOG_SQL, reads.UNDATED_SQL):
         sql = ' '.join(statement.text.split())
