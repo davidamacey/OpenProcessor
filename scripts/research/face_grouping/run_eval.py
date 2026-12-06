@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.utils.http_download import sha256_file
+
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
@@ -42,9 +44,9 @@ def dataset_facts(eval_dir: Path, sets: dict[str, ds.FaceSet]) -> dict[str, Any]
             'identities': len(set(s.identity.tolist())),
             'images_zero_faces': int((~s.has).sum()),
             'images_multiple_faces': int((s.n_faces > 1).sum()),
-            'npz_sha256': ds.sha256(eval_dir / f'{name}.npz'),
-            'manifest_sha256': ds.sha256(eval_dir / name / 'manifest.json'),
-            'pairs_sha256': ds.sha256(eval_dir / name / ds.PAIRS[name]),
+            'npz_sha256': sha256_file(eval_dir / f'{name}.npz'),
+            'manifest_sha256': sha256_file(eval_dir / name / 'manifest.json'),
+            'pairs_sha256': sha256_file(eval_dir / name / ds.PAIRS[name]),
         }
     return facts
 

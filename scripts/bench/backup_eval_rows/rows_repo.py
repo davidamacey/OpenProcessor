@@ -21,6 +21,7 @@ from scripts.bench.backup_eval_rows import context as cx, snapshot, wire
 from scripts.bench.backup_eval_rows.bars import BRACKET_UPLOADS, bars_for
 from scripts.bench.backup_eval_rows.stack import StackError
 from scripts.library._import_common import ingest_files
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -383,10 +384,8 @@ def source_of_a_stored_original(work: Path, keys: Sequence[str]) -> tuple[str, P
     for key in keys:
         sha = key.rsplit('/', 1)[-1]
         path = files.get(sha)
-        if path is not None:
-            with path.open('rb') as handle:
-                if hashlib.file_digest(handle, 'sha256').hexdigest() == sha:
-                    return key, path
+        if path is not None and sha256_file(path) == sha:
+            return key, path
     return refuse(
         f'the bucket row needs the original of one stored key as a file under --work, named by its SHA-256 '
         f'(to put the deleted object back); none of the {len(keys)} stored keys has one'

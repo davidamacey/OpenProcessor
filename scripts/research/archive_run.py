@@ -25,7 +25,6 @@ argparse and logging, all in the Python 3.12 standard library documentation.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import os
@@ -34,6 +33,8 @@ import sys
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
+
+from src.utils.http_download import sha256_file
 
 
 log = logging.getLogger('archive_run')
@@ -50,11 +51,6 @@ class RefusedError(Exception):
 
 def is_mount(path: Path) -> bool:
     return os.path.ismount(path)
-
-
-def sha256_of(path: Path) -> str:
-    with path.open('rb') as fh:
-        return hashlib.file_digest(fh, 'sha256').hexdigest()
 
 
 def _overlap(a: Path, b: Path) -> bool:
@@ -122,7 +118,7 @@ def verify_copy(copy_dir: Path) -> list[str]:
         path = copy_dir / entry['path']
         if not path.is_file():
             problems.append(f'missing {entry["path"]}')
-        elif path.stat().st_size != entry['size'] or sha256_of(path) != entry['sha256']:
+        elif path.stat().st_size != entry['size'] or sha256_file(path) != entry['sha256']:
             problems.append(f'mismatch {entry["path"]}')
     on_disk = {p.relative_to(copy_dir).as_posix() for p in list_files(copy_dir)} - {MANIFEST}
     problems.extend(f'unlisted {name}' for name in sorted(on_disk - listed))
@@ -142,7 +138,7 @@ def archive(run_dir: Path, cls: str, dest: Path, roots_file: Path, *, dry_run: b
         {
             'path': f.relative_to(run_dir).as_posix(),
             'size': f.stat().st_size,
-            'sha256': sha256_of(f),
+            'sha256': sha256_file(f),
         }
         for f in files
     ]
@@ -163,7 +159,7 @@ def archive(run_dir: Path, cls: str, dest: Path, roots_file: Path, *, dry_run: b
     problems = verify_copy(target)
     if problems:
         raise RefusedError(f'read-back check failed, copy left for inspection: {problems[:5]}')
-    return sha256_of(manifest_path)
+    return sha256_file(manifest_path)
 
 
 def main(argv: list[str] | None = None) -> int:

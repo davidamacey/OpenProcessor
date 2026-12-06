@@ -31,6 +31,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.utils.http_download import sha256_file
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -38,7 +40,6 @@ if TYPE_CHECKING:
 
 MANIFEST_NAME = 'manifest.json'
 DEFAULT_SEED = 0
-HASH_BLOCK = 1 << 20
 
 FOLDER_PHOTOS = 2_000
 FOLDER_DEPTH = 6
@@ -132,14 +133,6 @@ class WorkTree:
         return dest
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        while block := handle.read(HASH_BLOCK):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def finish(
     tree: WorkTree,
     name: str,
@@ -176,7 +169,7 @@ def finish(
         files.append(
             {
                 'path': rel,
-                'sha256': sha256_of(path),
+                'sha256': sha256_file(path),
                 'bytes': path.stat().st_size,
                 'source': origin[max(prefixes, key=len)],
             }
@@ -353,7 +346,7 @@ def make_health(
 
     replacement = tree.under('health', 'faults', EDITED_FILE)
     edit_image(tree.under('health', 'photos', plan['edited']['file']), replacement, seed)
-    plan['edited']['sha256_after'] = sha256_of(replacement)
+    plan['edited']['sha256_after'] = sha256_file(replacement)
     plan['flipped']['sha256_after'] = hashlib.sha256(
         flip_byte(
             tree.under('health', 'photos', plan['flipped']['file']).read_bytes(),

@@ -32,7 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench.footprint.sample import Sampler, run_tool
+from scripts.bench.footprint.sample import Sampler, tool_stdout
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.lib import api_auth
 
@@ -189,7 +189,7 @@ def preview_total(
 
 def cluster_pass_seconds(container: str, project: str, since_epoch: float) -> float | None:
     """Best effort: first non-idle refresh line for the project to the next idle line after it."""
-    out = run_tool(
+    out = tool_stdout(
         ['docker', 'logs', '--timestamps', '--since', str(int(since_epoch)), container], 120
     )
     start = None

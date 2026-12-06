@@ -12,18 +12,11 @@ difference. The chapter gate runs the pair around edits, export, trash and send 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
 
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
+from src.utils.http_download import sha256_file
 
 
 def snapshot(folder: Path) -> dict[str, dict[str, int | str]]:

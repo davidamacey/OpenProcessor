@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench.host_pressure import PRESSURE_IO, pressure_io
+from scripts.lib.ffmpeg_run import run_tool
 
 
 if TYPE_CHECKING:
@@ -152,18 +153,17 @@ def parse_valkey(text: str) -> dict[str, int]:
     return out
 
 
-def run_tool(argv: list[str], timeout: float = TOOL_TIMEOUT_S) -> str:
+def tool_stdout(argv: list[str], timeout: float = TOOL_TIMEOUT_S) -> str:
+    """The stdout of a sampler probe, empty when the tool is missing, fails to start or times out."""
     try:
-        return subprocess.run(  # nosec B603 B607  fixed argv list, no shell
-            argv, capture_output=True, text=True, timeout=timeout, check=False
-        ).stdout
+        return run_tool(argv, timeout).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ''
 
 
 def compose_containers(project: str) -> dict[str, str]:
     """Container id (64 hex) -> name for every container of the compose project."""
-    out = run_tool(
+    out = tool_stdout(
         [
             'docker',
             'ps',
@@ -187,7 +187,7 @@ def container_memory(containers: Mapping[str, str]) -> dict[str, int]:
             out[name] = ws
     missing = [n for n in containers.values() if n not in out]
     if missing:
-        stats = run_tool(['docker', 'stats', '--no-stream', '--format', '{{json .}}', *missing])
+        stats = tool_stdout(['docker', 'stats', '--no-stream', '--format', '{{json .}}', *missing])
         out.update(parse_docker_stats(stats, missing))
     return out
 
@@ -250,7 +250,7 @@ def read_valkey(containers: Mapping[str, str]) -> dict[str, int]:
         'export REDISCLI_AUTH="$(cat /run/secrets/op_valkey/password)"; '
         'valkey-cli INFO memory; valkey-cli LLEN periodic'
     )
-    return parse_valkey(run_tool(['docker', 'exec', name, 'sh', '-c', probe]))
+    return parse_valkey(tool_stdout(['docker', 'exec', name, 'sh', '-c', probe]))
 
 
 def _cpu_pct(prev: tuple[int, int] | None) -> tuple[float, tuple[int, int]]:

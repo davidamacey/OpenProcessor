@@ -7,9 +7,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -18,14 +16,7 @@ from PIL import Image, ImageOps
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-
-def sha256_file(path: str | Path) -> str:
-    h = hashlib.sha256()
-    with Path(path).open('rb') as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
+    from pathlib import Path
 
 
 def imohash_file(path: str | Path) -> str:

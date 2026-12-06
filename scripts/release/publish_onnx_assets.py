@@ -26,19 +26,19 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.utils.http_download import sha256_file
+
 
 ROOT = Path(__file__).resolve().parents[2]
 LICENSE_DIR = Path('scripts/release/onnx_asset_licenses')
 CARD_DIR = Path('scripts/release/onnx_asset_cards')
 SCHEMA = 1
-BLOCK = 1 << 20
 
 #: licence id -> (name, text file relative to the repository root)
 LICENSES: dict[str, tuple[str, Path]] = {
@@ -166,14 +166,6 @@ ASSETS: tuple[Asset, ...] = (
 )
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(BLOCK), b''):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def _inputs(asset: Asset, source: Path) -> dict[str, Path]:
     """``output file name -> file to copy`` for one asset; PublishError names every missing file."""
     files = {
@@ -225,7 +217,7 @@ def publish(source: Path, out: Path, *, release: str, only: list[str] | None = N
             json.dumps({'schema': SCHEMA, 'release': release, 'models': models}, indent=2) + '\n',
             encoding='utf-8',
         )
-        sums = [f'{_sha256(p)}  {p.name}' for p in sorted(out.iterdir())]
+        sums = [f'{sha256_file(p)}  {p.name}' for p in sorted(out.iterdir())]
         (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
     except BaseException:
         if created:
@@ -244,7 +236,7 @@ def _write_asset(asset: Asset, files: dict[str, Path], out: Path) -> dict[str, o
     return {
         'name': asset.name,
         'file': onnx.name,
-        'sha256': _sha256(onnx),
+        'sha256': sha256_file(onnx),
         'bytes': onnx.stat().st_size,
         'origin': asset.origin,
         'license': {
@@ -256,7 +248,7 @@ def _write_asset(asset: Asset, files: dict[str, Path], out: Path) -> dict[str, o
         'extras': {
             e.role: {
                 'file': f'{asset.name}.{e.role}',
-                'sha256': _sha256(out / f'{asset.name}.{e.role}'),
+                'sha256': sha256_file(out / f'{asset.name}.{e.role}'),
             }
             for e in asset.extras
         },
@@ -280,7 +272,7 @@ def verify(folder: Path, only: list[str] | None = None) -> list[str]:
         path = folder / name
         if not path.is_file():
             problems.append(f'{name}: listed in SHA256SUMS but missing')
-        elif _sha256(path) != digest:
+        elif sha256_file(path) != digest:
             problems.append(f'{name}: SHA-256 differs from SHA256SUMS')
     problems += [
         f'{p.name}: not listed in SHA256SUMS'
@@ -291,7 +283,7 @@ def verify(folder: Path, only: list[str] | None = None) -> list[str]:
     problems += [
         f'{m["file"]}: manifest SHA-256 differs from the file'
         for m in manifest['models']
-        if (folder / m['file']).is_file() and _sha256(folder / m['file']) != m['sha256']
+        if (folder / m['file']).is_file() and sha256_file(folder / m['file']) != m['sha256']
     ]
     carried = {m['name'] for m in manifest['models']}
     problems += [

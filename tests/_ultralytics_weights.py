@@ -11,11 +11,12 @@ redistributed.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import sys
 import urllib.request
 from pathlib import Path
+
+from src.utils.http_download import sha256_file
 
 
 ASSETS = 'https://github.com/ultralytics/assets/releases/download/v8.4.0/'
@@ -69,14 +70,6 @@ def cache_dir() -> Path:
     return Path(base) / 'op-test-weights'
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def verified_path(name: str) -> Path | None:
     """The cached file, or ``None`` when absent. A digest mismatch raises."""
     path = cache_dir() / name
@@ -84,7 +77,7 @@ def verified_path(name: str) -> Path | None:
         return None
     if name in WEIGHTS:
         want = WEIGHTS[name][1]
-        got = sha256_of(path)
+        got = sha256_file(path)
         if not got.startswith(want):
             raise RuntimeError(f'{path}: sha256 {got} does not start with the pinned {want}')
     return path
@@ -96,7 +89,7 @@ def fetch_all() -> None:
         target = cache_dir() / name
         if not target.is_file():
             urllib.request.urlretrieve(url, target)  # fixed https release URLs above
-        print(f'{name} {sha256_of(target)}')
+        print(f'{name} {sha256_file(target)}')
         verified_path(name)
 
 

@@ -18,6 +18,8 @@ sys.path.insert(0, str(_HARNESS))
 import exif_fixtures
 import set_p_sample
 
+from src.utils.http_download import sha256_file
+
 
 def _photo(path: Path, w: int = 96, h: int = 64, seed: int = 0) -> Path:
     rng = np.random.default_rng(seed)
@@ -40,7 +42,7 @@ def test_set_p_sample_is_seeded_hashed_and_verified(tmp_path: Path) -> None:
     for row in rows:
         name = str(row['name'])
         assert name == f'{str(row["sha256"])[:16]}.jpg'
-        assert set_p_sample.sha256_file(dst / name) == row['sha256']
+        assert sha256_file(dst / name) == row['sha256']
 
 
 def test_exif_fixtures_cover_every_registered_kind(tmp_path: Path) -> None:

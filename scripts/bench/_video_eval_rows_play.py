@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
@@ -46,6 +45,7 @@ from scripts.bench._video_eval_names import (
     ROUTE_VIDEO,
 )
 from scripts.bench._video_eval_rows_search import CAPTION_TIME_TOLERANCE_S
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -306,12 +306,6 @@ def row_motion(ctx: Ctx) -> list[dict[str, Any]]:
     ]  # fmt: skip
 
 
-def sha256_of(path: Path) -> str:
-    """SHA-256 of a file (hashlib ``file_digest``)."""
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
-
-
 def trim_span(duration_s: float) -> tuple[float, float]:
     """The span the row trims to: 10 % to 40 % of the clip, to the millisecond."""
     return (round(duration_s * TRIM_FROM, 3), round(duration_s * TRIM_TO, 3))
@@ -336,7 +330,7 @@ def row_trim(ctx: Ctx) -> list[dict[str, Any]]:
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     chosen = [f for f in set_v.of_kind('clip') if f.name in items][:TRIM_FILES]
-    before = {f.name: sha256_of(set_v.root / f.file) for f in chosen}
+    before = {f.name: sha256_file(set_v.root / f.file) for f in chosen}
     wrong: list[str] = []
     off: list[float] = []
     for f in chosen:
@@ -350,7 +344,7 @@ def row_trim(ctx: Ctx) -> list[dict[str, Any]]:
         if not span_equal(edited.get('trim'), start, end):
             wrong.append(f.name)
         off.append(_copy_error_frames(ctx, f, item, end - start))
-    changed = [f.name for f in chosen if sha256_of(set_v.root / f.file) != before[f.name]]
+    changed = [f.name for f in chosen if sha256_file(set_v.root / f.file) != before[f.name]]
     lost = _trims_lost_by_rescan(ctx, chosen, items)
     return [
         judge_threshold(TRIM_SPAN_WRONG, len(wrong), len(chosen), files=wrong),

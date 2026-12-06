@@ -40,6 +40,7 @@ from scripts.bench._phone_upload import (
     tus_upload,
 )
 from src.services.near_duplicates.content_key import content_image_id
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -64,14 +65,10 @@ PHOTOS_PER_RECORD = 100_000
 
 def file_facts(path: Path) -> dict[str, Any]:
     """Size, SHA-256 and the image id a phone derives (INTERFACE section 3 fact 1) of a file the kit made."""
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        while block := handle.read(1 << 20):
-            digest.update(block)
     key = imohash.hashfile(str(path), hexdigest=True)
     return {
         'size': path.stat().st_size,
-        'sha256': digest.hexdigest(),
+        'sha256': sha256_file(path),
         'image_id': content_image_id(key),
     }
 
