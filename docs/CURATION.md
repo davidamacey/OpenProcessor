@@ -609,6 +609,13 @@ and a box a person draws is kept without its text. In a workspace whose profile 
 photo's text lines that lie at least half inside such a box are removed when the box is written, and
 the photo's search document is rebuilt; a library keeps its copy text.
 
+A reading is kept as long as its photo unless the setting `raw_retention_days` ("keep for N days", 1 or more; none by default)
+is set in the policy. Once a day (02:50, server time) a check starts the `identity_text_purge` job with that bound for each
+project that has the setting and a reading run older than it. The job removes the readings of an item whose readings were
+all made more than that many days ago (the age is the start of the reading's run), in any mode, without pausing the region
+stage; an item with one newer reading stays whole. A workspace whose active region profile marks no identity text is skipped.
+The purge above, which removes everything at once, is unchanged.
+
 A library purges itself when it is set to `off`. To count what is stored, or to purge a workspace, set the project to `off` and run
 `./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
 reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: for the

@@ -296,6 +296,10 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   purged on its own (its scope needs an active region profile that marks identity text): there the mode
   only stops new readings, a photo's text lines on a box are also removed when the box is written, and
   the command below removes the stored ones. A library never hides its copy text.
+- **Keep for N days.** A reading lives as long as its photo unless the project sets `raw_retention_days`; then a
+  daily check (02:50, server time) starts the purge job for each project with the setting and a reading run older
+  than it, and the job removes the readings of every item whose readings are all older than that many days.
+  With no setting nothing is removed by age.
 - **Remove it by hand.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
   every place that holds a reading (the readings, the box state, the claims, the crop and photo lines,
   the fragment copy `txt` and the search documents `photo_search`); `--yes` removes them for the objects the active region profile

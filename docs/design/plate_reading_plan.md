@@ -123,7 +123,7 @@ project of kind `library` only; the identity-text code docs often say "library" 
 - Privacy:
   - The ceiling `OP_IDENTITY_TEXT_MAX_MODE` (`src/config/identity_text.py`, modes `off|raw`).
   - The per-project row `identity_text_policies` (`mode`, `raw_retention_days`; no row means `off`).
-    `raw_retention_days` is stored and nothing enforces it.
+    `raw_retention_days` was stored with nothing to enforce it before L18-RET; the daily tick of 2.11 now does.
   - The write gate `src/services/curation/identity_text_gate.py` (`admit`, `texts_admitted`) and the
     mode hook `identity_text_mode.py`. **The gate strips readings only when the mode is `off` and the
     project's active region profile marks `identity_text`** (`marks_identity_text(profile)`;
