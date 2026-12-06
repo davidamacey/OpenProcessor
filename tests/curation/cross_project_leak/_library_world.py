@@ -72,6 +72,7 @@ class LibraryWorld:
     sync_device_id: str = ''
     export_id: str = ''
     lookup_job_id: str = ''
+    ask_job_id: str = ''
     finding_id: str = ''
     failed_job_id: str = ''
     locked_image_id: str = ''
@@ -119,6 +120,7 @@ class LibraryWorld:
             'sync_device_id': self.sync_device_id,
             'export_id': self.export_id,
             'job_id': self.lookup_job_id,
+            'ask_job_id': self.ask_job_id,
             'finding_id': self.finding_id,
             'locked_image_id': self.locked_image_id,
             'move_in_image_id': self.move_in_image_id,

@@ -70,6 +70,8 @@ def route_params(slug: str) -> dict[str, str]:
         'queue': 'library',
         'stage': 'places',
         'finding_id': f'{slug}-no-such-finding',
+        # a holiday country is a code of the shipped list (regions of its own), not a row of any project
+        'country': 'US',
         # one of the eleven colours `GET {L}/colours` serves (any other value is a 422 before the project is read)
         'colour': 'red',
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
