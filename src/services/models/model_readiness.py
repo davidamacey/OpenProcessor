@@ -201,3 +201,17 @@ def models_unloaded(repository_index: list[dict[str, Any]], names: list[str]) ->
     listed = {str(e.get('name', '')) for e in repository_index}
     ready = {str(e.get('name', '')) for e in repository_index if e.get('state') == 'READY'}
     return [n for n in names if n in listed and n not in ready]
+
+
+def unserved_models(
+    repository_index: list[dict[str, Any]], names: list[str]
+) -> tuple[list[dict[str, str]], list[str]]:
+    """The one readiness rule for any list of models: ``(not_ready, unloaded)``.
+
+    ``not_ready`` are the models that fail it (READY, or loadable when ``on_demand_model_names``
+    says so; a missing model or a failed load always fails). ``unloaded`` are the on-demand ones
+    that pass without being READY: a call that needs them loads them first."""
+    on_demand = on_demand_model_names(names)
+    bad = models_not_ready(repository_index, names, on_demand)
+    held = {m['name'] for m in bad}
+    return bad, [n for n in models_unloaded(repository_index, on_demand) if n not in held]
