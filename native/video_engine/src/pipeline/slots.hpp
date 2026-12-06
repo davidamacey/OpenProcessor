@@ -4,8 +4,9 @@
 // analysing). One process per GPU holds K slots: decoding is the ceiling (NVDEC), and one
 // process keeps every slot in one batch.
 //
-//   slot bin "slot<N>-<generation>": nvurisrcbin -> nvvideoconvert (flip-method) -> capsfilter
-//   (NV12, NVMM) -> ghost src pad -> the mux's request pad sink_<N>
+//   slot bin "slot<N>-<generation>": nvurisrcbin -> nvvideoconvert (flip-method, src-crop) ->
+//   capsfilter (NV12, NVMM; the cropped size when there is a crop) -> ghost src pad -> the mux's
+//   request pad sink_<N>
 //
 // Built with the GStreamer C API on the Service Maker pipeline's GstBin, as run RV5 proved and
 // as NVIDIA's runtime source add/delete reference app does
@@ -20,6 +21,11 @@
 //   sends a flushing key-unit seek snapping before start_s to the slot's nvurisrcbin, and keeps
 //   that seek's flush events inside the bin until its new segment arrives; hands every SEGMENT
 //   event to the slot's StreamClock, which turns buffer PTS into stream time;
+// - the container size, on the sink pad of the video parser decodebin plugs: the width and height
+//   of the demuxer's caps (an MP4 sample entry, a Matroska PixelWidth). At the decoder's CAPS event
+//   the gate cuts the decoded frame to that size when fit_to_container says the rest is coding
+//   padding (core/box_math.hpp): nvvideoconvert src-crop, applied before the flip, and the
+//   capsfilter's width and height so the converter does not scale the crop back up;
 // - the brake, on the converter's source pad: a blocking probe while the slot holds more than
 //   two undelivered windows, so that slot pauses and the others keep batching.
 #pragma once
@@ -30,9 +36,11 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "core/box_math.hpp"
 #include "core/refusal.hpp"
 #include "pipeline/stream_clock.hpp"
 
@@ -106,22 +114,29 @@ class SlotBin {
   static GstPadProbeReturn gate_probe(GstPad* pad, GstPadProbeInfo* info, gpointer self);
   static void on_pad_added(GstElement* src, GstPad* pad, gpointer self);
   static void on_deep_element_added(GstBin* bin, GstBin* sub, GstElement* element, gpointer self);
+  static GstPadProbeReturn container_probe(GstPad* pad, GstPadProbeInfo* info, gpointer self);
   GstPadProbeReturn gate(GstPadProbeInfo* info);
+  // At the decoder's CAPS event, on the converter's streaming thread, before the converter sees it.
+  void fit_to_container_caps(GstEvent* caps_event);
 
   GstElement* pipeline_ = nullptr;
   GstElement* mux_ = nullptr;
   GstElement* bin_ = nullptr;
   GstElement* uri_ = nullptr;
   GstElement* conv_ = nullptr;
+  GstElement* caps_ = nullptr;
   GstPad* mux_pad_ = nullptr;
   std::uint32_t slot_ = 0;
   std::uint64_t generation_ = 0;
   double start_s_ = 0.0;
+  int rotation_deg_ = 0;
   StreamClock* clock_ = nullptr;
   SlotListener* listener_ = nullptr;
   std::atomic<Gate> gate_{Gate::kFirstBuffer};
-  mutable std::mutex mu_;  // decoders_, brake_id_
+  mutable std::mutex mu_;  // decoders_, brake_id_, container_
   std::vector<std::string> decoders_;
+  FrameSize container_;
+  std::optional<ContainerFit> fit_;  // the converter's streaming thread only
   gulong brake_id_ = 0;
   bool removed_ = false;
 };

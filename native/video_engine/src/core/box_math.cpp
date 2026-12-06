@@ -35,6 +35,18 @@ FrameSize displayed_size(FrameSize coded, int rotation_deg) {
   return coded;
 }
 
+std::optional<ContainerFit> fit_to_container(FrameSize decoded, FrameSize container,
+                                             int rotation_deg) {
+  const auto grid = [](std::uint32_t v) { return (v + 15U) & ~15U; };
+  if (container.width == 0 || container.height == 0 || container.width > decoded.width ||
+      container.height > decoded.height || grid(container.width) != grid(decoded.width) ||
+      grid(container.height) != grid(decoded.height) ||
+      (container.width == decoded.width && container.height == decoded.height)) {
+    return std::nullopt;
+  }
+  return ContainerFit{container, displayed_size(container, rotation_deg)};
+}
+
 v1::Box normalise_box(float left, float top, float width, float height, FrameSize frame) {
   v1::Box box;
   if (frame.width == 0 || frame.height == 0) {

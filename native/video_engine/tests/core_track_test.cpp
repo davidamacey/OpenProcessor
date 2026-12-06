@@ -1,4 +1,4 @@
-// The track accumulator, the refusal table and the box maths.
+// The track accumulator, the refusal table, the box maths and the container crop.
 #include <gtest/gtest.h>
 
 #include <stdexcept>
@@ -112,6 +112,49 @@ TEST(BoxMath, RotationGivesTheDisplayedFrame) {
   EXPECT_FLOAT_EQ(b.y1(), 0.5F);
   EXPECT_FLOAT_EQ(b.x2(), 530.0F / 1080.0F);
   EXPECT_FLOAT_EQ(b.y2(), 1.0F);
+}
+
+// set V's gpmf-parser__hero5.mp4: an H.264 picture coded 864x480 with no SPS cropping, shown at
+// the 854x480 of its MP4 sample entry.
+TEST(BoxMath, AContainerSizeOnTheSameMacroblockGridCropsTheDecodedFrame) {
+  const auto fit = fit_to_container(FrameSize{864, 480}, FrameSize{854, 480}, 0);
+  ASSERT_TRUE(fit.has_value());
+  EXPECT_EQ(fit->crop.width, 854U);
+  EXPECT_EQ(fit->crop.height, 480U);
+  EXPECT_EQ(fit->shown.width, 854U);
+  EXPECT_EQ(fit->shown.height, 480U);
+
+  const auto rows = fit_to_container(FrameSize{1920, 1088}, FrameSize{1920, 1080}, 0);
+  ASSERT_TRUE(rows.has_value());
+  EXPECT_EQ(rows->crop.width, 1920U);
+  EXPECT_EQ(rows->crop.height, 1080U);
+}
+
+TEST(BoxMath, TheCropIsInDecodedPixelsAndTheShownSizeIsTurned) {
+  for (const int rotation : {90, 270, -90}) {
+    const auto fit = fit_to_container(FrameSize{864, 480}, FrameSize{854, 480}, rotation);
+    ASSERT_TRUE(fit.has_value());
+    EXPECT_EQ(fit->crop.width, 854U);
+    EXPECT_EQ(fit->crop.height, 480U);
+    EXPECT_EQ(fit->shown.width, 480U);
+    EXPECT_EQ(fit->shown.height, 854U);
+  }
+  const auto half = fit_to_container(FrameSize{864, 480}, FrameSize{854, 480}, 180);
+  ASSERT_TRUE(half.has_value());
+  EXPECT_EQ(half->shown.width, 854U);
+  EXPECT_EQ(half->shown.height, 480U);
+}
+
+TEST(BoxMath, NoCropWhenTheContainerAddsNothingOrNamesAnotherSize) {
+  EXPECT_FALSE(fit_to_container(FrameSize{1920, 1080}, FrameSize{1920, 1080}, 0).has_value());
+  EXPECT_FALSE(fit_to_container(FrameSize{864, 480}, FrameSize{0, 0}, 0).has_value());
+  EXPECT_FALSE(fit_to_container(FrameSize{0, 0}, FrameSize{854, 480}, 0).has_value());
+  // Larger than the decoded frame: nothing to cut.
+  EXPECT_FALSE(fit_to_container(FrameSize{848, 480}, FrameSize{854, 480}, 0).has_value());
+  EXPECT_FALSE(fit_to_container(FrameSize{864, 480}, FrameSize{854, 482}, 0).has_value());
+  // Off the decoded frame's 16-pixel grid: another size (a scaled track), not padding.
+  EXPECT_FALSE(fit_to_container(FrameSize{1920, 1080}, FrameSize{1280, 720}, 0).has_value());
+  EXPECT_FALSE(fit_to_container(FrameSize{864, 480}, FrameSize{846, 480}, 0).has_value());
 }
 
 }  // namespace

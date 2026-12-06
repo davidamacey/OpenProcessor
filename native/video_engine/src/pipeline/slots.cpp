@@ -3,9 +3,25 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "core/box_math.hpp"
-
 namespace op::video_engine {
+
+namespace {
+
+constexpr const char* kSlotCaps = "video/x-raw(memory:NVMM), format=NV12";
+
+// The width and height of a caps' first structure; zero when either is missing.
+FrameSize size_of_caps(const GstCaps* caps) {
+  const GstStructure* st = caps != nullptr ? gst_caps_get_structure(caps, 0) : nullptr;
+  gint width = 0;
+  gint height = 0;
+  if (st == nullptr || gst_structure_get_int(st, "width", &width) == FALSE ||
+      gst_structure_get_int(st, "height", &height) == FALSE || width <= 0 || height <= 0) {
+    return FrameSize{};
+  }
+  return FrameSize{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+}
+
+}  // namespace
 
 SourceFault source_fault_of(const GError* error, const std::string& debug) {
   if (error == nullptr) {
@@ -69,6 +85,7 @@ std::unique_ptr<SlotBin> SlotBin::start(GstElement* pipeline, GstElement* mux, s
   s->slot_ = slot;
   s->generation_ = generation;
   s->start_s_ = start_s;
+  s->rotation_deg_ = rotation_deg;
   s->clock_ = clock;
   clock->reset();
   s->listener_ = listener;
@@ -93,7 +110,7 @@ std::unique_ptr<SlotBin> SlotBin::start(GstElement* pipeline, GstElement* mux, s
   g_free(uri_text);
   g_object_set(conv, "flip-method", flip_method_for_rotation(rotation_deg), "gpu-id", gpu_id,
                nullptr);
-  GstCaps* nv12 = gst_caps_from_string("video/x-raw(memory:NVMM), format=NV12");
+  GstCaps* nv12 = gst_caps_from_string(kSlotCaps);
   g_object_set(caps, "caps", nv12, nullptr);
   gst_caps_unref(nv12);
   gst_bin_add_many(GST_BIN(bin), uri, conv, caps, nullptr);
@@ -104,6 +121,7 @@ std::unique_ptr<SlotBin> SlotBin::start(GstElement* pipeline, GstElement* mux, s
   s->bin_ = bin;
   s->uri_ = uri;
   s->conv_ = conv;
+  s->caps_ = caps;
   g_signal_connect(uri, "pad-added", G_CALLBACK(&SlotBin::on_pad_added), s.get());
   g_signal_connect(bin, "deep-element-added", G_CALLBACK(&SlotBin::on_deep_element_added), s.get());
 
@@ -151,6 +169,7 @@ void SlotBin::remove() {
   bin_ = nullptr;
   uri_ = nullptr;
   conv_ = nullptr;
+  caps_ = nullptr;
 }
 
 void SlotBin::brake(bool on) {
@@ -218,13 +237,69 @@ void SlotBin::on_deep_element_added(GstBin* /*bin*/, GstBin* /*sub*/, GstElement
     return;
   }
   const gchar* klass = gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_KLASS);
-  if (klass == nullptr || std::strstr(klass, "Decoder") == nullptr ||
-      std::strstr(klass, "Video") == nullptr) {
+  if (klass == nullptr || std::strstr(klass, "Video") == nullptr) {
     return;
   }
   auto* s = static_cast<SlotBin*>(self);
+  if (std::strstr(klass, "Parser") != nullptr) {
+    // decodebin adds the parser before linking it, so the probe sees its first CAPS event.
+    GstPad* sink = gst_element_get_static_pad(element, "sink");
+    if (sink != nullptr) {
+      gst_pad_add_probe(sink, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &SlotBin::container_probe, s,
+                        nullptr);
+      gst_object_unref(sink);
+    }
+    return;
+  }
+  if (std::strstr(klass, "Decoder") == nullptr) {
+    return;
+  }
   std::lock_guard<std::mutex> lock(s->mu_);
   s->decoders_.emplace_back(GST_OBJECT_NAME(factory));
+}
+
+GstPadProbeReturn SlotBin::container_probe(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer self) {
+  GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
+  if (ev == nullptr || GST_EVENT_TYPE(ev) != GST_EVENT_CAPS) {
+    return GST_PAD_PROBE_OK;
+  }
+  GstCaps* caps = nullptr;
+  gst_event_parse_caps(ev, &caps);
+  auto* s = static_cast<SlotBin*>(self);
+  std::lock_guard<std::mutex> lock(s->mu_);
+  s->container_ = size_of_caps(caps);
+  return GST_PAD_PROBE_OK;
+}
+
+void SlotBin::fit_to_container_caps(GstEvent* caps_event) {
+  GstCaps* decoded = nullptr;
+  gst_event_parse_caps(caps_event, &decoded);
+  FrameSize container;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    container = container_;
+  }
+  const std::optional<ContainerFit> fit =
+      fit_to_container(size_of_caps(decoded), container, rotation_deg_);
+  const auto same = [](const std::optional<ContainerFit>& a, const std::optional<ContainerFit>& b) {
+    return a.has_value() == b.has_value() &&
+           (!a || (a->crop.width == b->crop.width && a->crop.height == b->crop.height));
+  };
+  if (same(fit, fit_)) {
+    return;
+  }
+  fit_ = fit;
+  // "0:0:0:0", nvvideoconvert's default, is no crop.
+  const FrameSize crop = fit ? fit->crop : FrameSize{};
+  const std::string rect = "0:0:" + std::to_string(crop.width) + ":" + std::to_string(crop.height);
+  g_object_set(conv_, "src-crop", rect.c_str(), nullptr);
+  GstCaps* out = gst_caps_from_string(kSlotCaps);
+  if (fit) {
+    gst_caps_set_simple(out, "width", G_TYPE_INT, static_cast<gint>(fit->shown.width), "height",
+                        G_TYPE_INT, static_cast<gint>(fit->shown.height), nullptr);
+  }
+  g_object_set(caps_, "caps", out, nullptr);
+  gst_caps_unref(out);
 }
 
 GstPadProbeReturn SlotBin::gate_probe(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer self) {
@@ -239,6 +314,8 @@ GstPadProbeReturn SlotBin::gate(GstPadProbeInfo* info) {
       const GstSegment* segment = nullptr;
       gst_event_parse_segment(ev, &segment);
       clock_->set_segment(*segment);
+    } else if (ev != nullptr && GST_EVENT_TYPE(ev) == GST_EVENT_CAPS) {
+      fit_to_container_caps(ev);
     }
   }
   Gate g = gate_.load();

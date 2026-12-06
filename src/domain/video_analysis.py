@@ -65,7 +65,9 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: ``4``: every time the engine stamps (frames, tracks, windows, stills, the poster) is stream time, not the raw
 #: buffer time that ran late by the stream's reorder delay on a video with B-frames.
 #: ``5``: the poster renditions are q90 4:4:4 (``derived_keys.POSTER_JPEG``), not the photos' q80 4:2:0.
-ANALYSIS_VERSION: Final = '5'
+#: ``6``: the engine's stills are cut to the container's frame size (no coding padding on the right or the
+#: bottom of a GoPro-style 854-wide clip) and encoded at a higher JPEG quality.
+ANALYSIS_VERSION: Final = '6'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value

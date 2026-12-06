@@ -5,10 +5,13 @@
 // passed) and GST_NVEVENT_PAD_DELETED (a slot's mux pad was released; the slot may take the next
 // video). Events: sources/includes/gst-nvevent.h.
 //
-// Stills are whole frames JPEG-encoded on the GPU by the object encoder (nvds_obj_encode.h,
-// isFrame = 1, as NVIDIA's deepstream-image-meta-test sample does), read back from the frame's
-// NVDS_CROP_IMAGE_META user meta. The frame is already upright, so the still is in displayed
-// orientation. Only the encoded JPEG reaches the host, never the decoded frame.
+// Stills are whole frames JPEG-encoded by the object encoder (nvds_obj_encode.h, isFrame = 1, as
+// NVIDIA's deepstream-image-meta-test sample does), read back from the frame's
+// NVDS_CROP_IMAGE_META user meta. On a discrete GPU the encoder converts the surface to RGB on the
+// GPU into a pinned or unified scratch buffer and libjpeg encodes it at 4:2:0 on the CPU
+// (sources/libs/nvll_batch_jpeg_encode/nvds_obj_encode_dgpu.c, jpeg_set_defaults then
+// jpeg_set_quality); the chroma subsampling is not a parameter. The frame is already cropped and
+// upright, so the still is the displayed frame at its own size.
 #pragma once
 
 #include <gst/gst.h>
