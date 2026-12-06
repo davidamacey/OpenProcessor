@@ -34,9 +34,12 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.execute('ALTER TABLE library_videos ADD COLUMN IF NOT EXISTS start_offset_s real')
     op.execute(
-        'ALTER TABLE library_videos ADD COLUMN start_offset_s real, '
-        'ADD CONSTRAINT ck_library_videos_start_offset_s '
+        'ALTER TABLE library_videos DROP CONSTRAINT IF EXISTS ck_library_videos_start_offset_s'
+    )
+    op.execute(
+        'ALTER TABLE library_videos ADD CONSTRAINT ck_library_videos_start_offset_s '
         'CHECK (start_offset_s IS NULL OR start_offset_s >= 0)'
     )
 

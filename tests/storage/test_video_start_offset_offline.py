@@ -40,7 +40,10 @@ def test_the_revision_follows_the_triton_model_residency_and_the_relist_index_fo
 
 def test_the_upgrade_adds_one_checked_nullable_column_to_the_videos() -> None:
     sql = _render('upgrade')
-    assert 'ALTER TABLE library_videos ADD COLUMN start_offset_s real' in sql
+    assert 'ALTER TABLE library_videos ADD COLUMN IF NOT EXISTS start_offset_s real' in sql
+    assert 'DROP CONSTRAINT IF EXISTS ck_library_videos_start_offset_s' in sql, (
+        'a re-run over a finished revision'
+    )
     assert 'start_offset_s IS NULL OR start_offset_s >= 0' in sql
     assert 'NOT NULL' not in sql, 'NULL is the stored answer for a file whose boxes were not read'
     assert 'DEFAULT' not in sql

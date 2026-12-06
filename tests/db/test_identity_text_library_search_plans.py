@@ -83,6 +83,23 @@ def seeded(pg: Any) -> Any:
             'FROM box_state WHERE project_id = %s',
             (project,),
         )
+        # the rest of the library: a box without text and a copy row of another text for every other item, so the
+        # tables are the size a library's are and the plates are the few the probes must find among them
+        conn.execute(
+            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, ordinal) '
+            "SELECT i.project_id, i.item_key, 'b1', '{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det', 0 "
+            'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
+            '(SELECT 1 FROM box_state b WHERE b.item_key = i.item_key)',
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
+            'SELECT item_key, project_id, upper(substr(md5(item_key::text), 1, 8)), '
+            'txt.deletion_keys(upper(substr(md5(item_key::text), 1, 8)), 2) '
+            'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
+            '(SELECT 1 FROM txt.item_box_text t WHERE t.item_key = i.item_key)',
+            (project,),
+        )
         analyse(conn, 'photos', 'items', 'box_state', 'photo_state')
         conn.execute('ANALYZE txt.item_box_text')
         yield conn, project
@@ -135,6 +152,12 @@ def test_the_ledger_rows_of_a_photo_are_read_by_the_photo(seeded: Any) -> None:
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
+def _by_crop_or_photo(plan: str) -> bool:
+    """The one item is a one-row probe by its crop id or by its photo (one item a photo here): the planner
+    takes the cheaper, and either is a key probe."""
+    return 'uq_items_crop_id' in plan or 'ix_items_photo_key' in plan
+
+
 def test_the_vehicles_and_a_box_of_a_photo_are_read_by_the_photo_and_the_crop(seeded: Any) -> None:
     conn, project = seeded
     crop = conn.execute(
@@ -151,7 +174,7 @@ def test_the_vehicles_and_a_box_of_a_photo_are_read_by_the_photo_and_the_crop(se
     assert 'ix_items_photo_key' in vehicles, vehicles
     _no_scan(vehicles)
     held = _plan(conn, project, reads.HOLDS_BOX_SQL, {**base, 'box': 'b1'})
-    assert 'uq_items_crop_id' in held, held
+    assert _by_crop_or_photo(held), held
     _no_scan(held)
 
 
@@ -320,8 +343,12 @@ def _page(
     if after is not None:
         params.update(after_value=after[0], after_vehicle=after[1])
     with as_app(conn, project) as app:
+        previous = app.row_factory
         app.row_factory = psycopg.rows.dict_row
-        return list(app.execute(_psycopg(sql), params).fetchall())
+        try:
+            return list(app.execute(_psycopg(sql), params).fetchall())
+        finally:
+            app.row_factory = previous  # the connection is the module's: later tests read tuples
 
 
 def test_a_vehicle_counts_each_photo_once_and_leaves_out_a_rejected_box(seeded: Any) -> None:
