@@ -36570,6 +36570,7 @@
             "media_kind": "video",
             "moment": {
               "end_s": 42.0,
+              "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
               "start_s": 40.0,
               "t_s": 41.0,
               "time_words": "0:41",
@@ -49054,6 +49055,7 @@
         "examples": [
           {
             "end_s": 42.0,
+            "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
             "start_s": 40.0,
             "t_s": 41.0,
             "time_words": "0:41",
@@ -49065,6 +49067,11 @@
           "end_s": {
             "title": "End S",
             "type": "number"
+          },
+          "frame_url": {
+            "description": "The still of the frame at `t_s` (`GET {L}/videos/{image_id}/frame?t_s=`): the scrubbing tile that covers the second, or the poster when the video has no scrubbing previews yet. A tile shows it in place of the poster.",
+            "title": "Frame Url",
+            "type": "string"
           },
           "start_s": {
             "minimum": 0,
@@ -49104,7 +49111,8 @@
           "start_s",
           "end_s",
           "why",
-          "why_words"
+          "why_words",
+          "frame_url"
         ],
         "title": "VideoMoment",
         "type": "object"
@@ -49118,6 +49126,7 @@
             "moments": [
               {
                 "end_s": 42.0,
+                "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
                 "start_s": 40.0,
                 "t_s": 41.0,
                 "time_words": "0:41",

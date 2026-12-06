@@ -17,9 +17,10 @@ import asyncio
 from typing import Annotated
 
 from fastapi import Depends, Query, Request, Response
+from fastapi.responses import RedirectResponse
 
 from src.config.media import MediaSettings
-from src.config.project_context import current_project_id
+from src.config.project_context import current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory, project_tx
 from src.routers.curation._accel_send import send_stored_file
@@ -188,4 +189,33 @@ async def get_video_storyboard_sheet_route(image_id: str, sheet: str, request: R
         where.path,
         media_type=storyboard_files.SHEET_MIME,
         headers={'Cache-Control': CACHE_CONTROL},
+    )
+
+
+@router.get(
+    '/library/videos/{image_id}/frame',
+    response_class=Response,
+    responses={307: {'description': 'The poster, for a video with no scrubbing previews yet.'}},
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_frame_route(
+    image_id: str,
+    t_s: Annotated[float, Query(ge=0, le=10**6, description='The second of the frame.')],
+) -> Response:
+    """The still of one second of a video as a JPEG: the scrubbing tile that covers it (what a search hit
+    shows for the moment it matched). A video with no scrubbing previews yet answers a 307 to its poster, so
+    a client never has to choose. 404 for a video this library does not hold (a locked or trashed one included)."""
+    found = await storyboard_files.read(
+        async_session_factory(), current_project_id(), wire_uuid('video', image_id)
+    )
+    if found is None:
+        raise missing('video', image_id)
+    jpeg = await storyboard_files.frame(found, t_s)
+    if jpeg is None:
+        return RedirectResponse(
+            f'{project_api_base()}/images/{image_id}/thumbnail', status_code=307
+        )
+    return Response(
+        jpeg, media_type=storyboard_files.FRAME_MIME, headers={'Cache-Control': CACHE_CONTROL}
     )

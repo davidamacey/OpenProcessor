@@ -488,7 +488,7 @@ async def video_moments(
     return VideoMoments(
         image_id=str(image_id),
         q=_echo(typed, prepared.note),
-        moments=[moments.wire(span) for span in found],
+        moments=[moments.wire(span, to_wire(image_id)) for span in found],
         note='' if found else MOMENTS_NONE_WORDS,
     )
 
@@ -591,7 +591,7 @@ async def _listed(
         SearchTile(
             **tile.model_dump(),
             score=0.0,
-            moment=moments.wire(objects_at[key]) if key in objects_at else None,
+            moment=moments.wire(objects_at[key], tile.image_id) if key in objects_at else None,
         )
         for key, tile in tiles
     ]
@@ -761,7 +761,9 @@ def _answer(
         SearchTile(
             **tile.model_dump(),
             score=round(ranked.cosines.get(key, 0.0), 4),
-            moment=moments.wire(ranked.moments[key]) if key in ranked.moments else None,
+            moment=moments.wire(ranked.moments[key], tile.image_id)
+            if key in ranked.moments
+            else None,
         )
         for key, tile in tiles
     ]
