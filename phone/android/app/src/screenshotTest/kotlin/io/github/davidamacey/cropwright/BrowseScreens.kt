@@ -1,6 +1,7 @@
 package io.github.davidamacey.cropwright
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import io.github.davidamacey.cropwright.browse.InfoBody
 import io.github.davidamacey.cropwright.browse.InfoState
 import io.github.davidamacey.cropwright.browse.OriginalState
 import io.github.davidamacey.cropwright.browse.PagedList
+import io.github.davidamacey.cropwright.browse.SharedAlbumContent
 import io.github.davidamacey.cropwright.browse.ViewerChrome
 import io.github.davidamacey.cropwright.browse.ViewerState
 import io.github.davidamacey.cropwright.core.Album
@@ -30,6 +32,9 @@ import io.github.davidamacey.cropwright.core.Photo
 import io.github.davidamacey.cropwright.core.PhotoHdr
 import io.github.davidamacey.cropwright.core.PhotoInfo
 import io.github.davidamacey.cropwright.core.PhotoMedia
+import io.github.davidamacey.cropwright.core.ShareDetails
+import io.github.davidamacey.cropwright.core.SharedAlbum
+import io.github.davidamacey.cropwright.core.SharedPhoto
 import io.github.davidamacey.cropwright.support.UiText
 import io.github.davidamacey.cropwright.ui.theme.CropwrightTheme
 import kotlinx.coroutines.Dispatchers
@@ -135,27 +140,44 @@ fun TimelineOfflineBanner() =
         sections = listOf(section("2026-11", "November 2026", 1, 12, 0)),
     )
 
+private fun <T> held(items: List<T>): PagedList<T> =
+    PagedList({ _, _ -> items to null }, Dispatchers.Unconfined).also { runBlocking { it.ensure(items.size) } }
+
+private val COVER = Color(0.25f, 0.4f, 0.55f)
+
 @Composable
 private fun Albums(
     state: BrowseState,
     albums: List<Album> = emptyList(),
+    shared: List<SharedAlbum> = emptyList(),
     banner: UiText? = null,
 ) {
-    val list = PagedList({ _, _ -> albums to null }, Dispatchers.Unconfined)
-    runBlocking { list.ensure(albums.size) }
     CropwrightTheme {
         AlbumsContent(
             state = state,
             banner = banner,
             refreshing = false,
-            albums = list,
+            albums = held(albums),
+            sharedAlbums = held(shared),
             onRefresh = {},
             onFavourites = {},
             onAlbum = {},
-            cover = { Box(Modifier.fillMaxSize().background(Color(0.25f, 0.4f, 0.55f))) },
+            onSharedAlbum = {},
+            cover = { Box(Modifier.fillMaxSize().background(COVER)) },
+            sharedCover = { _, _ -> Box(Modifier.fillMaxSize().background(COVER)) },
         )
     }
 }
+
+private fun sharedAlbum(
+    n: Int,
+    name: String,
+    count: Long,
+    by: String? = "Sam",
+) = SharedAlbum("s$n", "a$n", name, "p$n", count, "position", by, ShareDetails.KEEP, false, "2026-11-02T10:00:00Z")
+
+private fun sharedPhoto(n: Int) =
+    SharedPhoto("s1", "a1", "p$n", n.toDouble(), 1.0, null, "2026-11-02T10:00:00", null, "Lake Tahoe", "IMG_$n.jpg", "Shared photo $n")
 
 private fun album(
     n: Int,
@@ -187,6 +209,63 @@ fun AlbumsFull() =
         listOf(album(1, "Summer at the lake", 148), album(2, "Birthdays", 1), album(3, "A very long album name that wraps onto a second line", 2300)),
     )
 
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun AlbumsWithShared() =
+    Albums(
+        BrowseState.Content,
+        listOf(album(1, "Summer at the lake", 148)),
+        listOf(sharedAlbum(1, "Hiking trip", 64), sharedAlbum(2, "A very long shared album name that wraps onto a second line", 1200, by = null)),
+    )
+
+@Composable
+private fun SharedAlbumPage(
+    state: BrowseState,
+    photos: List<SharedPhoto> = emptyList(),
+    banner: UiText? = null,
+) {
+    CropwrightTheme {
+        SharedAlbumContent(
+            title = "Hiking trip",
+            state = state,
+            banner = banner,
+            refreshing = false,
+            photos = held(photos),
+            sharedBy = "Sam",
+            onRefresh = {},
+            onOpen = {},
+            onBack = {},
+            tile = { _, onClick -> Box(Modifier.aspectRatio(1f).background(COVER).clickable(onClick = onClick)) },
+        )
+    }
+}
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun SharedAlbumLoading() = SharedAlbumPage(BrowseState.Loading)
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun SharedAlbumEmpty() = SharedAlbumPage(BrowseState.Empty)
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun SharedAlbumFailed() = SharedAlbumPage(BrowseState.Failed(UiText.Served(OFFLINE)))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun SharedAlbumFull() = SharedAlbumPage(BrowseState.Content, (1..14).map(::sharedPhoto))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun SharedAlbumOfflineBanner() = SharedAlbumPage(BrowseState.Content, (1..6).map(::sharedPhoto), UiText.Served(OFFLINE))
+
 @Composable
 private fun Chrome(state: ViewerState) {
     CropwrightTheme {
@@ -212,6 +291,28 @@ fun ViewerFavouriteLoadingOriginal() =
 @Composable
 fun ViewerHdrOriginalShown() =
     Chrome(ViewerState(photo = photo(2, hdr = PhotoHdr.GAIN_MAP), original = OriginalState.Ready("/cache/p2", 9_000_000uL), hdrWindow = true))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ViewerVideo() = Chrome(ViewerState(photo = photo(4, video = true)))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ViewerVideoLoading() =
+    Chrome(ViewerState(photo = photo(4, video = true), original = OriginalState.Loading(2_000_000uL, 30_000_000uL)))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ViewerLivePhoto() = Chrome(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE)))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ViewerLivePhotoMotionFailed() =
+    Chrome(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE), motion = OriginalState.Failed(UiText.Served(OFFLINE))))
 
 @PreviewTest
 @ScreenMatrix
