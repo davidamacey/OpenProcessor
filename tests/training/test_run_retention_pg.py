@@ -45,11 +45,21 @@ def _complete(pg, job_id: uuid.UUID) -> None:
     )
 
 
+async def _start_finished(run_env, export_dir: str) -> uuid.UUID:
+    """A run that is over: the next ``_start`` of the project is not refused as ``job_busy``."""
+    job_id = await _start(export_dir)
+    _complete(run_env.pg, job_id)
+    return job_id
+
+
 @pytest.mark.asyncio
 async def test_prune_removes_only_old_terminal_runs_and_their_rows(run_env) -> None:
-    oldest, middle, newest = [await _start(f'/exports/e{i}') for i in range(3)]
-    _complete(run_env.pg, oldest)
-    _complete(run_env.pg, middle)  # newest stays queued: never pruned
+    # one train job is active per project: each earlier run ends before the next starts
+    oldest, middle = (
+        await _start_finished(run_env, '/exports/e0'),
+        await _start_finished(run_env, '/exports/e1'),
+    )
+    newest = await _start('/exports/e2')  # stays queued: never pruned
 
     runs = await asyncio.to_thread(list_runs)
     assert [job_id for job_id, _ in runs] == [newest, middle, oldest]
@@ -68,8 +78,8 @@ async def test_prune_removes_only_old_terminal_runs_and_their_rows(run_env) -> N
 
 @pytest.mark.asyncio
 async def test_a_runs_export_is_pinned_from_the_folder_it_was_queued_with(run_env) -> None:
+    finished = await _start_finished(run_env, '/exports/original')
     await _start('/exports/queued')
-    finished = await _start('/exports/original')
     # a manifest's lineage names the export, never a path: it adds no folder to the pin
     manifest = {'lineage': {'export': {'profile_name': None, 'export_name': 'repointed'}}}
     async with async_session_factory()() as session, project_tx(session, run_env.project):
@@ -143,10 +153,8 @@ async def _model_of(run_env, job_id: uuid.UUID, name: str, origin: str) -> None:
 
 @pytest.mark.asyncio
 async def test_a_run_a_trained_model_points_at_is_never_planned_for_removal(run_env) -> None:
-    trained, uploaded, plain = [await _start(f'/exports/t{i}') for i in range(3)]
+    trained, uploaded, plain = [await _start_finished(run_env, f'/exports/t{i}') for i in range(3)]
     newest = await _start('/exports/newest')
-    for job in (trained, uploaded, plain):
-        _complete(run_env.pg, job)
     await _model_of(run_env, trained, 'cars_v1', 'trained')
     await _model_of(run_env, uploaded, 'up_v1', 'uploaded')
 

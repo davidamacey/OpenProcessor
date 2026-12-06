@@ -150,6 +150,9 @@ def seed_running_world(
             {'image_id': image_ids[1]},
             {'answer': LOOKUP_ANSWER, 'model_label': 'sweep model'},
         ),
+        'ask_job_id': _job(
+            conn, project, 'library_search_ask', {'question': 'sweep'}, {'state': 'off'}
+        ),
         'finding_id': _finding(conn, project),
         'failed_job_id': _failed_job(conn, project),
         'locked_image_id': image_ids[6],

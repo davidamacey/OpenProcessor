@@ -64,6 +64,9 @@ class CounterWatch:
         self._failed_at = float('-inf')
         self._ok = False
         self._lock = asyncio.Lock()
+        self.local_bumps = 0
+        """How many commits of this process bumped a counter: a reader that skips reads inside its own window
+        asks again at once when this moved, so a writer never sees its own change late."""
 
     def read_now(self) -> dict[str, int]:
         """Run the statement now (the registry's poll calls it, in a thread); the values it read. A failed
@@ -79,6 +82,11 @@ class CounterWatch:
         self._ok = True
         self._read_at = time.monotonic()
         return values
+
+    def note_local_bump(self) -> None:
+        """A session of this process bumped a counter and committed."""
+        self.local_bumps += 1
+        self.expire()
 
     def expire(self) -> None:
         """The snapshot is out of date (a session of this process bumped a counter and committed)."""
@@ -120,7 +128,7 @@ def get_counter_watch() -> CounterWatch:
 def _expire_after_a_bump(session: Session) -> None:
     watch = _PROCESS.get('watch')
     if session.info.pop(counters.BUMPED_INFO_KEY, False) and watch is not None:
-        watch.expire()
+        watch.note_local_bump()
 
 
 event.listen(Session, 'after_commit', _expire_after_a_bump)

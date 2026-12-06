@@ -16,7 +16,7 @@ from fixtures.job_rows import make_project, sql
 
 from src.clients.storage.roots import RootedStore
 from src.db.session import async_session_factory, project_tx
-from src.domain import video_keys
+from src.domain import prepare_retry, video_keys
 from src.domain.video_codec import VideoFacts
 from src.services.jobs import service as job_service
 from src.services.library.video import lifecycle
@@ -210,7 +210,11 @@ def test_a_second_video_starts_a_second_job(world, store) -> None:
 @pytest.mark.db
 def test_a_recent_unsupported_failure_is_served_and_not_restarted(world, store, broker) -> None:
     pg, project, source = world
-    key = seed_playable(pg, project, source.photo_key, state='failed', failure='unsupported_input')
+    # a failure at the facts the video has now (a row with no digest counts as made at other facts)
+    key = seed_playable(
+        pg, project, source.photo_key, state='failed', failure='unsupported_input',
+        facts_digest=prepare_retry.facts_digest(source.facts),
+    )  # fmt: skip
     view = run_prepare(world, store)
     assert (view.state, view.failure, view.can_retry, view.playable_key) == (
         'failed', 'unsupported_input', False, key,

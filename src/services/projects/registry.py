@@ -101,6 +101,7 @@ class ProjectRegistry:
         self._source: ProjectSource = source if source is not None else PostgresProjectSource()
         self._fresh_window_s = fresh_window_s
         self._read_at = float('-inf')
+        self._bumps_seen = 0
         self._by_slug: dict[str, ProjectRecord] = {}
         self._retired: frozenset[str] = frozenset()
         self._revision: int = -1
@@ -145,7 +146,11 @@ class ProjectRegistry:
         A registry with a freshness window skips the poll while the last successful one is younger
         than the window. An unreachable database keeps the last snapshot (logged, retried after a
         short backoff); an unknown slug still 404s, so nothing fails open. Any other error raises."""
-        if self._failed_at is None and time.monotonic() - self._read_at < self._fresh_window_s:
+        if (
+            self._failed_at is None
+            and time.monotonic() - self._read_at < self._fresh_window_s
+            and get_counter_watch().local_bumps == self._bumps_seen
+        ):
             return
         await self._poll()
 
@@ -155,6 +160,7 @@ class ProjectRegistry:
             and time.monotonic() - self._failed_at < _REFRESH_FAILURE_BACKOFF_SECONDS
         ):
             return
+        bumps_seen = get_counter_watch().local_bumps
         try:
             current_revision = await asyncio.to_thread(self._source.read_revision)
             if current_revision != self._revision:
@@ -164,6 +170,7 @@ class ProjectRegistry:
             self._failed_at = None
             self._refreshed = True
             self._read_at = time.monotonic()
+            self._bumps_seen = bumps_seen
         except _UNREACHABLE as exc:
             self._failed_at = time.monotonic()
             logger.warning('project_registry_refresh_failed', error=str(exc))

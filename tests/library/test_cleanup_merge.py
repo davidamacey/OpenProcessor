@@ -491,10 +491,10 @@ async def test_a_merge_carries_the_marks_onto_the_keeper_and_its_undo_gives_back
     await _caption(world['project'], keys[2], 'Sunset')
     stack = [keys[0], keys[1], keys[2]]
     before = _state(world, stack)
-    dry = await _merge(world, stack_ids=[lineage.hex], dry_run=True)
+    dry = await _merge(world, stack_ids=[str(lineage)], dry_run=True)
     assert (dry.n_stacks, dry.n_trashed, dry.op_id) == (1, 2, None)
     assert _state(world, stack) == before
-    done = await _merge(world, stack_ids=[lineage.hex], dry_run=False)
+    done = await _merge(world, stack_ids=[str(lineage)], dry_run=False)
     assert (done.n_stacks, done.n_trashed) == (1, 2)
     after = {r[0]: r[1:] for r in _state(world, stack)}
     assert after[keys[1]][:2] == (True, 'Beach\n\nSunset')
@@ -520,7 +520,7 @@ async def test_an_edited_copy_stack_is_never_merged_by_all_stacks(world: dict[st
 async def _skipped(world: dict[str, Any], lineage: uuid.UUID, reason: str) -> None:
     keys = world['keys']
     before = _state(world, [keys[0], keys[1], keys[2]])
-    done = await _merge(world, stack_ids=[lineage.hex], dry_run=False)
+    done = await _merge(world, stack_ids=[str(lineage)], dry_run=False)
     assert (done.n_stacks, done.n_skipped) == (0, 1)
     assert done.skipped[0].reason == reason
     assert _state(world, [keys[0], keys[1], keys[2]]) == before

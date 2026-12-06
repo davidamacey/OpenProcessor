@@ -16,6 +16,7 @@ import pytest
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.projects import registry as registry_mod
+from src.services.projects.counter_watch import get_counter_watch
 from src.services.projects.registry import FRESH_WINDOW_SECONDS, ProjectRegistry
 
 
@@ -107,6 +108,24 @@ def test_a_known_slug_inside_the_window_costs_no_read(clock: _Clock) -> None:
     for _ in range(10):
         assert asyncio.run(registry.lookup('known')) is not None
     assert source.reads == before
+
+
+def test_a_commit_of_this_process_that_bumped_a_counter_reads_again_inside_the_window(
+    clock: _Clock,
+) -> None:
+    """A writer sees its own change at once: the create that just finished must show as ``active`` to the
+    archive that follows within the window (the last-active guard counts the others from the snapshot)."""
+    source = _Source()
+    registry = ProjectRegistry(source, fresh_window_s=FRESH_WINDOW_SECONDS)
+    asyncio.run(registry.ensure_fresh())
+    asyncio.run(registry.ensure_fresh())
+    assert source.reads == 1
+    source.revision = 2
+    get_counter_watch().note_local_bump()
+    asyncio.run(registry.ensure_fresh())
+    assert (source.reads, registry._revision) == (2, 2)
+    asyncio.run(registry.ensure_fresh())
+    assert source.reads == 2
 
 
 def test_a_failed_read_is_not_a_fresh_read(clock: _Clock) -> None:

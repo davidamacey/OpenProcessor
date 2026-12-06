@@ -19,7 +19,7 @@ from src.db.repos import library_media_trash as repo
 from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP
-from src.domain.wire_ids import parse_wire
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_trash import MediaTrashResponse, TrashPage, TrashTrackTile
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library.trash import days_left, list_trash as list_photo_trash
@@ -42,8 +42,8 @@ class EmbeddedTrackError(Exception):
 
 
 def wire_ids(raw: Sequence[str]) -> list[uuid.UUID]:
-    """The ids that are well-formed; an id of nothing is skipped, as an unknown one is."""
-    return [parsed for text in raw if (parsed := parse_wire(text)) is not None]
+    """The ids in the dashed form the tracks are served in; any other text is skipped, as an unknown id is."""
+    return [parsed for text in raw if (parsed := parse_dashed(text)) is not None]
 
 
 async def move_tracks(

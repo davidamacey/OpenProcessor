@@ -626,6 +626,7 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
     ('GET', '/library/search/understand'): lambda _p: {'params': {'q': 'photos in lisbon 2019'}},
+    ('POST', '/library/search/ask'): lambda _p: {'json': {'question': 'photos in lisbon 2019'}},
     # the memory's own hand adds: the fifth photo of the world is processed and not yet in it
     ('POST', '/library/memories/{memory_id}/photos'): lambda p: {
         'json': {'image_ids': [p['new_stack_image_id']]}
@@ -816,6 +817,7 @@ LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
     ('POST', '/library/photos/{image_id}/lookup'): {'image_id': 'member_image_id'},
     ('GET', '/library/photos/{image_id}/lookup/{job_id}'): {'image_id': 'member_image_id'},
     ('POST', '/library/photos/{image_id}/faces'): {'image_id': 'member_image_id'},
+    ('GET', '/library/search/ask/{job_id}'): {'job_id': 'ask_job_id'},
 }
 """Path parameters that take another value of the world than their name says: the trash route takes the first
 photo before these routes run, and the world's look-up is of the second."""
@@ -898,6 +900,10 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ),
     ('POST', '/library/phone/hints'): (
         'writes a phone_hints row, which the witness does not count; the hints are in tests/phone/test_hints.py'
+    ),
+    ('POST', '/library/search/ask'): (
+        'queues the job that reads the question, a row the witness does not count; the answer is in '
+        'tests/library/test_search_ask.py'
     ),
     ('POST', '/library/phone/backup/check'): 'planning only: which of the files the library holds',
     ('POST', '/library/phone/backup/verify'): 'a read: whether each stored copy is safe',
