@@ -54,6 +54,8 @@ ErrorCode = Literal[
     'slug_invalid',
     # A workspace was asked for on an install without the project tiers (curation, vlm, trainer).
     'project_tiers_off',
+    # A feature this deployment's footprint or tiers leave off (GET /system/capabilities names it).
+    'feature_off',
     'confirm_mismatch',
     'combine_invalid',
     'clone_source_not_ready',

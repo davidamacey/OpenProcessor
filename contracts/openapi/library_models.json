@@ -6603,6 +6603,124 @@
         "title": "CandidateEvidence",
         "type": "object"
       },
+      "CapabilityFeature": {
+        "additionalProperties": false,
+        "description": "One feature of the deployment: on or off, and why it is off.",
+        "examples": [
+          {
+            "available": false,
+            "label": "Video analysis",
+            "name": "video_analysis",
+            "reason": "footprint_off",
+            "words": "Video analysis is off on the tiny footprint to keep the card free for photos."
+          }
+        ],
+        "properties": {
+          "available": {
+            "description": "Whether the feature works in this deployment.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "The name to show.",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Stable name of the feature.",
+            "enum": [
+              "video_analysis",
+              "local_vlm",
+              "photo_lookup",
+              "training",
+              "slideshow_render",
+              "workspaces",
+              "faces",
+              "copy_text",
+              "semantic_search",
+              "phone_upload",
+              "model_upload"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tier_off",
+                  "footprint_off",
+                  "gpu_too_small",
+                  "model_not_built",
+                  "endpoint_not_configured"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is off; null when it is available.",
+            "title": "Reason"
+          },
+          "words": {
+            "description": "One sentence for the screen (US English): what is on, or why it is off and what turns it on.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "available",
+          "reason",
+          "words"
+        ],
+        "title": "CapabilityFeature",
+        "type": "object"
+      },
+      "CapabilityGpu": {
+        "additionalProperties": false,
+        "description": "The card Triton serves from, as the GPU worker recorded it.",
+        "examples": [
+          {
+            "budget_mib": 3277,
+            "compute_capability": "8.6",
+            "memory_mib": 4096,
+            "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+          }
+        ],
+        "properties": {
+          "budget_mib": {
+            "description": "The free memory this footprint plans its models within, in MiB.",
+            "title": "Budget Mib",
+            "type": "integer"
+          },
+          "compute_capability": {
+            "description": "CUDA compute capability, for example `8.6`.",
+            "title": "Compute Capability",
+            "type": "string"
+          },
+          "memory_mib": {
+            "description": "Total memory of the card, in MiB.",
+            "title": "Memory Mib",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The card name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "memory_mib",
+          "compute_capability",
+          "budget_mib"
+        ],
+        "title": "CapabilityGpu",
+        "type": "object"
+      },
       "CaptionTrack": {
         "additionalProperties": false,
         "description": "One caption track of a video, offered to the player as a WebVTT text track.\n\nA `speech` track is the transcript OpenTranscribe returned; each of its cues names the speaker\nas a WebVTT voice tag (`<v Ana>`), and `speakers` lists those names. An embedded or sidecar\ntrack has no speakers.",
@@ -42646,6 +42764,71 @@
           "kinds"
         ],
         "title": "SyncStreamRequest",
+        "type": "object"
+      },
+      "SystemCapabilities": {
+        "additionalProperties": false,
+        "description": "The deployment's footprint, tiers and card, and one row per feature.",
+        "examples": [
+          {
+            "features": [],
+            "footprint": "small",
+            "gpu": null,
+            "tiers": [
+              "core",
+              "curation",
+              "cropwright"
+            ]
+          }
+        ],
+        "properties": {
+          "features": {
+            "description": "One row per feature, in a fixed order.",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityFeature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "footprint": {
+            "description": "`tiny`, `small` or `standard` (`OP_FOOTPRINT`).",
+            "title": "Footprint",
+            "type": "string"
+          },
+          "gpu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityGpu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card Triton serves from; null when no GPU worker has recorded one."
+          },
+          "tiers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tiers the installer set up, in installer order; null when the install is not managed (every tier counts as installed).",
+            "title": "Tiers"
+          }
+        },
+        "required": [
+          "footprint",
+          "tiers",
+          "gpu",
+          "features"
+        ],
+        "title": "SystemCapabilities",
         "type": "object"
       },
       "TemplateSlot": {

@@ -53,6 +53,7 @@ _USER = {
         '/curation/serving_profiles/active',
         '/curation/serving_profiles/schema',
         '/curation/serving_profiles/{name}',
+        '/curation/system/capabilities',
         '/curation/system/status',
         '/curation/vlm/catalog',
         '/curation/vlm/endpoints',
