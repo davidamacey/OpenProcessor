@@ -6,6 +6,10 @@ them to Triton's HTTP API and to the marker, ``deployment_settings('triton_model
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
 
+A model that any project's active region profile names as its detector is never unloaded (the plate detector is
+both a base model and a region detector); a stored profile that no longer decodes stops the pass, as it stops a
+model delete.
+
 ``OP_TRITON_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
 
@@ -25,7 +29,12 @@ from src.config.footprint import sequencer_enabled
 from src.core.logging import get_logger
 from src.db.repos import model_residency as repo
 from src.db.session import async_session_factory, deployment_tx
+from src.services.config_store.project_usage import (
+    UnreadableRegionProfileError,
+    active_region_profiles,
+)
 from src.services.models import idle_unload as rules
+from src.services.models.model_unload_guard import region_detector_models
 from src.services.models.triton_control import TritonControlService
 from src.services.periodic import home_sequencer
 from src.services.periodic.runner import tick_lock
@@ -99,11 +108,21 @@ async def tick() -> dict[str, Any]:
             return result  # a claim holds the card (or the lock): the idle clock waits
     if idle_s == 0:
         return result
+    try:
+        protected = region_detector_models((await active_region_profiles()).values())
+    except UnreadableRegionProfileError as exc:
+        logger.warning('model_idle_unload_refused', reason=str(exc))
+        return {**result, 'skipped': f'{exc}, so the models a profile runs are not known'}
     async with tick_lock(MODEL_IDLE_UNLOAD, 0) as held:
         if not held:
             return {**result, 'skipped': 'busy'}
         report = await rules.run_pass(
-            triton, _DatabaseMarkers(), preloaded=preloaded, idle_s=idle_s, now=time.time()
+            triton,
+            _DatabaseMarkers(),
+            preloaded=preloaded,
+            idle_s=idle_s,
+            now=time.time(),
+            protected=protected,
         )
     if report.unloaded:
         logger.info('model_idle_unload_done', unloaded=report.unloaded)
