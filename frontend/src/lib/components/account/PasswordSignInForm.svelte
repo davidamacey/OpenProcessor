@@ -4,6 +4,7 @@
    * `autocomplete` values a password manager reads (OWASP ASVS 6.2.7; HTML autofill spec).
    */
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import type { AuthMethodOffer } from '$lib/api_account';
 
   interface Props {
@@ -40,16 +41,15 @@
     <label class="mb-1 block text-control text-fg-1" for="signin-password">
       Password
     </label>
-    <input
+    <PasswordInput
       id="signin-password"
-      class="input w-full"
-      type="password"
       name="password"
       autocomplete="current-password"
       required
       disabled={!offer.offered}
       bind:value={password}
       data-testid="signin-password"
+      toggleTestid="signin-password-toggle"
     />
   </div>
   <Button

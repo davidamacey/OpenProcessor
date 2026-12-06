@@ -84,7 +84,7 @@ def build() -> list[Any]:
 
     def try_a_password(page: Any) -> None:
         page.get_by_label('Email').fill('sam@example.test')
-        page.get_by_label('Password').fill('not the password')
+        page.get_by_label('Password', exact=True).fill('not the password')
         page.get_by_role('button', name='Sign in', exact=True).click()
         page.locator('[data-testid=signin-error]').wait_for(state='visible', timeout=timeout)
 

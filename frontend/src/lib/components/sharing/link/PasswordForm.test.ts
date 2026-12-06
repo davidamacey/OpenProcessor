@@ -21,10 +21,11 @@ describe('PasswordForm', () => {
     const toggle = q(el, 'link-password-toggle');
     expect(input.type).toBe('password');
     expect(toggle.getAttribute('aria-label')).toBe('Show password');
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     toggle.click();
     flushSync();
     expect(input.type).toBe('text');
-    expect(toggle.getAttribute('aria-label')).toBe('Hide password');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('sends the typed password and nothing else', () => {

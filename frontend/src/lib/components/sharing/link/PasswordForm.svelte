@@ -6,6 +6,7 @@
    * password manager reads (OWASP ASVS 6.2.7).
    */
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import { formatDuration } from '$lib/format/duration';
   import type { LinkVisit } from './linkVisit.svelte';
 
@@ -15,7 +16,6 @@
   let { visit }: Props = $props();
 
   let password = $state('');
-  let shown = $state(false);
 
   // One tick a second while a lock runs; the count itself lives on the browser's monotonic
   // clock (`LockedCountdown`), so the timer only asks it to look again.
@@ -34,28 +34,17 @@
 <form class="space-y-3" onsubmit={submit} data-testid="link-password-form">
   <div>
     <label class="mb-1 block text-control text-fg-1" for="link-password">Password</label>
-    <div class="flex gap-2">
-      <input
-        id="link-password"
-        class="input min-w-0 flex-1"
-        type={shown ? 'text' : 'password'}
-        name="password"
-        autocomplete="current-password"
-        required
-        disabled={visit.lock.open}
-        bind:value={password}
-        aria-describedby="link-password-help"
-        data-testid="link-password"
-      />
-      <Button
-        variant="ghost"
-        icon={shown ? 'eye-off' : 'eye'}
-        aria-label={shown ? 'Hide password' : 'Show password'}
-        aria-pressed={shown}
-        onclick={() => (shown = !shown)}
-        data-testid="link-password-toggle"
-      />
-    </div>
+    <PasswordInput
+      id="link-password"
+      name="password"
+      autocomplete="current-password"
+      required
+      disabled={visit.lock.open}
+      bind:value={password}
+      aria-describedby="link-password-help"
+      data-testid="link-password"
+      toggleTestid="link-password-toggle"
+    />
     <p id="link-password-help" class="mt-1 text-meta text-fg-2">
       The person who shared this with you set it.
     </p>
