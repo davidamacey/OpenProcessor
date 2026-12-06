@@ -23,7 +23,7 @@ from _plan_seed import analyse, photos_only, training_exports
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import erasure as repo, erasure_kept as kept_repo
+from src.db.repos import backup_runs as backup_repo, erasure as repo, erasure_kept as kept_repo
 from src.db.repos.training_protection import models_protecting_statement
 
 
@@ -131,6 +131,16 @@ def test_the_folder_originals_still_held_read_probes_the_storage_key_index_per_p
     conn, _library, _trained, _keys, _ids = world
     keys = [f'source/photos/trip/{i}.jpg' for i in range(IDS)]
     plan = _plan(conn, kept_repo._SOURCE_KEYS_HELD, {'keys': keys})
+    assert 'ix_photos_storage_key' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_the_backups_held_keys_read_probes_the_storage_key_index_per_project(world: Any) -> None:
+    """The backup's presence check names every storage key of a short list across all libraries: the same
+    per-project probe of ``ix_photos_storage_key``, never a scan of ``photos``."""
+    conn, _library, _trained, _keys, _ids = world
+    keys = [f'store/projects/9/originals/aa/{i:064x}' for i in range(IDS)]
+    plan = _plan(conn, backup_repo.KEYS_HELD_SQL, {'keys': keys})
     assert 'ix_photos_storage_key' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 

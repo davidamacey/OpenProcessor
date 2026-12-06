@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.db.queries.item_filter.scope import bind_project
+
 
 if TYPE_CHECKING:
     import uuid
@@ -72,21 +74,13 @@ def _group_keys(level: str, group: str, project: str) -> str:
     )
 
 
-def _bound_project(project: uuid.UUID | None, b: Binder) -> str:
-    """The bound project of the statement; a filter with no project refuses (fail closed)."""
-    if project is None:
-        msg = 'a near_dup_group filter needs the bound project (resolve_scope sets it)'
-        raise ValueError(msg)
-    return b.bind(project, cast='uuid')
-
-
 def photo_clauses(f: ItemFilter, b: Binder, *, key: str, project: uuid.UUID | None) -> list[str]:
     """The group of ``f`` asked of the photo ``key`` names (the photo list and the map): the
     photo is a member of the group at the image level."""
     if f.near_dup_group is None:
         return []
     group = b.bind(f.near_dup_group, cast='uuid')
-    bound = _bound_project(project, b)
+    bound = bind_project(project, b, field='near_dup_group')
     return [f'{key} = ANY(ARRAY({_group_keys(IMAGE, group, bound)}))']
 
 
@@ -96,7 +90,7 @@ def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
     if f.near_dup_group is None:
         return []
     group = b.bind(f.near_dup_group, cast='uuid')
-    bound = _bound_project(scope.project_id, b)
+    bound = bind_project(scope.project_id, b, field='near_dup_group')
     on_photo = f's.photo_key = ANY(ARRAY({_group_keys(IMAGE, group, bound)}))'
     on_item = f's.item_key = ANY(ARRAY({_group_keys(ITEM, group, bound)}))'
     return [f'({on_photo} OR {on_item})']

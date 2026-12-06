@@ -121,6 +121,7 @@ def translate_filter(
         photo=photo,
         capture=capture,
         policy=scope.location_policy or 'store',
+        project=scope.project_id,
     )
     conjuncts.extend(near_dup_photo_clauses(group_part, binder, key=key, project=scope.project_id))
     if not set_fields(item_part):

@@ -281,9 +281,14 @@ R9_LAST_BYTES_SQL: Final = text(
 )
 """R9, what the target's last good run added (``ix_backup_runs_target`` backwards): the free-space rule."""
 KEYS_HELD_SQL: Final = text(
-    'SELECT DISTINCT storage_key FROM photos WHERE storage_key = ANY(:keys)'
+    'SELECT DISTINCT h.storage_key FROM projects pr '
+    'CROSS JOIN LATERAL (SELECT ph.storage_key FROM photos ph '
+    'WHERE ph.project_id = pr.id AND ph.storage_key = ANY(:keys)) h'
 ).bindparams(bindparam('keys', type_=ARRAY(Text())))
-"""The storage keys among a short list that some photo of any library holds: a few unreadable files at most."""
+"""The storage keys among a short list that some photo of any library holds: a few unreadable files at most.
+Deployment-wide on purpose (a backup copies every library); one probe of ``ix_photos_storage_key``
+(``project_id``, ``storage_key``, ``photo_key``) per project, its leading column bound by the lateral join, as
+``erasure_kept._SOURCE_KEYS_HELD`` reads it."""
 
 
 async def insert_running(
