@@ -86,9 +86,10 @@ def test_no_field_holds_an_integer_key() -> None:
 def test_the_literals_are_the_interface_words() -> None:
     assert get_args(wire.ChipKind) == (
         'person', 'place', 'date', 'camera', 'album', 'keyword', 'class', 'meaning', 'rule', 'pet',
+        'favourite', 'text', 'media', 'colour',
     )  # fmt: skip
     assert get_args(wire.ChipSource) == ('parser', 'model')
-    assert get_args(wire.AskState) == ('off', 'running', 'done', 'refused', 'failed')
+    assert get_args(wire.AskState) == ('off', 'running', 'done', 'failed')
     assert get_args(wire.LookUpState) == ('running', 'done', 'failed', 'unavailable')
     assert get_args(QuestionsSetting) == ('off', 'local', 'hosted_text_only')
 
@@ -183,7 +184,7 @@ def test_any_other_chip_source_is_refused(source: object) -> None:
 
 def test_a_chip_kind_outside_the_interface_is_refused() -> None:
     with pytest.raises(ValidationError):
-        QueryChip.model_validate({**_examples(QueryChip)[0], 'kind': 'colour'})
+        QueryChip.model_validate({**_examples(QueryChip)[0], 'kind': 'banana'})
 
 
 def test_a_chip_answer_without_alternatives_validates_with_an_empty_list() -> None:
@@ -236,7 +237,7 @@ def test_a_question_is_one_to_300_characters() -> None:
 
 
 def test_an_ask_answer_without_a_parse_validates_in_every_state() -> None:
-    for state in ('off', 'running', 'refused', 'failed'):
+    for state in ('off', 'running', 'failed'):
         answer = AskAnswer.model_validate(
             {**_examples(AskAnswer)[0], 'state': state, 'understood': None}
         )

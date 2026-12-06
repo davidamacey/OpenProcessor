@@ -77,6 +77,9 @@ EXPECTED = {
     'HolidaysQuery',
     'Holiday',
     'Holidays',
+    'HolidayPlace',
+    'HolidayCountries',
+    'HolidayRegions',
     # memories and the slideshow timeline
     'MemoryCard',
     'MemoryPhoto',
