@@ -542,6 +542,7 @@ def _search_patches(monkeypatch: pytest.MonkeyPatch, words: list[int], stored: l
 
     monkeypatch.setattr(search.moments, 'library_arms', no_arms)
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
+    monkeypatch.setattr(search.identity_text_filter, 'typed_text_keys', no_arms)
     monkeypatch.setattr(search.meaning_reads, 'meaning_key_named', key_named)
     monkeypatch.setattr(search.meaning_reads, 'top_photos_of_meaning', top)
     return seen

@@ -35,6 +35,7 @@ from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
+PlateMatch = Literal['exact', 'fragment', 'fuzzy']
 Pick = Literal['pick', 'reject', 'none']
 ExclusionLevel = Literal['show_less', 'block', 'hide']
 Badge = Literal['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw', 'stack']
@@ -164,6 +165,19 @@ class LibraryFilter(LibraryWire):
     media_kind: MediaKind | None = Field(
         default=None, description='`video` lists videos only; `photo` leaves videos out.'
     )
+    identity_text: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description='A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. '
+        'Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a '
+        'fragment under 3 letters or digits.',
+    )
+    identity_text_match: PlateMatch | None = Field(
+        default=None,
+        description='`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). '
+        '`fuzzy`: up to 2 wrong characters (3 to 12 characters).',
+    )
 
     @field_validator('rule')
     @classmethod
@@ -180,6 +194,12 @@ class LibraryFilter(LibraryWire):
         for name in value or ():
             index_of(name)  # raises, naming the served colours
         return value
+
+    @model_validator(mode='after')
+    def _plate_match_names_a_plate(self) -> Self:
+        if self.identity_text_match is not None and self.identity_text is None:
+            raise ValueError('identity_text_match needs identity_text')
+        return self
 
     @model_validator(mode='after')
     def _size_range_is_not_upside_down(self) -> Self:
@@ -406,6 +426,25 @@ class PhotoText(LibraryResponse):
     available: bool = Field(description='False while the text has not been read yet.')
 
 
+IdentityTextState = Literal['off', 'pending', 'done', 'none_found']
+
+
+class PhotoIdentityText(LibraryResponse):
+    """What the plate reading found in a photo, for the info panel's one line. The readings
+    themselves come from `GET {L}/photos/{image_id}/identity_text`."""
+
+    model_config = example(state='done', count=2, to_check=1)
+
+    state: IdentityTextState = Field(
+        description='`off` while plate reading is off for the library, `pending` until the photo '
+        'has been read, `done` when it holds a reading, `none_found` when it was read and holds none.'
+    )
+    count: int = Field(ge=0, description='Readings of the photo; 0 while `off`.')
+    to_check: int = Field(
+        ge=0, description='Readings whose two readers disagree: the person is asked to check them.'
+    )
+
+
 class AlbumRef(LibraryResponse):
     model_config = example(album_id=ALBUM_ID, title='Portugal 2019')
 
@@ -524,6 +563,7 @@ class PhotoDetail(LibraryResponse):
         place=sample(PlaceWire),
         objects=[sample(ObjectCount)],
         text=sample(PhotoText),
+        identity_text=sample(PhotoIdentityText),
         title=None,
         caption=None,
         keywords=['Travel/Portugal'],
@@ -561,6 +601,7 @@ class PhotoDetail(LibraryResponse):
     place: PlaceWire | None
     objects: list[ObjectCount]
     text: PhotoText
+    identity_text: PhotoIdentityText
     title: str | None
     caption: str | None
     keywords: list[str] = Field(description='Keyword paths.')

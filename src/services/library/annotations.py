@@ -177,6 +177,7 @@ async def selection_scope(
         rules=() if f is None or f.rule is None else (filter_rule(f.rule),),
         persons=() if f is None else query.persons_of(f),
         points=() if f is None else query.points_of(f),
+        typed_text=None if f is None else query.typed_text_of(f),
     )
 
 

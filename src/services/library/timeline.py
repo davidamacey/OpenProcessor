@@ -98,6 +98,7 @@ async def scope_for(
         rules=() if f.rule is None else (filter_rule(f.rule),),
         persons=query.persons_of(f),
         points=query.points_of(f),
+        typed_text=query.typed_text_of(f),
     )
 
 

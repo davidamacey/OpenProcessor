@@ -61,6 +61,23 @@ async def ranked_words(
     return [int(r[0]) for r in rows]
 
 
+def ranked_plates_sql(where: Sequence[str]) -> str:
+    """The keys of the photos ``where`` keeps (the filter, the view clauses and the plate test), newest
+    first, at most ``:search_limit``: a typed plate has no better order than the photos' own."""
+    return (
+        f'SELECT s.photo_key FROM photo_state s WHERE {" AND ".join(where)} '  # nosec B608  constant fragments; values are bound
+        'ORDER BY s.photo_key DESC LIMIT :search_limit'
+    )
+
+
+async def ranked_plates(
+    session: AsyncSession, where: Sequence[str], params: Mapping[str, Any], *, limit: int
+) -> list[int]:
+    """The photo keys ``where`` keeps, newest first (``where`` carries the plate test)."""
+    rows = await session.execute(text(ranked_plates_sql(where)), {**params, 'search_limit': limit})
+    return [int(r[0]) for r in rows]
+
+
 BEST_CANDIDATES_MAX = 5_000
 """The most photos of a class the class list ranks before the filter probes them, the strongest first; past it the
 list is bounded (ten times the search's depth, so a filter that keeps one photo in ten still fills it)."""

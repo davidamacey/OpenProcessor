@@ -109,6 +109,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_timeline',
     'src.schemas.curation.library_calendar',
     'src.schemas.curation.library_identity_text',
+    'src.schemas.curation.library_photo_identity_text',
     'src.schemas.curation.library_curate',
     'src.schemas.curation.library_encoder',
     'src.schemas.curation.library_today',

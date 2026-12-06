@@ -953,6 +953,8 @@ export interface ColourPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface CommentCreate {
@@ -1081,6 +1083,8 @@ export interface CullingSuggestionsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface DateRangeSubject {
@@ -1249,6 +1253,8 @@ export interface EventsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   kind: string | null;
   notable: boolean;
 }
@@ -1486,6 +1492,8 @@ export interface FacetsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   fields: string[];
   limit: number;
 }
@@ -1758,6 +1766,16 @@ export interface IcsUrlRequest {
   url: string;
 }
 
+export interface IdentityTextCorrection {
+  text: string;
+}
+
+export interface IdentityTextDraw {
+  vehicle_item: string;
+  bbox_norm: number[];
+  text: string;
+}
+
 export interface IdentityTextErrorDetail {
   error: string;
   message: string;
@@ -1794,6 +1812,18 @@ export interface IdentityTextPolicyUpdate {
   mode: string;
   raw_retention_days: number | null;
   expected_revision: number;
+}
+
+export interface IdentityTextReading {
+  vehicle_item: string;
+  box_id: string;
+  bbox_norm: number[];
+  text: string;
+  tier: string | null;
+  agreement: string;
+  texts: Record<string, string> | null;
+  reader: string | null;
+  source: string;
 }
 
 export interface IdentityTextWord {
@@ -2051,6 +2081,8 @@ export interface LibraryFilter {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface LibraryOpResponse {
@@ -2714,6 +2746,8 @@ export interface NeighboursQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   context: string;
   order: string;
   reach: number;
@@ -3030,6 +3064,8 @@ export interface PersonPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface PersonRelationFact {
@@ -3128,6 +3164,7 @@ export interface PhotoDetail {
   place: PlaceWire | null;
   objects: ObjectCount[];
   text: PhotoText;
+  identity_text: PhotoIdentityText;
   title: string | null;
   caption: string | null;
   keywords: string[];
@@ -3191,6 +3228,17 @@ export interface PhotoHint {
   model: string;
   at: string;
   payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
+}
+
+export interface PhotoIdentityText {
+  state: string;
+  count: number;
+  to_check: number;
+}
+
+export interface PhotoIdentityTextReadings {
+  image_id: string;
+  readings: IdentityTextReading[];
 }
 
 export interface PhotoMeaning {
@@ -3390,8 +3438,15 @@ export interface PlacesQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   level: string;
   parent: string | null;
+}
+
+export interface PlateReadingErrorDetail {
+  error: string;
+  message: string;
 }
 
 export interface PlaybackPlan {
@@ -4045,6 +4100,8 @@ export interface SearchQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface SearchSaveRequest {
@@ -4665,6 +4722,8 @@ export interface StacksQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
 }
 
 export interface StageRunRequest {
@@ -4856,6 +4915,8 @@ export interface TimelineBucketsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   granularity: string;
 }
 
@@ -4916,6 +4977,8 @@ export interface TimelineLocateQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -4976,6 +5039,8 @@ export interface TimelinePhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
+  identity_text: string | null;
+  identity_text_match: string | null;
   bucket: string;
   order: string;
 }

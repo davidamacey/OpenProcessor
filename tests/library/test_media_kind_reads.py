@@ -1023,6 +1023,7 @@ _put(
     'both',
     _LIBRARY_LIST,
     'ranked_words_sql',
+    'ranked_plates_sql',
     'ALBUM_IN_VIEW',
     'PERSON_IN_VIEW',
     'PLACE_IN_VIEW',

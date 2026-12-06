@@ -28295,6 +28295,71 @@
         "title": "Holidays",
         "type": "object"
       },
+      "IdentityTextCorrection": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/photos/{image_id}/identity_text/{box_id}?vehicle_item=...``: the text a person says\nthe plate holds; it is never replaced by a later automatic reading.",
+        "examples": [
+          {
+            "text": "AB-123-CD"
+          }
+        ],
+        "properties": {
+          "text": {
+            "description": "Letters and digits, with spaces, hyphens and dots; at most 16 characters (422 `text_charset` or `text_length`).",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "IdentityTextCorrection",
+        "type": "object"
+      },
+      "IdentityTextDraw": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on a vehicle.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "text": "AB-123-CD",
+            "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside the vehicle (422 `box_outside_vehicle`).",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "text": {
+            "description": "As in the correction.",
+            "title": "Text",
+            "type": "string"
+          },
+          "vehicle_item": {
+            "title": "Vehicle Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_item",
+          "bbox_norm",
+          "text"
+        ],
+        "title": "IdentityTextDraw",
+        "type": "object"
+      },
       "IdentityTextErrorDetail": {
         "additionalProperties": false,
         "description": "The ``detail`` of the policy route's refusals: 409 and 422.",
@@ -28631,6 +28696,133 @@
           "expected_revision"
         ],
         "title": "IdentityTextPolicyUpdate",
+        "type": "object"
+      },
+      "IdentityTextReading": {
+        "additionalProperties": false,
+        "description": "One plate reading: where the plate is, what it says and how sure the readers are.",
+        "examples": [
+          {
+            "agreement": "disagree",
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b1",
+            "reader": "line_reader",
+            "source": "machine",
+            "text": "AB-123-CD",
+            "texts": {
+              "line_reader": "AB-123-CD",
+              "ocr": "A8-123-CD"
+            },
+            "tier": "partial",
+            "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+          }
+        ],
+        "properties": {
+          "agreement": {
+            "description": "`agree`: both readers read the same text. `disagree`: they differ, `texts` holds both. `single`: one reader read it, or a person typed it.",
+            "enum": [
+              "agree",
+              "disagree",
+              "single"
+            ],
+            "title": "Agreement",
+            "type": "string"
+          },
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2] normalized 0..1 in the photo.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reader of `text`; null when a person typed it.",
+            "title": "Reader"
+          },
+          "source": {
+            "description": "`person` once a person typed or corrected the text.",
+            "enum": [
+              "machine",
+              "person"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "description": "The reading to show: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each reader's text, by reader id, when `agreement` is `disagree`; else null.",
+            "title": "Texts"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confident",
+                  "partial",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How sure the reading is; null when it was typed.",
+            "title": "Tier"
+          },
+          "vehicle_item": {
+            "description": "The vehicle the plate lies on. A box id is unique only inside its vehicle, so the edit routes take this too.",
+            "title": "Vehicle Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_item",
+          "box_id",
+          "bbox_norm",
+          "text",
+          "tier",
+          "agreement",
+          "texts",
+          "reader",
+          "source"
+        ],
+        "title": "IdentityTextReading",
         "type": "object"
       },
       "IdentityTextWord": {
@@ -36549,6 +36741,37 @@
               }
             ],
             "title": "Has Location"
+          },
+          "identity_text": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "title": "Identity Text"
+          },
+          "identity_text_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "fragment",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "title": "Identity Text Match"
           },
           "keyword": {
             "anyOf": [
@@ -51065,6 +51288,11 @@
             "hdr_kind": "gain_map",
             "hdr_label": "HDR (gain map)",
             "height": 3000,
+            "identity_text": {
+              "count": 2,
+              "state": "done",
+              "to_check": 1
+            },
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "keywords": [
               "Travel/Portugal"
@@ -51246,6 +51474,9 @@
             "title": "Height",
             "type": "integer"
           },
+          "identity_text": {
+            "$ref": "#/components/schemas/PhotoIdentityText"
+          },
           "image_id": {
             "title": "Image Id",
             "type": "string"
@@ -51398,6 +51629,7 @@
           "place",
           "objects",
           "text",
+          "identity_text",
           "title",
           "caption",
           "keywords",
@@ -51762,6 +51994,98 @@
           "payload"
         ],
         "title": "PhotoHint",
+        "type": "object"
+      },
+      "PhotoIdentityText": {
+        "additionalProperties": false,
+        "description": "What the plate reading found in a photo, for the info panel's one line. The readings\nthemselves come from `GET {L}/photos/{image_id}/identity_text`.",
+        "examples": [
+          {
+            "count": 2,
+            "state": "done",
+            "to_check": 1
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Readings of the photo; 0 while `off`.",
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`off` while plate reading is off for the library, `pending` until the photo has been read, `done` when it holds a reading, `none_found` when it was read and holds none.",
+            "enum": [
+              "off",
+              "pending",
+              "done",
+              "none_found"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to_check": {
+            "description": "Readings whose two readers disagree: the person is asked to check them.",
+            "minimum": 0.0,
+            "title": "To Check",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "count",
+          "to_check"
+        ],
+        "title": "PhotoIdentityText",
+        "type": "object"
+      },
+      "PhotoIdentityTextReadings": {
+        "additionalProperties": false,
+        "description": "The photo's readings, vehicle by vehicle in key order, boxes in reading order; bounded.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "readings": [
+              {
+                "agreement": "disagree",
+                "bbox_norm": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "box_id": "b1",
+                "reader": "line_reader",
+                "source": "machine",
+                "text": "AB-123-CD",
+                "texts": {
+                  "line_reader": "AB-123-CD",
+                  "ocr": "A8-123-CD"
+                },
+                "tier": "partial",
+                "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "readings"
+        ],
+        "title": "PhotoIdentityTextReadings",
         "type": "object"
       },
       "PhotoMeaning": {
@@ -53201,6 +53525,40 @@
           "places"
         ],
         "title": "Places",
+        "type": "object"
+      },
+      "PlateReadingErrorDetail": {
+        "additionalProperties": false,
+        "description": "The `detail` of a refusal of the plate routes.",
+        "examples": [
+          {
+            "error": "identity_text_off",
+            "message": "Plate reading is off."
+          }
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "identity_text_off",
+              "text_charset",
+              "text_length",
+              "box_outside_vehicle",
+              "reading_not_found",
+              "vehicle_not_found"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "PlateReadingErrorDetail",
         "type": "object"
       },
       "PlaybackPlan": {
@@ -115309,6 +115667,49 @@
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
             }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
           }
         ],
         "responses": {
@@ -116107,6 +116508,49 @@
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
             }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
           }
         ],
         "responses": {
@@ -116849,6 +117293,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           },
           {
@@ -118749,6 +119236,49 @@
             }
           },
           {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
+          },
+          {
             "in": "query",
             "name": "fields",
             "required": true,
@@ -120497,6 +121027,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           },
           {
@@ -125173,6 +125746,49 @@
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
             }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
           }
         ],
         "responses": {
@@ -127243,6 +127859,358 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/photos/{image_id}/identity_text": {
+      "get": {
+        "description": "The plate readings of the photo, each with its box in the photo, its text, how sure the readers\nare (`agreement`, and both texts when they disagree) and whether a person typed it. 400\n`identity_text_off` while plate reading is off for the library; 404 for a photo it does not hold.",
+        "operationId": "get_photo_identity_text_curation_projects__project__library_photos__image_id__identity_text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoIdentityTextReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Photo Identity Text",
+        "tags": [
+          "Curation",
+          "Library plate text"
+        ]
+      },
+      "post": {
+        "description": "Draw a plate the detector missed, with its text. Answers the photo's readings. 400\n`identity_text_off`; 404 `vehicle_not_found`; 422 `box_outside_vehicle`, `text_charset` or\n`text_length`.",
+        "operationId": "post_photo_identity_text_curation_projects__project__library_photos__image_id__identity_text_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityTextDraw"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoIdentityTextReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Post Photo Identity Text",
+        "tags": [
+          "Curation",
+          "Library plate text"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/identity_text/{box_id}": {
+      "delete": {
+        "description": "\"Not a plate\": reject the box. The reading goes and no later pass makes the box again. Answers\nthe photo's readings. 400 `identity_text_off`; 404 `reading_not_found`.",
+        "operationId": "delete_photo_identity_text_curation_projects__project__library_photos__image_id__identity_text__box_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "box_id",
+            "required": true,
+            "schema": {
+              "title": "Box Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The vehicle the reading names.",
+            "in": "query",
+            "name": "vehicle_item",
+            "required": true,
+            "schema": {
+              "description": "The vehicle the reading names.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Vehicle Item",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoIdentityTextReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Delete Photo Identity Text",
+        "tags": [
+          "Curation",
+          "Library plate text"
+        ]
+      },
+      "put": {
+        "description": "Correct the text of one plate, or take one reader's text when they disagree. The person's text\nis final: a later automatic reading never replaces it. Answers the photo's readings. 400\n`identity_text_off`; 404 `reading_not_found`; 422 `text_charset` or `text_length`.",
+        "operationId": "put_photo_identity_text_curation_projects__project__library_photos__image_id__identity_text__box_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "box_id",
+            "required": true,
+            "schema": {
+              "title": "Box Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The vehicle the reading names.",
+            "in": "query",
+            "name": "vehicle_item",
+            "required": true,
+            "schema": {
+              "description": "The vehicle the reading names.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Vehicle Item",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityTextCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoIdentityTextReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Photo Identity Text",
+        "tags": [
+          "Curation",
+          "Library plate text"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/photos/{image_id}/lookup": {
       "post": {
         "description": "Ask the vision model of this computer what the main plant, animal or landmark of the photo is: the job\n`library_lookup`, one picture and one fixed question, answered in a few seconds and never stored. 404\nfor a photo the person cannot see (unknown, trashed or under a hide rule); 409 `vlm_not_configured`\nwith no active model and 409 `vlm_external_not_acknowledged` when the active model does not run on\nthis computer (no picture is sent, the `message` is a served sentence); 409 `job_busy` with the\n`active_job_id` of the look-up already running for this photo.",
@@ -128132,6 +129100,49 @@
             }
           },
           {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
+          },
+          {
             "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
@@ -129004,6 +130015,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           },
           {
@@ -131158,6 +132212,49 @@
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
             }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
           }
         ],
         "responses": {
@@ -133290,6 +134387,49 @@
             }
           },
           {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -134071,6 +135211,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           }
         ],
@@ -135344,6 +136527,49 @@
             }
           },
           {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -135961,6 +137187,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           },
           {
@@ -136643,6 +137912,49 @@
               ],
               "description": "`video` lists videos only; `photo` leaves videos out.",
               "title": "Media Kind"
+            }
+          },
+          {
+            "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+            "in": "query",
+            "name": "identity_text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a fragment under 3 letters or digits.",
+              "title": "Identity Text"
+            }
+          },
+          {
+            "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+            "in": "query",
+            "name": "identity_text_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exact",
+                    "fragment",
+                    "fuzzy"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
+              "title": "Identity Text Match"
             }
           },
           {
