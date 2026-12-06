@@ -79,7 +79,7 @@ fn the_signals_resample_is_the_plain_lanczos_one_and_the_encoded_kernels_run_it(
         quality: 0,
         format: "jpeg".into(),
     };
-    let planned = derivatives::plan(w, h, &[spec])
+    let planned = derivatives::plan(w, h, &[spec], gpu_frame::Chroma::default())
         .expect("a plan")
         .pop()
         .expect("one");

@@ -494,7 +494,9 @@ impl Device for Fake {
                 jpegs: job
                     .renditions
                     .iter()
-                    .map(|r| Bytes::from(format!("jpeg {:?} q{}", r.size, r.quality)))
+                    .map(|r| {
+                        Bytes::from(format!("jpeg {:?} q{} {:?}", r.size, r.quality, r.chroma))
+                    })
                     .collect(),
                 placeholder: job
                     .placeholder

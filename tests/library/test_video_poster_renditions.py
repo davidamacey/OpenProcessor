@@ -4,6 +4,7 @@ re-analysed videos still showed the poster of their first analysis)."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 from unittest.mock import Mock
@@ -53,3 +54,23 @@ async def test_the_old_renditions_are_forgotten_before_the_engine_writes_the_new
     assert result is None
     assert events == ['forget', 'engine']
     assert front.forgotten == [(PROJECT_KEY, [IMAGE_ID.hex])]
+
+
+@pytest.mark.asyncio
+async def test_the_poster_call_asks_for_the_poster_jpeg_class_on_every_rendition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def call_engine(*args: Any, **kwargs: Any) -> EngineFailure:
+        sent.append(json.loads(kwargs['derived'].to_json()))
+        return EngineFailure('call_failed', 'down')
+
+    monkeypatch.setattr(analyse_stills, 'get_photo_path_client', lambda: _Front([]))
+    monkeypatch.setattr(analyse_stills, 'call_engine', call_engine)
+
+    await analyse_stills.poster(b'jpeg', pool=Mock(), project_key=PROJECT_KEY, image_id=IMAGE_ID)
+
+    [derived] = sent
+    assert derived['jpeg_class'] == 'poster'
+    assert derived['renditions'] == ['grid_360', 'mid_720', 'preview_1600']

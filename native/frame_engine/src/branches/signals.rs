@@ -19,7 +19,7 @@
 //! side); low is `dark / n`, high is `bright / n`, and a photo is badly exposed when
 //! `max(low, high) > 0.25` (R5's `EXPOSURE_SHARE`).
 
-use gpu_frame::{DeviceBuf, DeviceRange};
+use gpu_frame::{Chroma, DeviceBuf, DeviceRange};
 
 use crate::branches::colour_names;
 use crate::branches::derivatives::{self, RenderTools};
@@ -127,7 +127,7 @@ pub fn plan(w: u32, h: u32) -> Result<Picture, String> {
         quality: 0,
         format: "jpeg".to_owned(),
     };
-    let planned = derivatives::plan(w, h, &[spec])?
+    let planned = derivatives::plan(w, h, &[spec], Chroma::default())?
         .pop()
         .ok_or_else(|| format!("no picture planned for {w} x {h}"))?;
     Ok(Picture {

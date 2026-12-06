@@ -153,3 +153,14 @@ def test_the_derived_motion_clip_is_named_as_the_front_keeps_it() -> None:
     )
     with pytest.raises(ValueError, match='32 lowercase hex'):
         motion_clip_key(12, 'not-an-id')
+
+
+def test_a_photo_keeps_its_table_quality_in_420_and_a_poster_is_q90_in_444() -> None:
+    assert [(c.name, c.quality, c.chroma) for c in dk.JPEG_CLASSES] == [
+        ('photo', None, '420'),
+        ('poster', 90, '444'),
+    ]
+    assert CASES['jpeg_classes'] == [c._asdict() for c in dk.JPEG_CLASSES]
+    assert [r.quality for r in dk.RENDITIONS] == [80, 85, 85]
+    with pytest.raises(ValueError, match='unknown JPEG class'):
+        dk.check_jpeg_class('video')

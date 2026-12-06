@@ -139,6 +139,22 @@
     "derived_store_missing",
     "derived_write_failed"
   ],
+  "derived_jpeg_class": {
+    "classes": [
+      {
+        "chroma": "420",
+        "name": "photo",
+        "quality": null
+      },
+      {
+        "chroma": "444",
+        "name": "poster",
+        "quality": 90
+      }
+    ],
+    "default": "photo",
+    "field": "jpeg_class"
+  },
   "failure_statuses": [
     {
       "failure": "overload",

@@ -162,6 +162,7 @@ def render() -> str:
             }
             for r in dk.RENDITIONS
         ],
+        'jpeg_classes': [c._asdict() for c in dk.JPEG_CLASSES],
         'keys': [],
         'raw_previews': [],
     }

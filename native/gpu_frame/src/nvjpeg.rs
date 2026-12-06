@@ -29,7 +29,7 @@ use crate::budget::ByteCount;
 use crate::cuda::{CudaError, DeviceRange, Fault, Stream};
 use crate::frame_pool::{AllocError, DeviceBuf, FramePool};
 use crate::pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
-pub use encoder::{EncodeError, Encoder, Encoders};
+pub use encoder::{Chroma, EncodeError, Encoder, Encoders};
 use ffi::{LaneObjects, Shared, StreamInfo};
 pub use status::{Backend, NvjpegFailure, NvjpegStatus};
 

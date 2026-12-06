@@ -114,6 +114,10 @@ fn fake() -> EncFns {
     }
 }
 
+fn settings(quality: c_int, chroma: Chroma) -> Settings {
+    Settings { quality, chroma }
+}
+
 fn fail_at(call: Option<(&'static str, c_int)>) {
     FAIL.with(|f| *f.borrow_mut() = call);
 }
@@ -138,7 +142,6 @@ fn the_state_and_parameters_get_the_python_engines_settings() {
             "StateCreate",
             "ParamsCreate",
             "SetEncoding 0xc0",
-            "SetSamplingFactors 2",
             "SetOptimizedHuffman 0",
         ]
     );
@@ -146,9 +149,9 @@ fn the_state_and_parameters_get_the_python_engines_settings() {
 
 #[test]
 fn a_refused_setting_destroys_what_was_made() {
-    fail_at(Some(("SetSamplingFactors", 2)));
+    fail_at(Some(("SetOptimizedHuffman", 2)));
     let e = create(&fake(), ptr::null_mut(), ptr::null_mut()).expect_err("refused");
-    assert_eq!(e.call, "nvjpegEncoderParamsSetSamplingFactors");
+    assert_eq!(e.call, "nvjpegEncoderParamsSetOptimizedHuffman");
     let log = taken();
     assert_eq!(&log[log.len() - 2..], ["ParamsDestroy 9", "StateDestroy 5"]);
     fail_at(None);
@@ -167,7 +170,7 @@ fn an_encode_sets_quality_encodes_rgbi_fetches_length_then_data_then_waits() {
         ptr::null_mut(),
         objects,
         &PICTURE,
-        85,
+        settings(85, Chroma::Yuv420),
         ptr::null_mut(),
         &mut || {
             waits.push(LOG.with(|l| l.borrow().len()));
@@ -180,12 +183,48 @@ fn an_encode_sets_quality_encodes_rgbi_fetches_length_then_data_then_waits() {
         taken(),
         [
             "SetQuality 85",
+            "SetSamplingFactors 2",
             "EncodeImage state=5 params=9 addr=0x1000 pitch=[21, 0, 0, 0] format=5 7x3",
             "Retrieve length",
             "Retrieve data",
         ]
     );
-    assert_eq!(waits, [4], "one wait, after the data");
+    assert_eq!(waits, [5], "one wait, after the data");
+}
+
+#[test]
+fn each_encode_sets_the_chroma_it_is_asked_for_so_a_444_encode_leaves_no_trace_on_the_next() {
+    fail_at(None);
+    let objects = Objects {
+        state: STATE as EncoderState,
+        params: PARAMS as EncoderParams,
+    };
+    let run = |quality, chroma| {
+        encode(
+            &fake(),
+            ptr::null_mut(),
+            objects,
+            &PICTURE,
+            settings(quality, chroma),
+            ptr::null_mut(),
+            &mut || Ok(()),
+        )
+        .expect("a JPEG");
+        taken()
+            .into_iter()
+            .filter(|c| c.starts_with("SetQuality") || c.starts_with("SetSampling"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run(90, Chroma::Yuv444),
+        ["SetQuality 90", "SetSamplingFactors 0"],
+        "NVJPEG_CSS_444 is 0"
+    );
+    assert_eq!(
+        run(80, Chroma::Yuv420),
+        ["SetQuality 80", "SetSamplingFactors 2"],
+        "NVJPEG_CSS_420 is 2"
+    );
 }
 
 #[test]
@@ -201,7 +240,7 @@ fn a_failed_encode_waits_for_the_stream_and_names_its_call() {
         ptr::null_mut(),
         objects,
         &PICTURE,
-        90,
+        settings(90, Chroma::Yuv420),
         ptr::null_mut(),
         &mut || {
             waited += 1;
@@ -215,6 +254,7 @@ fn a_failed_encode_waits_for_the_stream_and_names_its_call() {
         taken(),
         [
             "SetQuality 90",
+            "SetSamplingFactors 2",
             "EncodeImage state=5 params=9 addr=0x1000 pitch=[21, 0, 0, 0] format=5 7x3"
         ]
     );
@@ -224,7 +264,7 @@ fn a_failed_encode_waits_for_the_stream_and_names_its_call() {
         ptr::null_mut(),
         objects,
         &PICTURE,
-        90,
+        settings(90, Chroma::Yuv420),
         ptr::null_mut(),
         &mut || {
             Err(CudaError::Driver {

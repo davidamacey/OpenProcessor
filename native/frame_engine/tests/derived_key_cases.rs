@@ -4,8 +4,9 @@
 
 use frame_engine::photo::cut::{plain_boxes, variant_rect};
 use frame_engine::photo::derived_files::{
-    RENDITIONS, box_id, crop_name, rendition_file_name, variant,
+    JpegClass, RENDITIONS, box_id, crop_name, rendition_file_name, variant,
 };
+use gpu_frame::Chroma;
 use op_storage::keys::{ContentHash, DerivedKind, ImageId, ProjectId, StorageKey};
 use serde_json::Value;
 
@@ -132,6 +133,28 @@ fn the_rendition_table_is_the_pinned_one() {
             case["quality"].as_u64().unwrap()
         );
         assert_eq!(text(case, "file_name"), rendition_file_name(&rendition));
+    }
+}
+
+#[test]
+fn the_jpeg_classes_are_the_pinned_ones() {
+    let all = cases();
+    let pinned = list(&all, "jpeg_classes");
+    assert_eq!(pinned.len(), 2, "photo and poster");
+    for case in pinned {
+        let class = JpegClass::parse(text(case, "name")).expect("a class the engine knows");
+        let want_chroma = match text(case, "chroma") {
+            "420" => Chroma::Yuv420,
+            "444" => Chroma::Yuv444,
+            other => panic!("chroma {other}"),
+        };
+        assert_eq!(class.chroma(), want_chroma, "{case}");
+        for rendition in &RENDITIONS {
+            let want = case["quality"]
+                .as_u64()
+                .map_or(rendition.quality, |q| u8::try_from(q).expect("a quality"));
+            assert_eq!(class.quality(rendition), want, "{case} {}", rendition.name);
+        }
     }
 }
 

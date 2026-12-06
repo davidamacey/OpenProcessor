@@ -368,7 +368,8 @@ class DerivedSpec:
     """The ``derived`` input: which derived files of one photo the engine writes to the store.
 
     ``crops`` writes the plain crop of each detected object, ``cuts`` one variant crop each, and
-    ``renditions`` the named thumbnails (:data:`src.domain.derived_keys.RENDITIONS`).
+    ``renditions`` the named thumbnails (:data:`src.domain.derived_keys.RENDITIONS`) in the JPEG settings
+    of ``jpeg_class`` (:data:`src.domain.derived_keys.JPEG_CLASSES`: a photo's, or a video poster's).
     """
 
     project_key: int
@@ -376,12 +377,14 @@ class DerivedSpec:
     crops: bool = False
     cuts: tuple[CutSpec, ...] = ()
     renditions: tuple[str, ...] = ()
+    jpeg_class: str = derived_keys.PHOTO_JPEG
 
     def __post_init__(self) -> None:
         derived_keys.derived_dir(self.project_key)
         derived_keys.check_image_id(self.image_id)
         for name in self.renditions:
             derived_keys.rendition(name)
+        derived_keys.check_jpeg_class(self.jpeg_class)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -390,6 +393,7 @@ class DerivedSpec:
                 'cuts': [c.to_json() for c in self.cuts],
                 'dir': derived_keys.derived_dir(self.project_key),
                 'image_id': self.image_id,
+                'jpeg_class': self.jpeg_class,
                 'renditions': list(self.renditions),
             },
             sort_keys=True,

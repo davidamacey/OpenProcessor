@@ -2871,6 +2871,18 @@
     }
   ],
   "generated_by": "scripts/codegen/derived_key_cases.py",
+  "jpeg_classes": [
+    {
+      "chroma": "420",
+      "name": "photo",
+      "quality": null
+    },
+    {
+      "chroma": "444",
+      "name": "poster",
+      "quality": 90
+    }
+  ],
   "keys": [
     {
       "image_id": "0123456789abcdef0123456789abcdef",

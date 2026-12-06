@@ -293,8 +293,8 @@ async fn renditions_are_made_after_the_round_two_calls_and_answered_in_plan_orde
         Some(Tensor::Bytes(items)) => assert_eq!(
             items,
             &[
-                Bytes::from_static(b"jpeg (256, 192) q80"),
-                Bytes::from_static(b"jpeg (1000, 750) q90")
+                Bytes::from_static(b"jpeg (256, 192) q80 Yuv420"),
+                Bytes::from_static(b"jpeg (1000, 750) q90 Yuv420")
             ]
         ),
         other => panic!("derivative_jpegs is {other:?}"),

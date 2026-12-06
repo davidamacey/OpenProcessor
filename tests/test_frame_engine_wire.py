@@ -510,6 +510,7 @@ def test_the_derived_input_is_the_json_the_engine_reads() -> None:
         'cuts': [{'box': [0.1, 0.2, 0.5, 0.6], 'max_side': 1024, 'min_side': 320, 'pad': 0.6}],
         'dir': 'projects/12/derived',
         'image_id': IMAGE,
+        'jpeg_class': 'photo',
         'renditions': ['grid_360'],
     }
     assert spec.to_json().startswith('{"crops": true, "cuts": ')  # sorted keys
@@ -523,6 +524,7 @@ def test_the_derived_input_is_the_json_the_engine_reads() -> None:
         lambda: wire.DerivedSpec(0, IMAGE),
         lambda: wire.DerivedSpec(12, '42'),
         lambda: wire.DerivedSpec(12, IMAGE, renditions=('huge_9000',)),
+        lambda: wire.DerivedSpec(12, IMAGE, jpeg_class='video'),
         lambda: wire.CutSpec((0.5, 0.1, 0.2, 0.6)),
         lambda: wire.CutSpec((0.0, 0.0, 1.5, 1.0)),
         lambda: wire.CutSpec((0.0, 0.0, 1.0, 1.0), pad=2.5),
@@ -548,6 +550,26 @@ def test_a_request_with_derived_answers_names_and_not_the_jpegs() -> None:
     assert wire.OUTPUT_DATATYPES[wire.THUMBHASH] == 'BYTES'
     assert wire.INPUT_DATATYPES[wire.DERIVED] == 'BYTES'
     assert wire.DERIVED not in {n for n in wire.INPUT_DATATYPES if n not in wire.OPTIONAL_INPUTS}
+
+
+def test_a_poster_spec_names_its_jpeg_class_on_the_wire() -> None:
+    spec = wire.DerivedSpec(12, IMAGE, renditions=('grid_360',), jpeg_class='poster')
+    assert json.loads(spec.to_json())['jpeg_class'] == 'poster'
+
+
+def test_the_derived_jpeg_class_field_is_in_the_contract() -> None:
+    contract = json.loads(
+        (Path(__file__).resolve().parents[1] / 'contracts/json/frame_engine_v1.json').read_text()
+    )
+    assert contract['derived_jpeg_class'] == {
+        'field': 'jpeg_class',
+        'default': 'photo',
+        'classes': [
+            {'name': 'photo', 'quality': None, 'chroma': '420'},
+            {'name': 'poster', 'quality': 90, 'chroma': '444'},
+        ],
+    }
+    assert contract['derived_jpeg_class']['default'] == wire.DerivedSpec(12, IMAGE).jpeg_class
 
 
 def test_the_derived_failure_status_and_faults_are_the_contracts() -> None:
