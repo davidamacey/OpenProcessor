@@ -53,6 +53,10 @@ RETRY_AFTER_SECONDS = 5
 _SOURCE_MISSING = 'missing'
 _SOURCE_CHANGED = 'changed'
 _BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
+#: The front's answers that say there is no file to read for the key: the file is gone, not readable, outside every
+#: root the front reads, or (a key of a kind the front does not read) not one it can name. A render has no source
+#: then, which a route answers as the typed ``source_missing`` 404, never as a failed render.
+_UNREADABLE_KINDS = frozenset({'not_found', 'not_readable', 'bad_key', 'not_allowed'})
 
 
 class DerivedBusyError(EngineUnavailableError):
@@ -156,7 +160,7 @@ async def _poster_file(photo: DerivedPhoto) -> PhotoFile:
 
 def _read_failure(photo: DerivedPhoto, answer: photo_path_errors.PhotoPathError) -> Exception:
     """What a front answer that is an error means for the render of ``photo``."""
-    if answer.kind == 'not_found':
+    if answer.kind in _UNREADABLE_KINDS:
         return FileNotFoundError(photo.image_path)
     return DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
 

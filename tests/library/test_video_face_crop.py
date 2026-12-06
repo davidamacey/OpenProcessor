@@ -9,7 +9,9 @@ import uuid
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
+from src.clients import photo_path_errors
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_people_reads as reads
 from src.routers.curation import library_people
@@ -112,3 +114,67 @@ async def test_a_face_box_cut_of_a_video_is_refused_and_a_whole_frame_cut_is_not
         await derived_files.crop_store_key(_video(), BOX, max_side=160)
     key = await derived_files.crop_store_key(_video(), WHOLE_FRAME, max_side=1024)
     assert key
+
+
+class _FrontAnswering:
+    """The photo front, answering every key with one error (no front, no store)."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        self.asked: list[str] = []
+
+    async def fingerprint(self, keys: Any) -> list[Any]:
+        self.asked.extend(keys)
+        return [photo_path_errors.PhotoPathError(k, self.kind, 'refused') for k in keys]
+
+
+def _front_refusing(monkeypatch: pytest.MonkeyPatch, kind: str) -> _FrontAnswering:
+    front = _FrontAnswering(kind)
+
+    async def nothing_stored(*_a: Any) -> list[derived_files.CropCut]:
+        return [derived_files.CropCut(BOX, max_side=160)]
+
+    monkeypatch.setattr(derived_files, 'missing_crop_cuts', nothing_stored)
+    monkeypatch.setattr(derived_files, 'current_project_key', lambda: 7)
+    monkeypatch.setattr(derived_files.photo_path, 'get_photo_path_client', lambda: front)
+    return front
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['bad_key', 'not_allowed', 'not_readable', 'not_found'])
+async def test_a_still_the_front_cannot_read_is_a_missing_source_not_a_render_failure(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    front = _front_refusing(monkeypatch, kind)
+    still = faces.face_source(_video(), _found(STILL))
+    with pytest.raises(FileNotFoundError):
+        await derived_files.crop_store_key(still, BOX, max_side=160)
+    assert front.asked == [STILL]
+
+
+@pytest.mark.asyncio
+async def test_the_thumbnail_of_a_video_face_whose_still_cannot_be_read_is_the_typed_404_never_a_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _front_refusing(monkeypatch, 'bad_key')
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    async def face_crop(*_a: Any) -> tuple[reads.FaceForCrop, str]:
+        return _found(STILL), IMAGE.hex
+
+    async def find(*_a: Any) -> Any:
+        return object()
+
+    monkeypatch.setattr(library_people, 'async_session_factory', lambda: lambda: session())
+    monkeypatch.setattr(library_people, 'current_project_id', lambda: uuid.UUID(int=1))
+    monkeypatch.setattr(library_people.faces, 'face_crop', face_crop)
+    monkeypatch.setattr(library_people, 'find_photo', find)
+    monkeypatch.setattr(library_people, 'derived_photo', lambda _source: _video())
+    with pytest.raises(HTTPException) as refused:
+        await library_people.get_face_thumbnail(uuid.UUID(int=9).hex, FaceThumbnailQuery(size=160))
+    assert refused.value.status_code == 404
+    detail: Any = refused.value.detail
+    assert detail['error'] == 'source_missing'
