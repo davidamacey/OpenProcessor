@@ -748,6 +748,21 @@ export interface CandidateEvidence {
   face_url: string | null;
 }
 
+export interface CapabilityFeature {
+  name: string;
+  label: string;
+  available: boolean;
+  reason: string | null;
+  words: string;
+}
+
+export interface CapabilityGpu {
+  name: string;
+  memory_mib: number;
+  compute_capability: string;
+  budget_mib: number;
+}
+
 export interface CaptionTrack {
   caption_id: string;
   source: string;
@@ -4666,6 +4681,13 @@ export interface SyncStreamRequest {
   device_id: string;
   kinds: string[];
   reset: boolean;
+}
+
+export interface SystemCapabilities {
+  footprint: string;
+  tiers: string[] | null;
+  gpu: CapabilityGpu | null;
+  features: CapabilityFeature[];
 }
 
 export interface TemplateSlot {

@@ -7,6 +7,14 @@ import { healthStore } from '$stores/health.svelte';
 import SystemPage from '../../../routes/p/[project]/settings/system/+page.svelte';
 import SystemStatus from './SystemStatus.svelte';
 
+vi.mock('$lib/api_capabilities', () => ({
+  getCapabilities: vi.fn().mockResolvedValue({
+    footprint: 'standard',
+    tiers: null,
+    gpu: null,
+    features: [],
+  }),
+}));
 vi.mock('$lib/api_stats', async (importActual) => ({
   ...(await importActual<typeof import('$lib/api_stats')>()),
   getSystemStatus: vi.fn(),

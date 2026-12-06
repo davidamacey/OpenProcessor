@@ -10,7 +10,13 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('$app/state', () => state);
 
+vi.mock('$lib/api_capabilities', () => ({
+  getCapabilities: vi.fn().mockRejectedValue(new Error('off')),
+}));
+
 import TopNav from './TopNav.svelte';
+import { capabilitiesStore } from '$stores/capabilities.svelte';
+import { testCapabilities } from '$lib/test/fixtures/capabilities';
 
 function render(path: string): HTMLElement {
   state.page.url = new URL(`http://x${path}`);
@@ -174,6 +180,19 @@ describe('TopNav', () => {
     drawer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     expect(document.querySelector('[data-testid="drawer"]')).toBeNull();
+  });
+
+  it('has no Train entry in the drawer when this deployment leaves training off, and the rest stay', () => {
+    capabilitiesStore.doc = testCapabilities();
+    const el = render('/p/default/models');
+    (el.querySelector('[data-testid="nav-open"]') as HTMLButtonElement).click();
+    flushSync();
+    const links = [...document.querySelectorAll('[data-testid="drawer"] nav a')].map(
+      (a) => a.textContent!.trim(),
+    );
+    expect(links).not.toContain('Train');
+    expect(links).toContain('Bake-off');
+    capabilitiesStore.reset();
   });
 
   it('names the two navigation landmarks differently', () => {

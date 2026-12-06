@@ -95,15 +95,19 @@ export interface NavGroup {
 }
 
 /** The nav of a project of `kind`, folded into its groups, for the grouped header. A group with
- *  no section on that kind is left out (the Library group shows only on a library). */
-export function navGroupsFor(kind: ProjectKind): ReadonlyArray<NavGroup> {
+ *  no section on that kind is left out (the Library group shows only on a library). `off` lists
+ *  sections whose feature this deployment leaves off (the capability document): no entry for them. */
+export function navGroupsFor(
+  kind: ProjectKind,
+  off: ReadonlySet<ProjectSection> = new Set(),
+): ReadonlyArray<NavGroup> {
   return (Object.keys(NAV_GROUP_LABELS) as NavGroupId[])
     .map((id) => ({
       id,
       label: NAV_GROUP_LABELS[id],
-      sections: SECTION_TABLE.filter((r) => r.group === id && inNav(r, kind)).map(
-        ({ section, label }) => ({ section, label }),
-      ),
+      sections: SECTION_TABLE.filter(
+        (r) => r.group === id && inNav(r, kind) && !off.has(r.section),
+      ).map(({ section, label }) => ({ section, label })),
     }))
     .filter((g) => g.sections.length > 0);
 }

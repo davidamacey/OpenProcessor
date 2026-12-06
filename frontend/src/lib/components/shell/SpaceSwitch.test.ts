@@ -21,6 +21,8 @@ import { mountUi } from '$lib/test/mountUi';
 import { testProject, testProjectsResponse } from '$lib/test/fixtures/projects';
 import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
 import { projectsStore } from '$stores/projects.svelte';
+import { capabilitiesStore } from '$stores/capabilities.svelte';
+import { testCapabilities } from '$lib/test/fixtures/capabilities';
 
 const lib = (slug: string) => testProject({ slug, kind: 'library' });
 const ws = (slug: string) => testProject({ slug });
@@ -70,6 +72,19 @@ describe('SpaceSwitch', () => {
     expect(radio(el, 'Workspace').tabIndex).toBe(0);
     expect(radio(el, 'Library').tabIndex).toBe(-1);
     expect(radio(el, 'Library').getAttribute('title')).toBeTruthy();
+  });
+
+  it('shows the Workspace option off, with the served sentence, when workspaces are off', () => {
+    capabilitiesStore.doc = testCapabilities();
+    serve([lib('photos')], lib('photos'));
+    const el = mountUi(SpaceSwitch);
+    const workspace = radio(el, 'Workspace') as HTMLButtonElement;
+    expect(workspace.disabled).toBe(true);
+    expect(workspace.getAttribute('title')).toBe(
+      'This install has the photo library only.',
+    );
+    expect((radio(el, 'Library') as HTMLButtonElement).disabled).toBe(false);
+    capabilitiesStore.reset();
   });
 
   it('goes from a workspace to the library used last in this session', async () => {

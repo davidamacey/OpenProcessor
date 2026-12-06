@@ -14,6 +14,7 @@
    * out between md and lg (the switch's icon and tooltip name the kind), the app name shows from
    * xl, and the nav and the bar tighten their padding below xl.
    */
+  import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { MediaQuery } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
@@ -33,7 +34,9 @@
     navGroupsFor,
     projectHref,
     sectionOf,
+    type ProjectSection,
   } from '$lib/projectPaths';
+  import { capabilitiesStore } from '$stores/capabilities.svelte';
   import { projectsStore } from '$stores/projects.svelte';
   import { crumbName } from '$stores/crumbName.svelte';
   import { healthNotice, healthStore } from '$stores/health.svelte';
@@ -54,7 +57,13 @@
     if (desktop?.current) drawerOpen = false;
   });
 
-  const navGroups = $derived(navGroupsFor(projectsStore.kind));
+  // A page whose feature this deployment leaves off has no nav entry (Settings, System status
+  // lists it with the reason).
+  onMount(() => void capabilitiesStore.ensure());
+  const offSections = $derived(
+    new Set<ProjectSection>(capabilitiesStore.off('training') ? ['train'] : []),
+  );
+  const navGroups = $derived(navGroupsFor(projectsStore.kind, offSections));
   const section = $derived(sectionOf(page.url.pathname));
   const activeGroup = $derived(section ? navGroupOf(section) : null);
   const crumbs = $derived(
