@@ -371,6 +371,24 @@ def test_export_target_puts_the_cuda_runtime_wheel_on_the_loader_path() -> None:
     assert wheel_lib in paths[-1].strip('"').split(':')
 
 
+def test_export_target_puts_the_cudnn_wheel_on_the_loader_path() -> None:
+    """ModelOpt's INT8 calibration runs ONNX Runtime's CUDA provider, which loads ``libcudnn.so.9`` through the
+    loader path (ONNX Runtime CUDA execution provider requirements; cuDNN 9 install guide). The CUDA 13 cuDNN
+    wheel keeps it in ``site-packages/nvidia/cudnn/lib``; without the folder on the path the calibration fell back
+    to the CPU (about 28 minutes). The wheel is pinned in ``requirements-export.txt``."""
+    envs = [rest for kind, rest in _named_stages()['export'] if kind == 'ENV']
+    paths = [
+        value
+        for env in envs
+        for key, _, value in [env.partition('=')]
+        if key.strip() == 'LD_LIBRARY_PATH'
+    ]
+    cudnn_lib = '/home/appuser/.local/lib/python3.13/site-packages/nvidia/cudnn/lib'
+    assert cudnn_lib in paths[-1].strip('"').split(':')
+    exported = (REPO_ROOT / 'requirements-export.txt').read_text(encoding='utf-8')
+    assert re.search(r'^nvidia-cudnn-cu13==\d+(\.\d+)+', exported, re.M)
+
+
 @pytest.mark.parametrize('rel', _dockerfiles())
 def test_no_image_builds_a_second_python_environment(rel: str) -> None:
     """One Ultralytics version means one environment: the YOLO11 export runs in the main one."""

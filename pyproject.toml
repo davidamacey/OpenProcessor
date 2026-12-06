@@ -115,6 +115,7 @@ dependencies = [
 export = [
     "tensorrt-cu13==11.5.0.63",
     "nvidia-modelopt[onnx]==0.48.0",
+    "nvidia-cudnn-cu13==9.26.0.51",
     "polygraphy==0.53.6",
     "onnx-graphsurgeon==0.6.1",
     "onnxsim==0.8.1",
