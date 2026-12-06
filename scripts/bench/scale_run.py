@@ -5,8 +5,9 @@ Starts ``POST /curation/projects/{p}/ingest/bulk`` for a folder, polls progress 
 final total (the folder preview's file count, not the growing discovery count), resumes by
 starting the same source again, and samples GPU, host and container state every
 30 s. It writes ``<out>/<label>.jsonl`` (time series) and ``<out>/<label>.md`` (a table shaped
-for docs/PERFORMANCE.md). It only reads the stack: HTTP to the API, ``nvidia-smi``,
-``docker stats --no-stream`` and ``docker logs``.
+for docs/PERFORMANCE.md). It only reads the stack: HTTP to the API, NVML,
+``docker logs``; the sampling is ``scripts/bench/footprint/sample.py`` (cgroup working set of the
+compose project, NVML, ``/proc``).
 
     .venv/bin/python scripts/bench/scale_run.py --api http://127.0.0.1:4603 \\
         --project coco-100k --folder /data/bench/images --label coco-100k \\
@@ -19,9 +20,7 @@ import argparse
 import json
 import math
 import re
-import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from datetime import UTC
@@ -33,7 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench.host_pressure import PRESSURE_IO, pressure_io
+from scripts.bench.footprint.sample import Sampler, run_tool
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.lib import api_auth
 
@@ -80,6 +79,11 @@ def _peak(samples: list[dict[str, Any]], key: str) -> float:
     return max(vals) if vals else 0.0
 
 
+def _trough(samples: list[dict[str, Any]], key: str) -> float:
+    vals = [float(s[key]) for s in samples if s.get(key) is not None]
+    return min(vals) if vals else 0.0
+
+
 def _stall_delta(samples: list[dict[str, Any]], key: str) -> float:
     return float(samples[-1][key] - samples[0][key]) if samples else 0.0
 
@@ -105,6 +109,8 @@ def summarize(
         'peak_gpu_mem_mib': _peak(samples, 'gpu_mem_mib'),
         'peak_host_cpu_pct': _peak(samples, 'host_cpu_pct'),
         'peak_host_mem_gb': _peak(samples, 'host_mem_used_gb'),
+        'peak_stack_working_set_gib': _peak(samples, 'stack_working_set_bytes') / 1024**3,
+        'min_mem_available_mib': _trough(samples, 'mem_available_mib'),
         'io_some_stall_s': _stall_delta(samples, 'io_some_stall_s'),
         'io_full_stall_s': _stall_delta(samples, 'io_full_stall_s'),
     }
@@ -130,6 +136,8 @@ def render_markdown(
         ('Failures', str(s['failed'])),
         ('Peak GPU util / mem', f'{s["peak_gpu_util"]:.0f} % / {s["peak_gpu_mem_mib"]:.0f} MiB'),
         ('Peak host CPU / mem', f'{s["peak_host_cpu_pct"]:.0f} % / {s["peak_host_mem_gb"]:.1f} GB'),
+        ('Peak stack memory (working set)', f'{s["peak_stack_working_set_gib"]:.2f} GiB'),
+        ('Lowest MemAvailable', f'{s["min_mem_available_mib"]:.0f} MiB'),
         (
             'Cluster pass',
             f'{cluster_pass_s:.0f} s' if cluster_pass_s is not None else 'not recorded',
@@ -159,92 +167,6 @@ def call(
         return json.load(r)
 
 
-def _run(cmd: list[str], timeout: float = 60) -> str:
-    try:
-        return subprocess.run(  # nosec B603 B607  fixed argv list, no shell
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
-        ).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
-
-
-def _cpu_pct(prev: tuple[int, int] | None) -> tuple[float, tuple[int, int]]:
-    fields = [int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:]]
-    cur = (sum(fields), fields[3] + fields[4])
-    if prev is None:
-        return 0.0, cur
-    dt, di = cur[0] - prev[0], cur[1] - prev[1]
-    return (100.0 * (dt - di) / dt if dt > 0 else 0.0), cur
-
-
-def _mem_used_gb() -> float:
-    kv = {}
-    for line in Path('/proc/meminfo').read_text().splitlines():
-        k, v = line.split(':')
-        kv[k] = int(v.split()[0])
-    return (kv['MemTotal'] - kv['MemAvailable']) / 1024**2
-
-
-def io_stall_fields(path: Path = PRESSURE_IO) -> dict[str, float]:
-    """Cumulative host IO stall seconds, so a window's stall is the difference of two samples."""
-    some, full = pressure_io(path)
-    return {'io_some_stall_s': some / 1e6, 'io_full_stall_s': full / 1e6}
-
-
-def take_sample(
-    prefix: str, cpu_prev: tuple[int, int] | None
-) -> tuple[dict[str, Any], tuple[int, int]]:
-    gpu = _run(
-        [
-            'nvidia-smi',
-            '--query-gpu=index,utilization.gpu,memory.used',
-            '--format=csv,noheader,nounits',
-        ]
-    )
-    rows = [[x.strip() for x in ln.split(',')] for ln in gpu.strip().splitlines() if ln]
-    cpu, cpu_now = _cpu_pct(cpu_prev)
-    stats = _run(['docker', 'stats', '--no-stream', '--format', '{{json .}}'])
-    containers = {}
-    for ln in stats.splitlines():
-        try:
-            d = json.loads(ln)
-        except ValueError:
-            continue
-        if d.get('Name', '').startswith(prefix):
-            containers[d['Name']] = {'cpu': d.get('CPUPerc'), 'mem': d.get('MemUsage')}
-    sample = {
-        't': time.time(),
-        'gpu_util': [int(r[1]) for r in rows],
-        'gpu_mem_mib': [int(r[2]) for r in rows],
-        'host_cpu_pct': cpu,
-        'host_mem_used_gb': _mem_used_gb(),
-        **io_stall_fields(),
-        'containers': containers,
-    }
-    return sample, cpu_now
-
-
-class Sampler(threading.Thread):
-    def __init__(self, path: Path, prefix: str, every: float):
-        super().__init__(daemon=True)
-        self.path, self.prefix = path, prefix
-        self.every, self._stop_evt = every, threading.Event()
-        self.samples: list[dict[str, Any]] = []
-
-    def run(self) -> None:
-        prev = None
-        with self.path.open('a') as fh:
-            while not self._stop_evt.is_set():
-                s, prev = take_sample(self.prefix, prev)
-                self.samples.append(s)
-                fh.write(json.dumps({'kind': 'sample', **s}) + '\n')
-                fh.flush()
-                self._stop_evt.wait(self.every)
-
-    def stop(self) -> None:
-        self._stop_evt.set()
-
-
 def source_body(folder: str | None, manifest: str | None) -> dict[str, str]:
     if (folder is None) == (manifest is None):
         raise ValueError('give exactly one of folder or manifest')
@@ -267,7 +189,9 @@ def preview_total(
 
 def cluster_pass_seconds(container: str, project: str, since_epoch: float) -> float | None:
     """Best effort: first non-idle refresh line for the project to the next idle line after it."""
-    out = _run(['docker', 'logs', '--timestamps', '--since', str(int(since_epoch)), container], 120)
+    out = run_tool(
+        ['docker', 'logs', '--timestamps', '--since', str(int(since_epoch)), container], 120
+    )
     start = None
     for ln in out.splitlines():
         if f'project={project} ' not in ln or 'action=' not in ln:
@@ -303,7 +227,7 @@ def drive(args: argparse.Namespace) -> int:
     total = preview_total(base, body, args.expected_total, headers)
     stop_at = stop_count(total, args.stop_at) if args.stop_at > 0 else None
     print(f'total={total} stop_at={stop_at}', flush=True)
-    sampler = Sampler(series, args.container_prefix, SAMPLE_S)
+    sampler = Sampler(series, args.compose_project, args.sample_s)
     sampler.start()
     t_begin = time.time()
     legs: list[dict[str, Any]] = []
@@ -363,7 +287,7 @@ def drive(args: argparse.Namespace) -> int:
             if run['status'] in TERMINAL or not cancelled:
                 break
     sampler.stop()
-    sampler.join(timeout=SAMPLE_S + 30)
+    sampler.join(timeout=args.sample_s + 30)
     cluster_s = (
         cluster_pass_seconds(args.cluster_container, args.project, t_begin)
         if args.cluster_container
@@ -389,10 +313,8 @@ def drive(args: argparse.Namespace) -> int:
     return 0 if final['status'] in ('completed',) else 1
 
 
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+def add_arguments(p: argparse.ArgumentParser) -> None:
+    """The driver's arguments; ``footprint/run.py`` adds them to its own parser."""
     p.add_argument('--api', required=True, help='API base, e.g. http://127.0.0.1:4603')
     api_auth.add_api_key_argument(p)
     p.add_argument('--project', required=True)
@@ -414,12 +336,22 @@ def main(argv: list[str] | None = None) -> int:
         '--expected-total', type=int, default=None, help='Real file count if the preview is partial'
     )
     p.add_argument('--baseline-img-s', type=float, default=None)
-    p.add_argument('--container-prefix', default='opmono')
+    p.add_argument('--compose-project', default='opmono', help='compose project name of the stack')
+    p.add_argument(
+        '--sample-s', type=float, default=SAMPLE_S, help='Seconds between resource samples'
+    )
     p.add_argument(
         '--cluster-container',
         default=None,
         help='Cluster-refresh container to read pass timing from',
     )
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    add_arguments(p)
     return drive(p.parse_args(argv))
 
 

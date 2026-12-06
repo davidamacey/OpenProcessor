@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts.bench import scale_run as sr
+from scripts.bench.footprint import sample as fs
 
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ def test_summarize_combines_legs_and_peaks() -> None:
             'host_mem_used_gb': 20.0,
             'io_some_stall_s': 10.0,
             'io_full_stall_s': 2.0,
+            'stack_working_set_bytes': 4 * 1024**3,
+            'mem_available_mib': 9000,
         },
         {
             'gpu_util': [20, 95],
@@ -63,6 +66,8 @@ def test_summarize_combines_legs_and_peaks() -> None:
             'host_mem_used_gb': 25.0,
             'io_some_stall_s': 16.5,
             'io_full_stall_s': 3.0,
+            'stack_working_set_bytes': 6 * 1024**3,
+            'mem_available_mib': 7000,
         },
     ]
     s = sr.summarize(legs, samples, total=10_000, baseline_img_s=None)
@@ -74,6 +79,14 @@ def test_summarize_combines_legs_and_peaks() -> None:
     assert s['peak_host_cpu_pct'] == 90.0
     assert s['io_some_stall_s'] == 6.5
     assert s['io_full_stall_s'] == 1.0
+    assert s['peak_stack_working_set_gib'] == 6.0
+    assert s['min_mem_available_mib'] == 7000
+
+
+def test_the_sampler_exists_once_in_the_footprint_package() -> None:
+    assert sr.Sampler is fs.Sampler
+    assert not hasattr(sr, 'take_sample')
+    assert not hasattr(sr, 'io_stall_fields')
 
 
 def test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file(tmp_path: Path) -> None:
@@ -82,7 +95,7 @@ def test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file(tmp_path
         'some avg10=1.00 avg60=0.50 avg300=0.10 total=2500000\n'
         'full avg10=0.00 avg60=0.00 avg300=0.00 total=500000\n'
     )
-    assert sr.io_stall_fields(f) == {'io_some_stall_s': 2.5, 'io_full_stall_s': 0.5}
+    assert fs.io_stall_fields(f) == {'io_some_stall_s': 2.5, 'io_full_stall_s': 0.5}
 
 
 def test_markdown_table_has_the_run_numbers() -> None:
