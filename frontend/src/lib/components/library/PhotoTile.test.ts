@@ -172,6 +172,33 @@ describe('PhotoTile of a video', () => {
     expect(mountTile(video()).querySelector('[data-testid="tile-moment"]')).toBeNull();
   });
 
+  it('keeps the reason of a moment out of a narrow tile and still names it to a screen reader', () => {
+    const hit = {
+      ...video(),
+      moment: {
+        t_s: 41,
+        time_words: '0:41',
+        start_s: 40,
+        end_s: 42,
+        why: 'picture' as const,
+        why_words: 'An object in the picture matches.',
+        frame: null,
+      },
+    };
+    const el = mountTile(hit);
+    // jsdom does not lay out a container query: the reason is its own element, shown by the tile's width, never cut by ellipsis
+    const reason = el.querySelector('[data-testid="tile-moment-why"]')!;
+    expect(reason.className).toContain('hidden');
+    expect(reason.className).toContain('@[');
+    expect(el.querySelector('[data-testid="tile-moment"]')!.className).not.toContain(
+      'truncate',
+    );
+    expect(button(el).getAttribute('aria-label')).toContain('0:41');
+    expect(button(el).getAttribute('aria-label')).toContain(
+      'An object in the picture matches.',
+    );
+  });
+
   it('shows the storyboard tile of the matched frame over the poster, and the poster alone for a plain video', () => {
     const sheet = '/curation/projects/p/library/videos/v1/storyboard/0.jpg';
     const hit = {

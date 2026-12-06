@@ -60,6 +60,10 @@
   $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const moment = $derived(photo.moment ?? null);
+  // The tile's name: a moment adds its clock and reason, which a narrow tile does not show.
+  const name = $derived(
+    moment ? `${photo.alt}. ${moment.time_words}: ${moment.why_words}` : photo.alt,
+  );
   // A video found at a moment shows the storyboard tile of that second over its poster.
   const picture = $derived(pictureSet(photo.thumbnail_url, photo.aspect, box.width));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
@@ -99,10 +103,10 @@
 >
   <button
     type="button"
-    class="relative size-full overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
+    class="@container relative size-full overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
     style:background-image={placeholder ? `url(${placeholder})` : undefined}
-    aria-label={photo.alt}
-    title={moment ? `${photo.alt}. ${moment.time_words}: ${moment.why_words}` : photo.alt}
+    aria-label={name}
+    title={name}
     data-testid="photo-tile"
     data-image-id={photo.image_id}
     data-month={month}
