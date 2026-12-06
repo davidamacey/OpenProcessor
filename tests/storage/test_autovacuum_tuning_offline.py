@@ -13,7 +13,9 @@ from functools import cache
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 
+from scripts.db import migrate
 from src.db.base import Base
 from src.db.migrations.schema_0053 import changes
 from src.db.schema_check import code_head
@@ -57,7 +59,14 @@ def test_the_revision_follows_the_ui_preferences_and_is_the_head() -> None:
     assert module.revision == '0053_autovacuum_tuning'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0052_ui_preferences'
-    assert code_head() == '0053_autovacuum_tuning'
+    # 0054_vchord_indexes follows it and is the head
+    assert code_head() == '0054_vchord_indexes'
+    assert (
+        ScriptDirectory.from_config(migrate.alembic_config())
+        .get_revision('0054_vchord_indexes')
+        .down_revision
+        == module.revision
+    )
 
 
 def test_every_hot_table_exists_and_gets_both_scale_factors_below_the_server_default() -> None:

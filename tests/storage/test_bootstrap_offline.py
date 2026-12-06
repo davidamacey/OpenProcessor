@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 # Every extension the bootstrap installs; a fake server that offers fewer is refused.
-_SERVER_EXTENSIONS = ('pg_trgm', 'btree_gin', 'vector', 'pg_stat_statements', 'unaccent')
+_SERVER_EXTENSIONS = ('pg_trgm', 'btree_gin', 'vchord', 'pg_stat_statements', 'unaccent')
 
 
 class RecordingConnection:
@@ -37,8 +37,10 @@ class RecordingConnection:
         available: set[str] | None = None,
         text_functions: bool = False,
         superuser: bool = True,
+        preloaded: str = 'vchord,pg_stat_statements,auto_explain',
     ):
         self.statements: list[str] = []
+        self._preloaded = preloaded
         self._text_functions = text_functions
         self._superuser = superuser
         self._roles = set(existing_roles or ())
@@ -52,7 +54,9 @@ class RecordingConnection:
         text = query if isinstance(query, str) else query.as_string()
         self.statements.append(text)
         row: tuple[object, ...] | None = None
-        if 'rolsuper' in text:
+        if 'shared_preload_libraries' in text:
+            row = (self._preloaded,)
+        elif 'rolsuper' in text:
             row = (self._superuser,)
         elif 'FROM pg_roles' in text:
             row = (1,) if params and params[0] in self._roles else None
@@ -113,6 +117,12 @@ def test_the_bootstrap_creates_the_vector_role_without_super_or_bypass_rights(se
     assert 'ALTER ROLE "op_vector" SET "lock_timeout" = \'0\'' in _joined(conn)
 
 
+def test_the_application_role_gets_a_valid_default_vchordrq_probe_count(settings) -> None:
+    conn = RecordingConnection()
+    roles.ensure_roles(conn.connection, settings)
+    assert 'ALTER ROLE "op_app" SET "vchordrq.probes" = \'1\'' in _joined(conn)
+
+
 def test_a_rerun_alters_an_existing_vector_role(settings) -> None:
     conn = RecordingConnection(existing_roles={'op_vector'})
     roles.ensure_roles(conn.connection, settings)
@@ -137,7 +147,8 @@ def test_the_database_step_makes_what_the_owner_may_not_create(settings) -> None
     # CREATE SCHEMA needs CREATE on the database, and CREATE EXTENSION does too even for a trusted one
     assert 'CREATE SCHEMA IF NOT EXISTS "vec" AUTHORIZATION "op_owner"' in sql
     assert 'CREATE EXTENSION IF NOT EXISTS "pg_trgm"' in sql
-    assert 'CREATE EXTENSION IF NOT EXISTS "vector"' in sql
+    # VectorChord brings pgvector's vector type with it (vchord.control: requires = 'vector')
+    assert 'CREATE EXTENSION IF NOT EXISTS "vchord" WITH SCHEMA "public" CASCADE' in sql
     assert 'CREATE EXTENSION IF NOT EXISTS "btree_gin"' in sql
     assert 'CREATE SCHEMA IF NOT EXISTS "txt" AUTHORIZATION "op_text_owner"' in sql
     assert 'GRANT CONNECT ON DATABASE "openprocessor" TO "op_vector"' in sql
@@ -149,6 +160,25 @@ def test_a_server_without_either_extension_is_refused_naming_it(settings, missin
     with pytest.raises(roles.BootstrapError, match=missing):
         roles.prepare_database(conn.connection, settings)
     assert 'CREATE SCHEMA IF NOT EXISTS "vec" AUTHORIZATION "op_owner"' not in _joined(conn)
+
+
+@pytest.mark.parametrize('preloaded', ['', 'pg_stat_statements,auto_explain', 'vchordx'])
+def test_a_server_that_did_not_preload_vchord_is_refused_naming_the_setting(
+    settings, preloaded: str
+) -> None:
+    """CREATE EXTENSION vchord stops on a server that did not load the library at start; the
+    bootstrap says which setting to fix instead."""
+    conn = RecordingConnection(available=set(_SERVER_EXTENSIONS), preloaded=preloaded)
+    with pytest.raises(roles.BootstrapError, match='shared_preload_libraries'):
+        roles.prepare_database(conn.connection, settings)
+    assert not any('"vchord"' in s for s in conn.statements if s.startswith('CREATE EXTENSION'))
+
+
+@pytest.mark.parametrize('preloaded', ['vchord', ' pg_stat_statements , vchord.so ', '"vchord"'])
+def test_any_spelling_of_a_vchord_preload_is_accepted(settings, preloaded: str) -> None:
+    conn = RecordingConnection(available=set(_SERVER_EXTENSIONS), preloaded=preloaded)
+    roles.prepare_database(conn.connection, settings)
+    assert 'CREATE EXTENSION IF NOT EXISTS "vchord" WITH SCHEMA "public" CASCADE' in _joined(conn)
 
 
 def test_the_owner_grants_the_vector_role_its_schema_and_the_project_reference(settings) -> None:

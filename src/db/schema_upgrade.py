@@ -124,6 +124,8 @@ def upgrade(settings: DatabaseSettings, *, super_user: str = SUPER_USER) -> None
         try:
             cfg = alembic_config()
             cfg.attributes['connection'] = conn
+            # a revision that must act as another role (0054 indexes the vec tables as op_vector)
+            cfg.attributes['settings'] = settings
             command.upgrade(cfg, 'head')
             conn.commit()
             with psycopg.connect(

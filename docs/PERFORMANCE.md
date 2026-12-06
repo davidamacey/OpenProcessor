@@ -4176,7 +4176,9 @@ container memory, size on disk, p50 and p95 single-client latency for five filte
 project and class, review default, 0.1 % selectivity) at three search settings, and recall@10
 against exact search on sampled queries. The arms are pgvector HNSW (`halfvec_cosine_ops`, the
 product's `m` and `ef_construction`) and the maintained pgsty/vchord `vchordrq` index
-(`docker/bench/vectordb/vchord/Dockerfile`).
+(the product's own image, `docker/postgres/Dockerfile`). The product's index on real vectors of both
+encoders, HNSW against `vchordrq` with the product's spec and probes, is
+`scripts/bench/vectordb/vchord_product.py`.
 
 ```bash
 # 100,000 vectors, minutes

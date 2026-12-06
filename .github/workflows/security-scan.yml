@@ -94,6 +94,10 @@ jobs:
             file: frontend/Dockerfile
             context: frontend
             target: ''
+          - image: postgres
+            file: docker/postgres/Dockerfile
+            context: .
+            target: ''
           # The built image is about 7 GB, but the build pulls the 21 GB NGC full image as its copy source. Needs the free-disk step.
           - image: triton
             file: Dockerfile.triton
@@ -148,6 +152,8 @@ jobs:
               - 'contracts/ts/**'
             triton:
               - 'Dockerfile.triton'
+            postgres:
+              - 'docker/postgres/Dockerfile'
 
       - name: Decide whether this image needs a scan
         id: gate

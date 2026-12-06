@@ -17,6 +17,8 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain import vector_index
+
 
 MODEL_KEY_RE = re.compile(r'^[a-z][a-z0-9_]{1,39}$')
 SPACE_KEY_RE = re.compile(r'^[a-z][a-z0-9_]{2,47}$')
@@ -70,16 +72,32 @@ TRANSITIONS: dict[Status, frozenset[Status]] = {
 class VectorIndexSpec(BaseModel):
     """The approximate index of one vector table, stored in ``embedding_spaces.vector_index``.
 
-    Gate B's settings (m 16, ef_construction 128, cosine on ``halfvec``). ``operator_class`` and
-    the numbers are the ones the table's index is built with; a search reads them for its
-    ``ef_search``."""
+    A VectorChord ``vchordrq`` index on the ``halfvec`` column with ``halfvec_cosine_ops`` (the
+    ``<=>`` every search orders by). The options are the ones the vchord docs recommend for cosine
+    embeddings (``residual_quantization``, ``spherical_centroids``: "improve both recall and speed",
+    https://vchord.pgsty.com/docs/vchord/usage/indexing/) and Immich's ``rerank_in_table`` (the index
+    keeps only the quantized codes and reranks from the table: 0.204 GB against 5.44 GB at 957k
+    vectors with the same recall, docs/research/vector_index_vectorchord.md section 3). ``lists`` and
+    ``sampling_factor`` are the ones the index was last built with (:meth:`sized`,
+    :mod:`src.domain.vector_index`); a build passes only these validated fields into the options text."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
 
-    method: Literal['hnsw'] = 'hnsw'
+    method: Literal['vchordrq'] = 'vchordrq'
     operator_class: Literal['halfvec_cosine_ops'] = 'halfvec_cosine_ops'
-    m: int = Field(default=16, ge=2, le=100)
-    ef_construction: int = Field(default=128, ge=4, le=1000)
+    lists: int = Field(default=1, ge=1, le=vector_index.MAX_LISTS)
+    sampling_factor: int = Field(default=vector_index.MAX_SAMPLING_FACTOR, ge=1, le=1024)
+    residual_quantization: bool = True
+    rerank_in_table: bool = True
+    spherical_centroids: bool = True
+    build_threads: int = Field(default=8, ge=1, le=255)
+
+    def sized(self, *, rows: int, dim: int) -> VectorIndexSpec:
+        """This spec with the lists and the samples per list for a table of ``rows`` vectors."""
+        lists = vector_index.target_lists(rows)
+        return self.model_copy(
+            update={'lists': lists, 'sampling_factor': vector_index.sampling_factor(lists, dim)}
+        )
 
 
 def space_key(

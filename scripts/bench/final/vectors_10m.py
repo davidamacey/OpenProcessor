@@ -5,7 +5,7 @@ The vectors are made by ``scripts/bench/gen_synthetic_embeddings.py`` from a rea
 set. **No recall claim is made here**: recall is claimed only on the largest real set (957,196
 vectors, chapter 2's ``vector_store__results.md`` section 3b). The store is the product's: PostgreSQL
 with pgvector, ``halfvec`` columns and an HNSW index with ``halfvec_cosine_ops`` and the product's
-``m`` and ``ef_construction`` (``VectorIndexSpec`` in ``src/domain/embedding_spaces.py``). The index is
+``m`` and ``ef_construction`` before revision 0054 (``HnswSpec`` below; the product's index is vchordrq now). The index is
 built with a plain ``CREATE INDEX`` (the product builds ``CONCURRENTLY``, which is slower, so the time
 here is the lower bound and is labelled so). The rows go through ``PgvectorAdapter`` of chapter 2's
 vector benchmark (``scripts/bench/vectordb/adapters/pgvector.py``), one copy of that code.
@@ -59,7 +59,6 @@ from scripts.bench.vectordb.vdb_lib import (
     make_filter_fields,
     median_range,
 )
-from src.domain.embedding_spaces import VectorIndexSpec
 
 
 DEFAULT_N: Final = 10_000_000
@@ -141,12 +140,23 @@ def available_ram_bytes(meminfo: Path = Path('/proc/meminfo')) -> int:
 # ---- the store -------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class HnswSpec:
+    """The pgvector HNSW index the product built before revision 0054 (gate B's m 16, ef_construction
+    128 on ``halfvec_cosine_ops``): the baseline the vchordrq index is measured against."""
+
+    method: str = 'hnsw'
+    operator_class: str = 'halfvec_cosine_ops'
+    m: int = 16
+    ef_construction: int = 128
+
+
 class Store(Protocol):
     """What the row needs of the database; ``PgStore`` is the real one."""
 
     def create(self, dim: int) -> None: ...
     def load(self, vectors: np.ndarray, meta: Mapping[str, np.ndarray]) -> None: ...
-    def build_hnsw(self, spec: VectorIndexSpec) -> None: ...
+    def build_hnsw(self, spec: HnswSpec) -> None: ...
     def build_filters(self) -> None: ...
     def search(self, vector: np.ndarray, flt: FilterSpec, ef: int) -> int:
         """Rows the search returned."""
@@ -201,7 +211,7 @@ class PgStore:
                 future.result()
         _SHARED.clear()
 
-    def build_hnsw(self, spec: VectorIndexSpec) -> None:
+    def build_hnsw(self, spec: HnswSpec) -> None:
         with self.adapter.connect() as conn:
             conn.execute(
                 f'CREATE INDEX hnsw_idx ON items USING {spec.method} '
@@ -350,7 +360,7 @@ def run_row(
     store: Store,
     vectors: np.ndarray,
     class_names: np.ndarray,
-    spec: VectorIndexSpec,
+    spec: HnswSpec,
     plan: Plan,
     memory: Callable[[], Mapping[str, int]],
     clock: Callable[[], float] = time.perf_counter,
@@ -433,7 +443,7 @@ def run_command(args: argparse.Namespace) -> dict[str, Any]:
     plan = Plan(ef_values=args.ef, queries=args.queries)
     store = PgStore(args.endpoint, args.workers)
     record = run_row(
-        store, vectors, names, VectorIndexSpec(), plan, lambda: hostinfo.cgroup_memory(SERVICE)
+        store, vectors, names, HnswSpec(), plan, lambda: hostinfo.cgroup_memory(SERVICE)
     )
     record['preflight'] = sizes
     folder = Path(args.out_dir) / 'vectors10m'

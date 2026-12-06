@@ -46,6 +46,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.final import vector_bench_stack as stack
 from scripts.bench.final.vectors_10m import (
     SEED,
+    HnswSpec,
     PeakMemory,
     PgStore,
     PreflightError,
@@ -67,7 +68,6 @@ from scripts.bench.vectordb.vdb_lib import (
     recall_at_k,
     short_rate,
 )
-from src.domain.embedding_spaces import VectorIndexSpec
 
 
 TOP_K: Final = 10
@@ -116,8 +116,8 @@ ARMS: Final = {
         'hnsw_idx',
         PgvectorAdapter,
         {
-            'm': VectorIndexSpec().m,
-            'ef_construction': VectorIndexSpec().ef_construction,
+            'm': HnswSpec().m,
+            'ef_construction': HnswSpec().ef_construction,
         },
     ),
     'vchord': Arm(

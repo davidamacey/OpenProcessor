@@ -7,9 +7,10 @@ queries, the filter family) all call :func:`checked_table`.
 
 from __future__ import annotations
 
+import hashlib
 import re
 
-from src.db.vector_ddl import SCHEMA, TARGET_CODES, VectorDdlError
+from src.db.vector_ddl import MAX_TABLE_NAME, SCHEMA, TARGET_CODES, VectorDdlError
 
 
 _CODES = ''.join(
@@ -31,3 +32,14 @@ def lock_key_of(qualified_name: str) -> int:
     if found is None:
         raise VectorDdlError(f'not a vector table name: {qualified_name!r}')
     return int(found.group(2))
+
+
+def index_name(qualified_name: str, *, staging: bool = False) -> str:
+    """The bare name of a table's ``vchordrq`` index: ``rq_<table>`` cut to 63 bytes with a digest of
+    the full name, so two tables never collide. ``staging`` names the index a rebuild makes beside the
+    live one (``rs_``) before it is renamed into place."""
+    found = TABLE_PATTERN.fullmatch(checked_table(qualified_name))
+    assert found is not None
+    table = found.group(1)
+    digest = hashlib.sha256(table.encode()).hexdigest()[:6]
+    return f'{"rs" if staging else "rq"}_{table[: MAX_TABLE_NAME - 4 - 7]}_{digest}'

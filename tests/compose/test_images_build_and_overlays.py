@@ -109,6 +109,7 @@ _CUSTOM_IMAGE_OVERRIDE_VARS = {
     'frame-engine': 'OP_FRAME_ENGINE_IMAGE',
     'curation-trainer': 'OP_TRAINER_IMAGE',
     'library-render': 'OP_LIBRARY_RENDER_IMAGE',
+    'postgres': 'OP_POSTGRES_IMAGE',
 }
 
 

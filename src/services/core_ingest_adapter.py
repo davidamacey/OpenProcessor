@@ -27,6 +27,7 @@ from src.services.curation.ingest_models import IngestResult, IngestSummary
 from src.services.curation.ingest_recipe import CoreFlags, IngestRecipe, core_recipe
 from src.services.library.search import frame_space
 from src.services.near_duplicates import profiles
+from src.services.vector_index.search import apply_plain_settings
 
 
 if TYPE_CHECKING:
@@ -156,9 +157,11 @@ async def _candidates(
     keys: list[int],
 ) -> dict[int, list[tuple[int, float]]]:
     """Per new photo, the photos at or above the project's image dedup cut (closest first): one
-    lateral nearest-neighbour statement per chunk of photos, served by the frame space's HNSW index."""
+    lateral nearest-neighbour statement per chunk of photos, served by the frame space's vchordrq index
+    at the plain search's probes."""
     cut = (await profiles.active_profile(session, project)).body.image.dedup_cosine
     found: dict[int, list[tuple[int, float]]] = {}
+    await apply_plain_settings(session, space.vector_table, CANDIDATE_K)
     neighbours = await knn_by_keys(
         session, project, table=space.vector_table, keys=keys, k=CANDIDATE_K, target=Target.FRAME
     )

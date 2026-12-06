@@ -21,7 +21,6 @@ from scripts.bench.final import (
     vectors_10m as vec,
 )
 from scripts.bench.library_bench_budgets import BUDGETS
-from src.domain.embedding_spaces import VectorIndexSpec
 
 
 if TYPE_CHECKING:
@@ -682,7 +681,7 @@ class FakeStore:
     def load(self, vectors: np.ndarray, meta: Any) -> None:
         self.calls.append(f'load {len(vectors)} {sorted(meta)}')
 
-    def build_hnsw(self, spec: VectorIndexSpec) -> None:
+    def build_hnsw(self, spec: vec.HnswSpec) -> None:
         self.calls.append(f'hnsw m={spec.m} efc={spec.ef_construction}')
 
     def build_filters(self) -> None:
@@ -711,7 +710,7 @@ def test_the_row_builds_in_order_and_times_each_filter_at_each_ef() -> None:
         store,
         vectors,
         names,
-        VectorIndexSpec(),
+        vec.HnswSpec(),
         plan,
         lambda: {'current': 5, 'anon': 3},
         clock=lambda: float(next(ticks)),

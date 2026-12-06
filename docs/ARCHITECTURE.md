@@ -490,6 +490,14 @@ tables record as `embedding_field`.
   (`embedding_capacity_unknown`).
 - **Search and reads** take a `space` parameter; an item reports `embedding_states` per space.
   A space that is not `ready` answers `embedding_space_not_ready`.
+- **Index.** Each space's table has one VectorChord `vchordrq` index (`halfvec_cosine_ops`, the quantized
+  codes in the index and the vectors reranked from the table), built concurrently by the space's build job
+  beside the live index and renamed into place. Its lists follow the row count (Immich's rule,
+  `src/domain/vector_index.py`); the embedding-backfill beat starts a `relist` run when a space outgrows them.
+  A search counts what its filter keeps and reads exactly (up to 20,000 rows), by the index with the
+  filter evaluated inside the scan (`vchordrq.prefilter`, up to 200,000), or by a plain index scan; the
+  probes are a share of the lists (`OP_VECTOR_PROBES_PERCENT`), set for the transaction
+  (`src/services/vector_index/paths.py`). The image is `docker/postgres` (pgvector plus pgsty/vchord).
 
 ---
 

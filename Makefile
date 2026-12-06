@@ -301,8 +301,12 @@ test-api-health: ## Test API health
 test: ## Run the Docker-free pytest suite
 	$(V)/python -m pytest tests/ -q -m 'not live and not families and not db and not native'
 
+.PHONY: postgres-image
+postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
+	$(V)/python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
+
 .PHONY: test-db
-test-db: ## Run the db tier (needs Docker for the test PostgreSQL, no GPU)
+test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU)
 	$(V)/python -m pytest tests/ -q -n 12 --dist loadfile -m db --no-cov
 
 .PHONY: contracts

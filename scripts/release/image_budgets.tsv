@@ -16,3 +16,4 @@ triton	-	8000000000
 frame_engine	-	254350000
 server	-	183190000
 cropwright	-	82150000
+postgres	-	495000000

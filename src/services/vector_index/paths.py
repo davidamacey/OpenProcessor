@@ -1,42 +1,45 @@
-"""Which of the three search paths a filtered vector search takes (15a section 6.4, plan 15 section 7).
+"""Which of the three search paths a filtered vector search takes, and its index settings (15a section 6.4).
 
-pgvector applies a filter "after the index scan"; with ``hnsw.iterative_scan`` off a scan stops
-after ``ef_search`` candidates, and with it on it stops at ``hnsw.max_scan_tuples``
-(https://github.com/pgvector/pgvector, "Filtering", "Iterative Index Scans"). The filter fields live
-in ``item_state`` and ``cluster_memberships``, so every filtered search is a post-filter join. The
-search counts the rows the filter keeps, capped at ``PLAIN_MIN_ROWS``, and picks:
+The filter fields live in ``item_state``, ``photo_state`` and the other subject tables, not in the vector row,
+so VectorChord's filter keys (columns inside the index) do not apply. The search counts the rows the filter
+keeps, capped at ``PLAIN_MIN_ROWS``, and picks:
 
-* **exact**, at most ``EXACT_MAX_ROWS`` rows: the filtered rows are read by their key and sorted by
-  distance. "Exact indexes work well for conditions that match a low percentage of rows."
-* **iterative**, up to ``PLAIN_MIN_ROWS`` rows: ``hnsw.iterative_scan = relaxed_order`` with the scan
-  limit raised to ``ITERATIVE_MAX_SCAN_TUPLES``.
-* **plain**, above: an ordinary index scan; the filter keeps enough rows that ``ef_search`` candidates
-  fill the page.
+* **exact**, at most ``EXACT_MAX_ROWS`` rows (or when the space has no index yet): the filtered rows are read
+  by their key and sorted by distance.
+* **prefilter**, up to ``PLAIN_MIN_ROWS`` rows: the vchordrq scan with ``vchordrq.prefilter`` on and the filter
+  as a subplan on the vector table's scan, so a candidate the filter drops is never reranked ("checks the
+  WHERE condition before reranking each candidate ... helps most when the condition is selective",
+  https://vchord.pgsty.com/docs/vchord/usage/filtering/; pgsty/vchord 1.5.0 "RQ prefiltering evaluates
+  eligible nonvolatile subqueries during search"). A plain scan reads only its probed lists, so the probes
+  rise until the expected survivors cover the depth (:func:`src.domain.vector_index.prefilter_probes`), and a
+  short answer falls back to the exact read (``search.search_space``).
+* **plain**, above: an ordinary vchordrq scan at the default probes, the filter applied to its rows.
 
-The three numbers are the starting values of the plan review (an exact fallback near the iterative
-scan's default limit of 20,000, a limit sized for a 2,000-deep search at 0.2 % selectivity of 10
-million vectors). Gate B's 10-million measurement owns them; a change is one edit here.
+The probes are a share of the index's lists, ``OP_VECTOR_PROBES_PERCENT`` (default 12.5, Immich's
+``ceil(lists / 8)``); ``vchordrq.epsilon`` stays at the extension's default 1.9 (higher reranks more). Each is
+set for the transaction only (``set_config(..., true)``). The thresholds and the share are the starting values;
+the 1M bench (scripts/bench/vectordb/vchord_product.py) owns them, and a change is one edit here or one setting.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
 
+from src.config.env import env_float
 from src.db.repos.vector_search import ScanSettings
+from src.domain import vector_index
 
 
 EXACT_MAX_ROWS = 20_000
 PLAIN_MIN_ROWS = 200_000
-ITERATIVE_MAX_SCAN_TUPLES = 1_000_000
-#: ``hnsw.ef_search`` for a plain or iterative scan: the sweep's recall of 0.987 to 0.990 at
-#: 160 to 320 (vector_store results, 3b); the search raises it to the depth it asks for.
-DEFAULT_EF_SEARCH = 160
-MAX_EF_SEARCH = 1_000  # pgvector's own limit on hnsw.ef_search
+PROBES_PERCENT_ENV = 'OP_VECTOR_PROBES_PERCENT'
+#: vchordrq.epsilon's default, written down so a search and the bench name it.
+EPSILON = 1.9
 
 
 class SearchPath(StrEnum):
     EXACT = 'exact'
-    ITERATIVE = 'iterative'
+    PREFILTER = 'prefilter'
     PLAIN = 'plain'
 
 
@@ -45,21 +48,27 @@ def choose_path(filtered_rows: int) -> SearchPath:
     if filtered_rows <= EXACT_MAX_ROWS:
         return SearchPath.EXACT
     if filtered_rows <= PLAIN_MIN_ROWS:
-        return SearchPath.ITERATIVE
+        return SearchPath.PREFILTER
     return SearchPath.PLAIN
 
 
-def ef_search_for(depth: int) -> int:
-    """``hnsw.ef_search`` for a search that wants ``depth`` rows: at least the sweep's value."""
-    return min(max(depth, DEFAULT_EF_SEARCH), MAX_EF_SEARCH)
+def probes_percent() -> float:
+    """``OP_VECTOR_PROBES_PERCENT``: the share of the lists a plain search reads."""
+    return env_float(
+        PROBES_PERCENT_ENV, vector_index.DEFAULT_PROBES_PERCENT, minimum=0.01, maximum=100.0
+    )
 
 
-def scan_settings(path: SearchPath, depth: int) -> ScanSettings:
-    """The settings of an index search of ``depth`` rows. Only the iterative path turns
-    ``hnsw.iterative_scan`` on (``relaxed_order``: the rows come back approximately in order, and
-    the search re-sorts them); a plain scan stops at ``ef_search`` candidates."""
+def scan_settings(
+    path: SearchPath, depth: int, *, kept: int, lists: int, percent: float | None = None
+) -> ScanSettings:
+    """The vchordrq settings of an index search of ``depth`` rows over an index of ``lists`` lists, for a
+    filter that keeps ``kept`` rows."""
     if path is SearchPath.EXACT:
         msg = 'an exact search does not use the index'
         raise ValueError(msg)
-    mode = 'relaxed_order' if path is SearchPath.ITERATIVE else 'off'
-    return ScanSettings(ef_search_for(depth), mode, ITERATIVE_MAX_SCAN_TUPLES)
+    share = probes_percent() if percent is None else percent
+    if path is SearchPath.PREFILTER:
+        probes = vector_index.prefilter_probes(lists, share, depth=depth, kept=kept)
+        return ScanSettings(probes, EPSILON, prefilter=True)
+    return ScanSettings(vector_index.probes(lists, share), EPSILON, prefilter=False)

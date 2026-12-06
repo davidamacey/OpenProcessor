@@ -19,7 +19,7 @@ MODEL_VERSION_STATUSES = ('available', 'deprecated', 'retired')
 SPACE_TARGETS = ('item', 'box', 'frame', 'item_text', 'face', 'video_frame')
 SPACE_ROLES = ('primary', 'optional', 'candidate')
 SPACE_STATUSES = ('pending', 'building', 'ready', 'retiring', 'retired', 'failed')
-REINDEX_MODES = ('build', 'backfill', 'clear')
+REINDEX_MODES = ('build', 'backfill', 'clear', 'relist')
 EVALUATION_PROTOCOLS = ('label_consistency_v1', 'query_set_v1')
 EVALUATION_VERDICTS = ('better', 'tie', 'worse', 'inconclusive')
 

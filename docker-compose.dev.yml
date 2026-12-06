@@ -33,6 +33,11 @@ services:
       context: .
       dockerfile: Dockerfile.triton
 
+  # PostgreSQL with VectorChord (docker/postgres). `backup-verify-db` runs the same tag, built here.
+  postgres:
+    build:
+      context: docker/postgres
+
   # The front: built from its own Dockerfile. It embeds the retired-variable list, which the root
   # .dockerignore keeps out of the main context, so it is passed as a named build context.
   api:

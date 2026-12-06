@@ -219,6 +219,20 @@ async def count_stored(session: AsyncSession, table: str) -> int:
     return int(found.scalar_one())
 
 
+ESTIMATED_ROWS_SQL = (
+    'SELECT t.name, GREATEST(COALESCE(c.reltuples, 0), 0)::bigint AS rows '
+    'FROM unnest(CAST(:tables AS text[])) AS t(name) LEFT JOIN pg_class c ON c.oid = to_regclass(t.name)'
+)
+
+
+async def estimated_rows(session: AsyncSession, tables: Sequence[str]) -> dict[str, int]:
+    """The planner's row estimate of each table (``pg_class.reltuples``, kept by VACUUM, ANALYZE and
+    CREATE INDEX), in one catalogue read; 0 for a table never analysed or missing."""
+    names = [checked_table(t) for t in tables]
+    found = await session.execute(text(ESTIMATED_ROWS_SQL), {'tables': names})
+    return {str(r.name): int(r.rows) for r in found}
+
+
 async def sample_keys(session: AsyncSession, table: str, size: int, *, percent: float) -> list[int]:
     """Up to ``size`` stored subjects, drawn by ``TABLESAMPLE SYSTEM`` (a page sample, no sort of the table)."""
     rows = await session.execute(

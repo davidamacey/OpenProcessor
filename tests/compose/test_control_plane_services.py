@@ -98,13 +98,35 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     probe = ' '.join(pg['healthcheck']['test'])
     assert 'pg_isready' in probe
     assert '-h 127.0.0.1' in probe, 'the socket-only first-init server must not count as ready'
-    assert pg['image'].startswith('pgvector/pgvector:0.8.7-pg18-trixie@sha256:')
+    assert pg['image'] == (
+        '${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.6.0}}'
+    ), 'the image built from docker/postgres (pgvector plus VectorChord)'
     assert 'ports' not in pg
+
+
+def test_postgres_memory_settings_are_env_knobs_with_defaults_for_a_16_gb_host() -> None:
+    """One place (the command) holds every memory setting, each an env knob the installer sizes
+    from the host (scripts/lib/host_sizing.sh); the defaults are the 16 GB host's values."""
+    cmd = _command('postgres')
+    for setting, knob, default in (
+        ('shared_buffers', 'OP_PG_SHARED_BUFFERS', '1GB'),
+        ('effective_cache_size', 'OP_PG_EFFECTIVE_CACHE_SIZE', '3GB'),
+        ('work_mem', 'OP_PG_WORK_MEM', '16MB'),
+        ('maintenance_work_mem', 'OP_PG_MAINTENANCE_WORK_MEM', '256MB'),
+    ):
+        assert f'{setting}=${{{knob}:-{default}}}' in cmd, setting
+    assert _svc('postgres')['deploy']['resources']['limits']['memory'] == '${OP_PG_MEM_LIMIT:-4g}'
+
+
+def test_postgres_keeps_a_full_statement_window_and_logs_lock_waits() -> None:
+    cmd = _command('postgres')
+    assert 'pg_stat_statements.max=10000' in cmd
+    assert 'log_lock_waits=on' in cmd
 
 
 def test_postgres_records_statement_statistics_and_the_plan_of_slow_statements() -> None:
     cmd = _command('postgres')
-    assert 'shared_preload_libraries=pg_stat_statements,auto_explain' in cmd
+    assert 'shared_preload_libraries=vchord,pg_stat_statements,auto_explain' in cmd
     assert 'track_io_timing=on' in cmd
     assert re.search(r'auto_explain\.log_min_duration=\d+ms', cmd)
     assert 'auto_explain.log_analyze' not in cmd, 'ANALYZE times every node of every statement'
@@ -287,8 +309,20 @@ def test_live_harness_runs_the_control_plane_without_fixed_names_or_host_ports(n
 def test_live_harness_postgres_preloads_the_statistics_modules_like_production() -> None:
     cmd = _overlay('docker/test/compose.yml')['services']['postgres']['command']
     joined = ' '.join(cmd)
-    assert 'shared_preload_libraries=pg_stat_statements,auto_explain' in joined
+    assert 'shared_preload_libraries=vchord,pg_stat_statements,auto_explain' in joined
     assert 'track_io_timing=on' in joined
+
+
+def test_live_harness_postgres_is_built_from_the_products_dockerfile() -> None:
+    pg = _overlay('docker/test/compose.yml')['services']['postgres']
+    assert pg['build'] == {'context': '../postgres'}
+    assert pg['image'] == '${VERIFY_CONTAINER_PREFIX:-op-verify}-postgres:latest'
+
+
+def test_the_dev_overlay_builds_postgres_from_its_dockerfile() -> None:
+    assert _overlay('docker-compose.dev.yml')['services']['postgres']['build'] == {
+        'context': 'docker/postgres'
+    }
 
 
 def test_live_harness_api_waits_for_the_migration_and_never_mounts_the_docker_socket() -> None:

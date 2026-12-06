@@ -30,8 +30,6 @@ _USER = re.compile(r'^USER\s+(\S+)', re.IGNORECASE)
 # read an upstream image's user, so each entry says what is known; a service that gets a
 # non-root `user:` must leave this list.
 _THIRD_PARTY_WITHOUT_USER = {
-    'postgres': 'official image: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
-    'backup-verify-db': 'the postgres image, as postgres: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
     'curation-mlflow': 'upstream MLflow image default; training profile only; not audited here',
     'vlm': 'vLLM runs as root and mounts /root/.cache/huggingface (lane P4 moves that cache folder)',
     'triton-sdk': 'NVIDIA SDK client image for the benchmark profile; dev tooling, never part of a deployment',
@@ -44,6 +42,18 @@ _THIRD_PARTY_WITHOUT_USER = {
     'alloy': 'upstream image default; monitoring profile; reads host logs; not audited here',
     's3-local-init': 'one-shot, s3local profile: hands the root-owned data volume of the Silo image '
     'to OP_UID:OP_GID with the CHOWN capability only, then exits; the server itself runs as that user',
+}
+
+
+# Built images whose final stage keeps the base image's user on purpose, each with the reason. The
+# PostgreSQL image's entrypoint (docker-library/postgres, inherited through pgvector/pgvector) starts as
+# root only to own the data folder and read the mode-600 password file, then runs the server as the
+# postgres user through gosu; a USER line would break the secret files the compose files mount.
+_BUILT_ON_A_PRIVILEGE_DROPPING_ENTRYPOINT = {
+    'postgres': (
+        'pgvector/pgvector:',
+        'the postgres entrypoint drops to the postgres user before the server starts',
+    ),
 }
 
 
@@ -101,7 +111,15 @@ def test_the_image_table_is_read() -> None:
     ids=[k for k, *_ in image_table()],
 )
 def test_every_image_runs_as_a_non_root_user(key: str, dockerfile: Path, target: str) -> None:
-    user = final_user(dockerfile.read_text(encoding='utf-8'), target)
+    text = dockerfile.read_text(encoding='utf-8')
+    user = final_user(text, target)
+    if key in _BUILT_ON_A_PRIVILEGE_DROPPING_ENTRYPOINT:
+        base, _reason = _BUILT_ON_A_PRIVILEGE_DROPPING_ENTRYPOINT[key]
+        assert re.search(rf'^ARG BASE={re.escape(base)}', text, re.M), (
+            f'{key}: the exception holds only for an image on {base}'
+        )
+        assert 'ENTRYPOINT' not in text, f'{key}: the base entrypoint must stay the one that drops'
+        return
     assert not is_root(user), (
         f'{key}: the last USER of the final stage of {dockerfile.relative_to(REPO_ROOT)}'
         f'{f" (target {target})" if target else ""} is {user!r}; the image would run as root'

@@ -18,6 +18,7 @@ import re
 import sys
 import uuid
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import greenlet
@@ -34,14 +35,19 @@ from src.config.database import DatabaseSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
-    from pathlib import Path
     from types import FrameType
 
     from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-# The image and digest of the Postgres service in docker-compose.yml.
-POSTGRES_IMAGE = 'pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa'
+# The product's own PostgreSQL (docker/postgres: the pinned pgvector image plus VectorChord), the image
+# of the postgres service in docker-compose.yml. It is built, not pulled: ``ensure_postgres_image``
+# builds it under this local tag before the first container starts (Docker's layer cache makes a
+# rebuild of an unchanged Dockerfile a no-op), and the CI ``db`` job and the Rust tests
+# (native/op_db/src/testing.rs) build it the same way first.
+POSTGRES_IMAGE = 'openprocessor-postgres:test'
+POSTGRES_CONTEXT = Path(__file__).resolve().parents[2] / 'docker' / 'postgres'
+BUILD_TIMEOUT_S = 600
 # The server's start-up, as the postgres service of docker-compose.yml where it shapes a plan or
 # a limit (``random_page_cost``, ``max_connections``, ``shared_buffers``, ``shm_size``: Docker's
 # default /dev/shm is 64 MB), and the settings PostgreSQL's own guide gives for a database that may
@@ -64,6 +70,10 @@ SERVER_COMMAND = [
     'max_connections=400',
     '-c',
     'shared_buffers=512MB',
+    '-c',
+    # VectorChord must be loaded at start (CREATE EXTENSION vchord refuses otherwise); the list is
+    # the one docker-compose.yml preloads.
+    'shared_preload_libraries=vchord,pg_stat_statements,auto_explain',
     '-c',
     'fsync=off',
     '-c',
@@ -111,6 +121,17 @@ class PgServer:
         )
 
 
+def ensure_postgres_image() -> str:
+    """Build ``POSTGRES_IMAGE`` from ``docker/postgres`` and return its tag (testcontainers'
+    ``DockerImage``, https://testcontainers-python.readthedocs.io/en/latest/core/README.html)."""
+    from testcontainers.core.image import DockerImage
+
+    DockerImage(
+        path=POSTGRES_CONTEXT, tag=POSTGRES_IMAGE, clean_up=False, timeout=BUILD_TIMEOUT_S
+    ).build()
+    return POSTGRES_IMAGE
+
+
 class _ContainerHolder:
     """Owns one testcontainers PostgreSQL: a process's own, or the events server's."""
 
@@ -124,9 +145,10 @@ class _ContainerHolder:
         try:
             from testcontainers.community.postgres import PostgresContainer
 
+            image = ensure_postgres_image()
             container = (
                 PostgresContainer(
-                    POSTGRES_IMAGE,
+                    image,
                     username='op_super',
                     password=_PASSWORDS['super'],
                     dbname='postgres',

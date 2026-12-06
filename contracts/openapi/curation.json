@@ -21775,7 +21775,7 @@
                 "type": "null"
               }
             ],
-            "description": "Mode of that run (build, backfill, clear).",
+            "description": "Mode of that run (build, backfill, clear, relist).",
             "title": "Run Mode"
           },
           "run_mode_label": {

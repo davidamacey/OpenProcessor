@@ -15,10 +15,56 @@ api_workers_for_host() {
     echo "$n"
 }
 
-# host_sizing_defaults -> set API_WORKERS from this host (env_set_default keeps a value the user
-# chose); non-zero when the CPU count cannot be read.
+# host_memory_mb -> this host's memory in MB (OP_HOST_MEM_MB overrides; else MemTotal of
+# ${OP_MEMINFO:-/proc/meminfo}); non-zero when it cannot be read.
+host_memory_mb() {
+    local mb="${OP_HOST_MEM_MB:-}"
+    if [[ ! "$mb" =~ ^[0-9]+$ ]]; then
+        local kb
+        kb="$(awk '/^MemTotal:/ {print $2}' "${OP_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+        [[ "$kb" =~ ^[0-9]+$ ]] || return 1
+        mb=$(( kb / 1024 ))
+    fi
+    (( mb >= 1 )) || return 1
+    echo "$mb"
+}
+
+# postgres_memory_for_host -> the PostgreSQL memory knobs docker-compose.yml reads, one KEY=VALUE per
+# line. The container ceiling is a quarter of the host's memory, between 2 and 64 GB (the database
+# shares the host with Triton, the API and the workers). Inside it, PostgreSQL 18's "Resource
+# Consumption" guidance (https://www.postgresql.org/docs/18/runtime-config-resource.html): shared_buffers
+# a quarter ("a reasonable starting value ... is 25% of the memory"), maintenance_work_mem a sixteenth up
+# to 1 GB (index builds and VACUUM; each autovacuum worker may take as much), work_mem 16 MB, 32 MB from a
+# 16 GB ceiling (per sort or hash node of each of up to max_connections sessions); effective_cache_size
+# three quarters (a planner estimate, nothing is allocated: runtime-config-query, "Planner Cost
+# Constants"). VectorChord's index build takes its own memory beside these (lists x sampling_factor
+# sampled vectors; src/domain/vector_index.py bounds it).
+postgres_memory_for_host() {
+    local host limit work
+    host="$(host_memory_mb)" || return 1
+    limit=$(( host / 4 ))
+    (( limit < 2048 )) && limit=2048
+    (( limit > 65536 )) && limit=65536
+    work=16
+    (( limit >= 16384 )) && work=32
+    local maintenance=$(( limit / 16 ))
+    (( maintenance > 1024 )) && maintenance=1024
+    echo "OP_PG_MEM_LIMIT=${limit}m"
+    echo "OP_PG_SHARED_BUFFERS=$(( limit / 4 ))MB"
+    echo "OP_PG_EFFECTIVE_CACHE_SIZE=$(( limit * 3 / 4 ))MB"
+    echo "OP_PG_MAINTENANCE_WORK_MEM=${maintenance}MB"
+    echo "OP_PG_WORK_MEM=${work}MB"
+}
+
+# host_sizing_defaults -> set API_WORKERS and the PostgreSQL memory knobs from this host
+# (env_set_default keeps a value the user chose); non-zero when the CPU count or the memory cannot be
+# read.
 host_sizing_defaults() {
-    local workers
+    local workers pg line
     workers="$(api_workers_for_host)" || { log_error "could not read the CPU count (nproc)"; return 1; }
     env_set_default API_WORKERS "$workers"
+    pg="$(postgres_memory_for_host)" || { log_error "could not read the host memory (MemTotal)"; return 1; }
+    while IFS= read -r line; do
+        env_set_default "${line%%=*}" "${line#*=}"
+    done <<< "$pg"
 }

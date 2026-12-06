@@ -51,8 +51,12 @@ services:
     ports: ["127.0.0.1:4703:6333", "127.0.0.1:4706:6334"]
     volumes: ["qdrant_data:/qdrant/storage"]
 
+  # Both PostgreSQL arms run the product's own image (docker/postgres: pgvector plus VectorChord), so
+  # they differ only by the index they build.
   pgvector:
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    build:
+      context: ../../postgres
+    image: openprocessor-bench-postgres:local
     <<: *limits
     profiles: [pgvector]
     shm_size: 8g
@@ -67,13 +71,14 @@ services:
     ports: ["127.0.0.1:4704:5432"]
     volumes: ["pg_data:/var/lib/postgresql"]
 
-  # VectorChord (Postgres extension vchord, index vchordrq): the maintained fork's release on the
-  # product's pinned pgvector image, built from ./vchord/Dockerfile (tensorchord/vchord-postgres is
-  # unmaintained and behind on PostgreSQL security fixes). The library must be preloaded.
+  # VectorChord (Postgres extension vchord, index vchordrq): the product's image, which carries the
+  # maintained fork's release (tensorchord/vchord-postgres is unmaintained and behind on PostgreSQL
+  # security fixes). The library must be preloaded.
   # Postgres 18 keeps PGDATA below /var/lib/postgresql, so the volume is mounted there.
   vchord:
-    build: ./vchord
-    image: openprocessor-bench-vchord:1.5.0
+    build:
+      context: ../../postgres
+    image: openprocessor-bench-postgres:local
     <<: *limits
     profiles: [vchord]
     shm_size: 8g

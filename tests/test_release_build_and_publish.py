@@ -37,12 +37,14 @@ def sandbox(tmp_path: Path) -> Path:
     repo = tmp_path / 'repo'
     (repo / 'docker' / 'frame-engine').mkdir(parents=True)
     (repo / 'docker' / 'op-server').mkdir(parents=True)
+    (repo / 'docker' / 'postgres').mkdir(parents=True)
     (repo / 'frontend').mkdir()
     for df in [
         'Dockerfile',
         'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
+        'docker/postgres/Dockerfile',
         'frontend/Dockerfile',
     ]:
         (repo / df).write_text('FROM scratch\n')
@@ -619,9 +621,9 @@ def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
         'openprocessor-library-render:1.2.3',
     ]
     # single-stage Dockerfiles are built without --target: server, triton, frame
-    # engine and cropwright
+    # engine, cropwright and postgres
     others = [b for b in _builds(fake_bin) if '--target' not in b]
-    assert len(others) == 4
+    assert len(others) == 5
     server = next(b for b in others if 'docker/op-server/Dockerfile' in b)
     assert '--build-context contracts_json=' in server
     assert server.endswith('/.')
@@ -731,7 +733,7 @@ def test_every_build_gets_todays_utc_date_as_the_os_refresh_arg(
     today = datetime.now(UTC).strftime('%Y-%m-%d')
     yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime('%Y-%m-%d')
     values = _refresh_values(fake_bin)
-    assert len(values) == 11  # every image the script builds
+    assert len(values) == 12  # every image the script builds
     assert set(values) <= {today, yesterday}  # tolerates a midnight rollover during the run
     assert len(set(values)) == 1
     assert f'OS_PACKAGES_REFRESH={values[0]}' in result.stderr
