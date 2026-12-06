@@ -2,8 +2,8 @@
 
 # Run RV4: speech to text on the host, adopt or not
 
-Measured 2026-12-01 at commit `04cd63408` plus the follow-up that removed one diagnostic (the script in this tree is the
-one that scored). Hardware: one RTX A6000 (GPU 2 of the development host, driver 620.70.10), CPU decode of the voice
+Measured 2026-12-01 at commit `04cd63408` plus the follow-up that removed one diagnostic (the script at that merge is the
+one that scored; it is no longer in the tree). Hardware: one RTX A6000 (GPU 2 of the development host, driver 620.70.10), CPU decode of the voice
 filter, host load average between 3 and 13 during the runs (not under an exclusive host lock, see Speed). Public data
 only: video set V (`scripts/datasets/manifests/video_set_v.json`).
 
@@ -175,11 +175,14 @@ Newer releases noticed: ctranslate2 4.9.1 and faster-whisper 1.2.1 are the lates
 ## Reproduce
 
 ```bash
+# The script and its tests are not in the tree any more (OpenProcessor runs no speech model, see the note at the top);
+# restore them from the merge that carried the scored version:
+#   git show 8aa7636fa:scripts/research/video/speech_eval.py > "$RV4_WORK/speech_eval.py"
 # research venv outside the repo (disk): python3.12 -m venv "$RV4_WORK/venv", then
 # pip install faster-whisper==1.2.1 ctranslate2==4.9.1 av==18.1.1 whisper-normalizer==1.0.1 jiwer==4.0.0 \
 #   webvtt-py==0.8.0 nvidia-cublas-cu12==12.9.3.13 nvidia-cudnn-cu12==9.28.1.4
 # LD_LIBRARY_PATH must hold the venv's nvidia/cublas/lib, nvidia/cudnn/lib and nvidia/cuda_nvrtc/lib
-S=scripts/research/video/speech_eval.py
+S=$RV4_WORK/speech_eval.py
 $RV4_WORK/venv/bin/python -I $S prepare --data-root "$VIDEO_SET_V_ROOT" --work $RV4_WORK/work --ffmpeg <product ffmpeg>
 # each arm on GPU 2 only, under the shared GPU lock and nice:
 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 flock -w 3600 <gpu lock> nice -n 10 \
@@ -189,7 +192,7 @@ $RV4_WORK/venv/bin/python -I $S score --work $RV4_WORK/work                     
 ```
 
 Raw per-clip transcripts, segments, timings and `results.json` are kept in `$RV4_WORK/work/runs` and `work/results.json`
-on the NAS bench area (not deleted). The unit tests of the pure helpers are `tests/research_scripts/test_speech_eval.py`.
+on the NAS bench area (not deleted). The unit tests of the pure helpers were `tests/research_scripts/test_speech_eval.py` (same merge).
 
 ## Open issues
 
