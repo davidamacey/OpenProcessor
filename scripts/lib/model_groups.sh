@@ -77,12 +77,16 @@ model_setup_groups_for_tiers() {
 # its own TensorRT engines from them in its container, so the group loads no Triton model and stamps
 # no engine. Its proof is the manifest under the weights folder (OP_MODEL_CACHE_DIR/pytorch_models).
 
-# model_setup_group_models NAME -> Triton models loaded after the group
+# model_setup_group_models NAME -> Triton models loaded after the group (and so the models the group's
+# health wait and OP_REQUIRED_MODELS name: each one is in docker-compose.yml's OP_TRITON_PRELOAD default, or
+# a restart of Triton would leave it unloaded). The faces group builds the FP32 pair too, but nothing calls
+# it (the frame engine runs the uint8 builds), so only the uint8 pair is loaded; the FP32 pair loads on
+# demand (`make load-face-models`).
 model_setup_group_models() {
     case "$1" in
         yolo) echo "yolov11_small_trt_end2end" ;;
         mobileclip) echo "mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder" ;;
-        faces) echo "scrfd_10g_bnkps arcface_w600k_r50 scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
+        faces) echo "scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         identity_text) echo "identity_text_reader" ;;
         identity_text_detector) echo "identity_text_detector" ;;
