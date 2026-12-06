@@ -315,13 +315,16 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-shear
             native/target
-          key: native-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}-deny-0.20.2
+          key: native-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}-deny-0.20.2-shear-1.14.1
           restore-keys: |
             native-${{ runner.os }}-
 
-      - name: Install cargo-deny
-        run: command -v cargo-deny >/dev/null || cargo install --locked cargo-deny@0.20.2
+      - name: Install cargo-deny and cargo-shear
+        run: |
+          command -v cargo-deny >/dev/null || cargo install --locked cargo-deny@0.20.2
+          command -v cargo-shear >/dev/null || cargo install --locked cargo-shear@1.14.1
 
       - name: Format
         working-directory: native
@@ -344,6 +347,10 @@ jobs:
       - name: Licences, bans, sources
         working-directory: native
         run: cargo deny check licenses bans sources
+
+      - name: Unused dependencies and unlinked files
+        working-directory: native
+        run: cargo shear --deny-warnings --locked
 
       - name: Advisories (RustSec database)
         working-directory: native
@@ -432,7 +439,7 @@ jobs:
       # The cargo hooks run once, in the `native` job.
       - name: Run all hooks
         env:
-          SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories
+          SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear
         run: pre-commit run --all-files --show-diff-on-failure
 
   changelog:
