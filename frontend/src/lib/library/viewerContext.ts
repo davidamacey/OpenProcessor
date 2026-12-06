@@ -48,6 +48,8 @@ const TEXT_TERMS = [
   'text',
   'smart_album',
   'quality',
+  'identity_text',
+  'identity_text_match',
 ] as const satisfies readonly FilterKey[];
 // `collapse_stacks` and `quality` are carried only when the person set them: left out, the server
 // applies the library's own defaults to the viewer's list as it does to the grid.
@@ -192,6 +194,7 @@ const BACK_KEYS: ReadonlyArray<
   [(c) => has(c.filter.keyword), 'keyword'],
   [(c) => has(c.filter.place), 'place'],
   [(c) => has(c.filter.event) || has(c.filter.trip), 'event'],
+  [(c) => !!c.filter.identity_text, 'vehicle'],
 ];
 
 function viewerBackKey(ctx: ViewerContext): ViewerBackKey {

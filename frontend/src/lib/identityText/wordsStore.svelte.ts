@@ -37,6 +37,8 @@ export const identityTextWords = {
   mode: (id: string): IdentityTextWord => wordsOf(served?.modes, id),
   match: (id: string): IdentityTextWord => wordsOf(served?.matches, id),
   tier: (id: string): IdentityTextWord => wordsOf(served?.tiers, id),
+  /** How the two readers stand to each other (`agree`, `disagree`, `single`). */
+  agreement: (id: string): IdentityTextWord => wordsOf(served?.agreements, id),
   /** Read the words unless they are in; never rejects, a failure is `error`. */
   ensure(): Promise<void> {
     if (served) return Promise.resolve();

@@ -31,6 +31,7 @@
   import { ReadState } from '$lib/sharing/readState.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import DetailsPicker from './DetailsPicker.svelte';
+  import PlateTextSwitch from './PlateTextSwitch.svelte';
   import GranteePicker from './GranteePicker.svelte';
 
   const partners = new ReadState<PartnerShares>((s) => listPartners(s));
@@ -40,6 +41,7 @@
   let picked = $state<UserPick | null>(null);
   let details = $state('');
   let allowDownload = $state(true);
+  let includePlateText = $state(false);
   let revoking = $state<PartnerShare | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -61,6 +63,7 @@
       '';
     picked = null;
     allowDownload = true;
+    includePlateText = false;
     error = null;
     adding = true;
   }
@@ -74,7 +77,7 @@
         user_id: picked.user_id,
         details,
         allow_download: allowDownload,
-        include_plate_text: false,
+        include_plate_text: includePlateText,
       });
       toastStore.success(`${picked.display_name} can now see this library`);
       adding = false;
@@ -169,6 +172,11 @@
             </span>
           </span>
         </label>
+        <PlateTextSwitch
+          checked={includePlateText}
+          testid="partner-plate-text"
+          onchange={(on) => (includePlateText = on)}
+        />
         {#if error}
           <p class="text-body text-danger-text" role="alert" data-testid="partner-error">
             {error}
@@ -262,6 +270,13 @@
               />
               Can download
             </label>
+            <PlateTextSwitch
+              compact
+              checked={p.include_plate_text}
+              disabled={busy}
+              testid="partner-plate-texts"
+              onchange={(on) => void change(p, { include_plate_text: on })}
+            />
             <Button
               icon="x"
               variant="ghost"

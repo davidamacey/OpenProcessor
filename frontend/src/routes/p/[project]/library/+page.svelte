@@ -14,6 +14,7 @@
   import ConnectPhoneEntry from '$lib/components/library/phones/ConnectPhoneEntry.svelte';
   import TodayCard from '$components/library/today/TodayCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
   import { filterTerms, termText } from '$lib/library/facets';
   import { filterOf, libraryHref, withFilter } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
@@ -21,6 +22,10 @@
 
   const filter = $derived(filterOf(page.url));
   const terms = $derived(filterTerms(filter, () => undefined));
+  // A plate chip names its match with a served word.
+  $effect(() => {
+    if (filter.identity_text) void identityTextWords.ensure();
+  });
   const go = (to: typeof filter): void =>
     void goto(resolve(withFilter(page.url, to) as '/'));
 </script>

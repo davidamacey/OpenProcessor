@@ -50,6 +50,22 @@ describe('LinkForm', () => {
     await vi.waitFor(() => expect(oncreated).toHaveBeenCalledOnce());
   });
 
+  it('leaves plate text out of a link unless the switch is turned on', async () => {
+    vi.mocked(createLink).mockResolvedValue(linkCreated());
+    open();
+    expect(q<HTMLInputElement>('link-plate-text')!.checked).toBe(false);
+    await submit();
+    expect(createLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({ include_plate_text: false }),
+    );
+    q<HTMLInputElement>('link-plate-text')!.click();
+    flushSync();
+    await submit();
+    expect(createLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({ include_plate_text: true }),
+    );
+  });
+
   it('offers a custom address only once there is a password', () => {
     open();
     expect(q('link-slug')).toBeNull();

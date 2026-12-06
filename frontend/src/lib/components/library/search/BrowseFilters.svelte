@@ -2,11 +2,12 @@
   /**
    * The filters of chapter 9 beside the facets: the colours the library can be searched by
    * (the served names, labels and swatches, and the served sentence about photos with no
-   * colours yet), a file-size range typed in megabytes, and the grouped filter, a rule built
+   * colours yet), a file-size range typed in megabytes, a plate text, and the grouped filter, a rule built
    * with the rule builder. Each change goes up as a new filter; the screen puts it in the
    * address.
    */
   import Button from '$components/ui/Button.svelte';
+  import PlateFilter from '$components/library/plates/PlateFilter.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { LibraryFilter } from '$contracts/ts/libraryWire';
@@ -120,6 +121,8 @@
       </p>
     {/if}
   </Section>
+
+  <PlateFilter {filter} {onchange} />
 
   <Section title="Grouped filter">
     <p class="mb-2 text-meta text-fg-2">

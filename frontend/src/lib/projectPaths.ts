@@ -383,6 +383,7 @@ const VIEWER_BACK_LABELS = {
   event: 'Event',
   track: 'Track',
   colour: 'Color',
+  vehicle: 'Vehicle',
 } as const;
 export type ViewerBackKey = keyof typeof VIEWER_BACK_LABELS;
 

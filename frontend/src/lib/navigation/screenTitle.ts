@@ -16,6 +16,7 @@ const DETAIL_TITLES: Readonly<Record<string, string>> = {
   '/p/[project]/library/people/[personId]': 'Person',
   '/p/[project]/library/people/[personId]/review': 'Review a person',
   '/p/[project]/library/things/[thingId]': 'Thing',
+  '/p/[project]/library/vehicles/[vehicleId]': 'Vehicle',
   '/p/[project]/library/tracks/[trackId]': 'Track',
   '/p/[project]/library/videos/[imageId]': 'Video',
   '/p/[project]/library/prints/[print_id]': 'Print',

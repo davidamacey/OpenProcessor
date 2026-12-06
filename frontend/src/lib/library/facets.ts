@@ -7,6 +7,7 @@
 import type { Facets, FacetValue, LibraryFilter } from '$contracts/ts/libraryWire';
 import { formatBytes } from '$lib/format/bytes';
 import { formatDay, formatDayRange } from '$lib/format/date';
+import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
 
 /** The facet fields the search screen asks for (`FacetField` without the people slot). */
 export const FACET_FIELDS = [
@@ -123,7 +124,16 @@ function sizeText(min: number | null, max: number | null): string {
   return min !== null ? `at least ${formatBytes(min)}` : `at most ${formatBytes(max)}`;
 }
 
-/** The chips of the folder, the colours, the file size and a grouped filter. */
+/** "ABC123", or "ABC123 (close)" for a search that is not the whole plate: the match word is served. */
+function plateLabel(filter: LibraryFilter): string {
+  const match = filter.identity_text_match;
+  const word = match && match !== 'exact' ? identityTextWords.match(match).label : null;
+  return word
+    ? `${filter.identity_text} (${word.toLowerCase()})`
+    : (filter.identity_text ?? '');
+}
+
+/** The chips of the folder, the colours, the file size, a plate text and a grouped filter. */
 function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
   const out: FilterTerm[] = [];
   if (filter.folder) {
@@ -152,6 +162,15 @@ function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
       kindLabel: 'File size',
       label: sizeText(filter.size_min_bytes, filter.size_max_bytes),
       without: { ...filter, size_min_bytes: null, size_max_bytes: null },
+    });
+  }
+  if (filter.identity_text) {
+    out.push({
+      id: 'plate',
+      kind: 'other',
+      kindLabel: 'Plate text',
+      label: plateLabel(filter),
+      without: { ...filter, identity_text: null, identity_text_match: null },
     });
   }
   if (filter.rule) {

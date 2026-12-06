@@ -51,6 +51,10 @@ const FROM_KEY = 'from';
 const TO_KEY = 'to';
 const BBOX_KEY = 'bbox';
 const RULE_KEY = 'rule';
+const TEXT_KEY = 'identity_text';
+const TEXT_MATCH_KEY = 'identity_text_match';
+/** The match kinds of a text search the address may name (the wire's `PlateMatch`). */
+const TEXT_MATCHES = ['exact', 'fragment', 'fuzzy'];
 
 type ParamsIn = Pick<URLSearchParams, 'get' | 'getAll'>;
 
@@ -76,6 +80,19 @@ function ruleOf(raw: string | null): string | null {
   }
 }
 
+/** A text-on-object search (a plate): the text and how it matches. The wire refuses a match with no text, and a
+ *  match kind it does not have is dropped. */
+function textOf(
+  params: ParamsIn,
+): Pick<LibraryFilter, 'identity_text' | 'identity_text_match'> {
+  const text = params.get(TEXT_KEY) || null;
+  const match = params.get(TEXT_MATCH_KEY);
+  return {
+    identity_text: text,
+    identity_text_match: text && match && TEXT_MATCHES.includes(match) ? match : null,
+  };
+}
+
 /** The library filter a list's URL carries; nothing narrowed without one. */
 export function filterOf(url: { searchParams: ParamsIn }): LibraryFilter {
   const params = url.searchParams;
@@ -97,11 +114,12 @@ export function filterOf(url: { searchParams: ParamsIn }): LibraryFilter {
     taken_to: params.get(TO_KEY),
     geo_bbox: bboxOf(params.get(BBOX_KEY)),
     rule: ruleOf(params.get(RULE_KEY)),
+    ...textOf(params),
   };
 }
 
-/** Writes the browse terms into `params`: the folder, the colours, the file size and a grouped
- *  filter, each only when set. */
+/** Writes the browse terms into `params`: the folder, the colours, the file size, a plate text and a
+ *  grouped filter, each only when set. */
 export function writeBrowseTerms(params: URLSearchParams, filter: LibraryFilter): void {
   if (filter.folder) params.set(FOLDER_KEY, filter.folder);
   for (const name of filter.colour ?? []) params.append(COLOUR_KEY, name);
@@ -110,6 +128,11 @@ export function writeBrowseTerms(params: URLSearchParams, filter: LibraryFilter)
   if (filter.size_max_bytes !== null)
     params.set(SIZE_MAX_KEY, String(filter.size_max_bytes));
   if (filter.rule) params.set(RULE_KEY, filter.rule);
+  if (filter.identity_text) {
+    params.set(TEXT_KEY, filter.identity_text);
+    if (filter.identity_text_match)
+      params.set(TEXT_MATCH_KEY, filter.identity_text_match);
+  }
 }
 
 /** The query string (without the `?`) of a filter; empty for nothing narrowed. */
@@ -138,6 +161,8 @@ const FILTER_KEYS = [
   TO_KEY,
   BBOX_KEY,
   RULE_KEY,
+  TEXT_KEY,
+  TEXT_MATCH_KEY,
 ];
 
 /** The same address with its filter terms replaced by `filter`'s; every other key of the

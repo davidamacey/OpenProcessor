@@ -11,6 +11,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { createLink } from '$lib/api_sharing';
   import DetailsPicker from './DetailsPicker.svelte';
+  import PlateTextSwitch from './PlateTextSwitch.svelte';
 
   interface Props {
     choices: ShareChoices;
@@ -39,6 +40,7 @@
   let showPassword = $state(false);
   let slug = $state('');
   let allowDownload = $state(true);
+  let includePlateText = $state(false);
   let allowUpload = $state(false);
   /* svelte-ignore state_referenced_locally */
   let maxFiles = $state(choices.limits.upload_files_default);
@@ -67,7 +69,7 @@
         expires_in_days: days,
         details,
         allow_download: allowDownload,
-        include_plate_text: false,
+        include_plate_text: includePlateText,
         allow_upload: allowUpload,
         upload_max_files: allowUpload ? maxFiles : null,
         upload_max_bytes: allowUpload ? Math.round(maxGib * GIB) : null,
@@ -180,6 +182,12 @@
       </span>
     </span>
   </label>
+
+  <PlateTextSwitch
+    checked={includePlateText}
+    testid="link-plate-text"
+    onchange={(on) => (includePlateText = on)}
+  />
 
   <div class="flex flex-col gap-3">
     <label class="flex items-start gap-3 text-body text-fg-1 touch:min-h-11">
