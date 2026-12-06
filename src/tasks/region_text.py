@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.services.curation import identity_text_purge, region_text_reread, region_text_vote
+from src.services.models.job_pool import TRITON_CLIENT, open_triton_pool
 from src.tasks.runtime.register import register_job
 
 
@@ -20,7 +21,10 @@ async def _frame_engine() -> Any:
 register_job(
     'region_text_reread',
     region_text_reread.run_reread_job,
-    client_factories={region_text_reread.ENGINE_CLIENT: _frame_engine},
+    client_factories={
+        region_text_reread.ENGINE_CLIENT: _frame_engine,
+        TRITON_CLIENT: open_triton_pool,
+    },
 )
 register_job('region_text_vote', region_text_vote.run_vote_job)
 register_job('identity_text_purge', identity_text_purge.run_purge_job)

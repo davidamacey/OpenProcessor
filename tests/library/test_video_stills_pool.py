@@ -17,6 +17,7 @@ from src.services import engine_inference
 from src.services.library.settings import LibraryValues
 from src.services.library.video import analyse_run, analyse_stills
 from src.services.library.video.analyse_stills import StillAnalyser, StillFailure
+from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks import library_video_analyse
 
 
@@ -104,4 +105,4 @@ async def test_the_poster_is_sent_through_the_pool_it_was_given(
 
 def test_the_worker_registers_a_photo_engine_client_beside_the_video_engine() -> None:
     names = set(library_video_analyse.CLIENT_FACTORIES)
-    assert names == {analyse_run.ENGINE_CLIENT, analyse_run.PHOTO_ENGINE_CLIENT}
+    assert names == {analyse_run.ENGINE_CLIENT, analyse_run.PHOTO_ENGINE_CLIENT, TRITON_CLIENT}
