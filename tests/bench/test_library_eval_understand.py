@@ -574,6 +574,36 @@ def test_privacy_is_not_measured_after_only_one_request_of_each_kind() -> None:
     )
 
 
+def test_a_name_is_exempt_only_for_words_of_the_fixed_prompt_not_the_typed_control_question() -> (
+    None
+):
+    # "Plugh" is a word of the typed control question, so it says nothing about the fixed prompt: a
+    # person of that name must still be flagged when it reaches a look-up.
+    typed = {'messages': [{'content': f'answer from the library: {lu.CONTROL_QUESTION}'}]}
+    needles = {**FULL_NEEDLES, 'person': ['Plugh']}
+    slices = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    slices['control'] = recorded(1, typed)
+    slices['lookups'] = recorded(lu.PRIVACY_LOOKUPS, jpeg_body('is this Plugh?'))
+    rows = lu.score_privacy(lu.bars_by_name('privacy'), needles, slices)
+    assert rows[0]['verdict'] == 'fail'
+
+
+def test_the_names_exempted_for_the_fixed_prompt_are_listed_in_the_row() -> None:
+    fixed = {'messages': [{'content': f'answer from the library, Will: {lu.CONTROL_QUESTION}'}]}
+    needles = {**FULL_NEEDLES, 'person': ['Will', 'Tina Fey']}
+    slices = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    slices['control'] = recorded(1, fixed)
+    row = lu.score_privacy(lu.bars_by_name('privacy'), needles, slices)[0]
+    assert row['verdict'] == 'pass'
+    assert row['innocent_needles'] == {
+        'person': ['Will'],
+        'place': [],
+        'album': [],
+        'note': [],
+        'calendar': [],
+    }
+
+
 def score_rows(slices: Any, answers: Any) -> dict[str, dict[str, Any]]:
     rows = lu.score_privacy(lu.bars_by_name('privacy'), FULL_NEEDLES, slices, answers)
     return {r['bar']: r for r in rows}
