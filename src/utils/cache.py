@@ -23,6 +23,7 @@ Usage:
 
 from __future__ import annotations
 
+import functools
 import html
 import threading
 import time
@@ -148,95 +149,38 @@ class EmbeddingCache:
             return len(self.cache)
 
 
-# Global cache instances (singletons)
-# Justification: Shared caches reduce redundant embedding computations across requests
-# - Image embeddings are expensive (~10-20ms per image on GPU)
-# - Text embeddings are expensive (~5-10ms per query)
-# - Thread-safe LRU cache with TTL prevents unbounded memory growth
-# - Alternative (per-request caches) would waste computation on duplicate queries
-_image_embedding_cache: EmbeddingCache | None = None
-_text_embedding_cache: EmbeddingCache | None = None
-
-
+@functools.cache
 def get_image_cache(max_size: int = 1000, ttl_seconds: int = 3600) -> EmbeddingCache:
-    """
-    Get or create global image embedding cache.
-
-    Thread-safe singleton with LRU eviction and TTL expiry.
-
-    Args:
-        max_size: Maximum cache size
-        ttl_seconds: TTL for cached embeddings
-
-    Returns:
-        Singleton EmbeddingCache instance
-    """
-    global _image_embedding_cache  # noqa: PLW0603 - Singleton pattern documented above
-
-    if _image_embedding_cache is None:
-        _image_embedding_cache = EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
-
-    return _image_embedding_cache
+    """The image embedding cache: one per process and argument set (``functools.cache``)."""
+    return EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
 
 
+@functools.cache
 def get_text_cache(max_size: int = 1000, ttl_seconds: int = 3600) -> EmbeddingCache:
-    """
-    Get or create global text embedding cache.
-
-    Thread-safe singleton with LRU eviction and TTL expiry.
-
-    Args:
-        max_size: Maximum cache size
-        ttl_seconds: TTL for cached embeddings
-
-    Returns:
-        Singleton EmbeddingCache instance
-    """
-    global _text_embedding_cache  # noqa: PLW0603 - Singleton pattern documented above
-
-    if _text_embedding_cache is None:
-        _text_embedding_cache = EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
-
-    return _text_embedding_cache
+    """The text embedding cache: one per process and argument set (``functools.cache``)."""
+    return EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
 
 
-# CLIPTokenizer singleton (loading is expensive - ~500ms)
-# Justification: Tokenizer loading from HuggingFace is expensive (~500ms)
-# - Shared instance across all text embedding requests prevents repeated loading
-# - Thread-safe lock prevents concurrent initialization attempts
-_clip_tokenizer: CLIPTokenizer | None = None
 # The tokenizer files (vocab.json, merges.txt, ...) are fetched once at image build time (Dockerfile
 # builder stage), so the API never reaches huggingface.co at run time.
 CLIP_TOKENIZER_DIR = Path('/opt/clip-tokenizer')
-_tokenizer_lock = threading.Lock()
 
 
+@functools.cache
 def get_clip_tokenizer() -> CLIPTokenizer:
+    """The CLIPTokenizer, loaded once per process (``functools.cache``; about 500 ms to load).
+
+    Loads from local files only (no network). A load that raises is not cached.
     """
-    Get cached CLIPTokenizer (singleton, thread-safe).
-
-    Loads from local files only (no network). from_pretrained() takes ~500ms.
-    This singleton ensures it's only loaded once per process.
-
-    Returns:
-        CLIPTokenizer instance
-    """
-    global _clip_tokenizer  # noqa: PLW0603 - Singleton pattern for CLIP tokenizer
-
-    if _clip_tokenizer is None:
-        with _tokenizer_lock:
-            # Double-check locking pattern
-            if _clip_tokenizer is None:
-                if not (CLIP_TOKENIZER_DIR / 'vocab.json').is_file():
-                    raise RuntimeError(
-                        f'CLIP tokenizer files not found in {CLIP_TOKENIZER_DIR}; the image build '
-                        'downloads them (rebuild the api image)'
-                    )
-                _clip_tokenizer = CLIPTokenizer.from_pretrained(
-                    CLIP_TOKENIZER_DIR, local_files_only=True
-                )
-
-    return _clip_tokenizer
+    if not (CLIP_TOKENIZER_DIR / 'vocab.json').is_file():
+        raise RuntimeError(
+            f'CLIP tokenizer files not found in {CLIP_TOKENIZER_DIR}; the image build '
+            'downloads them (rebuild the api image)'
+        )
+    tokenizer: CLIPTokenizer = CLIPTokenizer.from_pretrained(
+        CLIP_TOKENIZER_DIR, local_files_only=True
+    )
+    return tokenizer
 
 
 CLIP_CONTEXT_LENGTH = 77
