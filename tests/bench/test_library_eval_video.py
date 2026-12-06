@@ -141,7 +141,7 @@ def test_the_filter_graphs_write_to_a_file_not_to_stderr(tmp_path: Path) -> None
     assert 'signalstats' in luma[3]
     assert f'file={tmp_path / "l.txt"}' in luma[3]
     ref = rub.reference_frame_argv(a, 12.5, b)
-    assert ref[:2] == ['-ss', '12.500']
+    assert ref[:2] == ['-ss', '12.500000']  # microseconds: a millisecond can round past a frame
     assert 'scale=360:-2' in ref
 
 

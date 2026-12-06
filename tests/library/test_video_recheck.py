@@ -8,16 +8,19 @@ import uuid
 from typing import Any
 
 import pytest
+from _video_fakes import video_row
 from jobs_fakes import FakeJobContext
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import video_dispatch_reads as reads
+from src.db.repos import video_dispatch_reads as reads, video_prepare_reads as prepare_reads
+from src.domain import prepare_retry as retry
 from src.domain.video_analysis import (
     ANALYSIS_VERSION,
     MAX_DURATION_S,
     MAX_FRAME_SIDE_PX,
     refusal_from_facts,
 )
+from src.domain.video_codec import facts_of_row
 from src.services.library.video import recheck
 
 
@@ -195,3 +198,93 @@ async def test_a_motion_read_that_cannot_start_does_not_fail_the_check(
     monkeypatch.setattr(recheck.motion_photos, 'start_after_run', refused)
     ctx = FakeJobContext()
     assert not await recheck.start_motion_read(ctx, ctx.project_id)
+
+
+# analysed videos with no storyboard
+
+
+def _found(*keys: int) -> list[prepare_reads.Candidate]:
+    facts = facts_of_row(video_row(duration_s=30.0))
+    return [
+        prepare_reads.Candidate(k, uuid.UUID(int=k), facts, frozenset(), False, 'video')
+        for k in keys
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_check_starts_the_storyboard_an_analysed_video_lacks_by_the_retry_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The storyboard follows the analysis once; a run that failed (w34c: the sidecar Sintel clips, before the
+    NVDEC chain) left the video with none until it was analysed again. The nightly check walks the analysed
+    videos with no storyboard and starts the attempt the retry rule allows: a first one, one whose wait is over;
+    none for a live attempt or a failure final under the method in use."""
+    pages = {0: _found(5, 9, 12), 12: _found(20), 20: []}
+    digest = retry.storyboard_digest(_found(5)[0].facts)
+    history = {
+        retry.attempt_key(9, digest, 0): retry.Attempt(None, None),
+        retry.attempt_key(12, digest, 0): retry.Attempt(1.0, 'unsupported_input'),
+        retry.attempt_key(20, digest, 0): retry.Attempt(1.0, 'timeout'),
+    }
+    asked: list[int] = []
+    started: list[tuple[int, str]] = []
+
+    async def page(_s: Any, _p: Any, after: int, _n: int) -> list[prepare_reads.Candidate]:
+        asked.append(after)
+        return pages[after]
+
+    async def attempts(_s: Any, _p: Any, found: list[prepare_reads.Candidate]) -> Any:
+        return history
+
+    async def start(_project: Any, found: prepare_reads.Candidate, key: str) -> bool:
+        started.append((found.photo_key, key))
+        return True
+
+    monkeypatch.setattr(recheck, 'without_storyboard', page)
+    monkeypatch.setattr(recheck.prepare_ahead, 'storyboard_attempts_of', attempts)
+    monkeypatch.setattr(recheck.prepare_ahead, 'start_storyboard', start)
+    ctx = FakeJobContext()
+    got = await recheck.start_missing_storyboards(
+        ctx, ctx.project_id, should_stop=lambda: False, clock=lambda: 10.0**6
+    )
+    assert got == 2
+    assert asked == [0, 12, 20]
+    assert started == [(5, retry.attempt_key(5, digest, 0)), (20, retry.attempt_key(20, digest, 1))]
+
+
+@pytest.mark.asyncio
+async def test_a_night_starts_no_more_storyboards_than_its_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(recheck, 'STORYBOARDS_PER_NIGHT', 2)
+    started: list[int] = []
+
+    async def page(_s: Any, _p: Any, after: int, n: int) -> list[prepare_reads.Candidate]:
+        return _found(*range(after + 1, after + 1 + n))
+
+    async def attempts(*_a: Any) -> Any:
+        return {}
+
+    async def start(_project: Any, found: prepare_reads.Candidate, _key: str) -> bool:
+        started.append(found.photo_key)
+        return True
+
+    monkeypatch.setattr(recheck, 'without_storyboard', page)
+    monkeypatch.setattr(recheck.prepare_ahead, 'storyboard_attempts_of', attempts)
+    monkeypatch.setattr(recheck.prepare_ahead, 'start_storyboard', start)
+    ctx = FakeJobContext()
+    assert (
+        await recheck.start_missing_storyboards(ctx, ctx.project_id, should_stop=lambda: False) == 2
+    )
+    assert started == [1, 2]
+    stopped = await recheck.start_missing_storyboards(ctx, ctx.project_id, should_stop=lambda: True)
+    assert stopped == 0
+
+
+def test_the_storyboard_statement_lists_analysed_live_videos_with_none_by_key() -> None:
+    sql = ' '.join(prepare_reads.NO_STORYBOARD_SQL.text.split())
+    assert 'v.analysed_at IS NOT NULL' in sql
+    assert 'v.storyboard IS NULL' in sql
+    assert 'v.photo_key > :after' in sql
+    assert 's.trashed_at IS NULL AND NOT s.locked' in sql
+    assert 'ORDER BY v.photo_key LIMIT :n' in sql

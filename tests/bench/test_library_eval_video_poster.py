@@ -137,6 +137,29 @@ def test_ssim_of_a_dark_poster_does_not_depend_on_the_range_the_pictures_are_rea
     assert (rub.parse_ssim_all(stats.read_text()) or 0.0) >= 0.95
 
 
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
+def test_the_default_check_compares_the_frame_the_engine_stamped_when_its_time_rounds_up(
+    tmp_path: Path,
+) -> None:
+    """Frame 1 of a 24 fps clip is at 0.041667 s. The kit sought ``-ss 0.042`` (three decimals, rounded up past
+    the frame), so ffmpeg's accurate seek returned frame 2, and its neighbours were frames 0 and 2: the frame
+    the poster was cut from was never compared (gate w34c: av1/tos_09 0.777 against 0.95 at its own frame)."""
+    clip, poster = tmp_path / 'clip.mp4', tmp_path / 'poster.jpg'
+    rub.run_ffmpeg(
+        'ffmpeg',
+        ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-t', '1',
+         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(clip)],
+    )  # fmt: skip
+    rub.run_ffmpeg(
+        'ffmpeg',
+        ['-i', str(clip), '-vf', r'select=eq(n\,1)', '-frames:v', '1', '-q:v', '2', str(poster)],
+    )
+    ctx = fx.make_ctx(fx.FakeApi({}), None, tmp_path)
+    got = ve_rows_intake.default_frame_checks(ctx)(clip, poster, 1 / 24, 1 / 24, 1.0)
+    assert got.offset_frames == 0
+    assert (got.ssim or 0.0) >= 0.95
+
+
 class _Missing404Fetch(fx.FakeFetch):
     def __init__(self, texts: dict[str, str], missing: str) -> None:
         super().__init__(texts)
@@ -187,9 +210,9 @@ def test_the_best_of_three_source_frames_wins_and_its_offset_is_reported() -> No
         0.9,
     )  # a tie keeps the nearest
     times = rub.candidate_times(10.0, 0.5)
-    assert [k for k, _ in times] == [-1, 0, 1]
-    assert times[-1] == (1, 10.5)
-    assert [k for k, _ in rub.candidate_times(0.25, 0.5)] == [0, 1]  # none before the start
+    assert times == [(-1, 9.25), (0, 9.75), (1, 10.25)]  # half a frame before each frame's time
+    assert rub.candidate_times(0.25, 0.5) == [(0, 0.0), (1, 0.5)]  # none before the start
+    assert rub.candidate_times(0.0, 0.5) == [(0, 0.0), (1, 0.25)]  # the first frame seeks to 0
 
 
 def test_poster_row_scores_the_best_frame_and_reports_each_files_offset(tmp_path: Path) -> None:

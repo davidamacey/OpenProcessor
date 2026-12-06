@@ -1018,7 +1018,9 @@ answers the WebVTT track the player reads, one cue per tile, each naming its rec
 `GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
 answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
 The sheets are made when a video's analysis finishes (and again by the ten-minute catch-up below, for a video that has
-none), and an HDR video's tiles are tone-mapped to SDR so they look like the picture.
+none, and by the nightly health check for every analysed video that has none, at most 200 a night), and an HDR video's
+tiles are tone-mapped to SDR so they look like the picture. A storyboard recorded for other facts than the video has
+now (another duration, so another tile count) is made again rather than kept.
 
 A video's grid tile can play a short silent preview on hover: 6 seconds from the start of the video's highlight (one
 third into the video when it has none), 480 px on the long side, H.264 from the graphics card, HDR tone-mapped to SDR.
@@ -1062,7 +1064,8 @@ A storyboard or a prepared version (remux, transcode, preview) that fails is mad
 someone asks: after 15 minutes, then 1 hour, then 4 hours, then daily, at most 10 attempts
 (`src/domain/prepare_retry.py` holds the values). When the metadata scan stores other facts for the video (a corrected
 duration, another size or codec) the count starts again and the next pass tries at once. A failure the same file
-always repeats (`unsupported_input`) is not tried again until the facts change. A prepared version's row keeps its
+always repeats (`unsupported_input`) is not tried again until the facts change; for a storyboard it is also tried
+again when an upgrade changes the storyboard method (`STORYBOARD_VERSION` in `src/domain/video_analysis.py`). A prepared version's row keeps its
 attempt count and the digest of the facts it was started with (`video_playables.attempts`, `facts_digest`).
 
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`

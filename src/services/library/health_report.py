@@ -70,6 +70,7 @@ from src.services.library.metadata.scan import read_videos
 from src.services.library.video.recheck import (
     requeue_outdated,
     requeue_refusable,
+    start_missing_storyboards,
     start_motion_read,
 )
 from src.services.library.video.register import UNREADABLE
@@ -564,6 +565,7 @@ async def check_library(
 
     await requeue_refusable(ctx, project, should_stop=stop)
     await requeue_outdated(ctx, project, project_key, should_stop=stop)
+    await start_missing_storyboards(ctx, project, should_stop=stop)
     await start_motion_read(ctx, project)
     await _check_content(ctx, client, project, share, deadline, tally, unmounted)
     if ctx.cancelled():

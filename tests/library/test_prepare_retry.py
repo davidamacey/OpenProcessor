@@ -109,3 +109,17 @@ def test_a_request_replaces_a_recent_failure_when_the_facts_changed() -> None:
     assert not lifecycle._restartable(_row(), 'd')
     assert lifecycle._restartable(_row(), 'other')
     assert not lifecycle._restartable(_row(state='ready', failure=None), 'other')
+
+
+def test_a_storyboard_that_failed_under_an_older_storyboard_method_is_tried_again() -> None:
+    """``unsupported_input`` is final for the same input, but a storyboard failed under an older method of the
+    job is not the same attempt: w34c's sidecar Sintel clips failed before the NVDEC chain and were never tried
+    again, while the same clips in another folder, re-analysed, got their storyboards."""
+    facts = facts_of_row(video_row(duration_s=30.0))
+    old = retry.attempt_key(1, retry.facts_digest(facts), 0)
+    history = {old: retry.Attempt(1000.0, 'unsupported_input')}
+    digest_now = retry.storyboard_digest(facts)
+    assert digest_now != retry.facts_digest(facts)
+    assert retry.next_attempt(1, digest_now, history, 1000.0) == retry.attempt_key(1, digest_now, 0)
+    final = {retry.attempt_key(1, digest_now, 0): retry.Attempt(1000.0, 'unsupported_input')}
+    assert retry.next_attempt(1, digest_now, final, 10**9) is None  # final for the method in use

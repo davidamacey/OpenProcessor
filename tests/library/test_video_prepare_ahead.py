@@ -194,7 +194,7 @@ class World:
         monkeypatch.setattr(ahead, 'SOURCES', (pick, best, live))
         monkeypatch.setattr(ahead.lifecycle, 'prepare', prepare)
         monkeypatch.setattr(ahead.cache, 'bytes_in_use', in_use)
-        monkeypatch.setattr(ahead, '_start_storyboard', start_storyboard)
+        monkeypatch.setattr(ahead, 'start_storyboard', start_storyboard)
         monkeypatch.setattr(ahead.reads, 'storyboard_attempts', attempts)
         monkeypatch.setattr(ahead, 'build_rooted_store', lambda _r: object())
         monkeypatch.setattr(ahead, 'storage_root_paths', lambda: None)
@@ -415,7 +415,7 @@ async def test_a_featured_hevc_live_photo_is_prepared_by_one_pass_and_starts_no_
 
 
 def _key(found: reads.Candidate, number: int) -> str:
-    return retry.attempt_key(found.photo_key, retry.facts_digest(found.facts), number)
+    return retry.attempt_key(found.photo_key, retry.storyboard_digest(found.facts), number)
 
 
 @pytest.mark.asyncio

@@ -142,7 +142,7 @@ def missing_modes(candidate: reads.Candidate, *, encoder: bool) -> list[str]:
     return [m for m in modes if wanted(m) and (encoder or m not in ENCODED)]
 
 
-async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, key: str) -> bool:
+async def start_storyboard(project: uuid.UUID, candidate: reads.Candidate, key: str) -> bool:
     """Queue the storyboard job of attempt ``key``; ``False`` when one is live or it was queued."""
     async with async_session_factory()() as session:
         try:
@@ -194,15 +194,15 @@ async def _prepare_candidate(
             started += 1
     if candidate.kind == 'video' and not candidate.has_storyboard and budget.starts > 0:
         key = retry.next_attempt(
-            candidate.photo_key, retry.facts_digest(candidate.facts), attempts, clock
+            candidate.photo_key, retry.storyboard_digest(candidate.facts), attempts, clock
         )
-        if key is not None and await _start_storyboard(project.id, candidate, key):
+        if key is not None and await start_storyboard(project.id, candidate, key):
             budget.take(0)
             started += 1
     return started
 
 
-async def _storyboard_attempts(
+async def storyboard_attempts_of(
     session: AsyncSession, project: uuid.UUID, found: list[reads.Candidate]
 ) -> dict[str, retry.Attempt]:
     """The storyboard attempts of the videos in ``found`` that lack one, in one statement."""
@@ -210,7 +210,7 @@ async def _storyboard_attempts(
         key
         for c in found
         if c.kind == 'video' and not c.has_storyboard
-        for key in retry.attempt_keys(c.photo_key, retry.facts_digest(c.facts))
+        for key in retry.attempt_keys(c.photo_key, retry.storyboard_digest(c.facts))
     ]
     if not keys:
         return {}
@@ -250,7 +250,7 @@ async def prepare_ahead(
                 return done
             async with async_session_factory()() as session, project_tx(session, project.id):
                 found = await source(session, project.id, PER_SOURCE_LIMIT)
-                attempts = await _storyboard_attempts(session, project.id, found)
+                attempts = await storyboard_attempts_of(session, project.id, found)
             for candidate in found:
                 done[project.slug] += await _prepare_candidate(
                     project,

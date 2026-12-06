@@ -13,8 +13,9 @@ key, so a reader sees a whole sheet or none.
 
 The grid (tile size, interval, count) is :func:`storyboard_files.layout`; the value recorded is that grid and the
 keys the job wrote, and the track a client reads is built from the value (``storyboard_files.recorded``), so a job
-that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard is
-left alone. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
+that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard of the
+grid its facts give now is left alone; one recorded for another grid (the scan stored other facts since) is
+forgotten, written again, and its extra sheets removed. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
 for it: compose `MEDIA_GPU_ID`, and its start-up self-test says whether NVDEC works) with the transcode's CUDA chain: rotation, ``tonemap_cuda`` for HDR and ``scale_cuda`` to the tile,
 and the frames are copied back once, at tile size, for the ``tile`` filter and ffmpeg's ``mjpeg`` encoder (ffmpeg has no
 JPEG encoder on the card). A stream the card cannot decode (ProRes, 4:2:2) or a worker with no proven NVDEC takes the
@@ -189,11 +190,19 @@ async def _write_sheets(
     return finals
 
 
+async def _drop_sheets(keys: list[str]) -> None:
+    """Remove the sheets of a storyboard made for another grid that the new grid did not write again (its
+    sheets are numbered from 0, so a key never prefixes another sheet's)."""
+    store = build_rooted_store(storage_root_paths())
+    for key in keys:
+        await asyncio.to_thread(store.delete_prefix, key)
+
+
 async def execute(
     ctx: JobContext, *, run_ffmpeg: Callable[..., ffmpeg.RunResult] = ffmpeg.run
 ) -> dict[str, Any]:
     """Write the sheets of the video the job names and record them; a video that is gone, locked or in the
-    trash, or that already has its storyboard, is skipped.
+    trash, or that already has the storyboard of the grid its facts give now, is skipped.
 
     Raises:
         src.domain.job_failure.JobFailedError: ffmpeg failed or the original could not be read (a closed reason).
@@ -204,12 +213,17 @@ async def execute(
             video = await reads.video_by_image_id(session, project, image_id)
         if video is None:
             return {'skipped': 'the library holds no such video'}
-        if recorded(video['storyboard']) is not None:
-            return {'skipped': 'the storyboard is already made'}
         facts = facts_of_row(video)
         grid = layout(facts)
+        made = recorded(video['storyboard'])
+        if made is not None and made[0] == grid:
+            return {'skipped': 'the storyboard is already made'}
         if grid is None:
             raise job_common.failure('unsupported_input')
+        if made is not None:
+            # a track built from the old grid names the wrong tiles, and a failed run removes the sheets
+            async with ctx.session() as session:
+                await set_storyboard(session, project, video['video_key'], None)
         nvdec = await transcode.nvdec_proven(ctx, TaskQueues.MEDIA_REMUX)
         try:
             keys = await _write_sheets(
@@ -234,6 +248,8 @@ async def execute(
             raise job_common.failure('store_unavailable') from None
         async with ctx.session() as session:
             await set_storyboard(session, project, video['video_key'], stored_value(grid, keys))
+        if made is not None:
+            await _drop_sheets([k for k in made[1] if k not in keys])
         media = gpu_media.record('storyboard', decode=gpu_media.plan_decode(facts, nvdec))
         return {'sheets': len(keys), 'tiles': grid.tiles, **media}
 

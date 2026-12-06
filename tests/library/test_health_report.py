@@ -121,6 +121,7 @@ class Recorder:
         self.paths: list[tuple[str, list[str]]] = []
         self.requeue_runs = 0
         self.outdated_runs: list[tuple[Any, int]] = []
+        self.storyboard_runs: list[Any] = []
         self.motion_starts: list[Any] = []
         self.known: set[str] = set()
         self.held: set[str] = set()
@@ -217,8 +218,13 @@ class Recorder:
             self.motion_starts.append(project)
             return True
 
+        async def storyboards(_ctx: Any, project: Any, *, should_stop: Any) -> int:
+            self.storyboard_runs.append(project)
+            return 0
+
         monkeypatch.setattr(hr, 'requeue_refusable', requeue)
         monkeypatch.setattr(hr, 'requeue_outdated', outdated)
+        monkeypatch.setattr(hr, 'start_missing_storyboards', storyboards)
         monkeypatch.setattr(hr, 'start_motion_read', motion)
 
 
@@ -462,9 +468,11 @@ async def test_the_run_takes_only_its_share_of_the_photos(monkeypatch: pytest.Mo
     assert sorted(rec.checked) == [1, 2]
     assert result.result['checked'] == 2
     # the night also puts analysed videos the analysis would refuse back to waiting, opens the videos an older
-    # analysis method made again, and starts the read of the motion photos
+    # analysis method made again, starts the storyboards analysed videos lack, and starts the read of the motion
+    # photos
     assert rec.requeue_runs == 1
     assert rec.outdated_runs == [(PROJECT, 7)]
+    assert rec.storyboard_runs == [PROJECT]
     assert rec.motion_starts == [PROJECT]
 
 
