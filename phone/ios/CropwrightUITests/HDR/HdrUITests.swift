@@ -19,15 +19,29 @@ final class HdrUITests: CropwrightUITestCase {
     return app
   }
 
+  /// The badge says what the decoder made of the file. A simulator has no HDR display and decodes every file as
+  /// standard range (checked on the iOS 27 simulator with three gain-map files), so there the assertion is a
+  /// device row of the gate.
+  private func expectHdrBadge(_ app: XCUIApplication, _ message: String) throws {
+    if element(app, "viewer.hdr").waitForExistence(timeout: 30) { return }
+    #if targetEnvironment(simulator)
+      throw XCTSkip("the simulator decodes no HDR: a device row (\(message))")
+    #else
+      XCTFail(message)
+    #endif
+  }
+
   func testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange() throws {
     let app = try openViewer(sample: "gainmap_hevc_16x16", type: "heic", kind: "gain_map")
-    XCTAssertTrue(element(app, "viewer.hdr").waitForExistence(timeout: 30), "the HDR badge")
+    waitUntilGone(app.buttons["viewer.original"], timeout: 30)
+    try expectHdrBadge(app, "the HDR badge")
   }
 
   func testAStandardRangeFileIsNeverReportedAsHdr() throws {
-    let app = try openViewer(sample: "jpeg_image", type: "jpg", kind: "gain_map")
+    let app = try openViewer(sample: "jpeg_image", type: "jpg", kind: "gain_map", cellular: true)
     let button = app.buttons["viewer.original"]
-    XCTAssertTrue(button.waitForExistence(timeout: 15), "the original is offered until it has loaded")
+    XCTAssertTrue(button.waitForExistence(timeout: 15), "the original is offered")
+    button.tap()
     waitUntilGone(button, timeout: 30)
     XCTAssertFalse(element(app, "viewer.hdr").exists, "an SDR file carries no HDR badge")
   }
@@ -39,6 +53,7 @@ final class HdrUITests: CropwrightUITestCase {
     XCTAssertTrue(ask.label.hasPrefix("Show HDR original"), "the button names HDR: \(ask.label)")
     XCTAssertFalse(element(app, "viewer.hdr").exists, "nothing loaded by itself")
     ask.tap()
-    XCTAssertTrue(element(app, "viewer.hdr").waitForExistence(timeout: 30), "the HDR badge after the ask")
+    waitUntilGone(ask)
+    try expectHdrBadge(app, "the HDR badge after the ask")
   }
 }

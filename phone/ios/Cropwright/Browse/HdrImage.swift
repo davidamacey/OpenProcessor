@@ -73,8 +73,20 @@ enum HdrDecoding {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
     var configuration = UIImageReader.Configuration()
     configuration.prefersHighDynamicRange = true
-    configuration.preferredThumbnailSize = CGSize(width: maxPixel, height: maxPixel)
+    // A thumbnail is made by ImageIO's scaler, which drops a gain map: only a file too large to hold whole is cut.
+    if longSide(of: data) > maxPixel {
+      configuration.preferredThumbnailSize = CGSize(width: maxPixel, height: maxPixel)
+    }
     return await UIImageReader(configuration: configuration).image(data: data)
+  }
+
+  private static func longSide(of data: Data) -> CGFloat {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+      let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+    else { return 0 }
+    return max(width, height)
   }
 }
 
@@ -114,11 +126,10 @@ struct StillImage: UIViewRepresentable {
 
 /// Stub mode with `-stub-hdr-sample <path> -stub-hdr-kind <gain_map|pq|hlg|none>`: every photo reads as the given
 /// kind and its stored original is the file at `path`, so the HDR path can be tried without a server. With
-/// `-stub-cellular` the network counts as metered.
+/// `-stub-cellular` (with or without a sample) the network counts as metered in stub mode.
 struct HdrStub: Sendable {
   let path: String
   let kind: PhotoHdr
-  let link: LinkCost
 
   init?(arguments: [String]) {
     guard StubLaunch(arguments: arguments) != nil,
@@ -131,7 +142,6 @@ struct HdrStub: Sendable {
     case "none": kind = .sdr
     default: kind = .gainMap
     }
-    link = arguments.contains("-stub-cellular") ? .metered : .unmetered
   }
 
   func photo(_ held: Photo) -> Photo {
@@ -155,7 +165,9 @@ struct HdrContext: Sendable {
 
   static func live(arguments: [String] = ProcessInfo.processInfo.arguments) -> HdrContext {
     let stub = HdrStub(arguments: arguments)
-    return HdrContext(link: stub.map { FixedLink(fixed: $0.link) } ?? SystemLink(), stub: stub)
+    guard StubLaunch(arguments: arguments) != nil else { return HdrContext(link: SystemLink(), stub: nil) }
+    let cost: LinkCost = arguments.contains("-stub-cellular") ? .metered : .unmetered
+    return HdrContext(link: FixedLink(fixed: cost), stub: stub)
   }
 }
 
