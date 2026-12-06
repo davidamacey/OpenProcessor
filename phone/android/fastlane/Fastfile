@@ -24,9 +24,11 @@ def require_env!(names)
                  "(see the header of phone/android/fastlane/Fastfile and docs/PHONE.md)")
 end
 
-# The versionCode app/build.gradle.kts declares: a person raises it for each upload.
-def declared_version_code
-  File.read(File.join(APP_DIR, "app", "build.gradle.kts"))[/versionCode\s*=\s*(\d+)/, 1].to_i
+# The versionCode app/build.gradle.kts derives from versionName (and -PbuildNumber): asked of Gradle itself, so the
+# formula lives in one place.
+def declared_version_code(build_number)
+  sh(File.join(APP_DIR, "gradlew"), "-q", "-p", APP_DIR, "-PbuildNumber=#{build_number}", ":app:printVersionCode",
+     log: false).strip.to_i
 end
 
 platform :android do
@@ -36,12 +38,14 @@ platform :android do
   end
 
   desc "Build a signed release bundle and upload it to the Play internal testing track"
-  lane :internal do
+  lane :internal do |options|
     require_env!(INTERNAL_ENV)
+    build_number = options.fetch(:build_number, 0)
     uploaded = google_play_track_version_codes(track: "internal").max || 0
-    if declared_version_code <= uploaded
-      UI.user_error!("versionCode #{declared_version_code} in app/build.gradle.kts is already on the internal " \
-                     "track (highest #{uploaded}); raise it before uploading")
+    code = declared_version_code(build_number)
+    if code <= uploaded
+      UI.user_error!("versionCode #{code} is already on the internal track (highest #{uploaded}); raise " \
+                     "appVersionName in app/build.gradle.kts or pass build_number:#{build_number + 1}")
     end
     sh(File.join(APP_DIR, "scripts", "build_core.sh"))
     # The Android Gradle plugin's injected signing properties sign the release without a key in the tree.
@@ -50,6 +54,7 @@ platform :android do
       task: "bundle",
       build_type: "Release",
       properties: {
+        "buildNumber" => build_number.to_s,
         "android.injected.signing.store.file" => ENV.fetch("UPLOAD_KEYSTORE_FILE"),
         "android.injected.signing.store.password" => ENV.fetch("UPLOAD_KEYSTORE_PASSWORD"),
         "android.injected.signing.key.alias" => ENV.fetch("UPLOAD_KEY_ALIAS"),

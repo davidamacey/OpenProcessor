@@ -148,8 +148,10 @@ never in the tree:
 | iOS | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT` (App Store Connect API key, base64 of the `.p8`), `MATCH_GIT_URL`, `MATCH_PASSWORD`, `MATCH_GIT_BASIC_AUTHORIZATION` (read access to the private certificates repository), `FASTLANE_TEAM_ID` |
 | Android | `PLAY_JSON_KEY_FILE`, `UPLOAD_KEYSTORE_FILE`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD` |
 
-The iOS build number is TestFlight's latest plus one. On Android, raise `versionCode` in
-`phone/android/app/build.gradle.kts` before each upload; `internal` refuses a number already on the track.
+The iOS build number is TestFlight's latest plus one. On Android, the `versionCode` is derived from
+`appVersionName` in `phone/android/app/build.gradle.kts` (`major * 1,000,000 + minor * 10,000 + patch * 100 + build`,
+each of minor, patch and build 0 to 99), so raising the version raises the code. A second upload of the same version
+passes `build_number:N` to `internal` (Gradle's `-PbuildNumber=N`); `internal` refuses a code already on the track.
 References: fastlane [match](https://docs.fastlane.tools/actions/match/),
 [upload_to_testflight](https://docs.fastlane.tools/actions/upload_to_testflight/),
 [upload_to_play_store](https://docs.fastlane.tools/actions/upload_to_play_store/); Apple's

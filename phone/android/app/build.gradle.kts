@@ -4,6 +4,25 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+// The version people see is the one number kept by hand; Play's versionCode is derived from it, so a release can
+// never go out with a code that is not above the last: major * 1_000_000 + minor * 10_000 + patch * 100 + build.
+// `build` (0..99) is for a second upload of the same version: pass -PbuildNumber=N (a CI run, or Fastlane's
+// build_number option). https://developer.android.com/studio/publish/versioning
+val appVersionName = "0.1.0"
+val appBuildNumber = (findProperty("buildNumber") as String?)?.toInt() ?: 0
+val appVersionCode: Int =
+  appVersionName.split(".").map(String::toInt).let { (major, minor, patch) ->
+    require(listOf(minor, patch, appBuildNumber).all { it in 0..99 }) {
+      "minor, patch and buildNumber must each be 0..99 (version $appVersionName, build $appBuildNumber)"
+    }
+    major * 1_000_000 + minor * 10_000 + patch * 100 + appBuildNumber
+  }
+
+tasks.register("printVersionCode") {
+  val code = appVersionCode
+  doLast { println(code) }
+}
+
 android {
   namespace = "io.github.davidamacey.cropwright"
   compileSdk {
@@ -14,8 +33,8 @@ android {
     applicationId = "io.github.davidamacey.cropwright"
     minSdk = 30
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
