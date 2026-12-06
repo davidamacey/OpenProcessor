@@ -49,6 +49,10 @@ APP_ROLE_SETTINGS = {
     # a 2 ms timeline read whose estimate crossed jit_inline_above_cost spent 550-800 ms in LLVM,
     # which a statement_timeout does not interrupt.
     'jit': 'off',
+    # A vchordrq scan needs one probe count per level of lists ("need 1 probes, but 0 probes provided"
+    # otherwise). Every search sets its own for the transaction (src/services/vector_index/paths.py);
+    # this default keeps any other ordered read of a vector table valid (Immich sets the same).
+    'vchordrq.probes': '1',
 }
 OWNER_ROLE_SETTINGS = {
     'idle_in_transaction_session_timeout': '5min',
@@ -68,9 +72,13 @@ class BootstrapError(RuntimeError):
 
 # All installed by ``prepare_database``. ``pg_trgm``, ``btree_gin``, ``pg_stat_statements`` and
 # ``unaccent`` ship with PostgreSQL (contrib; ``pg_trgm``, ``btree_gin`` and ``unaccent`` are "trusted";
-# ``pg_stat_statements`` collects only when the compose file preloads it); ``vector`` (pgvector) ships in
-# the ``pgvector/pgvector`` image the compose files pin (01_package_pins.md). A server that offers one
-# fewer is not a server the record can run on.
+# ``pg_stat_statements`` collects only when the compose file preloads it). ``vchord`` (VectorChord, the
+# ``vchordrq`` index of every vector table) and pgvector's ``vector`` type it requires ship in the
+# product's image (docker/postgres); ``CASCADE`` creates ``vector`` with it ("CASCADE also creates
+# pgvector's vector extension", https://vchord.pgsty.com/docs/vchord/getting-started/installation/).
+# VectorChord must be loaded at server start: ``CREATE EXTENSION vchord`` stops with "vchord must be
+# loaded via shared_preload_libraries" otherwise, so the bootstrap checks the setting first and names it.
+# A server that offers one fewer is not a server the record can run on.
 # ``pg_stat_statements`` goes in schema ``stats``, owned by the superuser: its reset function is
 # superuser-only, so in ``public`` the owner's GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public
 # (apply_grants) would be refused for it. Members of pg_read_all_stats read the view
@@ -79,10 +87,12 @@ STATS_SCHEMA = 'stats'
 _REQUIRED_EXTENSIONS = (
     ('pg_trgm', 'the text-search indexes', 'public'),
     ('btree_gin', 'the project-led text-search indexes', 'public'),
-    ('vector', 'the per-space vector tables', 'public'),
+    ('vchord', 'the per-space vector tables and their indexes', 'public'),
     ('pg_stat_statements', 'the per-statement statistics of the server', STATS_SCHEMA),
     ('unaccent', 'the accent-blind word search', 'public'),
 )
+_PRELOADED_EXTENSIONS = frozenset({'vchord'})
+_IMAGE_HINT = 'run the image built from docker/postgres (docker-compose.yml, postgres service)'
 
 
 def _role_exists(conn: Connection, name: str) -> bool:
@@ -165,16 +175,30 @@ def _extension_available(conn: Connection, name: str) -> bool:
     return row is not None
 
 
+def _preloaded_libraries(conn: Connection) -> set[str]:
+    """The libraries the server loaded at start, by bare name (``vchord.so`` and ``"vchord"`` are ``vchord``)."""
+    row = conn.execute("SELECT current_setting('shared_preload_libraries')").fetchone()
+    names = (part.strip().strip('"') for part in str(row[0] if row else '').split(','))
+    return {name.removesuffix('.so') for name in names if name}
+
+
 def _install_extensions(conn: Connection) -> None:
     conn.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(STATS_SCHEMA)))
+    preloaded = _preloaded_libraries(conn)
     for name, needed_for, schema in _REQUIRED_EXTENSIONS:
         if not _extension_available(conn, name):
             raise BootstrapError(
                 f'the PostgreSQL server does not offer the extension {name}, which {needed_for} need: '
-                'run the pinned pgvector/pgvector image (docker-compose.yml, postgres service)'
+                f'{_IMAGE_HINT}'
+            )
+        if name in _PRELOADED_EXTENSIONS and name not in preloaded:
+            raise BootstrapError(
+                f'the PostgreSQL server did not load {name} at start, which {needed_for} need: add it '
+                f'to shared_preload_libraries and restart the server ({_IMAGE_HINT}; its command '
+                f'preloads it)'
             )
         conn.execute(
-            sql.SQL('CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {}').format(
+            sql.SQL('CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {} CASCADE').format(
                 sql.Identifier(name), sql.Identifier(schema)
             )
         )
