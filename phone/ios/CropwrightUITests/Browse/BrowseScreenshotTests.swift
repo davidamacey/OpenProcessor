@@ -34,18 +34,20 @@ final class BrowseScreenshotTests: CropwrightUITestCase {
         _ = row.waitForExistence(timeout: 30)
         row.tap()
       },
-      Shot(name: "shared-album-full", scenario: "full") { _, app in
+      Shot(name: "shared-album-full", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.row.'")).firstMatch
         _ = row.waitForExistence(timeout: 30)
+        test.reveal(row, in: app)
         row.tap()
         _ = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.tile.'")).firstMatch
           .waitForExistence(timeout: 20)
       },
-      Shot(name: "shared-viewer-full", scenario: "full") { _, app in
+      Shot(name: "shared-viewer-full", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.row.'")).firstMatch
         _ = row.waitForExistence(timeout: 30)
+        test.reveal(row, in: app)
         row.tap()
         let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.tile.'")).firstMatch
         _ = tile.waitForExistence(timeout: 20)
