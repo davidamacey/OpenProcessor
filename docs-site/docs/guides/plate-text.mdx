@@ -26,7 +26,9 @@ and let you search and group by it. It is on by default (it is data in your own 
 4. **Correct a reading.** Type the right text; a typed reading is final and is never out-voted.
 5. **Vote.** Photos of one vehicle taken close together agree on one reading. Re-read or re-vote
    after you change a profile. A re-read never changes a box or a reading you typed.
-6. **Remove it all.** Set the project to `off`, then purge:
+6. **Remove it all.** Set a library to `off` and its stored plate text is purged for you: the change starts a
+   purge job, and a deployment ceiling set to `off` is picked up within ten minutes. To count what is stored,
+   or to purge a workspace, use the command:
 
    ```bash
    ./openprocessor identity-text purge --project <slug> --dry-run   # count what is stored

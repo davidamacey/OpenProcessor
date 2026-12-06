@@ -597,14 +597,17 @@ mode, the modes this build offers and the revision (0 and mode `raw` while the p
 setting). `PUT` on the same path sets the mode: the first call sends `expected_revision` 0 and
 creates the setting, later ones send the revision they read and a stale one answers 409
 `revision_conflict`; a mode above the ceiling answers 422 `identity_text_mode_above_ceiling`, and
-any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
-until a purge. While the effective mode is `off`, a reading a worker finds is not stored (not in the
+any other mode value is a 422 of the request model. When a library's effective mode turns to `off` the
+same request queues the purge job (`identity_text_purge`) and answers its id in `purge_job_id` (the `PUT`
+takes an `Idempotency-Key`; the field is null while a re-read or a vote runs, and a ten-minute check starts
+the purge then). A deployment ceiling that is flipped to `off` is found by the same check. A workspace keeps
+what is stored until the purge command. While the effective mode is `off`, a reading a worker finds is not stored (not in the
 readings, the box state or the search copy), a typed reading is refused with `400 identity_text_off`,
 and a box a person draws is kept without its text. In a workspace whose profile marks identity text, a
 photo's text lines that lie at least half inside such a box are removed when the box is written, and
 the photo's search document is rebuilt; a library keeps its copy text.
 
-To remove what `raw` stored, set the project to `off` and run
+A library purges itself when it is set to `off`. To count what is stored, or to purge a workspace, set the project to `off` and run
 `./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
 reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: for the
 objects the active region profile marks as identity text (its `parent_classes`, every item when empty;
