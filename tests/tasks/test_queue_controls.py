@@ -191,7 +191,13 @@ def fake_job(kind: str = 'library_places', queue: str = LIBRARY) -> SimpleNamesp
     return SimpleNamespace(kind=kind, queue=queue, project_id=None, pause_reason='user')
 
 
+def no_sequencer_hold(monkeypatch) -> None:
+    """The home sequencer's hold, the second source of a held queue, is absent in these person-pause cases."""
+    monkeypatch.setattr(blockers.arbiter_repo, 'read_value', lambda _s: None)
+
+
 def test_a_resume_in_a_held_queue_is_refused_with_its_reason(monkeypatch) -> None:
+    no_sequencer_hold(monkeypatch)
     monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue == LIBRARY)
     assert blockers.resume_blocker(None, fake_job(), vlm_ok=True) == 'queue_paused'  # type: ignore[arg-type]
     assert blockers.resume_blocker(None, fake_job(queue='media_render'), vlm_ok=True) is None  # type: ignore[arg-type]
@@ -203,6 +209,7 @@ def test_a_job_paused_for_its_queue_is_the_reapers_to_resume_once_the_queue_runs
 ) -> None:
     assert 'queue_paused' in str(jobs_reaper._SELECT_SYSTEM_PAUSED)
     held = {LIBRARY}
+    no_sequencer_hold(monkeypatch)
     monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue in held)
     assert blockers.queue_is_held(None, fake_job())  # type: ignore[arg-type]
     assert not blockers.queue_is_held(None, fake_job(queue='media_render'))  # type: ignore[arg-type]
