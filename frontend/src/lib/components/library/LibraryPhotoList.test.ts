@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { mountUi, snip } from '$lib/test/mountUi';
 import { NO_FILTER, timelineCache } from '$lib/library/timelineStore.svelte';
 import * as api from '$lib/api_library';
+import { ApiError } from '$lib/api_errors';
 import LibraryPhotoList from './LibraryPhotoList.svelte';
 
 vi.mock('$app/navigation', () => ({
@@ -50,7 +51,7 @@ const settle = async () => {
   flushSync();
 };
 
-function mountList(narrow: boolean, noun?: string) {
+function stubLayout(narrow: boolean) {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -64,6 +65,10 @@ function mountList(narrow: boolean, noun?: string) {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
+}
+
+function mountList(narrow: boolean, noun?: string) {
+  stubLayout(narrow);
   return mountUi(LibraryPhotoList, {
     title: 'Recently added',
     help: HELP,
@@ -139,6 +144,46 @@ describe('LibraryPhotoList with no photos', () => {
     const el = mountList(false);
     await settle();
     expect(el.querySelector('[data-testid="timeline-zoom"]')).not.toBeNull();
+  });
+});
+
+describe('LibraryPhotoList failed read', () => {
+  const mountFailed = (clear: (() => void) | undefined) => {
+    stubLayout(false);
+    return mountUi(LibraryPhotoList, {
+      title: 'Photos',
+      filter: { ...NO_FILTER, folder: 'source/nas' },
+      failedTitle: 'Your photos did not load',
+      onclearfilters: clear,
+      empty: snip('<p>Nothing</p>'),
+    });
+  };
+
+  it('offers to take the filters off when the server refused the read, not only Retry', async () => {
+    vi.mocked(api.getTimelineBuckets).mockRejectedValueOnce(
+      new ApiError(400, '/library/timeline', {
+        detail: 'This filter is not available yet.',
+      }),
+    );
+    const clear = vi.fn();
+    const el = mountFailed(clear);
+    await settle();
+    expect(el.querySelector('[data-testid="error-state"]')).not.toBeNull();
+    const button = el.querySelector<HTMLButtonElement>(
+      '[data-testid="list-clear-filters"]',
+    )!;
+    button.click();
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it('offers Retry alone for a failure that is the server being down', async () => {
+    vi.mocked(api.getTimelineBuckets).mockRejectedValueOnce(
+      new ApiError(503, '/library/timeline', { detail: 'Try again.' }),
+    );
+    const el = mountFailed(() => {});
+    await settle();
+    expect(el.querySelector('[data-testid="error-state"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 <!--
   One group as a gallery to compare: every member as a large tile with the served facts that decide
-  a keep, its plain similarity to the representative and the pair decisions. A decision applies at
+  a keep, its plain similarity to the main photo and the pair decisions. A decision applies at
   the next run; every served pin can be undone. A host that can resolve the group (the library's
   Duplicates screen) passes `keep`: the tiles then carry a radio, the served best photo is marked,
   and one button keeps the chosen photo and moves the others to the trash after a confirm with the
@@ -103,7 +103,7 @@
 >
   <header class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-2">
     <h2 class="text-title font-semibold">
-      {kind}{memberCount == null ? '' : `, ${memberCount} members`}
+      {kind}{memberCount == null ? '' : `, ${plural(memberCount, 'photo')}`}
     </h2>
     <span class="grow"></span>
     <a
@@ -131,8 +131,8 @@
       {#if keep}
         Compare the photos and choose the one to keep.
       {/if}
-      A decision applies from the next run. "Not a duplicate" pins the member apart from the
-      representative; "Keep together" pins it to the representative.
+      A decision applies from the next run. "Not a duplicate" pins a photo apart from the main
+      photo; "Keep together" pins it to the main photo.
     </p>
     {#if ctl.actionError}
       <p
@@ -151,6 +151,33 @@
       >
         {resolver.loadError}
       </p>
+    {/if}
+    {#if resolver && resolver.choice !== null}
+      <div
+        class="mb-3 flex flex-wrap items-center gap-3"
+        bind:this={keepBar}
+        data-testid="near-dup-keep-bar"
+      >
+        <Button
+          variant="danger"
+          icon="trash"
+          loading={resolver.busy}
+          disabled={members.length < 2}
+          data-testid="near-dup-keep"
+          onclick={() => void resolver.ask()}
+        >
+          Keep this, move the other {plural(members.length - 1, 'photo')} to trash
+        </Button>
+        {#if resolver.askError}
+          <span
+            class="text-meta text-danger-text"
+            role="alert"
+            data-testid="near-dup-keep-refused"
+          >
+            {resolver.askError}
+          </span>
+        {/if}
+      </div>
     {/if}
     <ul
       class="grid gap-3"
@@ -179,33 +206,6 @@
         />
       {/each}
     </ul>
-    {#if resolver && resolver.choice !== null}
-      <div
-        class="sticky bottom-0 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-surface-0 px-4 py-3 md:-mx-5 md:px-5"
-        bind:this={keepBar}
-        data-testid="near-dup-keep-bar"
-      >
-        <Button
-          variant="danger"
-          icon="trash"
-          loading={resolver.busy}
-          disabled={members.length < 2}
-          data-testid="near-dup-keep"
-          onclick={() => void resolver.ask()}
-        >
-          Keep this, move the others to trash
-        </Button>
-        {#if resolver.askError}
-          <span
-            class="text-meta text-danger-text"
-            role="alert"
-            data-testid="near-dup-keep-refused"
-          >
-            {resolver.askError}
-          </span>
-        {/if}
-      </div>
-    {/if}
     {#if ctl.pinned > 0}
       <p class="mt-3 text-meta text-warn-text" data-testid="near-dup-decided-note">
         {ctl.pinned} decision{ctl.pinned === 1 ? '' : 's'} saved; run the level again to apply

@@ -121,6 +121,32 @@ describe('the compare gallery', () => {
     expect(document.body.textContent).not.toContain('Cosine to representative');
   });
 
+  it('uses the duplicates screen\'s plain words, not "member" or "representative"', async () => {
+    open({ onkept: () => {} });
+    await settle(() => expect(qa('near-dup-member')).toHaveLength(3));
+    const text = (
+      document.querySelector('[data-testid="near-dup-group-modal"]') as HTMLElement
+    ).textContent!;
+    expect(text).toContain('Duplicate group, 3 photos');
+    expect(text).toContain('Main photo');
+    expect(text).not.toMatch(/member|representative/i);
+    expect(document.querySelector('[role="meter"]')!.getAttribute('aria-label')).toBe(
+      'Similarity to the main photo',
+    );
+  });
+
+  it('puts the keep button above the cards, in the flow, and names how many go to the trash', async () => {
+    open({ onkept: () => {} });
+    await settle(() => expect(q('near-dup-keep')).not.toBeNull());
+    expect(q('near-dup-keep')!.textContent).toContain('move the other 2 photos to trash');
+    const bar = q('near-dup-keep-bar') as HTMLElement;
+    expect(bar.className).not.toContain('sticky');
+    expect(
+      bar.compareDocumentPosition(q('near-dup-members') as HTMLElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('says "Open in workspace" in sentence case', async () => {
     open({ onkept: () => {} });
     await settle(() => expect(q('near-dup-open-workspace')).not.toBeNull());
@@ -229,7 +255,7 @@ describe('the compare gallery polish', () => {
       },
     });
     await settle(() => expect(qa('near-dup-member')).toHaveLength(3));
-    expect(document.querySelector('h2')?.textContent).toContain('3 members');
+    expect(document.querySelector('h2')?.textContent).toContain('3 photos');
     expect(document.querySelector('h2')?.textContent).not.toContain('4 members');
   });
 

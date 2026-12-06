@@ -34,6 +34,7 @@
     LibrarySelection as WireSelection,
   } from '$contracts/ts/libraryWire';
   import { pinch } from '$lib/actions/pinch';
+  import { ApiError } from '$lib/api_errors';
   import type { TimelineOrder } from '$lib/api_library';
   import { pluralTotal } from '$lib/format/count';
   import { barClearance } from '$lib/library/barClearance.svelte';
@@ -73,6 +74,9 @@
     selectionActs?: Snippet<[{ run: (act: Act) => Promise<void>; busy: boolean }]>;
     /** The served title of a failed read. */
     failedTitle: string;
+    /** Takes the filters off. A read the server refused while filters are on offers it beside
+     *  Retry, because asking again with the same filters is refused again. */
+    onclearfilters?: () => void;
     /** What the count counts, singular: `photo` unless the list holds one kind of item. */
     noun?: string;
   }
@@ -89,6 +93,7 @@
     empty,
     selectionActs,
     failedTitle,
+    onclearfilters,
     noun = 'photo',
   }: Props = $props();
 
@@ -96,6 +101,12 @@
   // svelte-ignore state_referenced_locally
   const store = new TimelineStore(filter, order, zoom);
   const selection = new LibrarySelection(store);
+  // A refusal (a 4xx) names what the server will not do; asking again changes nothing.
+  const refused = $derived(
+    store.error instanceof ApiError &&
+      store.error.status >= 400 &&
+      store.error.status < 500,
+  );
   // The photo that was on screen when the zoom changed: the new level scrolls back to it.
   let keepInView: string | null = null;
   // Opening the screen shows the last visit to this list at once; a zoom or filter change reads anew.
@@ -329,11 +340,22 @@
       <PhotoGridSkeleton />
     </div>
   {:else if store.status === 'failed'}
+    {#snippet clearFilters()}
+      <Button
+        size="sm"
+        icon="x"
+        data-testid="list-clear-filters"
+        onclick={onclearfilters}
+      >
+        Take the filters off
+      </Button>
+    {/snippet}
     <div class="px-4 md:px-gutter">
       <ErrorState
         title={failedTitle}
         error={store.error}
         onretry={() => void store.load()}
+        action={onclearfilters && refused ? clearFilters : undefined}
       />
     </div>
   {:else if store.buckets.length === 0}

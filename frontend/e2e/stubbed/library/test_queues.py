@@ -99,17 +99,31 @@ def test_retry_starts_a_new_job_for_a_failed_one(stub, page, app_url):
     stub.assert_fail_closed()
 
 
+def test_a_stage_dialog_offers_what_the_server_offers_and_no_count_beyond_the_library(
+    stub, page, app_url
+):
+    serve_running(stub)
+    _open(page, app_url)
+    page.get_by_test_id('stage-run-places').click()
+    dialog = page.get_by_test_id('stage-dialog')
+    expect(dialog.get_by_test_id('stage-scope-missing')).to_be_visible()
+    expect(dialog.get_by_test_id('stage-scope-all')).to_have_count(0)
+    expect(dialog.get_by_test_id('stage-count')).to_contain_text('120')
+    expect(dialog).not_to_contain_text('48,000')
+    stub.assert_fail_closed()
+
+
 def test_running_a_stage_for_all_confirms_the_served_count(stub, page, app_url):
-    data = serve_running(stub)
+    data = serve_running(stub, all_scope=True)
     _open(page, app_url)
     page.get_by_test_id('stage-run-places').click()
     dialog = page.get_by_test_id('stage-dialog')
     expect(dialog).to_contain_text('120')
     dialog.get_by_test_id('stage-scope-all').check()
-    expect(dialog.get_by_test_id('stage-count')).to_contain_text('48,000')
+    expect(dialog.get_by_test_id('stage-count')).to_contain_text('240')
     dialog.get_by_test_id('stage-confirm').click()
     expect(page.get_by_text('Places started')).to_be_visible()
-    assert ('stage', ('places', {'scope': 'all', 'confirm_count': 48000})) in data.writes
+    assert ('stage', ('places', {'scope': 'all', 'confirm_count': 240})) in data.writes
     stub.assert_fail_closed()
 
 

@@ -347,6 +347,8 @@ def test_the_info_panel_shows_each_value_with_where_it_came_from(stub, page, app
     expect(panel.get_by_test_id('info-keywords')).to_contain_text('Travel/Portugal')
     expect(panel.get_by_test_id('info-albums')).to_contain_text('Summer in Portugal')
     expect(panel.get_by_test_id('info-file')).to_have_text('IMG_0003.JPG')
+    # The served kind and size, never a dash for a file the server sized.
+    expect(panel.get_by_test_id('file-facts')).to_contain_text('JPEG · 4.2 MB')
 
 
 def test_a_photo_taken_near_a_landmark_says_so_in_its_place_line(stub, page, app_url):

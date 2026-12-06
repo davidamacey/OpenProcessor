@@ -45,6 +45,15 @@ def test_the_top_level_lists_the_served_folders_with_their_counts(stub, page, ap
     stub.assert_fail_closed()
 
 
+def test_the_sentence_under_the_title_claims_no_count_the_list_does_not_show(stub, page, app_url):
+    # The sentence is the server's one sentence; a count in it would not match an empty or a paged list.
+    _open(stub, page, app_url, tree={})
+    expect(page.get_by_test_id('empty-state')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text(SENTENCE)).to_be_visible()
+    assert not re.search(r'\d+ folders', page.get_by_role('main').inner_text())
+    stub.assert_fail_closed()
+
+
 def test_opening_a_folder_shows_what_is_inside_with_a_trail_back(stub, page, app_url):
     _open(stub, page, app_url)
     _rows(page).nth(1).get_by_test_id('folder-open').click()
@@ -93,6 +102,10 @@ def test_a_folder_the_server_does_not_filter_by_yet_says_so_in_the_servers_words
     sentence = NOT_YET.format(family='folder')
     expect(page.get_by_text(sentence)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('button', name='Retry')).to_be_visible()
+    # Asking again is refused again: the next step is to take the filter off.
+    page.get_by_role('button', name='Take the filters off').click()
+    expect(page).to_have_url(re.compile(r'/library$'))
+    expect(page.get_by_test_id('error-state')).to_have_count(0)
     stub.assert_fail_closed()
 
 

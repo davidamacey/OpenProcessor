@@ -42,6 +42,15 @@ describe('the search page, before a search', () => {
     expect(el.textContent).toContain('or pick a filter.');
   });
 
+  it('titles the column of filters beside it, so the invitation to pick a filter has a place', async () => {
+    const el = mountUi(Page);
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+    const aside = el.querySelector('aside')!;
+    const title = el.querySelector(`#${aside.getAttribute('aria-labelledby')}`)!;
+    expect(title.textContent!.trim()).toBe('Filters');
+  });
+
   it('says in the box help that a note is searched too', () => {
     const el = mountUi(Page);
     expect(el.querySelector('#search-help')!.textContent!.trim()).toBe(

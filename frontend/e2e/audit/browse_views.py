@@ -5,8 +5,8 @@ photos" and the command palette. Each view has its full, empty, loading, failed 
 where it has them. `build()` is called by `states.all_views()`; it imports `states` at call time
 because `states` imports this module.
 
-`PENDING_SCREENS` are the routes of chapter 9 whose own lane has not built the screen: each shows
-"Coming in a later update". The lane that builds one deletes its line here and adds its views.
+The address that is no library screen (the catch-all route) has one view here: every sidebar entry
+has a screen and views of its own.
 """
 
 from __future__ import annotations
@@ -15,17 +15,6 @@ import importlib
 import sys
 from collections.abc import Callable
 from typing import Any
-
-
-PENDING_SCREENS = (
-    'cleanup',
-    'imports',
-    'rules',
-    'health',
-    'jobs',
-    'statistics',
-    'outbound',
-)
 
 
 def build() -> list[Any]:
@@ -116,7 +105,7 @@ def build() -> list[Any]:
         ]
     }
 
-    views = [
+    return [
         View(
             'library-folders',
             f'{base}/folders',
@@ -256,13 +245,9 @@ def build() -> list[Any]:
                 State('shortcuts', served(), tile, shortcuts),
             ),
         ),
-    ]
-    pending = [
         View(
-            f'library-{name}-pending',
-            f'{base}/{name}',
+            'library-not-found',
+            f'{base}/no-such-screen',
             (State('full', served(), '[data-testid=empty-state]'),),
-        )
-        for name in PENDING_SCREENS
+        ),
     ]
-    return views + pending

@@ -236,8 +236,9 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    // The look-up, text, face and zoom buttons of the toolbar are hidden below md: the menu holds
-    // them. The look-up asks about the whole picture, so a sphere has it; the rest act on a flat one.
+    // The look-up, face and zoom buttons of the toolbar are hidden below md: the menu holds
+    // them. The text button stays in the bar, where a phone's person finds it. The look-up asks
+    // about the whole picture, so a sphere has it; the rest act on a flat one.
     ...(narrow.current && lookupAvailable && !video
       ? [
           {
@@ -255,16 +256,6 @@
             label: 'Add a face',
             icon: 'square-dashed' as const,
             onselect: () => (drawing = true),
-          },
-        ]
-      : []),
-    ...(narrow.current && flat && hasText
-      ? [
-          {
-            id: 'select-text',
-            label: showText ? 'Stop selecting text' : 'Select text',
-            icon: 'type' as const,
-            onselect: () => (showText = !showText),
           },
         ]
       : []),
@@ -482,7 +473,7 @@
         aria-label={showText ? 'Stop selecting text' : 'Select text'}
         aria-pressed={showText}
         title={showText ? 'Stop selecting text' : 'Select the text in this photo'}
-        class="max-md:hidden {BAR} {showText ? 'text-info-text' : ''}"
+        class="{BAR} {showText ? 'text-info-text' : ''}"
         data-testid="viewer-text"
         onclick={() => (showText = !showText)}
       />

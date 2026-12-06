@@ -70,7 +70,8 @@ TREE: dict[str, list[dict[str, Any]]] = {
         node('2020', 'source/nas/Trips/2020', 300),
     ],
 }
-SENTENCE = '4 folders. Photos are counted in the folder and in the folders inside it.'
+# The server's one sentence for every level (`src/services/library/folders.py` VIDEOS_SENTENCE): it holds no count.
+SENTENCE = 'Counts are photos; videos in the same folders are on the videos page.'
 TIMELINE_NOTE = 'Videos in these folders are not counted here: they are on the videos page.'
 
 
@@ -87,7 +88,7 @@ def folders_page(
         total_unknown=False,
         path=path,
         folders=rows[cursor:end],
-        sentence=SENTENCE if path == '' else f'{len(rows)} folders in {path}.',
+        sentence=SENTENCE,
         count_in_timeline=sum(r['count'] for r in rows) if path else None,
         count_in_timeline_capped=False,
         timeline_note=TIMELINE_NOTE if path else None,
