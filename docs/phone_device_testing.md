@@ -183,7 +183,9 @@ Open items for a session with the owner's iPhone on a cable (an iPhone 14 Pro on
    extension), watch the proxy log for the system's `OPTIONS` and `POST` headers, any `104` and the job limit, run
    `testStatus` now and then, and finish with `testTeardown`. Settings > Developer > Photos > "Resource Upload Test
    Mode" is the owner's switch; without it the system may take long to run the extension.
-4. End of the session: uninstall the spike app and the test runners, confirm the album is gone, delete the spike's
+4. A UI test run leaves its Debug build of the app on the phone. When the owner is to use the app, reinstall the normal
+   Release build with `install_device.sh` (above) as the last step.
+5. End of the session: uninstall the spike app and the test runners, confirm the album is gone, delete the spike's
    copy on the Mac, stop tusd and the proxy, and write the findings into `docs/research/phone_stack_note.md`
    section 15.
 
