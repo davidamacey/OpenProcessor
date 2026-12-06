@@ -44,6 +44,7 @@ from src.db.repos.projects import get_by_id
 from src.domain import export_words as words
 from src.domain.sidecar_tags import sidecar_tags, tags_wire
 from src.domain.storage_keys import rust_key
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibrarySelection
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
@@ -153,7 +154,7 @@ async def _copies(
                 'zip copy refused: photo %s, %s: %s', plan.photo_key, result.kind, result.detail
             )
             tally.left_out.append(
-                {'image_id': str(plan.file.image_id), 'reason': 'location_not_rewritten'}
+                {'image_id': to_wire(plan.file.image_id), 'reason': 'location_not_rewritten'}
             )
         else:
             made[plan.photo_key] = item.destination
@@ -229,12 +230,12 @@ def _write_slice(
                 )
         except _READ_ERRORS:
             tally.left_out.append(
-                {'image_id': str(plan.file.image_id), 'reason': 'original_unreadable'}
+                {'image_id': to_wire(plan.file.image_id), 'reason': 'original_unreadable'}
             )
             continue
         entry: dict[str, Any] = {
             'name': plan.name,
-            'image_id': str(plan.file.image_id),
+            'image_id': to_wire(plan.file.image_id),
             'size_bytes': written,
             'sidecar': None,
         }

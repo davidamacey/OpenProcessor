@@ -10,6 +10,7 @@ import pytest
 from _video_fakes import IMAGE_ID, World, install, track_row, video_row
 
 from src.domain.video_codec import facts_of_row, probe_specs
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import VideoDetail
 from src.services.library.video.detail import probe_type, read_video_detail
 
@@ -32,7 +33,7 @@ async def _detail(*, transcode_on: bool = True) -> VideoDetail:
 
 async def test_the_plain_facts(world: World) -> None:
     got = await _detail()
-    assert got.image_id == str(IMAGE_ID)
+    assert got.image_id == to_wire(IMAGE_ID)
     assert got.file_name == 'IMG_0001.MOV'
     assert got.folder == 'Phone/2023'
     assert (got.width, got.height, got.rotation_deg) == (3840, 2160, 0)
@@ -41,7 +42,7 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.start_utc == '2023-10-10T12:00:00Z'
     assert got.taken_local == '2023-10-10T14:00:00'
     assert got.codec_label == 'HEVC (H.265)'
-    assert got.file_path.endswith(f'/library/videos/{IMAGE_ID}/file')
+    assert got.file_path.endswith(f'/library/videos/{to_wire(IMAGE_ID)}/file')
     assert got.file_path.startswith('/curation/projects/')
 
 
@@ -104,7 +105,7 @@ async def test_the_storyboard_is_linked_only_once_a_whole_one_is_recorded(world:
     )
     url = (await _detail()).storyboard_url
     assert url is not None
-    assert url.endswith(f'/library/videos/{IMAGE_ID}/storyboard.vtt')
+    assert url.endswith(f'/library/videos/{to_wire(IMAGE_ID)}/storyboard.vtt')
 
 
 async def test_a_ninety_degree_clip_is_taller_than_wide_and_says_so(world: World) -> None:
@@ -204,10 +205,10 @@ async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
     monkeypatch.setattr(library_videos, 'current_project_id', lambda: PROJECT)
     monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'off')
     world.video = None
-    for wanted in (str(IMAGE_ID), 'nope'):
+    for wanted in (to_wire(IMAGE_ID), 'nope'):
         with pytest.raises(HTTPException) as caught:
             await library_videos.get_video_route(wanted, None)  # type: ignore[arg-type]
         assert caught.value.status_code == 404
     world.video = video_row()
-    got = await library_videos.get_video_route(str(IMAGE_ID), None)  # type: ignore[arg-type]
+    got = await library_videos.get_video_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
     assert [p.key for p in got.probe_types] == ['original', 'remux']

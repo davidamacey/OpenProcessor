@@ -174,7 +174,7 @@ def _decision(world: _World, supported: Collection[str], failed: Collection[str]
 
 
 def _url(image_id: uuid.UUID, tail: str) -> str:
-    return f'{project_api_base()}/library/videos/{image_id}/{tail}'
+    return f'{project_api_base()}/library/videos/{to_wire(image_id)}/{tail}'
 
 
 def _unavailable(reason: Reason | None, world: _World) -> PlaybackPlan:

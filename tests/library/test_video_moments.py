@@ -388,7 +388,7 @@ async def test_the_moments_route_service_answers_the_spans_of_a_visible_video(
     image_id = uuid.uuid4()
     found = await search.video_moments(SESSION, PROJECT, image_id, ' sale ', ENCODER)
     assert found is not None
-    assert found.image_id == str(image_id)
+    assert found.image_id == to_wire(image_id)
     assert [(m.why, m.t_s) for m in found.moments] == [('text', 10.0)]
     assert found.moments[0].frame_url.startswith(
         f'{project_api_base()}/library/videos/{to_wire(image_id)}/frame'

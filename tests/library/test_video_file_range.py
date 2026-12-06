@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 SIZE = 4_000
 DATA = bytes(i % 251 for i in range(SIZE))
-IMAGE_ID = str(uuid.uuid4())
+IMAGE_ID = uuid.uuid4().hex
 
 
 class _Sessions:

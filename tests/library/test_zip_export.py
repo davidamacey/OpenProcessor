@@ -20,6 +20,7 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.domain import export_words as words
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_tidy import ZipExportRequest
 from src.services.library import zip_export, zip_job
@@ -198,7 +199,9 @@ async def test_a_photo_whose_copy_failed_is_left_out_and_named_never_packed_unch
     assert sorted(i.filename for i in z.infolist()) == ['IMG_1.jpg', 'IMG_3.jpg', 'manifest.json']
     assert all(SOURCE_BYTES[1] not in z.read(n) for n in z.namelist())
     left = manifest_of(z)['left_out']
-    assert left == [{'image_id': str(world.files[1].image_id), 'reason': 'location_not_rewritten'}]
+    assert left == [
+        {'image_id': to_wire(world.files[1].image_id), 'reason': 'location_not_rewritten'}
+    ]
     assert 'failed: unavailable' in caplog.text  # the front's own reason reaches the log
 
 

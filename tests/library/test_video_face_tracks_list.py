@@ -108,7 +108,7 @@ def test_a_track_no_person_holds_is_listed_with_its_exemplar_and_its_state(world
         (2, 5.0, 5.0, None, None),
     ]
     assert answer.tracks[0].exemplar_face_id == to_wire(uuid.UUID(int=1001))
-    assert answer.image_id == str(IMAGE_ID)
+    assert answer.image_id == to_wire(IMAGE_ID)
     assert answer.next_cursor is None
 
 
@@ -219,10 +219,11 @@ def test_the_route_serves_a_page_and_the_cursor_that_resumes_it(
     client: TestClient, world: World
 ) -> None:
     world.rows = [_row(n) for n in (1, 2, 3)]
-    first = client.get(f'/videos/{IMAGE_ID}/face_tracks', params={'limit': 2}).json()
+    first = client.get(f'/videos/{to_wire(IMAGE_ID)}/face_tracks', params={'limit': 2}).json()
     assert [t['track_no'] for t in first['tracks']] == [1, 2]
     second = client.get(
-        f'/videos/{IMAGE_ID}/face_tracks', params={'limit': 2, 'cursor': first['next_cursor']}
+        f'/videos/{to_wire(IMAGE_ID)}/face_tracks',
+        params={'limit': 2, 'cursor': first['next_cursor']},
     ).json()
     assert [t['track_no'] for t in second['tracks']] == [3]
     assert second['next_cursor'] is None
@@ -239,7 +240,7 @@ def test_the_route_serves_a_page_and_the_cursor_that_resumes_it(
 def test_the_route_refuses_a_foreign_cursor_an_unknown_video_and_a_page_over_the_bound(
     client: TestClient, world: World
 ) -> None:
-    url = f'/videos/{IMAGE_ID}/face_tracks'
+    url = f'/videos/{to_wire(IMAGE_ID)}/face_tracks'
     bad = client.get(url, params={'cursor': 'x'})
     assert (bad.status_code, bad.json()['detail']['error']) == (400, 'cursor_invalid')
     assert client.get(url, params={'limit': MAX_FACE_TRACKS_PER_PAGE + 1}).status_code == 422

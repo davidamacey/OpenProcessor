@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 DATA = bytes(i % 251 for i in range(4_000))
-IMAGE_ID = str(uuid.uuid4())
+IMAGE_ID = uuid.uuid4().hex
 ACCEL = {'X-Accel-Support': 'x-accel-redirect'}
 FOLDER = 'store/projects/7/derived/video/0b1c2d3e/transcode-3'
 REMUX_KEY = 'store/projects/7/derived/video/0b1c2d3e/remux-2/remux.mp4'

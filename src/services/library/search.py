@@ -486,7 +486,7 @@ async def video_moments(
             object_names=await object_reads.family_names_of(session, project_id, typed),
         )
     return VideoMoments(
-        image_id=str(image_id),
+        image_id=to_wire(image_id),
         q=_echo(typed, prepared.note),
         moments=[moments.wire(span, to_wire(image_id)) for span in found],
         note='' if found else MOMENTS_NONE_WORDS,

@@ -24,6 +24,7 @@ from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.db import engine as db_engine
 from src.domain import video_keys
+from src.domain.wire_ids import to_wire
 from src.routers.curation import library_video_playback as routes
 from src.schemas.curation.library_video import PlaybackPlan
 from src.services.jobs import service as job_service
@@ -54,7 +55,7 @@ class World:
     dispatched: list[uuid.UUID] = field(default_factory=list)
 
     def url(self, tail: str) -> str:
-        return f'/videos/{self.image_id}/{tail}'
+        return f'/videos/{to_wire(self.image_id)}/{tail}'
 
     def folder(self, mode: str, playable_key: int) -> Path:
         key = video_keys.playable_folder(PROJECT_KEY, self.image_id, mode, playable_key)

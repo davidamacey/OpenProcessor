@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from src.config.project_context import bind_project
 from src.db.repos import library_video_reads as reads
+from src.domain.wire_ids import to_wire
 from src.routers.curation import library_videos
 from src.schemas.curation.library_video import TrackVideos, TrackVideosQuery, VideoTrack
 from src.services.curation.list_cursor import CursorError
@@ -281,10 +282,10 @@ async def test_the_track_route_serves_the_service_answer_and_404s_a_missing_vide
 ) -> None:
     world.video = None
     with pytest.raises(HTTPException) as caught:
-        await library_videos.get_video_track_route(str(IMAGE_ID), None)  # type: ignore[arg-type]
+        await library_videos.get_video_track_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     world.video = video_row()
-    answer = await library_videos.get_video_track_route(str(IMAGE_ID), None)  # type: ignore[arg-type]
+    answer = await library_videos.get_video_track_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
     assert answer.state == 'no_track'
 
 

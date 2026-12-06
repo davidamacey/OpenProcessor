@@ -30,7 +30,7 @@ from src.schemas.curation.library_organise import (
 SidecarDestination = Literal['mirror', 'beside_original']
 OpValue = str | float | int | bool | None
 
-MEDIA_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6'
+MEDIA_ID = '3fa85f6457174562b3fc2c963f66afa6'
 KEYWORD_ID = 'c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01'
 TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
 OP_ID = 'op-7'

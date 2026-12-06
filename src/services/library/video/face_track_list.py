@@ -82,7 +82,7 @@ async def read_video_face_tracks(
     more = len(rows) > limit
     note = '' if page or cursor is not None else await analysis_note(session, project, image_id)
     return VideoFaceTracks(
-        image_id=str(image_id),
+        image_id=to_wire(image_id),
         tracks=[_track(r) for r in page],
         next_cursor=encode_cursor(SORT_ID, [page[-1].track_no]) if more else None,
         note=note,
