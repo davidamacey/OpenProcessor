@@ -100,3 +100,78 @@ def test_env_template_names_no_heap() -> None:
     text = (REPO_ROOT / 'env.template').read_text()
     assert 'HEAP' not in text
     assert 'OP_SHARDS_PER_HEAP_GB' not in text
+
+
+# --- PostgreSQL memory (scripts/lib/host_sizing.sh postgres_memory_for_host) ---------------------
+# The container ceiling is a quarter of the host's memory between 2 and 64 GB; inside it the settings
+# follow PostgreSQL's "Resource Consumption" and "Planner Cost Constants" guidance: shared_buffers a
+# quarter, effective_cache_size three quarters, maintenance_work_mem a sixteenth up to 1 GB, work_mem
+# 16 MB below a 16 GB ceiling and 32 MB from it.
+@pytest.mark.parametrize(
+    ('host_mb', 'expected'),
+    [
+        (
+            8 * 1024,
+            (
+                'OP_PG_MEM_LIMIT=2048m OP_PG_SHARED_BUFFERS=512MB OP_PG_EFFECTIVE_CACHE_SIZE=1536MB '
+                'OP_PG_MAINTENANCE_WORK_MEM=128MB OP_PG_WORK_MEM=16MB'
+            ),
+        ),
+        (
+            16 * 1024,
+            (
+                'OP_PG_MEM_LIMIT=4096m OP_PG_SHARED_BUFFERS=1024MB OP_PG_EFFECTIVE_CACHE_SIZE=3072MB '
+                'OP_PG_MAINTENANCE_WORK_MEM=256MB OP_PG_WORK_MEM=16MB'
+            ),
+        ),
+        (
+            64 * 1024,
+            (
+                'OP_PG_MEM_LIMIT=16384m OP_PG_SHARED_BUFFERS=4096MB OP_PG_EFFECTIVE_CACHE_SIZE=12288MB '
+                'OP_PG_MAINTENANCE_WORK_MEM=1024MB OP_PG_WORK_MEM=32MB'
+            ),
+        ),
+        (
+            503 * 1024,
+            (
+                'OP_PG_MEM_LIMIT=65536m OP_PG_SHARED_BUFFERS=16384MB OP_PG_EFFECTIVE_CACHE_SIZE=49152MB '
+                'OP_PG_MAINTENANCE_WORK_MEM=1024MB OP_PG_WORK_MEM=32MB'
+            ),
+        ),
+        (
+            4 * 1024,
+            (
+                'OP_PG_MEM_LIMIT=2048m OP_PG_SHARED_BUFFERS=512MB OP_PG_EFFECTIVE_CACHE_SIZE=1536MB '
+                'OP_PG_MAINTENANCE_WORK_MEM=128MB OP_PG_WORK_MEM=16MB'
+            ),
+        ),
+    ],
+)
+def test_postgres_memory_scales_with_the_host(host_mb: int, expected: str) -> None:
+    result = _bash(f'source "{SIZING_LIB}"; postgres_memory_for_host', OP_HOST_MEM_MB=str(host_mb))
+    assert result.returncode == 0, result.stderr
+    assert ' '.join(result.stdout.split()) == expected
+
+
+def test_postgres_memory_fails_without_a_readable_host_memory() -> None:
+    result = _bash(
+        f'source "{SIZING_LIB}"; OP_MEMINFO=/nonexistent; postgres_memory_for_host',
+    )
+    assert result.returncode != 0
+    assert result.stdout.strip() == ''
+
+
+def test_the_installer_sizes_postgres_from_the_host_keeping_user_values() -> None:
+    """``host_sizing_defaults`` sets every PostgreSQL memory key through ``env_set_default`` (which
+    keeps a value the user chose)."""
+    script = (
+        f'source "{SIZING_LIB}"; log_error() {{ :; }}; '
+        'env_set_default() { echo "$1=$2"; }; host_sizing_defaults'
+    )
+    result = _bash(script, OP_NPROC='8', OP_HOST_MEM_MB=str(16 * 1024))
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.split()
+    assert 'API_WORKERS=8' in lines
+    assert 'OP_PG_MEM_LIMIT=4096m' in lines
+    assert 'OP_PG_SHARED_BUFFERS=1024MB' in lines
+    assert 'OP_PG_WORK_MEM=16MB' in lines

@@ -810,8 +810,19 @@ services:
       - postgres
       - -c
       - max_connections=${OP_PG_MAX_CONNECTIONS:-400}
+      # Memory, each an env knob the installer sizes from the host (scripts/lib/host_sizing.sh
+      # postgres_memory_for_host; PostgreSQL 18 runtime-config-resource, "Resource Consumption", and
+      # runtime-config-query, "Planner Cost Constants"). The defaults are a 16 GB host's: a 4 GB container
+      # (OP_PG_MEM_LIMIT), a quarter of it as shared buffers, three quarters as the planner's cache estimate.
+      # shared_buffers is mmap'd anonymous memory, not /dev/shm (shm_size below serves parallel query).
       - -c
-      - shared_buffers=${OP_PG_SHARED_BUFFERS:-512MB}
+      - shared_buffers=${OP_PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${OP_PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${OP_PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${OP_PG_MAINTENANCE_WORK_MEM:-256MB}
       - -c
       - password_encryption=scram-sha-256
       # The default 4.0 assumes most random reads miss the cache; a lower value relative to
@@ -838,6 +849,14 @@ services:
       - auto_explain.sample_rate=1
       - -c
       - track_io_timing=on
+      # Room for every distinct statement of an audit window (the default 5,000 filled up and evicted
+      # entries; pgstatstatements, "pg_stat_statements.max", needs the restart a preload change needs
+      # anyway), and a log line for any lock wait longer than deadlock_timeout (1 s by default;
+      # runtime-config-logging, "log_lock_waits").
+      - -c
+      - pg_stat_statements.max=10000
+      - -c
+      - log_lock_waits=on
     environment:
       - POSTGRES_USER=op_super
       - POSTGRES_DB=openprocessor

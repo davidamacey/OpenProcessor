@@ -104,6 +104,26 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     assert 'ports' not in pg
 
 
+def test_postgres_memory_settings_are_env_knobs_with_defaults_for_a_16_gb_host() -> None:
+    """One place (the command) holds every memory setting, each an env knob the installer sizes
+    from the host (scripts/lib/host_sizing.sh); the defaults are the 16 GB host's values."""
+    cmd = _command('postgres')
+    for setting, knob, default in (
+        ('shared_buffers', 'OP_PG_SHARED_BUFFERS', '1GB'),
+        ('effective_cache_size', 'OP_PG_EFFECTIVE_CACHE_SIZE', '3GB'),
+        ('work_mem', 'OP_PG_WORK_MEM', '16MB'),
+        ('maintenance_work_mem', 'OP_PG_MAINTENANCE_WORK_MEM', '256MB'),
+    ):
+        assert f'{setting}=${{{knob}:-{default}}}' in cmd, setting
+    assert _svc('postgres')['deploy']['resources']['limits']['memory'] == '${OP_PG_MEM_LIMIT:-4g}'
+
+
+def test_postgres_keeps_a_full_statement_window_and_logs_lock_waits() -> None:
+    cmd = _command('postgres')
+    assert 'pg_stat_statements.max=10000' in cmd
+    assert 'log_lock_waits=on' in cmd
+
+
 def test_postgres_records_statement_statistics_and_the_plan_of_slow_statements() -> None:
     cmd = _command('postgres')
     assert 'shared_preload_libraries=vchord,pg_stat_statements,auto_explain' in cmd
