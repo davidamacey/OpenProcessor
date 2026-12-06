@@ -1,0 +1,2 @@
+# Lane c-ch14fix: the scan worker has three slots now, so the one-scan-at-a-time test is renamed.
+tests/compose/test_control_plane_services.py::test_library_scan_worker_consumes_only_the_scan_queue_one_scan_at_a_time	python: tests/compose/test_control_plane_services.py::test_library_scan_worker_consumes_only_the_scan_queue_with_slots_for_several_libraries

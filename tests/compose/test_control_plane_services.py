@@ -353,10 +353,15 @@ def test_library_worker_consumes_only_library_and_recycles_every_task() -> None:
     assert 'profiles' not in _svc('library-worker')  # core: always up, so a library job never waits
 
 
-def test_library_scan_worker_consumes_only_the_scan_queue_one_scan_at_a_time() -> None:
+def test_library_scan_worker_consumes_only_the_scan_queue_with_slots_for_several_libraries() -> (
+    None
+):
     cmd = _command('library-scan-worker')
     assert '-Q library_scan ' in cmd
-    assert '-c 1' in cmd
+    # One slot would let a single library's hour-long scan hold every other library's scan.
+    slots = re.search(r'-c (\d+)\b', cmd)
+    assert slots is not None
+    assert int(slots.group(1)) >= 2
     assert '--max-tasks-per-child=1' in cmd
     assert 'profiles' not in _svc(
         'library-scan-worker'
