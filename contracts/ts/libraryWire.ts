@@ -1592,6 +1592,11 @@ export interface GoogleStartRequest {
   account_id: string | null;
 }
 
+export interface GpuHold {
+  since: string | null;
+  reason: string;
+}
+
 export interface GpxFileResult {
   file_name: string;
   accepted: boolean;
@@ -3767,6 +3772,7 @@ export interface QueueState {
   label: string;
   paused: boolean;
   counts: Record<string, number>;
+  gpu_hold: GpuHold | null;
 }
 
 export interface Queues {

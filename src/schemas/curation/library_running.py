@@ -118,6 +118,20 @@ class HealthReport(CountedPage):
 # --- queues and stages ------------------------------------------------------------------
 
 
+class GpuHold(LibraryResponse):
+    """Why a queue is held by the GPU sequencer: the server holds the queues whose jobs call the GPU models
+    while a training, test or bake-off run uses the card."""
+
+    model_config = example(
+        since='2026-12-06T15:04:05+00:00', reason='Paused while training uses the GPU.'
+    )
+
+    since: str | None = Field(
+        description='When the sequencer started holding the queue (ISO 8601); null when unknown.'
+    )
+    reason: str = Field(description='The sentence to show, in plain words.')
+
+
 class QueueState(LibraryResponse):
     """One work queue: held or running, and this library's jobs in it by state."""
 
@@ -126,12 +140,16 @@ class QueueState(LibraryResponse):
         label='Library work',
         paused=False,
         counts={'queued': 3, 'running': 1, 'failed': 0},
+        gpu_hold=None,
     )
 
     queue: str = Field(description='The queue name the pause and resume routes take.')
     label: str
     paused: bool = Field(description='Held for every library on this server.')
     counts: dict[str, int] = Field(description='Jobs of this library in the queue, by job status.')
+    gpu_hold: GpuHold | None = Field(
+        description="Set while the GPU sequencer holds this queue (apart from a person's pause); null otherwise."
+    )
 
 
 class QueueStage(LibraryResponse):

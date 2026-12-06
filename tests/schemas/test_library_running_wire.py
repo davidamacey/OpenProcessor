@@ -20,6 +20,7 @@ EXPECTED = {
     'HealthFinding',
     'Queues',
     'QueueState',
+    'GpuHold',
     'QueueStage',
     'StageRunRequest',
     'ClearFailedRequest',

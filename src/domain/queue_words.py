@@ -102,6 +102,25 @@ def stage_of(name: str) -> Stage | None:
     return next((s for s in STAGES if s.stage == name), None)
 
 
+GPU_CLAIM_WORDS: Final[dict[str, str]] = {
+    'train': 'training',
+    'probe': 'a model test',
+    'bakeoff': 'a bake-off',
+}
+"""What a running GPU claim is called in the reason a held queue shows, by job kind."""
+GPU_CLAIM_OTHER: Final = 'a GPU job'
+
+
+def gpu_hold_reason(claim_kinds: list[str]) -> str:
+    """The sentence a queue held by the GPU sequencer shows: what is using the GPU (``claim_kinds`` are the
+    running claims' job kinds; none when the claim ended and the sequencer has not released the queue yet)."""
+    if not claim_kinds:
+        return 'Paused while the GPU is handed back.'
+    words = sorted({GPU_CLAIM_WORDS.get(kind, GPU_CLAIM_OTHER) for kind in claim_kinds})
+    verb = 'uses' if len(words) == 1 else 'use'
+    return f'Paused while {" and ".join(words)} {verb} the GPU.'
+
+
 def kind_word(kind: str) -> str:
     """The word for a job kind in an answer: its stage, else its queue, else the kind itself."""
     for stage in STAGES:
