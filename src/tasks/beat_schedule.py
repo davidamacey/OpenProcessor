@@ -55,6 +55,9 @@ the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 PROJECT_DELETE_SWEEP_INTERVAL_S = 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
+IDENTITY_TEXT_PURGE_INTERVAL_S = 10 * 60
+"""A flip of the deployment ceiling to ``off`` has no request, so the purge of a library follows within this
+interval; the read per library is three index-led existence probes, only for a library that is ``off``."""
 LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_GRAPH_MINUTE = 10
@@ -204,6 +207,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
+    )
+    schedule['identity_text_purge'] = _every(
+        'op.periodic.identity_text_purge', IDENTITY_TEXT_PURGE_INTERVAL_S
     )
     schedule['phone_sync_prune'] = _every(
         'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S

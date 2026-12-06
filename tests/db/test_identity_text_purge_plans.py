@@ -164,6 +164,16 @@ def test_the_scrub_reads_the_photo_index_of_the_lines_and_the_box_key(world: Any
     _no_seq_scan_of_big_tables(plan)
 
 
+def test_the_question_of_the_periodic_check_reads_the_project_index_of_the_readings(
+    world: Any,
+) -> None:
+    conn, project, _items, _photos, _ids = world
+    plan = _plan(conn, repo.READINGS_LEFT, {'project': project})
+    assert 'Limit' in plan, plan
+    assert 'ix_box_texts_project_id' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
 def test_the_page_of_photos_reads_the_project_photo_index(world: Any) -> None:
     conn, project, _items, _photos, _ids = world
     plan = _plan(conn, repo.PHOTO_PAGE, {'project': project, 'after': 0, 'limit': 1000})

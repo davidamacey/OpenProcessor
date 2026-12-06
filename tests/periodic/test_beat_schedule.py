@@ -20,6 +20,7 @@ EXPECTED = {
     'ingest_dispatch',
     'open_vocab_sweep',
     'embedding_backfill',
+    'identity_text_purge',
     'job_stats',
     'upload_sweep',
     'direct_upload_sweep',
@@ -112,6 +113,10 @@ def test_the_embedding_backfill_tick_runs_every_ten_minutes_and_can_be_turned_of
     assert build_schedule()['embedding_backfill']['schedule'] == 600.0
     monkeypatch.setenv('OP_EMBEDDING_BACKFILL_S', '0')
     assert 'embedding_backfill' not in build_schedule()
+
+
+def test_the_identity_text_purge_tick_runs_every_ten_minutes() -> None:
+    assert build_schedule()['identity_text_purge']['schedule'] == 600.0
 
 
 def test_the_video_prepare_tick_runs_every_ten_minutes() -> None:

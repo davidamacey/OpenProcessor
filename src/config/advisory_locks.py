@@ -128,3 +128,7 @@ SHARE_SWEEP = 106
 # that is not primary and has a hole in one library or workspace project (the job itself is one at a time per space by
 # its exclusive scope).
 EMBEDDING_BACKFILL = 107
+# pg_try_advisory_xact_lock(108, <project lock_key>): the ten-minute tick that starts the purge of plate text in a library
+# whose effective mode is off while it still holds a reading (the job itself is one at a time per project by its
+# exclusive group).
+IDENTITY_TEXT_PURGE_SWEEP = 108

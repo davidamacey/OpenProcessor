@@ -7,7 +7,7 @@ a box of the given items are deleted, and the photos that lost a line are return
 copy's refresh. The rest serves the purge, one chunk of photos at a time: the page of photos, the items
 of the purge's scope, the items that hold a reading, the delete of their ``box_texts`` rows and crop
 lines, and the count of every sink. Every statement names the project and runs in the caller's session;
-none commits.
+none commits. ``readings_left`` is the cheap project-wide question of the periodic check.
 """
 
 from __future__ import annotations
@@ -173,6 +173,29 @@ SINKS: Final = (*_ROW_SINKS, 'txt', 'photo_search')
 fragment copy ``txt.item_box_text`` (S4, :func:`~src.db.repos.text_search.count_box_text`, the one function of the
 copy that counts), then the photos whose word-search document still holds a reading
 (:func:`~src.db.repos.search_copy.photos_holding_object_text`)."""
+
+
+# Whether the project holds a reading in the two stores every reading of a library passes through, each a LIMIT 1
+# probe by an index that starts with the project: ix_box_texts_project_id here, the text-search copy through
+# ``txt.box_text_count``. A project that holds none reads an empty index range, however big its neighbours are. Not
+# the purge's own count: that one rebuilds the search document of every photo to compare it, which the periodic
+# check cannot do for a library of millions.
+READINGS_LEFT: Final = text(
+    'SELECT count(*) AS box_texts FROM (SELECT 1 FROM box_texts WHERE project_id = :project LIMIT 1) b'  # nosec B608
+)
+
+
+async def readings_left(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
+    """Whether the project still holds a reading, per store (0 or 1 each): ``box_texts`` and the fragment
+    copy ``txt``. Read only, cheap at any size; the periodic purge check asks it of a library that is ``off``.
+    The readings of a library are in ``box_texts`` and the copy is built from the folded text of its boxes, so a
+    reading that is gone from both has no other trace than a stale search document, which only the purge job
+    counts."""
+    row = (await session.execute(READINGS_LEFT, {'project': project})).one()
+    return {
+        'box_texts': int(row.box_texts),
+        'txt': await count_box_text(session, None, 1),
+    }
 
 
 async def photo_page(

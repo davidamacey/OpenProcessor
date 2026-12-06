@@ -15,6 +15,7 @@ from src.services.periodic import (
     direct_upload_sweep,
     embedding_backfill,
     gpu_arbiter,
+    identity_text_purge,
     ingest_dispatch,
     job_stats,
     keyword_import,
@@ -294,6 +295,12 @@ def project_delete_sweep_tick() -> None:
 def region_text_vote_tick() -> None:
     """Start the vote over the frames of one object in each project whose readings have settled."""
     run_periodic('region_text_vote', region_text_vote.tick())
+
+
+@app.task(name='op.periodic.identity_text_purge', **_TICK)
+def identity_text_purge_tick() -> None:
+    """Start the purge of plate text in each library whose effective mode is off while it still holds a reading."""
+    run_periodic('identity_text_purge', identity_text_purge.tick())
 
 
 @app.task(name='op.periodic.library_zip_expire', **_TICK)
