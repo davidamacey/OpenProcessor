@@ -117,7 +117,16 @@ class EmbeddingSpace(Base):
 
 class EmbeddingReindexRun(Base):
     __tablename__ = 'embedding_reindex_runs'
-    __table_args__ = (check('mode', in_list('mode', REINDEX_MODES)),)
+    __table_args__ = (
+        check('mode', in_list('mode', REINDEX_MODES)),
+        # ``relist_outcomes_statement``: a space's newest relist runs, newest first
+        Index(
+            'ix_embedding_reindex_runs_relist',
+            'space_id',
+            text('id DESC'),
+            postgresql_where=text("mode = 'relist'"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))

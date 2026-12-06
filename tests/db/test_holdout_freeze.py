@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _app_plan import app_explain
-from _item_read_support import fill_item_summary, new_project, seed_items
+from _item_read_support import fill_item_summary, new_project, seed_item_rows, seed_photos
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_audit_reads import _machine_label
@@ -411,11 +411,15 @@ def _plan(conn: Any, sql: str) -> str:
 
 @pytest.fixture(scope='module')
 def big_project(pg: Any) -> uuid.UUID:
-    """A project of 200,000 objects beside another's of 20,000 (module-wide: one seed)."""
+    """A project of 100,000 objects beside two others' of 100,000 each, their keys mixed as a deployment that
+    ingests into several projects at once leaves them (module-wide: one seed). Seeded one project after the
+    other the project's keys are one contiguous run and the primary key walk is as cheap as its own index."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        seed_items(conn, new_project(conn), 20_000)
+        neighbours = [new_project(conn), new_project(conn)]
         project = new_project(conn)
-        seed_items(conn, project, 200_000)
+        seed_photos(conn, [*neighbours, project], 100_000)
+        for one in (*neighbours, project):
+            seed_item_rows(conn, one)
         conn.execute(
             "UPDATE item_state SET class_source = 'human' WHERE project_id = %s AND class_validated",
             (project,),

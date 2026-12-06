@@ -3,7 +3,7 @@
 The statement is the one the service sends (``relist_outcomes_statement``), with its bound values written in.
 Run as the application role bound to a project, over 40 spaces of 1,500 runs each (60,000 runs and as many jobs)
 beside a neighbour of the same size, asking for the 12 spaces of one tick: the runs are found by the
-``space_id`` index and each run's job by its key, and neither table is read by a sequential scan. Nothing sets a
+partial ``(space_id, id DESC) WHERE mode = 'relist'`` index and each run's job by its key, and neither table is read by a sequential scan. Nothing sets a
 planner option: the rows are written one statement per table and the tables are analysed.
 """
 
@@ -82,7 +82,8 @@ def test_the_outcomes_of_a_tick_are_read_by_the_space_index_and_the_job_key(plan
     found = '\n'.join(r[0] for r in rows)
     assert 'Seq Scan on embedding_reindex_runs' not in found, found
     assert 'Seq Scan on jobs' not in found, found
-    assert 'ix_embedding_reindex_runs_space_id' in found, found
+    assert 'ix_embedding_reindex_runs_relist' in found, found
+    assert 'pk_embedding_reindex_runs' not in found, found
 
 
 def test_the_outcomes_are_the_newest_relist_runs_of_each_asked_space(planner) -> None:

@@ -33,10 +33,13 @@ from src.db.base import Base
 pytestmark = pytest.mark.db
 
 _ONE_UUID = "'00000000-0000-0000-0000-000000000001'::uuid"
+# Constants only: a volatile element such as ``gen_random_uuid()`` keeps the whole list out of an index condition.
+_TWO_UUID = "'00000000-0000-0000-0000-000000000002'::uuid"
+_ENTITIES = 'entity_key = ANY(ARRAY[1, 2]::bigint[])'
 _ARRAYS = {
     'BIGINT': 'ARRAY[1, 2, 3]::bigint[]',
     'INTEGER': 'ARRAY[1, 2, 3]::integer[]',
-    'UUID': f'ARRAY[{_ONE_UUID}, gen_random_uuid()]',
+    'UUID': f'ARRAY[{_ONE_UUID}, {_TWO_UUID}]',
     'TEXT': "ARRAY['a', 'b']::text[]",
 }
 _PHOTO = "subject_kind = 'photo'"
@@ -55,7 +58,7 @@ SHAPES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ('cluster_memberships', f'partition_id = {_ONE_UUID}', ('partition_id', 'cluster_uid')),
     ('partition_clusters', f'partition_id = {_ONE_UUID}', ('partition_id', 'cluster_uid')),
     ('detections', '', ('photo_key',)),
-    ('entity_edges', f'{_PHOTO}', ('entity_key', 'subject_key')),
+    ('entity_edges', f'{_PHOTO} AND {_ENTITIES}', ('entity_key', 'subject_key')),
     ('entity_state', '', ('entity_key',)),
     ('entity_state', '', ('parent_key',)),
     ('event_meanings', '', ('entity_key',)),
@@ -77,7 +80,7 @@ SHAPES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ('meaning_keep_out', '', ('photo_key',)),
     ('media_track_points', '', ('track_key',)),
     ('media_tracks', '', ('track_key',)),
-    ('membership_state', f'{_PHOTO}', ('entity_key', 'subject_key')),
+    ('membership_state', f'{_PHOTO} AND {_ENTITIES}', ('entity_key', 'subject_key')),
     ('membership_state', f'{_PHOTO}', ('entity_key',)),
     ('memory_details', '', ('event_entity_key',)),
     ('memory_member_details', '', ('photo_key',)),

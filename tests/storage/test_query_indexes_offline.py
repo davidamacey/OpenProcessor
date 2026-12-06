@@ -46,8 +46,8 @@ def test_the_revision_follows_the_vchord_indexes_and_is_the_head() -> None:
     assert module.revision == '0055_query_indexes'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0054_vchord_indexes'
-    # 0056_playable_attempts follows it (0061_video_start_offset is the head)
-    assert code_head() == '0061_video_start_offset'
+    # 0056_playable_attempts follows it (0062_reindex_relist_index is the head)
+    assert code_head() == '0062_reindex_relist_index'
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
         .get_revision('0056_playable_attempts')
