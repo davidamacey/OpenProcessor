@@ -48,6 +48,7 @@
     "RESTORE_SWAP": 110,
     "SHARE_NOTIFY": 105,
     "SHARE_SWEEP": 106,
+    "STAGED_ANALYSIS_SWEEP": 111,
     "UPLOAD_SWEEP": 18
   },
   "attempt_outcomes": [

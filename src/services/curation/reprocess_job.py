@@ -52,8 +52,12 @@ async def start(
     scopes: list[ReprocessScope],
     image_ids: list[str],
     embed: EmbedSpec | None = None,
+    requested_by: str = 'api',
+    idempotency_key: str | None = None,
 ) -> JobRow:
-    """Queue the job (409 ``job_busy`` while another reprocess of the project is active)."""
+    """Queue the job (409 ``job_busy`` while another reprocess of the project is active). A start the system makes
+    (the follow-up of a staged ingest) names itself in ``requested_by`` and carries its own ``idempotency_key``; a
+    request's start takes the one the request bound."""
     params = {
         'request': request,
         'scopes': scopes,
@@ -65,7 +69,13 @@ async def start(
         await job_items.add_items(inner, job.id, image_ids)
 
     started = await start_job(
-        session, KIND, project, params=params, requested_by='api', with_rows=rows
+        session,
+        KIND,
+        project,
+        params=params,
+        requested_by=requested_by,
+        idempotency_key=idempotency_key,
+        with_rows=rows,
     )
     return started.job
 

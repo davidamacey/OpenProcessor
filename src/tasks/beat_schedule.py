@@ -55,6 +55,7 @@ the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 PROJECT_DELETE_SWEEP_INTERVAL_S = 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
+STAGED_ANALYSIS_INTERVAL_S = 10 * 60
 LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_GRAPH_MINUTE = 10
@@ -170,6 +171,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_render_sweep'] = _every(
         'op.periodic.library_render_sweep', LIBRARY_RENDER_SWEEP_INTERVAL_S
     )
+    schedule['staged_analysis'] = _every('op.periodic.staged_analysis', STAGED_ANALYSIS_INTERVAL_S)
     schedule['library_print_sweep'] = _every(
         'op.periodic.library_print_sweep', LIBRARY_PRINT_SWEEP_INTERVAL_S
     )

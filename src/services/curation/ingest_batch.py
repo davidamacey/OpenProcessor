@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.photo_refresh import PathIdentity
+from src.services.curation import staged_followup
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_models import (
@@ -267,6 +268,7 @@ async def run_ingest_batch(
     else:
         status = 'partial'
 
+    await staged_followup.after_batch(service, results)
     return BatchIngestResult(status=status, summary=summary, results=results)
 
 
