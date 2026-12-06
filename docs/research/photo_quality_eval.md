@@ -2,6 +2,8 @@
 
 Decision: tiers and head: the tiers (sharpness, exposure, faces) are not better than sharpness alone (0.223 against 0.223, identical picks) and sharpness is barely above chance (0.196); the LAION head clears the registered bar by 0.0005 (gain 0.0419 against spread 0.0414) with a bootstrap interval of -0.022 to +0.118, so it is not recommended on this evidence and lane L-B3 picks the sharpest photo and a person's pick wins; prompt pairs: missed (T2+P is 0.0117 below T2), no prompt-pair head, lane L-B3 computes none; eyes and smile: the closed-eyes line is missed (precision under 0.90 in 3 of 10 half-directions) and the judge groups cannot test the eyes line (1 group with faces), so lanes Q2a and Q2b are not run, `eyes_open` stays empty and nothing ranks "more smiling faces" (smile alone passes its bar at 0.937 to 0.949, but the card closes both lanes on any missed line), and if they are ever reopened the bundle holds TFLite graphs so Q2a must prove a conversion to ONNX or TensorRT or stop.
 
+Decision (R5b, 6 December 2026, section "R5b"): no arm clears the closed-eyes line on CEW (precision at least 0.90 and recall at least 0.80 in all 10 half-directions; the best, E0, E1 and E2, pass 7 of 10, the best eye-crop classifier 6); the burst set HUST-LEBW could not be obtained, so the burst line is not measured. Lanes Q2a and Q2b stay closed, and the `eyes_open` deletion (lane R5B-DEL) is held: the plate plan (section 5.2) closes the question only on a measured burst line or a finding that the burst annotations cannot be scored, and the data is not in hand (it is sent by its authors on request).
+
 Run card: chapter 3, run R5. Status: run finished 20 November 2026; results and decision below. Scripts: `scripts/research/photo_quality/`. Tests: `tests/research_scripts/test_photo_quality.py`.
 
 ## Registered before any scoring
@@ -184,3 +186,56 @@ Measured at commit 6214008e8's parent line on branch `lane/c3-r5`, 20 November 2
 ```
 
 `DIR` holds the judge groups and truth written by `judge_groups.py`; the face-set results come from `scripts/research/photo_quality/eyes.py`. Host load average was not recorded for this run.
+
+## R5b: eyes closed, second run (6 December 2026, numbers only)
+
+Registered in the chapter 18 plan, section 5.2, before the run: arms E0 (the
+MediaPipe blendshape rule), E1 (the eye aspect ratio of Soukupova and Cech, CVWW 2016, from the same Face
+Landmarker landmarks) and E2 (both agree), plus the open eye-state models the owner asked to survey (5 December);
+data CEW and the face bursts of HUST-LEBW; bars unchanged from R5 (closed-eyes precision at least 0.90 and recall
+at least 0.80 in each direction, on CEW and on HUST-LEBW). Raw outputs stay under the chapter 18 research
+evidence folder (not tracked).
+
+**HUST-LEBW: not obtainable here, not measured.** No copy on the local disks or the NAS, and no fetch script yet.
+The project page ([Hu et al.](https://thorhu.github.io/Eyeblink-in-the-wild/)) offers BaiduYun (needs an account)
+and a Mega folder that holds 4 empty folders and no files; nothing was downloaded. Its terms: research use by a
+researcher only, no redistribution, commercial use through the authors. Measuring it needs a request to the
+authors.
+
+**Models surveyed (licences as stated on 6 December 2026).**
+
+| Model | Source | Licence | Run |
+|---|---|---|---|
+| E0, MediaPipe Face Landmarker blendshapes | [Google AI Edge](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) | Apache-2.0 | yes |
+| E1, eye aspect ratio | Soukupova and Cech, CVWW 2016 (formula) | n/a | yes |
+| OCEC P, N, S, C, M, L (24x40 eye crops) | [PINTO0309/OCEC](https://github.com/PINTO0309/OCEC) | MIT (code and models); its dataset ODC-By 1.0 | yes |
+| open-closed-eye-0001 (32x32) | [OpenVINO Open Model Zoo](https://github.com/openvinotoolkit/open_model_zoo/blob/master/models/public/open-closed-eye-0001/model.yml) | Apache-2.0 | yes |
+| dima806/closed_eyes_image_detection (ViT-B/16) | [Hugging Face](https://huggingface.co/dima806/closed_eyes_image_detection) | Apache-2.0 (training data not stated on the card) | yes |
+| MichalMlodawski/open-closed-eye-classification-mobilev2 | [Hugging Face](https://huggingface.co/MichalMlodawski/open-closed-eye-classification-mobilev2) | CC-BY-NC-ND-4.0 | no: licence not usable |
+| RT-BENE blink models | [Cortacero et al., ICCVW 2019](https://openaccess.thecvf.com/content_ICCVW_2019/html/GAZE/Cortacero_RT-BENE_A_Dataset_and_Baselines_for_Real-Time_Blink_Estimation_in_ICCVW_2019_paper.html) | CC BY-NC-SA 4.0 | no: licence not usable |
+| HUST-LEBW authors' model | [arXiv 1902.07891](https://arxiv.org/abs/1902.07891) | no code or weights found | no |
+
+**Protocol (the R5 protocol on CEW).** 2,386 faces (1,160 closed, 1,226 open: the landmarker's largest face of
+64 px or more). Eye crops for the classifiers are cut from the landmarker's lid points; a face is closed only when
+both eyes look closed; closed is the positive class. The 10 registered half-directions (5 seeds): the threshold is
+fitted on one half for the highest recall at precision 0.90 and scored on the other. MediaPipe 1.3.0 (R5 used
+1.2.3); the R5 E0 numbers are reproduced.
+
+| Arm | AUC | Precision min / mean | Recall min / mean | Directions passing (of 10) |
+|---|---|---|---|---|
+| E0 blendshape | 0.987 | 0.880 / 0.903 | 0.965 / 0.970 | 7 |
+| E1 eye aspect ratio | 0.987 | 0.878 / 0.905 | 0.962 / 0.972 | 7 |
+| E2 both agree | n/a | 0.879 / 0.904 | 0.955 / 0.971 | 7 |
+| OCEC P | 0.944 | 0.868 / 0.901 | 0.773 / 0.803 | 1 |
+| OCEC N | 0.934 | 0.866 / 0.902 | 0.765 / 0.779 | 0 |
+| OCEC S | 0.943 | 0.864 / 0.898 | 0.794 / 0.810 | 4 |
+| OCEC C | 0.953 | 0.864 / 0.899 | 0.835 / 0.854 | 5 |
+| OCEC M | 0.950 | 0.865 / 0.901 | 0.820 / 0.834 | 5 |
+| OCEC L | 0.954 | 0.877 / 0.901 | 0.855 / 0.870 | 5 |
+| open-closed-eye-0001 | 0.881 | 0.865 / 0.899 | 0.559 / 0.609 | 0 |
+| ViT-B/16 (dima806) | 0.955 | 0.881 / 0.899 | 0.821 / 0.848 | 6 |
+
+Reading: no arm clears the bar on every direction; the landmark rules (E0, E1) reach recall 0.96 to 0.97 but their
+precision dips to 0.878 to 0.880 in 3 of 10 directions, as in R5, and they beat every eye-crop classifier at the
+registered point. E2 adds nothing over E0 or E1 on CEW. Speeds were measured on a loaded host and are not
+reported as results. The burst question (which frame people prefer) stays open until HUST-LEBW is in hand.
