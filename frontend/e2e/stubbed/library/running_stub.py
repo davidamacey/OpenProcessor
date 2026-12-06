@@ -98,7 +98,13 @@ def make_findings(n: int) -> list[dict[str, Any]]:
     return out
 
 
-def make_queues(paused: bool = False) -> list[dict[str, Any]]:
+GPU_HOLD = {
+    'since': '2026-12-06T15:04:05+00:00',
+    'reason': 'Paused while training uses the GPU.',
+}
+
+
+def make_queues(paused: bool = False, gpu_hold: bool = False) -> list[dict[str, Any]]:
     return [
         model(
             'QueueState',
@@ -106,6 +112,7 @@ def make_queues(paused: bool = False) -> list[dict[str, Any]]:
             label='Library work',
             paused=False,
             counts={'queued': 3, 'running': 1, 'paused': 0, 'failed': 2},
+            gpu_hold=GPU_HOLD if gpu_hold else None,
         ),
         model(
             'QueueState',
@@ -265,12 +272,13 @@ def serve_running(
     stats: bool = True,
     n_outbound: int = 5,
     paused: bool = False,
+    gpu_hold: bool = False,
 ) -> RunningData:
     """Serve a library with the running-it routes, and every write they take."""
     serve_library(stub, total=LIBRARY_TOTAL, n_months=6)
     data = RunningData(
         make_findings(n_findings),
-        make_queues(paused),
+        make_queues(paused, gpu_hold),
         make_stages(),
         make_failed(n_failed),
         make_stats(stats),

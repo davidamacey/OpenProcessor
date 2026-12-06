@@ -31,12 +31,14 @@ const queues = (over: Record<string, unknown> = {}) => ({
       label: 'Library work',
       paused: false,
       counts: { queued: 3, running: 1, failed: 2 },
+      gpu_hold: null,
     },
     {
       queue: 'places',
       label: 'Places work',
       paused: true,
       counts: { queued: 0, failed: 0 },
+      gpu_hold: null,
     },
   ],
   stages: [
@@ -92,6 +94,21 @@ describe('QueueTable', () => {
     expect(el.querySelectorAll('[data-testid="queue-row"]').length).toBe(2);
     expect(el.textContent).toContain('Pausing a queue holds it for every library');
     expect(el.textContent).toContain('Library work');
+  });
+
+  it('shows why a queue the GPU sequencer holds is waiting, and nothing for the others', async () => {
+    const view = queues();
+    view.queues[0]!.gpu_hold = {
+      reason: 'Paused while training uses the GPU.',
+      since: '2026-12-06T15:04:05+00:00',
+    } as never;
+    getQueues.mockResolvedValue(view);
+    const el = mountUi(QueueTable);
+    await settle();
+    expect(
+      el.querySelector('[data-testid="queue-gpu-hold-library"]')!.textContent,
+    ).toContain('Paused while training uses the GPU.');
+    expect(el.querySelector('[data-testid="queue-gpu-hold-places"]')).toBeNull();
   });
 
   it('writes each count with the word the server serves for its key', async () => {

@@ -43,6 +43,43 @@ def test_every_held_queue_is_known_and_has_a_label_and_a_kind() -> None:
     assert all(words.kinds_of(queue) for queue in words.PAUSABLE_QUEUES)
 
 
+def test_the_gpu_hold_reason_names_what_uses_the_gpu() -> None:
+    assert words.gpu_hold_reason(['train']) == 'Paused while training uses the GPU.'
+    assert words.gpu_hold_reason(['train', 'train']) == 'Paused while training uses the GPU.'
+    assert (
+        words.gpu_hold_reason(['train', 'bakeoff'])
+        == 'Paused while a bake-off and training use the GPU.'
+    )
+    assert words.gpu_hold_reason(['somekind']) == 'Paused while a GPU job uses the GPU.'
+    assert words.gpu_hold_reason([]) == 'Paused while the GPU is handed back.'
+
+
+def test_the_sequencer_hold_is_served_for_exactly_the_queues_it_holds() -> None:
+    value = {
+        'sequencer': {
+            'held_queues': [TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE],
+            'at': 1_765_000_000.0,
+        }
+    }
+    holds = service._gpu_holds(value, ['probe'])
+    assert set(holds) == {TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE}
+    hold = holds[TaskQueues.LIBRARY]
+    assert hold.reason == 'Paused while a model test uses the GPU.'
+    assert hold.since == '2025-12-06T05:46:40+00:00'
+    states = service._states({}, {}, holds)
+    held = {q.queue for q in states if q.gpu_hold is not None}
+    assert held == {TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE}
+    assert not any(q.paused for q in states)
+
+
+def test_no_sequencer_hold_serves_none_and_a_person_pause_is_separate() -> None:
+    assert service._gpu_holds(None, []) == {}
+    assert (
+        service._gpu_holds({'sequencer': {'held_queues': [], 'unloaded': ['m']}}, ['train']) == {}
+    )
+    assert all(q.gpu_hold is None for q in service._states({}, {}, {}))
+
+
 def test_a_status_counts_under_a_key_that_has_a_served_word() -> None:
     assert set(words.COUNT_OF_STATUS.values()) == set(words.COUNT_LABELS)
     assert {'queued', 'running', 'paused', 'failed'} <= set(words.COUNT_OF_STATUS)
@@ -77,7 +114,7 @@ def test_counts_are_kept_per_queue_and_every_key_is_served() -> None:
         ('library_places', 'running'): 1,
         ('library_render', 'failed'): 2,
     }
-    by_queue = {s.queue: s for s in service._states({}, counts)}
+    by_queue = {s.queue: s for s in service._states({}, counts, {})}
     assert by_queue['library'].counts == {'queued': 4, 'running': 1, 'paused': 0, 'failed': 0}
     assert by_queue['media_render'].counts == {'queued': 0, 'running': 0, 'paused': 0, 'failed': 2}
     assert not any(s.paused for s in by_queue.values())
@@ -413,6 +450,28 @@ async def test_resuming_a_queue_that_is_not_held_leaves_the_waits_alone(env) -> 
     [(before,)] = sql(env, 'SELECT queued_at FROM jobs WHERE id = %s', waiting)
     await call(service.resume_queue, project, 'library')
     assert sql(env, 'SELECT queued_at FROM jobs WHERE id = %s', waiting) == [(before,)]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_view_serves_the_sequencer_hold_without_a_person_pause(env) -> None:
+    project = make_project(env)
+    held = Jsonb(
+        {'sequencer': {'held_queues': ['library', 'media_analyse'], 'at': 1_765_000_000.0}}
+    )
+    sql(
+        env,
+        "INSERT INTO deployment_settings (key, value, updated_by) VALUES ('vlm_paused_for_training', %s, 'test') "
+        'ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        held,
+    )
+    view = await call(service.read_queues, project)
+    by_queue = {q.queue: q for q in view.queues}
+    assert by_queue['library'].gpu_hold is not None
+    assert by_queue['media_analyse'].gpu_hold is not None
+    assert by_queue['backup'].gpu_hold is None
+    assert not any(q.paused for q in view.queues)
 
 
 @db

@@ -26980,6 +26980,41 @@
         "title": "GoogleStartRequest",
         "type": "object"
       },
+      "GpuHold": {
+        "additionalProperties": false,
+        "description": "Why a queue is held by the GPU sequencer: the server holds the queues whose jobs call the GPU models\nwhile a training, test or bake-off run uses the card.",
+        "examples": [
+          {
+            "reason": "Paused while training uses the GPU.",
+            "since": "2026-12-06T15:04:05+00:00"
+          }
+        ],
+        "properties": {
+          "reason": {
+            "description": "The sentence to show, in plain words.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the sequencer started holding the queue (ISO 8601); null when unknown.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since",
+          "reason"
+        ],
+        "title": "GpuHold",
+        "type": "object"
+      },
       "GpxFileResult": {
         "additionalProperties": false,
         "examples": [
@@ -59759,6 +59794,17 @@
             "title": "Counts",
             "type": "object"
           },
+          "gpu_hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuHold"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while the GPU sequencer holds this queue (apart from a person's pause); null otherwise."
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -59778,7 +59824,8 @@
           "queue",
           "label",
           "paused",
-          "counts"
+          "counts",
+          "gpu_hold"
         ],
         "title": "QueueState",
         "type": "object"

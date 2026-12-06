@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
+    gpu_arbiter as arbiter_repo,
     job_events,
     jobs as jobs_repo,
     jobs_reaper,
@@ -24,7 +25,7 @@ from src.db.repos import (
     queue_controls as repo,
 )
 from src.db.session import deployment_tx, project_tx
-from src.domain import job_states as js
+from src.domain import gpu_arbiter_state as arbiter_state, job_states as js
 from src.domain.queue_words import (
     COUNT_LABELS,
     COUNT_OF_STATUS,
@@ -33,11 +34,12 @@ from src.domain.queue_words import (
     QUEUE_LABELS,
     QUEUES_SENTENCE,
     STAGES,
+    gpu_hold_reason,
     kind_word,
     kinds_of,
 )
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_running import Queues, QueueStage, QueueState
+from src.schemas.curation.library_running import GpuHold, Queues, QueueStage, QueueState
 from src.services.jobs.blockers import QUEUE_PAUSED
 from src.services.jobs.service import pause_job, start_job
 from src.services.library.video.dispatch import video_backlog
@@ -60,8 +62,18 @@ def _require_pausable(queue: str) -> None:
         raise rejection(404, 'not_found', f'There is no queue named {queue}.')
 
 
+def _gpu_holds(value: object, claim_kinds: list[str]) -> dict[str, GpuHold]:
+    """The sequencer's hold per held queue, from the stored document and the kinds of the running claims."""
+    record = arbiter_state.sequencer_record(value)
+    since = dt.datetime.fromtimestamp(record.at, dt.UTC).isoformat() if record.at else None
+    hold = GpuHold(since=since, reason=gpu_hold_reason(claim_kinds))
+    return dict.fromkeys(record.held_queues, hold)
+
+
 def _states(
-    controls: dict[str, repo.QueueControl], counts: dict[tuple[str, str], int]
+    controls: dict[str, repo.QueueControl],
+    counts: dict[tuple[str, str], int],
+    holds: dict[str, GpuHold],
 ) -> list[QueueState]:
     states = []
     for queue in PAUSABLE_QUEUES:
@@ -76,6 +88,7 @@ def _states(
                 label=QUEUE_LABELS[queue],
                 paused=control is not None and control.paused_at is not None,
                 counts=tally,
+                gpu_hold=holds.get(queue),
             )
         )
     return states
@@ -95,6 +108,16 @@ def _stages(waiting: dict[tuple[str, str], int]) -> list[QueueStage]:
     ]
 
 
+async def _read_gpu_holds(session: AsyncSession) -> dict[str, GpuHold]:
+    """The sequencer's hold and the running GPU claims, which are deployment-wide (not this library's)."""
+    async with deployment_tx(session, 'read the GPU sequencer hold for the queues page'):
+        value = await session.run_sync(arbiter_repo.read_value)
+        if not arbiter_state.sequencer_record(value).held_queues:
+            return {}
+        claims = await session.run_sync(arbiter_repo.active_claims)
+    return _gpu_holds(value, [c.kind for c in claims])
+
+
 async def read_queues(
     session: AsyncSession, project: uuid.UUID, sentence: str = QUEUES_SENTENCE
 ) -> Queues:
@@ -109,8 +132,9 @@ async def read_queues(
             lambda s: stage_repo.open_counts(s, project, [st.ledger_kind for st in STAGES])
         )
         backlog = await video_backlog(session, project)
+    holds = await _read_gpu_holds(session)
     return Queues(
-        queues=_states(controls, counts),
+        queues=_states(controls, counts, holds),
         stages=_stages(waiting),
         count_labels=dict(COUNT_LABELS),
         sentence=sentence,
