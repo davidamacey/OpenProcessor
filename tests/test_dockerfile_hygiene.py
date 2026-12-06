@@ -21,8 +21,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 _INSTRUCTION_RE = re.compile(r'^(FROM|COPY|USER|RUN|ARG|ENV)\s+(.*)$', re.M)
 _PINNED_RE = re.compile(r'@sha256:[0-9a-f]{64}\b')
 
-# A final stage that sets no USER inherits one from its base: nginx-unprivileged runs as 101.
-_USER_FROM_BASE = {'docs-site/Dockerfile': 'nginx-unprivileged sets USER 101'}
+# A final stage that sets no USER inherits one from its base: nginx-unprivileged runs as 101; the
+# pgvector image's entrypoint starts as root only to own the data folder and read the mode-600 password
+# file, then drops to the postgres user through gosu (tests/compose/test_image_policy.py checks that).
+_USER_FROM_BASE = {
+    'docs-site/Dockerfile': 'nginx-unprivileged sets USER 101',
+    'docker/postgres/Dockerfile': 'the base entrypoint drops to the postgres user through gosu',
+}
 
 # Images built from the repository root; a path under an ignored tree cannot be COPY-ed there.
 _ROOT_CONTEXT = (

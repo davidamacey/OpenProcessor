@@ -30,6 +30,14 @@
 # drops to the postgres user (uid 999) through gosu before the server starts; the server never runs as
 # root. A USER line would break the mode-600 secret files the compose files mount, so none is set.
 #
+# gosu: the base ships gosu 1.19 built with Go 1.24.6, whose standard library carries CVE-2025-68121
+# (crypto/tls, fixed in Go 1.24.13 / 1.25.7) and fails the release CVE gate. gosu's own README points
+# to its release tags as the supported build, and its Dockerfile builds with CGO off, -trimpath and
+# `-ldflags '-d -w'`; the `gosu` stage below builds the pinned release tag (1.20, Apache-2.0) with a
+# current Go toolchain using those flags and replaces /usr/local/bin/gosu, so the base entrypoint is
+# unchanged. (The alternative, util-linux setpriv, would need a changed entrypoint.) The source archive
+# is checked against a pinned SHA-256 and `go build` verifies modules against go.sum.
+#
 # CVE note: PostgreSQL 18.7 (the base digest, built 2026-11-12) carries the fix for CVE-2026-6460 that
 # TensorChord's image lacks. The release scans this image with Trivy like every other published image.
 ARG BASE=pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
@@ -45,8 +53,22 @@ RUN echo "${VCHORD_SHA256}  /tmp/vchord.deb" | sha256sum -c - \
     && test -f /out/usr/lib/postgresql/18/lib/vchord.so \
     && test -f /out/usr/share/postgresql/18/extension/vchord.control
 
+FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
+ARG GOSU_VERSION=1.20
+ARG GOSU_SHA256=207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+WORKDIR /src
+ADD https://github.com/tianon/gosu/archive/refs/tags/${GOSU_VERSION}.tar.gz /tmp/gosu.tar.gz
+RUN echo "${GOSU_SHA256}  /tmp/gosu.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
+    && go build -trimpath -ldflags '-d -w' -buildvcs=false -o /out/gosu . \
+    && /out/gosu --version | grep -q "^${GOSU_VERSION} " \
+    && /out/gosu nobody true
+
 FROM ${BASE}
 ARG VCHORD_VERSION=1.5.0
+COPY --from=gosu /out/gosu /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
 COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql/18/extension/
 RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord'/" \
