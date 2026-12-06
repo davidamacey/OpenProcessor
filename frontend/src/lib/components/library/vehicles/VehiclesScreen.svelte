@@ -18,11 +18,13 @@
   import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
   import { structuredDetail } from '$lib/api_errors';
+  import type { Vehicle } from '$contracts/ts/libraryWire';
   import {
     getVehicles,
-    type VehicleItem,
+    type VehicleMatch,
     type VehicleSort,
   } from '$lib/api_libraryVehicles';
+  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import {
@@ -42,15 +44,24 @@
   let draft = $state('');
   let applied = $state('');
   let sort = $state<VehicleSort>('count');
+  /** The match kinds in the order the wire lists them: the whole plate first. */
+  const MATCHES: readonly VehicleMatch[] = ['exact', 'fragment', 'fuzzy'];
+  let match = $state<VehicleMatch>('exact');
+  let appliedMatch = $state<VehicleMatch>('exact');
   let offSentence = $state<string | null>(null);
   /** The served code of the refusal that says plate reading is off for the library. */
   const OFF = 'identity_text_off';
 
-  const vehicles = createPager<VehicleItem>({
+  const vehicles = createPager<Vehicle>({
     fetchPage: async (cursor) => {
       try {
-        const page = await getVehicles({ cursor, q: applied, sort });
-        return { items: page.items, next_cursor: page.next_cursor };
+        const page = await getVehicles({
+          cursor,
+          q: applied,
+          match: appliedMatch,
+          sort,
+        });
+        return { items: page.vehicles, next_cursor: page.next_cursor };
       } catch (e) {
         // Plate reading is off: the screen says so in the server's words, it did not fail.
         const refusal = structuredDetail(e);
@@ -62,7 +73,7 @@
   });
 
   const PACK = $derived(
-    gridPack<VehicleItem>({ min: tileSizeStore.px('collections', 180), gap: 16 }),
+    gridPack<Vehicle>({ min: tileSizeStore.px('collections', 180), gap: 16 }),
   );
 
   async function load(): Promise<void> {
@@ -80,10 +91,14 @@
   }
 
   // The list is read again when the applied plate or the sort changes, and once on arrival.
-  onMount(() => void load());
+  onMount(() => {
+    void words.ensure();
+    void load();
+  });
   let first = true;
   $effect(() => {
     void applied;
+    void appliedMatch;
     void sort;
     if (first) {
       first = false;
@@ -95,10 +110,13 @@
   function search(e: SubmitEvent): void {
     e.preventDefault();
     applied = draft.trim();
+    appliedMatch = match;
   }
   function clear(): void {
     draft = '';
     applied = '';
+    match = 'exact';
+    appliedMatch = 'exact';
   }
 </script>
 
@@ -127,6 +145,18 @@
             bind:value={draft}
             data-testid="vehicles-search"
           />
+        </label>
+        <label class="block text-body">
+          <span class="mb-1 block text-meta text-fg-2">Match</span>
+          <select
+            class="select touch:min-h-11"
+            bind:value={match}
+            data-testid="vehicles-match"
+          >
+            {#each MATCHES as id (id)}
+              <option value={id}>{words.match(id).label}</option>
+            {/each}
+          </select>
         </label>
         <Button
           type="submit"
@@ -193,7 +223,7 @@
           href={libraryHref(vehiclePath(v.vehicle_id))}
           title={v.text}
           detail={vehicleDetail(v)}
-          coverUrl={v.cover_url}
+          coverUrl={v.cover_thumbnail_url}
           icon="car"
           testid="vehicle-card"
         />

@@ -5,13 +5,12 @@
 import type { LibraryPath } from '$lib/library/libraryUrl';
 import { formatDay } from '$lib/format/date';
 import { pluralTotal } from '$lib/format/count';
-import type { VehicleItem, VehicleSort } from '$lib/api_libraryVehicles';
+import type { Vehicle } from '$contracts/ts/libraryWire';
+import type { VehicleSort } from '$lib/api_libraryVehicles';
 
 /** "12 photos · last seen Jun 3, 2024"; the date is left out for a vehicle no dated photo shows. */
-export function vehicleDetail(
-  v: Pick<VehicleItem, 'count' | 'count_capped' | 'last_seen'>,
-): string {
-  const photos = pluralTotal(v.count, v.count_capped, 'photo');
+export function vehicleDetail(v: Pick<Vehicle, 'photo_count' | 'last_seen'>): string {
+  const photos = pluralTotal(v.photo_count, false, 'photo');
   return v.last_seen ? `${photos} · last seen ${formatDay(v.last_seen)}` : photos;
 }
 

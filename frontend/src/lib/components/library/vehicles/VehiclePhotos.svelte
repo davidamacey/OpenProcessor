@@ -15,7 +15,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import type { LibraryFilter, PhotoTile } from '$contracts/ts/libraryWire';
+  import type { LibraryFilter, PhotoTile, Vehicle } from '$contracts/ts/libraryWire';
   import { getVehicle, getVehiclePhotos } from '$lib/api_libraryVehicles';
   import { pluralTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
@@ -32,17 +32,15 @@
   }
   let { vehicleId }: Props = $props();
 
-  /** The vehicle's served plate text; null until it is read, or when it could not be. */
-  let plate = $state<string | null>(null);
+  /** The vehicle as served (plate text and photo count); null until it is read, or when it could not be. */
+  let vehicle = $state<Vehicle | null>(null);
+  const plate = $derived(vehicle?.text ?? null);
 
   const photos = createPager<PhotoTile>({
     fetchPage: async (cursor) => {
       const res = await getVehiclePhotos(vehicleId, { cursor });
       return {
-        items: res.photos,
-        total: res.total,
-        total_capped: res.total_capped,
-        total_unknown: res.total_unknown,
+        items: res.photos.map((p) => p.tile),
         next_cursor: res.next_cursor,
       };
     },
@@ -76,10 +74,10 @@
       void photos.loadFirst({ restore: true });
     });
     const reading = new AbortController();
-    plate = null;
+    vehicle = null;
     void getVehicle(vehicleId, reading.signal).then(
-      (v) => (plate = v.text),
-      () => (plate = null),
+      (v) => (vehicle = v),
+      () => (vehicle = null),
     );
     return () => reading.abort();
   });
@@ -93,9 +91,7 @@
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       title={plate ?? 'Photos of this vehicle'}
-      description={photos.loaded && photos.total > 0
-        ? pluralTotal(photos.total, photos.totalCapped, 'photo')
-        : undefined}
+      description={vehicle ? pluralTotal(vehicle.photo_count, false, 'photo') : undefined}
       back={backTo('/library/vehicles')}
     />
     <div class="md:pointer-events-none md:absolute md:inset-0">
@@ -131,9 +127,9 @@
       {#if photos.hasMore}
         <InfiniteFooter
           shown={photos.items.length}
-          total={photos.total}
-          capped={photos.totalCapped}
-          unknown={photos.totalUnknown}
+          total={vehicle?.photo_count ?? 0}
+          capped={false}
+          unknown={vehicle === null}
           noun="photos"
           loading={photos.loadingMore}
           error={photos.error}

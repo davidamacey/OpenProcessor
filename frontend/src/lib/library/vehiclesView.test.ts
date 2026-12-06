@@ -3,21 +3,13 @@ import { sortOf, vehicleDetail, vehiclePath } from './vehiclesView';
 
 describe('the facts under a vehicle', () => {
   it('counts the photos and says when the vehicle was last seen', () => {
-    expect(
-      vehicleDetail({ count: 12, count_capped: false, last_seen: '2024-06-03' }),
-    ).toBe('12 photos · last seen Jun 3, 2024');
+    expect(vehicleDetail({ photo_count: 12, last_seen: '2024-06-03' })).toBe(
+      '12 photos · last seen Jun 3, 2024',
+    );
   });
 
   it('says one photo in the singular and leaves out a date nobody has', () => {
-    expect(vehicleDetail({ count: 1, count_capped: false, last_seen: null })).toBe(
-      '1 photo',
-    );
-  });
-
-  it('shows a capped count as more than the cap', () => {
-    expect(vehicleDetail({ count: 10000, count_capped: true, last_seen: null })).toMatch(
-      /^10,000\+ photos$/,
-    );
+    expect(vehicleDetail({ photo_count: 1, last_seen: null })).toBe('1 photo');
   });
 });
 

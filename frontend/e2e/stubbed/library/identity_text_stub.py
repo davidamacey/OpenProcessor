@@ -5,9 +5,8 @@ lists, the Vehicles page and one vehicle's photos. Shaped like the wire models' 
 `IdentityTextPolicy`, `IdentityTextWords`).
 
 `serve_plates(stub)` serves the viewer (`viewer_stub.serve_viewer`) and this module's routes on top
-of it, and returns the `Plates` a test reads and changes. The vehicles routes are the contract
-the plate plan asks for (a cursor page like the things page); re-point them when lane c-p18l2a
-publishes the real models.
+of it, and returns the `Plates` a test reads and changes. The vehicles routes answer the
+generated models `Vehicle`, `VehiclePage` and `VehiclePhotos`.
 """
 
 from __future__ import annotations
@@ -54,14 +53,16 @@ def reading(
 
 
 def vehicle(vehicle_id: str, text: str, count: int, last_seen: str | None = '2024-06-03') -> dict:
-    return {
-        'vehicle_id': vehicle_id,
-        'text': text,
-        'count': count,
-        'count_capped': False,
-        'last_seen': last_seen,
-        'cover_url': f'{LIBRARY_PREFIX}/library/photos/cover-{vehicle_id}/thumbnail',
-    }
+    return library_model(
+        'Vehicle',
+        vehicle_id=vehicle_id,
+        text=text,
+        photo_count=count,
+        first_seen=last_seen,
+        last_seen=last_seen,
+        cover_image_id=f'cover-{vehicle_id}',
+        cover_thumbnail_url=f'{LIBRARY_PREFIX}/images/cover-{vehicle_id}/thumbnail',
+    )
 
 
 def default_vehicles() -> list[dict[str, Any]]:
@@ -225,12 +226,14 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
         if q.get('sort', ['count'])[0] == 'last_seen':
             rows.sort(key=lambda r: r['last_seen'] or '', reverse=True)
         else:
-            rows.sort(key=lambda r: r['count'], reverse=True)
+            rows.sort(key=lambda r: r['photo_count'], reverse=True)
         start = int(q.get('cursor', ['0'])[0])
         size = p.page_size or int(q.get('limit', ['100'])[0])
         chunk = rows[start : start + size]
         end = start + len(chunk)
-        return {'items': chunk, 'next_cursor': str(end) if end < len(rows) else None}
+        return library_model(
+            'VehiclePage', vehicles=chunk, next_cursor=str(end) if end < len(rows) else None
+        )
 
     def one(_r: Any, m: Any) -> Any:
         return next(r for r in p.vehicles if r['vehicle_id'] == m.group(1))
@@ -240,15 +243,16 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
         q = _query(request)
         start = int(q.get('cursor', ['0'])[0])
         limit = int(q.get('limit', ['100'])[0])
-        end = min(row['count'], start + limit)
-        return {
-            'next_cursor': str(end) if end < row['count'] else None,
-            'total': row['count'],
-            'total_capped': False,
-            'total_unknown': False,
-            'bucket': '',
-            'photos': [tile('2024-06', i, 'June 2024') for i in range(start, end)],
-        }
+        end = min(row['photo_count'], start + limit)
+        return library_model(
+            'VehiclePhotos',
+            vehicle_id=row['vehicle_id'],
+            next_cursor=str(end) if end < row['photo_count'] else None,
+            photos=[
+                library_model('VehiclePhoto', tile=tile('2024-06', i, 'June 2024'), readings=[])
+                for i in range(start, end)
+            ],
+        )
 
     stub.on('GET', r'/library/vehicles$', listing)
     stub.on('GET', r'/library/vehicles/([^/]+)/photos$', photos)
