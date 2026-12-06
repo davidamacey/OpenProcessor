@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.Photo
+import io.github.davidamacey.cropwright.core.PhotoMedia
 import io.github.davidamacey.cropwright.core.PictureKind
 
 private const val NEIGHBOURS_READ_AHEAD = 3
@@ -85,6 +86,7 @@ fun Viewer(
       onFavourite = model::toggleFavourite,
       onInfo = model::openInfo,
       onShowOriginal = model::showOriginal,
+      onPlayMotion = model::playMotion,
       modifier = Modifier.fillMaxSize(),
     )
     if (state.info != InfoState.Hidden) {
@@ -99,7 +101,9 @@ private fun ViewerPage(
   state: ViewerState,
   loader: PictureLoader,
 ) {
-  val original = (state.original as? OriginalState.Ready)?.takeIf { state.photo?.imageId == photo.imageId }
+  val onThisPhoto = state.photo?.imageId == photo.imageId
+  val original = (state.original as? OriginalState.Ready)?.takeIf { onThisPhoto }
+  val motion = (state.motion as? OriginalState.Ready)?.takeIf { onThisPhoto }
   val zoom = remember(photo.imageId) { ZoomState() }
   Box(Modifier.fillMaxSize().zoomable(zoom).testTag("viewer.page")) {
     PictureLayers(
@@ -112,7 +116,11 @@ private fun ViewerPage(
       fallback = PictureKind.THUMBNAIL,
       showFailure = true,
     )
-    if (original != null) {
+    // A video's original is played, never decoded as a picture; a Live Photo plays its motion clip over its still.
+    val clip = if (photo.media == PhotoMedia.VIDEO) original else motion
+    if (clip != null) {
+      VideoPlayer(clip.path, Modifier.fillMaxSize().testTag("viewer.player"))
+    } else if (original != null && photo.media != PhotoMedia.VIDEO) {
       val bitmap by produceState<Bitmap?>(null, original.path) { value = loader.open(original.path) }
       bitmap?.let {
         Image(
@@ -134,6 +142,7 @@ fun ViewerChrome(
   onFavourite: () -> Unit,
   onInfo: () -> Unit,
   onShowOriginal: () -> Unit,
+  onPlayMotion: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier.windowInsetsPadding(WindowInsets.safeDrawing), verticalArrangement = Arrangement.SpaceBetween) {
@@ -168,7 +177,7 @@ fun ViewerChrome(
         )
       }
     }
-    OriginalBar(state, onShowOriginal)
+    OriginalBar(state, onShowOriginal, onPlayMotion)
   }
 }
 
@@ -176,6 +185,7 @@ fun ViewerChrome(
 private fun OriginalBar(
   state: ViewerState,
   onShowOriginal: () -> Unit,
+  onPlayMotion: () -> Unit,
 ) {
   val context = LocalContext.current
   Column(
@@ -186,19 +196,26 @@ private fun OriginalBar(
     when (val original = state.original) {
       OriginalState.Idle -> {
         val info = state.info as? InfoState.Loaded
-        Button(onClick = onShowOriginal, modifier = Modifier.testTag("viewer.original")) {
-          Icon(painterResource(R.drawable.ic_download), contentDescription = null)
-          Text(
-            text =
-              info?.let {
-                stringResource(
-                  R.string.viewer_show_original_size,
-                  Formatter.formatFileSize(context, it.info.fileSizeBytes.toLong()),
-                )
-              }
-                ?: stringResource(R.string.viewer_show_original),
-            modifier = Modifier.padding(start = 8.dp),
-          )
+        if (state.photo?.media == PhotoMedia.VIDEO) {
+          Button(onClick = onShowOriginal, modifier = Modifier.testTag("viewer.play")) {
+            Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null)
+            Text(stringResource(R.string.viewer_play_video), Modifier.padding(start = 8.dp))
+          }
+        } else {
+          Button(onClick = onShowOriginal, modifier = Modifier.testTag("viewer.original")) {
+            Icon(painterResource(R.drawable.ic_download), contentDescription = null)
+            Text(
+              text =
+                info?.let {
+                  stringResource(
+                    R.string.viewer_show_original_size,
+                    Formatter.formatFileSize(context, it.info.fileSizeBytes.toLong()),
+                  )
+                }
+                  ?: stringResource(R.string.viewer_show_original),
+              modifier = Modifier.padding(start = 8.dp),
+            )
+          }
         }
       }
 
@@ -248,6 +265,41 @@ private fun OriginalBar(
         }
         Button(onClick = onShowOriginal) { Text(stringResource(R.string.try_again)) }
       }
+    }
+    if (state.photo?.media == PhotoMedia.LIVE) MotionBar(state.motion, onPlayMotion)
+  }
+}
+
+/** A Live Photo's motion clip: the button that fetches and plays it, its progress, or why it did not come. */
+@Composable
+private fun MotionBar(
+  motion: OriginalState,
+  onPlayMotion: () -> Unit,
+) {
+  when (motion) {
+    OriginalState.Idle -> {
+      Button(onClick = onPlayMotion, modifier = Modifier.testTag("viewer.motion")) {
+        Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null)
+        Text(stringResource(R.string.viewer_play_live), Modifier.padding(start = 8.dp))
+      }
+    }
+
+    is OriginalState.Loading -> {
+      Text(
+        stringResource(R.string.viewer_motion_loading),
+        color = Color.White,
+        modifier = Modifier.testTag("viewer.motion.loading"),
+      )
+      LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+
+    is OriginalState.Ready -> {}
+
+    is OriginalState.Failed -> {
+      Surface(color = MaterialTheme.colorScheme.errorContainer) {
+        Text(motion.sentence.resolve(), modifier = Modifier.padding(8.dp).testTag("viewer.motion.failed"))
+      }
+      Button(onClick = onPlayMotion) { Text(stringResource(R.string.try_again)) }
     }
   }
 }

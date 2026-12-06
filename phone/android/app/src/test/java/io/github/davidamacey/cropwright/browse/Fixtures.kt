@@ -13,6 +13,7 @@ fun photo(
   hdr: PhotoHdr? = null,
   favourite: Boolean = false,
   takenLocal: String? = "2026-11-02T10:00:00",
+  media: PhotoMedia = PhotoMedia.PHOTO,
 ) = Photo(
   imageId = id,
   aspect = 1.5,
@@ -21,8 +22,8 @@ fun photo(
   takenUtc = null,
   favourite = favourite,
   inTimeline = true,
-  media = PhotoMedia.PHOTO,
-  durationS = null,
+  media = media,
+  durationS = if (media == PhotoMedia.VIDEO) 12.0 else null,
   stackId = null,
   stackPick = null,
   badges = emptyList(),

@@ -46,6 +46,9 @@
     <string name="viewer_show_original_size">Show original (%1$s)</string>
     <string name="viewer_original_loading">Downloading the original: %1$s</string>
     <string name="viewer_original_loading_of">Downloading the original: %1$s of %2$s</string>
+    <string name="viewer_play_video">Play video</string>
+    <string name="viewer_play_live">Play Live Photo</string>
+    <string name="viewer_motion_loading">Downloading the Live Photo\'s motion</string>
     <string name="viewer_original_shown">Original shown (%1$s)</string>
 
     <string name="info_title">Photo info</string>
