@@ -230,9 +230,10 @@ def test_an_item_mode_page_reads_the_items_by_their_key_and_the_chain_by_item_ke
 
     plan = _explain(conn, sql, {**where.params, **binder.params}, project)
 
-    # the page is newest first by item_key: the items and their region results are read in key
-    # order through their primary keys and merged, so the first 51 matches end the read
-    assert 'Index Scan Backward using pk_item_state' in plan, plan
+    # the page is newest first by item_key: the project's items (``ix_item_state_project_key``, revision
+    # 0055: its own key range, not every project's) and their region results are read in key order and
+    # merged, so the first 51 matches end the read
+    assert 'Index Scan Backward using ix_item_state_project_key' in plan, plan
     assert re.search(r'Index (Only )?Scan (Backward )?using pk_item_region_results', plan), plan
     assert 'Seq Scan' not in plan, plan
     assert 'Sort' not in plan, plan

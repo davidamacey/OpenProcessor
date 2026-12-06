@@ -445,7 +445,7 @@ def big_project(pg: Any) -> uuid.UUID:
     return project
 
 
-def test_the_cohort_page_walks_the_item_state_primary_key_in_order(
+def test_the_cohort_page_walks_the_projects_item_state_keys_in_order(
     pg: Any, big_project: uuid.UUID
 ) -> None:
     # the planner's own choice, no setting touched, at a size where a scan of the table would show
@@ -456,7 +456,9 @@ def test_the_cohort_page_walks_the_item_state_primary_key_in_order(
         sql = sql.replace(':after', '0').replace(':limit', str(holdout_repo.COHORT_PAGE))
         plan = _plan(conn, sql.replace(':no_class', '-1'))
     assert 'Seq Scan' not in plan, plan
-    assert 'pk_item_state' in plan, plan
+    # ``ix_item_state_project_key`` (revision 0055): the project's own keys in order, where the primary key
+    # walked every project's keys and filtered the others away
+    assert 'ix_item_state_project_key' in plan, plan
     assert 'Sort' not in plan, 'the page is in key order from the index, not sorted'
 
 

@@ -132,6 +132,15 @@ def test_the_storyboard_attempts_are_read_by_the_idempotency_key_index(planner) 
     conn, base = planner
     project = base['p']
     with conn.transaction(force_rollback=True):
+        # a library's jobs table holds its finished jobs of every kind (the gate's library holds almost none, and
+        # a table of a few rows is read whole by design); a tenth of them storyboards, each with its key
+        conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, idempotency_key, '
+            "finished_at) SELECT %s, CASE WHEN g %% 10 = 0 THEN 'library_video_storyboard' ELSE 'library_places' "
+            "END, 'library', 'completed', interval '1 hour', 'system', 'video-storyboard:' || g || ':abc:0', now() "
+            'FROM generate_series(1, 20000) g',
+            (project,),
+        )
         conn.execute('ANALYZE jobs')
         rows = app_explain(
             conn,

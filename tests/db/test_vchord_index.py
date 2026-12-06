@@ -150,7 +150,13 @@ def test_the_prefiltered_search_carries_the_filter_as_a_subplan_on_the_index_sca
     scan = plan.split(f'Index Scan using {index_name(item_index)}', 1)
     assert len(scan) == 2, plan
     assert re.search(r'Filter: .*SubPlan', scan[1]), plan
-    assert 'pk_item_state' in scan[1], plan  # the subplan probes the filter's table by key
+    # the subplan probes the filter's table by key, one row: VectorChord's prefilter is for a filter that is
+    # strict and cheap (https://docs.vectorchord.ai/vectorchord/usage/prefilter.html); ``pk_item_state`` or
+    # ``ix_item_state_project_key`` (project and key, revision 0055) are the same one-row probe
+    assert re.search(
+        r'Index (Only )?Scan using (pk_item_state|ix_item_state_project_key)', scan[1]
+    ), plan
+    assert 'item_key = v.subject_key' in scan[1], plan
 
 
 def test_the_near_duplicate_knn_uses_the_vchordrq_index(

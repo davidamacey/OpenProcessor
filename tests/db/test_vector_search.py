@@ -330,7 +330,7 @@ def test_clearing_the_box_vectors_of_items_finds_the_boxes_by_item_and_the_vecto
 @pytest.mark.parametrize(
     ('target', 'index'),
     [
-        (Target.ITEM, 'pk_item_state'),
+        (Target.ITEM, 'ix_item_state_project_key'),  # the project's key range (revision 0055)
         (Target.BOX, 'ix_box_state_box_key'),
         (Target.FRAME, 'ix_photos_project_photo'),
     ],
