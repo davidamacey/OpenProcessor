@@ -173,6 +173,8 @@ _UNGATED_REGION_ROUTES = frozenset(
         '/ingest/region_drain',
         # a library route: it reads the named face regions photo files carry, with no region profile
         '/library/people/import_regions',
+        # a library route: a country's holiday regions (ISO 3166-2 subdivisions), not image regions
+        '/library/holiday-countries/{country}/regions',
     }
 )
 
