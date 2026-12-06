@@ -95,11 +95,14 @@ source_roots_facts() {
 # (source_roots_facts output).
 source_roots_overlay() {
     local roots="$1" facts="$2" svc py keys alias host aliases="" engine_roots
-    engine_roots="$(IFS=:; echo "${SOURCE_ROOTS_ENGINE_BASE[*]}"):${SOURCE_ROOTS_PY_TARGET}"
+    engine_roots="$(
+        IFS=:
+        echo "${SOURCE_ROOTS_ENGINE_BASE[*]}"
+    ):${SOURCE_ROOTS_PY_TARGET}"
     while IFS=$'\t' read -r alias host; do
         aliases+="${aliases:+,}${alias}=/data/${alias}"
         engine_roots+=":/data/${alias}"
-    done <<<"$roots"
+    done <<< "$roots"
     printf '%s\n' \
         "# Written by scripts/lib/source_roots.sh (the installer and ./openprocessor start); do not edit." \
         "# The extra source roots of OP_SOURCE_EXTRA_ROOTS, mounted read-only into every service that mounts the" \
@@ -121,8 +124,8 @@ source_roots_overlay() {
             if [[ "$keys" == 1 ]]; then
                 printf '      - type: bind\n        source: "%s"\n        target: "%s/%s"\n        read_only: true\n' "$host" "$SOURCE_ROOTS_KEYS_DIR" "$alias"
             fi
-        done <<<"$roots"
-    done <<<"$facts"
+        done <<< "$roots"
+    done <<< "$facts"
 }
 
 # source_roots_write DIR: writes DIR/docker-compose.source-roots.yml from OP_SOURCE_EXTRA_ROOTS of DIR/.env and
@@ -142,14 +145,18 @@ source_roots_write() {
         return 1
     fi
     roots="$(source_roots_list "$value")" || return 1
-    json="$(dc --profile '*' config --format json)" || { log_error "compose config failed; the extra source roots were not written"; return 1; }
+    json="$(dc --profile '*' config --format json)" || {
+        log_error "compose config failed; the extra source roots were not written"; return 1
+    }
     facts="$(source_roots_facts "$json")"
-    if ! grep -q "^[^[:space:]]*[[:space:]]1[[:space:]]" <<<"$facts"; then
+    if ! grep -q "^[^[:space:]]*[[:space:]]1[[:space:]]" <<< "$facts"; then
         log_error "no service mounts ${SOURCE_ROOTS_PY_TARGET} in the compose configuration; the extra source roots have nowhere to go"
         return 1
     fi
     tmp="$(mktemp "${dir}/${SOURCE_ROOTS_OVERLAY}.XXXXXX")" || return 1
-    source_roots_overlay "$roots" "$facts" > "$tmp" || { rm -f "$tmp"; return 1; }
+    source_roots_overlay "$roots" "$facts" > "$tmp" || {
+        rm -f "$tmp"; return 1
+    }
     chmod 644 "$tmp"
     mv -f "$tmp" "${dir}/${SOURCE_ROOTS_OVERLAY}"
 }

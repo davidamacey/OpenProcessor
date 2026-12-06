@@ -30,21 +30,33 @@ COMPOSE_PROJECT=""
 ONLY=""
 
 usage() { sed -n '2,/^set -e/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
-die() { echo "error: $*" >&2; exit 2; }
+die() {
+    echo "error: $*" >&2; exit 2
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --project) PROJECT="${2:?--project needs a slug}"; shift 2 ;;
-        --rows) ROWS="${2:?--rows needs a number}"; shift 2 ;;
-        --compose-project) COMPOSE_PROJECT="${2:?--compose-project needs a name}"; shift 2 ;;
-        --only) ONLY="${2:?--only needs a part}"; shift 2 ;;
-        -h|--help) usage; exit 0 ;;
+        --project)
+            PROJECT="${2:?--project needs a slug}"; shift 2
+            ;;
+        --rows)
+            ROWS="${2:?--rows needs a number}"; shift 2
+            ;;
+        --compose-project)
+            COMPOSE_PROJECT="${2:?--compose-project needs a name}"; shift 2
+            ;;
+        --only)
+            ONLY="${2:?--only needs a part}"; shift 2
+            ;;
+        -h | --help)
+            usage; exit 0
+            ;;
         *) die "unknown argument: $1" ;;
     esac
 done
 
 [[ -n "$PROJECT" ]] || die "--project is required"
-case "$ONLY" in ""|seed|rebuild|load|plans|schema) ;; *) die "--only: one of seed rebuild load plans schema" ;; esac
+case "$ONLY" in "" | seed | rebuild | load | plans | schema) ;; *) die "--only: one of seed rebuild load plans schema" ;; esac
 
 wanted() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -86,7 +98,9 @@ if wanted plans; then
     mapfile -t FILES < <("$PYTHON" "$HERE/ch2_seed_rows.py" --list-seed-tests)
     [[ "${#FILES[@]}" -gt 0 ]] || die "no listed plan-test file reads the seeded project"
     for f in "${FILES[@]}"; do
-        [[ -f "$ROOT/$f" ]] || { echo "error: $f is listed in ch2_plan_tests.txt but missing" >&2; exit 1; }
+        [[ -f "$ROOT/$f" ]] || {
+            echo "error: $f is listed in ch2_plan_tests.txt but missing" >&2; exit 1
+        }
     done
     cd "$ROOT"
     OP_CH2_SEED_PROJECT="$PROJECT" OP_CH2_SEED_DATABASE="${OP_DB_NAME:-openprocessor}" \

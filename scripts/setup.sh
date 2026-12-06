@@ -85,7 +85,7 @@ SHOW_CURATION_NEXT_STEPS=false
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --yes|-y)
+            --yes | -y)
                 AUTO_YES=true
                 shift
                 ;;
@@ -117,7 +117,7 @@ parse_args() {
                 SHOW_CURATION_NEXT_STEPS=true
                 shift
                 ;;
-            --help|-h)
+            --help | -h)
                 show_help
                 exit 0
                 ;;
@@ -210,7 +210,7 @@ build_docker_images() {
     # Fall back to building from Dockerfiles if pull fails (e.g., first release,
     # no internet, or user wants a custom build).
     log_step "Pulling pre-built images from Docker Hub..."
-    if dc pull api api-py triton-server 2>/dev/null; then
+    if dc pull api api-py triton-server 2> /dev/null; then
         log_success "Pre-built images pulled from Docker Hub"
         return 0
     else
@@ -318,7 +318,7 @@ generate_configs_step() {
     print_section "Generating Configuration"
 
     # Generate Triton model configs
-    export GPU_PROFILE="$SELECTED_PROFILE"  # the host-side export reads it for the TensorRT build target
+    export GPU_PROFILE="$SELECTED_PROFILE" # the host-side export reads it for the TensorRT build target
     generate_all_configs "$SELECTED_PROFILE" "$GPU_ID"
 
     # Generate .env file (G-04: never overwrites an existing one unless
@@ -338,7 +338,7 @@ write_triton_cards_overlay() {
     ids="$(env_port TRITON_GPU_ID 0)"
     [[ "$ids" == *,* ]] || return 0
     command -v nvidia-smi &> /dev/null || return 0
-    topo="$(nvidia-smi topo -m 2>/dev/null)" || return 0
+    topo="$(nvidia-smi topo -m 2> /dev/null)" || return 0
     if out="$(gpu_triton_cards_overlay "$ids" "$topo")"; then
         printf '%s\n' "$out" > "$overlay"
         log_info "One Triton server per card: ${overlay##*/} (TRITON_GPU_ID=${ids})"

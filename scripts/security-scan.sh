@@ -61,7 +61,7 @@ print_header() {
 # =============================================================================
 
 command_exists() {
-    command -v "$1" >/dev/null 2>&1
+    command -v "$1" > /dev/null 2>&1
 }
 
 install_trivy() {
@@ -233,8 +233,8 @@ scan_trivy() {
         "${image}"
 
     # Generate table format
-    trivy convert --format table --output "${txt_output}" "${json_output}" 2>/dev/null || \
-        trivy image --severity "${SEVERITY_THRESHOLD},HIGH,CRITICAL" --format table --output "${txt_output}" "${image}"
+    trivy convert --format table --output "${txt_output}" "${json_output}" 2> /dev/null \
+        || trivy image --severity "${SEVERITY_THRESHOLD},HIGH,CRITICAL" --format table --output "${txt_output}" "${image}"
 
     print_success "Trivy reports generated:"
     print_info "  - JSON: ${json_output}"
@@ -337,7 +337,7 @@ scan_component() {
     echo ""
 
     # Check if image exists locally
-    if ! docker image inspect "${image}" >/dev/null 2>&1; then
+    if ! docker image inspect "${image}" > /dev/null 2>&1; then
         print_warning "Image not found locally: ${image}"
         print_info "Building image first..."
 
@@ -527,11 +527,11 @@ main() {
             install_all_tools
             exit 0
             ;;
-        help|--help|-h)
+        help | --help | -h)
             show_usage
             exit 0
             ;;
-        api|triton)
+        api | triton)
             # Check required tools
             install_trivy
             install_grype

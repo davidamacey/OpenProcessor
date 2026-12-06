@@ -204,8 +204,8 @@ export_paddleocr() {
     "$script" all 2>&1 | tee /tmp/export_paddleocr.log
 
     # Verify both plan files exist (pipeline exit code can be masked by tee)
-    if [[ -f "$det_plan" ]] && [[ -s "$det_plan" ]] && \
-       [[ -f "$rec_plan" ]] && [[ -s "$rec_plan" ]]; then
+    if [[ -f "$det_plan" ]] && [[ -s "$det_plan" ]] \
+        && [[ -f "$rec_plan" ]] && [[ -s "$rec_plan" ]]; then
         log_success "PaddleOCR models exported"
         return 0
     fi
@@ -271,7 +271,7 @@ export_pe() {
     # Text tower: a parity-gated TensorRT FP16 plan served by Triton as pe_text_encoder. A failure here is a
     # warning: the image tower above (embeddings, near-dup, clustering) does not need it, only text queries do.
     if ! run_in_export_container python /app/export/export_pe_text_encoder.py \
-            --install-triton --models-dir /app/models 2>&1 | tee /tmp/export_pe_text.log; then
+        --install-triton --models-dir /app/models 2>&1 | tee /tmp/export_pe_text.log; then
         log_warn "PE-Core text tower export failed -- semantic-search text queries will fail until it is built"
         log_info "Check log: /tmp/export_pe_text.log"
     fi

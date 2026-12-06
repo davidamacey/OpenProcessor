@@ -19,11 +19,11 @@ set -eu
 # These names were renamed to OP_CROPWRIGHT_*. A leftover one would be ignored and the
 # service would quietly run on defaults, so refuse to start instead.
 for retired in IMAGE BIND_ADDRESS PORT INGEST_MAX_REQUEST_MB DATASET_UPLOAD_MAX_MB; do
-  eval "value=\${CROPWRIGHT_${retired}-}"
-  if [ -n "$value" ]; then
-    echo "[entrypoint] CROPWRIGHT_${retired} was renamed to OP_CROPWRIGHT_${retired}: update .env" >&2
-    exit 2
-  fi
+    eval "value=\${CROPWRIGHT_${retired}-}"
+    if [ -n "$value" ]; then
+        echo "[entrypoint] CROPWRIGHT_${retired} was renamed to OP_CROPWRIGHT_${retired}: update .env" >&2
+        exit 2
+    fi
 done
 
 TARGET_URL="${PUBLIC_TRITON_API_URL-}"
@@ -31,8 +31,8 @@ TARGET_URL="${PUBLIC_TRITON_API_URL-}"
 # JS string literal through sed, so it is restricted to characters that are
 # inert in both (no `&`, `|`, quotes or whitespace).
 if [ -n "$TARGET_URL" ] && ! printf '%s' "$TARGET_URL" | grep -Eq '^https?://[][A-Za-z0-9.:/_-]+$'; then
-  echo "[entrypoint] PUBLIC_TRITON_API_URL must be empty or http(s)://host[:port][/path] using only A-Za-z0-9.:/_-[], got: $TARGET_URL" >&2
-  exit 1
+    echo "[entrypoint] PUBLIC_TRITON_API_URL must be empty or http(s)://host[:port][/path] using only A-Za-z0-9.:/_-[], got: $TARGET_URL" >&2
+    exit 1
 fi
 
 # Unlike the API URL, an EMPTY prefix is never valid — it would produce
@@ -44,8 +44,8 @@ case "$API_PREFIX" in /*) ;; *) API_PREFIX="/$API_PREFIX" ;; esac
 API_PREFIX="${API_PREFIX%/}"
 # Also substituted into JS strings and an nginx regex `location`.
 if ! printf '%s' "$API_PREFIX" | grep -Eq '^/[A-Za-z0-9/_-]+$'; then
-  echo "[entrypoint] PUBLIC_API_PREFIX must be a non-empty path of A-Za-z0-9/_-, got: $API_PREFIX" >&2
-  exit 1
+    echo "[entrypoint] PUBLIC_API_PREFIX must be a non-empty path of A-Za-z0-9/_-, got: $API_PREFIX" >&2
+    exit 1
 fi
 
 # Where nginx proxies API_PREFIX/* to — the OpenProcessor API container,
@@ -53,24 +53,28 @@ fi
 # http(s)://host[:port] so it can't break out of the sed below.
 API_UPSTREAM="${API_UPSTREAM:-http://op-api:8000}"
 case "$API_UPSTREAM" in
-  http://*|https://*) ;;
-  *) echo "[entrypoint] API_UPSTREAM must be http(s)://host[:port], got: $API_UPSTREAM" >&2; exit 1 ;;
+    http://* | https://*) ;;
+    *)
+        echo "[entrypoint] API_UPSTREAM must be http(s)://host[:port], got: $API_UPSTREAM" >&2; exit 1
+        ;;
 esac
 if printf '%s' "$API_UPSTREAM" | grep -q '[^A-Za-z0-9.:/_-]'; then
-  echo "[entrypoint] API_UPSTREAM contains unsupported characters: $API_UPSTREAM" >&2
-  exit 1
+    echo "[entrypoint] API_UPSTREAM contains unsupported characters: $API_UPSTREAM" >&2
+    exit 1
 fi
 
 # Where nginx proxies /OpenProcessor/ (the one docs site) to. Same shape
 # and validation as API_UPSTREAM.
 DOCS_UPSTREAM="${DOCS_UPSTREAM:-http://docs:8080}"
 case "$DOCS_UPSTREAM" in
-  http://*|https://*) ;;
-  *) echo "[entrypoint] DOCS_UPSTREAM must be http(s)://host[:port], got: $DOCS_UPSTREAM" >&2; exit 1 ;;
+    http://* | https://*) ;;
+    *)
+        echo "[entrypoint] DOCS_UPSTREAM must be http(s)://host[:port], got: $DOCS_UPSTREAM" >&2; exit 1
+        ;;
 esac
 if printf '%s' "$DOCS_UPSTREAM" | grep -q '[^A-Za-z0-9.:/_-]'; then
-  echo "[entrypoint] DOCS_UPSTREAM contains unsupported characters: $DOCS_UPSTREAM" >&2
-  exit 1
+    echo "[entrypoint] DOCS_UPSTREAM contains unsupported characters: $DOCS_UPSTREAM" >&2
+    exit 1
 fi
 
 # Deployment-owned upload/body-size cap (docs/design/
@@ -82,10 +86,10 @@ fi
 # it's interpolated directly into nginx config.
 INGEST_MAX_REQUEST_MB="${OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB:-256}"
 case "$INGEST_MAX_REQUEST_MB" in
-  ''|*[!0-9]*)
-    echo "[entrypoint] OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB must be a positive integer, got: $INGEST_MAX_REQUEST_MB" >&2
-    exit 1
-    ;;
+    '' | *[!0-9]*)
+        echo "[entrypoint] OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB must be a positive integer, got: $INGEST_MAX_REQUEST_MB" >&2
+        exit 1
+        ;;
 esac
 
 # The dataset-archive upload cap (W10 `POST .../datasets/uploads`):
@@ -93,10 +97,10 @@ esac
 # window.__CROPWRIGHT_DATASET_UPLOAD_MAX_MB__ for the client's pre-check.
 DATASET_UPLOAD_MAX_MB="${OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB:-2048}"
 case "$DATASET_UPLOAD_MAX_MB" in
-  ''|*[!0-9]*)
-    echo "[entrypoint] OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB must be a positive integer, got: $DATASET_UPLOAD_MAX_MB" >&2
-    exit 1
-    ;;
+    '' | *[!0-9]*)
+        echo "[entrypoint] OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB must be a positive integer, got: $DATASET_UPLOAD_MAX_MB" >&2
+        exit 1
+        ;;
 esac
 
 # Gateway mode: serve the monitoring UIs under sub-paths of this one origin.
@@ -108,40 +112,41 @@ TLS_SNIPPET=/etc/nginx/snippets/tls.conf
 CSP_SNIPPET=/etc/nginx/snippets/csp.conf
 GATEWAY_ON=0
 case "$(printf '%s' "${OP_GATEWAY_SUBPATHS:-}" | tr 'A-Z' 'a-z')" in
-  1|true|yes|on) GATEWAY_ON=1 ;;
-  ''|0|false|no|off) ;;
-  *)
-    echo "[entrypoint] OP_GATEWAY_SUBPATHS must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_GATEWAY_SUBPATHS}" >&2
-    exit 1
-    ;;
+    1 | true | yes | on) GATEWAY_ON=1 ;;
+    '' | 0 | false | no | off) ;;
+    *)
+        echo "[entrypoint] OP_GATEWAY_SUBPATHS must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_GATEWAY_SUBPATHS}" >&2
+        exit 1
+        ;;
 esac
 
 # A UI upstream is a bare compose service name over plain http: no IP, no
 # dotted name, no path. That is what keeps the gateway from proxying to
 # anything outside the compose network.
 gateway_upstream() {
-  var="$1"; value="$2"
-  if ! printf '%s' "$value" | grep -Eq '^http://[a-z][a-z0-9-]*:[0-9]{1,5}$'; then
-    echo "[entrypoint] $var must be http://<compose-service-name>:<port> (single-label name, no IP or path), got: $value" >&2
-    exit 1
-  fi
-  printf '%s' "$value"
+    var="$1"
+    value="$2"
+    if ! printf '%s' "$value" | grep -Eq '^http://[a-z][a-z0-9-]*:[0-9]{1,5}$'; then
+        echo "[entrypoint] $var must be http://<compose-service-name>:<port> (single-label name, no IP or path), got: $value" >&2
+        exit 1
+    fi
+    printf '%s' "$value"
 }
 
 mkdir -p "$GATEWAY_DIR"
 rm -f "$GATEWAY_DIR/gateway-subpaths.conf"
 if [ "$GATEWAY_ON" != 1 ]; then
-  # Off: these paths are not the SPA's. Without this, `try_files` would answer a
-  # /grafana/ link with the app shell (200) as if something were served there.
-  for sub in grafana prometheus mlflow; do
-    printf 'location ^~ /%s/ {\n    return 404;\n}\nlocation = /%s {\n    return 404;\n}\n' "$sub" "$sub"
-  done > "$GATEWAY_DIR/gateway-subpaths.conf"
+    # Off: these paths are not the SPA's. Without this, `try_files` would answer a
+    # /grafana/ link with the app shell (200) as if something were served there.
+    for sub in grafana prometheus mlflow; do
+        printf 'location ^~ /%s/ {\n    return 404;\n}\nlocation = /%s {\n    return 404;\n}\n' "$sub" "$sub"
+    done > "$GATEWAY_DIR/gateway-subpaths.conf"
 else
-  GRAFANA_UPSTREAM="$(gateway_upstream GRAFANA_UPSTREAM "${GRAFANA_UPSTREAM:-http://grafana:3000}")"
-  PROMETHEUS_UPSTREAM="$(gateway_upstream PROMETHEUS_UPSTREAM "${PROMETHEUS_UPSTREAM:-http://prometheus:9090}")"
-  MLFLOW_UPSTREAM="$(gateway_upstream MLFLOW_UPSTREAM "${MLFLOW_UPSTREAM:-http://curation-mlflow:5000}")"
-  sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g; s|__API_PREFIX__|${API_PREFIX}|g" \
-    "$GATEWAY_SNIPPET" > "$GATEWAY_DIR/gateway-subpaths.conf"
+    GRAFANA_UPSTREAM="$(gateway_upstream GRAFANA_UPSTREAM "${GRAFANA_UPSTREAM:-http://grafana:3000}")"
+    PROMETHEUS_UPSTREAM="$(gateway_upstream PROMETHEUS_UPSTREAM "${PROMETHEUS_UPSTREAM:-http://prometheus:9090}")"
+    MLFLOW_UPSTREAM="$(gateway_upstream MLFLOW_UPSTREAM "${MLFLOW_UPSTREAM:-http://curation-mlflow:5000}")"
+    sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g; s|__API_PREFIX__|${API_PREFIX}|g" \
+        "$GATEWAY_SNIPPET" > "$GATEWAY_DIR/gateway-subpaths.conf"
 fi
 
 # --- The edge: TLS listener, trusted proxies, HSTS and the content security policy -------------
@@ -155,41 +160,41 @@ rm -f "$EDGE_DIR"/listen.conf "$EDGE_DIR"/real-ip.conf "$EDGE_DIR"/hsts.conf "$E
 # A certificate and its key are both mounted, or neither: half a pair is a mistake, not a plain install.
 # A folder this user cannot read hides a pair that may be there: refuse, never fall back to plain http.
 if [ -d "$TLS_SRC" ] && { [ ! -r "$TLS_SRC" ] || [ ! -x "$TLS_SRC" ]; }; then
-  echo "[entrypoint] $TLS_SRC is not readable by uid $(id -u): make secrets/tls mode 755 on the host and its files 644" >&2
-  exit 1
+    echo "[entrypoint] $TLS_SRC is not readable by uid $(id -u): make secrets/tls mode 755 on the host and its files 644" >&2
+    exit 1
 fi
 TLS_ON=0
 if [ -s "$TLS_SRC/fullchain.pem" ] && [ -s "$TLS_SRC/privkey.pem" ]; then
-  TLS_ON=1
+    TLS_ON=1
 elif [ -s "$TLS_SRC/fullchain.pem" ] || [ -s "$TLS_SRC/privkey.pem" ]; then
-  echo "[entrypoint] $TLS_SRC needs both fullchain.pem and privkey.pem (or neither, for plain HTTP)" >&2
-  exit 1
+    echo "[entrypoint] $TLS_SRC needs both fullchain.pem and privkey.pem (or neither, for plain HTTP)" >&2
+    exit 1
 fi
 if [ "$TLS_ON" = 1 ]; then
-  cp "$TLS_SNIPPET" "$EDGE_DIR/listen.conf"
+    cp "$TLS_SNIPPET" "$EDGE_DIR/listen.conf"
 else
-  printf 'listen 8080;\n' > "$EDGE_DIR/listen.conf"
+    printf 'listen 8080;\n' > "$EDGE_DIR/listen.conf"
 fi
 
 # HSTS only with a certificate the person supplied: a browser will not let anyone click through the
 # warning of a certificate it knows only from a host under HSTS (OP_TLS_HSTS is false for a self-signed one).
 case "$(printf '%s' "${OP_TLS_HSTS:-}" | tr 'A-Z' 'a-z')" in
-  1|true|yes|on) HSTS_ON=1 ;;
-  ''|0|false|no|off) HSTS_ON=0 ;;
-  *)
-    echo "[entrypoint] OP_TLS_HSTS must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_TLS_HSTS}" >&2
-    exit 1
-    ;;
+    1 | true | yes | on) HSTS_ON=1 ;;
+    '' | 0 | false | no | off) HSTS_ON=0 ;;
+    *)
+        echo "[entrypoint] OP_TLS_HSTS must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_TLS_HSTS}" >&2
+        exit 1
+        ;;
 esac
 if [ "$HSTS_ON" = 1 ] && [ "$TLS_ON" != 1 ]; then
-  echo "[entrypoint] OP_TLS_HSTS is on but no certificate is mounted at $TLS_SRC: HSTS over plain HTTP would be ignored and would hide the mistake" >&2
-  exit 1
+    echo "[entrypoint] OP_TLS_HSTS is on but no certificate is mounted at $TLS_SRC: HSTS over plain HTTP would be ignored and would hide the mistake" >&2
+    exit 1
 fi
 : > "$EDGE_DIR/hsts.conf"
 if [ "$HSTS_ON" = 1 ]; then
-  # No includeSubDomains and no preload: this host's other names are not ours to commit.
-  # https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html
-  printf 'add_header Strict-Transport-Security "max-age=31536000" always;\n' > "$EDGE_DIR/hsts.conf"
+    # No includeSubDomains and no preload: this host's other names are not ours to commit.
+    # https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html
+    printf 'add_header Strict-Transport-Security "max-age=31536000" always;\n' > "$EDGE_DIR/hsts.conf"
 fi
 
 # The operator's reverse proxies in front of this nginx (Caddy, Tailscale Serve): the address in their
@@ -199,17 +204,17 @@ fi
 REAL_IP=""
 proxies="$(printf '%s' "${OP_TRUSTED_PROXIES:-}" | tr ',' ' ')"
 if [ -n "$proxies" ]; then
-  for proxy in $proxies; do
-    # An address, a CIDR range or a host name (nginx 1.13.1 resolves it at start): nothing else may
-    # reach the configuration file.
-    if ! printf '%s' "$proxy" | grep -Eq '^([0-9A-Fa-f:.]+(/[0-9]{1,3})?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$'; then
-      echo "[entrypoint] OP_TRUSTED_PROXIES entries must be an address, a CIDR range or a host name, got: $proxy" >&2
-      exit 1
-    fi
-    REAL_IP="${REAL_IP}set_real_ip_from ${proxy};
+    for proxy in $proxies; do
+        # An address, a CIDR range or a host name (nginx 1.13.1 resolves it at start): nothing else may
+        # reach the configuration file.
+        if ! printf '%s' "$proxy" | grep -Eq '^([0-9A-Fa-f:.]+(/[0-9]{1,3})?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$'; then
+            echo "[entrypoint] OP_TRUSTED_PROXIES entries must be an address, a CIDR range or a host name, got: $proxy" >&2
+            exit 1
+        fi
+        REAL_IP="${REAL_IP}set_real_ip_from ${proxy};
 "
-  done
-  REAL_IP="${REAL_IP}real_ip_header X-Forwarded-For;
+    done
+    REAL_IP="${REAL_IP}real_ip_header X-Forwarded-For;
 real_ip_recursive on;
 "
 fi
@@ -219,13 +224,15 @@ printf '%s' "$REAL_IP" > "$EDGE_DIR/real-ip.conf"
 # (served here): none. The default is the API's own default (OP_MAP_TILE_URL in src/config/curation.py).
 TILE_URL="${OP_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}"
 case "$TILE_URL" in
-  /*) TILE_ORIGIN="" ;;
-  http://*|https://*) TILE_ORIGIN="$(printf '%s' "$TILE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
-  *) echo "[entrypoint] OP_MAP_TILE_URL must be a path or an http(s) URL, got: $TILE_URL" >&2; exit 1 ;;
+    /*) TILE_ORIGIN="" ;;
+    http://* | https://*) TILE_ORIGIN="$(printf '%s' "$TILE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
+    *)
+        echo "[entrypoint] OP_MAP_TILE_URL must be a path or an http(s) URL, got: $TILE_URL" >&2; exit 1
+        ;;
 esac
 if [ -n "$TILE_ORIGIN" ] && ! printf '%s' "$TILE_ORIGIN" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
-  echo "[entrypoint] OP_MAP_TILE_URL has a host this policy cannot name: $TILE_ORIGIN" >&2
-  exit 1
+    echo "[entrypoint] OP_MAP_TILE_URL has a host this policy cannot name: $TILE_ORIGIN" >&2
+    exit 1
 fi
 sed "s|__MAP_TILE_ORIGIN__|${TILE_ORIGIN}|g" "$CSP_SNIPPET" > "$EDGE_DIR/csp.conf"
 

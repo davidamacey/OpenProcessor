@@ -17,18 +17,26 @@ _CLI_CORE_SH_LOADED=1
 
 cmd_models() {
     local sub="${1:-status}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
     case "$sub" in
-        status|list) cmd_models_status ;;
-        install|repair)
+        status | list) cmd_models_status ;;
+        install | repair)
             local only=""
             while [[ $# -gt 0 ]]; do
                 case "$1" in
-                    --only) only="${2:?--only needs a group name}"; shift 2 ;;
-                    --build-target) OP_TRT_BUILD_TARGET="${2:?--build-target needs default or small}"; shift 2 ;;
-                    --workspace) OP_TRT_WORKSPACE_GB="${2:?--workspace needs a whole number of GB}"; shift 2 ;;
-                    --yes|-y) shift ;; # never prompts; accepted so scripted callers can pass the same flag everywhere
-                    *) log_error "unknown option: $1"; return 2 ;;
+                    --only)
+                        only="${2:?--only needs a group name}"; shift 2
+                        ;;
+                    --build-target)
+                        OP_TRT_BUILD_TARGET="${2:?--build-target needs default or small}"; shift 2
+                        ;;
+                    --workspace)
+                        OP_TRT_WORKSPACE_GB="${2:?--workspace needs a whole number of GB}"; shift 2
+                        ;;
+                    --yes | -y) shift ;; # never prompts; accepted so scripted callers can pass the same flag everywhere
+                    *)
+                        log_error "unknown option: $1"; return 2
+                        ;;
                 esac
             done
             export OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB
@@ -93,7 +101,7 @@ cmd_models_status() {
     _models_engine_section
     log_info "Fetching the model repository index from Triton..."
     local response
-    response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2>/dev/null)
+    response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2> /dev/null)
     if [[ -z "$response" ]]; then
         log_error "Triton not responding"
         return 1
@@ -181,7 +189,7 @@ cmd_faces() {
     local -a flags=()
     for flag in "$@"; do
         case "$flag" in
-            --dry-run|--yes) flags+=("$flag") ;;
+            --dry-run | --yes) flags+=("$flag") ;;
             *)
                 log_error "unknown option '${flag}'; usage: openprocessor faces purge [--dry-run] [--yes]"
                 return 2
@@ -192,16 +200,16 @@ cmd_faces() {
         local configured running
         configured="$(_env_value OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')"
         case "$configured" in
-            0|false|no|off) ;;
+            0 | false | no | off) ;;
             *)
                 log_error "refusing to purge while faces are on: set OP_FACES_ENABLED=false in ${PROJECT_DIR}/.env and restart api-py first"
                 return 2
                 ;;
         esac
-        if [[ -n "$(dc ps --status running -q api-py 2>/dev/null)" ]]; then
-            running="$(dc exec -T api-py printenv OP_FACES_ENABLED 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
+        if [[ -n "$(dc ps --status running -q api-py 2> /dev/null)" ]]; then
+            running="$(dc exec -T api-py printenv OP_FACES_ENABLED 2> /dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
             case "$running" in
-                0|false|no|off) ;;
+                0 | false | no | off) ;;
                 *)
                     log_error "the running api-py still has faces on: ./openprocessor restart api-py, then purge again"
                     return 2
@@ -226,32 +234,45 @@ cmd_user() {
     local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
     local sub="${1:-}"
     case "$sub" in
-        service-keys) shift; _user_service_keys "$usage" "$@" ;;
+        service-keys)
+            shift
+            _user_service_keys "$usage" "$@"
+            ;;
         setup-link)
             shift
-            if (( $# )); then log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2; fi
+            if (($#)); then
+                log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
+            fi
             dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link
             ;;
         reset-link)
             shift
-            if (( $# != 1 )); then log_error "reset-link takes one email; $usage"; return 2; fi
+            if (($# != 1)); then
+                log_error "reset-link takes one email; $usage"; return 2
+            fi
             dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1"
             ;;
         list)
             shift
             local -a filter=()
-            if (( $# )); then
-                if [[ "$1" != "--state" || $# != 2 ]]; then log_error "list takes only --state STATE; $usage"; return 2; fi
+            if (($#)); then
+                if [[ "$1" != "--state" || $# != 2 ]]; then
+                    log_error "list takes only --state STATE; $usage"; return 2
+                fi
                 filter=("$1" "$2")
             fi
             dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users list "${filter[@]}"
             ;;
         disable | enable | sessions-revoke)
             shift
-            if (( $# != 1 )); then log_error "${sub} takes one email; $usage"; return 2; fi
+            if (($# != 1)); then
+                log_error "${sub} takes one email; $usage"; return 2
+            fi
             dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users "$sub" "$1"
             ;;
-        *) log_error "$usage"; return 2 ;;
+        *)
+            log_error "$usage"; return 2
+            ;;
     esac
 }
 
@@ -259,9 +280,11 @@ _user_service_keys() {
     local usage="$1"
     shift
     local -a flags=()
-    while (( $# )); do
+    while (($#)); do
         case "$1" in
-            --rotate) flags+=("$1"); shift ;;
+            --rotate)
+                flags+=("$1"); shift
+                ;;
             --service)
                 if [[ -z "${2:-}" ]]; then
                     log_error "--service needs a name; $usage"
@@ -294,7 +317,7 @@ cmd_ocr() {
     local -a flags=()
     for flag in "$@"; do
         case "$flag" in
-            --dry-run|--yes) flags+=("$flag") ;;
+            --dry-run | --yes) flags+=("$flag") ;;
             *)
                 log_error "unknown option '${flag}'; usage: openprocessor ocr purge [--dry-run] [--yes]"
                 return 2
@@ -353,7 +376,7 @@ cmd_identity_text() {
                 fi
                 shift 2
                 ;;
-            --dry-run|--yes)
+            --dry-run | --yes)
                 if [[ -n "$flag" && "$flag" != "$arg" ]]; then
                     log_error "use --dry-run or --yes, not both; $usage"
                     return 2
@@ -411,7 +434,7 @@ cmd_download() {
         essential)
             download_essential_models
             ;;
-        ocr|paddleocr)
+        ocr | paddleocr)
             download_paddleocr_models
             ;;
         status)
@@ -437,13 +460,13 @@ CURATION_SERVICES="curation-detection-worker curation-vlm-worker curation-auto-l
 
 cmd_curation() {
     local subcommand="${1:-status}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
 
     cd "$PROJECT_DIR"
 
     case "$subcommand" in
         up)
-            if (( $# > 0 )); then
+            if (($# > 0)); then
                 local svc
                 for svc in "$@"; do
                     case " $CURATION_SERVICES " in
@@ -652,7 +675,7 @@ EOF
 
 cmd_sample() {
     local sub="${1:-coco}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
     case "$sub" in
         coco)
             # shellcheck source=scripts/lib/model_setup.sh
@@ -701,7 +724,9 @@ cmd_config() {
     case "$sub" in
         show)
             local env_file="${PROJECT_DIR}/.env"
-            [[ -f "$env_file" ]] || { log_error "no .env at ${env_file}"; return 1; }
+            [[ -f "$env_file" ]] || {
+                log_error "no .env at ${env_file}"; return 1
+            }
             _config_storage_line
             _config_upload_line
             # Redact every token/key/secret/password/credential/auth value, with or

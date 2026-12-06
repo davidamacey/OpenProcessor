@@ -18,22 +18,22 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 DEVICES=("iPhone SE (3rd generation)" "iPhone 17" "iPhone 17 Pro Max")
 ONLY=""
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --device)
-      DEVICES=("${2:?--device needs a name}")
-      shift
-      ;;
-    --only)
-      ONLY=${2:?--only needs a prefix}
-      shift
-      ;;
-    -h | --help)
-      sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *) die "unknown argument: $1" 2 ;;
-  esac
-  shift
+    case "$1" in
+        --device)
+            DEVICES=("${2:?--device needs a name}")
+            shift
+            ;;
+        --only)
+            ONLY=${2:?--only needs a prefix}
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) die "unknown argument: $1" 2 ;;
+    esac
+    shift
 done
 require_mac
 build_core
@@ -41,33 +41,33 @@ generate_project
 
 say "build for testing"
 xcodebuild build-for-testing -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
-  -destination "generic/platform=iOS Simulator" -derivedDataPath "$OP_DERIVED_DATA" \
-  >"$OP_RESULTS_DIR/screens-build.log" 2>&1 || {
-  tail -30 "$OP_RESULTS_DIR/screens-build.log"
-  die "the build failed" 7
-}
+    -destination "generic/platform=iOS Simulator" -derivedDataPath "$OP_DERIVED_DATA" \
+    > "$OP_RESULTS_DIR/screens-build.log" 2>&1 || {
+        tail -30 "$OP_RESULTS_DIR/screens-build.log"
+        die "the build failed" 7
+    }
 
 trap sims_remove EXIT
 STATUS=0
 for device in "${DEVICES[@]}"; do
-  tag=$(echo "$device" | tr -c 'A-Za-z0-9\n' '-' | sed 's/-*$//')
-  shots="$OP_RESULTS_DIR/screens/$tag"
-  mkdir -p "$shots"
-  say "screens: $device"
-  udid=$(sim_create "$tag" "$device")
-  status=0
-  TEST_RUNNER_OP_SHOT_DIR="$shots" TEST_RUNNER_OP_SHOT_ONLY="$ONLY" \
-    xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
-    -destination "id=$udid" -derivedDataPath "$OP_DERIVED_DATA" \
-    -resultBundlePath "$OP_RESULTS_DIR/screens-$tag.xcresult" \
-    -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BrowseScreenshotTests \
-    -only-testing:CropwrightUITests/BackupScreenshotTests -only-testing:CropwrightUITests/HdrScreenshotTests \
-    -only-testing:CropwrightUITests/SpaceScreenshotTests \
-    >"$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
-  tail -8 "$OP_RESULTS_DIR/screens-$tag.log"
-  echo "$device: $(find "$shots" -name '*.png' | wc -l | tr -d ' ') screenshots (exit $status)" \
-    | tee -a "$OP_RESULTS_DIR/screens-summary.txt"
-  [[ $status -eq 0 ]] || STATUS=1
-  sims_remove
+    tag=$(echo "$device" | tr -c 'A-Za-z0-9\n' '-' | sed 's/-*$//')
+    shots="$OP_RESULTS_DIR/screens/$tag"
+    mkdir -p "$shots"
+    say "screens: $device"
+    udid=$(sim_create "$tag" "$device")
+    status=0
+    TEST_RUNNER_OP_SHOT_DIR="$shots" TEST_RUNNER_OP_SHOT_ONLY="$ONLY" \
+        xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
+        -destination "id=$udid" -derivedDataPath "$OP_DERIVED_DATA" \
+        -resultBundlePath "$OP_RESULTS_DIR/screens-$tag.xcresult" \
+        -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BrowseScreenshotTests \
+        -only-testing:CropwrightUITests/BackupScreenshotTests -only-testing:CropwrightUITests/HdrScreenshotTests \
+        -only-testing:CropwrightUITests/SpaceScreenshotTests \
+        > "$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
+    tail -8 "$OP_RESULTS_DIR/screens-$tag.log"
+    echo "$device: $(find "$shots" -name '*.png' | wc -l | tr -d ' ') screenshots (exit $status)" \
+        | tee -a "$OP_RESULTS_DIR/screens-summary.txt"
+    [[ $status -eq 0 ]] || STATUS=1
+    sims_remove
 done
 exit "$STATUS"

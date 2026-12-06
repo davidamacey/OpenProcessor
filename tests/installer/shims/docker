@@ -92,24 +92,33 @@ record_image() {
     printf '%s@%s\n' "$repo" "$digest" > "$(img_file "$ref")"
 }
 
-containers() { cat "${state}/containers.tsv" 2>/dev/null || true; }
+containers() { cat "${state}/containers.tsv" 2> /dev/null || true; }
 
 cmd_ps() {
     local filter_project="" filter_name="" filter_ancestor="" fmt=""
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
             --filter)
                 case "$2" in
                     label=com.docker.compose.project=*) filter_project="${2#label=com.docker.compose.project=}" ;;
-                    name=*) filter_name="${2#name=}"; filter_name="${filter_name#^/}"; filter_name="${filter_name%\$}" ;;
+                    name=*)
+                        filter_name="${2#name=}"
+                        filter_name="${filter_name#^/}"
+                        filter_name="${filter_name%\$}"
+                        ;;
                     ancestor=*) filter_ancestor="${2#ancestor=}" ;;
                 esac
-                shift 2 ;;
-            --format) fmt="$2"; shift 2 ;;
+                shift 2
+                ;;
+            --format)
+                fmt="$2"; shift 2
+                ;;
             *) shift ;;
         esac
     done
-    [[ -e "${state}/ps_fail" ]] && { echo "permission denied" >&2; exit 1; }
+    [[ -e "${state}/ps_fail" ]] && {
+        echo "permission denied" >&2; exit 1
+    }
     [[ -n "$filter_ancestor" ]] && exit 0
     local project wd name ports
     while IFS='|' read -r project wd name ports; do
@@ -136,20 +145,32 @@ env_val() {
 
 cmd_compose() {
     local project="" envfile="" sub="" args=() cli_profiles=","
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
-            -p) project="$2"; shift 2 ;;
-            --env-file) envfile="$2"; shift 2 ;;
-            --profile) cli_profiles+="$2,"; shift 2 ;;
+            -p)
+                project="$2"; shift 2
+                ;;
+            --env-file)
+                envfile="$2"; shift 2
+                ;;
+            --profile)
+                cli_profiles+="$2,"; shift 2
+                ;;
             --project-directory) shift 2 ;;
-            -f) if [[ -z "$sub" ]]; then shift 2; else args+=("$1"); shift; fi ;;
-            -*) args+=("$1"); shift ;;
-            *) if [[ -z "$sub" ]]; then sub="$1"; else args+=("$1"); fi; shift ;;
+            -f) if [[ -z "$sub" ]]; then shift 2; else
+                args+=("$1"); shift
+            fi ;;
+            -*)
+                args+=("$1"); shift
+                ;;
+            *)
+                if [[ -z "$sub" ]]; then sub="$1"; else args+=("$1"); fi; shift
+                ;;
         esac
     done
     case "$sub" in
         version)
-            cat "${state}/compose_version" 2>/dev/null || echo "2.29.7"
+            cat "${state}/compose_version" 2> /dev/null || echo "2.29.7"
             ;;
         config)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
@@ -161,8 +182,10 @@ cmd_compose() {
             [[ -z "$cpn" ]] && cpn=openprocessor
             if [[ " ${args[*]:-} " == *" --images "* ]]; then
                 local k v repo tag
-                repo="$(env_val "$envfile" OP_IMAGE_REPO)"; repo="${repo:-davidamacey}"
-                tag="$(env_val "$envfile" OP_IMAGE_TAG)"; tag="${tag:-0.6.0}"
+                repo="$(env_val "$envfile" OP_IMAGE_REPO)"
+                repo="${repo:-davidamacey}"
+                tag="$(env_val "$envfile" OP_IMAGE_TAG)"
+                tag="${tag:-0.6.0}"
                 local profiles wanted
                 profiles=",$(env_val "$envfile" COMPOSE_PROFILES),"
                 wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_TRITON_IMAGE:openprocessor-triton OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine OP_MEDIA_IMAGE:openprocessor-media"
@@ -212,7 +235,7 @@ cmd_compose() {
       ]
     },"
             fi
-            cat <<JSON
+            cat << JSON
 {
   "name": "${project}",
   "networks": {
@@ -303,14 +326,15 @@ JSON
             ;;
         ps)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
-                cat "${state}/running_services" 2>/dev/null || true
+                cat "${state}/running_services" 2> /dev/null || true
             elif [[ " ${args[*]:-} " == *" --format "* ]]; then
-                cat "${state}/compose_ps" 2>/dev/null || true
+                cat "${state}/compose_ps" 2> /dev/null || true
             elif [[ " ${args[*]:-} " == *" -q "* ]]; then
                 # `compose ps -q <service>`: the container id, only when <service>_container exists
                 for svc in "${args[@]}"; do
                     [[ "$svc" == -* ]] && continue
-                    if [[ -e "${state}/${svc}_container" ]]; then echo "${svc}cid"
+                    if [[ -e "${state}/${svc}_container" ]]; then
+                        echo "${svc}cid"
                     elif [[ " ${args[*]} " == *" -a "* && -e "${state}/${svc}_stopped_container" ]]; then echo "${svc}cid"; fi
                 done
             fi
@@ -325,8 +349,12 @@ JSON
                 *" pause-create "*)
                     refuse compose exec pause-create
                     echo "docker compose EXEC pause-create" >> "${state}/mutations.log"
-                    if [[ -e "${state}/pause_sentinel" ]]; then echo present
-                    else : > "${state}/pause_sentinel"; echo created; fi
+                    if [[ -e "${state}/pause_sentinel" ]]; then
+                        echo present
+                    else
+                        : > "${state}/pause_sentinel"
+                        echo created
+                    fi
                     ;;
                 *" pause-remove "*)
                     refuse compose exec pause-remove
@@ -342,7 +370,7 @@ JSON
                     [[ -e "${state}/device_mib" ]] && cat "${state}/device_mib"
                     exit 0
                     ;;
-                *" pg_restore "*|*" psql "*)
+                *" pg_restore "* | *" psql "*)
                     refuse compose exec "${args[@]}"
                     cat > /dev/null
                     if [[ "$joined" == *" pg_restore "* && -e "${state}/pg_restore_fail" ]]; then exit 1; fi
@@ -359,7 +387,10 @@ JSON
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then
                 : > "${state}/postgres_container"
             fi
-            if [[ -e "${state}/up_hangs" ]]; then : > "${state}/up_started"; sleep 30; fi
+            if [[ -e "${state}/up_hangs" ]]; then
+                : > "${state}/up_started"
+                sleep 30
+            fi
             ;;
         run)
             refuse compose run
@@ -381,7 +412,8 @@ JSON
             fi
             if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
                 if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi
-                what=kept; [[ -e "${state}/service_keys_made" ]] && what=made
+                what=kept
+                [[ -e "${state}/service_keys_made" ]] && what=made
                 printf 'detection-worker: %s\nvlm-worker: %s\n' "$what" "$what"
             fi
             ;;
@@ -397,7 +429,7 @@ JSON
             refuse compose rm
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
             ;;
-        images|ls|logs|port|top)
+        images | ls | logs | port | top)
             ;;
         *)
             refuse compose "$sub"
@@ -413,7 +445,10 @@ case "${1:-}" in
             *) echo "Server Version: 99.0-shim" ;;
         esac
         ;;
-    ps) shift; cmd_ps "$@" ;;
+    ps)
+        shift
+        cmd_ps "$@"
+        ;;
     top)
         # `docker top <c> -eo pid`: the container's host pids from $SHIM_STATE/own_pids;
         # top_fail lists the containers it refuses (a crash-looping one is not running)
@@ -422,18 +457,25 @@ case "${1:-}" in
             exit 1
         fi
         echo PID
-        cat "${state}/own_pids" 2>/dev/null || true
+        cat "${state}/own_pids" 2> /dev/null || true
         ;;
-    compose) shift; cmd_compose "$@" ;;
+    compose)
+        shift
+        cmd_compose "$@"
+        ;;
     inspect)
-        [[ -f "${state}/api_mount_rw" ]] || { echo "Error: No such object: ${!#}" >&2; exit 1; }
+        [[ -f "${state}/api_mount_rw" ]] || {
+            echo "Error: No such object: ${!#}" >&2; exit 1
+        }
         cat "${state}/api_mount_rw"
         ;;
     image)
         [[ "${2:-}" == inspect ]] || exit 1
         ref="${!#}"
         f="$(img_file "$ref")"
-        [[ -f "$f" ]] || { echo "Error: No such image: ${ref}" >&2; exit 1; }
+        [[ -f "$f" ]] || {
+            echo "Error: No such image: ${ref}" >&2; exit 1
+        }
         case "$*" in
             *RepoDigests*) cat "$f" ;;
             *'.Id'*) echo "sha256:$(printf '%s' "$ref" | sha256sum | cut -c1-64)" ;;
@@ -447,7 +489,7 @@ case "${1:-}" in
     run)
         if [[ " $* " == *" --entrypoint ls "* ]]; then
             for a in "$@"; do
-                [[ "$a" == *:/v:ro ]] && cat "${state}/volume_data/${a%%:*}" 2>/dev/null
+                [[ "$a" == *:/v:ro ]] && cat "${state}/volume_data/${a%%:*}" 2> /dev/null
             done
             exit 0
         fi
@@ -465,7 +507,7 @@ case "${1:-}" in
             [[ -e "${state}/postgres_volume" ]] && echo "${SHIM_PROJECT:-openprocessor}_openprocessor-pg"
             exit 0
         fi
-        cat "${state}/volumes.txt" 2>/dev/null || true
+        cat "${state}/volumes.txt" 2> /dev/null || true
         ;;
     *)
         refuse "$@"

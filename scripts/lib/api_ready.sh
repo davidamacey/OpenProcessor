@@ -22,10 +22,12 @@ _API_READY_HEARTBEAT_S=60
 # _api_ready_fetch URL -- the HTTP code on the first line, then the body. 000 when nothing answers.
 _api_ready_fetch() {
     local url="$1" tmp code
-    tmp="$(mktemp)" || { echo 000; return 0; }
-    code="$(curl -sS -o "$tmp" -w '%{http_code}' --max-time 10 "$url" 2>/dev/null)" || code=000
+    tmp="$(mktemp)" || {
+        echo 000; return 0
+    }
+    code="$(curl -sS -o "$tmp" -w '%{http_code}' --max-time 10 "$url" 2> /dev/null)" || code=000
     printf '%s\n' "${code:-000}"
-    cat "$tmp" 2>/dev/null
+    cat "$tmp" 2> /dev/null
     rm -f "$tmp"
 }
 
@@ -35,7 +37,7 @@ _api_ready_sleep() { sleep "$1"; }
 # from `services.models.not_ready` of a 503 /ready (src/routers/health.py).
 _api_ready_pending() {
     local body="${1//$'\n'/ }"
-    { grep -o '"name":"[^"]*","state":"[^"]*","reason":"[^"]*"' <<<"$body" || true; } \
+    { grep -o '"name":"[^"]*","state":"[^"]*","reason":"[^"]*"' <<< "$body" || true; } \
         | sed -E 's/^"name":"([^"]*)","state":"([^"]*)","reason":"([^"]*)"$/\1|\2|\3/'
 }
 
@@ -44,11 +46,12 @@ _api_ready_pending() {
 # is not Triton's plain "unloaded").
 _api_ready_failed() {
     case "$1" in
-        MISSING|MISCONFIGURED) return 0 ;;
+        MISSING | MISCONFIGURED) return 0 ;;
         UNAVAILABLE)
             [[ -z "$2" ]] && return 1
             case "$2" in *[Uu]nload*) return 1 ;; esac
-            return 0 ;;
+            return 0
+            ;;
     esac
     return 1
 }
@@ -67,27 +70,27 @@ _api_ready_assess() {
     if [[ -z "$pending" ]]; then
         if [[ "$code" == 000 ]]; then
             _API_READY_LINE="the API does not answer yet"
-        elif grep -q '"triton":{"ok":false' <<<"$body"; then
+        elif grep -q '"triton":{"ok":false' <<< "$body"; then
             _API_READY_LINE="waiting for Triton (HTTP ${code})"
         else
             _API_READY_LINE="the API answered HTTP ${code}, not ready yet"
         fi
         return 0
     fi
-    required="$({ grep -o '"required":[0-9]*' <<<"$body" || true; } | head -n1 | cut -d: -f2)"
+    required="$({ grep -o '"required":[0-9]*' <<< "$body" || true; } | head -n1 | cut -d: -f2)"
     while IFS='|' read -r name state reason; do
         n=$((n + 1))
         _api_ready_failed "$state" "$reason" || all_failed=0
-        (( n <= 4 )) && names+="${names:+, }${name} (${state})"
+        ((n <= 4)) && names+="${names:+, }${name} (${state})"
         _API_READY_FAILED+="${name} (${state}): ${reason:-no reason given}"$'\n'
-    done <<<"$pending"
-    (( n > 4 )) && names+=", and $((n - 4)) more"
+    done <<< "$pending"
+    ((n > 4)) && names+=", and $((n - 4)) more"
     if [[ -n "$required" ]]; then
         _API_READY_LINE="models READY $((required - n)) of ${required}: waiting for ${names}"
     else
         _API_READY_LINE="models not READY: ${names}"
     fi
-    (( all_failed )) && _API_READY_VERDICT=failed
+    ((all_failed)) && _API_READY_VERDICT=failed
     return 0
 }
 
@@ -105,7 +108,7 @@ api_ready_status_line() {
 # 0 ready | 1 a model cannot load (named, with its reason) | 2 still loading when the bound ran out.
 api_ready_wait() {
     local base="$1" secs="${2:-$API_READY_DEFAULT_TIMEOUT_S}" waited=0 shown_at=0 last="" out code step row
-    [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && (( OP_HEALTH_TIMEOUT < secs )) && secs=$OP_HEALTH_TIMEOUT
+    [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && ((OP_HEALTH_TIMEOUT < secs)) && secs=$OP_HEALTH_TIMEOUT
     log_info "Waiting for the API to be ready: the Triton models load after the services start (bound ${secs}s, OP_READY_TIMEOUT)"
     while :; do
         out="$(_api_ready_fetch "${base}/ready")"
@@ -114,22 +117,24 @@ api_ready_wait() {
         case "$_API_READY_VERDICT" in
             ready)
                 log_success "API is ready"
-                return 0 ;;
+                return 0
+                ;;
             failed)
                 log_error "Models that will not load by waiting:"
-                while IFS= read -r row; do [[ -n "$row" ]] && echo "  ${row}"; done <<<"$_API_READY_FAILED"
+                while IFS= read -r row; do [[ -n "$row" ]] && echo "  ${row}"; done <<< "$_API_READY_FAILED"
                 log_error "Build or repair them with ./openprocessor models install (or models repair); logs: ./openprocessor logs triton-server"
-                return 1 ;;
+                return 1
+                ;;
         esac
-        if [[ "$_API_READY_LINE" != "$last" ]] || (( waited - shown_at >= _API_READY_HEARTBEAT_S )); then
+        if [[ "$_API_READY_LINE" != "$last" ]] || ((waited - shown_at >= _API_READY_HEARTBEAT_S)); then
             log_info "${_API_READY_LINE}  [${waited}s of ${secs}s]"
             last="$_API_READY_LINE" shown_at=$waited
         fi
-        if (( waited >= secs )); then
+        if ((waited >= secs)); then
             log_warn "Stopped waiting after ${secs}s; still loading: ${last}. The services keep running and keep loading; see ./openprocessor status, or wait longer with OP_READY_TIMEOUT=<seconds> ./openprocessor start"
             return 2
         fi
-        step=$(( secs - waited < _API_READY_STEP_S ? secs - waited : _API_READY_STEP_S ))
+        step=$((secs - waited < _API_READY_STEP_S ? secs - waited : _API_READY_STEP_S))
         _api_ready_sleep "$step"
         waited=$((waited + step))
     done
@@ -141,17 +146,17 @@ wait_http() {
     local -a extra=()
     [[ -n "$cfg" ]] && extra=(-K "$cfg")
     local cap="${OP_HEALTH_TIMEOUT:-}"
-    [[ -n "$cap" ]] && (( cap < secs )) && secs=$cap
+    [[ -n "$cap" ]] && ((cap < secs)) && secs=$cap
     while :; do
-        if body="$(curl "$curlf" ${extra[@]+"${extra[@]}"} --max-time 10 "$url" 2>/dev/null)"; then
+        if body="$(curl "$curlf" ${extra[@]+"${extra[@]}"} --max-time 10 "$url" 2> /dev/null)"; then
             body="${body//[[:space:]]/}"
             if [[ -z "$want" || "$body" == *"$want"* ]]; then
                 return 0
             fi
         fi
-        (( waited >= secs )) && return 1
+        ((waited >= secs)) && return 1
         # The last pause stops at the deadline, so OP_HEALTH_TIMEOUT=1 waits 1 s, not 5.
-        step=$(( secs - waited < 5 ? secs - waited : 5 ))
+        step=$((secs - waited < 5 ? secs - waited : 5))
         sleep "$step"
         waited=$((waited + step))
     done

@@ -23,11 +23,11 @@ REPO_API="${DOCKERHUB_USERNAME}/openprocessor"
 REPO_TRITON="${DOCKERHUB_USERNAME}/openprocessor-triton"
 
 # Get commit SHA for tagging
-COMMIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
+COMMIT_SHA=$(git rev-parse --short HEAD 2> /dev/null || echo "unknown")
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2> /dev/null || echo "main")
 
 # Default to building both platforms
-PLATFORMS="${PLATFORMS:-linux/amd64}"  # ARM64 not typically needed for GPU workloads
+PLATFORMS="${PLATFORMS:-linux/amd64}" # ARM64 not typically needed for GPU workloads
 BUILD_TARGET="${1:-all}"
 
 # Builder configuration
@@ -73,7 +73,7 @@ check_docker() {
 check_docker_login() {
     local docker_info_out
     docker_info_out="$(docker info)" || true
-    if ! grep -q "Username" <<<"$docker_info_out"; then
+    if ! grep -q "Username" <<< "$docker_info_out"; then
         print_warning "Not logged into Docker Hub. Attempting login..."
         docker login
     else
@@ -91,7 +91,7 @@ update_security_tools() {
     # Update Trivy vulnerability database
     if command -v trivy &> /dev/null; then
         print_info "Updating Trivy vulnerability database..."
-        trivy image --download-db-only --quiet 2>/dev/null || true
+        trivy image --download-db-only --quiet 2> /dev/null || true
         print_success "Trivy database updated"
     else
         print_warning "Trivy not found, skipping database update"
@@ -100,7 +100,7 @@ update_security_tools() {
     # Update Grype vulnerability database
     if command -v grype &> /dev/null; then
         print_info "Updating Grype vulnerability database..."
-        grype db update --quiet 2>/dev/null || true
+        grype db update --quiet 2> /dev/null || true
         print_success "Grype database updated"
     else
         print_warning "Grype not found, skipping database update"
@@ -289,12 +289,12 @@ scan_only() {
     print_info "Running security scan only (no build)..."
 
     # Build images locally first if they don't exist
-    if ! docker image inspect "${REPO_API}:latest" >/dev/null 2>&1; then
+    if ! docker image inspect "${REPO_API}:latest" > /dev/null 2>&1; then
         print_info "API image not found, building locally..."
         build_local "api"
     fi
 
-    if ! docker image inspect "${REPO_TRITON}:latest" >/dev/null 2>&1; then
+    if ! docker image inspect "${REPO_TRITON}:latest" > /dev/null 2>&1; then
         print_info "Triton image not found, building locally..."
         build_local "triton"
     fi
@@ -473,7 +473,7 @@ main() {
             scan_only
             exit 0
             ;;
-        help|--help|-h)
+        help | --help | -h)
             show_usage
             exit 0
             ;;
@@ -490,7 +490,7 @@ main() {
     fi
 
     # Switch back to default builder
-    docker buildx use default 2>/dev/null || true
+    docker buildx use default 2> /dev/null || true
 
     print_success "Build completed successfully!"
     echo ""

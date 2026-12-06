@@ -19,25 +19,30 @@ env_get_key() {
 # env_set_key FILE KEY VALUE -> replace KEY (first occurrence, others dropped) or append it
 env_set_key() {
     local file="$1" key="$2" value="$3" dir tmp line found=0
-    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "invalid .env key: ${key}" >&2; return 1; }
+    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || {
+        echo "invalid .env key: ${key}" >&2; return 1
+    }
     if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
         echo "refusing a multi-line value for ${key}" >&2
         return 1
     fi
     dir="$(dirname "$file")"
-    tmp="$(umask 077; mktemp "${dir}/.env.XXXXXX")" || return 1
+    tmp="$(
+        umask 077
+        mktemp "${dir}/.env.XXXXXX"
+    )" || return 1
     if ! {
         if [[ -f "$file" ]]; then
             while IFS= read -r line || [[ -n "$line" ]]; do
                 if [[ "$line" == "${key}="* ]]; then
-                    (( found == 0 )) && printf '%s=%s\n' "$key" "$value"
+                    ((found == 0)) && printf '%s=%s\n' "$key" "$value"
                     found=1
                 else
                     printf '%s\n' "$line"
                 fi
             done < "$file"
         fi
-        (( found == 0 )) && printf '%s=%s\n' "$key" "$value"
+        ((found == 0)) && printf '%s=%s\n' "$key" "$value"
         true
     } > "$tmp" || ! mv -f "$tmp" "$file"; then
         rm -f "$tmp"
@@ -50,7 +55,10 @@ env_set_key() {
 env_generate() {
     local template="$1" env_file="$2" line key added=()
     if [[ ! -f "$env_file" ]]; then
-        ( umask 077; install -m 600 "$template" "$env_file" ) || return 1
+        (
+            umask 077
+            install -m 600 "$template" "$env_file"
+        ) || return 1
         chmod 600 "$env_file"
         echo "created ${env_file} (mode 600)"
         return 0
@@ -59,12 +67,12 @@ env_generate() {
     while IFS= read -r line; do
         [[ "$line" =~ ^([A-Z_][A-Z0-9_]*)= ]] || continue
         key="${BASH_REMATCH[1]}"
-        if ! env_get_key "$env_file" "$key" >/dev/null; then
+        if ! env_get_key "$env_file" "$key" > /dev/null; then
             env_set_key "$env_file" "$key" "${line#*=}" || return 1
             added+=("$key")
         fi
     done < "$template"
-    if (( ${#added[@]} > 0 )); then
+    if ((${#added[@]} > 0)); then
         echo "added new .env keys from env.template: ${added[*]}"
     fi
 }

@@ -16,12 +16,16 @@ _TRITON_LOAD_SH_LOADED=1
 # KServe v2 ready endpoint: 200 is ready, a 4xx is not.
 triton_unload_if_ready() {
     local base="$1" name="$2" timeout="${3:-30}" waited=0 code
-    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/v2/models/${name}/ready" 2>/dev/null)" || return 2
-    [[ "$code" == 200 ]] || { [[ "$code" == 4?? ]] && return 0; return 2; }
-    curl -sS -o /dev/null --max-time 30 -X POST "${base}/v2/repository/models/${name}/unload" >/dev/null 2>&1 || true
-    while (( waited < timeout )); do
-        code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/v2/models/${name}/ready" 2>/dev/null)" || return 2
-        [[ "$code" == 200 ]] || { [[ "$code" == 4?? ]] && return 0; return 2; }
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/v2/models/${name}/ready" 2> /dev/null)" || return 2
+    [[ "$code" == 200 ]] || {
+        [[ "$code" == 4?? ]] && return 0; return 2
+    }
+    curl -sS -o /dev/null --max-time 30 -X POST "${base}/v2/repository/models/${name}/unload" > /dev/null 2>&1 || true
+    while ((waited < timeout)); do
+        code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/v2/models/${name}/ready" 2> /dev/null)" || return 2
+        [[ "$code" == 200 ]] || {
+            [[ "$code" == 4?? ]] && return 0; return 2
+        }
         sleep 1
         waited=$((waited + 1))
     done

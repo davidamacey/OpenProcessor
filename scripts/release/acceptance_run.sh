@@ -81,7 +81,7 @@ WORKDIR=""
 LOG_REPEAT_MAX=25
 METRICS_MAX_PROJECT_LABELS=50
 POLL_S="${ACC_POLL_S:-5}"
-GONE_TIMEOUT="${ACC_GONE_S:-120}"   # seconds a deleted project may keep resolving (async delete)
+GONE_TIMEOUT="${ACC_GONE_S:-120}" # seconds a deleted project may keep resolving (async delete)
 FRAME_ENGINE_METRICS_URL="${OP_FRAME_ENGINE_METRICS_URL:-}"
 API_METRICS_URL="${OP_API_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
@@ -91,7 +91,7 @@ LOOP_MIN_ROOT_SIZE=10
 
 usage() {
     sed -n '2,/^# =====.*$/p' "$0" | sed -n '2,40p' | sed 's/^# \{0,1\}//'
-    cat <<'EOF'
+    cat << 'EOF'
 
 Options:
   --base-url URL         API origin (default $OP_BASE_URL or http://127.0.0.1:4603)
@@ -156,63 +156,139 @@ Options:
 EOF
 }
 
-die_usage() { echo "acceptance_run.sh: $*" >&2; exit 2; }
+die_usage() {
+    echo "acceptance_run.sh: $*" >&2; exit 2
+}
 
 while (($#)); do
     case "$1" in
-        --base-url) BASE_URL="${2:?}"; shift 2 ;;
-        --api-key) OP_API_KEY="${2:?}"; shift 2 ;;
-        --allow-insecure-http) ALLOW_INSECURE_HTTP=1; shift ;;
-        --project-name) PROJECT_NAME="${2:?}"; shift 2 ;;
-        --install-dir) INSTALL_DIR="${2:?}"; shift 2 ;;
-        --models-dir) MODELS_DIR="${2:?}"; shift 2 ;;
-        --project) SLUG="${2:?}"; shift 2 ;;
-        --images-dir) IMAGES_DIR="${2:?}"; shift 2 ;;
-        --source-dir) SOURCE_DIR="${2:?}"; shift 2 ;;
-        --image-count) IMAGE_COUNT="${2:?}"; shift 2 ;;
-        --vlm-crops) VLM_CROPS="${2:?}"; shift 2 ;;
-        --vlm-endpoint) VLM_ENDPOINT="${2:?}"; shift 2 ;;
-        --installer-args) INSTALLER_ARGS="${2:?}"; shift 2 ;;
-        --confirm-crops) CONFIRM_CROPS="${2:?}"; shift 2 ;;
-        --train-gpu) TRAIN_GPU="${2:?}"; shift 2 ;;
-        --train-epochs) TRAIN_EPOCHS="${2:?}"; shift 2 ;;
-        --train-timeout) TRAIN_TIMEOUT="${2:?}"; shift 2 ;;
-        --phase-timeout) PHASE_TIMEOUT="${2:?}"; shift 2 ;;
-        --only) ONLY="${2:?}"; shift 2 ;;
-        --skip) SKIP="${2:?}"; shift 2 ;;
-        --no-installer-phases) NO_INSTALLER_PHASES=1; shift ;;
-        --vlm-switch-id) VLM_SWITCH_ID="${2:?}"; shift 2 ;;
-        --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
-        --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
-        --api-metrics-url) API_METRICS_URL="${2:?}"; shift 2 ;;
-        --frame-engine-metrics-url) FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2 ;;
-        --metrics-max-project-labels) METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2 ;;
-        --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;
-        --label-ops-crops) LABEL_OPS_CROPS="${2:?}"; shift 2 ;;
-        --loop-min-root-size) LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2 ;;
-        --with-library) WITH_LIBRARY=1; shift ;;
-        --exclude-class) EXCLUDE_CLASS="${2:?}"; shift 2 ;;
-        --strict) STRICT=1; shift ;;
-        --report) REPORT="${2:?}"; shift 2 ;;
-        --workdir) WORKDIR="${2:?}"; shift 2 ;;
+        --base-url)
+            BASE_URL="${2:?}"; shift 2
+            ;;
+        --api-key)
+            OP_API_KEY="${2:?}"; shift 2
+            ;;
+        --allow-insecure-http)
+            ALLOW_INSECURE_HTTP=1; shift
+            ;;
+        --project-name)
+            PROJECT_NAME="${2:?}"; shift 2
+            ;;
+        --install-dir)
+            INSTALL_DIR="${2:?}"; shift 2
+            ;;
+        --models-dir)
+            MODELS_DIR="${2:?}"; shift 2
+            ;;
+        --project)
+            SLUG="${2:?}"; shift 2
+            ;;
+        --images-dir)
+            IMAGES_DIR="${2:?}"; shift 2
+            ;;
+        --source-dir)
+            SOURCE_DIR="${2:?}"; shift 2
+            ;;
+        --image-count)
+            IMAGE_COUNT="${2:?}"; shift 2
+            ;;
+        --vlm-crops)
+            VLM_CROPS="${2:?}"; shift 2
+            ;;
+        --vlm-endpoint)
+            VLM_ENDPOINT="${2:?}"; shift 2
+            ;;
+        --installer-args)
+            INSTALLER_ARGS="${2:?}"; shift 2
+            ;;
+        --confirm-crops)
+            CONFIRM_CROPS="${2:?}"; shift 2
+            ;;
+        --train-gpu)
+            TRAIN_GPU="${2:?}"; shift 2
+            ;;
+        --train-epochs)
+            TRAIN_EPOCHS="${2:?}"; shift 2
+            ;;
+        --train-timeout)
+            TRAIN_TIMEOUT="${2:?}"; shift 2
+            ;;
+        --phase-timeout)
+            PHASE_TIMEOUT="${2:?}"; shift 2
+            ;;
+        --only)
+            ONLY="${2:?}"; shift 2
+            ;;
+        --skip)
+            SKIP="${2:?}"; shift 2
+            ;;
+        --no-installer-phases)
+            NO_INSTALLER_PHASES=1; shift
+            ;;
+        --vlm-switch-id)
+            VLM_SWITCH_ID="${2:?}"; shift 2
+            ;;
+        --vlm-switch-force)
+            VLM_SWITCH_FORCE=1; shift
+            ;;
+        --upgrade-version)
+            UPGRADE_VERSION="${2:?}"; shift 2
+            ;;
+        --api-metrics-url)
+            API_METRICS_URL="${2:?}"; shift 2
+            ;;
+        --frame-engine-metrics-url)
+            FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2
+            ;;
+        --metrics-max-project-labels)
+            METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2
+            ;;
+        --decode-fallback-max)
+            DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2
+            ;;
+        --label-ops-crops)
+            LABEL_OPS_CROPS="${2:?}"; shift 2
+            ;;
+        --loop-min-root-size)
+            LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2
+            ;;
+        --with-library)
+            WITH_LIBRARY=1; shift
+            ;;
+        --exclude-class)
+            EXCLUDE_CLASS="${2:?}"; shift 2
+            ;;
+        --strict)
+            STRICT=1; shift
+            ;;
+        --report)
+            REPORT="${2:?}"; shift 2
+            ;;
+        --workdir)
+            WORKDIR="${2:?}"; shift 2
+            ;;
         --list)
             for e in "${PHASES[@]}"; do echo "${e%%:*}"; done
-            exit 0 ;;
-        -h|--help) usage; exit 0 ;;
+            exit 0
+            ;;
+        -h | --help)
+            usage; exit 0
+            ;;
         *) die_usage "unknown option: $1" ;;
     esac
 done
 
-command -v curl >/dev/null || die_usage "curl is required"
-command -v jq >/dev/null || die_usage "jq is required"
+command -v curl > /dev/null || die_usage "curl is required"
+command -v jq > /dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
 [[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
 if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then
-    _host="${BASE_URL#http://}"; _host="${_host%%[/:]*}"
+    _host="${BASE_URL#http://}"
+    _host="${_host%%[/:]*}"
     case "$_host" in
-        localhost|127.*|\[::1\]) ;;
+        localhost | 127.* | \[::1\]) ;;
         *) die_usage "refusing to send the API key over plain http to ${_host}: use https, or pass --allow-insecure-http" ;;
     esac
 fi
@@ -229,7 +305,7 @@ done
 if [[ -z "$WORKDIR" ]]; then WORKDIR="$(mktemp -d)"; fi
 # The state files (cleaned, extra_projects, promoted_models, ...) are one run's record: a leftover `cleaned` makes
 # the teardown return at once, so a reused directory would silently skip this run's deletes.
-if [[ -n "$(ls -A "$WORKDIR/state" 2>/dev/null)" ]]; then
+if [[ -n "$(ls -A "$WORKDIR/state" 2> /dev/null)" ]]; then
     die_usage "--workdir $WORKDIR already holds state of an earlier run (its 'cleaned' flag would make the teardown skip this run's deletes): use a new directory"
 fi
 # curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
@@ -258,13 +334,12 @@ source "${_ACC_DIR}/acceptance_phases_import.sh"
 # shellcheck source=scripts/release/acceptance_phases_library.sh
 source "${_ACC_DIR}/acceptance_phases_library.sh"
 
-
 # ===========================================================================
 # runner
 # ===========================================================================
 record() { # record NAME REQUIRED STATUS SECONDS MESSAGE
     local evjson
-    evjson="$(jq -Rsc 'split("\n") | map(select(length > 0))' < "$EV_FILE" 2>/dev/null || echo '[]')"
+    evjson="$(jq -Rsc 'split("\n") | map(select(length > 0))' < "$EV_FILE" 2> /dev/null || echo '[]')"
     jq -nc --arg n "$1" --argjson r "$2" --arg s "$3" --argjson t "$4" --arg m "$5" --argjson e "$evjson" \
         '{name:$n, required:($r == 1), status:$s, seconds:$t, message:$m, evidence:$e}' >> "$PHASES_JSONL"
 }
@@ -294,7 +369,7 @@ for entry in "${PHASES[@]}"; do
     [[ "$name" == exclusion_rule && -n "$EXCLUDE_CLASS" ]] && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
-    ( "ph_${name}" ) >> "$WORKDIR/phase.${name}.out" 2>&1 &
+    ("ph_${name}") >> "$WORKDIR/phase.${name}.out" 2>&1 &
     CHILD=$!
     wait "$CHILD"
     rc=$?
@@ -305,14 +380,24 @@ for entry in "${PHASES[@]}"; do
     if [[ -e "${EV_FILE}.failed" ]]; then
         last="$(grep -m1 '^FAIL: ' "$EV_FILE" | sed 's/^FAIL: //')"
     else
-        last="$(tail -n 1 "$EV_FILE" 2>/dev/null | sed 's/^\(FAIL\|SKIP\): //')"
+        last="$(tail -n 1 "$EV_FILE" 2> /dev/null | sed 's/^\(FAIL\|SKIP\): //')"
     fi
     case "$rc" in
-        0)  status=pass;  n_pass=$((n_pass + 1)); last="ok" ;;
-        77) status=skip;  n_skip=$((n_skip + 1)) ;;
-        *)  status=fail;  n_fail=$((n_fail + 1))
+        0)
+            status=pass
+            n_pass=$((n_pass + 1))
+            last="ok"
+            ;;
+        77)
+            status=skip
+            n_skip=$((n_skip + 1))
+            ;;
+        *)
+            status=fail
+            n_fail=$((n_fail + 1))
             if ((required == 1 || STRICT == 1)); then req_failed=$((req_failed + 1)); fi
-            [[ -s "$WORKDIR/phase.${name}.out" ]] && ev "output: $(tail -c 300 "$WORKDIR/phase.${name}.out" | tr '\n' ' ')" ;;
+            [[ -s "$WORKDIR/phase.${name}.out" ]] && ev "output: $(tail -c 300 "$WORKDIR/phase.${name}.out" | tr '\n' ' ')"
+            ;;
     esac
     record "$name" "$required" "$status" "$secs" "$last"
     printf '%-4s %-18s %6ss  %s\n' "$(echo "$status" | tr '[:lower:]' '[:upper:]')" "$name" "$secs" "$last"
@@ -326,13 +411,16 @@ EXIT_CODE=0
 ((req_failed > 0)) && EXIT_CODE=1
 mkdir -p "$(dirname "$REPORT")"
 jq -s --argjson sv "$SCHEMA_VERSION" --arg base "$BASE_URL" --arg proj "$SLUG" --arg cp "$PROJECT_NAME" \
-    --arg s "$STARTED_AT" --arg f "$FINISHED_AT" --argjson secs "$(( $(date +%s) - START_EPOCH ))" \
+    --arg s "$STARTED_AT" --arg f "$FINISHED_AT" --argjson secs "$(($(date +%s) - START_EPOCH))" \
     --argjson p "$n_pass" --argjson fl "$n_fail" --argjson sk "$n_skip" --argjson rf "$req_failed" \
-    --argjson ec "$EXIT_CODE" --argjson cleaned "$([[ "$(st_get cleaned)" == 1 ]] && echo 1 || echo 0)" --arg ver "$(cat "$WORKDIR/state/version" 2>/dev/null || true)" \
+    --argjson ec "$EXIT_CODE" --argjson cleaned "$([[ "$(st_get cleaned)" == 1 ]] && echo 1 || echo 0)" --arg ver "$(cat "$WORKDIR/state/version" 2> /dev/null || true)" \
     '{schema_version:$sv, base_url:$base, project:$proj, compose_project:$cp, started_at:$s, finished_at:$f,
       total_seconds:$secs, cleanup_complete:($cleaned == 1), exit_code:$ec,
       summary:{passed:$p, failed:$fl, skipped:$sk, required_failed:$rf}, phases:.}' \
-    "$PHASES_JSONL" > "$REPORT" || { echo "acceptance_run.sh: cannot write report ${REPORT}" >&2; EXIT_CODE=1; }
+    "$PHASES_JSONL" > "$REPORT" || {
+        echo "acceptance_run.sh: cannot write report ${REPORT}" >&2
+        EXIT_CODE=1
+    }
 
 echo
 echo "acceptance: ${n_pass} passed, ${n_fail} failed (${req_failed} gating), ${n_skip} skipped; report: ${REPORT}"

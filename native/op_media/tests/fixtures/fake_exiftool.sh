@@ -28,33 +28,33 @@ respond() {
     last=$2
     args=$3
     case "$last" in
-    -ver) printf '12.76\n' ;;
-    *.hang) exec sleep 300 ;;
-    *.die) exit 3 ;;
-    *.diesonce)
-        if [ ! -e "$last.seen" ]; then
-            : >"$last.seen"
-            exit 3
-        fi
-        answer "$last" "$args"
-        ;;
-    *.noisy)
-        head -c 1048576 /dev/zero >&2
-        answer "$last" "$args"
-        ;;
-    *.slow)
-        sleep 0.3
-        answer "$last" "$args"
-        ;;
-    *.empty) ;;
-    *.badjson) printf 'this is not json\n' ;;
-    *.big)
-        printf '[{"Fake:Pad": "'
-        head -c 300000 /dev/zero | tr '\0' 'a'
-        printf '"}]\n'
-        ;;
-    *.huge) head -c 17825792 /dev/zero | tr '\0' ' ' ;;
-    *) answer "$last" "$args" ;;
+        -ver) printf '12.76\n' ;;
+        *.hang) exec sleep 300 ;;
+        *.die) exit 3 ;;
+        *.diesonce)
+            if [ ! -e "$last.seen" ]; then
+                : > "$last.seen"
+                exit 3
+            fi
+            answer "$last" "$args"
+            ;;
+        *.noisy)
+            head -c 1048576 /dev/zero >&2
+            answer "$last" "$args"
+            ;;
+        *.slow)
+            sleep 0.3
+            answer "$last" "$args"
+            ;;
+        *.empty) ;;
+        *.badjson) printf 'this is not json\n' ;;
+        *.big)
+            printf '[{"Fake:Pad": "'
+            head -c 300000 /dev/zero | tr '\0' 'a'
+            printf '"}]\n'
+            ;;
+        *.huge) head -c 17825792 /dev/zero | tr '\0' ' ' ;;
+        *) answer "$last" "$args" ;;
     esac
     printf '{ready%s}\n' "$id"
 }
@@ -63,18 +63,18 @@ args=""
 last=""
 while IFS= read -r line; do
     case "$line" in
-    -stay_open)
-        IFS= read -r _
-        exit 0
-        ;;
-    -execute*)
-        respond "${line#-execute}" "$last" "$args"
-        args=""
-        last=""
-        ;;
-    *)
-        last=$line
-        args="$args${args:+,}\"$line\""
-        ;;
+        -stay_open)
+            IFS= read -r _
+            exit 0
+            ;;
+        -execute*)
+            respond "${line#-execute}" "$last" "$args"
+            args=""
+            last=""
+            ;;
+        *)
+            last=$line
+            args="$args${args:+,}\"$line\""
+            ;;
     esac
 done

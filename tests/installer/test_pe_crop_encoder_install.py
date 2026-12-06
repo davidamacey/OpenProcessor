@@ -222,7 +222,7 @@ def test_the_build_script_and_the_installer_agree_on_each_input_size() -> None:
     default = {'frame': r'(\d+)', 'crop': r'"\$\{PE_CROP_SIZE:-(\d+)\}"'}
     for role, model in (('frame', FRAME), ('crop', CROP)):
         m = re.search(
-            rf'{role}\)\s+MODEL_NAME="{model}";\s+DEFAULT_IMAGE_SIZE={default[role]}', build
+            rf'{role}\)\s+MODEL_NAME="{model}";?\s+DEFAULT_IMAGE_SIZE={default[role]}', build
         )
         assert m, role
         assert int(m.group(1)) == _config_input_size(model), role

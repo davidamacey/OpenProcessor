@@ -30,7 +30,10 @@ _BACKUP_STARTED=()
 # `-e OP_API_KEY` without a value hands the container the caller's own OP_API_KEY (docker compose run:
 # https://docs.docker.com/reference/cli/docker/compose/run/), so the key is in neither argv nor a file; it is
 # left out when the shell has none, and the command then says it needs one.
-_backup_key_args() { _BACKUP_KEY_ARGS=(); [[ -z "${OP_API_KEY:-}" ]] || _BACKUP_KEY_ARGS=(-e OP_API_KEY); }
+_backup_key_args() {
+    _BACKUP_KEY_ARGS=()
+    [[ -z "${OP_API_KEY:-}" ]] || _BACKUP_KEY_ARGS=(-e OP_API_KEY)
+}
 
 # The server half, with its dependencies (postgres, valkey, the migration) started by compose.
 _backup_py() {
@@ -48,7 +51,7 @@ _backup_py_online() {
 # maintenance; 000 means nothing answers (another stack on the port does not count).
 _backup_api_answers() {
     local code
-    [[ -n "$(dc ps -q api 2>/dev/null)" ]] || return 1
+    [[ -n "$(dc ps -q api 2> /dev/null)" ]] || return 1
     code="$(_api_ready_fetch "localhost:${API_PORT}/live" | head -n 1)"
     [[ -n "$code" && "$code" != 000 ]]
 }
@@ -58,13 +61,13 @@ _backup_up_offline() {
     local svc
     _BACKUP_STARTED=()
     for svc in "$@"; do
-        [[ -n "$(dc ps -q "$svc" 2>/dev/null)" ]] || _BACKUP_STARTED+=("$svc")
+        [[ -n "$(dc ps -q "$svc" 2> /dev/null)" ]] || _BACKUP_STARTED+=("$svc")
     done
     dc up -d --wait "$@"
 }
 
 _backup_down_offline() {
-    (( ${#_BACKUP_STARTED[@]} == 0 )) || dc stop "${_BACKUP_STARTED[@]}" || true
+    ((${#_BACKUP_STARTED[@]} == 0)) || dc stop "${_BACKUP_STARTED[@]}" || true
     _BACKUP_STARTED=()
 }
 
@@ -75,38 +78,54 @@ _backup_resume() {
 }
 
 _backup_need_tty() {
-    { : </dev/tty; } 2>/dev/null || { log_error "no terminal to read the $1 from"; return 1; }
+    { : < /dev/tty; } 2> /dev/null || {
+        log_error "no terminal to read the $1 from"; return 1
+    }
 }
 
 # _backup_read_secret PROMPT -> the typed value in $REPLY_SECRET (input hidden, from the terminal only).
 _backup_read_secret() {
     REPLY_SECRET=""
-    printf '%s (input hidden): ' "$1" >/dev/tty
-    IFS= read -rs REPLY_SECRET </dev/tty || true
-    printf '\n' >/dev/tty
+    printf '%s (input hidden): ' "$1" > /dev/tty
+    IFS= read -rs REPLY_SECRET < /dev/tty || true
+    printf '\n' > /dev/tty
 }
 
 _backup_write_secret() {
     local file="$1" value="$2"
-    ( umask 077; printf '%s' "$value" > "$file" ) || return 1
+    (
+        umask 077
+        printf '%s' "$value" > "$file"
+    ) || return 1
     chmod 600 "$file"
 }
 
 _backup_init() {
     # Secrets first, as the installing user: Docker would make a missing bind-mounted file a root-owned folder.
-    ensure_backup_secrets "$PROJECT_DIR" || { log_error "could not create secrets/backup"; return 1; }
-    mkdir -p "${PROJECT_DIR}/library-backup" 2>/dev/null || true
+    ensure_backup_secrets "$PROJECT_DIR" || {
+        log_error "could not create secrets/backup"; return 1
+    }
+    mkdir -p "${PROJECT_DIR}/library-backup" 2> /dev/null || true
     _backup_py init
 }
 
 _backup_target_add() {
     local name="${1:-}" repo="" create=0 kind dir pw pw2 value
     shift || true
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
-            --repository) [[ -n "${2:-}" ]] || { log_error "--repository needs a value"; return 2; }; repo="$2"; shift 2 ;;
-            --create) create=1; shift ;;
-            *) log_error "unknown option for backup target add: $1"; return 2 ;;
+            --repository)
+                [[ -n "${2:-}" ]] || {
+                    log_error "--repository needs a value"; return 2
+                }
+                repo="$2"; shift 2
+                ;;
+            --create)
+                create=1; shift
+                ;;
+            *)
+                log_error "unknown option for backup target add: $1"; return 2
+                ;;
         esac
     done
     if [[ ! "$name" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || [[ -z "$repo" ]]; then
@@ -131,39 +150,58 @@ _backup_target_add() {
     _backup_read_secret "Password for the repository '${name}' (leave empty to make one, with --create)"
     pw="$REPLY_SECRET"
     if [[ -z "$pw" ]]; then
-        (( create )) || { log_error "an existing repository needs its password"; return 2; }
+        ((create)) || {
+            log_error "an existing repository needs its password"; return 2
+        }
         pw="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
         log_info "a password was made for you; it is in secrets/backup/${name}/repository_password: keep a copy off this server"
-    elif (( create )); then
+    elif ((create)); then
         _backup_read_secret "Password again"
         pw2="$REPLY_SECRET"
-        [[ "$pw" == "$pw2" ]] || { log_error "the two passwords differ; nothing was written"; return 2; }
+        [[ "$pw" == "$pw2" ]] || {
+            log_error "the two passwords differ; nothing was written"; return 2
+        }
     fi
-    ( umask 077; mkdir -p "$dir" ) || return 1
+    (
+        umask 077
+        mkdir -p "$dir"
+    ) || return 1
     chmod 700 "${PROJECT_DIR}/secrets/backup" "$dir"
-    _backup_write_secret "${dir}/repository_password" "$pw" || { rm -rf -- "$dir"; return 1; }
+    _backup_write_secret "${dir}/repository_password" "$pw" || {
+        rm -rf -- "$dir"; return 1
+    }
     pw="" pw2=""
     case "$kind" in
         s3)
-            _backup_read_secret "S3 access key id"; value="$REPLY_SECRET"
-            [[ -n "$value" ]] || { rm -rf -- "$dir"; log_error "empty access key id"; return 2; }
+            _backup_read_secret "S3 access key id"
+            value="$REPLY_SECRET"
+            [[ -n "$value" ]] || {
+                rm -rf -- "$dir"
+                log_error "empty access key id"; return 2
+            }
             _backup_write_secret "${dir}/AWS_ACCESS_KEY_ID" "$value"
-            _backup_read_secret "S3 secret access key"; value="$REPLY_SECRET"
-            [[ -n "$value" ]] || { rm -rf -- "$dir"; log_error "empty secret access key"; return 2; }
+            _backup_read_secret "S3 secret access key"
+            value="$REPLY_SECRET"
+            [[ -n "$value" ]] || {
+                rm -rf -- "$dir"
+                log_error "empty secret access key"; return 2
+            }
             _backup_write_secret "${dir}/AWS_SECRET_ACCESS_KEY" "$value"
             ;;
         rest)
-            _backup_read_secret "REST server user (empty for none)"; value="$REPLY_SECRET"
+            _backup_read_secret "REST server user (empty for none)"
+            value="$REPLY_SECRET"
             if [[ -n "$value" ]]; then
                 _backup_write_secret "${dir}/RESTIC_REST_USERNAME" "$value"
-                _backup_read_secret "REST server password"; value="$REPLY_SECRET"
+                _backup_read_secret "REST server password"
+                value="$REPLY_SECRET"
                 _backup_write_secret "${dir}/RESTIC_REST_PASSWORD" "$value"
             fi
             ;;
     esac
     value=""
     local -a add=(target add "$name" --repository "$repo")
-    (( create )) && add+=(--create)
+    ((create)) && add+=(--create)
     if ! _backup_py "${add[@]}"; then
         rm -rf -- "$dir"
         log_error "the backup place was not added; its secrets were removed"
@@ -185,25 +223,29 @@ _backup_gateway_cmd() {
             *) rest+=("$arg") ;;
         esac
     done
-    if (( offline && direct )); then
+    if ((offline && direct)); then
         log_error "--offline and --direct are two ways to the same thing; give one"
         return 2
     fi
-    if (( ! offline && ! direct )); then
-        _backup_api_answers || { log_error "the API does not answer; start the stack, or add --offline to work on a stopped one"; return 2; }
+    if ((! offline && ! direct)); then
+        _backup_api_answers || {
+            log_error "the API does not answer; start the stack, or add --offline to work on a stopped one"; return 2
+        }
         _backup_py_online "$cmd" ${rest[@]+"${rest[@]}"}
         return
     fi
-    if (( offline )) && _backup_api_answers; then
+    if ((offline)) && _backup_api_answers; then
         log_error "the API is answering, so a second runner is refused; leave out --offline (or stop the stack first, or use --direct)"
         return 2
     fi
     local rc=0 mode=--offline
-    (( direct )) && mode=--direct
+    ((direct)) && mode=--direct
     local -a services=(postgres valkey)
     # a backup or a check is run by backup-worker, the only consumer of the backup queue
     [[ "$cmd" == list ]] || services=(backup-worker)
-    _backup_up_offline "${services[@]}" || { _backup_down_offline; return 1; }
+    _backup_up_offline "${services[@]}" || {
+        _backup_down_offline; return 1
+    }
     _backup_py "$cmd" "$mode" ${rest[@]+"${rest[@]}"} || rc=$?
     _backup_down_offline
     return "$rc"
@@ -211,52 +253,84 @@ _backup_gateway_cmd() {
 
 _backup_restore() {
     local point="" target="" yes=0 offline=0 fresh=0 reply svc
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
-            --yes) yes=1; shift ;;
-            --offline) offline=1; shift ;;
-            --fresh) fresh=1; shift ;;
-            --target) [[ -n "${2:-}" ]] || { log_error "--target needs a name"; return 2; }; target="$2"; shift 2 ;;
-            -*) log_error "unknown option for backup restore: $1"; return 2 ;;
-            *) [[ -z "$point" ]] || { log_error "backup restore takes one restore point"; return 2; }; point="$1"; shift ;;
+            --yes)
+                yes=1; shift
+                ;;
+            --offline)
+                offline=1; shift
+                ;;
+            --fresh)
+                fresh=1; shift
+                ;;
+            --target)
+                [[ -n "${2:-}" ]] || {
+                    log_error "--target needs a name"; return 2
+                }
+                target="$2"; shift 2
+                ;;
+            -*)
+                log_error "unknown option for backup restore: $1"; return 2
+                ;;
+            *)
+                [[ -z "$point" ]] || {
+                    log_error "backup restore takes one restore point"; return 2
+                }
+                point="$1"; shift
+                ;;
         esac
     done
-    [[ -n "$point" ]] || { log_error "usage: openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]"; return 2; }
-    (( fresh == 0 || offline == 1 )) || { log_error "--fresh is for --offline (an empty new machine)"; return 2; }
+    [[ -n "$point" ]] || {
+        log_error "usage: openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]"; return 2
+    }
+    ((fresh == 0 || offline == 1)) || {
+        log_error "--fresh is for --offline (an empty new machine)"; return 2
+    }
     local -a pick=()
     [[ -z "$target" ]] || pick=(--target "$target")
-    if (( offline )); then
+    if ((offline)); then
         if _backup_api_answers; then
             log_error "the API is answering; --offline is for a stopped stack (stop it first, or leave out --offline)"
             return 2
         fi
     else
-        _backup_api_answers || { log_error "the API does not answer; start the stack, or add --offline"; return 2; }
+        _backup_api_answers || {
+            log_error "the API does not answer; start the stack, or add --offline"; return 2
+        }
     fi
-    if (( ! yes )); then
+    if ((! yes)); then
         _backup_need_tty "answer" || return 1
-        printf "Replace the library with restore point '%s'? Everything written since then is lost. [y/N] " "$point" >/dev/tty
-        IFS= read -r reply </dev/tty || return 1
-        [[ "$reply" =~ ^[Yy]$ ]] || { log_info "nothing changed"; return 1; }
+        printf "Replace the library with restore point '%s'? Everything written since then is lost. [y/N] " "$point" > /dev/tty
+        IFS= read -r reply < /dev/tty || return 1
+        [[ "$reply" =~ ^[Yy]$ ]] || {
+            log_info "nothing changed"; return 1
+        }
     fi
-    if (( ! offline )); then
+    if ((! offline)); then
         _backup_py_online restore "$point" ${pick[@]+"${pick[@]}"}
         return
     fi
     local active
-    active="$(dc config --services 2>/dev/null || true)"
+    active="$(dc config --services 2> /dev/null || true)"
     local -a stop=()
     for svc in "${_BACKUP_APP_SERVICES[@]}"; do
-        grep -qx -- "$svc" <<<"$active" && stop+=("$svc")
+        grep -qx -- "$svc" <<< "$active" && stop+=("$svc")
     done
-    if (( ${#stop[@]} > 0 )); then
-        dc stop "${stop[@]}" || { _backup_resume "the apps could not be stopped"; return 1; }
+    if ((${#stop[@]} > 0)); then
+        dc stop "${stop[@]}" || {
+            _backup_resume "the apps could not be stopped"; return 1
+        }
     fi
-    dc up -d --wait postgres valkey || { _backup_resume "postgres or valkey did not come up"; return 1; }
+    dc up -d --wait postgres valkey || {
+        _backup_resume "postgres or valkey did not come up"; return 1
+    }
     # The role bootstrap first, so the roles exist on a fresh host before pg_restore grants anything.
-    dc run --rm --no-deps db-migrate || { _backup_resume "the role bootstrap failed"; return 1; }
+    dc run --rm --no-deps db-migrate || {
+        _backup_resume "the role bootstrap failed"; return 1
+    }
     local -a args=(--target "${target:-local}" --run "$point")
-    (( fresh )) && args+=(--fresh)
+    ((fresh)) && args+=(--fresh)
     if ! dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}"; then
         _backup_resume "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
         return 1
@@ -272,7 +346,9 @@ _backup_maintenance() {
             dc up -d --wait valkey backup-worker || return 1
             _backup_py_online maintenance resume
             ;;
-        *) log_error "usage: openprocessor backup maintenance status|resume"; return 2 ;;
+        *)
+            log_error "usage: openprocessor backup maintenance status|resume"; return 2
+            ;;
     esac
 }
 
@@ -288,16 +364,22 @@ cmd_backup() {
                 add) _backup_target_add "$@" ;;
                 list) _backup_py target list ;;
                 remove)
-                    [[ -n "${1:-}" ]] || { log_error "usage: openprocessor backup target remove NAME"; return 2; }
+                    [[ -n "${1:-}" ]] || {
+                        log_error "usage: openprocessor backup target remove NAME"; return 2
+                    }
                     _backup_py target remove "$1"
                     ;;
-                *) log_error "$_BACKUP_USAGE"; return 2 ;;
+                *)
+                    log_error "$_BACKUP_USAGE"; return 2
+                    ;;
             esac
             ;;
-        now|verify|list) _backup_gateway_cmd "$sub" "$@" ;;
+        now | verify | list) _backup_gateway_cmd "$sub" "$@" ;;
         restore) _backup_restore "$@" ;;
         recovery-sheet) _backup_py recovery-sheet ;;
         maintenance) _backup_maintenance "$@" ;;
-        *) log_error "$_BACKUP_USAGE"; return 2 ;;
+        *)
+            log_error "$_BACKUP_USAGE"; return 2
+            ;;
     esac
 }

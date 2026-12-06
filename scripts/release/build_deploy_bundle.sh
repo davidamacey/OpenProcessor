@@ -25,8 +25,12 @@ ref="${1:?usage: build_deploy_bundle.sh vX.Y.Z [SRC_DIR] [OUT_DIR]}"
 src="$(cd "${2:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd)"
 out="${3:-${src}/dist/release-${ref}}"
 
-[[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "ref must look like v1.2.3" >&2; exit 2; }
-[[ -f "${src}/release-manifest.txt" ]] || { echo "no release-manifest.txt in ${src}" >&2; exit 1; }
+[[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
+    echo "ref must look like v1.2.3" >&2; exit 2
+}
+[[ -f "${src}/release-manifest.txt" ]] || {
+    echo "no release-manifest.txt in ${src}" >&2; exit 1
+}
 
 if [[ "${ALLOW_UNPINNED_LOCK:-0}" != 1 ]]; then
     while IFS= read -r line; do
@@ -38,7 +42,9 @@ if [[ "${ALLOW_UNPINNED_LOCK:-0}" != 1 ]]; then
     done < "${src}/images.lock"
     # A lock that misses a key the tree's table names (a release that predates an image, or a partial
     # `--only` push) would die at install time with "images.lock has no '<key>' entry".
-    [[ -f "${src}/scripts/lib/image_keys.sh" ]] || { echo "no scripts/lib/image_keys.sh in ${src}" >&2; exit 1; }
+    [[ -f "${src}/scripts/lib/image_keys.sh" ]] || {
+        echo "no scripts/lib/image_keys.sh in ${src}" >&2; exit 1
+    }
     # shellcheck source=../lib/image_keys.sh
     source "${src}/scripts/lib/image_keys.sh"
     for key in $(image_keys); do

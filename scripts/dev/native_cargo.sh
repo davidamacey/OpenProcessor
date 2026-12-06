@@ -19,19 +19,19 @@
 set -euo pipefail
 
 if [[ $# -eq 0 || ${1:-} == --help || ${1:-} == -h ]]; then
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
-  [[ $# -eq 0 ]] && exit 2
-  exit 0
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    [[ $# -eq 0 ]] && exit 2
+    exit 0
 fi
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 export PATH="$HOME/.cargo/bin:$PATH"
 if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
-  SCRATCH=${NATIVE_CARGO_SCRATCH:-$(git -C "$ROOT" config --get op.cargoScratch || true)}
-  if [[ -n $SCRATCH ]]; then
-    CARGO_TARGET_DIR="$SCRATCH/$(basename "$ROOT")"
-    export CARGO_TARGET_DIR
-  fi
+    SCRATCH=${NATIVE_CARGO_SCRATCH:-$(git -C "$ROOT" config --get op.cargoScratch || true)}
+    if [[ -n $SCRATCH ]]; then
+        CARGO_TARGET_DIR="$SCRATCH/$(basename "$ROOT")"
+        export CARGO_TARGET_DIR
+    fi
 fi
 export CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}
 export CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-line-tables-only}

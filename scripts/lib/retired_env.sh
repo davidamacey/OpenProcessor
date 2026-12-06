@@ -50,7 +50,7 @@ refuse_retired_env() {
             found=1
         fi
     done
-    (( found == 0 )) || exit 2
+    ((found == 0)) || exit 2
 }
 
 # refuse_control_plane_only_install DIR -- exit 2 for an install made with the retired

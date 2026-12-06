@@ -34,7 +34,7 @@ _ms_precision_file() {
 _ms_recipe() {
     case "$1" in
         yolov11_small_trt_end2end) printf 'fused-v1' ;;
-        paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8) printf 'ppocrv6-medium-v1' ;;
+        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8) printf 'ppocrv6-medium-v1' ;;
     esac
 }
 
@@ -59,9 +59,12 @@ _ms_pe_size() {
         pe_image_encoder) echo 336 ;;
         pe_crop_encoder)
             case "${PE_CROP_SIZE:-224}" in
-                224|336) echo "${PE_CROP_SIZE:-224}" ;;
-                *) log_error "PE_CROP_SIZE must be 224 or 336, got '${PE_CROP_SIZE}'" >&2; return 1 ;;
-            esac ;;
+                224 | 336) echo "${PE_CROP_SIZE:-224}" ;;
+                *)
+                    log_error "PE_CROP_SIZE must be 224 or 336, got '${PE_CROP_SIZE}'" >&2; return 1
+                    ;;
+            esac
+            ;;
         *) return 1 ;;
     esac
 }
@@ -93,7 +96,7 @@ _ms_build_gpu_id() {
 
 # _ms_compute_cap [MODEL]: compute capability of the card MODEL's engine is built on.
 _ms_compute_cap() {
-    nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i "$(_ms_build_gpu_id "${1:-}")" 2>/dev/null \
+    nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i "$(_ms_build_gpu_id "${1:-}")" 2> /dev/null \
         | head -n1 | tr -d '[:space:]'
 }
 
@@ -104,7 +107,7 @@ _ms_compute_cap() {
 # which would swallow the rest of a `while read` loop that stamps the next engine.
 _ms_trt_version() {
     local full
-    full="$(_ms_export python -c 'import tensorrt; print(tensorrt.__version__)' 2>/dev/null </dev/null | tail -n1)"
+    full="$(_ms_export python -c 'import tensorrt; print(tensorrt.__version__)' 2> /dev/null < /dev/null | tail -n1)"
     [[ "$full" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] || return 0
     printf 'v%d%02d%02d' "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))"
 }
@@ -147,7 +150,10 @@ _ms_record_precision() {
         sha="${sha:--}"
     fi
     f="$(_ms_precision_file)"
-    ( umask 077; mkdir -p "$(dirname "$f")" )
+    (
+        umask 077
+        mkdir -p "$(dirname "$f")"
+    )
     tmp="$(mktemp "${f}.XXXXXX")"
     if [[ -f "$f" ]]; then
         awk -F'\t' -v m="$model" '$1 != m' "$f" > "$tmp"
@@ -191,15 +197,21 @@ _ms_flags_stale() {
     if _ms_is_pe_engine "$model"; then
         # The ONNX hash cannot tell sizes apart: the other size's ONNX is still on disk when
         # this runs, so the stamp's own size token decides.
-        want_size="$(_ms_pe_size "$model" 2>/dev/null)" || { echo "invalid PE_CROP_SIZE"; return 0; }
+        want_size="$(_ms_pe_size "$model" 2> /dev/null)" || {
+            echo "invalid PE_CROP_SIZE"; return 0
+        }
         have="$(sed -n -E 's/.* ([0-9]+x[0-9]+) .*/\1/p' <<< "$flags")"
         if [[ -n "$have" && "$have" != "${want_size}x${want_size}" ]]; then
             echo "built at input ${have}, now ${want_size}x${want_size}"
             return 0
         fi
     fi
-    want_target="$(trt_target)" || { echo "invalid OP_TRT_BUILD_TARGET"; return 0; }
-    want_ws="$(trt_workspace_gb "$model")" || { echo "invalid OP_TRT_WORKSPACE_GB"; return 0; }
+    want_target="$(trt_target)" || {
+        echo "invalid OP_TRT_BUILD_TARGET"; return 0
+    }
+    want_ws="$(trt_workspace_gb "$model")" || {
+        echo "invalid OP_TRT_WORKSPACE_GB"; return 0
+    }
     if [[ "$flags" != *" target="* ]]; then
         # Written before #42: built with the default target and that model's default workspace.
         flags="${flags}target=default workspace=$(OP_TRT_BUILD_TARGET=default GPU_PROFILE='' OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$model")G "
@@ -237,22 +249,34 @@ _ms_pin_stale() {
 model_setup_stamp_stale() {
     local model="$1" onnx_rel="$2" f row precision cc sha trt now_trt now_cc now_sha want why
     f="$(_ms_precision_file)"
-    row="$(awk -F'\t' -v m="$model" '$1 == m' "$f" 2>/dev/null | tail -n1)"
-    if [[ -z "$row" ]]; then echo "no build stamp"; return 0; fi
+    row="$(awk -F'\t' -v m="$model" '$1 == m' "$f" 2> /dev/null | tail -n1)"
+    if [[ -z "$row" ]]; then
+        echo "no build stamp"; return 0
+    fi
     precision="$(cut -f2 <<< "$row")"
     cc="$(cut -f5 <<< "$row")"
     sha="$(cut -f6 <<< "$row")"
-    if [[ "$precision" == *_fallback ]]; then echo "built as ${precision}"; return 0; fi
+    if [[ "$precision" == *_fallback ]]; then
+        echo "built as ${precision}"; return 0
+    fi
     want="$(_ms_config_input_dtype "$model")"
     if [[ -n "$want" && " $(cut -f7 <<< "$row") " != *" input=${want,,} "* ]]; then
         echo "engine input datatype is not the config's ${want}"
         return 0
     fi
-    if why="$(_ms_flags_stale "$model" "$(cut -f7 <<< "$row")")"; then echo "$why"; return 0; fi
-    if why="$(_ms_pin_stale "$onnx_rel" "$(cut -f7 <<< "$row")")"; then echo "$why"; return 0; fi
-    if [[ -z "$sha" ]]; then echo "stamp has no ONNX hash"; return 0; fi
+    if why="$(_ms_flags_stale "$model" "$(cut -f7 <<< "$row")")"; then
+        echo "$why"; return 0
+    fi
+    if why="$(_ms_pin_stale "$onnx_rel" "$(cut -f7 <<< "$row")")"; then
+        echo "$why"; return 0
+    fi
+    if [[ -z "$sha" ]]; then
+        echo "stamp has no ONNX hash"; return 0
+    fi
     trt="$(cut -f4 <<< "$row")"
-    if [[ -z "$trt" ]]; then echo "stamp has no TensorRT version"; return 0; fi
+    if [[ -z "$trt" ]]; then
+        echo "stamp has no TensorRT version"; return 0
+    fi
     now_trt="$(_ms_trt_version_now)"
     if [[ -n "$now_trt" && "$trt" != "$now_trt" ]]; then
         echo "built with TensorRT ${trt}, now ${now_trt}"
@@ -264,7 +288,9 @@ model_setup_stamp_stale() {
         return 0
     fi
     now_sha="$(_ms_onnx_sha256 "$onnx_rel")"
-    if [[ "$sha" != "-" && -n "$now_sha" && "$sha" != "$now_sha" ]]; then echo "ONNX changed since the build"; return 0; fi
+    if [[ "$sha" != "-" && -n "$now_sha" && "$sha" != "$now_sha" ]]; then
+        echo "ONNX changed since the build"; return 0
+    fi
     return 1
 }
 
@@ -300,7 +326,7 @@ _ms_adopt_unstamped() {
     [[ -n "$cc" ]] || return 1
     trt="$(_ms_trt_version)"
     [[ -n "$trt" ]] || return 1
-    pe="$(awk -F'\t' '$1 == "pe_image_encoder"' "$(_ms_precision_file)" 2>/dev/null | tail -n1)"
+    pe="$(awk -F'\t' '$1 == "pe_image_encoder"' "$(_ms_precision_file)" 2> /dev/null | tail -n1)"
     if [[ -n "$pe" ]]; then
         pe_trt="$(cut -f4 <<< "$pe")"
         pe_cc="$(cut -f5 <<< "$pe")"
@@ -324,7 +350,7 @@ _ms_pin_adopted_sha() {
     local model="$1" now_sha f tmp
     [[ "${OP_DRY_RUN:-0}" == "1" ]] && return 0
     f="$(_ms_precision_file)"
-    [[ "$(awk -F'\t' -v m="$model" '$1 == m { s = $6 } END { print s }' "$f" 2>/dev/null)" == "-" ]] || return 0
+    [[ "$(awk -F'\t' -v m="$model" '$1 == m { s = $6 } END { print s }' "$f" 2> /dev/null)" == "-" ]] || return 0
     now_sha="$(_ms_onnx_sha256 "$2")"
     [[ -n "$now_sha" ]] && triton_model_ready "$model" || return 0
     tmp="$(mktemp "${f}.XXXXXX")"
@@ -341,7 +367,7 @@ _ms_group_stamp_stale() {
     local model onnx_rel prec why stale=1
     while IFS=$'\t' read -r model onnx_rel prec; do
         [[ -n "$model" ]] || continue
-        if [[ -z "$(awk -F'\t' -v m="$model" '$1 == m' "$(_ms_precision_file)" 2>/dev/null)" ]]; then
+        if [[ -z "$(awk -F'\t' -v m="$model" '$1 == m' "$(_ms_precision_file)" 2> /dev/null)" ]]; then
             _ms_adopt_unstamped "$model" "$onnx_rel" "$prec" && log_info "group $1: adopted the unstamped ${model} engine"
         fi
         _ms_pin_adopted_sha "$model" "$onnx_rel"

@@ -59,10 +59,10 @@ start_services_step() {
     # different project's containers, even on a host running several
     # OpenProcessor stacks.
     local compose_project
-    compose_project="$(dc config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))' 2>/dev/null || true)"
+    compose_project="$(dc config --format json 2> /dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))' 2> /dev/null || true)"
     log_info "Stopping existing containers in project '${compose_project:-<unresolved>}'..."
-    dc stop 2>/dev/null || true
-    dc rm -f 2>/dev/null || true
+    dc stop 2> /dev/null || true
+    dc rm -f 2> /dev/null || true
 
     data_dir_prepare "$PROJECT_DIR" "${compose_project:-$(basename "$PROJECT_DIR")}" || return 1
     storage_check_data_location "$PROJECT_DIR"
@@ -86,7 +86,7 @@ wait_for_services() {
             triton_http=true
             break
         fi
-        printf "\r  Waiting for Triton... %ds " "$((i*2))"
+        printf "\r  Waiting for Triton... %ds " "$((i * 2))"
         sleep 2
     done
     echo ""
@@ -106,13 +106,13 @@ wait_for_services() {
     mapfile -t required_models < <(_setup_required_models)
     local all_loaded=false
 
-    for i in {1..90}; do  # Wait up to 3 minutes for models
+    for i in {1..90}; do # Wait up to 3 minutes for models
         local loaded=0
         local total=${#required_models[@]}
 
         for model in "${required_models[@]}"; do
             # Triton returns HTTP 200 with empty body when model is ready
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2>/dev/null | grep -q "200"; then
+            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null | grep -q "200"; then
                 loaded=$((loaded + 1))
             fi
         done
@@ -133,7 +133,7 @@ wait_for_services() {
         log_warn "Some models may not be loaded yet - continuing anyway"
         log_info "Loaded models:"
         for model in "${required_models[@]}"; do
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2>/dev/null | grep -q "200"; then
+            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null | grep -q "200"; then
                 log_success "  $model"
             else
                 log_warn "  $model (not ready)"
@@ -145,11 +145,11 @@ wait_for_services() {
     log_info "Waiting for API service..."
     local api_ready=false
     for i in {1..30}; do
-        if curl -s localhost:${API_PORT}/health 2>/dev/null | grep -qE "ready|healthy"; then
+        if curl -s localhost:${API_PORT}/health 2> /dev/null | grep -qE "ready|healthy"; then
             api_ready=true
             break
         fi
-        printf "\r  Waiting for API... %ds " "$((i*2))"
+        printf "\r  Waiting for API... %ds " "$((i * 2))"
         sleep 2
     done
     echo ""
@@ -195,7 +195,7 @@ run_smoke_test() {
     # Test 2: Object detection
     log_info "Testing object detection..."
     local detect_result
-    detect_result=$(curl -s -X POST localhost:${API_PORT}/detect -F "image=@$test_image" 2>/dev/null)
+    detect_result=$(curl -s -X POST localhost:${API_PORT}/detect -F "image=@$test_image" 2> /dev/null)
     if echo "$detect_result" | grep -q "detections"; then
         local det_count
         det_count=$(echo "$detect_result" | grep -o '"class_name"' | wc -l)
@@ -213,7 +213,7 @@ run_smoke_test() {
     elif [[ -f "$face_image" ]]; then
         log_info "Testing face detection..."
         local face_result
-        face_result=$(curl -s -X POST localhost:${API_PORT}/faces/recognize -F "image=@$face_image" 2>/dev/null)
+        face_result=$(curl -s -X POST localhost:${API_PORT}/faces/recognize -F "image=@$face_image" 2> /dev/null)
         if echo "$face_result" | grep -q "faces"; then
             local face_count
             face_count=$(echo "$face_result" | grep -o '"box"' | wc -l)
@@ -231,7 +231,7 @@ run_smoke_test() {
     # Test 4: CLIP embedding
     log_info "Testing CLIP embedding..."
     local embed_result
-    embed_result=$(curl -s -X POST localhost:${API_PORT}/embed/image -F "image=@$test_image" 2>/dev/null)
+    embed_result=$(curl -s -X POST localhost:${API_PORT}/embed/image -F "image=@$test_image" 2> /dev/null)
     if echo "$embed_result" | grep -q "embedding"; then
         log_success "[4/7] CLIP embedding - PASS"
         passed=$((passed + 1))
@@ -244,7 +244,7 @@ run_smoke_test() {
     # Test 5: Full analysis
     log_info "Testing full analysis..."
     local analyze_result
-    analyze_result=$(curl -s -X POST localhost:${API_PORT}/analyze -F "image=@$test_image" 2>/dev/null)
+    analyze_result=$(curl -s -X POST localhost:${API_PORT}/analyze -F "image=@$test_image" 2> /dev/null)
     if echo "$analyze_result" | grep -q "status"; then
         log_success "[5/7] Full analysis - PASS"
         passed=$((passed + 1))
@@ -257,7 +257,7 @@ run_smoke_test() {
     # Test 6: Triton model count
     log_info "Checking Triton models..."
     local model_count
-    model_count=$(curl -s -X POST localhost:${TRITON_HTTP_PORT}/v2/repository/index 2>/dev/null | grep -o '"name"' | wc -l)
+    model_count=$(curl -s -X POST localhost:${TRITON_HTTP_PORT}/v2/repository/index 2> /dev/null | grep -o '"name"' | wc -l)
     if [[ "$model_count" -ge 5 ]]; then
         log_success "[6/7] Triton models - PASS ($model_count models loaded)"
         passed=$((passed + 1))
@@ -268,7 +268,7 @@ run_smoke_test() {
     # Test 7: Ingest (stores the image in the core library)
     log_info "Testing image ingestion..."
     local ingest_result
-    ingest_result=$(curl -s -X POST localhost:${API_PORT}/ingest -F "image=@$test_image" 2>/dev/null)
+    ingest_result=$(curl -s -X POST localhost:${API_PORT}/ingest -F "image=@$test_image" 2> /dev/null)
     if echo "$ingest_result" | grep -Eq '"status": ?"success"'; then
         log_success "[7/7] Image ingest - PASS"
         passed=$((passed + 1))

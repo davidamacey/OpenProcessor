@@ -89,8 +89,8 @@ _tls_covers() {
     for name in "$@"; do
         check=-checkhost
         [[ "$name" =~ ^[0-9.]+$ ]] && check=-checkip
-        verdict="$(openssl x509 -in "${root}/secrets/tls/fullchain.pem" -noout "$check" "$name" 2>/dev/null || true)"
-        grep -q 'does match' <<<"$verdict" || return 1
+        verdict="$(openssl x509 -in "${root}/secrets/tls/fullchain.pem" -noout "$check" "$name" 2> /dev/null || true)"
+        grep -q 'does match' <<< "$verdict" || return 1
     done
 }
 
@@ -103,10 +103,14 @@ _tls_install_supplied() {
         log_error "give both the certificate and its key (--tls-cert and --tls-key, or OP_TLS_CERT_FILE and OP_TLS_KEY_FILE)"
         return 1
     fi
-    [[ -r "$cert" && -r "$key" ]] || { log_error "cannot read ${cert} or ${key}"; return 1; }
-    [[ "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" == "$(openssl pkey -in "$key" -pubout 2>/dev/null)" \
-        && -n "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" ]] \
-        || { log_error "${cert} and ${key} are not a certificate and its own key"; return 1; }
+    [[ -r "$cert" && -r "$key" ]] || {
+        log_error "cannot read ${cert} or ${key}"; return 1
+    }
+    [[ "$(openssl x509 -in "$cert" -noout -pubkey 2> /dev/null)" == "$(openssl pkey -in "$key" -pubout 2> /dev/null)"
+        && -n "$(openssl x509 -in "$cert" -noout -pubkey 2> /dev/null)" ]] \
+        || {
+            log_error "${cert} and ${key} are not a certificate and its own key"; return 1
+        }
     ensure_tls_dir "$root" || return 1
     cp -- "$cert" "${tls}/fullchain.pem" && cp -- "$key" "${tls}/privkey.pem" || return 1
     chmod 644 "${tls}/fullchain.pem" "${tls}/privkey.pem"
@@ -122,7 +126,9 @@ provision_lan_tls() {
     local root="$1" tls ca marker
     shift
     tls="${root}/secrets/tls" ca="${root}/secrets/tls-ca" marker="${root}/.install/self_signed_tls"
-    command -v openssl >/dev/null 2>&1 || { log_error "openssl is required to make or check the certificate (apt install openssl)"; return 1; }
+    command -v openssl > /dev/null 2>&1 || {
+        log_error "openssl is required to make or check the certificate (apt install openssl)"; return 1
+    }
     if [[ -n "${OP_TLS_CERT_FILE:-}${OP_TLS_KEY_FILE:-}" ]]; then
         _tls_install_supplied "$root"
         return
@@ -136,8 +142,10 @@ provision_lan_tls() {
     ensure_tls_dir "$root" || return 1
     mkdir -p "$ca" "${root}/.install" || return 1
     chmod 700 "$ca" || return 1
-    bash "${root}/scripts/tls/make_self_signed.sh" --ca "$ca" "$tls" "$@" || { log_error "could not make the certificate"; return 1; }
-    : >"$marker"
+    bash "${root}/scripts/tls/make_self_signed.sh" --ca "$ca" "$tls" "$@" || {
+        log_error "could not make the certificate"; return 1
+    }
+    : > "$marker"
 }
 
 # retire_lan_tls ROOT : a certificate made here goes when the web app is back on this computer only (plain
@@ -163,10 +171,14 @@ _public_url_is_ours() {
 set_lan_public_url() {
     local root="$1" bind="$2" port="$3" url="${4:-}" cur addr scheme=http
     _tls_pair_present "$root" && scheme=https
-    cur="$(read_env_var "${root}/.env" OP_PUBLIC_URL 2>/dev/null || true)"
+    cur="$(read_env_var "${root}/.env" OP_PUBLIC_URL 2> /dev/null || true)"
     if [[ -n "$url" ]]; then
-        valid_public_url "$url" || { log_error "OP_PUBLIC_URL must be an origin such as https://photos.example.test:${port} (got '${url}')"; return 1; }
-        [[ "$scheme" == http || "$url" == https://* ]] || { log_error "this install serves https: ${url} must start with https://"; return 1; }
+        valid_public_url "$url" || {
+            log_error "OP_PUBLIC_URL must be an origin such as https://photos.example.test:${port} (got '${url}')"; return 1
+        }
+        [[ "$scheme" == http || "$url" == https://* ]] || {
+            log_error "this install serves https: ${url} must start with https://"; return 1
+        }
     else
         [[ -z "$cur" ]] || _public_url_is_ours "$cur" || return 0
         if [[ "$bind" == 127.* ]]; then
@@ -197,8 +209,11 @@ configure_lan_access() {
     else
         if [[ "$bind" == 0.0.0.0 ]]; then mapfile -t names < <(lan_ipv4_addresses); else names=("$bind"); fi
         [[ -z "${OP_LAN_ADDRESS:-}" ]] || names+=("$OP_LAN_ADDRESS")
-        [[ -z "$url" ]] || { host="${url#*://}"; names+=("${host%%:*}"); }
-        host="$(hostname 2>/dev/null || true)"
+        [[ -z "$url" ]] || {
+            host="${url#*://}"
+            names+=("${host%%:*}")
+        }
+        host="$(hostname 2> /dev/null || true)"
         [[ ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || names+=("$host")
         provision_lan_tls "$root" "${names[@]}" || return 1
     fi
@@ -238,7 +253,7 @@ resolve_certificate() {
 print_owner_setup_link() {
     local host="$1" port status
     port="$(read_env_var "$ENV_FILE" API_PORT || true)"
-    status="$(curl -fsS --max-time 10 "http://${host}:${port:-4603}/curation/auth/status" 2>/dev/null)" || {
+    status="$(curl -fsS --max-time 10 "http://${host}:${port:-4603}/curation/auth/status" 2> /dev/null)" || {
         log_warn "could not ask the API whether the owner has set up; run ./openprocessor user setup-link"
         return 0
     }

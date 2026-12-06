@@ -48,13 +48,25 @@ REPO_DIR="$(dirname "$SCRIPT_DIR")"
 
 PE_ROLE="${PE_ROLE:-frame}"
 case "$PE_ROLE" in
-    frame) MODEL_NAME="pe_image_encoder"; DEFAULT_IMAGE_SIZE=336; EXPORT_ARGS=() ;;
-    crop)  MODEL_NAME="pe_crop_encoder";  DEFAULT_IMAGE_SIZE="${PE_CROP_SIZE:-224}"; EXPORT_ARGS=(--crop)
-           case "$DEFAULT_IMAGE_SIZE" in
-               224|336) ;;
-               *) echo "[ERROR] PE_CROP_SIZE must be 224 or 336, got '$DEFAULT_IMAGE_SIZE'" >&2; exit 2 ;;
-           esac ;;
-    *) echo "[ERROR] PE_ROLE must be frame or crop, got '$PE_ROLE'" >&2; exit 2 ;;
+    frame)
+        MODEL_NAME="pe_image_encoder"
+        DEFAULT_IMAGE_SIZE=336
+        EXPORT_ARGS=()
+        ;;
+    crop)
+        MODEL_NAME="pe_crop_encoder"
+        DEFAULT_IMAGE_SIZE="${PE_CROP_SIZE:-224}"
+        EXPORT_ARGS=(--crop)
+        case "$DEFAULT_IMAGE_SIZE" in
+            224 | 336) ;;
+            *)
+                echo "[ERROR] PE_CROP_SIZE must be 224 or 336, got '$DEFAULT_IMAGE_SIZE'" >&2; exit 2
+                ;;
+        esac
+        ;;
+    *)
+        echo "[ERROR] PE_ROLE must be frame or crop, got '$PE_ROLE'" >&2; exit 2
+        ;;
 esac
 ONNX_PATH="${ONNX_PATH:-$REPO_DIR/pytorch_models/$MODEL_NAME.onnx}"
 MODELS_DIRS="${MODELS_DIRS:-$REPO_DIR/models}"
@@ -73,8 +85,8 @@ else
     PYTHON="${PYTHON:-python3}"
 fi
 
-log()  { echo "[INFO]  $1"; }
-err()  { echo "[ERROR] $1" >&2; }
+log() { echo "[INFO]  $1"; }
+err() { echo "[ERROR] $1" >&2; }
 
 if [ ! -f "$ONNX_PATH" ]; then
     err "ONNX not found: $ONNX_PATH"
@@ -116,7 +128,7 @@ if [ "$BAKE_FP16" = "1" ]; then
     BAKE_OUT="$(mktemp)"
     BAKE_ERR="$(mktemp)"
     if "$PYTHON" "$SCRIPT_DIR/trt_utils.py" "$ONNX_PATH" "$FP16_ONNX_PATH" \
-            >"$BAKE_OUT" 2>"$BAKE_ERR"; then
+        > "$BAKE_OUT" 2> "$BAKE_ERR"; then
         BUILD_ONNX_PATH="$(cat "$BAKE_OUT")"
         if [ "$(cat "$BAKE_ERR")" = "fp16" ]; then
             PE_PRECISION="fp16"
@@ -140,7 +152,7 @@ PE_CARD="${TRITON_GPU_ID:-0}"
 PE_CARD="${PE_CARD%%,*}"
 if [ -n "${PE_BUILD:-}" ]; then
     BUILD_CMD=("$PE_BUILD")
-elif command -v docker >/dev/null 2>&1; then
+elif command -v docker > /dev/null 2>&1; then
     BUILD_CMD=(env "API_GPU_ID=$PE_CARD" docker compose run --rm --no-deps -T model-export
         python /app/export/build_pe_engine.py)
 else

@@ -16,9 +16,11 @@ _TRT_SETTINGS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # trt_target: prints default or small; returns 1 (message on stderr) for any other value.
 trt_target() {
     case "${OP_TRT_BUILD_TARGET:-}" in
-        "") case "${GPU_PROFILE:-}" in minimal|small) echo small ;; *) echo default ;; esac ;;
-        default|small) echo "$OP_TRT_BUILD_TARGET" ;;
-        *) echo "OP_TRT_BUILD_TARGET must be default or small, got '${OP_TRT_BUILD_TARGET}'" >&2; return 1 ;;
+        "") case "${GPU_PROFILE:-}" in minimal | small) echo small ;; *) echo default ;; esac ;;
+        default | small) echo "$OP_TRT_BUILD_TARGET" ;;
+        *)
+            echo "OP_TRT_BUILD_TARGET must be default or small, got '${OP_TRT_BUILD_TARGET}'" >&2; return 1
+            ;;
     esac
 }
 
@@ -28,7 +30,7 @@ trt_target() {
 trt_workspace_gb() {
     local model="$1" target
     if [[ -n "${OP_TRT_WORKSPACE_GB:-}" ]]; then
-        if [[ ! "$OP_TRT_WORKSPACE_GB" =~ ^[0-9]+$ ]] || (( OP_TRT_WORKSPACE_GB < 1 )); then
+        if [[ ! "$OP_TRT_WORKSPACE_GB" =~ ^[0-9]+$ ]] || ((OP_TRT_WORKSPACE_GB < 1)); then
             echo "OP_TRT_WORKSPACE_GB must be a whole number >= 1, got '${OP_TRT_WORKSPACE_GB}'" >&2
             return 1
         fi
@@ -36,9 +38,11 @@ trt_workspace_gb() {
         return 0
     fi
     target="$(trt_target)" || return 1
-    if [[ "$target" == small ]]; then echo 2; return 0; fi
+    if [[ "$target" == small ]]; then
+        echo 2; return 0
+    fi
     case "$model" in
-        pe_image_encoder|paddleocr_rec_trt_uint8) echo 8 ;;
+        pe_image_encoder | paddleocr_rec_trt_uint8) echo 8 ;;
         *) echo 4 ;;
     esac
 }
@@ -55,12 +59,16 @@ trt_engine_default_batch() {
 trt_max_batch() {
     local default target half floor=16
     default="$(trt_engine_default_batch "$1")"
-    [[ -n "$default" ]] || { echo "no engine max batch for '$1' in trt_engine_batch.tsv" >&2; return 1; }
+    [[ -n "$default" ]] || {
+        echo "no engine max batch for '$1' in trt_engine_batch.tsv" >&2; return 1
+    }
     target="$(trt_target)" || return 1
-    if [[ "$target" != small ]]; then echo "$default"; return 0; fi
-    half=$(( default / 2 ))
-    (( half < floor )) && half=$floor
-    (( half > default )) && half=$default
+    if [[ "$target" != small ]]; then
+        echo "$default"; return 0
+    fi
+    half=$((default / 2))
+    ((half < floor)) && half=$floor
+    ((half > default)) && half=$default
     echo "$half"
 }
 
@@ -69,9 +77,11 @@ trt_max_batch() {
 # max_batch_size). A model without a table row has a fixed batch, so VALUE is kept.
 trt_cap_batch() {
     local built
-    if [[ -z "$(trt_engine_default_batch "$1")" ]]; then echo "$2"; return 0; fi
+    if [[ -z "$(trt_engine_default_batch "$1")" ]]; then
+        echo "$2"; return 0
+    fi
     built="$(trt_max_batch "$1")" || return 1
-    (( $2 > built )) && echo "$built" || echo "$2"
+    (($2 > built)) && echo "$built" || echo "$2"
 }
 
 # trt_config_max_batch FILE: the top-level max_batch_size of a config.pbtxt, empty when absent.

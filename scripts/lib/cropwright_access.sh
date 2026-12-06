@@ -29,7 +29,7 @@ _choose_lan_address() {
 # shellcheck disable=SC2034 # OP_CROPWRIGHT_BIND is read by setup-openprocessor.sh and install_summary.sh
 choose_cropwright_bind() {
     local reply prev
-    prev="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_BIND_ADDRESS 2>/dev/null || true)"
+    prev="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_BIND_ADDRESS 2> /dev/null || true)"
     if [[ "$OP_LOCAL_ONLY" == 1 ]]; then
         OP_CROPWRIGHT_BIND=127.0.0.1
     elif [[ "$OP_BIND_ADDRESS" != 0.0.0.0 ]] && ! is_loopback_ipv4 "$OP_BIND_ADDRESS"; then
@@ -54,7 +54,7 @@ choose_cropwright_bind() {
 # lan_ipv4_addresses -> this computer's IPv4 addresses a LAN browser can reach, one per line: the cards that
 # are not docker's own, a hypervisor's or a container veth (those addresses open nothing for a person).
 lan_ipv4_addresses() {
-    ip -4 -o addr show scope global 2>/dev/null \
+    ip -4 -o addr show scope global 2> /dev/null \
         | awk '$2 !~ /^(docker|br-|veth|virbr|cni|flannel|cali|podman)/ { sub("/.*", "", $4); print $4 }'
 }
 
@@ -68,7 +68,10 @@ choose_cropwright_access() {
 # certificate unchecked (the address asked is this computer's own, not a name the certificate carries).
 verify_cropwright() {
     local h="$1" scheme=http flags=-fsS root="${OP_DIR:-${PROJECT_DIR:-}}"
-    if [[ -s "${root}/secrets/tls/fullchain.pem" && -s "${root}/secrets/tls/privkey.pem" ]]; then scheme=https; flags=-fsSk; fi
+    if [[ -s "${root}/secrets/tls/fullchain.pem" && -s "${root}/secrets/tls/privkey.pem" ]]; then
+        scheme=https
+        flags=-fsSk
+    fi
     local base="${scheme}://${h}:${OP_CROPWRIGHT_PORT}"
     wait_http "${base}/nginx-health" 120 "" "$flags" || fails+=("cropwright /nginx-health not 200")
     wait_http "${base}/" 120 "" "$flags" || fails+=("cropwright / not 200")

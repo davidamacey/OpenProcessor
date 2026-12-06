@@ -25,20 +25,20 @@ PROFILE=release
 INTEL=0
 DRY=0
 for arg in "$@"; do
-  case "$arg" in
-    --debug) PROFILE=debug ;;
-    --with-intel-sim) INTEL=1 ;;
-    --dry-run) DRY=1 ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "unknown argument: $arg" >&2
-      usage >&2
-      exit 2
-      ;;
-  esac
+    case "$arg" in
+        --debug) PROFILE=debug ;;
+        --with-intel-sim) INTEL=1 ;;
+        --dry-run) DRY=1 ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "unknown argument: $arg" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
 done
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -56,63 +56,63 @@ SIM_TARGETS=(aarch64-apple-ios-sim)
 LIB=libop_phone_ffi.a
 
 run() {
-  echo "+ $*"
-  [[ $DRY == 1 ]] || "$@"
+    echo "+ $*"
+    [[ $DRY == 1 ]] || "$@"
 }
 
 if [[ $DRY == 0 ]]; then
-  [[ $(uname -s) == Darwin ]] || {
-    echo "build_core.sh builds for Apple platforms: run it on the Mac build host (tools/mac_build.sh)." >&2
-    exit 3
-  }
-  # native/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory
-  installed=$(cd "$NATIVE" && rustup target list --installed)
-  for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
-    grep -qx "$target" <<<"$installed" || {
-      echo "missing Rust target $target: run 'rustup target add $target'" >&2
-      exit 4
+    [[ $(uname -s) == Darwin ]] || {
+        echo "build_core.sh builds for Apple platforms: run it on the Mac build host (tools/mac_build.sh)." >&2
+        exit 3
     }
-  done
+    # native/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory
+    installed=$(cd "$NATIVE" && rustup target list --installed)
+    for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
+        grep -qx "$target" <<< "$installed" || {
+            echo "missing Rust target $target: run 'rustup target add $target'" >&2
+            exit 4
+        }
+    done
 fi
 
 cd "$NATIVE"
 for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
-  run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}" --target "$target"
+    run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}" --target "$target"
 done
 
 run rm -rf "$GENERATED"
 run mkdir -p "$GENERATED/Swift" "$GENERATED/Headers" "$GENERATED/slices"
 BUILT=$CARGO_TARGET_DIR/$DEVICE_TARGET/$PROFILE/$LIB
 BINDGEN=(cargo run -q -p op_phone_ffi --locked --features bindgen "${CARGO_PROFILE_FLAG[@]}"
-  --bin uniffi-bindgen-swift --)
+    --bin uniffi-bindgen-swift --)
 run "${BINDGEN[@]}" "$BUILT" "$GENERATED/Swift" --swift-sources
 # A library xcframework (`-library`, not a framework bundle) wants a plain `module` map named
 # module.modulemap; `--xcframework` would write `framework module`, which is for bundles.
 run "${BINDGEN[@]}" "$BUILT" "$GENERATED/Headers" --headers --modulemap \
-  --module-name OPPhoneCoreFFI --modulemap-filename module.modulemap
+    --module-name OPPhoneCoreFFI --modulemap-filename module.modulemap
 
 # The simulator slice: one library, or the arm64 and x86_64 libraries joined.
 SIM_LIBS=()
 for target in "${SIM_TARGETS[@]}"; do
-  SIM_LIBS+=("$CARGO_TARGET_DIR/$target/$PROFILE/$LIB")
+    SIM_LIBS+=("$CARGO_TARGET_DIR/$target/$PROFILE/$LIB")
 done
 SIM_SLICE=$GENERATED/slices/sim/$LIB
 run mkdir -p "$GENERATED/slices/device" "$GENERATED/slices/sim"
 run cp "$BUILT" "$GENERATED/slices/device/$LIB"
 if ((${#SIM_LIBS[@]} > 1)); then
-  run lipo -create "${SIM_LIBS[@]}" -output "$SIM_SLICE"
+    run lipo -create "${SIM_LIBS[@]}" -output "$SIM_SLICE"
 else
-  run cp "${SIM_LIBS[0]}" "$SIM_SLICE"
+    run cp "${SIM_LIBS[0]}" "$SIM_SLICE"
 fi
 
 run xcodebuild -create-xcframework \
-  -library "$GENERATED/slices/device/$LIB" -headers "$GENERATED/Headers" \
-  -library "$SIM_SLICE" -headers "$GENERATED/Headers" \
-  -output "$FRAMEWORK"
+    -library "$GENERATED/slices/device/$LIB" -headers "$GENERATED/Headers" \
+    -library "$SIM_SLICE" -headers "$GENERATED/Headers" \
+    -output "$FRAMEWORK"
 run rm -rf "$GENERATED/slices"
 
 if [[ $DRY == 0 ]]; then
-  echo "xcframework: $FRAMEWORK"
-  du -sk "$FRAMEWORK" | awk '{printf "xcframework size: %d KiB\n", $1}'
-  find "$FRAMEWORK" -name "$LIB" -exec du -k {} + | awk '{printf "  slice %s: %d KiB\n", $2, $1}'
+    echo "xcframework: $FRAMEWORK"
+    du -sk "$FRAMEWORK" | awk '{printf "xcframework size: %d KiB\n", $1}'
+    find "$FRAMEWORK" -name "$LIB" -exec du -k {} + | awk '{printf "  slice %s: %d KiB\n", $2, $1}'
 fi

@@ -36,10 +36,10 @@ check_triton_libs() {
     # ldd exits 1 for a file it cannot read; the loop's own status carries that through `set -e`
     out="$("$DOCKER_BIN" run --rm --entrypoint sh "$IMAGE" -c \
         "for f in ${TRITON_BINARIES[*]}; do ldd \"\$f\" || exit 1; done" 2>&1)" || {
-        echo "[smoke] FAIL  ldd could not run on ${TRITON_BINARIES[*]} in $IMAGE" >&2
-        printf '%s\n' "$out" | sed 's/^/[smoke]   /' >&2
-        return 1
-    }
+            echo "[smoke] FAIL  ldd could not run on ${TRITON_BINARIES[*]} in $IMAGE" >&2
+            printf '%s\n' "$out" | sed 's/^/[smoke]   /' >&2
+            return 1
+        }
     # the three binaries each print a header line; nothing printed means nothing was checked
     if ! grep -q 'libtritonserver' <<< "$out"; then
         echo "[smoke] FAIL  ldd printed no library list for $IMAGE" >&2
@@ -55,5 +55,7 @@ check_triton_libs() {
 
 case "$CHECK" in
     triton-libs) check_triton_libs ;;
-    *) echo "$USAGE" >&2; exit 2 ;;
+    *)
+        echo "$USAGE" >&2; exit 2
+        ;;
 esac

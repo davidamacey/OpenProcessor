@@ -20,7 +20,7 @@ env_port() {
         # `|| true`: grep exits 1 on no match, which under a caller's
         # `set -e` would otherwise abort the whole script on a missing key
         # instead of falling through to the default below.
-        value="$(grep -E "^${key}=" "$env_file" 2>/dev/null | tail -n1 | cut -d= -f2- || true)"
+        value="$(grep -E "^${key}=" "$env_file" 2> /dev/null | tail -n1 | cut -d= -f2- || true)"
         if [[ -n "$value" ]]; then
             echo "$value"
             return 0

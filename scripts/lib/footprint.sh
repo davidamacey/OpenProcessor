@@ -70,7 +70,10 @@ footprint_value() {
     footprint_valid "$1" || return 1
     local row col=0 f cells
     row="$(_footprint_row "$2")" || return 1
-    for f in "${FOOTPRINTS[@]}"; do [[ "$f" == "$1" ]] && break; col=$((col + 1)); done
+    for f in "${FOOTPRINTS[@]}"; do
+        [[ "$f" == "$1" ]] && break
+        col=$((col + 1))
+    done
     IFS='|' read -ra cells <<< "${row}|"
     printf '%s\n' "${cells[col]:-}"
 }
@@ -79,9 +82,9 @@ footprint_value() {
 footprint_api_workers() {
     local cap n="${OP_NPROC:-}"
     cap="$(footprint_value "$1" API_WORKERS_CAP)" || return 1
-    [[ "$n" =~ ^[0-9]+$ ]] || n="$(nproc 2>/dev/null)"
-    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 )) || return 1
-    (( n > cap )) && n="$cap"
+    [[ "$n" =~ ^[0-9]+$ ]] || n="$(nproc 2> /dev/null)"
+    [[ "$n" =~ ^[0-9]+$ ]] && ((n >= 1)) || return 1
+    ((n > cap)) && n="$cap"
     echo "$n"
 }
 
@@ -94,10 +97,14 @@ footprint_gpu_profile() {
     case "$1" in
         tiny) echo micro ;;
         small)
-            if (( free >= 12 )); then echo small
-            elif (( free >= 8 )); then echo minimal
-            else return 1
-            fi ;;
+            if ((free >= 12)); then
+                echo small
+            elif ((free >= 8)); then
+                echo minimal
+            else
+                return 1
+            fi
+            ;;
         standard) ;;
         *) return 1 ;;
     esac
@@ -112,8 +119,9 @@ footprint_preload() {
         tiny) echo 'yolov11_small_trt_end2end,pe_image_encoder' ;;
         small)
             local list='yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,pe_image_encoder,pe_text_encoder'
-            (( free >= 12 )) && list+=',paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8'
-            echo "$list" ;;
+            ((free >= 12)) && list+=',paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8'
+            echo "$list"
+            ;;
         standard) ;;
         *) return 1 ;;
     esac

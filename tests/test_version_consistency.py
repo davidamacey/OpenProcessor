@@ -80,7 +80,7 @@ def test_the_roadmap_ships_the_current_release() -> None:
 
 def test_the_installer_script_reports_the_current_release() -> None:
     script = (ROOT / 'setup-openprocessor.sh').read_text()
-    assert re.search(rf'^SCRIPT_VERSION="{re.escape(VERSION)}"$', script, re.M)
+    assert re.search(rf'^\s*SCRIPT_VERSION="{re.escape(VERSION)}"$', script, re.M)
 
 
 def test_release_mention_pattern_catches_a_mention_at_a_sentence_end() -> None:
