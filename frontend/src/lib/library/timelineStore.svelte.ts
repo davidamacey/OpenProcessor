@@ -4,7 +4,11 @@
  * before it shows, so its rows are laid out once. Counts, order and the photos' alt text are
  * the server's; nothing here sorts or counts.
  */
-import type { LibraryFilter, PhotoTile, TimelineBucket } from '$contracts/ts/libraryWire';
+import type {
+  LibraryFilter,
+  MomentTile,
+  TimelineBucket,
+} from '$contracts/ts/libraryWire';
 import type { Zoom } from '$lib/library/timelineZoom';
 import { LruCache, listKey } from '$lib/listCache';
 import { onProjectChange } from '$lib/projectChange';
@@ -19,7 +23,7 @@ export type SectionStatus = 'loading' | 'ready' | 'failed';
 
 export interface TimelineSection {
   status: SectionStatus;
-  photos: PhotoTile[];
+  photos: MomentTile[];
   error: unknown;
   /** The number the server counted up to when it stopped counting this month; null when exact. */
   cappedAt?: number | null;
@@ -286,7 +290,7 @@ export class TimelineStore {
 
   async #read(key: string, keepShown = false): Promise<void> {
     if (!keepShown) this.#set(key, { status: 'loading', photos: [], error: null });
-    const photos: PhotoTile[] = [];
+    const photos: MomentTile[] = [];
     let cursor: string | null = null;
     let cappedAt: number | null = null;
     try {

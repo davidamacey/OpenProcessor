@@ -15,10 +15,11 @@
    * small LIVE badge. The clip is fetched only once the hover has rested; a finger's long press
    * selects, and the viewer plays the clip on a press. A Live Photo plays the address its served
    * playback plan gives (`motion/playback`), asked at the first hover, and plays nothing when the
-   * plan has no clip a browser can open as it is; the viewer says why. A search hit of a video says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
+   * plan has no clip a browser can open as it is; the viewer says why. A video found by what is in it (a search hit, a class, a person, a rule) says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
    * its poster exists the tile shows a video mark in place of a broken picture.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
+  import MomentBadge from '$components/library/MomentBadge.svelte';
   import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
   import type { PlaybackController } from '$components/library/video/playbackController.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -213,13 +214,7 @@
     </span>
   {/if}
   {#if moment}
-    <span
-      class="pointer-events-none absolute inset-x-1 bottom-7 truncate rounded-chip bg-black/60 px-1.5 py-0.5 text-meta text-white"
-      data-testid="tile-moment"
-    >
-      <span class="tabular-nums">{moment.time_words}</span>
-      {moment.why_words}
-    </span>
+    <MomentBadge {moment} />
   {/if}
   {#if isVideo}
     <span

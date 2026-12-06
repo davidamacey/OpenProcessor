@@ -4,6 +4,7 @@ import {
   contextOf,
   neighboursQuery,
   openAt,
+  tileHref,
   photoHref,
   viewerBackWords,
 } from '$lib/library/viewerContext';
@@ -75,6 +76,17 @@ describe('the whole filter of a list rides in the address', () => {
     expect(openAt(plain)).toBeNull();
     for (const bad of ['-1', 'abc', '', 'Infinity']) {
       expect(openAt(new URL(`http://x/p?t=${bad}`))).toBeNull();
+    }
+  });
+
+  it('opens a tile at its moment: a video found by a class, a person or a highlight seeks, a photo does not', () => {
+    const ctx = { context: 'timeline', filter: { ...NO_FILTER, person: ['p1'] } };
+    const video = { image_id: 'v1', moment: { t_s: 31 } };
+    const seeks = new URL(`http://x${tileHref(video, ctx, 'holiday')}`);
+    expect(openAt(seeks)).toBe(31);
+    expect(contextOf(seeks)).toEqual(ctx);
+    for (const none of [{ image_id: 'v2', moment: null }, { image_id: 'p3' }]) {
+      expect(openAt(new URL(`http://x${tileHref(none, ctx, 'holiday')}`))).toBeNull();
     }
   });
 

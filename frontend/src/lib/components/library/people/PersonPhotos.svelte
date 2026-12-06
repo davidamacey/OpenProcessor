@@ -13,7 +13,7 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
-  import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
+  import type { MomentTile as Tile } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
   import { barClearance } from '$lib/library/barClearance.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
@@ -21,7 +21,7 @@
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
   import { NO_FILTER, TimelineStore } from '$lib/library/timelineStore.svelte';
-  import { photoHref } from '$lib/library/viewerContext';
+  import { tileHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
   interface Props {
@@ -71,7 +71,7 @@
   // The viewer walks the photos of this person, in the order the grid shows them.
   function open(photo: Tile, month: string): void {
     gridReturn.opened(photo.image_id, month);
-    void goto(resolve(photoHref(photo.image_id, { context: 'timeline', filter }) as '/'));
+    void goto(resolve(tileHref(photo, { context: 'timeline', filter }) as '/'));
   }
 
   function press(photo: Tile, month: string, e: MouseEvent): void {

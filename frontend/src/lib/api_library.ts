@@ -14,7 +14,7 @@ import type {
   MetadataOpResponse,
   TimelineBuckets,
   TimelineLocate,
-  TimelinePhotos,
+  MomentPhotos,
   TimelinePhotosQuery,
   TrashRequest,
 } from '$contracts/ts/libraryWire';
@@ -51,8 +51,8 @@ export function getTimelinePhotos(
     order?: TimelineOrder;
   },
   signal?: AbortSignal,
-): Promise<TimelinePhotos> {
-  return apiFetch<TimelinePhotos>(
+): Promise<MomentPhotos> {
+  return apiFetch<MomentPhotos>(
     `${scoped()}/library/timeline/photos${qs({ ...query })}`,
     {},
     signal,

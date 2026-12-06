@@ -133,6 +133,17 @@ export function photoHref(
   return q ? `${base}?${q}` : base;
 }
 
+/** The app path a tile opens: the photo in `ctx`, and a video found by what is in it (it carries a
+ *  `moment`) at the second of that moment. Every grid opens its tiles through here, so a search hit,
+ *  a class, a person and a memory all seek the same way. */
+export function tileHref(
+  photo: { image_id: string; moment?: { t_s: number } | null },
+  ctx: ViewerContext,
+  slug?: string,
+): string {
+  return photoHref(photo.image_id, ctx, slug, photo.moment?.t_s);
+}
+
 /** The second a video opens at (`?t=`, written for a search hit with a moment); null when absent or not a time. */
 export function openAt(url: { searchParams: Params }): number | null {
   const raw = url.searchParams.get(AT_KEY);
