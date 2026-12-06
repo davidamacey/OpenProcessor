@@ -41,6 +41,7 @@ const POLICY: IdentityTextPolicy = {
   modes_offered: ['off', 'raw'],
   raw_retention_days: 90,
   revision: 3,
+  purge_job_id: null,
 };
 const GROUP: IdentityTextGroup = {
   text: 'AB0112XYZ987',

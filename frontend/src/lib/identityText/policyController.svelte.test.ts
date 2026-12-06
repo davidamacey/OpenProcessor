@@ -10,6 +10,7 @@ const POLICY: IdentityTextPolicy = {
   modes_offered: ['off', 'raw'],
   raw_retention_days: 90,
   revision: 3,
+  purge_job_id: null,
 };
 
 function make(over: Partial<IdentityTextPolicy> = {}, putImpl?: (b: unknown) => unknown) {

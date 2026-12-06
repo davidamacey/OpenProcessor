@@ -17,6 +17,11 @@ export const WORDS_FIXTURE: IdentityTextWords = {
     partial: { label: 'Partly sure', help: 'Some characters are uncertain.' },
     none: { label: 'No reading', help: 'Nothing could be read.' },
   },
+  agreements: {
+    agree: { label: 'Both agree', help: 'Two readers read the same text.' },
+    disagree: { label: 'They differ', help: 'The readers read different text.' },
+    single: { label: 'One reader', help: 'Only one reader read it.' },
+  },
   off_sentence: 'Text on objects is switched off',
   no_photos_sentence: 'Nothing has this text.',
 };
