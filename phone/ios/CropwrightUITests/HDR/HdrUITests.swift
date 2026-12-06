@@ -56,4 +56,15 @@ final class HdrUITests: CropwrightUITestCase {
     waitUntilGone(ask)
     try expectHdrBadge(app, "the HDR badge after the ask")
   }
+
+  func testThePhonesOwnCopyShowsWithoutAskingEvenOnAMeteredNetwork() throws {
+    let sample = try Self.sample("gainmap_hevc_16x16", "heic")
+    let app = launch(
+      stubTabs(
+        "full", ["-stub-hdr-sample", sample, "-stub-hdr-kind", "gain_map", "-stub-cellular", "-stub-own-copy"]))
+    openViewer(app)
+    // The copy on the phone is the first source: the stored original is neither fetched nor offered.
+    waitUntilGone(app.buttons["viewer.original"], timeout: 30)
+    try expectHdrBadge(app, "the HDR badge from the phone's own copy")
+  }
 }

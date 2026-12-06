@@ -12,10 +12,13 @@ pub mod browse;
 pub mod checkpoints;
 pub mod counts;
 pub mod failures;
+pub mod hint_assets;
 pub mod hints;
 pub mod migrate;
+pub mod own_copy;
 pub mod photos;
 pub mod schema;
+pub mod shared;
 pub mod space;
 pub mod uploads;
 

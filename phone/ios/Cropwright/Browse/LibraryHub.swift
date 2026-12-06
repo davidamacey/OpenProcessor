@@ -66,6 +66,11 @@ final class LibraryHub {
   let browse: Browse
   let reader: LibraryReading
   let loader: ImageLoader
+  /// The albums other people share with the person (read-only), their pictures, and the person's own copy of a
+  /// photo for the viewer.
+  let sharedReader: SharedReading
+  let sharedLoader: SharedImageLoader
+  let ownCopy: any OwnCopyReading
   private(set) var version: UInt64
   private(set) var syncState: SyncState = .idle
   private(set) var attempted = false
@@ -75,14 +80,21 @@ final class LibraryHub {
   @ObservationIgnored private var relay: ChangeRelay?
 
   init(
-    core: Core, reader: LibraryReading? = nil, pictures: PictureSource? = nil,
-    pause: @escaping () async -> Void = {}
+    core: Core, reader: LibraryReading? = nil, pictures: PictureSource? = nil, shared: (any SharedSource)? = nil,
+    ownCopy: (any OwnCopyReading)? = nil, pause: @escaping () async -> Void = {}
   ) {
     let browse = core.browse()
     let source: LibraryReading = reader ?? browse
+    let sharedSource: any SharedSource = shared ?? core.sharedAlbums()
     self.browse = browse
     self.reader = source
     loader = ImageLoader(reader: source, pictures: pictures ?? core.cache())
+    sharedReader = sharedSource
+    sharedLoader = SharedImageLoader(pictures: sharedSource)
+    self.ownCopy =
+      ownCopy
+      ?? OwnCopy.current(
+        backup: core.backup(), references: ReferenceIndex(scanner: LibraryScanner(reader: PhotoKitLibrary())))
     engine = core.syncEngine()
     version = browse.version()
     self.pause = pause

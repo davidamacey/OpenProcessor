@@ -17,6 +17,11 @@ fn every_line_type_of_the_feed_reads() {
         r#"{"type": "album.delete.v1", "data": {"album_id": "b1"}, "ack": "album.v1:2:2:0"}"#,
         r#"{"type": "album_member.v1", "data": {"album_id": "b1", "image_id": "a1", "position": 3.0}, "ack": "album_member.v1:3:1:1"}"#,
         r#"{"type": "album_member.delete.v1", "data": {"album_id": "b1", "image_id": "a1"}, "ack": "album_member.v1:4:1:1"}"#,
+        r#"{"type": "shared_album.v1", "data": {"share_id": "s1", "album_id": "b1", "name": "Trip", "cover_image_id": null, "count": 3, "sort": "position", "shared_by": null, "details": "strip", "allow_download": false, "updated": "u"}, "ack": "shared_album.v1:5:2:0"}"#,
+        r#"{"type": "shared_album.delete.v1", "data": {"share_id": "s1", "album_id": "b1"}, "ack": "shared_album.v1:6:2:0"}"#,
+        r#"{"type": "shared_album_member.v1", "data": {"share_id": "s1", "album_id": "b1", "image_id": "a1", "position": 1.0, "aspect": 1.0, "thumbhash": null, "taken_local": null, "taken_utc": null, "place": null, "file_name": null, "alt": "Photo"}, "ack": "shared_album_member.v1:7:2:1"}"#,
+        r#"{"type": "shared_album_member.delete.v1", "data": {"share_id": "s1", "album_id": "b1", "image_id": "a1"}, "ack": "shared_album_member.v1:8:2:1"}"#,
+        r#"{"type": "shared_album.set.v1", "data": {"share_ids": ["s1"]}}"#,
         r#"{"type": "sync.reset.v1", "data": {"reason": "requested"}}"#,
         r#"{"type": "sync.complete.v1", "data": {"horizon": "7330300", "acks": ["photo.v2:7330300:0:0", "album.v1:7330300:0:0"]}, "ack": "photo.v2:7330300:0:0"}"#,
     ];

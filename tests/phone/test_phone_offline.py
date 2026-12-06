@@ -62,6 +62,8 @@ def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> PhoneSettings:
         'OP_PHONE_UPLOAD_MAX_BYTES',
         'OP_PHONE_UPLOAD_EXPIRE_H',
         'OP_PHONE_UPLOAD_ROOT',
+        'OP_PHONE_HINTS',
+        'OP_PHONE_TITLE_DRAFTS',
     ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
@@ -813,6 +815,19 @@ def test_the_config_serves_the_limits_the_kinds_and_every_refusal_sentence(
     ]  # chapter 17: photo.v2 replaced photo.v1; the shared-album kinds follow
     assert body['refusals'] == words.REFUSAL_WORDS
     assert body['cache_cap_default_bytes'] > 0
+
+
+def test_the_config_serves_whether_hints_and_title_drafts_are_taken(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PHONE_HINTS', raising=False)
+    monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS', raising=False)
+    body = served.get('/library/phone/config').json()
+    assert (body['hints'], body['title_drafts']) == (True, False)  # the server's own defaults
+    monkeypatch.setenv('OP_PHONE_HINTS', 'false')
+    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'true')
+    body = served.get('/library/phone/config').json()
+    assert (body['hints'], body['title_drafts']) == (False, True)
 
 
 def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(

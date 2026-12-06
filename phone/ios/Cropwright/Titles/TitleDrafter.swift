@@ -40,13 +40,15 @@ enum TitleLine {
   }
 }
 
-/// Drafts a title for each memory the server asks about, when the person turned drafting on, this iPhone can do
-/// it and the server takes drafts. Nothing the phone writes is a title: the server offers the draft and the
+/// Drafts a title for each memory the server asks about, when the person turned drafting on, the server's
+/// configuration says it takes drafts and this iPhone can write them. Nothing the phone writes is a title: the server offers the draft and the
 /// person uses it or not.
 struct TitleDrafter: Sendable {
   enum Outcome: Equatable {
     /// The person has not turned drafting on: nothing was asked of the server or the model.
     case off
+    /// The server's configuration says it takes no drafts: nothing was asked of it or the model.
+    case serverOff
     /// This iPhone cannot write titles: nothing was asked of the server.
     case unavailable(String)
     /// The server asked for `asked` memories; `sent` drafts went back and the server kept `stored`.
@@ -56,10 +58,12 @@ struct TitleDrafter: Sendable {
   let calls: any TitleCalls
   let writer: any TitleWriting
   let isOn: @Sendable () -> Bool
+  /// `PhoneConfig.titleDrafts`: whether the server takes drafts at all.
+  let serverTakes: Bool
 
-  /// A server that takes no drafts refuses `requests` with its own words, and that error is thrown as it is.
   func run(cancel: CancelToken) async throws -> Outcome {
     guard isOn() else { return .off }
+    guard serverTakes else { return .serverOff }
     if case .unavailable(let why) = writer.ability { return .unavailable(why) }
     let requests = try await calls.requests(cancel: cancel)
     var drafts: [TitleDraft] = []

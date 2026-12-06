@@ -34,6 +34,26 @@ final class BrowseScreenshotTests: CropwrightUITestCase {
         _ = row.waitForExistence(timeout: 30)
         row.tap()
       },
+      Shot(name: "shared-album-full", scenario: "full") { test, app in
+        app.tabBars.buttons["Albums"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.row.'")).firstMatch
+        _ = row.waitForExistence(timeout: 30)
+        test.reveal(row, in: app)
+        row.tap()
+        _ = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.tile.'")).firstMatch
+          .waitForExistence(timeout: 20)
+      },
+      Shot(name: "shared-viewer-full", scenario: "full") { test, app in
+        app.tabBars.buttons["Albums"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.row.'")).firstMatch
+        _ = row.waitForExistence(timeout: 30)
+        test.reveal(row, in: app)
+        row.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.tile.'")).firstMatch
+        _ = tile.waitForExistence(timeout: 20)
+        tile.tap()
+        _ = app.buttons["shared.viewer.close"].waitForExistence(timeout: 15)
+      },
       Shot(name: "viewer-full", scenario: "full") { test, app in test.openViewer(app) },
       Shot(name: "viewer-failed", scenario: "offline", afterFill: true) { test, app in test.openViewer(app) },
       Shot(name: "info-full", scenario: "full") { test, app in

@@ -319,7 +319,7 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                     "UPDATE local_assets SET modified_ms = ?3, size = ?4, created_ms = ?5,
                          image_id = NULL, imohash = NULL, sha256 = NULL, state = 'new',
                          last_error = NULL, last_code = NULL, export_attempts = 0,
-                         export_due_at = 0
+                         export_due_at = 0, hinted_ms = NULL
                      WHERE local_ref = ?1 AND resource_kind = ?2",
                     params![
                         asset.key.local_ref,

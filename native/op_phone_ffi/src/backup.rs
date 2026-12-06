@@ -10,6 +10,7 @@ use op_phone_core::upload_answer::RawAnswer;
 use op_phone_core::wire::DeviceReport;
 
 use crate::browse_records::HttpHeader;
+use crate::hints::UploadedPage;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
     DeviceInfo, DeviceStatus, FailurePage, FileHashes, HeldPage, ListSummary, LocalResource,
@@ -247,6 +248,29 @@ impl Backup {
         limit: u32,
     ) -> Result<DeletedPage, PhoneError> {
         Ok(self.inner.deleted_on_phone(after.as_deref(), limit)?.into())
+    }
+
+    /// The backed-up photos still on the phone that no reading has covered yet, oldest first, a
+    /// page at a time (`after` is the `next` of the page before; `limit` is held between 1 and
+    /// 500). The on-device reader reads each one and then calls `mark_hinted`.
+    pub fn uploaded_assets(
+        &self,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<UploadedPage, PhoneError> {
+        Ok(self.inner.uploaded_assets(after.as_deref(), limit)?.into())
+    }
+
+    /// The reader read these assets: the list does not return them again. Returns how many were
+    /// marked. A changed file is a new photo and is listed again.
+    pub fn mark_hinted(&self, local_refs: Vec<String>, now_ms: i64) -> Result<u64, PhoneError> {
+        Ok(self.inner.mark_hinted(&local_refs, now_ms)?)
+    }
+
+    /// The asset of the phone that is this photo of the library, `None` when the phone does not
+    /// hold it. The viewer shows the person's own copy of an HDR photo before the stored original.
+    pub fn local_ref_for_image(&self, image_id: String) -> Result<Option<String>, PhoneError> {
+        Ok(self.inner.local_ref_for_image(&image_id)?)
     }
 
     /// Forget these assets after the shell acted on them (it removed the server's copy, or the

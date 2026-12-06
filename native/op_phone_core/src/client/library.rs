@@ -11,8 +11,9 @@ use super::{ApiClient, CancelToken, ClientError, Request, Route, Transport};
 use crate::cache::{Cache, CacheError};
 use crate::changes::Changes;
 use crate::store::{Reader, Store, StoreError, photos};
-use crate::wire::{
-    AnnotationSet, AnnotationsRequest, LibraryOpResponse, LibrarySelection, PhotoDetail, PhotoRow,
+use crate::wire::PhotoRow;
+use crate::wire_detail::{
+    AnnotationSet, AnnotationsRequest, LibraryOpResponse, LibrarySelection, PhotoDetail,
     TrashRequest,
 };
 

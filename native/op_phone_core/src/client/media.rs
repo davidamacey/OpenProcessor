@@ -46,3 +46,41 @@ impl ApiClient {
             .ok_or_else(|| ClientError::Protocol("the picture is larger than the cache".into()))
     }
 }
+
+impl ApiClient {
+    /// The file of a picture of a photo in an album shared with the person, through the same cache
+    /// as the person's own pictures (a photo is cached once, and dropped when no shared album holds
+    /// it). Only a thumbnail or a preview is served for a shared photo.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]; a photo the owner withdrew is a [`ClientError::Refused`] with the served
+    /// sentence, and a variant a share does not serve is a [`ClientError::Protocol`].
+    pub async fn shared_picture(
+        &self,
+        cache: &Cache,
+        variant: Variant,
+        share_id: &str,
+        image_id: &str,
+        cancel: &CancelToken,
+    ) -> Result<PathBuf, ClientError> {
+        let route = match variant {
+            Variant::Thumbnail => Route::SharedThumbnail(share_id, image_id),
+            Variant::Preview => Route::SharedPreview(share_id, image_id),
+            _ => {
+                return Err(ClientError::Protocol(
+                    "a shared photo has a thumbnail and a preview only".into(),
+                ));
+            }
+        };
+        let cache_failed = |e: crate::cache::CacheError| ClientError::Protocol(e.to_string());
+        if let Some(path) = cache.get(variant, image_id).map_err(cache_failed)? {
+            return Ok(path);
+        }
+        let bytes = self.call_bytes(route, cancel).await?;
+        cache
+            .put(variant, image_id, &bytes)
+            .map_err(cache_failed)?
+            .ok_or_else(|| ClientError::Protocol("the picture is larger than the cache".into()))
+    }
+}

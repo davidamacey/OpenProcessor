@@ -36,6 +36,8 @@ fn a_new_store_has_the_tables_and_the_current_version() {
             "hint_queue",
             "local_assets",
             "photos",
+            "shared_album_members",
+            "shared_albums",
             "sqlite_sequence",
             "uploads"
         ]
@@ -258,6 +260,7 @@ fn assert_new_shape(store: &Store) {
             "local_assets_by_state",
             "local_assets_deleted",
             "local_assets_export_failed",
+            "local_assets_unhinted",
             "uploads_due",
             "uploads_failed",
         ]
@@ -295,4 +298,35 @@ fn a_version_6_file_gains_the_etag_column_with_every_photo_kept() {
         )
         .unwrap();
     assert_eq!((fav, etag), (1, None));
+}
+
+#[test]
+fn a_version_8_file_gains_the_hinted_mark_with_every_asset_kept_unread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v8.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for script in &MIGRATIONS[..8] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 8).unwrap();
+        conn.execute(
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id, state)
+             VALUES ('a', 'photo', 1, 10, 100, 'img-a', 'uploaded')",
+            [],
+        )
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    let hinted: Option<i64> = store
+        .conn()
+        .query_row(
+            "SELECT hinted_ms FROM local_assets WHERE local_ref = 'a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hinted, None, "an asset is unread until the reader marks it");
+    let listed = op_phone_core::store::hint_assets::uploaded_assets(store.conn(), None, 5).unwrap();
+    assert_eq!(listed.items.len(), 1);
 }
