@@ -20,12 +20,13 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from src.db.queries.item_filter.scope import Binder
+from src.db.queries.item_filter.scope import Binder, bind_project
 from src.domain.location_policy import snap_box, snap_polygon
 from src.domain.wire_ids import WireIdError, to_uuid
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Callable
 
     from src.db.queries.item_filter.scope import FilterScope
@@ -147,16 +148,20 @@ def photo_clauses(
     photo: str | None = None,
     capture: str | None = None,
     policy: str = 'store',
+    project: uuid.UUID | None = None,
 ) -> list[str]:
     """The conjuncts of this module's fields about the photo ``key`` names.
 
     ``photo`` is the alias of an enclosing ``photos`` row when the caller has one (the photo list),
     so ``source`` is a plain comparison; without it the source is asked by ``EXISTS``. ``capture``
     is the alias of an enclosing ``photo_capture`` row (the map), so the position and the capture
-    day are plain comparisons on it.
+    day are plain comparisons on it. ``project`` is the bound project: a lookup by public id names it
+    (``uq_photos_image_id`` leads with ``project_id``, so the key list is an index condition under the
+    row policy).
 
     Raises:
-        ValueError: an inverted date band or an image id that is not 32 hex digits.
+        ValueError: an inverted date band, an image id that is not 32 hex digits, or image ids with no
+            bound project.
     """
     out: list[str] = []
     if f.image_ids:
@@ -164,9 +169,10 @@ def photo_clauses(
             ids = sorted({to_uuid(i) for i in f.image_ids})
         except WireIdError as exc:
             raise ValueError(str(exc)) from exc
+        bound = bind_project(project, b, field='image_ids')
         wanted = b.bind(ids, cast='uuid[]')
         out.append(
-            f'{key} = ANY(ARRAY(SELECT photo_key FROM photos WHERE image_id = ANY({wanted})))'  # nosec B608  constant fragments; values are bound
+            f'{key} = ANY(ARRAY(SELECT photo_key FROM photos WHERE project_id = {bound} AND image_id = ANY({wanted})))'  # nosec B608  constant fragments; values are bound
         )
     if f.source:
         if photo is not None:
@@ -206,7 +212,9 @@ def photo_clauses(
 def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
     """The photo fields of the item filter, asked of the item's photo, under the project's
     location policy (``scope`` carries it when a location field is set)."""
-    return photo_clauses(f, b, key='s.photo_key', policy=scope.location_policy or 'store')
+    return photo_clauses(
+        f, b, key='s.photo_key', policy=scope.location_policy or 'store', project=scope.project_id
+    )
 
 
 def split_photo_fields(f: ItemFilter) -> tuple[ItemFilter, ItemFilter]:

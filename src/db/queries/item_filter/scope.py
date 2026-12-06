@@ -73,6 +73,16 @@ class Binder:
         return f'CAST(:{name} AS {cast})' if cast else f':{name}'
 
 
+def bind_project(project: uuid.UUID | None, b: Binder, *, field: str) -> str:
+    """The bound project of the statement as a bound value; a ``field`` filter with no project refuses
+    (fail closed). A lookup that names the project beside row-level security reads the index that
+    leads with ``project_id`` and does not rely on the row policy and a global key alone."""
+    if project is None:
+        msg = f'a {field} filter needs the bound project (resolve_scope sets it)'
+        raise ValueError(msg)
+    return b.bind(project, cast='uuid')
+
+
 def name_spellings(names: list[str]) -> list[str]:
     """The lower-case spellings a detector's own label can have for each class name: the slug,
     the spaced form and the hyphenated form."""

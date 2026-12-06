@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import uuid
 
 import pytest
 
@@ -12,6 +13,9 @@ from src.db.queries.item_filter.photos import FIELDS, PhotoBinder, photo_clauses
 from src.db.queries.item_filter.scope import Binder
 from src.domain.item_filter import ItemFilter
 
+
+PROJECT = uuid.UUID(int=7)
+SCOPE = FilterScope(project_id=PROJECT)
 
 SAMPLES: dict[str, object] = {
     'source': 'camera',
@@ -34,9 +38,25 @@ def test_the_photo_family_is_registered_and_no_longer_pending() -> None:
 
 @pytest.mark.parametrize('name', sorted(SAMPLES))
 def test_a_photo_field_gives_bound_clauses(name: str) -> None:
-    sql = item_filter_sql(ItemFilter(**{name: SAMPLES[name]}), FilterScope())
+    sql = item_filter_sql(ItemFilter(**{name: SAMPLES[name]}), SCOPE)
     assert sql.where
     assert set(re.findall(r':(flt\d+)', sql.where)) == set(sql.params)
+
+
+def test_the_public_id_lookup_names_the_project_beside_row_level_security() -> None:
+    """``uq_photos_image_id`` leads with ``project_id``: without the project the lookup by public id is
+    no index condition under the row policy (docs/performance/rls_and_query_plans.md), and a read must
+    not rely on row-level security and global keys alone."""
+    sql = item_filter_sql(ItemFilter(image_ids=['a' * 32]), SCOPE)
+    assert 'FROM photos WHERE project_id = CAST(:flt' in sql.where
+    assert PROJECT in sql.params.values()
+
+
+def test_the_public_id_lookup_without_a_bound_project_refuses() -> None:
+    with pytest.raises(ValueError, match='image_ids filter needs the bound project'):
+        item_filter_sql(ItemFilter(image_ids=['a' * 32]), FilterScope())
+    with pytest.raises(ValueError, match='image_ids filter needs the bound project'):
+        photo_clauses(ItemFilter(image_ids=['a' * 32]), Binder(), key='p.photo_key')
 
 
 def test_a_box_across_the_antimeridian_is_two_boxes() -> None:
@@ -68,7 +88,7 @@ def test_an_inverted_date_band_and_a_bad_image_id_are_value_errors() -> None:
             ItemFilter(taken_from=dt.date(2024, 2, 1), taken_to=dt.date(2024, 1, 1)), FilterScope()
         )
     with pytest.raises(ValueError, match=r'.'):
-        item_filter_sql(ItemFilter(image_ids=['nope']), FilterScope())
+        item_filter_sql(ItemFilter(image_ids=['nope']), SCOPE)
 
 
 def test_the_list_asks_the_source_of_its_own_photo_row() -> None:

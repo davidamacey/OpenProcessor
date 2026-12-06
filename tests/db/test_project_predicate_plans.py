@@ -28,6 +28,7 @@ from _research_seed import make_project
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
+from src.db.queries.item_filter.photos import PhotoBinder, photo_clauses
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import (
     export_reads,
@@ -40,6 +41,7 @@ from src.db.repos import (
     sum_compact,
 )
 from src.domain import tallies
+from src.domain.item_filter import ItemFilter
 
 
 pytestmark = pytest.mark.db
@@ -228,3 +230,28 @@ def test_the_compactor_truth_reads_the_project_alone(
     spec = next(s for s in sum_compact.SPECS if s.kind == kind)
     plan = explain(conn, project, spec.truth, {'p': project})
     assert_names_the_project(plan, project, *tables)
+
+
+def test_the_public_id_filter_reads_the_photos_through_the_project_index(world) -> None:
+    """``uq_photos_image_id`` leads with ``project_id``: the key list names the project, so the lookup is
+    an index condition and not a filter over the whole table beside the policy."""
+    conn, project = world
+    ids = [
+        r[0]
+        for r in conn.execute(
+            'SELECT image_id FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 50',
+            (project,),
+        )
+    ]
+    binder = PhotoBinder()
+    [clause] = photo_clauses(
+        ItemFilter(image_ids=[i.hex for i in ids]), binder, key='s.photo_key', project=project
+    )
+    plan = explain(
+        conn,
+        project,
+        f'SELECT s.item_key FROM item_state s WHERE s.project_id = :p AND {clause}',
+        {**binder.params, 'p': project},
+    )
+    assert_names_the_project(plan, project, 'photos')
+    assert 'uq_photos_image_id' in plan, plan
