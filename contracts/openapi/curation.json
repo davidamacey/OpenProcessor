@@ -4136,7 +4136,9 @@
               "partner_added",
               "partner_revoked",
               "person_link_accepted",
-              "person_link_removed"
+              "person_link_removed",
+              "device_pairing_approved",
+              "device_pairing_denied"
             ],
             "title": "Kind",
             "type": "string"
@@ -15936,6 +15938,12 @@
               "library_not_writable",
               "credential_refused",
               "device_code_invalid",
+              "authorization_pending",
+              "slow_down",
+              "access_denied",
+              "expired_token",
+              "pairing_not_found",
+              "pairing_not_waiting",
               "hints_off",
               "title_drafts_off",
               "title_facts_changed",
@@ -20376,6 +20384,111 @@
           "project"
         ],
         "title": "DeviceConnectRequest",
+        "type": "object"
+      },
+      "DevicePairingClaim": {
+        "additionalProperties": false,
+        "description": "``POST /curation/auth/device/pairing/claim``: the phone asks to join, naming itself and binding its PKCE\nchallenge (RFC 7636, S256); the computer then sees the name and approves or turns it away.",
+        "examples": [
+          {
+            "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code": "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG",
+            "device_name": "Anna's iPhone",
+            "platform": "ios"
+          }
+        ],
+        "properties": {
+          "challenge": {
+            "description": "Base64url of the SHA-256 of the app's code verifier (RFC 7636, S256).",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code read from the QR code.",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "device_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Device Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "device_name",
+          "platform",
+          "challenge"
+        ],
+        "title": "DevicePairingClaim",
+        "type": "object"
+      },
+      "DevicePairingCode": {
+        "additionalProperties": false,
+        "description": "``POST /curation/auth/device/pairing/preview``: the code the phone read.",
+        "examples": [
+          {
+            "code": "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG"
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "The code read from the QR code.",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DevicePairingCode",
+        "type": "object"
+      },
+      "DevicePairingPreview": {
+        "additionalProperties": false,
+        "description": "What the phone shows before it asks to join: whose account and which library.",
+        "examples": [
+          {
+            "account": "Anna",
+            "library": "Holiday",
+            "project": "holiday"
+          }
+        ],
+        "properties": {
+          "account": {
+            "description": "The account's display name, or its email when it has none.",
+            "title": "Account",
+            "type": "string"
+          },
+          "library": {
+            "description": "The library's display name.",
+            "title": "Library",
+            "type": "string"
+          },
+          "project": {
+            "description": "The library slug.",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "library",
+          "project"
+        ],
+        "title": "DevicePairingPreview",
         "type": "object"
       },
       "DeviceReport": {
@@ -51246,6 +51359,189 @@
           "feed_sentence"
         ],
         "title": "PhoneDevices",
+        "type": "object"
+      },
+      "PhonePairing": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/pairings/{pairing_id}`` and the verdict routes: where a pairing stands. ``open`` until a\nphone claims it, ``waiting`` for the computer's verdict (the device is named), then ``approved``\n(the phone collects its key), ``connected``, ``denied`` or ``expired``.",
+        "examples": [
+          {
+            "device_name": "Anna's iPhone",
+            "expires_at": "2026-12-06T15:05:00Z",
+            "pairing_id": "0d9f3c2e-8f4a-4b7e-9a1c-2f6e5d4c3b2a",
+            "platform": "ios",
+            "poll_after_s": 2,
+            "state": "waiting"
+          }
+        ],
+        "properties": {
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "expires_at": {
+            "description": "ISO 8601; the code stops working then.",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "pairing_id": {
+            "title": "Pairing Id",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ios",
+                  "android"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "poll_after_s": {
+            "description": "Seconds the page waits before it reads the pairing again.",
+            "title": "Poll After S",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "approved",
+              "denied",
+              "connected",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing_id",
+          "state",
+          "device_name",
+          "platform",
+          "expires_at",
+          "poll_after_s"
+        ],
+        "title": "PhonePairing",
+        "type": "object"
+      },
+      "PhonePairingRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/account/devices/pairings``: the library the phone will join (the person's own).",
+        "examples": [
+          {
+            "project": "holiday"
+          }
+        ],
+        "properties": {
+          "project": {
+            "description": "The library slug.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "PhonePairingRequest",
+        "type": "object"
+      },
+      "PhonePairingStarted": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/pairings``: a new pairing and its one-time code, which the page adds to the QR code as\n``pairing``. The code is shown once and never stored in clear.",
+        "examples": [
+          {
+            "code": "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG",
+            "expires_at": "2026-12-06T15:05:00Z",
+            "pairing_id": "0d9f3c2e-8f4a-4b7e-9a1c-2f6e5d4c3b2a",
+            "poll_after_s": 2,
+            "state": "open"
+          }
+        ],
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "expires_at": {
+            "description": "ISO 8601; the code stops working then.",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "pairing_id": {
+            "title": "Pairing Id",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ios",
+                  "android"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "poll_after_s": {
+            "description": "Seconds the page waits before it reads the pairing again.",
+            "title": "Poll After S",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "approved",
+              "denied",
+              "connected",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing_id",
+          "state",
+          "device_name",
+          "platform",
+          "expires_at",
+          "poll_after_s",
+          "code"
+        ],
+        "title": "PhonePairingStarted",
         "type": "object"
       },
       "PhoneScreenWords": {
@@ -90483,6 +90779,264 @@
         ]
       }
     },
+    "/curation/account/devices/pairings": {
+      "post": {
+        "description": "Make a pairing for the person's own library; its one-time code goes into the QR code.",
+        "operationId": "start_pairing_curation_account_devices_pairings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhonePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonePairingStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Pairing",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/devices/pairings/{pairing_id}": {
+      "get": {
+        "description": "Where the person's pairing stands; 404 ``pairing_not_found`` for any other.",
+        "operationId": "get_pairing_curation_account_devices_pairings__pairing_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonePairing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pairing",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/devices/pairings/{pairing_id}/approve": {
+      "post": {
+        "description": "Let the named phone that claimed the pairing collect its key. 409 ``pairing_not_waiting`` otherwise.",
+        "operationId": "approve_pairing_curation_account_devices_pairings__pairing_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonePairing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Pairing",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/devices/pairings/{pairing_id}/deny": {
+      "post": {
+        "description": "Turn the phone away: its next poll answers ``access_denied``.",
+        "operationId": "deny_pairing_curation_account_devices_pairings__pairing_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonePairing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny Pairing",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/account/groups": {
       "get": {
         "description": "The groups the signed-in person made, each with its people. No route lists another person's groups.",
@@ -91741,7 +92295,9 @@
                     "partner_added",
                     "partner_revoked",
                     "person_link_accepted",
-                    "person_link_removed"
+                    "person_link_removed",
+                    "device_pairing_approved",
+                    "device_pairing_denied"
                   ],
                   "type": "string"
                 },
@@ -92682,6 +93238,188 @@
           }
         },
         "summary": "Admin Check",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/device/pairing/claim": {
+      "post": {
+        "description": "Ask to join: the computer then shows this phone's name. One claim per code; any other is the one 401.",
+        "operationId": "pairing_claim_curation_auth_device_pairing_claim_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePairingClaim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pairing Claim",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/device/pairing/preview": {
+      "post": {
+        "description": "Whose account and which library an open pairing joins, for the phone to show before it asks.",
+        "operationId": "pairing_preview_curation_auth_device_pairing_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePairingCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePairingPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pairing Preview",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/device/pairing/token": {
+      "post": {
+        "description": "The phone's key once the computer approved it; until then 400 ``authorization_pending`` (or\n``slow_down``, ``access_denied``, ``expired_token``; RFC 8628 section 3.5).",
+        "operationId": "pairing_token_curation_auth_device_pairing_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pairing Token",
         "tags": [
           "Projects",
           "auth"

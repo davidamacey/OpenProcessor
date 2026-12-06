@@ -38,7 +38,7 @@ INSERT_SQL: Final = text(
 )
 LOCK_SQL: Final = text(
     'SELECT user_key, device_name, challenge FROM phone_connect_codes '
-    'WHERE code_sha256 = :digest AND used_at IS NULL AND expires_at > :now FOR UPDATE'
+    'WHERE code_sha256 = :digest AND pairing_id IS NULL AND used_at IS NULL AND expires_at > :now FOR UPDATE'
 )
 USE_SQL: Final = text('UPDATE phone_connect_codes SET used_at = :now WHERE code_sha256 = :digest')
 

@@ -64,6 +64,9 @@ AUDIT_LIST = [
     'partner_revoked',
     'person_link_accepted',
     'person_link_removed',
+    # a phone approved or turned away on the signed-in computer (revision 0064)
+    'device_pairing_approved',
+    'device_pairing_denied',
 ]
 
 

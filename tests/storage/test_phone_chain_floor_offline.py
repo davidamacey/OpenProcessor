@@ -13,7 +13,6 @@ from alembic.operations import Operations
 
 from src.db.models.phone import PhoneSyncCheckpoint
 from src.db.repos import phone_sync
-from src.db.schema_check import code_head
 
 
 if TYPE_CHECKING:
@@ -32,12 +31,13 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_follows_the_relist_index_and_is_the_head() -> None:
+def test_the_revision_follows_the_relist_index_and_the_phone_pairing_follows_it() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0063_phone_chain_floor'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0062_reindex_relist_index'
-    assert code_head() == '0063_phone_chain_floor'
+    following = importlib.import_module('src.db.migrations.versions.0064_phone_pairing')
+    assert following.down_revision == module.revision
 
 
 def test_the_upgrade_adds_a_constant_default_so_no_row_is_rewritten() -> None:

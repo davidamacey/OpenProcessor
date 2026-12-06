@@ -63,6 +63,20 @@ CODE_HASH_BYTES: Final = 32
 """A connect code is kept only as its SHA-256."""
 CHALLENGE_CHARS: Final = 43
 """A PKCE S256 challenge: base64url of 32 bytes without padding (RFC 7636 section 4.2)."""
+_PAIRING_DEVICE: Final = ('device_name', 'platform', 'challenge')
+PAIRING_KIND_CHECK: Final = (
+    '(pairing_id IS NULL AND device_name IS NOT NULL AND platform IS NOT NULL AND challenge IS NOT NULL '
+    'AND state IS NOT NULL AND claimed_at IS NULL AND approved_at IS NULL AND denied_at IS NULL '
+    'AND polled_at IS NULL) OR (pairing_id IS NOT NULL AND state IS NULL AND '
+    + ' AND '.join(f'(claimed_at IS NULL) = ({c} IS NULL)' for c in _PAIRING_DEVICE)
+    + ')'
+)
+"""A browser-path code is whole from the start; a pairing's device columns arrive together with its claim."""
+PAIRING_VERDICT_CHECK: Final = (
+    '(approved_at IS NULL OR denied_at IS NULL) '
+    'AND (claimed_at IS NOT NULL OR (approved_at IS NULL AND denied_at IS NULL))'
+)
+"""At most one verdict, and only on a claimed pairing."""
 
 _KINDS_SQL = f'kind IN ({", ".join(str(k) for k in MARK_KINDS)})'
 _CHECKPOINT_KINDS_SQL = f'kind IN ({", ".join(str(k) for k in CHECKPOINT_KINDS)})'
@@ -170,7 +184,11 @@ class PhoneSyncMark(Base):
 
 class PhoneConnectCode(Base):
     """A one-time device connect code (RFC 8252 with PKCE, RFC 7636), kept as its SHA-256; found by the
-    primary key, single use (``used_at``), short-lived (``expires_at``)."""
+    primary key, single use (``used_at``), short-lived (``expires_at``).
+
+    Two kinds (``0064_phone_pairing``): a code of the browser path holds the device, the challenge and the app's
+    ``state`` from the start; a pairing (``pairing_id`` set; RFC 8628 shape) is made by the signed-in computer
+    empty, gets the device and challenge when the phone claims it, then one verdict from the computer."""
 
     __tablename__ = 'phone_connect_codes'
     __table_args__ = (
@@ -179,19 +197,28 @@ class PhoneConnectCode(Base):
         check('device_name', f'char_length(device_name) BETWEEN 1 AND {MAX_DEVICE_NAME}'),
         check('platform', in_list('platform', PLATFORMS)),
         check('challenge', f'char_length(challenge) = {CHALLENGE_CHARS}'),
+        check('kind', PAIRING_KIND_CHECK),
+        check('verdict', PAIRING_VERDICT_CHECK),
     )
 
     code_sha256: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
     user_key: Mapped[int] = mapped_column(BigInteger)
     """The person who asked for the code (``users.user_key`` once chapter 13 joins)."""
     project_id: Mapped[uuid.UUID] = project_column()
-    device_name: Mapped[str]
-    platform: Mapped[str]
-    challenge: Mapped[str]
-    state: Mapped[str]
-    """The app's own opaque value, returned with the code."""
+    device_name: Mapped[str | None]
+    platform: Mapped[str | None]
+    challenge: Mapped[str | None]
+    state: Mapped[str | None]
+    """The app's own opaque value, returned with the code (browser path only)."""
     expires_at: Mapped[dt.datetime]
     used_at: Mapped[dt.datetime | None]
+    pairing_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    """The public id the computer polls a pairing by; ``NULL`` on a browser-path code."""
+    claimed_at: Mapped[dt.datetime | None]
+    approved_at: Mapped[dt.datetime | None]
+    denied_at: Mapped[dt.datetime | None]
+    polled_at: Mapped[dt.datetime | None]
+    """When the phone last polled the pairing's token route (RFC 8628 section 3.5 ``slow_down``)."""
 
 
 class PhoneSyncFloor(Base):

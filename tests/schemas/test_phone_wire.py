@@ -49,6 +49,13 @@ EXPECTED = {
     'DeviceConnectRequest',
     'DeviceConnectAnswer',
     'DeviceTokenRequest',
+    # the pairing on the signed-in computer (lane c-pwsignin)
+    'PhonePairingRequest',
+    'PhonePairing',
+    'PhonePairingStarted',
+    'DevicePairingCode',
+    'DevicePairingPreview',
+    'DevicePairingClaim',
     'DeviceReport',
     'PhoneDevice',
     'PhoneDevices',
@@ -320,6 +327,13 @@ def test_every_refusal_code_has_a_sentence_and_is_an_error_code() -> None:
         'library_not_writable',
         'credential_refused',
         'device_code_invalid',
+        # RFC 8628 section 3.5 answers of the pairing poll, and the computer's pairing refusals
+        'authorization_pending',
+        'slow_down',
+        'access_denied',
+        'expired_token',
+        'pairing_not_found',
+        'pairing_not_waiting',
         'quota_exceeded',
     }
     codes = set(get_args(ErrorCode))
