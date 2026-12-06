@@ -113,6 +113,28 @@ describe('HSTS', () => {
   });
 });
 
+describe("the install's own certificate authority", () => {
+  // The installer copies the PUBLIC certificate of its local authority next to the served pair
+  // (secrets/tls/ca.pem); a phone downloads it here and trusts it once. Nothing else of the folder is
+  // reachable: the location names one file, never a directory.
+  const trust = () => locations(nginxConf).get('= /trust/ca.pem')!;
+
+  it('serves one file, the public certificate, as a certificate download', () => {
+    expect(trust()).toContain('alias /run/secrets/op_tls/ca.pem;');
+    expect(trust()).toContain('default_type application/x-x509-ca-cert;');
+    expect(trust()).toContain('Content-Disposition');
+    expect(trust()).toContain('include /etc/nginx/snippets/security-headers.conf;');
+  });
+
+  it('never names the key, and never serves a folder of the secrets', () => {
+    for (const [name, body] of locations(nginxConf)) {
+      if (!body.includes('/run/secrets')) continue;
+      expect(name).toBe('= /trust/ca.pem');
+      expect(body).not.toContain('privkey');
+    }
+  });
+});
+
 describe('headers inheritance', () => {
   // add_header is inherited only into a location that has none of its own, so every location that
   // sets one must include the shared snippet (or, for the docs, restate the set).

@@ -2,9 +2,9 @@
 # =============================================================================
 # cli_network.sh - `openprocessor network status|lan|local`: who can open the web app
 # =============================================================================
-# Moves only where Cropwright (the web app's nginx) is published, OP_CROPWRIGHT_BIND_ADDRESS, with its
-# certificate and the address the API accepts a sign-in from, OP_PUBLIC_URL (configure_lan_access in
-# setup_access.sh, the same steps the installer runs). The backend ports stay on OP_BIND_ADDRESS, which this
+# Moves only where Cropwright (the web app's nginx) and the phone upload door (tusd, which follows it) are
+# published, OP_CROPWRIGHT_BIND_ADDRESS, with the certificate and the address the API accepts a sign-in
+# from, OP_PUBLIC_URL (configure_lan_access in setup_access.sh, the same steps the installer runs). The backend ports stay on OP_BIND_ADDRESS, which this
 # command never writes. Sourced by `openprocessor`.
 
 # shellcheck source=scripts/lib/cropwright_access.sh
@@ -88,7 +88,8 @@ _network_apply() {
     env_set OP_CROPWRIGHT_BIND_ADDRESS "$bind" || return 1
     configure_lan_access "$PROJECT_DIR" "$bind" "$port" "$url" || return 1
     sync_tls_hsts "$PROJECT_DIR"
-    dc up -d --no-deps --force-recreate cropwright api api-py || { log_error "could not recreate the web app and the API"; return 1; }
+    # phone-upload is published where the web app is and serves the same certificate: it moves with it.
+    dc up -d --no-deps --force-recreate cropwright phone-upload api api-py || { log_error "could not recreate the web app, the phone upload service and the API"; return 1; }
     host="$bind"
     [[ "$bind" == 0.0.0.0 ]] && host=127.0.0.1
     # shellcheck disable=SC2034  # verify_cropwright (cropwright_access.sh) reads OP_CROPWRIGHT_PORT

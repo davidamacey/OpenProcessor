@@ -73,6 +73,35 @@ sync_tls_hsts() {
     fi
 }
 
+# _tls_spki_pin CERT : the base64 SHA-256 of the public key of the first certificate in CERT (its
+# SubjectPublicKeyInfo, the pin format of RFC 7469 and of OkHttp's CertificatePinner). Public data only.
+_tls_spki_pin() {
+    openssl x509 -in "$1" -noout -pubkey 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null \
+        | openssl dgst -sha256 -binary | openssl base64 -A
+}
+
+# sync_tls_trust ROOT: what a phone needs when the certificate in ROOT/secrets/tls was made by this install's own
+# authority (marker .install/self_signed_tls). The authority's PUBLIC certificate is copied next to the served
+# pair (secrets/tls/ca.pem, mode 644; Cropwright's nginx serves exactly that file at /trust/ca.pem),
+# OP_TLS_LOCAL_CA is true and OP_TLS_PIN_SHA256 is the pin of the served certificate's key: the Phones page's
+# code carries it, so a phone trusts this server by scanning the code with nothing installed. The authority's
+# key stays in secrets/tls-ca and is never copied. Any other state (a certificate the owner supplied, none)
+# removes the copy and turns both settings off: a certificate a phone's system trusts needs no pin.
+sync_tls_trust() {
+    local tls="${1}/secrets/tls" ca="${1}/secrets/tls-ca/ca.pem" marker="${1}/.install/self_signed_tls" pin
+    if [[ -f "$marker" && -s "$ca" ]] && _tls_pair_present "$1"; then
+        pin="$(_tls_spki_pin "${tls}/fullchain.pem")"
+        [[ -n "$pin" ]] || { log_error "cannot read the public key of ${tls}/fullchain.pem"; return 1; }
+        cp -- "$ca" "${tls}/ca.pem" && chmod 644 "${tls}/ca.pem" || return 1
+        env_set OP_TLS_LOCAL_CA true
+        env_set OP_TLS_PIN_SHA256 "$pin"
+    else
+        rm -f "${tls}/ca.pem"
+        env_set OP_TLS_LOCAL_CA false
+        env_set OP_TLS_PIN_SHA256 ""
+    fi
+}
+
 # --- The web app on the local network ---------------------------------------------------------------------
 # A browser keeps the session cookie (Secure, __Host-) only over https, and the API accepts a sign-in only from
 # the origin of OP_PUBLIC_URL (src/core/csrf.py: the page's own Host header is not trusted, DNS rebinding forges
@@ -188,7 +217,8 @@ set_lan_public_url() {
 
 # configure_lan_access ROOT BIND PORT [URL] : the certificate and OP_PUBLIC_URL for the web app published on
 # BIND. A published bind gets a certificate naming every LAN address (or the one BIND), this computer's host
-# name and the address people were told to use; a loopback bind retires the one made here.
+# name and the address people were told to use; a loopback bind retires the one made here. The authority a
+# phone must trust follows the certificate (sync_tls_trust).
 configure_lan_access() {
     local root="$1" bind="$2" port="$3" url="${4:-}" host
     local -a names=()
@@ -202,6 +232,7 @@ configure_lan_access() {
         [[ ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || names+=("$host")
         provision_lan_tls "$root" "${names[@]}" || return 1
     fi
+    sync_tls_trust "$root" || return 1
     set_lan_public_url "$root" "$bind" "$port" "$url"
 }
 
@@ -210,6 +241,7 @@ resolve_certificate() {
     [[ "$OP_DRY_RUN" == 1 ]] && return 0
     local tls="${OP_DIR}/secrets/tls" host choice=""
     sync_tls_hsts "$OP_DIR"
+    sync_tls_trust "$OP_DIR"
     [[ -s "${tls}/fullchain.pem" && -s "${tls}/privkey.pem" ]] && return 0
     is_loopback_ipv4 "$OP_BIND_ADDRESS" && return 0
     host="$(_public_host)"
@@ -225,6 +257,7 @@ resolve_certificate() {
     case "${choice:-1}" in
         2)
             provision_lan_tls "$OP_DIR" "$host" || die "could not make the certificate" "$EXIT_VERIFY"
+            sync_tls_trust "$OP_DIR"
             log_warn "Self-signed certificate made: browsers warn until secrets/tls-ca/ca.pem is trusted on a device, and passkeys will not work."
             ;;
         3) log_warn "Plain http: passwords and keys cross your network in clear text." ;;

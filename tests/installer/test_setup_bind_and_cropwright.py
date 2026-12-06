@@ -120,6 +120,16 @@ def test_no_basic_auth_login_is_made_or_named(shimmed: Shimmed) -> None:
         assert 'htpasswd' not in text
 
 
+def test_a_lan_install_says_where_the_phone_code_is_and_no_longer_asks_for_ca_pem_by_hand(
+    shimmed: Shimmed,
+) -> None:
+    result = configure(shimmed, tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    assert 'Phones > Connect a phone' in result.stdout
+    assert 'scan the code with the Cropwright app' in result.stdout
+    assert 'copy' not in (result.stdout + result.stderr).lower().split('ca.pem')[0][-60:]
+
+
 def test_local_only_keeps_cropwright_on_this_computer(shimmed: Shimmed) -> None:
     result = configure(shimmed, '--local-only', tiers='cropwright')
     assert result.returncode == 0, result.stderr
