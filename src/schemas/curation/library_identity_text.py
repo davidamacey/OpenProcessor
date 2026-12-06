@@ -184,15 +184,11 @@ class IdentityTextGroups(CountedPage):
 
     total: int = Field(description='Groups in the list; at most 10,000 when `total_capped`.')
     effective_mode: IdentityTextMode = Field(
-        description='The mode the page was read under; `off` answers no group.'
+        description='The mode the page was read under. `off` answers no group for a library, or for a '
+        'workspace whose regions are identity text; a workspace whose regions are ordinary text '
+        'serves its groups under any mode.'
     )
     groups: list[IdentityTextGroup]
-
-    @model_validator(mode='after')
-    def _no_group_while_off(self) -> Self:
-        if self.effective_mode == 'off' and self.groups:
-            raise ValueError('no group is served while the effective mode is off')
-        return self
 
 
 class RegionTextRereadRequest(LibraryWire):

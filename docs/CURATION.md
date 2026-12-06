@@ -652,7 +652,8 @@ reading `confident`; the cut stays 0 and has no effect under `pair`. With the pl
 alone; the profile's status says `reader_missing`. A profile without `pair` and with the cut at 0 has
 readings that are `partial` or `none`. The vote method is `off` in the example. `GET /curation/projects/{project}/identity_text/groups`
 lists the folded texts of `partial` and `confident` readings in folded-text order; a group opens in
-the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group, a
+the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group of regions that are identity text (a library's always; a workspace whose
+regions are ordinary text keeps its groups), a
 box carries no `text*` field, and the crops list answers `400 identity_text_off` to `region_text` and
 `same_text_as`. `GET /curation/projects/{project}/identity_text/words` serves the labels, help lines
 and empty-screen sentences the screens show for the modes, match kinds and tiers.
