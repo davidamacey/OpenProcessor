@@ -44,8 +44,8 @@ final class BackupUITests: CropwrightUITestCase {
 
   func testPauseShowsPausedStopsBackUpNowAndSurvivesARelaunch() {
     var app = openBackup(Self.full)
+    XCTAssertTrue(element(app, "backup.count.backedUp").waitForExistence(timeout: 30))
     let pause = element(app, "backup.pause")
-    XCTAssertTrue(pause.waitForExistence(timeout: 30))
     reveal(pause, in: app)
     pause.tap()
     XCTAssertTrue(element(app, "backup.resume").waitForExistence(timeout: 10))
