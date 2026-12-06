@@ -234,3 +234,93 @@ The `video` profile (`video-engine-0`) mounts the source weights from
 
 The engine's pure-geometry and pipeline checks (`tests/frame_engine_tests/`) stay in the offline
 suite: they run the engine's code against stand-ins for CuPy, nvJPEG and Triton.
+
+## The chapter 13 gate stack (accounts): run order
+
+The rows of `scripts/bench/accounts_eval.py` (`--help` prints every bar) run against one throwaway stack, here called
+`op-gate34`. Always `-p <name>`; the kit refuses the live project name. Every command below is run from the repo root
+of the checkout that holds the kit, with the repo venv's binaries called directly.
+
+### Files and what each is for
+
+| File | Gives the stack |
+|---|---|
+| `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey. Add the real engine and Triton overlay of your stack here for the `jobs` row |
+| `compose.scale.yml` | two API processes (`sessions` needs them: a revoke on process 1 is refused on process 2) |
+| `compose.mailpit.yml` | Mailpit, the mail server of the sharing email row |
+| `compose.edge.yml` | the Cropwright nginx on HTTPS under `OP_GATE_HOSTNAME` with HSTS and the gateway sub-paths, the front behind it, a second Docker network (`edge_clients`) with `probe-client`, and `OP_PUBLIC_URL` on the hostname |
+| `compose.gateway-upstreams.yml` | stand-ins named `grafana`, `prometheus`, `curation-mlflow` so the owner's 200 on `/grafana/`, `/prometheus/`, `/mlflow/` can be measured (skip this file when the stack runs the real `monitoring` and `training` profiles; the row finds the services by name and says so when they are missing) |
+| `compose.oidc.yml` | Dex, the real provider: auto-create, role up and down, owner kept, replayed state, wrong nonce, unbound browser, end-session |
+| `compose.oidc-claims.yml` | the test provider `fake_oidc.py`: the quota claim, a foreign issuer, a foreign audience, several audiences without `azp`, another `azp`, an expired token. It replaces `compose.oidc.yml` (one provider at a time) |
+
+### 1. Prepare (once)
+
+```bash
+export OP_GATE_HOSTNAME=<the host name on the certificate>            # Q19: a real certificate on a hostname
+export OP_GATE_TLS_DIR=<folder with fullchain.pem and privkey.pem>    # readable by uid 101; a public CA's certificate for the HSTS row
+export OP_GATE_CROPWRIGHT_IMAGE=op-local/cropwright:<tag>             # built from frontend/, the overlay builds nothing
+export OP_GATE_PORT=5438 OP_GATE_BIND=127.0.0.1 OP_GATE_HSTS=true
+export OP_GATE_PY_IMAGE=op-local/openprocessor-api:<tag>              # built stacks; omit on a source-mounted harness
+export VERIFY_COMPOSE_PROJECT=op-gate34 VERIFY_CONTAINER_PREFIX=op-gate34
+W=.claude/tmp/op-gate34; mkdir -p $W/dex
+.venv/bin/python scripts/bench/accounts_eval.py --work $W --print-dex-env > $W/dex.env   # Dex's user hashes and OP_TEST_OIDC_SECRET (secrets, mode 600)
+chmod 600 $W/dex.env; cp docker/test/dex/config.yaml $W/dex/config.yaml
+```
+
+The host must resolve `$OP_GATE_HOSTNAME` to the edge (`getent hosts $OP_GATE_HOSTNAME`; add it to `/etc/hosts` as
+`127.0.0.1` when the name is public and the stack is local), because the headers and passkeys rows drive Chromium on the
+host. A certificate from a local CA instead of a public one works for every row except HSTS: set `OP_GATE_HSTS=false`,
+pass `--ca-file <ca.pem>` and `--no-hsts`, and the headers row is then not the Q19 evidence
+(`scripts/tls/make_self_signed.sh --ca <dir> <out> $OP_GATE_HOSTNAME` makes one).
+
+### 2. Bring the stack up
+
+```bash
+F="-f docker/test/compose.yml -f docker/test/compose.scale.yml -f docker/test/compose.mailpit.yml -f docker/test/compose.edge.yml"
+UP="docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc.yml"
+set -a; . $W/dex.env; set +a; export OP_TEST_DEX_DIR=$PWD/$W/dex
+$UP up -d --wait
+```
+
+`docker compose -p op-gate34 ... config --quiet` checks the files without starting anything. The owner of a fresh
+install has no password yet; the kit takes the setup link from `--setup-link`:
+
+```bash
+LINK=$(docker compose -p op-gate34 $F exec -T api python -m scripts.admin.users setup-link | grep -o 'https\?://[^ ]*/setup/[A-Za-z0-9_-]*')
+```
+
+### 3. The rows, in this order
+
+One invocation per line of the list, all with the same arguments `K` (the kit writes `<work>/<row>.json` and prints
+`pass`, `fail` or `not_measured`; exit 0 all passed, 1 a bar missed, 8 not measured):
+
+```bash
+K="--compose-project op-gate34 --install-dir $PWD --work $W --app-url https://$OP_GATE_HOSTNAME:$OP_GATE_PORT \
+   --origin https://$OP_GATE_HOSTNAME:$OP_GATE_PORT --localhost-url http://localhost:14701 --dex-dir $PWD/$W/dex"
+A=".venv/bin/python scripts/bench/accounts_eval.py $K"
+$A --row bootstrap --setup-link "$LINK" --a-library ek13-a=<public set folder> --b-upload-folder <COCO val folder>
+$A --row anonymous --row isolation --row csrf --row sessions --row passwords --row keys
+$A --row quota  --b-upload-folder <COCO val folder>
+$A --row locked
+$A --row audit  --log-service api --log-service front --log-service cropwright
+$A --row gateway
+$A --row proxy_address --client-service api --client-service probe-client
+$A --row headers              # HSTS on; add --no-hsts only with a self-signed certificate
+$A --row passkeys             # Chromium on the host, https origin, a virtual authenticator
+$A --row oidc                 # Dex; the row rewrites $W/dex/config.yaml and restarts dex; no waits needed (sqlite storage keeps the keys)
+$A --row timing               # only when `uptime` shows a load average of 8 or less: the bar is a latency
+$A --row jobs --walk-cmd "<the label-and-train walk command>"   # needs the real engine and Triton, GPU 0 or 2
+$A --row zap --zap-target https://$OP_GATE_HOSTNAME:8080 --zap-exceptions <json>   # 8080: the edge's port inside the network ZAP joins
+# swap the provider, then the claims row:
+docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc-claims.yml up -d --wait api fake-oidc
+$A --row oidc_claims
+$A --row limits               # LAST: it stops Valkey and starts it again before returning
+```
+
+* `bootstrap` first: it makes the owner's session, person B and the keys every later row reuses (`<work>/state/people.json`, mode 0600). Run it again on a second stack with a new `--work` folder.
+* `gateway`: with the stand-ins the owner's 200 is measured; on a stack with neither the stand-ins nor the real profiles the row is `not_measured` and names the missing service and profile, never a pass.
+* `proxy_address`: `api` is on `verify_net`, `probe-client` on `edge_clients`; both reach the edge by its public name and nothing translates their source addresses, so the audit rows and the sessions list must hold two different addresses and ignore a forged `X-Forwarded-For`. A run with both clients on one network fails.
+* `limits` includes the PIN cumulative cap: 15 wrong PINs over three windows refuse the right PIN until a step-up. The windows are passed by deleting the limiter's window key from Valkey and the step-up is aged in the database (no route of the product knows a clock).
+* `restore`, `upgrade`, `bind_cost` need things this harness does not make: the backup chapter's tools (`--backup-cmd`, `--restore-cmd`, `--fresh-restore-cmd`), a stack installed from the previous tag restored from the chapter 12 dump (`upgrade --walk-cmd ...`, run on that stack before anything else, with `--setup-link`), and the 500,000-photo replica (`bind_cost --bind-read NAME=FILE --bulk-keep-json FILE`, the separate benchmark window).
+
+Tear down when told: `docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc.yml down -v --remove-orphans`.

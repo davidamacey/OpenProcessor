@@ -1,0 +1,53 @@
+# =============================================================================
+# The single sign-on overlay for the claims Dex cannot carry or sign: the quota claim, a foreign issuer, a foreign
+# audience, several audiences without `azp`, another `azp` and an expired token (row `oidc_claims` of
+# scripts/bench/accounts_eval.py). It points the app at the test provider docker/test/fake_oidc.py instead of Dex,
+# so it REPLACES compose.oidc.yml: use one of the two on a stack, and recreate `api` when you change.
+#
+#   export OP_TEST_OIDC_SECRET=$(openssl rand -hex 24)    # the client secret; never written to a file in the tree
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.oidc-claims.yml up -d --wait
+#
+# The provider is on the compose network only (http://fake-oidc:5556/idp); it has no login page, the row names the
+# person and the claims in the authorization request. Quota claim: `quota_gib` (gibibytes), as OP_OIDC_QUOTA_CLAIM.
+# =============================================================================
+services:
+  fake-oidc:
+    image: ${OP_GATE_PY_IMAGE:-${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest}
+    command: ["python3", "-u", "/opt/fake_oidc.py"]
+    environment:
+      FAKE_OIDC_ISSUER: http://fake-oidc:5556/idp
+      FAKE_OIDC_PORT: "5556"
+      FAKE_OIDC_CLIENT_ID: op-gate
+      FAKE_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    volumes:
+      - ./fake_oidc.py:/opt/fake_oidc.py:ro
+    secrets:
+      - oidc_client_secret
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5556/idp/.well-known/openid-configuration')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks:
+      - verify_net
+
+  api:
+    environment:
+      OP_OIDC_ISSUER: http://fake-oidc:5556/idp
+      OP_OIDC_CLIENT_ID: op-gate
+      OP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      OP_OIDC_SCOPES: openid email profile groups
+      OP_OIDC_ROLE_CLAIM: groups
+      OP_OIDC_QUOTA_CLAIM: quota_gib
+      OP_OIDC_AUTO_CREATE: "true"
+      # The provider is http://fake-oidc:5556/idp on the compose network; the API refuses a plain-http issuer otherwise.
+      OP_OIDC_ALLOW_HTTP: "true"
+    secrets:
+      - oidc_client_secret
+    depends_on:
+      fake-oidc:
+        condition: service_healthy
+
+secrets:
+  oidc_client_secret:
+    environment: OP_TEST_OIDC_SECRET

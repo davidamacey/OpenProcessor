@@ -64,3 +64,62 @@ def test_the_harness_front_answers_to_the_name_the_api_trusts() -> None:
     document = yaml.safe_load((COMPOSE_DIR / 'compose.yml').read_text(encoding='utf-8'))
     aliases = document['services']['front']['networks']['verify_net']['aliases']
     assert set(aliases) & set(TRUSTED_FRONTS)
+
+
+def _services(name: str) -> dict[str, Any]:
+    return dict(yaml.safe_load((COMPOSE_DIR / name).read_text(encoding='utf-8'))['services'])
+
+
+def test_the_claims_overlay_points_the_app_at_the_test_provider_and_names_the_quota_claim() -> None:
+    """The `oidc_claims` row needs the quota claim configured and the provider's issuer to be the app's."""
+    services = _services('compose.oidc-claims.yml')
+    env = services['api']['environment']
+    assert env['OP_OIDC_ISSUER'] == services['fake-oidc']['environment']['FAKE_OIDC_ISSUER']
+    assert env['OP_OIDC_QUOTA_CLAIM'] == 'quota_gib'
+    assert str(env['OP_OIDC_ALLOW_HTTP']).lower() == 'true'
+    assert env['OP_OIDC_CLIENT_ID'] == services['fake-oidc']['environment']['FAKE_OIDC_CLIENT_ID']
+    assert 'ports' not in services['fake-oidc']  # on the compose network only
+
+
+def test_the_claims_row_asks_for_the_provider_the_overlay_runs() -> None:
+    from scripts.bench._accounts_rows_claims import CLIENT_ID, FAKE_BASE
+
+    env = _services('compose.oidc-claims.yml')['fake-oidc']['environment']
+    assert env['FAKE_OIDC_ISSUER'].startswith(FAKE_BASE + '/')
+    assert env['FAKE_OIDC_CLIENT_ID'] == CLIENT_ID
+
+
+def test_the_gateway_stand_ins_are_the_services_and_ports_the_gateway_proxies_to() -> None:
+    """The row looks for these service names; nginx proxies to the hosts and ports the entrypoint defaults name."""
+    from scripts.bench._accounts_rows_ops import GATEWAY_UPSTREAMS
+
+    services = _services('compose.gateway-upstreams.yml')
+    assert set(services) == {service for service, _ in GATEWAY_UPSTREAMS.values()}
+    entrypoint = (COMPOSE_DIR.parents[1] / 'frontend' / 'docker-entrypoint.sh').read_text(
+        encoding='utf-8'
+    )
+    for name, service in services.items():
+        found = re.search(rf'http://{re.escape(name)}:(\d+)', entrypoint)
+        assert found is not None, name
+        assert service['environment']['FAKE_UPSTREAM_PORT'] == found.group(1)
+
+
+def test_the_edge_overlay_serves_https_under_the_hostname_on_both_networks_and_gives_a_client_the_second() -> (
+    None
+):
+    services = _services('compose.edge.yml')
+    edge = services['cropwright']
+    assert edge['environment']['OP_GATEWAY_SUBPATHS'] == 'true'
+    assert edge['environment']['API_UPSTREAM'] == 'http://front:8000'
+    assert any(str(v).endswith(':/run/secrets/op_tls:ro') for v in edge['volumes'])
+    assert set(edge['networks']) == {'verify_net', 'edge_clients'}
+    assert all('${OP_GATE_HOSTNAME}' in edge['networks'][n]['aliases'] for n in edge['networks'])
+    assert services['probe-client']['networks'] == ['edge_clients']
+    assert services['api']['environment']['OP_PUBLIC_URL'].startswith('https://${OP_GATE_HOSTNAME')
+
+
+def test_the_edge_port_inside_the_container_is_the_one_the_kit_reaches() -> None:
+    from scripts.bench._accounts_sources import EDGE_INTERNAL_PORT
+
+    ports = _services('compose.edge.yml')['cropwright']['ports']
+    assert all(str(p).endswith(f':{EDGE_INTERNAL_PORT}') for p in ports)
