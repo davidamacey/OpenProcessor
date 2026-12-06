@@ -2,7 +2,7 @@
 
 ``apply`` calls :func:`scrub_marked_lines` only for a batch that writes or moves a box. The scrub reads
 the mode, deletes the whole-photo lines on the boxes, and rebuilds the search document of each photo that
-lost a line; it does nothing while text is admitted. The SQL itself is in
+lost a line; it does nothing while text is admitted, and never in a library. The SQL itself is in
 ``tests/db/test_identity_text_scrub.py``. Synthetic marks only.
 """
 
@@ -72,8 +72,8 @@ def test_a_batch_that_leaves_every_box_where_it_is_holds_none(
 def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {'admitted': False, 'lines': [7, 7, 9], 'dropped': [], 'refreshed': []}
 
-    async def admitted(_session: object, _project: uuid.UUID) -> bool:
-        return state['admitted']
+    async def hidden(_session: object, _project: uuid.UUID) -> bool:
+        return not state['admitted']
 
     async def drop(_session: object, project: uuid.UUID, keys: Any) -> list[int]:
         state['dropped'].append((project, list(keys)))
@@ -82,7 +82,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def refresh(_session: object, photos: Any) -> None:
         state['refreshed'].append(sorted(photos))
 
-    monkeypatch.setattr(scrub, 'texts_admitted', admitted)
+    monkeypatch.setattr(scrub, 'lines_hidden', hidden)
     monkeypatch.setattr(scrub, 'drop_overlapping_lines', drop)
     monkeypatch.setattr(scrub, 'refresh_search_copy', refresh)
     return state
@@ -120,18 +120,18 @@ async def test_a_photo_with_no_line_on_a_box_is_not_refreshed(world: dict[str, A
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_policy_row_off_scrubs_the_lines_on_its_boxes(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize('row', [None, 'raw', 'off'])
+async def test_a_library_never_scrubs_its_lines_whatever_its_row_or_ceiling(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, row: str | None
 ) -> None:
-    from src.services.curation.identity_text_gate import texts_admitted
+    from src.services.curation.identity_text_mode import lines_hidden
 
-    monkeypatch.setattr(scrub, 'texts_admitted', texts_admitted)
+    monkeypatch.setattr(scrub, 'lines_hidden', lines_hidden)
     with bound_library(monkeypatch, PROJECT) as state:
-        state['row'] = 'off'
-        assert await scrub.scrub_marked_lines(None, PROJECT, [2, 1]) == 3  # type: ignore[arg-type]
-        state['row'] = 'raw'
-        assert await scrub.scrub_marked_lines(None, PROJECT, [4]) == 0  # type: ignore[arg-type]
-        state['row'] = None  # no row: on by default, nothing to scrub
-        assert await scrub.scrub_marked_lines(None, PROJECT, [5]) == 0  # type: ignore[arg-type]
-    assert world['dropped'] == [(PROJECT, [1, 2])]
+        state['row'] = row
+        assert await scrub.scrub_marked_lines(None, PROJECT, [2, 1]) == 0  # type: ignore[arg-type]
+        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        assert await scrub.scrub_marked_lines(None, PROJECT, [3]) == 0  # type: ignore[arg-type]
+    assert world['dropped'] == []
+    assert world['refreshed'] == []
     assert state['profile_reads'] == 0

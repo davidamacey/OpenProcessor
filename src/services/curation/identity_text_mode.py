@@ -6,7 +6,8 @@ The mode a project gets is the lower of its policy row and the deployment ceilin
 identity text: every region of a project of kind ``library`` (each reading there is one by
 construction), and in a workspace the regions of an active profile that marks them
 (``DetectionProfile.identity_text``); a workspace profile that does not is unaffected. The policy
-writes, the purge and the redaction belong to the policy route's lane, which calls this hook.
+writes, the purge and the redaction belong to the policy route's lane, which calls this hook. The
+whole-photo copy-text lines on a box are held back only in a workspace (:func:`lines_hidden`).
 """
 
 from __future__ import annotations
@@ -71,6 +72,18 @@ async def region_text_marked(session: AsyncSession, project_id: uuid.UUID) -> bo
     return marks_identity_text(await active_region_profile(session, project_id))
 
 
+async def lines_hidden(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the whole-photo text lines that lie on a region box are held back (the hide read and
+    the scrub): only in a workspace whose regions are identity text while the mode is ``off``. Never
+    in a library: copy text there is ordinary text of the person's own photos (owner decision,
+    6 December 2026); a library's ``off`` stops new readings and the purge removes stored ones.
+    Runs inside the caller's ``project_tx``."""
+    if await project_is_library(session, project_id):
+        return False
+    mode = await project_mode(session, project_id)
+    return not text_admitted(mode, marked=await region_text_marked(session, project_id))
+
+
 def text_admitted(mode: IdentityTextMode, *, marked: bool) -> bool:
     """Whether a reading may be read, stored, shown or searched: always for regions that are not
     identity text, and for those only while the mode is not ``off``."""
@@ -114,6 +127,7 @@ __all__ = [
     'IdentityTextOffError',
     'active_profile_marks_identity_text',
     'admitted_readings',
+    'lines_hidden',
     'marks_identity_text',
     'project_is_library',
     'project_mode',
