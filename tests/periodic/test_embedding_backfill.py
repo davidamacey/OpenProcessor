@@ -15,12 +15,14 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.reindex_reads import TableIndexState, page_sql
+from src.domain import vector_index as tick_vector_index
 from src.domain.embedding_spaces import Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.periodic import embedding_backfill as tick
 
 
 PROJECT = uuid.UUID(int=9)
+NOW = 1_000_000.0
 
 
 def space(
@@ -52,6 +54,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'rows': {},
         'broken': {},
         'estimated': [],
+        'outcomes': {},
     }
 
     @asynccontextmanager
@@ -91,6 +94,17 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             for t in tables
         }
 
+    async def relist_outcomes(
+        _s: Any, space_ids: list[uuid.UUID], *, per_space: int
+    ) -> dict[uuid.UUID, list[tuple[bool, float]]]:
+        wanted = set(space_ids)
+        return {
+            uuid.uuid5(PROJECT, key): runs[:per_space]
+            for key, runs in state['outcomes'].items()
+            if uuid.uuid5(PROJECT, key) in wanted
+        }
+
+    monkeypatch.setattr(tick.reindex_runs, 'relist_outcomes', relist_outcomes)
     monkeypatch.setattr(tick.start, 'build_again', build_again)
     monkeypatch.setattr(tick.reads, 'index_states', index_states)
     return state
@@ -113,7 +127,7 @@ async def test_a_ready_space_that_outgrew_its_lists_gets_a_relist_primary_includ
         'vectors.v1_faces': 300_000,  # 512 lists now
     }
 
-    started = await tick.backfill_project(PROJECT, slot=3)
+    started = await tick.backfill_project(PROJECT, slot=3, now=NOW)
 
     assert started == ['primary (relist)', 'faces (relist)']
     assert [(kw['key'], kw['mode']) for _, kw in world['started']] == [
@@ -158,7 +172,7 @@ async def test_a_ready_space_with_no_index_past_the_exact_size_gets_a_relist(
         'vectors.v1_not-ready': 'missing',
     }
 
-    started = await tick.backfill_project(PROJECT, slot=5)
+    started = await tick.backfill_project(PROJECT, slot=5, now=NOW)
 
     assert started == ['big (relist)', 'broken (relist)']
     assert world['started'][0][1]['idempotency_key'] == (
@@ -176,7 +190,7 @@ async def test_the_index_runs_of_a_tick_are_bounded_and_the_biggest_tables_start
     world['rows'] = {f'vectors.v1_s{n:03d}': 30_000 + n for n in range(count)}
     world['broken'] = dict.fromkeys(world['rows'], 'missing')
 
-    started = await tick.backfill_project(PROJECT, slot=1)
+    started = await tick.backfill_project(PROJECT, slot=1, now=NOW)
 
     biggest = [f's{n:03d} (relist)' for n in range(count - 1, 4, -1)]
     assert started == biggest
@@ -191,7 +205,7 @@ async def test_a_busy_space_does_not_use_up_the_bound(world: dict[str, Any]) -> 
     world['broken'] = dict.fromkeys(world['rows'], 'missing')
     world['busy'] = {f's{count - 1:03d}'}
 
-    started = await tick.backfill_project(PROJECT, slot=1)
+    started = await tick.backfill_project(PROJECT, slot=1, now=NOW)
 
     assert f's{count - 1:03d} (relist)' not in started
     assert len(started) == tick.MAX_INDEX_RUNS_PER_TICK
@@ -205,7 +219,7 @@ async def test_a_space_that_is_relisted_waits_for_its_backfill_until_the_next_ti
     world['rows'] = {'vectors.v1_grown': 200_000}
     world['missing'] = {'grown', 'other'}
 
-    assert await tick.backfill_project(PROJECT, slot=1) == ['grown (relist)', 'other']
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW) == ['grown (relist)', 'other']
 
 
 @pytest.mark.asyncio
@@ -219,7 +233,7 @@ async def test_a_backfill_starts_for_each_ready_non_primary_space_with_a_hole(
     ]
     world['missing'] = {'second-frame', 'box-b', 'candidate'}
 
-    started = await tick.backfill_project(PROJECT, slot=7)
+    started = await tick.backfill_project(PROJECT, slot=7, now=NOW)
 
     assert started == ['second-frame', 'box-b', 'candidate']
     assert [(kw['target'], kw['key'], kw['mode']) for _, kw in world['started']] == [
@@ -248,7 +262,7 @@ async def test_nothing_starts_for_a_primary_space_a_space_that_is_not_ready_or_o
     ]
     world['missing'] = {'primary', 'building', 'failed', 'retiring', 'faces', 'video'}
 
-    assert await tick.backfill_project(PROJECT, slot=1) == []
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW) == []
     assert world['started'] == []
 
 
@@ -260,7 +274,7 @@ async def test_a_space_whose_job_is_live_waits_for_the_next_tick_and_the_others_
     world['missing'] = {'busy', 'free'}
     world['busy'] = {'busy'}
 
-    assert await tick.backfill_project(PROJECT, slot=1) == ['free']
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW) == ['free']
 
 
 @pytest.mark.asyncio
@@ -275,7 +289,7 @@ async def test_a_refusal_other_than_busy_is_raised(
 
     monkeypatch.setattr(tick.start, 'build_again', refuse)
     with pytest.raises(RequestRejectedError):
-        await tick.backfill_project(PROJECT, slot=1)
+        await tick.backfill_project(PROJECT, slot=1, now=NOW)
 
 
 class _Pages:
@@ -330,3 +344,36 @@ def test_the_beat_check_is_the_backfill_page_with_one_more_condition_on_the_gaps
     assert 'vector_gaps' not in plain, 'the switch and the backfill job still walk every hole'
     assert 'NOT EXISTS (SELECT 1 FROM vector_gaps g WHERE g.space_id = :space' in beat
     assert beat.startswith(plain.split(' ORDER BY ')[0])  # the same walk, one more conjunct
+
+
+@pytest.mark.asyncio
+async def test_tables_that_fail_every_build_do_not_starve_the_smaller_ones(
+    world: dict[str, Any],
+) -> None:
+    count = tick.MAX_INDEX_RUNS_PER_TICK + 3
+    world['spaces'] = _tables(count)
+    world['rows'] = {f'vectors.v1_s{n:03d}': 30_000 + n for n in range(count)}
+    world['broken'] = dict.fromkeys(world['rows'], 'missing')
+    failing = [f's{n:03d}' for n in range(count - tick.MAX_INDEX_RUNS_PER_TICK, count)]
+    world['outcomes'] = {key: [(True, NOW - 60)] for key in failing}
+
+    started = await tick.backfill_project(PROJECT, slot=1, now=NOW)
+
+    assert started == [f's{n:03d} (relist)' for n in range(2, -1, -1)]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_space_is_tried_again_after_its_window_and_the_window_doubles(
+    world: dict[str, Any],
+) -> None:
+    world['spaces'] = [space('big', lists=1)]
+    world['rows'] = {'vectors.v1_big': 76_013}
+    world['broken'] = {'vectors.v1_big': 'missing'}
+    base = tick_vector_index.RELIST_BACKOFF_BASE_S
+    world['outcomes'] = {'big': [(True, NOW - 1), (True, NOW - 5000)]}  # two in a row: 2 * base
+
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW + base + 1) == []
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW + 2 * base + 1) == ['big (relist)']
+
+    world['outcomes'] = {'big': [(False, NOW - 1), (True, NOW - 5000)]}  # a success ends the streak
+    assert await tick.backfill_project(PROJECT, slot=2, now=NOW) == ['big (relist)']

@@ -106,6 +106,41 @@ async def latest_runs_by_space(
     return {space: LatestRun(run, mode, status) for space, run, mode, status in rows}
 
 
+async def relist_outcomes(
+    session: AsyncSession, space_ids: Sequence[uuid.UUID], *, per_space: int
+) -> dict[uuid.UUID, list[tuple[bool, float]]]:
+    """The newest ``per_space`` finished ``relist`` runs of each space, newest first, as (job failed, finished-at
+    epoch seconds); a space with none is left out. One read for all the spaces."""
+    if not space_ids:
+        return {}
+    newest = (
+        select(
+            EmbeddingReindexRun.space_id.label('space_id'),
+            Job.status.label('status'),
+            Job.finished_at.label('finished_at'),
+            func.row_number()
+            .over(partition_by=EmbeddingReindexRun.space_id, order_by=EmbeddingReindexRun.id.desc())
+            .label('n'),
+        )
+        .join(Job, Job.id == EmbeddingReindexRun.job_id)
+        .where(
+            EmbeddingReindexRun.space_id.in_(space_ids),
+            EmbeddingReindexRun.mode == 'relist',
+            Job.finished_at.is_not(None),
+        )
+        .subquery()
+    )
+    rows = await session.execute(
+        select(newest.c.space_id, newest.c.status, newest.c.finished_at)
+        .where(newest.c.n <= per_space)
+        .order_by(newest.c.space_id, newest.c.n)
+    )
+    found: dict[uuid.UUID, list[tuple[bool, float]]] = {}
+    for space, status, finished in rows:
+        found.setdefault(space, []).append((status == 'failed', finished.timestamp()))
+    return found
+
+
 @dataclass(frozen=True)
 class RunRef:
     job_id: uuid.UUID

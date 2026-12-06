@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -102,7 +103,7 @@ def test_the_tick_finds_a_filled_space_with_no_index_and_its_relist_run_builds_o
     async def work() -> tuple[reindex_reads.TableIndexState, list[str]]:
         async with async_session_factory()() as session, project_tx(session, late_world.project):
             states = await reindex_reads.index_states(session, [table])
-            found = await index_work(session, late_world.project, [space])
+            found = await index_work(session, late_world.project, [space], time.time())
         return states[table], [f.vector_table for f in found]
 
     before, found = asyncio.run(work())

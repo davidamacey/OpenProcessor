@@ -17,7 +17,10 @@ and swaps it in; a space with no valid index (ingest fills a primary space and n
 killed leaves an invalid one) gets the same run once its table is past the size an exact search serves. The tables'
 row estimates and index states come from one catalogue read per project. At most :data:`MAX_INDEX_RUNS_PER_TICK`
 runs start per project and tick, the biggest tables first, so the hundreds of spaces an upgrade finds unindexed
-are built over several ticks instead of flooding the job queue with concurrent builds.
+are built over several ticks instead of flooding the job queue with concurrent builds. A space whose last index
+run failed is left out for a window that doubles with each failure in a row, up to a cap
+(:func:`~src.domain.vector_index.in_relist_backoff`), so tables that fail every build do not spend the bound
+and starve the smaller ones.
 
 The job is the singleton of its space (the exclusive scope ``<target>:<space_key>``): a start while one is live answers
 ``job_busy`` and waits for the next tick, and the idempotency key carries the time slot, so a message delivered twice
@@ -36,8 +39,8 @@ from src.db.repos import reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Status, Target
-from src.domain.vector_index import needs_index_work
-from src.services.embedding_spaces import start
+from src.domain.vector_index import RELIST_OUTCOMES_READ, in_relist_backoff, needs_index_work
+from src.services.embedding_spaces import reindex_runs, start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode
@@ -99,20 +102,32 @@ async def has_hole_to_fill(session: AsyncSession, project_id: uuid.UUID, space: 
     return bool(found)
 
 
+async def _held_back(
+    session: AsyncSession, project_id: uuid.UUID, spaces: list[SpaceRow], now: float
+) -> set[uuid.UUID]:
+    """The spaces whose recent index runs failed and whose back-off window has not ended (one read)."""
+    async with project_tx(session, project_id):
+        outcomes = await reindex_runs.relist_outcomes(
+            session, [s.id for s in spaces], per_space=RELIST_OUTCOMES_READ
+        )
+    return {space for space, runs in outcomes.items() if in_relist_backoff(runs, now)}
+
+
 async def index_work(
-    session: AsyncSession, project_id: uuid.UUID, spaces: list[SpaceRow]
+    session: AsyncSession, project_id: uuid.UUID, spaces: list[SpaceRow], now: float
 ) -> list[SpaceRow]:
-    """The ready spaces whose index is missing, invalid or sized for other rows, the biggest table first (one
-    catalogue read for the project's spaces, never a query per space)."""
+    """The ready spaces whose index is missing, invalid or sized for other rows, the biggest table first, without
+    those in back-off after failed runs (two reads for the project's spaces, never a query per space)."""
     ready = [s for s in spaces if s.status is Status.READY]
     if not ready:
         return []
     async with project_tx(session, project_id):
         states = await reads.index_states(session, [s.vector_table for s in ready])
     wanted: list[tuple[int, SpaceRow]] = []
+    held = await _held_back(session, project_id, ready, now)
     for space in ready:
         state = states[space.vector_table]
-        if needs_index_work(
+        if space.id not in held and needs_index_work(
             space.vector_index.lists, state.rows, exists=state.has_index, valid=state.valid
         ):
             wanted.append((state.rows, space))
@@ -142,7 +157,7 @@ async def _start(
     return True
 
 
-async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
+async def backfill_project(project_id: uuid.UUID, slot: int, now: float) -> list[str]:
     """Start the backfill of each non-primary ready space of the project that has a hole; the keys of the spaces
     started."""
     started: list[str] = []
@@ -150,7 +165,7 @@ async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
         async with project_tx(session, project_id):
             live = await list_spaces(session, project_id, live_only=True)
         relisted: set[uuid.UUID] = set()
-        for space in await index_work(session, project_id, live):
+        for space in await index_work(session, project_id, live, now):
             if len(relisted) == MAX_INDEX_RUNS_PER_TICK:
                 break
             key = f'vector_relist:{space.id}:{slot}'
@@ -167,10 +182,11 @@ async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
 
 
 async def tick(*, now: float | None = None) -> TickReport:
-    slot = int((time.time() if now is None else now) // SLOT_S)
+    now = time.time() if now is None else now
+    slot = int(now // SLOT_S)
 
     async def one(project: TickProject) -> None:
-        started = await backfill_project(project.id, slot)
+        started = await backfill_project(project.id, slot, now)
         if started:
             logger.info('embedding_backfill_started', project=project.slug, spaces=started)
 
