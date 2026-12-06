@@ -4,10 +4,9 @@ import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.AuthStatus
 import io.github.davidamacey.cropwright.core.CoreConfig
 import io.github.davidamacey.cropwright.core.CoreInterface
-import io.github.davidamacey.cropwright.core.DeviceInfo
-import io.github.davidamacey.cropwright.core.DevicePlatform
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ServerLibrary
+import io.github.davidamacey.cropwright.status.DeviceReport
 import io.github.davidamacey.cropwright.support.ConnectPayload
 import io.github.davidamacey.cropwright.support.ConnectRequest
 import io.github.davidamacey.cropwright.support.ConnectResult
@@ -342,16 +341,7 @@ class AppModel(
       val opened = openCore(slug, env.secrets.read(SecretAccount.DEVICE_KEY))
       val cancel = env.newCancel()
       opened.serverConfig(cancel)
-      val info =
-        DeviceInfo(
-          name = env.device.name,
-          platform = DevicePlatform.ANDROID,
-          osVersion = env.device.osVersion,
-          appVersion = env.device.appVersion,
-          lastBackupAt = null,
-          lastError = null,
-          settings = env.settings.current().reported(),
-        )
+      val info = DeviceReport.info(env.device, env.settings.current(), lastBackupAt = null, lastError = null)
       opened.backup().reportDevice(info, cancel)
       core = opened
       env.stored.put(Stored.LIBRARY, slug)

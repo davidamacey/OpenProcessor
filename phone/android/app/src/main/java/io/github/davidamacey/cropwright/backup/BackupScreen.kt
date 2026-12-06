@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.ResourceKind
 import io.github.davidamacey.cropwright.space.SpaceLinks
+import io.github.davidamacey.cropwright.status.StatusCard
 import io.github.davidamacey.cropwright.ui.connect.ButtonIcon
 import java.time.Instant
 
@@ -58,6 +59,7 @@ fun BackupContent(
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
       Counts(state)
+      StatusCard(state.status)
       AccessNotice(state.access, actions)
       state.issue?.let {
         Text(

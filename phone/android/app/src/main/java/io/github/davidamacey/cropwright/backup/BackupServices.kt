@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.davidamacey.cropwright.CropwrightApp
 import io.github.davidamacey.cropwright.core.CoreConfig
 import io.github.davidamacey.cropwright.core.CoreInterface
+import io.github.davidamacey.cropwright.status.StatusServices
 import io.github.davidamacey.cropwright.support.SecretAccount
 import io.github.davidamacey.cropwright.ui.root.AppEnvironment
 import java.io.File
@@ -85,6 +86,7 @@ object BackupServices {
         io = env.io,
         device = env.device,
         settings = { env.settings.current() },
+        onReported = { status -> StatusServices.store(context).record(System.currentTimeMillis(), status.stateLabel) },
       )
     return BackupSession(controller, RunLog(File(env.paths.data(library), "run_log.json"))) { access(context) }
   }
@@ -106,6 +108,7 @@ object BackupServices {
     start = { BackupNow.start(context, UploadNetwork.of(env.settings.current())) },
     scope = scope,
     io = env.io,
+    extras = { StatusServices.card(context) },
   )
 
   /** The access, asked of the system now (never kept). */

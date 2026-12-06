@@ -318,4 +318,10 @@
     </plurals>
     <string name="deleting_keep_phone">Keep on this phone and back up again</string>
     <string name="deleting_delete_confirm_message">%1$s is freed. Android asks you once more and keeps them in the trash for 30 days.</string>
+
+    <!-- Status card -->
+    <string name="status_fact">%1$s: %2$s</string>
+    <string name="status_server_says">The server says</string>
+    <string name="status_freed">Freed so far</string>
+    <string name="status_last_error">Last error: %1$s</string>
 </resources>

@@ -6,6 +6,7 @@ import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.FailureStage
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ResourceKind
+import io.github.davidamacey.cropwright.status.StatusCardState
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,8 @@ data class BackupUiState(
   val running: Boolean = false,
   val lastRunAt: String? = null,
   val scope: FolderScope = FolderScope(),
+  /** What the server says of this phone, the last error of a run and the space freed so far. */
+  val status: StatusCardState = StatusCardState(),
   /** Set when the system did not take "Back up now", or the core could not be read. */
   val issue: UiText? = null,
 )
@@ -53,6 +56,8 @@ class BackupModel(
   private val start: suspend () -> Boolean,
   private val scope: CoroutineScope,
   private val io: CoroutineDispatcher,
+  /** What the server and the space log say; the run log adds the last error. */
+  private val extras: suspend () -> StatusCardState = { StatusCardState() },
 ) {
   private val mutable = MutableStateFlow(BackupUiState())
   val state: StateFlow<BackupUiState> = mutable
@@ -78,6 +83,7 @@ class BackupModel(
     val current = access()
     val chosen = folders.current()
     val log = withContext(io) { runLog.read() }
+    val extra = extras()
     try {
       val (counts, failures) =
         withContext(io) {
@@ -93,6 +99,7 @@ class BackupModel(
           failures = failures,
           lastRunAt = log.lastRunAt,
           scope = chosen,
+          status = extra.copy(lastError = log.lastError),
           issue = null,
         )
       }
