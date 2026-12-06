@@ -415,7 +415,7 @@ async def test_a_featured_hevc_live_photo_is_prepared_by_one_pass_and_starts_no_
 
 
 def _key(found: reads.Candidate, number: int) -> str:
-    return retry.attempt_key(found.photo_key, retry.facts_digest(found.facts), number)
+    return retry.attempt_key(found.photo_key, retry.storyboard_digest(found.facts), number)
 
 
 @pytest.mark.asyncio

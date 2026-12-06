@@ -6,8 +6,8 @@ video is left alone until its facts change; a failure that the same input will a
 not retried until the facts change; changed facts (:func:`facts_digest`) start the count again at once.
 
 A storyboard attempt is one job, named by an idempotency key of the video, a digest of the stream facts the scan stored and
-the attempt number, so a new attempt is a new row and a changed input (the scan stored another duration, size or
-codec) starts the count again at once. A prepared version is one ``video_playables`` row that carries its
+of the storyboard method (:func:`storyboard_digest`) and the attempt number, so a new attempt is a new row and a changed
+input (the scan stored another duration, size or codec) or a new method of the job starts the count again at once. A prepared version is one ``video_playables`` row that carries its
 ``attempts`` and the ``facts_digest`` it started with (:func:`playable_retry_due`).
 """
 
@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
+
+from src.domain.video_analysis import STORYBOARD_VERSION
 
 
 if TYPE_CHECKING:
@@ -69,6 +71,12 @@ def playable_retry_due(
 def facts_digest(facts: VideoFacts) -> str:
     """A short digest of the stream facts: equal while the scan stores the same file facts."""
     return hashlib.sha256(repr(facts).encode()).hexdigest()[:12]
+
+
+def storyboard_digest(facts: VideoFacts) -> str:
+    """The digest of a storyboard attempt: the stream facts and :data:`STORYBOARD_VERSION`, so a failure filed as
+    final (:data:`PERMANENT`) under an older method of the job does not stop the method in use."""
+    return hashlib.sha256(f'{facts!r}|storyboard {STORYBOARD_VERSION}'.encode()).hexdigest()[:12]
 
 
 def attempt_key(photo_key: int, digest: str, number: int) -> str:

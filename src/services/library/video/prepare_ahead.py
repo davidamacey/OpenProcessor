@@ -194,7 +194,7 @@ async def _prepare_candidate(
             started += 1
     if candidate.kind == 'video' and not candidate.has_storyboard and budget.starts > 0:
         key = retry.next_attempt(
-            candidate.photo_key, retry.facts_digest(candidate.facts), attempts, clock
+            candidate.photo_key, retry.storyboard_digest(candidate.facts), attempts, clock
         )
         if key is not None and await _start_storyboard(project.id, candidate, key):
             budget.take(0)
@@ -210,7 +210,7 @@ async def _storyboard_attempts(
         key
         for c in found
         if c.kind == 'video' and not c.has_storyboard
-        for key in retry.attempt_keys(c.photo_key, retry.facts_digest(c.facts))
+        for key in retry.attempt_keys(c.photo_key, retry.storyboard_digest(c.facts))
     ]
     if not keys:
         return {}
