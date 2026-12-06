@@ -142,6 +142,8 @@ class Viewer:
         return {
             'image_id': image_id,
             'file_name': f'IMG_{i:04d}.JPG',
+            'file_size_bytes': 4_200_000,
+            'file_format': 'JPEG',
             'folder': f'Trips/{key[:4]}',
             'source_state': 'present',
             'width': 3000,
