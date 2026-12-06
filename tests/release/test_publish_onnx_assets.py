@@ -236,3 +236,40 @@ def test_the_table_names_the_yolo_and_face_files_of_the_export_steps(pub) -> Non
         'pytorch_models/scrfd_10g_bnkps.onnx',
         'pytorch_models/arcface_w600k_r50.onnx',
     } <= published
+
+
+def test_every_manifest_row_is_complete_and_the_installer_fetch_accepts_it(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    """A row is the name, the origin, the licence, the SHA-256 and the size of one model, and
+    ``export/onnx_assets.fetch`` (what the export scripts call) takes the file from the set by exactly
+    those values: a row it refused would be a model a first boot could not install."""
+    sys.path.insert(0, str(ROOT / 'export'))
+    try:
+        fetcher = importlib.import_module('onnx_assets')
+    finally:
+        sys.path.remove(str(ROOT / 'export'))
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9')
+    rows = json.loads((out / 'manifest.json').read_text())['models']
+    assert {r['name'] for r in rows} == DEFAULT_ASSETS
+    for row in rows:
+        assert row['origin'].strip()
+        assert row['bytes'] > 0
+        assert len(row['sha256']) == 64
+        assert all(row['license'][k] for k in ('id', 'text_file', 'notice_file'))
+        got = fetcher.fetch(
+            row['file'], tmp_path / 'work' / row['file'], row['sha256'], source=str(out)
+        )
+        assert got.stat().st_size == row['bytes']
+        with pytest.raises(fetcher.AssetError):
+            fetcher.fetch(row['file'], tmp_path / 'bad' / row['file'], '0' * 64, source=str(out))
+
+
+def test_every_row_names_a_product_the_attribution_file_credits(pub) -> None:
+    """The notice a user is shown comes from ATTRIBUTION.md; a model released without an entry there
+    would ship with no credit."""
+    attribution = (ROOT / 'ATTRIBUTION.md').read_text(encoding='utf-8').lower()
+    for asset in pub.ASSETS:
+        product = asset.origin.split()[0].lower()
+        assert product in attribution, f'{asset.name}: {asset.origin} is not in ATTRIBUTION.md'
