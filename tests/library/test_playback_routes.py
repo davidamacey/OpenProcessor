@@ -15,6 +15,8 @@ from _playables import playable_row, seed_playable
 from _playback_app import World, build
 from fixtures.job_rows import sql
 
+from src.domain.wire_ids import to_wire
+
 
 pytestmark = pytest.mark.db
 
@@ -51,7 +53,7 @@ def test_a_get_issues_no_write_statement_for_any_state(world: World) -> None:
 def test_a_supported_original_is_played_directly(world: World) -> None:
     got = get(world, 'original', 'remux').json()
     assert (got['mode'], got['state'], got['media']) == ('direct', 'ready', 'video')
-    assert got['url'].endswith(f'/library/videos/{world.image_id}/file')
+    assert got['url'].endswith(f'/library/videos/{to_wire(world.image_id)}/file')
     assert got['note'] == 'Playing the original file.'
 
 
@@ -76,7 +78,7 @@ def test_a_ready_remux_serves_its_url(world: World) -> None:
     seed_playable(world.pg, world.project, world.photo_key, state='ready')
     got = get(world, 'remux').json()
     assert (got['state'], got['retry_after_s']) == ('ready', None)
-    assert got['url'].endswith(f'/videos/{world.image_id}/remux')
+    assert got['url'].endswith(f'/videos/{to_wire(world.image_id)}/remux')
     assert got['mime'] == 'video/mp4'
 
 
@@ -89,7 +91,7 @@ def test_a_transcode_is_playable_while_preparing_once_a_segment_is_ready(world: 
     sql(world.pg, 'UPDATE video_playables SET ready_s = 80 WHERE playable_key = %s', key)
     running = get(world, 'transcode').json()
     assert (running['media'], running['ready_s']) == ('hls', 80.0)
-    assert running['url'].endswith(f'/videos/{world.image_id}/hls/index.m3u8')
+    assert running['url'].endswith(f'/videos/{to_wire(world.image_id)}/hls/index.m3u8')
     assert running['mime'] == 'application/vnd.apple.mpegurl'
     assert running['note'] == 'Preparing this video for your browser: 1:20 of 1:00 ready'
 

@@ -249,6 +249,7 @@ def test_a_persons_page_lists_the_video_with_the_span_of_each_track_and_leaves_a
     v.w.run(lambda s: assign_new_faces(s, v.w.project, [v.video]))
     answer = _people_of(v)
     assert answer is not None
+    assert answer.image_id == to_wire(v.image_id)
     (ana,) = answer.people
     assert ana.name == 'Ana'
     assert [(s.start_s, s.end_s, s.words) for s in ana.spans] == [

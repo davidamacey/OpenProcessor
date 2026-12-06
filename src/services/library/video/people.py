@@ -101,4 +101,4 @@ async def read_video_people(
         for key, card in cards.items()
     ][:MAX_PEOPLE_PER_VIDEO]
     note = '' if people else await _people_note(session, project, image_id)
-    return VideoPeople(image_id=str(image_id), people=people, note=note)
+    return VideoPeople(image_id=to_wire(image_id), people=people, note=note)

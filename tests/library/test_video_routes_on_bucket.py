@@ -23,6 +23,7 @@ from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
 from src.domain import video_keys
+from src.domain.wire_ids import to_wire
 from src.routers.curation import library_video_playback as playback_routes, library_videos
 from src.services.library.video import files, prepared_files
 
@@ -125,7 +126,7 @@ def client(world: Any, library_record: ProjectRecord) -> TestClient:
 
 
 def url(tail: str) -> str:
-    return f'/videos/{IMAGE_ID}/{tail}'
+    return f'/videos/{to_wire(IMAGE_ID)}/{tail}'
 
 
 def key_of(mode: str, name: str) -> str:

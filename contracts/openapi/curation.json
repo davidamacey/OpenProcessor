@@ -1725,7 +1725,7 @@
             "data": {
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
               "count": 212,
-              "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "name": "Trip to Lisbon",
               "sort": "taken_asc",
               "updated": "2026-11-30T09:14:02Z"
@@ -1765,7 +1765,7 @@
             "ack": "album_member.v1:7330223:44:1901",
             "data": {
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6"
             },
             "type": "album_member.delete.v1"
           }
@@ -1801,7 +1801,7 @@
         "examples": [
           {
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -1828,7 +1828,7 @@
             "ack": "album_member.v1:7330222:44:1882",
             "data": {
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "position": 3.0
             },
             "type": "album_member.v1"
@@ -1865,7 +1865,7 @@
         "examples": [
           {
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "position": 3.0
           }
         ],
@@ -1995,7 +1995,7 @@
           {
             "expected_revision": 3,
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -2041,7 +2041,7 @@
           {
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
             "count": 212,
-            "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "name": "Trip to Lisbon",
             "sort": "taken_asc",
             "updated": "2026-11-30T09:14:02Z"
@@ -2375,7 +2375,7 @@
             "dry_run": false,
             "selection": {
               "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             },
             "set": {
@@ -6169,7 +6169,7 @@
             "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
             "items": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "ref": "9d2f6c0a41"
               }
             ]
@@ -9792,7 +9792,7 @@
         "description": "``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "present": true
           }
         ],
@@ -10022,7 +10022,7 @@
               "summary": "Anna`s birthday"
             },
             "count_unknown": false,
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "mode": "sync",
             "photo_count": 64,
             "photo_count_capped": false,
@@ -10157,7 +10157,7 @@
                   "summary": "Anna`s birthday"
                 },
                 "count_unknown": false,
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
@@ -10462,7 +10462,7 @@
                 "state": "accepted",
                 "summary": "Anna`s birthday"
               },
-              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
               "end_local": "2026-06-13T18:40:00",
               "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
               "kind": "event",
@@ -10623,7 +10623,7 @@
                     "state": "accepted",
                     "summary": "Anna`s birthday"
                   },
-                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                   "end_local": "2026-06-13T18:40:00",
                   "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
                   "kind": "event",
@@ -11379,7 +11379,7 @@
             "source": "sidecar",
             "source_words": "Subtitle file beside the video",
             "speakers": [],
-            "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
+            "url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
           }
         ],
         "properties": {
@@ -11576,7 +11576,7 @@
             "dry_run": true,
             "selection": {
               "media_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             },
             "shift_minutes": 60
@@ -11939,7 +11939,7 @@
         "description": "One asset the phone asks about: its own handle and the id it computed from the file.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "ref": "9d2f6c0a41"
           }
         ],
@@ -14333,7 +14333,7 @@
         "examples": [
           {
             "collection_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "kind": "trip",
             "kind_label": "Trip",
             "photo_count": 120,
@@ -14504,12 +14504,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -15037,7 +15037,7 @@
         "examples": [
           {
             "body": "What a day!",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -17345,7 +17345,7 @@
             "dry_run": true,
             "selection": {
               "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -17600,7 +17600,7 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "reasons": [
@@ -17614,7 +17614,7 @@
             "suggest": "reject",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -17845,7 +17845,7 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "reasons": [
@@ -17859,7 +17859,7 @@
                 "suggest": "reject",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -20905,7 +20905,7 @@
         "description": "A file on a watched folder that repeats a photo stored from another file.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "path": "Trips/2019/IMG_0042 (copy).JPG",
             "size_bytes": 4200000,
             "source_name": "NAS photos"
@@ -20949,7 +20949,7 @@
           {
             "files": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "path": "Trips/2019/IMG_0042 (copy).JPG",
                 "size_bytes": 4200000,
                 "source_name": "NAS photos"
@@ -22370,7 +22370,7 @@
                 "start_local": "2026-06-13T10:02:00"
               }
             ],
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "end_local": "2026-06-13T18:40:00",
             "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
             "kind": "event",
@@ -22531,7 +22531,7 @@
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "end_local": "2026-06-13T18:40:00",
             "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
             "kind": "event",
@@ -22811,7 +22811,7 @@
                   "state": "accepted",
                   "summary": "Anna`s birthday"
                 },
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "end_local": "2026-06-13T18:40:00",
                 "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
                 "kind": "event",
@@ -23077,12 +23077,12 @@
               }
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -23305,12 +23305,12 @@
                   }
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -23577,7 +23577,7 @@
           {
             "decision": "forced",
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -25552,7 +25552,7 @@
         "examples": [
           {
             "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "quality": 0.88,
             "score": 0.91,
             "state": "confirmed",
@@ -25745,7 +25745,7 @@
             "faces": [
               {
                 "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "quality": 0.88,
                 "score": 0.91,
                 "state": "confirmed",
@@ -26107,12 +26107,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
             ]
@@ -26144,12 +26144,12 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "years_ago": 3
           }
         ],
@@ -26775,7 +26775,7 @@
             "dry_run": true,
             "selection": {
               "media_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -27540,7 +27540,7 @@
           {
             "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
             "found_at": "2026-11-27T02:10:00Z",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "kind": "missing_original",
             "kind_label": "Originals that are missing",
             "path": "Trips/2019/IMG_0042.JPG",
@@ -27661,7 +27661,7 @@
               {
                 "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
                 "found_at": "2026-11-27T02:10:00Z",
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "kind": "missing_original",
                 "kind_label": "Originals that are missing",
                 "path": "Trips/2019/IMG_0042.JPG",
@@ -27859,7 +27859,7 @@
             "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
             "items": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "kind": "labels",
                 "model": "Vision, iOS 26.1",
                 "payload": {
@@ -27944,7 +27944,7 @@
         "description": "One reading of one photo by the phone. ``payload`` is the shape of ``kind``: ``text`` lines with\nboxes, ``labels``, or a named score (``quality`` 0 to 1, ``aesthetics`` -1 to 1).",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "kind": "labels",
             "model": "Vision, iOS 26.1",
             "payload": {
@@ -29311,7 +29311,7 @@
                 ],
                 "description": "The first pastel de nata",
                 "favourite": true,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "latitude": 38.7223,
                 "longitude": -9.1393,
                 "source_ref": "Google Photos/Trip/IMG_0042.JPG",
@@ -29438,7 +29438,7 @@
             ],
             "description": "The first pastel de nata",
             "favourite": true,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "latitude": 38.7223,
             "longitude": -9.1393,
             "source_ref": "Google Photos/Trip/IMG_0042.JPG",
@@ -29632,7 +29632,7 @@
         "description": "One item an earlier import brought in.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "imported_at": "2026-11-20T09:00:00Z",
             "op_id": "op-7",
             "source_kind": "takeout",
@@ -29735,7 +29735,7 @@
           {
             "imports": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "imported_at": "2026-11-20T09:00:00Z",
                 "op_id": "op-7",
                 "source_kind": "takeout",
@@ -35488,7 +35488,7 @@
             "remove": [],
             "selection": {
               "media_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -36960,7 +36960,7 @@
             "collections": [
               {
                 "collection_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "kind": "trip",
                 "kind_label": "Trip",
                 "photo_count": 120,
@@ -36977,13 +36977,13 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "score": 0.41,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "query_echo": "beach",
@@ -37061,7 +37061,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -37949,7 +37949,7 @@
         "description": "``POST {R}/albums/{share_id}/activity``: a like on one photo; a second answers the first.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -38695,7 +38695,7 @@
             "lon": -9.1393,
             "selection": {
               "media_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -38794,7 +38794,7 @@
             "dry_run": false,
             "selection": {
               "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -38831,12 +38831,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -41262,7 +41262,7 @@
           {
             "count": 420,
             "count_capped": false,
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "group": "theme",
             "kind": "theme",
             "label": "Beach",
@@ -41357,7 +41357,7 @@
               {
                 "count": 420,
                 "count_capped": false,
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "group": "theme",
                 "kind": "theme",
                 "label": "Beach",
@@ -41478,7 +41478,7 @@
         "examples": [
           {
             "photo_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -41633,7 +41633,7 @@
                 "source": "user"
               }
             ],
-            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_id": "3fa85f6457174562b3fc2c963f66afa6",
             "overrides": [
               {
                 "field": "taken_local",
@@ -41754,7 +41754,7 @@
         "examples": [
           {
             "media_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -41796,7 +41796,7 @@
           {
             "dry_run": false,
             "ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -41876,7 +41876,7 @@
             ],
             "memories": [
               {
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "is_new": true,
                 "kind": "trip",
                 "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
@@ -42026,7 +42026,7 @@
                       "raw"
                     ],
                     "favourite": false,
-                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                     "media_kind": "photo",
                     "pick": "none",
                     "reasons": [
@@ -42038,13 +42038,13 @@
                     "role": "cover",
                     "taken_local": "2019-06-14T18:22:05",
                     "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                    "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                    "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                   }
                 ],
                 "title": "Arrival"
               }
             ],
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "facts": [],
             "is_new": true,
             "kind": "trip",
@@ -42427,12 +42427,12 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -42653,12 +42653,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ]
           }
@@ -42701,7 +42701,7 @@
         "description": "One memory in a list.",
         "examples": [
           {
-            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "is_new": true,
             "kind": "trip",
             "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
@@ -42881,7 +42881,7 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "reasons": [
@@ -42893,7 +42893,7 @@
                 "role": "cover",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "title": "Arrival"
@@ -43107,7 +43107,7 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "reasons": [
@@ -43119,7 +43119,7 @@
             "role": "cover",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -43348,7 +43348,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -43375,7 +43375,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -43408,7 +43408,7 @@
               1.5
             ],
             "preview_urls": {
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview"
+              "3fa85f6457174562b3fc2c963f66afa6": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview"
             },
             "revision": 2,
             "timeline": {
@@ -43422,7 +43422,7 @@
               "items": [
                 {
                   "duration_s": 2.4,
-                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                   "motion": {
                     "from": [
                       0.0,
@@ -43512,7 +43512,7 @@
               "items": [
                 {
                   "duration_s": 2.4,
-                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                   "motion": {
                     "from": [
                       0.0,
@@ -43582,7 +43582,7 @@
                 "before": {
                   "taken_local": "2019-06-14T18:22:05"
                 },
-                "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "media_id": "3fa85f6457174562b3fc2c963f66afa6"
               }
             ]
           }
@@ -44742,7 +44742,7 @@
           {
             "can_retry": false,
             "duration_s": 245.3,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media": "video",
             "mime": "video/mp4",
             "mode": "remux",
@@ -44767,7 +44767,7 @@
             ],
             "retry_after_s": 2,
             "state": "preparing",
-            "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
+            "url": "/curation/projects/demo/library/videos/8c1d2f4e6a3b4e579b0c2d7e5f1a4c33/remux"
           }
         ],
         "properties": {
@@ -46553,7 +46553,7 @@
             "before": {
               "taken_local": "2019-06-14T18:22:05"
             },
-            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "media_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -49640,7 +49640,7 @@
           {
             "active": false,
             "created_at": "2026-12-01T09:30:00Z",
-            "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
             "owner_name": "Sam",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
@@ -49733,7 +49733,7 @@
               {
                 "active": false,
                 "created_at": "2026-12-01T09:30:00Z",
-                "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
                 "owner_name": "Sam",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
@@ -50380,11 +50380,11 @@
         "additionalProperties": false,
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lat": 38.72,
             "lon": -9.14,
             "taken_utc": "2019-06-14T09:12:00Z",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=0123456789ab"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
           }
         ],
         "properties": {
@@ -50554,7 +50554,7 @@
             "file_format": "JPEG",
             "file_name": "IMG_0042.JPG",
             "file_size_bytes": 4200000,
-            "file_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/file",
+            "file_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file",
             "files": [
               {
                 "display_name": "IMG_0042.RAF",
@@ -50569,7 +50569,7 @@
             "hdr_kind": "gain_map",
             "hdr_label": "HDR (gain map)",
             "height": 3000,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "keywords": [
               "Travel/Portugal"
             ],
@@ -50624,7 +50624,7 @@
                 "name": "Belém Tower"
               }
             },
-            "preview_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "preview_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
             "signals": {
               "sharpness": {
                 "model": "sharpness",
@@ -51169,7 +51169,7 @@
         "description": "A photo the phone must drop: erased, trashed, hidden or withheld by a rule.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -51394,16 +51394,16 @@
         "examples": [
           {
             "after": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ],
             "after_kinds": [
               "photo"
             ],
             "after_preview_urls": [
-              "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview?c=3f9a1c04d2b7"
+              "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview?c=3f9a1c04d2b7"
             ],
             "after_thumbnail_urls": [
-              "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
+              "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
             ],
             "before": [],
             "before_kinds": [],
@@ -51594,7 +51594,7 @@
             "content_etag": "3f9a1c04d2b7",
             "favourite": false,
             "hdr_kind": "gain_map",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "in_timeline": true,
             "media": "photo",
             "stack_pick": "none",
@@ -51948,7 +51948,7 @@
         "description": "``GET {L}/photos/{image_id}/text``: the lines in reading order; bounded, so not paged.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lines": [
               {
                 "box": [
@@ -52014,12 +52014,12 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -52218,7 +52218,7 @@
           {
             "ack": "photo.v2:7330215:1901:0",
             "data": {
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6"
             },
             "type": "photo.delete.v2"
           }
@@ -52264,7 +52264,7 @@
               "content_etag": "3f9a1c04d2b7",
               "favourite": false,
               "hdr_kind": "gain_map",
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "in_timeline": true,
               "media": "photo",
               "stack_pick": "none",
@@ -52307,7 +52307,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -52413,7 +52413,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "key": "country:PT",
             "name": "Portugal",
             "photo_count": 1200
@@ -52637,7 +52637,7 @@
             "level": "country",
             "places": [
               {
-                "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "key": "country:PT",
                 "name": "Portugal",
                 "photo_count": 1200
@@ -52719,7 +52719,7 @@
             "note": "Preparing this video for your browser.",
             "retry_after_s": 2,
             "state": "preparing",
-            "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
+            "url": "/curation/projects/demo/library/videos/8c1d2f4e6a3b4e579b0c2d7e5f1a4c33/remux"
           }
         ],
         "properties": {
@@ -53415,7 +53415,7 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "ppi": 318.0,
@@ -53423,7 +53423,7 @@
             "ppi_words": "Prints sharp at this size.",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -53651,7 +53651,7 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "ppi": 318.0,
@@ -53659,7 +53659,7 @@
                 "ppi_words": "Prints sharp at this size.",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ]
           }
@@ -53698,7 +53698,7 @@
         "description": "One document in the list.",
         "examples": [
           {
-            "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "created_at": "2026-12-04T09:58:00Z",
             "kind": "book",
             "output_status": "done",
@@ -53963,14 +53963,14 @@
                       1.0
                     ],
                     "fit": "fill",
-                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                     "locked": false,
                     "ppi": 341.0,
                     "ppi_level": "ok",
                     "ppi_words": "Prints sharp at this size.",
                     "slot_id": "s1",
                     "stale": false,
-                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                   }
                 ],
                 "template_id": "book_cover",
@@ -54075,14 +54075,14 @@
                       0.9
                     ],
                     "fit": "fill",
-                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                     "locked": false,
                     "ppi": 212.0,
                     "ppi_level": "soft",
                     "ppi_words": "May look soft at this size.",
                     "slot_id": "s1",
                     "stale": false,
-                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                   }
                 ],
                 "template_id": "book_1_caption",
@@ -54134,14 +54134,14 @@
                       0.8
                     ],
                     "fit": "fill",
-                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                     "locked": false,
                     "ppi": 336.0,
                     "ppi_level": "ok",
                     "ppi_words": "Prints sharp at this size.",
                     "slot_id": "s1",
                     "stale": false,
-                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                   },
                   {
                     "box_mm": [
@@ -54157,14 +54157,14 @@
                       0.7
                     ],
                     "fit": "fill",
-                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                     "locked": false,
                     "ppi": 322.0,
                     "ppi_level": "ok",
                     "ppi_words": "Prints sharp at this size.",
                     "slot_id": "s2",
                     "stale": false,
-                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                   }
                 ],
                 "template_id": "book_2_stacked",
@@ -54720,14 +54720,14 @@
                   0.9
                 ],
                 "fit": "fill",
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "locked": false,
                 "ppi": 212.0,
                 "ppi_level": "soft",
                 "ppi_words": "May look soft at this size.",
                 "slot_id": "s1",
                 "stale": false,
-                "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "template_id": "book_1_caption",
@@ -55316,14 +55316,14 @@
               0.9
             ],
             "fit": "fill",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "locked": false,
             "ppi": 212.0,
             "ppi_level": "soft",
             "ppi_words": "May look soft at this size.",
             "slot_id": "s1",
             "stale": false,
-            "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -55877,7 +55877,7 @@
           {
             "prints": [
               {
-                "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "created_at": "2026-12-04T09:58:00Z",
                 "kind": "book",
                 "output_status": "done",
@@ -68943,12 +68943,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ]
           }
@@ -71141,13 +71141,13 @@
               "raw"
             ],
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "score": 0.41,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           },
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
@@ -71159,11 +71159,11 @@
             "duration_s": 245.3,
             "duration_words": "4:05",
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "video",
             "moment": {
               "end_s": 42.0,
-              "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
+              "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
               "start_s": 40.0,
               "t_s": 41.0,
               "time_words": "0:41",
@@ -71174,7 +71174,7 @@
             "score": 0.38,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -71899,7 +71899,7 @@
             "include_items": true,
             "selection": {
               "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             },
             "target": {
@@ -72675,10 +72675,10 @@
                 "body": "What a day!",
                 "can_delete": true,
                 "created_at": "2026-12-01T09:30:00Z",
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "kind": "comment",
                 "sentence": "Grandma commented",
-                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ]
           }
@@ -72750,10 +72750,10 @@
             "body": "What a day!",
             "can_delete": true,
             "created_at": "2026-12-01T09:30:00Z",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "kind": "comment",
             "sentence": "Grandma commented",
-            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -73513,7 +73513,7 @@
             "can_remove_any": false,
             "comment_max_length": 2000,
             "comments_enabled": true,
-            "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "details": "coarse",
             "owner_name": "Sam",
             "photo_count": 120,
@@ -73807,7 +73807,7 @@
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
               "allow_download": true,
               "count": 212,
-              "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "details": "coarse",
               "name": "Trip to Lisbon",
               "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
@@ -73850,7 +73850,7 @@
             "ack": "shared_album_member.v1:7330223:44:1901",
             "data": {
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
             },
             "type": "shared_album_member.delete.v1"
@@ -73887,7 +73887,7 @@
         "examples": [
           {
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
           }
         ],
@@ -73922,7 +73922,7 @@
               "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
               "alt": "Photo of June 14, 2019 in Lisbon",
               "aspect": 1.5,
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "place": "Lisbon, Portugal",
               "position": 3.0,
               "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
@@ -73966,7 +73966,7 @@
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
             "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "place": "Lisbon, Portugal",
             "position": 3.0,
             "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
@@ -74087,7 +74087,7 @@
             "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
             "allow_download": true,
             "count": 212,
-            "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "details": "coarse",
             "name": "Trip to Lisbon",
             "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
@@ -74248,7 +74248,7 @@
           {
             "from_project": "holiday",
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -74429,7 +74429,7 @@
           {
             "expected_revision": 3,
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -74552,13 +74552,13 @@
             },
             "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "can_remove": false,
-            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
-            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
             "height": 3024,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
             "taken": "2019-06-02T10:15:00",
-            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "width": 4032
           }
         ],
@@ -74666,12 +74666,12 @@
             "can_download": true,
             "can_remove": false,
             "comment_max_length": 2000,
-            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
             "exposure": "1/250 s, f/8, ISO 100",
             "file_name": "IMG_0042.JPG",
-            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
             "height": 3024,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lens": "RF24-105mm F4 L IS USM",
             "liked_by_me": false,
             "people": [
@@ -74684,9 +74684,9 @@
               38.72,
               -9.14
             ],
-            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
             "taken": "2019-06-02T10:15:00",
-            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "width": 4032
           }
         ],
@@ -74904,13 +74904,13 @@
                 },
                 "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
                 "can_remove": false,
-                "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
-                "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+                "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
+                "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
                 "height": 3024,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
                 "taken": "2019-06-02T10:15:00",
-                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "width": 4032
               }
             ],
@@ -74973,7 +74973,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -75009,7 +75009,7 @@
                 "can_remove_any": false,
                 "comment_max_length": 2000,
                 "comments_enabled": true,
-                "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "details": "coarse",
                 "owner_name": "Sam",
                 "photo_count": 120,
@@ -75490,12 +75490,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21"
@@ -75564,7 +75564,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              "3fa85f6457174562b3fc2c963f66afa6"
             ]
           }
         ],
@@ -76534,7 +76534,7 @@
                   "face_sharpness": 0.4
                 },
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "rank": 1,
@@ -76545,13 +76545,13 @@
                 "score": 0.82,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "reason": "near_copy",
             "reason_label": "Near copies",
             "revision": 1,
-            "top_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "top_image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "top_source": "auto"
           }
         ],
@@ -76619,7 +76619,7 @@
         "examples": [
           {
             "dry_run": true,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -76650,7 +76650,7 @@
         "examples": [
           {
             "image_ids": [
-              "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "3fa85f6457174562b3fc2c963f66afa6",
               "8d1e5f72-0a4b-4c39-b6e8-5c7d2a1f9b03"
             ]
           }
@@ -76688,7 +76688,7 @@
               "face_sharpness": 0.4
             },
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "rank": 1,
@@ -76699,7 +76699,7 @@
             "score": 0.82,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
           }
         ],
         "properties": {
@@ -76937,12 +76937,12 @@
                 "raw"
               ],
               "favourite": false,
-              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
               "media_kind": "photo",
               "pick": "none",
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-              "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
             },
             "top_source": "auto"
           }
@@ -77001,7 +77001,7 @@
         "examples": [
           {
             "expected_revision": 1,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
           }
         ],
         "properties": {
@@ -77040,12 +77040,12 @@
                     "raw"
                   ],
                   "favourite": false,
-                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                   "media_kind": "photo",
                   "pick": "none",
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
                 },
                 "top_source": "auto"
               }
@@ -78770,7 +78770,7 @@
             "dry_run": true,
             "selection": {
               "media_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             },
             "title": "Lisbon"
@@ -79137,7 +79137,7 @@
         "examples": [
           {
             "end_s": 79.0,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "start_s": 71.0,
             "with_sound": true
           }
@@ -79188,7 +79188,7 @@
             "items": [
               {
                 "duration_s": 2.4,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "motion": {
                   "from": [
                     0.0,
@@ -79480,12 +79480,12 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
             "total": 1,
@@ -79551,7 +79551,7 @@
         "examples": [
           {
             "duration_s": 2.4,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "motion": {
               "from": [
                 0.0,
@@ -80167,7 +80167,7 @@
                   "summary": "Anna`s birthday"
                 },
                 "count_unknown": false,
-                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
@@ -80194,19 +80194,19 @@
                   "raw"
                 ],
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "years_ago": 3
               }
             ],
             "memories": [
               {
                 "memory": {
-                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                   "is_new": true,
                   "kind": "trip",
                   "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
@@ -80344,7 +80344,7 @@
         "examples": [
           {
             "memory": {
-              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
               "is_new": true,
               "kind": "trip",
               "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
@@ -80439,11 +80439,11 @@
             "n_points": 2400,
             "photos_along": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "lat": 38.72,
                 "lon": -9.14,
                 "taken_utc": "2019-06-14T09:12:00Z",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=0123456789ab"
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
               }
             ],
             "points": [
@@ -80797,7 +80797,7 @@
               {
                 "duration_s": 245.3,
                 "file_name": "drone-flight.mp4",
-                "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
+                "image_id": "8c1d2f4e6a3b4e579b0c2d7e5f1a4c33",
                 "offset_s": 312.0,
                 "start_utc": "2026-06-14T08:12:00Z"
               }
@@ -82085,12 +82085,12 @@
                 ],
                 "days_left": 12,
                 "favourite": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "media_kind": "photo",
                 "pick": "none",
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "trashed_at": "2026-11-01T10:00:00"
               }
             ],
@@ -82178,7 +82178,7 @@
             "dry_run": true,
             "selection": {
               "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "3fa85f6457174562b3fc2c963f66afa6"
               ]
             }
           }
@@ -82211,12 +82211,12 @@
             ],
             "days_left": 12,
             "favourite": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "media_kind": "photo",
             "pick": "none",
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "trashed_at": "2026-11-01T10:00:00"
           }
         ],
@@ -82429,7 +82429,7 @@
             "file_name": "walk.gpx",
             "n_points": 1200,
             "start_utc": "2026-05-01T09:30:00",
-            "track_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "track_id": "3fa85f6457174562b3fc2c963f66afa6",
             "trashed_at": "2026-11-01T10:00:00"
           }
         ],
@@ -83636,7 +83636,7 @@
         "description": "One asset whose copy the phone wants proved: the SHA-256 of its file.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "ref": "9d2f6c0a41",
             "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
           }
@@ -83706,7 +83706,7 @@
             "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
             "items": [
               {
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "ref": "9d2f6c0a41",
                 "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
               }
@@ -83770,7 +83770,7 @@
           {
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
-            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
+            "image_id": "8c1d2f4e6a3b4e579b0c2d7e5f1a4c33",
             "offset_s": 312.0,
             "start_utc": "2026-06-14T08:12:00Z"
           }
@@ -84029,7 +84029,7 @@
         "examples": [
           {
             "duration_s": 8.0,
-            "file_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/clip/file",
+            "file_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/clip/file",
             "source": "highlight",
             "state": "done",
             "words": "The copy is saved."
@@ -84123,13 +84123,13 @@
                 "source": "sidecar",
                 "source_words": "Subtitle file beside the video",
                 "speakers": [],
-                "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
+                "url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
               }
             ],
             "codec_label": "HEVC (H.265)",
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
-            "file_path": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/file",
+            "file_path": "/curation/projects/demo/library/videos/8c1d2f4e6a3b4e579b0c2d7e5f1a4c33/file",
             "folder": "Trips/2026",
             "frame_rate": 29.97,
             "has_track": true,
@@ -84144,7 +84144,7 @@
               "start_s": 71.0,
               "words": "The best 8 seconds, from 1:11."
             },
-            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
+            "image_id": "8c1d2f4e6a3b4e579b0c2d7e5f1a4c33",
             "objects": [
               {
                 "class_name": "dog",
@@ -84158,7 +84158,7 @@
                 "words": "A dog, seen 3 times."
               }
             ],
-            "poster_url": "/curation/projects/demo/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "poster_url": "/curation/projects/demo/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "probe_types": [
               {
                 "audio": {
@@ -84179,7 +84179,7 @@
             ],
             "rotation_deg": 90,
             "start_utc": "2026-06-14T08:12:00Z",
-            "storyboard_url": "/curation/projects/demo/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/storyboard.vtt",
+            "storyboard_url": "/curation/projects/demo/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard.vtt",
             "taken_local": "2026-06-14T10:12:00",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
             "transcript": {
@@ -84531,7 +84531,7 @@
         "description": "``GET {L}/videos/{image_id}/face_tracks``: the face tracks of one video in track order, a page at a time.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "note": "",
             "tracks": [
               {
@@ -84645,7 +84645,7 @@
         "examples": [
           {
             "end_s": 42.0,
-            "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
+            "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
             "start_s": 40.0,
             "t_s": 41.0,
             "time_words": "0:41",
@@ -84712,11 +84712,11 @@
         "description": "``GET {L}/videos/{image_id}/moments?q=``: the spans of this video the query matches.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "moments": [
               {
                 "end_s": 42.0,
-                "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
+                "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
                 "start_s": 40.0,
                 "t_s": 41.0,
                 "time_words": "0:41",
@@ -84845,7 +84845,7 @@
         "description": "``GET {L}/videos/{image_id}/people``: the people of one video, eligibility applied.",
         "examples": [
           {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "note": "",
             "people": [
               {
@@ -84995,7 +84995,7 @@
             "duration_s": 12.4,
             "file_name": "IMG_0100.MOV",
             "has_track": false,
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "taken_local": "2019-06-14T18:30:00"
           }
         ],
@@ -85072,7 +85072,7 @@
             "covered_to_s": 245.0,
             "empty_title": "",
             "gap_note": "No position was recorded at this moment.",
-            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
+            "image_id": "8c1d2f4e6a3b4e579b0c2d7e5f1a4c33",
             "interpolate": true,
             "no_map_note": "The video still plays.",
             "no_map_title": "No map for this library",
@@ -85520,7 +85520,7 @@
                 "duration_s": 12.4,
                 "file_name": "IMG_0100.MOV",
                 "has_track": false,
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "taken_local": "2019-06-14T18:30:00"
               }
             ]
@@ -88143,7 +88143,7 @@
             "parts": [
               {
                 "image_ids": [
-                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                  "3fa85f6457174562b3fc2c963f66afa6"
                 ]
               }
             ]
@@ -88294,7 +88294,7 @@
             "parts": [
               {
                 "image_ids": [
-                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                  "3fa85f6457174562b3fc2c963f66afa6"
                 ]
               }
             ],

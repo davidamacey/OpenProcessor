@@ -178,7 +178,7 @@ def _wire(
     points = [p for s in segments for p in s]
     named = None if first is None else first['file_name']
     return VideoTrack(
-        image_id=str(image_id),
+        image_id=to_wire(image_id),
         track_id=None if first is None else str(first['track_id']),
         source_kind=kind,
         state=state,

@@ -46,7 +46,7 @@ TransferFunction = Literal['srgb', 'pq', 'hlg']
 
 MAX_PROBE_KEYS = 3
 
-VIDEO_IMAGE_ID = '8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33'
+VIDEO_IMAGE_ID = '8c1d2f4e6a3b4e579b0c2d7e5f1a4c33'
 TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
 VIDEO_PATH = f'/curation/projects/demo/library/videos/{VIDEO_IMAGE_ID}/file'
 HEVC_VIDEO = 'video/mp4; codecs="hvc1.2.4.L153.B0"'

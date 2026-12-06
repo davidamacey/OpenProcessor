@@ -80,7 +80,7 @@ def track_label(source: str, language: str | None) -> str:
 
 def track_url(image_id: uuid.UUID, caption_id: uuid.UUID) -> str:
     """The route of a track's WebVTT file."""
-    return f'{project_api_base()}/library/videos/{image_id}/captions/{caption_id}.vtt'
+    return f'{project_api_base()}/library/videos/{to_wire(image_id)}/captions/{caption_id}.vtt'
 
 
 def _wire(image_id: uuid.UUID, row: repo.TrackRow) -> CaptionTrack:

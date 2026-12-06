@@ -123,7 +123,7 @@ async def read_video_detail(
     analysis = await dispatch_reads.analysis_row(session, project_id, image_id)
     transcript = await read_transcript(session, project_id, video['photo_key'])
     detail = VideoDetail(
-        image_id=str(image_id),
+        image_id=to_wire(image_id),
         file_name=video['path'].rsplit('/', 1)[-1],
         folder=stored_folder(video['source_identifier'], video['path']),
         taken_local=video['taken_local'],
@@ -135,7 +135,7 @@ async def read_video_detail(
         frame_rate=video['frame_rate'],
         bitrate_bps=_bitrate_bps(video),
         codec_label=codec_label(facts),
-        file_path=f'{project_api_base()}/library/videos/{image_id}/file',
+        file_path=f'{project_api_base()}/library/videos/{to_wire(image_id)}/file',
         probe_types=[probe_type(s) for s in probe_specs(facts, transcode_on)],
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,
@@ -147,7 +147,7 @@ async def read_video_detail(
         captions=await captions.tracks_of_video(session, project_id, image_id, video['photo_key']),
         storyboard_url=None
         if storyboard_files.recorded(video['storyboard']) is None
-        else f'{project_api_base()}/library/videos/{image_id}/storyboard.vtt',
+        else f'{project_api_base()}/library/videos/{to_wire(image_id)}/storyboard.vtt',
         transcript=transcript,
         trim=trim_wire(await video_trim_reads.trim_of(session, project_id, video['photo_key'])),
         highlight=await highlights.highlight_view(session, project_id, scope, video['photo_key']),

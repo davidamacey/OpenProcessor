@@ -560,7 +560,8 @@ def test_a_served_track_carries_its_id_its_words_and_the_route_of_its_file(
     caption_id = captions.caption_wire_id(IMAGE, 'sidecar', None)
     assert track.caption_id == str(caption_id)
     assert (
-        track.url == f'/api/curation/projects/lib/library/videos/{IMAGE}/captions/{caption_id}.vtt'
+        track.url
+        == f'/api/curation/projects/lib/library/videos/{to_wire(IMAGE)}/captions/{caption_id}.vtt'
     )
     assert (track.language, track.cue_count, track.speakers) == (None, 3, [])
     assert track.source_words == video_words.CAPTION_SOURCE_WORDS['sidecar']
@@ -592,7 +593,7 @@ async def test_the_videos_detail_serves_its_caption_tracks_and_none_for_a_transc
     assert got is not None
     assert [(t.source, t.language, t.cue_count) for t in got.captions] == [('embedded', 'eng', 12)]
     assert got.captions[0].url.endswith(
-        f'/videos/{IMAGE_ID}/captions/{captions.caption_wire_id(IMAGE_ID, "embedded", "eng")}.vtt'
+        f'/videos/{to_wire(IMAGE_ID)}/captions/{captions.caption_wire_id(IMAGE_ID, "embedded", "eng")}.vtt'
     )
 
 
