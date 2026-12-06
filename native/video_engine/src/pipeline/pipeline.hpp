@@ -53,7 +53,10 @@ struct PipelineOptions {
   FacePath face_path = FacePath::kNone;
   std::string tracker_config;
   std::string tracker_lib = "/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so";
-  int jpeg_quality = 85;
+  // The object encoder's only quality knob (NvDsObjEncUsrArgs::quality, 1 to 100; its libjpeg
+  // encode is 4:2:0 at any quality). 95 is the top of libjpeg's recommended range: above it the
+  // file grows sharply for a gain SSIM measures but the eye rarely sees (libjpeg-turbo usage.txt).
+  int jpeg_quality = 95;
   // Called with every frame of a running video, as the core sees it (the CLI's --record-meta).
   std::function<void(const FrameRecord&)> record_frame;
 };

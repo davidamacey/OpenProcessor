@@ -65,3 +65,14 @@ neither reads nor closes.
 
 Prometheus metrics (`op_video_engine_*`) are on 8002 inside the container, published on loopback as
 `VIDEO_ENGINE_0_METRICS_PORT` and `VIDEO_ENGINE_1_METRICS_PORT`.
+
+## Stills
+
+A still is the displayed frame at its own size. Each slot's `nvvideoconvert` turns the frame upright
+(`flip-method`), and first cuts it to the container's frame size when the decoder's output is larger by
+coding padding only. Some encoders code an 854x480 clip as 864x480 and write 854 only in the MP4 sample
+entry; `nvv4l2decoder` then outputs 864 columns. The cut uses the same rule as FFmpeg's H.264 decoder
+(container size not larger, same 16-pixel grid, kept from the top-left), so a still, its boxes and the
+poster match the playback copy. The JPEG comes from the object encoder (`nvds_obj_enc_process`, whole
+frame) at quality 95, the top of libjpeg's recommended range. On a discrete GPU its libjpeg encode is
+always 4:2:0. The photo engine re-encodes the poster renditions from the still.
