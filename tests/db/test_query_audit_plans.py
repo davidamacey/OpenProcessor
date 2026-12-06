@@ -219,7 +219,9 @@ def test_the_first_level_names_of_a_page_are_one_index_probe_per_region(world) -
 
 def test_the_class_facet_reads_the_items_once_not_once_per_photo(world) -> None:
     """Before the rewrite a lateral subquery ran per photo (8,000 loops for this project, 12,000 on the
-    audited one); the classes of every photo are one set joined once."""
+    audited one); the classes of every photo are one set joined once: ``item_state`` is read by the project's
+    class index once per class of the registry, never once per photo or item (through ``items`` it was 40,000
+    probes, one per item and class)."""
     conn, w = world
     sql = _psycopg(
         facet_sql(
@@ -233,7 +235,7 @@ def test_the_class_facet_reads_the_items_once_not_once_per_photo(world) -> None:
         if n.get('Relation Name') in ('items', 'item_state')
     ]
     assert loops, json.dumps(plan)[:600]
-    assert max(loops) <= 3, loops
+    assert max(loops) <= audit.CLASSES, loops
 
 
 # --- C3: the job gauges and sweeps -------------------------------------------------------------------
