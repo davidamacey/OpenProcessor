@@ -43,11 +43,19 @@ _ms_recipe() {
 # where the model has one. A profile switch (standard <-> full) leaves the first two
 # unchanged, so it does not rebuild; standard <-> small changes them, so it does.
 _ms_build_flags() {
-    local target ws recipe
+    local target ws recipe batch
     target="$(trt_target)" || return 1
     ws="$(trt_workspace_gb "$1")" || return 1
     recipe="$(_ms_recipe "$1")"
-    printf 'target=%s workspace=%sG%s' "$target" "$ws" "${recipe:+ recipe=$recipe}"
+    batch="$(_ms_served_batch "$1")"
+    printf 'target=%s workspace=%sG%s%s' "$target" "$ws" "${recipe:+ recipe=$recipe}" "${batch:+ batch=$batch}"
+}
+
+# _ms_served_batch MODEL: the max_batch_size of MODEL's installed config.pbtxt, empty without one.
+_ms_served_batch() {
+    local cfg="${OP_DIR:?OP_DIR not set}/models/$1/config.pbtxt"
+    [[ -f "$cfg" ]] || return 0
+    trt_config_max_batch "$cfg"
 }
 
 # _ms_pe_size MODEL: the square input of a PE engine. The frame engine is 336; the crop engine
@@ -187,7 +195,7 @@ model_setup_stamp_report() {
 # stays current under those and is never rebuilt just for lacking them (the same holds for the
 # size token of a PE stamp: only a size that is recorded and differs makes it stale).
 _ms_flags_stale() {
-    local model="$1" flags=" $2 " want_target want_ws want_recipe want_size have
+    local model="$1" flags=" $2 " want_target want_ws want_recipe want_size want_batch have
     want_recipe="$(_ms_recipe "$model")"
     if [[ -n "$want_recipe" && "$flags" != *" recipe=${want_recipe} "* ]]; then
         have="$(sed -n -E 's/.* recipe=([^ ]+) .*/\1/p' <<< "$flags")"
@@ -224,6 +232,16 @@ _ms_flags_stale() {
     if [[ "$flags" != *" workspace=${want_ws}G "* ]]; then
         have="$(sed -n -E 's/.* workspace=([0-9]+G) .*/\1/p' <<< "$flags")"
         echo "built with workspace ${have:-unknown}, now ${want_ws}G"
+        return 0
+    fi
+    # The stamp records the max batch the config served when the engine was built (batch=). A config
+    # that now serves more (a release raised it, and the upgrade refreshed the shipped file) would ask
+    # the engine for a batch it was not built for; a lower one is served by the same engine. A stamp
+    # without the token (written before it existed) is not judged.
+    have="$(sed -n -E 's/.* batch=([0-9]+) .*/\1/p' <<< "$flags")"
+    want_batch="$(_ms_served_batch "$model")"
+    if [[ -n "$have" && -n "$want_batch" ]] && ((want_batch > have)); then
+        echo "served max batch ${want_batch} is above the ${have} the engine was built for"
         return 0
     fi
     return 1
