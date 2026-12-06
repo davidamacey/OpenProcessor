@@ -120,9 +120,15 @@ if(OP_VE_PIPELINE)
   target_link_libraries(op_video_slots PUBLIC op_video_core PkgConfig::GST)
   op_ve_strict(op_video_slots)
 
+  # Ending Service Maker's loop thread (no NVIDIA header: the test needs no driver).
+  add_library(op_video_loop STATIC src/pipeline/loop_shutdown.cpp)
+  target_include_directories(op_video_loop PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  op_ve_strict(op_video_loop)
+
   add_library(op_video_pipeline STATIC src/pipeline/pipeline.cpp src/pipeline/probes.cpp)
   target_link_libraries(op_video_pipeline
-    PUBLIC op_video_core op_video_config op_video_meta op_video_slots op_video_ds_headers
+    PUBLIC op_video_core op_video_config op_video_meta op_video_slots op_video_loop
+           op_video_ds_headers
            PkgConfig::GST
     PRIVATE nvds_service_maker ${OP_VE_NVDSGST_META} ${OP_VE_NVDSGST_HELPER}
             ${OP_VE_NVBUFSURFACE} ${OP_VE_JPEGENC} CUDA::cudart)
@@ -185,9 +191,10 @@ if(OP_VE_TESTS)
     target_link_libraries(op_video_parser_tests PRIVATE op_video_parsers op_video_ds_headers)
 
     op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/config_render_test.cpp
-               tests/meta_reader_test.cpp tests/slots_test.cpp tests/stream_clock_test.cpp)
+               tests/meta_reader_test.cpp tests/slots_test.cpp tests/stream_clock_test.cpp
+               tests/loop_shutdown_test.cpp)
     target_link_libraries(op_video_pipeline_tests PRIVATE op_video_config op_video_meta
-                                                          op_video_slots)
+                                                          op_video_slots op_video_loop)
     target_compile_definitions(op_video_pipeline_tests PRIVATE
                                OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                                OP_VE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/configs")

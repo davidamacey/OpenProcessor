@@ -13,6 +13,7 @@
 
 #include "core/refusal.hpp"
 #include "gstnvdsmeta.h"
+#include "pipeline/loop_shutdown.hpp"
 #include "pipeline/meta_reader.hpp"
 
 namespace op::video_engine {
@@ -31,6 +32,29 @@ constexpr const char* kElements[] = {"nvurisrcbin", "nvvideoconvert", "capsfilte
 bool request_has_video(const v1::AnalyseRequest& r) {
   return r.duration_s() > 0.0 && r.frame_rate() > 0.0;
 }
+
+// Service Maker's loop thread, as end_loop_thread() drives it.
+class ServiceMakerLoop final : public LoopHandle {
+ public:
+  ServiceMakerLoop(deepstream::Pipeline& pipeline, GstElement* bin)
+      : pipeline_(pipeline), bin_(bin) {}
+
+  void request_stop() override { pipeline_.stop(); }
+
+  // The bus watch Service Maker installs quits the loop on EOS; posting one ends the loop without
+  // waiting for the EOS of request_stop to travel the chain (gst_bus_post takes the message).
+  void end_loop() override {
+    GstBus* bus = gst_element_get_bus(bin_);
+    gst_bus_post(bus, gst_message_new_eos(GST_OBJECT(bin_)));
+    gst_object_unref(bus);
+  }
+
+  void join() override { pipeline_.wait(); }
+
+ private:
+  deepstream::Pipeline& pipeline_;
+  GstElement* bin_;
+};
 
 }  // namespace
 
@@ -273,7 +297,8 @@ void DeepStreamPipeline::stop() {
       }
     }
   }
-  pipeline_->stop();
+  ServiceMakerLoop loop(*pipeline_, bin_);
+  end_loop_thread(loop);
 }
 
 // -- the server's calls ---------------------------------------------------------------------------
