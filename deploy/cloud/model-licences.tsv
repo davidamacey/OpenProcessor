@@ -1,0 +1,7 @@
+# model	licence	licence page	note
+PE-Core (image encoder, default)	Apache-2.0	https://github.com/facebookresearch/perception_models
+Ultralytics YOLO (object detection)	AGPL-3.0	https://github.com/ultralytics/ultralytics	Source offer: SOURCE-OFFER.txt
+PP-OCRv6 (text reading)	Apache-2.0	https://github.com/PaddlePaddle/PaddleOCR
+InsightFace SCRFD and ArcFace (faces)	Non-commercial research use only (weights); code MIT	https://github.com/deepinsight/insightface	Verify before any commercial deployment; --no-faces leaves them out.
+Plate detector (identity_text_detector, our own)	AGPL-3.0	https://github.com/davidamacey/OpenProcessor/blob/main/ATTRIBUTION.md	Trained on Open Images V7 (CC BY 2.0 images, CC BY 4.0 annotations).
+MobileCLIP2-S2 (opt-in image encoder)	Apple ML Research licence, research only (apple-amlr)	https://huggingface.co/apple/MobileCLIP2-S2	Only if OP_ENCODER selects it: choosing it is your acceptance of that licence.

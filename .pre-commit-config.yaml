@@ -423,6 +423,15 @@ repos:
         files: ^(deploy/helm/|scripts/deploy/validate_helm_chart\.sh$)
         stages: [pre-commit, pre-push]
 
+      # The cloud box's cloud-init document is generated from deploy/cloud/*.sh and the licence table; a
+      # stale copy fails here and in tests/deploy/test_cloud_init.py.
+      - id: cloud-init-render
+        name: Cloud-init user data is current with deploy/cloud
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/release/render_cloud_init.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(deploy/cloud/|scripts/release/render_cloud_init\.py$|VERSION$)
+
       - id: check-naming-leaks
         name: Ban private-company and domain-vendor naming leaks (naming sweep)
         entry: python3 scripts/codegen/check_naming_leaks.py

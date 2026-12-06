@@ -3,6 +3,9 @@ extends: default
 ignore: |
   native/video_engine/configs/
   native/video_engine/tests/fixtures/configs/
+  # cloud-init needs the first line to be exactly `#cloud-config`; the files are generated (render_cloud_init.py).
+  deploy/cloud/user-data.yaml
+  deploy/cloud/vultr/vendor-data.yaml
 rules:
   # Off: compose files and workflows hold shell command strings and JSON bodies in one scalar; wrapping
   # one would change what runs, so a length limit only forces churn. Prose belongs in comments, which wrap.
