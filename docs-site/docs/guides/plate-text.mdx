@@ -6,7 +6,7 @@ title: Plate text
 # Plate text
 
 A project can read **text on an object**, such as a registration plate on a vehicle or a serial number,
-and let you search and group by it. It is private by default and can be turned off.
+and let you search and group by it. It is on by default (it is data in your own photos), and you can turn it off.
 
 **Needs** the project tiers (`curation`); OCR is installed on every GPU profile (see
 [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
@@ -16,9 +16,8 @@ and let you search and group by it. It is private by default and can be turned o
 1. **Mark the regions.** In the project's region profile, set `identity_text` on the object that
    carries the text (for example the vehicle). The project's detector then reads the text.
 2. **Choose the privacy mode.** Two modes:
-   - `off`: nothing is read, stored, shown, searched or exported. This is the default for a project with
-     no setting.
-   - `raw`: the text is stored and searchable.
+   - `raw`: the text is stored and searchable. This is the default for a project with no setting.
+   - `off`: nothing new is read or stored, and nothing is shown or searched by text.
 
    A project gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`.
 3. **Browse by text.** The text screen (`/p/<project>/identity_text`) lists one group per text with
@@ -36,6 +35,9 @@ and let you search and group by it. It is private by default and can be turned o
 
 ## Good to know
 
-- Logs, job rows and events never carry the text. Exports and send to project never include it.
-- Plate text is a workspace-project feature, not a library one.
+- In a library the text read on a vehicle is found by the ordinary word search of the library, and your
+  own copy text is never hidden. Shares, links, guests and share zips do not carry plate text; a per-share
+  switch to include it is planned.
+- Logs, job rows and events never carry the text. Exports include it only when you ask for it, and send
+  to project never includes it.
 - Developer view: [Plate text, for developers](../developer-guide/plate-text-dev.mdx).

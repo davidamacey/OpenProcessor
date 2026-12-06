@@ -582,22 +582,27 @@ A photo's HDR kind is read from its own tags when it is read: `gain_map` (an Ult
 ## Text on objects
 
 A region profile with `identity_text` set marks its regions as text on an object (a registration
-mark, a serial number). The project's mode then decides what happens to a reading: `off` reads,
-stores, shows, searches and exports no text, and `raw` stores it as text. A project gets the lower
-of its own setting and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; a value
-other than `off` or `raw` refuses startup), and a project with no setting of its own gets `off`. A
-profile that does not set `identity_text` is not affected.
+mark, a serial number). The text is ordinary data of the person's own photos and is read by default.
+The project's mode decides what happens to a reading: `raw` stores it as text, and `off` reads,
+stores, shows and searches no text. A project gets the lower of its own setting and the deployment
+ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off` everywhere; a value other than
+`off` or `raw` refuses startup), and a project with no setting of its own gets `raw`. A profile that
+does not set `identity_text` is not affected. In a library the text read on a photo's objects is part
+of the photo's word-search document, so the library's word search finds a plate; no share, link, guest
+answer or share zip carries it today (a per-share switch is planned), and an export carries it only
+with its include option.
 
 `GET /curation/projects/{project}/identity_text/policy` answers the mode, the ceiling, the effective
-mode, the modes this build offers and the revision (0 and mode `off` while the project has no
+mode, the modes this build offers and the revision (0 and mode `raw` while the project has no
 setting). `PUT` on the same path sets the mode: the first call sends `expected_revision` 0 and
 creates the setting, later ones send the revision they read and a stale one answers 409
 `revision_conflict`; a mode above the ceiling answers 422 `identity_text_mode_above_ceiling`, and
 any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
 until a purge. While the effective mode is `off`, a reading a worker finds is not stored (not in the
 readings, the box state or the search copy), a typed reading is refused with `400 identity_text_off`,
-and a box a person draws is kept without its text. A photo's text lines that lie at least half
-inside such a box are removed when the box is written, and the photo's search document is rebuilt.
+and a box a person draws is kept without its text. In a workspace whose profile marks identity text, a
+photo's text lines that lie at least half inside such a box are removed when the box is written, and
+the photo's search document is rebuilt; a library keeps its copy text.
 
 To remove what `raw` stored, set the project to `off` and run
 `./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
