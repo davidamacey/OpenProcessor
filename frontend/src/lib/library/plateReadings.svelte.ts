@@ -49,15 +49,11 @@ export class PlateReadings {
     this.error = null;
   }
 
-  /** Reads the readings of `imageId` unless they are in or on their way; `force` reads again. */
+  /** Reads the readings of `imageId` unless they are in, on their way or failed; `force` reads again. */
   async ensure(imageId: string, force = false): Promise<void> {
-    if (
-      !force &&
-      this.imageId === imageId &&
-      this.status !== 'failed' &&
-      this.status !== 'idle'
-    )
-      return;
+    // A failed read is asked again only on purpose (`force`): an effect that calls this would
+    // otherwise retry the failure without end.
+    if (!force && this.imageId === imageId && this.status !== 'idle') return;
     this.#abort?.abort();
     const mine = (this.#abort = new AbortController());
     if (this.imageId !== imageId) this.readings = [];

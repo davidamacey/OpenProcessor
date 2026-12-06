@@ -50,6 +50,20 @@ describe('the readings of the open photo', () => {
     expect(a.get).toHaveBeenCalledTimes(2);
   });
 
+  it('does not ask again by itself after a failed read, only when forced', async () => {
+    const get = vi
+      .fn()
+      .mockRejectedValueOnce(refusal('x', 'Plates are down.', 500))
+      .mockResolvedValueOnce(answer(reading()));
+    const store = new PlateReadings(api({ get }));
+    await store.ensure('p1');
+    expect(store.status).toBe('failed');
+    await store.ensure('p1');
+    expect(get).toHaveBeenCalledTimes(1);
+    await store.ensure('p1', true);
+    expect(store.status).toBe('ready');
+  });
+
   it('drops the previous photo readings when another photo opens', async () => {
     const a = api();
     const store = new PlateReadings(a);

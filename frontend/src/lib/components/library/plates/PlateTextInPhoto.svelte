@@ -21,7 +21,7 @@
     platePhase,
   } from '$lib/library/plateView';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
   let { photo }: { photo: PhotoDetail } = $props();
 
@@ -33,10 +33,17 @@
   let removing = $state<IdentityTextReading | null>(null);
 
   onMount(() => void words.ensure());
+  // Another photo: an open editor or confirm belongs to the one before.
   $effect(() => {
+    void photo.image_id;
     editing = null;
     removing = null;
-    if (phase === 'done') void plateReadings.ensure(photo.image_id);
+  });
+  // The store's own state is not a dependency: a refused write re-reads the readings, and that
+  // must not close the editor the person is typing in.
+  $effect(() => {
+    const id = photo.image_id;
+    if (phase === 'done') untrack(() => void plateReadings.ensure(id));
   });
 
   const key = (r: IdentityTextReading): string => `${r.vehicle_item}:${r.box_id}`;
