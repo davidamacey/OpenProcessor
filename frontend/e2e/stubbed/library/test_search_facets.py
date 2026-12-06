@@ -239,7 +239,7 @@ def test_an_object_class_facet_is_a_chip_that_names_its_kind_and_can_be_removed(
 def test_no_match_failure_and_loading_have_their_own_states(stub, page, app_url):
     _open(stub, page, app_url, '?q=nomatch')
     expect(page.get_by_test_id('empty-state')).to_contain_text(
-        'No photos match', timeout=ACTION_TIMEOUT_MS
+        'No results match', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_role('link', name='Clear the search')).to_be_visible()
 
@@ -329,7 +329,7 @@ def _suggesting(stub, page, app_url, viewport):
 def _no_match(stub, page, app_url, viewport):
     _open(stub, page, app_url, '?q=nomatch', viewport=viewport)
     expect(page.get_by_test_id('empty-state')).to_contain_text(
-        'No photos match', timeout=ACTION_TIMEOUT_MS
+        'No results match', timeout=ACTION_TIMEOUT_MS
     )
 
 
