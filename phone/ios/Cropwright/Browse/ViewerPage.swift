@@ -160,7 +160,9 @@ final class PageModel {
 
 /// What restarts a page's Live Text wait: arriving on or leaving the page, and a new picture on it.
 private struct LiveTextTrigger: Hashable {
+  // periphery:ignore - the two fields are the identity `.task(id:)` compares; nothing reads them
   let current: Bool
+  // periphery:ignore - see above
   let picture: ObjectIdentifier?
 }
 

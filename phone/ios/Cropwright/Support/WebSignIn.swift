@@ -64,6 +64,7 @@ protocol WebSignIn {
 /// https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession
 @MainActor
 final class SystemBrowserSignIn: NSObject, WebSignIn, ASWebAuthenticationPresentationContextProviding {
+  // periphery:ignore - holds the session alive until its callback; nothing reads it
   private var session: ASWebAuthenticationSession?
 
   func signIn(_ request: ConnectRequest) async throws -> ConnectResult {

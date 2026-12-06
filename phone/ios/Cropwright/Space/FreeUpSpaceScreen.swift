@@ -5,6 +5,7 @@ import SwiftUI
 /// and in the system's own question. Its states: checking, nothing to free, ready, deleting, done, failed.
 struct FreeUpSpaceScreen: View {
   let controller: SpaceController
+  // periphery:ignore - read through its projected value (`$confirming`), which the index does not count
   @State private var confirming = false
 
   var body: some View {

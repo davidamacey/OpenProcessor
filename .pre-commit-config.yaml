@@ -579,6 +579,16 @@ repos:
         language: system
         files: ^phone/ios/.*\.swift$
         stages: [manual]
+      # Unused Swift code (Periphery, https://github.com/peripheryapp/periphery; pinned in phone/ios/scripts/lib.sh,
+      # settings in phone/ios/.periphery.yml). It needs the index store of a build, so it runs on the Mac build
+      # host as a step of test.sh (`--dead-code-only` runs just that step), one Mac run at a time.
+      - id: periphery
+        name: periphery, unused code (iPhone app, Mac build host)
+        entry: tools/mac_build.sh periphery phone/ios/scripts/test.sh --dead-code-only
+        language: system
+        files: ^phone/ios/.*\.swift$
+        pass_filenames: false
+        stages: [manual]
 
 # Global configuration
 default_language_version:

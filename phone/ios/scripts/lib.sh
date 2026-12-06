@@ -131,6 +131,29 @@ sims_remove() {
     done < <(xcrun simctl list devices | sed -nE "s/^ *$OP_SIM_PREFIX-.* \\(([0-9A-F-]{36})\\) \\(.*/\\1/p")
 }
 
+# Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery, MIT, the last open-source
+# release; the project moved to a commercial product in 2026, so the pin is deliberate). The Mac has no copy
+# and nothing is installed globally: the release binary is fetched into the run's scratch folder, checked against
+# the pinned digest and removed with it.
+PERIPHERY_VERSION=3.8.0
+PERIPHERY_SHA256=07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7
+
+# ensure_periphery: prints the path of the pinned periphery binary, fetching it first when the run has none.
+ensure_periphery() {
+    local dir="${OP_BUILD_ROOT:-$IOS_DIR/.derived}/tools/periphery-$PERIPHERY_VERSION" zip
+    if [[ ! -x $dir/periphery ]]; then
+        mkdir -p "$dir"
+        zip="$dir/periphery.zip"
+        curl -fsSL --max-time 300 -o "$zip" \
+            "https://github.com/peripheryapp/periphery/releases/download/$PERIPHERY_VERSION/periphery-$PERIPHERY_VERSION.zip" \
+            || die "could not download periphery $PERIPHERY_VERSION" 7
+        [[ $(shasum -a 256 "$zip" | cut -d' ' -f1) == "$PERIPHERY_SHA256" ]] || die "periphery $PERIPHERY_VERSION: digest mismatch" 7
+        unzip -q -o "$zip" -d "$dir" && rm -f "$zip"
+        chmod +x "$dir/periphery"
+    fi
+    echo "$dir/periphery"
+}
+
 # summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
 # and the console; returns 1 unless something ran, nothing failed and nothing was skipped.
 summarise() {
