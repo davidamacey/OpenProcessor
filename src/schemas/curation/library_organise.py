@@ -732,6 +732,12 @@ class SearchTerms(LibraryWire):
 
     q: str | None = Field(default=None, max_length=500)
     example_image_id: str | None = Field(default=None, description='Find photos like this one.')
+    language: str | None = Field(
+        default=None,
+        pattern=r'^[a-z]{2}$',
+        description='The language `q` is in: the `language` the understood sentence served '
+        '(`GET .../search/understand`). Without it the search reads the language of `q` itself.',
+    )
 
 
 class NeighboursQuery(LibraryFilter, SearchTerms):

@@ -2330,6 +2330,7 @@
                 "taken_from": "2019-01-01",
                 "taken_to": "2019-12-31"
               },
+              "language": "en",
               "note": null,
               "query": "pizza",
               "sentence": "pizza in Italy 2019",
@@ -24767,6 +24768,20 @@
             "description": "Keyword paths, with descendants.",
             "title": "Keyword"
           },
+          "language": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The language `q` is in: the `language` the understood sentence served (`GET .../search/understand`). Without it the search reads the language of `q` itself.",
+            "title": "Language"
+          },
           "lens_model": {
             "anyOf": [
               {
@@ -36843,6 +36858,20 @@
             "description": "Keyword paths, with descendants.",
             "title": "Keyword"
           },
+          "language": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The language `q` is in: the `language` the understood sentence served (`GET .../search/understand`). Without it the search reads the language of `q` itself.",
+            "title": "Language"
+          },
           "lens_model": {
             "anyOf": [
               {
@@ -37244,6 +37273,20 @@
             "default": null,
             "description": "Find photos like this one.",
             "title": "Example Image Id"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The language `q` is in: the `language` the understood sentence served (`GET .../search/understand`). Without it the search reads the language of `q` itself.",
+            "title": "Language"
           },
           "q": {
             "anyOf": [
@@ -48359,6 +48402,7 @@
               "taken_from": "2019-01-01",
               "taken_to": "2019-12-31"
             },
+            "language": "en",
             "note": null,
             "query": "pizza",
             "sentence": "pizza in Italy 2019",
@@ -48381,6 +48425,7 @@
               }
             ],
             "filter": {},
+            "language": "en",
             "note": null,
             "query": "cats or dogs",
             "sentence": "cats or dogs",
@@ -48399,6 +48444,11 @@
           "filter": {
             "$ref": "#/components/schemas/LibraryFilter",
             "description": "The applied chips' terms merged; pass it to the search with `query`."
+          },
+          "language": {
+            "description": "The code of the language the sentence was read in (`en` when it is English or a language the library did not choose). Pass it as `language` of the search with `query`, so the words left over are searched in the language of the whole sentence.",
+            "title": "Language",
+            "type": "string"
           },
           "note": {
             "anyOf": [
@@ -48454,7 +48504,8 @@
           "query",
           "filter",
           "unsure",
-          "note"
+          "note",
+          "language"
         ],
         "title": "Understood",
         "type": "object"

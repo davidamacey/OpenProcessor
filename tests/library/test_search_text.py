@@ -86,8 +86,8 @@ class World:
         self.understood: list[str] = []
         self.clock = 0.0
 
-    async def run(self, words: str) -> sl.SearchText:
-        return await sl.search_text(self.session, PROJECT, words)  # type: ignore[arg-type]
+    async def run(self, words: str, language: str | None = None) -> sl.SearchText:
+        return await sl.search_text(self.session, PROJECT, words, language)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -147,6 +147,36 @@ async def test_a_spanish_search_sends_the_sentence_without_what_the_parser_resol
     assert out.note is not None
     assert 'beach' in out.note
     assert 'Spanish' in out.note
+
+
+@pytest.mark.asyncio
+async def test_the_language_the_sentence_was_read_in_is_used_in_place_of_detecting_the_leftover(
+    world: World,
+) -> None:
+    # "beach" alone reads as English; the sentence it was left over from was Spanish
+    out = await world.run('beach', 'es')
+    assert world.labeler.sent == [('beach', 'Spanish')]  # type: ignore[union-attr]
+    assert (out.words, out.language) == ('beach', 'es')
+    # an English sentence stays English whatever its leftover looks like
+    plain = await world.run('playa', 'en')
+    assert plain == sl.SearchText('playa', 'playa', 'en', None)
+    assert world.labeler.sent == [('beach', 'Spanish')]  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+async def test_a_carried_language_that_is_not_chosen_is_searched_as_typed_with_its_note(
+    world: World,
+) -> None:
+    out = await world.run('beach', 'de')
+    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert (out.meaning_text, out.language) == ('beach', 'en')
+    assert out.note is not None
+
+
+@pytest.mark.asyncio
+async def test_a_carried_language_that_is_no_words_file_is_refused(world: World) -> None:
+    with pytest.raises(ValueError, match='language'):
+        await world.run('beach', 'xx')
 
 
 @pytest.mark.asyncio
