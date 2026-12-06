@@ -103,6 +103,7 @@ _CODE_ENV_FILES = (
     'docker-compose.dev.yml',
     'docker-compose.gpu-arbiter.yml',
     'docker-compose.quarantine.yml',
+    'docker-compose.home.yml',
     'Makefile',
     'Dockerfile',
 )

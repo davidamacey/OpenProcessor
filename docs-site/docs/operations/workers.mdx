@@ -38,6 +38,25 @@ The **reaper** recovers a job whose worker died (it becomes `interrupted`, and
 resumes by itself when the job kind allows), fails the jobs of a queue whose
 worker profile never started, and prunes old events and finished jobs.
 
+## The home layout: two merged workers
+
+On the `tiny` and `small` footprints (`OP_FOOTPRINT`, see [GPU sizing](../deployment/gpu-sizing.mdx)) the
+installer adds `docker-compose.home.yml`. It replaces the one-queue workers with two containers that run the
+same `openprocessor` image (it carries ffmpeg, so there is no separate media image):
+
+| Service | Queues | Why |
+|---|---|---|
+| `worker` | `jobs`, `library`, `library_scan`, `open_vocab`, `media_analyse`, `media_transcode`, `backup`; with the curation tier also `cluster`, `autolabel`, `assist_loop` | The bulk work. One slot on `tiny`, three on `small`; a child that outgrows its memory limit is recycled. Stops in up to 210 s |
+| `worker-fast` | `interactive`, `periodic`, `media_remux` | What a person waits on: labels, the scheduled ticks, video playback preparation. Three slots, so a long import never holds them |
+
+Every queue has exactly one consumer, as in the standard layout; the queue names and task routes do not change.
+`jobs-beat` stays its own container (Celery advises against running the beat inside a worker in production).
+The replaced services wait in the Compose profile `split-workers` and start only when you name them, which is
+how `./openprocessor backup restore --offline` still runs `backup-worker`. A merged worker holds the secrets and
+mounts of the services it replaces, including the database owner and superuser passwords of the backup worker
+and the SMTP password: that trades isolation for memory on a one-owner host. The standard layout keeps each
+secret in its own container.
+
 ## The curation profile
 
 | Service | Entrypoint | What it does |

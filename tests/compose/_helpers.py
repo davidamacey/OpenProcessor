@@ -59,8 +59,14 @@ def default_triton_preload() -> list[str]:
     return found.group(1).split(',')
 
 
-def render(env: dict[str, str], *files: str) -> dict[str, Any]:
-    args = ['docker', 'compose', '-p', 'op-6b-check', '--profile', '*']
+def render(
+    env: dict[str, str], *files: str, profiles: tuple[str, ...] | None = None
+) -> dict[str, Any]:
+    """The services ``docker compose config`` prints for ``files``. ``profiles`` None enables every
+    profile; a tuple enables exactly those (empty: only the services with no profile)."""
+    args = ['docker', 'compose', '-p', 'op-6b-check']
+    for profile in ('*',) if profiles is None else profiles:
+        args += ['--profile', profile]
     for name in files or ('docker-compose.yml',):
         args += ['-f', str(REPO_ROOT / name)]
     done = subprocess.run(

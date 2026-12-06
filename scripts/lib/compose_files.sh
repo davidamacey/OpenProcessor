@@ -48,13 +48,41 @@ compose_triton_preload() {
     )
 }
 
+# compose_setting DIR KEY: the value of KEY from the shell, else from DIR/.env, else empty (Compose's own
+# order: the shell wins over .env).
+compose_setting() {
+    local value="${!2:-}"
+    [[ -n "$value" ]] || value="$(compose_env_value "$1/.env" "$2")"
+    printf '%s\n' "$value"
+}
+
+# compose_home_footprint DIR: succeeds when the install at DIR runs the home layout (OP_FOOTPRINT tiny or
+# small, docker-compose.home.yml).
+compose_home_footprint() {
+    case "$(compose_setting "$1" OP_FOOTPRINT | tr '[:upper:]' '[:lower:]')" in
+        tiny | small) [[ -f "$1/docker-compose.home.yml" ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+# compose_home_curation_queues DIR: the queues the home `worker` consumes besides the core ones, as a comma
+# list: the curation tier's three when COMPOSE_PROFILES holds `curation` (the tier whose workers it
+# replaces), else nothing. The overlay appends it to -Q (docker-compose.home.yml, OP_HOME_CURATION_QUEUES).
+compose_home_curation_queues() {
+    case ",$(compose_setting "$1" COMPOSE_PROFILES)," in
+        *,curation,*) echo 'cluster,autolabel,assist_loop' ;;
+    esac
+}
+
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
-# at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), then the
-# overlays that DIR/.env switches on, then the user's own docker-compose.local.yml last so it wins.
+# at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the home
+# layout on a tiny or small footprint, then the overlays that DIR/.env switches on, then the user's own
+# docker-compose.local.yml last so it wins.
 # It also exports OP_TRITON_PRELOAD when compose_triton_preload has a value (the shell wins over .env
-# in Compose's interpolation, which is why a value no overlay carries can reach the Triton service).
+# in Compose's interpolation, which is why a value no overlay carries can reach the Triton service), and
+# OP_HOME_CURATION_QUEUES the same way on the home layout.
 compose_file_args() {
-    local dir="$1" env_file="$1/.env" preload
+    local dir="$1" env_file="$1/.env" preload queues
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.dev.yml")
@@ -68,9 +96,25 @@ compose_file_args() {
         export OP_TRITON_PRELOAD="$preload"
         _COMPOSE_PRELOAD_DERIVED="$preload"
     fi
+    # The home layout: two merged Celery workers instead of one container per queue.
+    if [[ -n "${_COMPOSE_HOME_QUEUES_DERIVED:-}" && "${OP_HOME_CURATION_QUEUES:-}" == "$_COMPOSE_HOME_QUEUES_DERIVED" ]]; then
+        unset OP_HOME_CURATION_QUEUES _COMPOSE_HOME_QUEUES_DERIVED
+    fi
+    if compose_home_footprint "$dir"; then
+        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home.yml")
+        queues="$(compose_home_curation_queues "$dir")"
+        if [[ -n "$queues" && -z "${OP_HOME_CURATION_QUEUES:-}" ]]; then
+            export OP_HOME_CURATION_QUEUES="$queues"
+            _COMPOSE_HOME_QUEUES_DERIVED="$queues"
+        fi
+    fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
     if [[ -f "$dir/docker-compose.data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.data-dir.yml")
+    fi
+    # The home worker's view of the Postgres folder, from the data directory (the base file's named volume stays empty there).
+    if compose_home_footprint "$dir" && [[ -f "$dir/docker-compose.home-data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-data-dir.yml")
     fi
     # One Triton server per card, written by the installer for a TRITON_GPU_ID that lists several.
     if [[ -f "$dir/docker-compose.triton-cards.yml" ]]; then

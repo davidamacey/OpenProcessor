@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from compose._helpers import _load_yaml
 
 import src.services.labeling.vlm_url_policy as policy
 from src.services.labeling.vlm_url_policy import (
@@ -118,6 +119,8 @@ def test_the_denied_service_list_is_every_non_vlm_compose_service() -> None:
     silently become a request-proxy target."""
     compose = yaml.safe_load((REPO / 'docker-compose.yml').read_text())
     services = set(compose['services'])
+    # The home layout adds its two merged workers (docker-compose.home.yml).
+    services |= set(_load_yaml(REPO / 'docker-compose.home.yml')['services'])
     # `vlm` is the one legitimate target; `op-api` is the documented alias.
     assert 'vlm' in services
     missing = services - {'vlm'} - DENIED_INTERNAL_SERVICES

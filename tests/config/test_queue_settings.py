@@ -139,3 +139,27 @@ def test_the_probe_kind_and_its_route_are_on_the_probe_queue_and_no_other_kind_m
     assert [k.name for k in KINDS.values() if k.queue == TaskQueues.GPU_PROBE] == ['probe']
     for name in ('assist_run', 'item_scores', 'selection', 'embedding_viz', 'reprocess'):
         assert KINDS[name].queue == TaskQueues.JOBS, name
+
+
+def test_the_home_overlays_workers_read_every_core_queue_once_and_the_curation_ones_by_setting() -> (
+    None
+):
+    """Static read of ``docker-compose.home.yml`` (the rendered check is tests/compose/test_home_overlay.py):
+    the two merged workers' ``-Q`` lists name each core queue exactly once, and the curation tier's queues
+    arrive only through ``OP_HOME_CURATION_QUEUES``. A queue added to ``QUEUE_PROFILE`` as ``core`` that no
+    merged worker reads fails here."""
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    text = (Path(__file__).resolve().parents[2] / 'docker-compose.home.yml').read_text()
+    services = yaml.load(text, Loader=yaml.BaseLoader)['services']
+    listed: list[str] = []
+    for name in ('worker', 'worker-fast'):
+        match = re.search(r'-Q (\S+)', services[name]['command'])
+        assert match, name
+        listed += [q for q in re.sub(r'\$\{.*', '', match.group(1)).split(',') if q]
+    core = {q for q, profile in QUEUE_PROFILE.items() if profile == 'core'}
+    assert sorted(listed) == sorted(core)
+    assert 'OP_HOME_CURATION_QUEUES' in services['worker']['command']

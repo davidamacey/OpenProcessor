@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from compose._helpers import REPO_ROOT, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services
 from compose.test_consumers_after_b2 import consumers
 
 
@@ -67,7 +67,8 @@ def test_every_queue_consumer_and_api_has_a_log_rule() -> None:
 
 
 def test_every_logged_service_label_is_a_compose_service() -> None:
-    known = set(_services()) | ARBITER | {'segmenter'}
+    home = set(_load_yaml(REPO_ROOT / 'docker-compose.home.yml')['services'])
+    known = set(_services()) | home | ARBITER | {'segmenter'}
     assert _logged_services() <= known, sorted(_logged_services() - known)
 
 
@@ -123,3 +124,10 @@ def test_no_dashboard_query_selects_by_container_or_instance() -> None:
                 if re.search(r'\b(container|instance)\b', target.get('expr', ''))
             )
     assert not offenders, offenders
+
+
+def test_the_home_layouts_merged_workers_are_scraped_and_logged() -> None:
+    names = _prometheus_jobs()['celery-workers']['dns_sd_configs'][0]['names']
+    for worker in ('worker', 'worker-fast'):
+        assert worker in names
+        assert worker in _logged_services()
