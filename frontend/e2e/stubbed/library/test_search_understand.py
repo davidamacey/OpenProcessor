@@ -207,14 +207,14 @@ def test_a_question_shows_a_busy_state_and_then_its_chips_with_no_model_mark(stu
     toggle = page.get_by_test_id('ask-toggle')
     expect(toggle).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     toggle.check()
-    _search(page, 'My favourite pizza in Italy 2019')
+    _search(page, 'My favorite pizza in Italy 2019')
     expect(page).to_have_url(re.compile(r'ask=1'))
     expect(page.get_by_test_id('understood-busy')).to_contain_text('Reading the question')
     expect(_chips(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     expect(page.locator('[data-testid=understood-chip][data-kind=favourite]')).to_have_count(1)
     expect(page.locator('[data-testid=understood-chip][data-source=model]')).to_have_count(0)
     expect(page.get_by_test_id('understood-note')).to_have_text(ASK_NOTE)
-    assert seen['ask'] == [{'question': 'My favourite pizza in Italy 2019'}]
+    assert seen['ask'] == [{'question': 'My favorite pizza in Italy 2019'}]
     assert len(set(seen['ask_reads'])) == 1 and len(seen['ask_reads']) >= 3
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
@@ -247,7 +247,7 @@ def test_the_question_switch_follows_the_address_and_resets_when_ask_leaves_it(s
     toggle = page.get_by_test_id('ask-toggle')
     expect(toggle).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     toggle.check()
-    _search(page, 'My favourite pizza in Italy 2019')
+    _search(page, 'My favorite pizza in Italy 2019')
     expect(page).to_have_url(re.compile(r'ask=1'))
     expect(_chips(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     page.go_back()

@@ -48,7 +48,7 @@ describe('AboutModal', () => {
     expect(text).toContain('Projects workspace');
   });
 
-  it('shows the served release, commit, API version and licence', async () => {
+  it('shows the served release, commit, API version and license', async () => {
     const root = await render(true);
     expect(root.querySelector('[data-testid=about-release]')?.textContent).toBe(
       '0.7.0-w32c',
@@ -63,7 +63,7 @@ describe('AboutModal', () => {
     );
   });
 
-  it('links the source, the licence text, the docs and the third-party notices', async () => {
+  it('links the source, the license text, the docs and the third-party notices', async () => {
     const root = await render(true);
     const href = (id: string) =>
       root.querySelector<HTMLAnchorElement>(`[data-testid=${id}]`)?.getAttribute('href');

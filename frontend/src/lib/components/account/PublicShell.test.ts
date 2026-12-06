@@ -14,7 +14,7 @@ import PublicShell from './PublicShell.svelte';
 describe('PublicShell footer', () => {
   beforeEach(() => aboutStore.reset());
 
-  it('offers the version, the licence and the source to a person who is not signed in', async () => {
+  it('offers the version, the license and the source to a person who is not signed in', async () => {
     api.getAbout.mockResolvedValue({
       product: 'OpenProcessor',
       release_version: '0.7.0',

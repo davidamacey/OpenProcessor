@@ -90,7 +90,10 @@ def test_the_cluster_route_no_longer_declares_the_two_query_parameters() -> None
     from src.main import app
 
     schema = app.openapi()['paths']['/persons/cluster']['post']
-    assert 'parameters' not in schema
+    # the only parameter left is the header of an idempotent write
+    assert [(p['in'], p['name']) for p in schema.get('parameters', [])] == [
+        ('header', 'Idempotency-Key')
+    ]
 
 
 def test_a_person_delete_is_a_queued_job_with_the_counts_known_before(

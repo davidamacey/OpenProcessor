@@ -27,10 +27,11 @@ def test_a_language_with_no_question_words_file_has_none() -> None:
 
 
 def test_favourite_words_are_one_chip_and_leave_the_rest_spaced() -> None:
-    q = read('show me my favourite cat pictures, the ones I starred')
+    typed = 'show me my favourite cat pictures, the ones I starred'  # uk-ok: UK input
+    q = read(typed)
     assert kinds(q) == [('favourite', 'true')]
     assert q.chips[0].terms == {'favourite': True}
-    assert q.chips[0].typed == 'favourite starred'
+    assert q.chips[0].typed == 'favourite starred'  # uk-ok: the words as typed
     assert q.rest == 'show me my cat pictures, the ones I'
 
 

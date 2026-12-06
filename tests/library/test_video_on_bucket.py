@@ -291,7 +291,15 @@ def test_an_hls_file_is_uploaded_only_after_ffmpeg_lists_it_and_the_playlist_aft
     assert final.endswith('#EXT-X-ENDLIST\n')
     assert final.count('#EXTINF') == 3
     assert not any(k.endswith(('ffmpeg.m3u8', '.tmp')) for k in client.objects)
-    assert outcome == {'bytes': 4 + 3 * 10 + len(final), 'ready_s': pytest.approx(18.0)}
+    # the worker proved no NVDEC (the last argument of the call): decoded on the CPU, the fallback recorded
+    assert outcome == {
+        'bytes': 4 + 3 * 10 + len(final),
+        'ready_s': pytest.approx(18.0),
+        'encoder': 'hardware',
+        'decoder': 'cpu',
+        'encoder_fallback': None,
+        'decoder_fallback': 'no_nvdec',
+    }
     assert files_under(scratch) == []
 
 

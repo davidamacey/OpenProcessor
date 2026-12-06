@@ -119,7 +119,7 @@ SENTENCES: dict[str, tuple[list[dict[str, Any]], str | None, bool, str | None]] 
 ALTERNATIVES = {PARIS_CITY['chip_id']: PARIS_PERSON, PARIS_PERSON['chip_id']: PARIS_CITY}
 # folded question -> (state, chips, words, note)
 QUESTIONS: dict[str, tuple[str, list[dict[str, Any]], str | None, str]] = {
-    'my favourite pizza in italy 2019': ('done', [FAVOURITES, ITALY, Y2019, PIZZA], None, ASK_NOTE),
+    'my favorite pizza in italy 2019': ('done', [FAVOURITES, ITALY, Y2019, PIZZA], None, ASK_NOTE),
     'fail me': ('failed', [], None, FAILED_NOTE),
     'turned off': ('off', [], None, OFF_NOTE),
 }
