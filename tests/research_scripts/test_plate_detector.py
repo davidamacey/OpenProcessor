@@ -345,3 +345,30 @@ def test_the_trainer_lookup_works_for_a_script_mounted_outside_the_repo():
     assert t.trainer_dirs(Path('/work/train_plate_detector.py')) == (Path('/app'),)
     repo_script = Path('/r/scripts/research/identity_text/train_plate_detector.py')
     assert t.trainer_dirs(repo_script) == (Path('/app'), Path('/r/docker/trainer'))
+
+
+def test_the_predictor_runs_the_model_in_chunks_not_one_batch_per_split(monkeypatch, tmp_path):
+    import types
+
+    from scripts.research.identity_text import score_plate_detector as sp
+
+    calls: list[int] = []
+
+    class _Boxes:
+        xyxy = types.SimpleNamespace(tolist=lambda: [[0.0, 0.0, 10.0, 10.0]])
+        conf = types.SimpleNamespace(tolist=lambda: [0.5])
+
+    class _Model:
+        def __init__(self, _weights):
+            pass
+
+        def predict(self, sources, **_kwargs):
+            calls.append(len(sources))
+            return [types.SimpleNamespace(boxes=_Boxes()) for _ in sources]
+
+    monkeypatch.setitem(sys.modules, 'ultralytics', types.SimpleNamespace(YOLO=_Model))
+    predict = sp.ultralytics_predictor(tmp_path / 'w.pt', '0')
+    paths = [tmp_path / f'{i}.jpg' for i in range(sp.PREDICT_CHUNK * 2 + 3)]
+    out = predict(paths)
+    assert calls == [sp.PREDICT_CHUNK, sp.PREDICT_CHUNK, 3]
+    assert list(out) == paths

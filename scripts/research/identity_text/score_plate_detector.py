@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 PREDICT_CONF = 0.001
 MAX_DET = 300
+# Ultralytics runs a list source as ONE batch (its `batch` argument is not applied to a list), so a split of
+# thousands of images needs thousands of images of GPU memory at once; predict in fixed chunks instead.
+PREDICT_CHUNK = 16
 OPENALPR_BAR = 0.95
 BAR_RECALL = 0.90
 BAR_PRECISION = 0.90
@@ -91,15 +94,17 @@ def ultralytics_predictor(
 
     def predict(paths: Sequence[Path]) -> dict[Path, list[ds.Pred]]:
         out: dict[Path, list[ds.Pred]] = {}
-        results = model.predict(
-            [str(p) for p in paths], conf=PREDICT_CONF, imgsz=ds.DETECTOR_IMGSZ, max_det=MAX_DET,
-            device=device, stream=True, verbose=False,
-        )  # fmt: skip
-        for path, r in zip(paths, results, strict=True):
-            out[path] = [
-                ds.Pred(float(c), (float(b[0]), float(b[1]), float(b[2]), float(b[3])))
-                for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), strict=True)
-            ]
+        for start in range(0, len(paths), PREDICT_CHUNK):
+            chunk = paths[start : start + PREDICT_CHUNK]
+            results = model.predict(
+                [str(p) for p in chunk], conf=PREDICT_CONF, imgsz=ds.DETECTOR_IMGSZ, max_det=MAX_DET,
+                device=device, verbose=False,
+            )  # fmt: skip
+            for path, r in zip(chunk, results, strict=True):
+                out[path] = [
+                    ds.Pred(float(c), (float(b[0]), float(b[1]), float(b[2]), float(b[3])))
+                    for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), strict=True)
+                ]
         return out
 
     return predict
