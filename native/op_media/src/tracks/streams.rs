@@ -186,6 +186,10 @@ pub struct Streams {
     pub video: Option<VideoStream>,
     /// The first audio stream.
     pub audio: Option<AudioStream>,
+    /// Seconds from the start of the container's movie timeline to the file's presentation start (FFmpeg's
+    /// `start_time`): 0 unless every audio and video track opens with an empty edit. Not read for a file that is not
+    /// an ISO base media or QuickTime movie, or whose tracks the box walk could not read (`tracks/start.rs`).
+    pub start_offset_s: Option<f64>,
 }
 
 /// Facts about a file's timed metadata that the second pass needs.
@@ -372,6 +376,7 @@ pub(super) fn read_streams(tags: &Tags) -> (Streams, Hints) {
         container,
         video,
         audio: audio_track.and_then(|t| audio_of(tags, t)),
+        start_offset_s: None,
     };
     (streams, hints_of(tags))
 }
@@ -386,6 +391,7 @@ impl Streams {
             "height": self.height,
             "frame_rate": self.frame_rate,
             "rotation_deg": self.rotation_deg,
+            "start_offset_s": self.start_offset_s,
             "container": self.container.map(Container::name),
             "video": self.video.as_ref().map(|v| json!({
                 "fourcc": v.fourcc,

@@ -27,13 +27,17 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 async fn read(name: &str) -> FileTracks {
+    read_path(&fixture(name)).await
+}
+
+async fn read_path(path: &Path) -> FileTracks {
     let settings = TracksSettings::from_env(&Env::from_process()).expect("settings");
     let pool = ExifToolPool::start(settings.pool)
         .await
         .expect("a real exiftool starts");
-    let tracks = read_tracks(&pool, &fixture(name), BOUND)
+    let tracks = read_tracks(&pool, path, BOUND)
         .await
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     pool.close().await;
     tracks
 }
@@ -405,4 +409,21 @@ async fn a_track_of_more_than_fifty_segments_is_refused() {
 
     let note = error.to_string();
     assert!(note.contains("54 segments"), "{note}");
+}
+
+/// The video engine's fixtures, made by ffmpeg with `-itsoffset 0.5`: the picture alone after an empty edit of 0.5 s
+/// (ffprobe: format `start_time` 0.5; the tracks' length of 1 s covers the empty part) and the same picture with sound
+/// from 0 (`start_time` 0). A file whose movie never opens with an empty edit starts at 0.
+#[tokio::test]
+async fn the_start_of_the_presentation_on_the_movie_timeline_is_read_from_the_edit_lists() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../video_engine/tests/fixtures/video");
+    let video_only = read_path(&engine.join("lead_video_only.mp4")).await;
+    assert_eq!(video_only.streams.start_offset_s, Some(0.5));
+    assert_eq!(video_only.streams.duration_s, Some(1.0));
+    let with_sound = read_path(&engine.join("lead_video_audio.mp4")).await;
+    assert_eq!(with_sound.streams.start_offset_s, Some(0.0));
+    assert_eq!(
+        read("avc_portrait.mov").await.streams.start_offset_s,
+        Some(0.0)
+    );
 }

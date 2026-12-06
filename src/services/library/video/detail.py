@@ -129,6 +129,7 @@ async def read_video_detail(
         taken_local=video['taken_local'],
         start_utc=None if video['start_utc'] is None else iso_utc(video['start_utc']),
         duration_s=video['duration_s'],
+        start_offset_s=video['start_offset_s'],
         width=None if size is None else size[0],
         height=None if size is None else size[1],
         rotation_deg=video['rotation_deg'] or 0,

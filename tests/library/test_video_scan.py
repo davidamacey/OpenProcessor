@@ -63,6 +63,7 @@ def _streams(**kw: Any) -> StreamFacts:
         'frame_rate': 29.97,
         'rotation_deg': 90,
         'container': 'mov',
+        'start_offset_s': 0.0,
         'video': VideoStreamFacts('hvc1', 'hvc1.2.4.L153.B0', 10, 'hlg'),
         'audio': AudioStreamFacts('mp4a', 'mp4a.40.2'),
     }
@@ -139,6 +140,13 @@ def test_a_video_row_holds_the_storage_key_the_streams_and_the_clock() -> None:
     assert row.capture is not None
     assert row.capture['offset_source'] == 'track_utc_delta'
     assert row.capture['location']['latitude'] == 48.123456
+
+
+def test_a_video_row_keeps_where_the_presentation_starts_on_the_containers_timeline() -> None:
+    late = video_row(KEY, 4096, _read(streams=_streams(start_offset_s=0.5)), 'store')
+    assert late.start_offset_s == 0.5
+    unread = video_row(KEY, 4096, _read(streams=_streams(start_offset_s=None)), 'store')
+    assert unread.start_offset_s is None
 
 
 def test_a_video_row_names_the_reader_that_made_its_track() -> None:

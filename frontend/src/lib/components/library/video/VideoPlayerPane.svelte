@@ -83,6 +83,8 @@
     width={video.width}
     height={video.height}
     label={`Video ${video.file_name}`}
+    startOffsetS={plan?.mode === 'direct' ? video.start_offset_s : null}
+    durationS={video.duration_s}
     clampTo={controller.clampTo}
     poster={video.poster_url}
     storyboard={video.storyboard_url}

@@ -29,6 +29,7 @@ def _streams(**kw: Any) -> StreamFacts:
         'frame_rate': 30.0,
         'rotation_deg': 0,
         'container': 'mov',
+        'start_offset_s': None,
         'video': _H264,
         'audio': AudioStreamFacts('mp4a', 'mp4a.40.2'),
     }

@@ -16,6 +16,8 @@
 mod codec;
 mod embedded;
 mod entry;
+mod moov;
+mod start;
 mod streams;
 mod time;
 
@@ -45,8 +47,8 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// `ftyp` brand and a video track is a `mov`, not an unknown container; `tracks@6`: an AV1 video gets its
 /// `av01.P.LLT.DD` codecs value and bit depth from the `av1C` box, and the `hvcC` and `colr` of an Apple movie's
 /// video entry are read from the file's own boxes, ExifTool giving none of them there; `tracks@7`: the length is what the video and audio tracks play, not the movie
-/// header, which a longer data or subtitle track stretches; `tracks@8`: the same, now that the first pass asks ExifTool for `TrackDuration`, which `tracks@7` never did, so it still gave the header's), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
-pub const READER_VERSION: &str = "tracks@8";
+/// header, which a longer data or subtitle track stretches; `tracks@8`: the same, now that the first pass asks ExifTool for `TrackDuration`, which `tracks@7` never did, so it still gave the header's; `tracks@9`: `streams.start_offset_s`, the start of the presentation on the movie timeline), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@9";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.
@@ -114,6 +116,7 @@ pub async fn read_tracks(
     let first = pool.read_binary(path, &FIRST_PASS_TAGS, bound).await?;
     let (mut streams, hints) = read_streams(&first);
     add_entry_facts(&mut streams, path).await;
+    add_start_offset(&mut streams, path).await;
     let mut points = Vec::new();
     if hints.timed_metadata {
         let unit = if hints.gopro {
@@ -144,6 +147,15 @@ async fn add_entry_facts(streams: &mut Streams, path: &Path) {
     if let Ok(Some(entry)) = entry::read_entry_boxes(path).await {
         video.fill_from(&entry);
     }
+}
+
+/// Where the file's presentation starts on its movie timeline, from its edit lists. A file that is not an ISO base
+/// media or QuickTime movie, or that the walk cannot read, keeps no value.
+async fn add_start_offset(streams: &mut Streams, path: &Path) {
+    if streams.container.is_none() {
+        return;
+    }
+    streams.start_offset_s = start::read_start_offset_s(path).await.ok().flatten();
 }
 
 fn segments_of(points: Vec<Point>) -> Result<Vec<Vec<Point>>, TracksError> {

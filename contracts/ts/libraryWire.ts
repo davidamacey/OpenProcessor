@@ -5508,6 +5508,7 @@ export interface VideoDetail {
   taken_local: string | null;
   start_utc: string | null;
   duration_s: number | null;
+  start_offset_s: number | null;
   width: number | null;
   height: number | null;
   rotation_deg: number;

@@ -156,6 +156,63 @@ describe('VideoPlayer', () => {
     expect(ontime).not.toHaveBeenCalledWith(50);
   });
 
+  describe('a start the original file opens with (the start offset)', () => {
+    /** The player with its served start and length, the element's metadata loaded with this duration, and the
+     *  writes to its playhead. */
+    async function loaded(props: Record<string, unknown>, elementDuration: number) {
+      const target = document.createElement('div');
+      document.body.append(target);
+      const instance = mount(VideoPlayer, {
+        target,
+        props: {
+          src: '/f',
+          media: 'video',
+          label: 'Clip',
+          startOffsetS: 0.5,
+          durationS: 1.0,
+          ...props,
+        },
+      });
+      mounted.push({ instance, target });
+      flushSync();
+      const player = target.querySelector('video-player') as Parts['player'];
+      await vi.waitFor(() => expect(player.store.target).toBeTruthy());
+      const video = target.querySelector('video')!;
+      const writes = loadedVideo(video, elementDuration);
+      video.dispatchEvent(new Event('loadedmetadata'));
+      const seek = (instance as unknown as { seek: (t: number) => Promise<number> }).seek;
+      return { video, writes, seek };
+    }
+
+    it('adds the start to a time the element counts it in, and takes it off the time it reads', async () => {
+      const ontime = vi.fn();
+      const { video, writes, seek } = await loaded({ ontime }, 1.0);
+      void seek(0.2);
+      await vi.waitFor(() => expect(writes).toEqual([0.7]));
+      setCurrentTime(video, 0.9);
+      video.dispatchEvent(new Event('seeked'));
+      expect(ontime).toHaveBeenLastCalledWith(0.4);
+    });
+
+    it('leaves a time alone for an element that starts at the first frame', async () => {
+      const ontime = vi.fn();
+      const { video, writes, seek } = await loaded({ ontime }, 0.5);
+      void seek(0.2);
+      await vi.waitFor(() => expect(writes).toEqual([0.2]));
+      setCurrentTime(video, 0.3);
+      video.dispatchEvent(new Event('seeked'));
+      expect(ontime).toHaveBeenLastCalledWith(0.3);
+    });
+
+    it('never reports a time before the first frame', async () => {
+      const ontime = vi.fn();
+      const { video } = await loaded({ ontime }, 1.0);
+      setCurrentTime(video, 0.1);
+      video.dispatchEvent(new Event('seeked'));
+      expect(ontime).toHaveBeenLastCalledWith(0);
+    });
+  });
+
   it('reports a media error from the element', async () => {
     const onfailed = vi.fn();
     const { video } = await mountPlayer({ src: '/f', onfailed });

@@ -59,8 +59,8 @@ def test_the_revision_follows_the_ui_preferences_and_is_the_head() -> None:
     assert module.revision == '0053_autovacuum_tuning'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0052_ui_preferences'
-    # 0054_vchord_indexes follows it (0060_triton_model_residency is the head)
-    assert code_head() == '0060_triton_model_residency'
+    # 0054_vchord_indexes follows it (0061_video_start_offset is the head)
+    assert code_head() == '0061_video_start_offset'
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
         .get_revision('0054_vchord_indexes')

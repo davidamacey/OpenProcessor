@@ -18,26 +18,13 @@
 //! `transfer_characteristics`, and that is what is used. An unknown box inside the entry (Apple's `dvvC`, `amve`)
 //! is logged by the crate and ignored.
 
-use std::io::SeekFrom;
 use std::path::Path;
 
-use mp4_atom::{
-    AsyncReadAtom, AsyncReadFrom, Atom, Av1c, Avcc, Codec, Colr, FourCC, Header, Hvcc, Trak,
-};
+use mp4_atom::{AsyncReadAtom, AsyncReadFrom, Atom, Av1c, Avcc, Codec, Colr, Header, Hvcc, Trak};
 use tokio::fs::File;
 use tokio::io::{AsyncSeekExt, BufReader};
 
-/// The largest `trak` decoded: its sample tables are decoded with it, so a track of a very long clip is passed
-/// over (the facts stay as ExifTool gave them).
-const MAX_TRAK_BYTES: usize = 24 * 1024 * 1024;
-/// The most children of `moov` looked at: a file of more is not one this reads.
-const MAX_CHILDREN: usize = 1_000;
-/// The most top-level atoms looked at before `moov` is found.
-const MAX_TOP_LEVEL: usize = 10_000;
-
-const MOOV: FourCC = FourCC::new(b"moov");
-const TRAK: FourCC = FourCC::new(b"trak");
-const VIDEO: FourCC = FourCC::new(b"vide");
+use super::moov::{MAX_CHILDREN, MAX_TRAK_BYTES, TRAK, VIDEO, moov_of, skip_body};
 
 /// What the first video sample entry holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -53,7 +40,7 @@ pub struct EntryBoxes {
 }
 
 /// The reason the boxes could not be read.
-pub type EntryError = mp4_atom::Error;
+pub type EntryError = super::moov::BoxError;
 
 fn body_of<T: Atom>(config: &T) -> Result<Vec<u8>, EntryError> {
     let mut bytes = Vec::new();
@@ -101,16 +88,6 @@ fn entry_of_codec(codec: &Codec) -> Result<Option<EntryBoxes>, EntryError> {
     }))
 }
 
-/// Where the next box starts after the one whose header was just read at the reader's position.
-async fn skip_body(file: &mut BufReader<File>, header: &Header) -> std::io::Result<()> {
-    let Some(size) = header.size else {
-        return Ok(());
-    };
-    file.seek(SeekFrom::Current(i64::try_from(size).unwrap_or(i64::MAX)))
-        .await
-        .map(|_| ())
-}
-
 /// The first video entry among the children of the `moov` whose header was just read.
 async fn video_entry(
     file: &mut BufReader<File>,
@@ -155,26 +132,16 @@ async fn video_entry(
 ///
 /// [`EntryError`] for a file that cannot be read or a box that ends the file short.
 pub async fn read_entry_boxes(path: &Path) -> Result<Option<EntryBoxes>, EntryError> {
-    let mut file = BufReader::new(File::open(path).await?);
-    for _ in 0..MAX_TOP_LEVEL {
-        let Some(header) = <Option<Header> as AsyncReadFrom>::read_from(&mut file).await? else {
-            return Ok(None);
-        };
-        if header.kind == MOOV {
-            return video_entry(&mut file, &header).await;
-        }
-        if header.size.is_none() {
-            return Ok(None);
-        }
-        skip_body(&mut file, &header).await?;
+    match moov_of(path).await? {
+        Some((mut file, moov)) => video_entry(&mut file, &moov).await,
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use mp4_atom::{
-        Av01, Av1c, Avc1, Avcc, Encode, Hdlr, Hvc1, Mdia, Minf, Moov, Stbl, Stsd, Visual,
+        Av01, Av1c, Avc1, Avcc, Encode, FourCC, Hdlr, Hvc1, Mdia, Minf, Moov, Stbl, Stsd, Visual,
     };
 
     use super::*;

@@ -183,7 +183,7 @@ def test_the_encoding_and_the_namespace_a_real_exporter_writes_are_read(name: st
     assert (segments[0][0].lat, segments[0][0].lon) == (38.72, -9.14)
 
 
-_STREAMS = StreamFacts(None, None, None, None, None, 'mp4', None, None)
+_STREAMS = StreamFacts(None, None, None, None, None, 'mp4', None, None, None)
 
 
 def _tracks(*fixes: TrackFix) -> FileTracks:

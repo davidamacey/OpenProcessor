@@ -49,6 +49,7 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   taken_local: null,
   start_utc: null,
   duration_s: 100,
+  start_offset_s: null,
   width: 1920,
   height: 1080,
   rotation_deg: 0,

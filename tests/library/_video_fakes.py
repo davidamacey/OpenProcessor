@@ -55,6 +55,7 @@ def video_row(**over: Any) -> dict[str, Any]:
         'width': 3840,
         'height': 2160,
         'rotation_deg': 0,
+        'start_offset_s': 0.0,
         'frame_rate': 29.97,
         'storyboard': None,
         'taken_local': '2023-10-10T14:00:00',

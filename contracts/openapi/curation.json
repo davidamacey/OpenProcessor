@@ -85454,6 +85454,7 @@
               }
             ],
             "rotation_deg": 90,
+            "start_offset_s": 0.0,
             "start_utc": "2026-06-14T08:12:00Z",
             "storyboard_url": "/curation/projects/demo/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard.vtt",
             "taken_local": "2026-06-14T10:12:00",
@@ -85621,6 +85622,18 @@
             "title": "Rotation Deg",
             "type": "integer"
           },
+          "start_offset_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds from the start of the original file timeline to the presentation start, which every time of this API counts from. A player whose element reports a duration that includes it adds it to a time before seeking and takes it off a time it reads (`timelineShift.ts`); null when the boxes of the file were not read.",
+            "title": "Start Offset S"
+          },
           "start_utc": {
             "anyOf": [
               {
@@ -85703,6 +85716,7 @@
           "taken_local",
           "start_utc",
           "duration_s",
+          "start_offset_s",
           "width",
           "height",
           "rotation_deg",

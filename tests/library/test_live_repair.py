@@ -40,6 +40,7 @@ def _read() -> VideoRead:
         frame_rate=30.0,
         rotation_deg=0,
         container='mov',
+        start_offset_s=None,
         video=VideoStreamFacts('hvc1', 'hvc1.2.4.L120.B0', 8, 'sdr'),
         audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
     )

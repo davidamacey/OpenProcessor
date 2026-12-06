@@ -16,6 +16,12 @@
    * default one); caption tracks become the skin's captions button and menu (guides/captions).
    * The tracks are added once the player has attached, as the source is. `clampTo` holds
    * playback and seeks at the part a transcode has prepared.
+   *
+   * Every time this component takes and gives counts from the file's presentation start, as the
+   * server's times do. The original of a video that opens with an empty edit is played by some
+   * browsers on the container's own timeline, which counts that start (`timelineShift`): once the
+   * metadata is loaded the element's duration says so, and the start is added to a seek and taken
+   * off a time read.
    */
   import { onDestroy } from 'svelte';
   import '@videojs/html/video/player';
@@ -26,6 +32,7 @@
   import type { CaptionTrack } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { releaseMedia } from '$lib/library/mediaRelease';
+  import { timelineShift } from '$lib/library/timelineShift';
 
   /** What both media elements give: `<hlsjs-video>` is not an `HTMLMediaElement` but offers these. */
   type MediaEl = HTMLElement & {
@@ -47,6 +54,10 @@
     /** The served display size (rotation applied); the frame takes its shape. Unknown: 16:9. */
     width?: number | null;
     height?: number | null;
+    /** The served `start_offset_s` of the original file; null when not read or for a copy. */
+    startOffsetS?: number | null;
+    /** The served `duration_s`: the length the start offset is judged against. */
+    durationS?: number | null;
     /** Seconds the player may reach, while a transcode is still being prepared. */
     clampTo?: number | null;
     /** The served poster frame; null until the analysis has made it. */
@@ -67,6 +78,8 @@
     label,
     width = null,
     height = null,
+    startOffsetS = null,
+    durationS = null,
     clampTo = null,
     poster = null,
     storyboard = null,
@@ -88,12 +101,20 @@
   let lastTime = Number.NaN;
   let appliedSrc: { el: MediaEl; src: string | null } | null = null;
   let pendingResume: number | null = null;
+  /** Seconds the element's timeline is ahead of the served times (0 until the metadata says). */
+  let shift = 0;
+
+  /** A time of the element as the served times count it; never before the first frame. */
+  function served(elementTime: number): number {
+    return Math.max(0, elementTime - shift);
+  }
 
   /** Moves the playhead; held back at `clampTo` while a transcode is preparing. */
   export function seek(t: number): Promise<number> {
     const store = player?.store;
     if (!store) return Promise.resolve(0);
-    return store.seek(clampTo === null ? t : Math.min(t, clampTo));
+    const at = t + shift;
+    return store.seek(clampTo === null ? at : Math.min(at, clampTo)).then(served);
   }
 
   export function play(): Promise<void> {
@@ -127,7 +148,7 @@
         void store.seek(clampTo);
         return;
       }
-      ontime?.(t);
+      ontime?.(served(t));
     };
     follow();
     return store.subscribe(follow);
@@ -144,6 +165,7 @@
     if (el.error) reportError(el);
     const onError = () => reportError(el);
     const onMetadata = () => {
+      shift = timelineShift(startOffsetS, durationS, el.duration);
       loaded = true;
       onmetadata?.({ duration: el.duration, videoWidth: el.videoWidth });
       if (pendingResume !== null) {
@@ -158,7 +180,7 @@
         return;
       }
       lastTime = t;
-      ontime?.(t);
+      ontime?.(served(t));
     };
     el.addEventListener('error', onError);
     el.addEventListener('loadedmetadata', onMetadata);
@@ -176,6 +198,7 @@
     if (!el || attached !== el) return;
     if (appliedSrc?.el === el && appliedSrc.src === next) return;
     appliedSrc = { el, src: next };
+    shift = 0;
     loaded = false;
     failed = false;
     if (next === null) el.removeAttribute('src');

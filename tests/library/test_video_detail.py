@@ -31,6 +31,13 @@ async def _detail(*, transcode_on: bool = True) -> VideoDetail:
     return found
 
 
+async def test_the_start_offset_is_served_as_stored(world: World) -> None:
+    world.video = video_row(start_offset_s=0.5)
+    assert (await _detail()).start_offset_s == 0.5
+    world.video = video_row(start_offset_s=None)
+    assert (await _detail()).start_offset_s is None
+
+
 async def test_the_plain_facts(world: World) -> None:
     got = await _detail()
     assert got.image_id == to_wire(IMAGE_ID)
