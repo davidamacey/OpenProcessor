@@ -53,11 +53,15 @@ _PARENT_TESTS = {
     'country': 'pp.country_code = :place_country',
     'admin1': 'pp.country_code = :place_country AND pp.admin1 = :place_admin1',
 }
+# the first row (lowest geonames id) of each (country, code) that carries the name, one probe of
+# ``ix_geo_places_admin1`` per pair; the country is cast to ``char(2)``, the column's type, so the index is the
+# one compared
 _ADMIN1_NAMES = text(
-    'SELECT DISTINCT ON (g.country_code, g.admin1_code) g.country_code, g.admin1_code, g.admin1_name '
-    'FROM geo_places g JOIN unnest(CAST(:countries AS text[]), CAST(:codes AS text[])) '
-    'AS t(country, code) ON g.country_code = t.country AND g.admin1_code = t.code '
-    'WHERE g.admin1_name IS NOT NULL ORDER BY g.country_code, g.admin1_code, g.geonames_id'
+    'SELECT t.country AS country_code, t.code AS admin1_code, n.admin1_name '
+    'FROM unnest(CAST(:countries AS text[]), CAST(:codes AS text[])) AS t(country, code) '
+    'CROSS JOIN LATERAL (SELECT g.admin1_name FROM geo_places g '
+    'WHERE g.country_code = CAST(t.country AS char(2)) AND g.admin1_code = t.code '
+    'AND g.admin1_name IS NOT NULL ORDER BY g.geonames_id LIMIT 1) n'
 ).bindparams(bindparam('countries', type_=ARRAY(Text())), bindparam('codes', type_=ARRAY(Text())))
 
 
