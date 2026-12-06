@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench._accounts_bars import BARS
 from scripts.bench._accounts_judge import SHOWN, verdict
@@ -111,10 +111,26 @@ def zap_alerts(report: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+STANDING_ZAP_EXCEPTIONS: Final = {
+    '10055': (
+        "CSP style-src 'unsafe-inline' (frontend/nginx-csp.conf): the app and its libraries write inline styles. "
+        'SvelteKit kit.csp adds hashes or nonces only to the scripts and <style> elements it generates itself '
+        '(https://svelte.dev/docs/kit/configuration#csp); a style="..." attribute parsed from markup is allowed only by '
+        "'unsafe-inline' or by 'unsafe-hashes' with one hash per value (MDN, Content-Security-Policy/style-src), while "
+        'styles set through the CSSOM (Svelte style: directives, MapLibre) are not governed. Dropping the keyword needs '
+        'a browser walk of every screen with the video player, the panorama viewer and the map, which no static check '
+        "replaces. It is not 'unsafe-eval': the script policy is hash-only."
+    )
+}
+"""A written exception that stands in every run (plugin id to reason); a hand-over file adds to it."""
+
+
 def judge_zap(
     alerts: Sequence[Mapping[str, Any]], exceptions: Mapping[str, str], scans: int
 ) -> dict[str, Any]:
-    """High and medium alerts, less the plugin ids the hand-over wrote as exceptions (each with its reason)."""
+    """High and medium alerts, less the standing exceptions and the plugin ids the hand-over wrote as
+    exceptions (each with its reason)."""
+    exceptions = {**STANDING_ZAP_EXCEPTIONS, **exceptions}
     open_ = [a for a in alerts if a['risk'] >= MEDIUM and a['id'] not in exceptions]
     measured = {
         'scans': scans,

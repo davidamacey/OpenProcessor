@@ -41,6 +41,9 @@ COUNTS_SQL = (
 ZAP_IMAGE = 'ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c'  # :stable
 ZAP_TIMEOUT = 3600.0
 ZAP_SKIP_URLS = ('logout', 'revoke', 'lock')  # a scan must not sign itself out or lock anything
+ZAP_EXCLUDED_HOSTS = (
+    'dex:5556',
+)  # the third-party OIDC test provider the sign-in redirect reaches: not ours to scan
 SUB_PATHS = ('/grafana/', '/prometheus/', '/mlflow/')
 GATEWAY_UPSTREAMS = {  # sub-path: (the compose service nginx proxies it to, the profile of docker-compose.yml that has it)
     '/grafana/': ('grafana', 'monitoring'),
@@ -289,12 +292,18 @@ def row_headers(ctx: Ctx) -> dict[str, Any]:
     return judge.judge_headers(o)
 
 
+def zap_exclusion_options() -> list[str]:
+    """ZAP's global exclude list (https://www.zaproxy.org/docs/desktop/addons/network/options/ ``globalexcludeurl``): the
+    URLs a scan must not request, and the hosts that are not part of the app."""
+    patterns = [f'.*/{u}.*' for u in ZAP_SKIP_URLS] + [
+        f'https?://{re.escape(h)}/.*' for h in ZAP_EXCLUDED_HOSTS
+    ]
+    return [f'-config globalexcludeurl.url_list.url({i}).regex={p}' for i, p in enumerate(patterns)]
+
+
 def _zap(ctx: Ctx, script: str, *args: str) -> None:
     folder = ctx.work / 'zap'
-    skip = [
-        f'-config globalexcludeurl.url_list.url({i}).regex=.*/{u}.*'
-        for i, u in enumerate(ZAP_SKIP_URLS)
-    ]
+    skip = zap_exclusion_options()
     cookie = (
         '-config replacer.full_list(0).description=session -config replacer.full_list(0).enabled=true '
         '-config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie '
