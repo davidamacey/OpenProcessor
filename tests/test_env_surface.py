@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 from dataclasses import fields
 from pathlib import Path
+from typing import Any
 
 from scripts.curation.bakeoff.profile import BakeoffProfile
 from src.config.detection_profile import DetectionProfile
@@ -381,3 +382,26 @@ def test_the_mail_account_is_documented_and_reaches_only_the_services_that_need_
         if any('/run/secrets/op_smtp' in str(v) for v in service.get('volumes') or [])
     )
     assert mounting == ['periodic-worker']
+
+
+def test_the_opentranscribe_token_file_is_documented_and_mounted_where_the_address_is_set() -> None:
+    """Every service that is given ``OP_TRANSCRIBE_URL`` also gets ``OP_TRANSCRIBE_TOKEN_FILE`` and the read-only
+    mount of the token's folder (nothing signs in with a token, so each caller reads the file itself)."""
+    from tests.compose._helpers import _load_yaml
+
+    assert 'OP_TRANSCRIBE_TOKEN_FILE' in _env_template_tokens()
+    services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
+
+    def names(service: dict[str, Any]) -> set[str]:
+        raw = service.get('environment') or []
+        return {str(item).split('=', 1)[0] for item in raw}  # a mapping iterates its keys
+
+    callers = {n for n, s in services.items() if 'OP_TRANSCRIBE_URL' in names(s)}
+    assert callers
+    for name in callers:
+        service = services[name]
+        assert 'OP_TRANSCRIBE_TOKEN_FILE' in names(service), name
+        assert any(
+            str(v).endswith('/transcribe:/run/secrets/op_transcribe:ro')
+            for v in service.get('volumes') or []
+        ), name

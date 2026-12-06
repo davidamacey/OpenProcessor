@@ -229,9 +229,9 @@ LINK_STATE_WORDS: Final[dict[str, str]] = {
 """The sentence for each state of the connection to OpenTranscribe (``domain/video_transcript.LINK_STATES``)."""
 
 LINK_CODE_WORDS: Final[dict[str, str]] = {
-    'missing_user': 'Transcripts: not connected. Set OP_TRANSCRIBE_USERNAME to the OpenTranscribe user for this server.',
-    'missing_login': "Transcripts: not connected. Set OP_TRANSCRIBE_PASSWORD to that user's password.",
-    'transcribe_login': 'Transcripts: OpenTranscribe refused the user name or password in OP_TRANSCRIBE_USERNAME and OP_TRANSCRIBE_PASSWORD.',
+    'missing_user': 'Transcripts: not connected. Set OP_TRANSCRIBE_TOKEN_FILE to an OpenTranscribe service token, or OP_TRANSCRIBE_USERNAME to the OpenTranscribe user for this server.',
+    'missing_login': "Transcripts: not connected. Set OP_TRANSCRIBE_PASSWORD to that user's password, or OP_TRANSCRIBE_TOKEN_FILE to an OpenTranscribe service token.",
+    'transcribe_login': 'Transcripts: OpenTranscribe refused the service token in OP_TRANSCRIBE_TOKEN_FILE, or the user name or password in OP_TRANSCRIBE_USERNAME and OP_TRANSCRIBE_PASSWORD.',
     'transcribe_mfa': 'Transcripts: this OpenTranscribe user signs in with a second step. Use a user without it for this server.',
     'transcribe_not_allowed': 'Transcripts: OpenTranscribe does not allow this user to transcribe files yet; see its legal and processing settings.',
     'transcribe_url_remote': 'Transcripts: OP_TRANSCRIBE_URL must be on this server or your own network; it is not, so no sound is sent.',

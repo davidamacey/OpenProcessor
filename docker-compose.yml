@@ -506,6 +506,8 @@ services:
       # The calendar token key and the owner's Google client file (OP_LIBRARY_SECRETS_DIR); the
       # installer makes the directory and the key (secrets_control_plane.sh).
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
+      # The OpenTranscribe service token (secrets/transcribe/token, OP_TRANSCRIBE_TOKEN_FILE).
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       # G-08: worked-example region profiles / bake-off baselines
       # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
       # examples/ ships baked into the image (see Dockerfile) for this
@@ -517,6 +519,7 @@ services:
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
       # a page only reads what the sweep found, so it needs the address and user, never the password.
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       # The tiers the installer set up; empty (a checkout, a harness) counts every tier as installed.
@@ -1200,6 +1203,7 @@ services:
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
       # The two-minute transcript tick starts nothing while OpenTranscribe is not configured.
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       # reload_promoted reads the model repository and asks Triton to load; serving_inventory
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
@@ -1207,6 +1211,7 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       # The mail password (secrets/smtp/password), only here: this worker sends the emails.
@@ -1581,6 +1586,7 @@ services:
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
       - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
@@ -1601,6 +1607,7 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -1668,6 +1675,7 @@ services:
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
       - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
@@ -1688,6 +1696,7 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -1735,10 +1744,12 @@ services:
     <<: *media-worker
     # The transcript job sends the sound to the person's OpenTranscribe with the token the sweep keeps in Valkey;
     # it gets the address and user name but never the password (a worker that parses untrusted files has none): the
-    # library worker's sweep signs in.
+    # library worker's sweep signs in. A service token (OP_TRANSCRIBE_TOKEN_FILE, least scope: media:submit and
+    # media:read) is read from its mounted file by every caller, since nothing signs in.
     environment:
       <<: *media-env
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
       OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       # The storyboard's CUDA filters compile like the transcode's (see media-transcode-worker): the same
@@ -1748,6 +1759,7 @@ services:
     command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
     # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
