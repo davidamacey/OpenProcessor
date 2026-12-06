@@ -24,7 +24,9 @@ if TYPE_CHECKING:
 
 
 # Every extension the bootstrap installs; a fake server that offers fewer is refused.
-_SERVER_EXTENSIONS = ('pg_trgm', 'btree_gin', 'vchord', 'pg_stat_statements', 'unaccent')
+_SERVER_EXTENSIONS = (
+    'pg_trgm', 'btree_gin', 'fuzzystrmatch', 'vchord', 'pg_stat_statements', 'unaccent',
+)  # fmt: skip
 
 
 class RecordingConnection:
@@ -212,14 +214,14 @@ def test_the_text_search_role_cannot_log_in_or_bypass_and_the_owner_may_only_set
     assert 'GRANT "op_text_owner" TO CURRENT_USER WITH SET TRUE' in managed.statements
 
 
-def test_the_application_gets_the_seven_text_functions_and_nothing_on_the_copies(settings) -> None:
+def test_the_application_gets_the_text_functions_and_nothing_on_the_copies(settings) -> None:
     conn = RecordingConnection(text_functions=True)
     roles.apply_grants(conn.connection, settings)
     start = conn.statements.index('SET ROLE "op_text_owner"')
     end = conn.statements.index('RESET ROLE')
     granted = conn.statements[start + 1 : end]
     assert granted[0] == 'GRANT USAGE ON SCHEMA "txt" TO "op_app"'
-    assert len(granted) == 1 + len(roles.TEXT_FUNCTIONS) == 8
+    assert len(granted) == 1 + len(roles.TEXT_FUNCTIONS) == 10
     for function, statement in zip(roles.TEXT_FUNCTIONS, granted[1:], strict=True):
         assert statement == f'GRANT EXECUTE ON FUNCTION "txt".{function} TO "op_app"'
     assert not any('ON TABLE' in s and 'txt' in s for s in conn.statements)

@@ -23,7 +23,7 @@ from src.db.types import NOW, check, in_list
 from src.domain.region_boxes import BOX_STATES
 
 
-READERS = ('ocr', 'vlm', 'vote')
+READERS = ('ocr', 'vlm', 'vote', 'line_reader')
 TEXT_TIERS = ('confident', 'partial', 'none')
 
 

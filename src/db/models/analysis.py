@@ -25,7 +25,8 @@ ANALYSER_KINDS = (
     'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
     'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
     'face_drawn', 'face_region_import', 'video_analysis', 'video_tracks', 'video_captions',
-    'video_highlight', 'video_objects', 'video_transcript', 'graph',
+    'video_highlight', 'video_objects', 'video_transcript', 'graph', 'identity_text_boxes',
+    'identity_text_read',
 )  # fmt: skip
 LEDGER_STATES = ('pending', 'done', 'failed', 'skipped')
 

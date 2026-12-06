@@ -71,8 +71,8 @@ def test_the_revision_follows_the_ingest_source_errors_index_and_is_the_head() -
     assert module.revision == '0051_knowledge_graph'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0050_ingest_source_errors_index'
-    # later revisions chain after it; 0057_vector_key_cover is the head now
-    assert code_head() == '0057_vector_key_cover'
+    # later revisions chain after it; 0058_identity_text_library is the head now
+    assert code_head() == '0058_identity_text_library'
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
         .get_revision('0052_ui_preferences')
@@ -208,7 +208,8 @@ def test_the_models_hold_the_widened_lists() -> None:
     for (table, name), added in plan.WIDENED.items():
         in_models = {
             'entities': ENTITY_KINDS,
-            'analysers': ANALYSER_KINDS,
+            # 0058 appends the two analysers of the library's plate reading
+            'analysers': ANALYSER_KINDS[:-2],
             'memory_details': MEMORY_KINDS,
         }[table]
         assert _list(upgrade_sql(), table, name) == in_models

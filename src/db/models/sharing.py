@@ -103,6 +103,7 @@ class AlbumShare(Base):
     comments_enabled: Mapped[bool] = mapped_column(server_default=text('true'))
     created_by_user_key: Mapped[int | None] = _user(nullable=True, delete='SET NULL')
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    include_plate_text: Mapped[bool] = mapped_column(server_default=text('false'))
 
 
 class ShareGrant(Base):
@@ -228,6 +229,7 @@ class ShareLink(Base):
     created_by_user_key: Mapped[int | None] = _user(nullable=True, delete='SET NULL')
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     last_opened_at: Mapped[dt.datetime | None]
+    include_plate_text: Mapped[bool] = mapped_column(server_default=text('false'))
 
 
 class ShareLinkPhoto(Base):
@@ -387,6 +389,7 @@ class PartnerShare(Base):
     details: Mapped[str]
     allow_download: Mapped[bool]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    include_plate_text: Mapped[bool] = mapped_column(server_default=text('false'))
 
 
 class PersonLink(Base):
