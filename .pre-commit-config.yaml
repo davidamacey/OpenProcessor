@@ -432,6 +432,15 @@ repos:
         pass_filenames: false
         files: ^(deploy/cloud/|scripts/release/render_cloud_init\.py$|VERSION$)
 
+      # Packer templates of the marketplace images (deploy/cloud/*/*.pkr.hcl): `packer fmt -check` and
+      # `packer validate -syntax-only`. A missing packer fails the hook.
+      - id: packer-templates
+        name: Packer templates are formatted and valid
+        entry: scripts/deploy/validate_packer_templates.sh
+        language: system
+        pass_filenames: false
+        files: ^(deploy/cloud/.*\.pkr\.hcl|scripts/deploy/validate_packer_templates\.sh)$
+
       - id: check-naming-leaks
         name: Ban private-company and domain-vendor naming leaks (naming sweep)
         entry: python3 scripts/codegen/check_naming_leaks.py
