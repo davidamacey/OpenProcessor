@@ -263,9 +263,9 @@ reading as text, and `off` reads, stores, shows and searches no text. A project 
 own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
 everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
 people the project already serves see and search the text; what leaves the owner's hands is a choice:
-no share, link, guest answer or share zip carries it today (a per-share "include plate text"
-switch, off for a new share, is planned), and an export carries it only with the explicit include
-option. There is no mode that
+a share, link, guest answer or share zip carries it only when that share's own "include plate
+text" switch (`include_plate_text`) is on, off for a new share, and an export carries it only with
+the explicit include option. There is no mode that
 hides a stored reading behind a key: a reading is plain text or it is not stored.
 
 - **Where a reading lives in `raw`.** The readings of the region stage (`box_texts`), the folded text

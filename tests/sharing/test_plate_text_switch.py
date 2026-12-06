@@ -4,12 +4,15 @@ Plate text is ordinary photo data for the library's own people. A share carries 
 switch on, and then a photo's detail serves its readings (``SharedPhotoDetail.identity_text``) the way the library
 serves them. Offline: the wire (defaults, edits, the read models). Database tier (``-m db``, pending the wave run):
 an album share and a partner share read through the guard serve no reading with the switch off and exactly the
-photo's own non-rejected readings with it on; a share of another photo serves none of it.
+photo's own non-rejected readings with it on; a share of another photo serves none of it; and with the library
+at ``off`` (its policy row or the deployment ceiling) a share whose switch is on serves none of the readings
+stored before.
 """
 
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -78,6 +81,29 @@ def test_a_photo_detail_holds_no_plate_text_unless_it_is_filled() -> None:
     assert SharedPhotoDetail.model_fields['identity_text'].default_factory is list
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('switch', 'mode', 'served'),
+    [(True, 'raw', [READING]), (True, 'off', []), (False, 'raw', [])],
+)
+async def test_a_share_serves_plate_text_only_with_its_switch_on_and_the_library_not_off(
+    monkeypatch: pytest.MonkeyPatch, switch: bool, mode: str, served: list[str]
+) -> None:
+    """A library at ``off`` (its row or the deployment ceiling) shows no reading anywhere, so a share
+    whose switch is on serves none either, also while readings stored before are not yet purged."""
+
+    async def mode_of(*_a: Any) -> str:
+        return mode
+
+    async def texts(*_a: Any) -> list[str]:
+        return [READING]
+
+    monkeypatch.setattr(views, 'project_mode', mode_of)
+    monkeypatch.setattr(views.share_reads, 'identity_texts', texts)
+    scope = SimpleNamespace(include_plate_text=switch, project_id=uuid.UUID(int=3))
+    assert await views.shared_plate_text(None, scope, 7) == served  # type: ignore[arg-type]
+
+
 # --- the database world ---------------------------------------------------------------------------------------
 
 
@@ -136,3 +162,29 @@ async def test_a_partner_share_serves_the_photos_readings_only_with_the_switch_o
         assert scope.include_plate_text is switch
         detail = await views.photo_detail(scope, s.ids([0])[0], base=BASE)
     assert detail.identity_text == ([READING] if switch else [])
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.parametrize('off_by', ['row', 'ceiling'])
+async def test_a_share_with_the_switch_on_serves_no_reading_while_the_library_is_off(
+    world: dict[str, Any],
+    served_real: None,
+    super_conn: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    off_by: str,
+) -> None:
+    s = make_share(world, super_conn)
+    _plant(super_conn, world['project'], s.key(0))
+    s.sql('UPDATE album_shares SET include_plate_text = true WHERE share_key = %s', s.lib.share)
+    if off_by == 'row':
+        super_conn.execute(
+            "INSERT INTO identity_text_policies (project_id, mode, updated_by) VALUES (%s, 'off', 'test')",
+            (world['project'],),
+        )
+    else:
+        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    async with album_scope(s) as scope:
+        detail = await views.photo_detail(scope, s.ids([0])[0], base=BASE)
+    assert detail.identity_text == []
+    assert READING not in detail.model_dump_json()
