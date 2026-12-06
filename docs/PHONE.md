@@ -43,7 +43,22 @@ twice and carries on after the app was closed or the network dropped. Settings:
 | Picture cache | How much space browsing may keep on the phone (1, 2, 5 or 10 GB) |
 
 On iPhone the system decides when background work runs; on Android about every 6 hours at best. "Back up now"
-is the sure way.
+is the sure way. When it would send a hundred photos and videos or more, it asks first and shows how many.
+
+**Pause backup.** The Backup tab and Settings have "Pause backup" ("Resume backup" while paused). Pausing
+cancels the uploads under way, keeps everything waiting in the queue and stops "Back up now", the background
+passes and the scheduled work until you resume; Resume carries on from where it stopped. The switch survives
+closing the app and a restart. The status says "Paused".
+
+**Status and lists.** The Backup tab always shows, from the phone's own queue and with no server needed, how many
+photos and videos are left to back up and how big they are, how many are backed up and how many failed, and the
+last backup. When backup is not sending it says why: "Paused", "No network", "Waiting for Wi-Fi", "Cellular data
+is off", or "Waiting for iOS to run backup" ("Android" on an Android phone). "Waiting" opens the files left, with
+a thumbnail, date and size, a page at a time; on iPhone "Failed" opens the failures with their reasons.
+
+**Change library.** Settings, "Change library" backs this phone up into another of your libraries without
+signing in again. The old library forgets this phone, the waiting list for it on the phone is cleared and photos
+already backed up stay in it; the new library gets its own backup.
 
 ### Free up space
 
