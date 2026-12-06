@@ -210,7 +210,8 @@ class World:
         monkeypatch.setattr(job.reads, 'video_by_image_id', by_image_id)
         monkeypatch.setattr(job, 'set_storyboard', set_storyboard)
 
-        async def nvdec_proven(_ctx: Any) -> bool:
+        async def nvdec_proven(_ctx: Any, queue: str) -> bool:
+            assert queue == TaskQueues.MEDIA_REMUX  # the worker that runs this job proved it
             return self.nvdec
 
         monkeypatch.setattr(job.transcode, 'nvdec_proven', nvdec_proven)
@@ -321,7 +322,7 @@ async def test_a_video_with_no_duration_has_no_grid_and_fails(world: World) -> N
 
 def test_the_storyboard_kind_runs_on_the_media_queue_one_at_a_time_per_video() -> None:
     kind = KINDS[job.KIND]
-    assert kind.queue == TaskQueues.MEDIA_TRANSCODE
+    assert kind.queue == TaskQueues.MEDIA_REMUX
     assert (kind.project_scope, kind.exclusive_group, kind.exclusive_scope) == (
         'project',
         job.KIND,

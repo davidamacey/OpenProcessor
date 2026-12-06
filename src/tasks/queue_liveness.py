@@ -47,6 +47,7 @@ def _encoder_capabilities() -> dict[str, Any]:
 #: What a queue's worker proves about itself at start, written into its liveness row.
 CAPABILITY_PROVIDERS: dict[str, Callable[[], dict[str, Any]]] = {
     TaskQueues.MEDIA_TRANSCODE: _encoder_capabilities,
+    TaskQueues.MEDIA_REMUX: _encoder_capabilities,
 }
 
 

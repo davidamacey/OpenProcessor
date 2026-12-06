@@ -47,19 +47,18 @@ KINDS: tuple[JobKind, ...] = (
         maintenance=True,
         writes_store=True,
     ),
-    # The sheets of a video's scrubbing previews: one ffmpeg child decoding key frames on NVDEC, so it runs on the
-    # transcode queue (the worker that has the card), behind at most the transcodes already waiting there.
+    # The sheets of a video's scrubbing previews: one ffmpeg child decoding key frames on NVDEC. The remux worker
+    # holds the media card for it (compose `MEDIA_GPU_ID`), so it never waits behind a transcode.
     JobKind(
         name='library_video_storyboard',
         task_name='op.library_video.storyboard',
-        queue=TaskQueues.MEDIA_TRANSCODE,
+        queue=TaskQueues.MEDIA_REMUX,
         project_scope='project',
         soft_limit_s=30 * 60,
         hard_limit_s=35 * 60,
-        max_queue_wait_s=2 * 60 * 60 + 10 * 60,
+        max_queue_wait_s=60 * 60,
         exclusive_group='library_video_storyboard',
         exclusive_scope='image_id',
-        gpu_affinity='none',
         writes_store=True,
     ),
     # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton

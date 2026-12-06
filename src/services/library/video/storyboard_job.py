@@ -14,8 +14,8 @@ key, so a reader sees a whole sheet or none.
 The grid (tile size, interval, count) is :func:`storyboard_files.layout`; the value recorded is that grid and the
 keys the job wrote, and the track a client reads is built from the value (``storyboard_files.recorded``), so a job
 that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard is
-left alone. The key frames are decoded on NVDEC (this job runs on the transcode worker, which has the card, like the
-saved clip copy) with the transcode's CUDA chain: rotation, ``tonemap_cuda`` for HDR and ``scale_cuda`` to the tile,
+left alone. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
+for it: compose `MEDIA_GPU_ID`, and its start-up self-test says whether NVDEC works) with the transcode's CUDA chain: rotation, ``tonemap_cuda`` for HDR and ``scale_cuda`` to the tile,
 and the frames are copied back once, at tile size, for the ``tile`` filter and ffmpeg's ``mjpeg`` encoder (ffmpeg has no
 JPEG encoder on the card). A stream the card cannot decode (ProRes, 4:2:2) or a worker with no proven NVDEC takes the
 software chain (:func:`sheet_filter`: ``tonemapx``, jellyfin-ffmpeg's SIMD tone map, in the image the worker runs;
@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
+from src.config.queue import TaskQueues
 from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads
 from src.db.repos.library_videos import set_storyboard
@@ -209,7 +210,7 @@ async def execute(
         grid = layout(facts)
         if grid is None:
             raise job_common.failure('unsupported_input')
-        nvdec = await transcode.nvdec_proven(ctx)
+        nvdec = await transcode.nvdec_proven(ctx, TaskQueues.MEDIA_REMUX)
         try:
             keys = await _write_sheets(
                 ctx,

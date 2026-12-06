@@ -294,9 +294,11 @@ def _attempt(store: job_common.Store, folder: str, playlist: bytes) -> _Attempt:
     )
 
 
-async def nvdec_proven(ctx: JobContext) -> bool:
+async def nvdec_proven(ctx: JobContext, queue: str = TaskQueues.MEDIA_TRANSCODE) -> bool:
+    """Whether the worker of ``queue`` proved NVDEC (its start-up self-test, ``encoder_check``): the transcode worker
+    for the preparation jobs, the remux worker for the storyboard's key frames."""
     async with ctx.session() as session:
-        return await worker_liveness.live_capable(session, TaskQueues.MEDIA_TRANSCODE, 'nvdec')
+        return await worker_liveness.live_capable(session, queue, 'nvdec')
 
 
 def _timeout_s(started: float) -> float:
