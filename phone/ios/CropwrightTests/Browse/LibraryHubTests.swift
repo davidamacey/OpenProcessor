@@ -7,7 +7,7 @@ import Testing
 /// A hub over the core's stub server in a folder of its own.
 @MainActor
 final class HubRig {
-  static let photoId = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+  static let photoId = "3fa85f6457174562b3fc2c963f66afa6"
 
   let core: Core
   let hub: LibraryHub

@@ -333,11 +333,15 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
         }
         async fn check(&self) {}
         async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {
-            // a worker thread checks the flag at its next hand-off, after the handler is gone
+            // a worker thread checks the flag at its hand-offs until the handler is gone; it polls with a
+            // bounded deadline rather than reading once at a fixed time, which raced the abort on a loaded host
             let seen = Arc::clone(&self.seen);
             let request = Arc::clone(&photo.request);
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(150));
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !request.cancelled() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 seen.store(request.cancelled(), Ordering::SeqCst);
             });
             std::future::pending::<()>().await;
@@ -359,7 +363,10 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
     assert_eq!(handle.in_flight(), 1);
     call.abort();
     let _ = call.await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    while !seen.load(Ordering::SeqCst) && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(
         seen.load(Ordering::SeqCst),
         "the photo saw its request cancelled"

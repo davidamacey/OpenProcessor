@@ -16,7 +16,7 @@ use op_phone_ffi::{
 use tempfile::TempDir;
 
 const DEVICE: &str = "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
-const PHOTO: &str = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+const PHOTO: &str = "3fa85f6457174562b3fc2c963f66afa6";
 const ALBUM: &str = "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa";
 
 fn open(dir: &TempDir) -> Arc<Core> {
