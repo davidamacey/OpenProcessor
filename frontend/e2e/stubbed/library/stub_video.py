@@ -60,6 +60,7 @@ def detail(*, portrait: bool = False, has_track: bool = True, **over: Any) -> di
         taken_local='2019-06-14T10:00:00',
         start_utc=START_UTC,
         duration_s=DURATION_S,
+        start_offset_s=None,
         width=width,
         height=height,
         rotation_deg=90 if portrait else 0,
