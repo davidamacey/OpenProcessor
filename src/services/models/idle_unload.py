@@ -36,6 +36,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
+from src.config.settings import TritonModelConfig
+
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -49,17 +52,17 @@ BASE_MODELS: frozenset[str] = frozenset(
         'identity_text_detector',
         'identity_text_reader',
         'yolov11_small_trt_end2end',
-        'mobileclip2_s2_image_encoder',
-        'mobileclip2_s2_text_encoder',
-        'scrfd_10g_bnkps',
-        'arcface_w600k_r50',
-        'scrfd_10g_bnkps_uint8',
-        'arcface_w600k_r50_uint8',
+        TritonModelConfig.CLIP_IMAGE_MODEL,
+        TritonModelConfig.CLIP_TEXT_MODEL,
+        TritonModelConfig.FACE_DETECT_MODEL,
+        TritonModelConfig.ARCFACE_MODEL,
+        FRAME_ENGINE_FACE_DETECTOR,
+        FRAME_ENGINE_FACE_RECOGNISER,
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
-        'pe_image_encoder',
-        'pe_crop_encoder',
-        'pe_text_encoder',
+        TritonModelConfig.PE_IMAGE_MODEL,
+        TritonModelConfig.PE_CROP_MODEL,
+        TritonModelConfig.PE_TEXT_MODEL,
     }
 )
 

@@ -8,7 +8,7 @@ title: A GPU server in the cloud
 OpenProcessor runs on any cloud GPU server. A cloud-init document (`deploy/cloud/user-data.yaml`) installs everything on the first boot: Docker and the NVIDIA Container Toolkit if the image lacks them, then the installer with the footprint that fits the server's RAM and GPU memory, with Cropwright on. You paste it into the provider's *user data* field; no account of ours is involved and nothing is downloaded from us except the release you pin.
 
 :::note Status
-The document is tested with fake commands (the install flow, the banner, the licence screen). It has not been run on a real cloud yet, and the `--footprint` flag it passes arrives with the installer change that adds it. No listing exists on any marketplace.
+The document is tested with fake commands (the install flow, the banner, the license screen). It has not been run on a real cloud yet, and the `--footprint` flag it passes arrives with the installer change that adds it. No listing exists on any marketplace.
 :::
 
 ## Before you start
@@ -34,9 +34,9 @@ To pin another release or choose a footprint, encoder or bucket, edit the `cloud
 2. Open the address. The browser warns once: the certificate is made by the box, so passkeys do not work until you put a trusted certificate in `secrets/tls` or place a proxy with your own domain in front.
 3. Claim the box soon: until someone sets up the owner account, the server answers sign-in routes only.
 
-## Model licences
+## Model licenses
 
-The banner points to `/usr/share/doc/openprocessor/model-licences.txt`: every model with its licence and a link. InsightFace's face weights are for non-commercial research use, and MobileCLIP (only if you choose it) is research only; check them before any commercial use. The source offer for the AGPL parts is in `/usr/share/doc/openprocessor/SOURCE-OFFER.txt`.
+The banner points to `/usr/share/doc/openprocessor/model-licences.txt`: every model with its license and a link. InsightFace's face weights are for non-commercial research use, and MobileCLIP (only if you choose it) is research only; check them before any commercial use. The source offer for the AGPL parts is in `/usr/share/doc/openprocessor/SOURCE-OFFER.txt`.
 
 ## Cost and cleanup
 

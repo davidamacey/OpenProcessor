@@ -30,21 +30,7 @@ BOUNDED_PRODUCERS = frozenset({'echo', 'printf'})
 SOURCED_UNDER_PIPEFAIL = ('scripts/lib/',)
 
 # (path, the line's text up to the pipe) -> why the producer cannot outrun the consumer.
-ALLOWED: dict[tuple[str, str], str] = {
-    ('scripts/lib/setup_services.sh', 'curl -s localhost:${API_PORT}/health 2>/dev/null'): (
-        'a health document of a few hundred bytes, written in one write: far under the pipe buffer'
-    ),
-    (
-        'scripts/lib/setup_services.sh',
-        (
-            'curl -s -o /dev/null -w "%{http_code}" '
-            '"localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2>/dev/null'
-        ),
-    ): 'the body goes to /dev/null and only a three-digit status code is written',
-    ('scripts/lib/setup_services.sh', 'curl -s localhost:${API_PORT}/health'): (
-        'the same small health document'
-    ),
-}
+ALLOWED: dict[tuple[str, str], str] = {}
 
 
 def tracked_shell_files() -> list[Path]:

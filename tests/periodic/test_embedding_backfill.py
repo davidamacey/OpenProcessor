@@ -178,7 +178,7 @@ async def test_a_ready_space_with_no_index_past_the_exact_size_gets_a_relist(
     assert world['started'][0][1]['idempotency_key'] == (
         f'vector_relist:{uuid.uuid5(PROJECT, "big")}:5'
     )
-    assert len(world['estimated']) == 1, 'one catalogue read for the project, not one per space'
+    assert len(world['estimated']) == 1, 'one catalog read for the project, not one per space'
 
 
 @pytest.mark.asyncio

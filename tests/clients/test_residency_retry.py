@@ -87,11 +87,11 @@ async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_mode
     None
 ):
     triton = _Triton()
-    calls = _Calls([_outage()], answer='photo analysed')
+    calls = _Calls([_outage()], answer='photo analyzed')
 
     result = await _reload(triton, calls)
 
-    assert result == 'photo analysed'
+    assert result == 'photo analyzed'
     assert triton.loads == ['arcface_w600k_r50_uint8']
     assert calls.runs == 2
 

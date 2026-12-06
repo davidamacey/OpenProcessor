@@ -120,9 +120,9 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # The text-on-object jobs and routes (chapter 5, lanes PT2 and W-T): the task names
     # `op.region_text.*` (each in its job kind and its queue route) and the route segments
     # `region_text/reread`, `/vote` and `/runs`, not the retired item-level scalar.
-    # ... and the purge of every stored reading (chapter 5, lane PT3a): `op.region_text.purge`.
-    'src/config/job_kinds/region_text.py': {'region_text': 3},
-    'src/config/task_routes/region_text.py': {'region_text': 3},
+    # ... the purge of every stored reading (chapter 5, lane PT3a): `op.region_text.purge`, and the library pass: `op.region_text.library_pass`.
+    'src/config/job_kinds/region_text.py': {'region_text': 4},
+    'src/config/task_routes/region_text.py': {'region_text': 4},
     # The redaction's list of field names whose values never reach a log line (lane PT3a).
     'src/core/logging.py': {'region_text': 1},
     # The filter fields that hold typed text, left out of an export manifest (lane PT3a, N6).

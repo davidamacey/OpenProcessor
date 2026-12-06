@@ -154,7 +154,7 @@ describe('the order and the words of a list ride in the address', () => {
     expect(contextOf(new URL(`http://x${href}`))).toEqual(search);
   });
 
-  it('keeps the language of the sentence beside the words, and asks the neighbours in it', () => {
+  it('keeps the language of the sentence beside the words, and asks the neighbors in it', () => {
     const search = {
       context: 'search',
       q: 'playa',

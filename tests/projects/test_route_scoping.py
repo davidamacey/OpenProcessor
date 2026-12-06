@@ -52,6 +52,8 @@ GLOBAL_ROUTES = frozenset(
         ('GET', f'{API}/about/license'),
         ('GET', f'{API}/about/notices'),
         ('GET', f'{API}/system/status'),
+        # what this deployment can do (GPU, models, services) is not a project's
+        ('GET', f'{API}/system/capabilities'),
         ('GET', f'{API}/events'),
         # a project create or delete belongs to no project, so its job is read here
         ('GET', f'{API}/jobs/{{job_id}}'),

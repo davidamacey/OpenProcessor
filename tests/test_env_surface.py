@@ -201,6 +201,18 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_QUARANTINE_OVERLAY',
     'OP_QUARANTINE_SOURCE_HOST',
     'OP_QUARANTINE_SOURCE_TARGET',
+    # Read by compose interpolation only: the home layout's worker concurrency, memory limits,
+    # recycle threshold, stop grace and curation queues in docker-compose.home.yml. The footprint
+    # tier (src/config/footprint.py, scripts/lib/footprint.sh) writes their defaults into the .env.
+    'OP_HOME_API_MEM_LIMIT',
+    'OP_HOME_BULK_CONCURRENCY',
+    'OP_HOME_BULK_MEM_LIMIT',
+    'OP_HOME_CURATION_QUEUES',
+    'OP_HOME_FAST_CONCURRENCY',
+    'OP_HOME_FAST_MEM_LIMIT',
+    'OP_HOME_MAX_MEMORY_PER_CHILD_KB',
+    'OP_HOME_TRITON_MEM_RESERVATION',
+    'OP_STOP_GRACE_HOME',
 }
 
 
