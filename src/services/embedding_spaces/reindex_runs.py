@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -106,13 +107,8 @@ async def latest_runs_by_space(
     return {space: LatestRun(run, mode, status) for space, run, mode, status in rows}
 
 
-async def relist_outcomes(
-    session: AsyncSession, space_ids: Sequence[uuid.UUID], *, per_space: int
-) -> dict[uuid.UUID, list[tuple[bool, float]]]:
-    """The newest ``per_space`` finished ``relist`` runs of each space, newest first, as (job failed, finished-at
-    epoch seconds); a space with none is left out. One read for all the spaces."""
-    if not space_ids:
-        return {}
+def relist_outcomes_statement(space_ids: Sequence[uuid.UUID], per_space: int) -> Select[Any]:
+    """The read of :func:`relist_outcomes` (its own function so a plan test explains the statement the service sends)."""
     newest = (
         select(
             EmbeddingReindexRun.space_id.label('space_id'),
@@ -130,11 +126,21 @@ async def relist_outcomes(
         )
         .subquery()
     )
-    rows = await session.execute(
+    return (
         select(newest.c.space_id, newest.c.status, newest.c.finished_at)
         .where(newest.c.n <= per_space)
         .order_by(newest.c.space_id, newest.c.n)
     )
+
+
+async def relist_outcomes(
+    session: AsyncSession, space_ids: Sequence[uuid.UUID], *, per_space: int
+) -> dict[uuid.UUID, list[tuple[bool, float]]]:
+    """The newest ``per_space`` finished ``relist`` runs of each space, newest first, as (job failed, finished-at
+    epoch seconds); a space with none is left out. One read for all the spaces."""
+    if not space_ids:
+        return {}
+    rows = await session.execute(relist_outcomes_statement(space_ids, per_space))
     found: dict[uuid.UUID, list[tuple[bool, float]]] = {}
     for space, status, finished in rows:
         found.setdefault(space, []).append((status == 'failed', finished.timestamp()))
