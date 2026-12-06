@@ -90,6 +90,8 @@ private struct SettingsForm: View {
         Text("Backed-up photos older than this are offered for removal from this iPhone.")
       }
 
+      TitleDraftSection(defaults: model.environment.defaults)
+
       Section {
         Toggle("Deleting here deletes in the library", isOn: $deleteSyncUp)
           .accessibilityIdentifier("settings.deleteup")

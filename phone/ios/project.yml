@@ -106,13 +106,14 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Backup's background time: an app-refresh task, a processing task (full scan), and Back up now's
-        # continued processing tasks under one wildcard (BackgroundTasks.swift).
+        # continued processing tasks under one wildcard; the on-device readings' processing task (BackgroundTasks.swift).
         UIBackgroundModes:
           - fetch
           - processing
         BGTaskSchedulerPermittedIdentifiers:
           - $(CROPWRIGHT_BUNDLE_ID).backup.refresh
           - $(CROPWRIGHT_BUNDLE_ID).backup.scan
+          - $(CROPWRIGHT_BUNDLE_ID).phone.read
           - $(CROPWRIGHT_BUNDLE_ID).backup.now.*
   CropwrightTests:
     type: bundle.unit-test

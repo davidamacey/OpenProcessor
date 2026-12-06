@@ -112,6 +112,39 @@
         }
       }
     },
+    "Apple Intelligence is turned off in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence is turned off in Settings."
+          }
+        }
+      }
+    },
+    "Apple's on-device model is still getting ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple's on-device model is still getting ready."
+          }
+        }
+      }
+    },
+    "Apple's on-device model suggests memory titles. Your library uses one only when you choose it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple's on-device model suggests memory titles. Your library uses one only when you choose it."
+          }
+        }
+      }
+    },
     "Backed up": {
       "extractionState": "manual",
       "localizations": {
@@ -783,6 +816,17 @@
         }
       }
     },
+    "Suggest memory titles on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest memory titles on this iPhone"
+          }
+        }
+      }
+    },
     "The address and QR code are on your server's Phones page.": {
       "extractionState": "manual",
       "localizations": {
@@ -915,6 +959,17 @@
         }
       }
     },
+    "This iPhone cannot run Apple's on-device model.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone cannot run Apple's on-device model."
+          }
+        }
+      }
+    },
     "This iPhone has no albums of its own.": {
       "extractionState": "manual",
       "localizations": {
@@ -1010,6 +1065,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "This server is ready for you."
+          }
+        }
+      }
+    },
+    "Title drafts need iOS 26 or later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title drafts need iOS 26 or later."
+          }
+        }
+      }
+    },
+    "Titles": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titles"
           }
         }
       }
