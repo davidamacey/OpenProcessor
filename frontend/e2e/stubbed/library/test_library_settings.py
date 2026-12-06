@@ -64,7 +64,7 @@ def test_every_setting_shows_its_served_value_in_words(stub, page, app_url):
     expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()
     expect(page.get_by_text('Nothing is deleted. Choose Low quality', exact=False)).to_be_visible()
     expect(page.get_by_test_id('setting-body-link')).not_to_be_checked()
-    expect(page.get_by_test_id('setting-holiday-country')).to_have_value('PT')
+    expect(page.get_by_test_id('setting-holiday-country-input')).to_have_value('Portugal')
     expect(page.get_by_test_id('home-place-name')).to_have_text('Not set')
 
 
@@ -155,10 +155,12 @@ def test_the_holiday_country_is_saved_together_with_its_region(stub, page, app_u
     _open(page, app_url)
     save = page.get_by_test_id('save-holidays')
     expect(save).to_be_disabled()
-    country = page.get_by_test_id('setting-holiday-country')
-    country.fill('es')
-    expect(country).to_have_value('ES')
-    expect(page.get_by_text('Spain', exact=True)).to_be_visible()
+    country = page.get_by_test_id('setting-holiday-country-input')
+    country.fill('spa')
+    option = page.get_by_test_id('setting-holiday-country-option')
+    expect(option).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    option.click()
+    expect(country).to_have_value('Spain')
     save.click()
     expect(page.get_by_text('Holiday settings saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert _patches(stub)[-1] == {
