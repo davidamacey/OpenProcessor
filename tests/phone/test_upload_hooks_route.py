@@ -1,5 +1,6 @@
 """``POST /internal/phone/v1/upload_hooks`` over HTTP, offline: the wiring between tusd's request and the
-service (the forwarded ``Authorization`` header, the answer's shape, the contract and the default access).
+service (the forwarded ``Authorization`` header, the answer's shape and the contract). The production access
+behind the route is ``test_upload_access.py``.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 
 from src.routers.internal import phone as route
-from src.services.phone.upload_access import ClosedUploadAccess, get_upload_access
+from src.services.phone.upload_access import UploadPrincipal, get_upload_access
 
 
 HEADERS = {
@@ -44,23 +45,26 @@ async def _post(app: FastAPI, **kwargs: Any) -> httpx.Response:
         return await client.post('/internal/phone/v1/upload_hooks', **kwargs)
 
 
-@pytest.mark.asyncio
-async def test_with_no_accounts_on_the_line_every_creation_is_refused_closed() -> None:
-    assert isinstance(get_upload_access(), ClosedUploadAccess)
-    response = await _post(_app(), json=BODY, headers={'Authorization': 'Bearer op_a_b'})
+class _Access:
+    """An access whose principal a test sets; it owns nothing and has no bytes left."""
 
-    assert response.status_code == 200, 'tusd treats any non-2xx answer of a hook as a 500'
-    answer = response.json()
-    assert answer['RejectUpload'] is True
-    assert answer['HTTPResponse']['StatusCode'] == 401
-    assert json.loads(answer['HTTPResponse']['Body'])['detail']['error'] == 'credential_refused'
+    principal: UploadPrincipal | None = None
+
+    async def principal_of(self, _authorization: str | None) -> UploadPrincipal | None:
+        return self.principal
+
+    async def owns_library(self, _principal: UploadPrincipal, _project_id: uuid.UUID) -> bool:
+        return False
+
+    async def bytes_left(self, _principal: UploadPrincipal, _project_id: uuid.UUID) -> int:
+        return 0
 
 
 @pytest.mark.asyncio
 async def test_the_forwarded_authorization_header_reaches_the_access_check() -> None:
     seen: list[str | None] = []
 
-    class Access(ClosedUploadAccess):
+    class Access(_Access):
         async def principal_of(self, authorization: str | None) -> None:
             seen.append(authorization)
 
@@ -75,11 +79,8 @@ async def test_the_forwarded_authorization_header_reaches_the_access_check() -> 
 async def test_a_library_that_will_not_bind_is_refused_like_an_unknown_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.services.phone.upload_access import UploadPrincipal
-
-    class Access(ClosedUploadAccess):
-        async def principal_of(self, authorization: str | None) -> UploadPrincipal:
-            return UploadPrincipal(uuid.uuid4(), 1)
+    class Access(_Access):
+        principal = UploadPrincipal(uuid.uuid4(), 1)
 
     async def refuses(_request: Any, _slug: str) -> Any:
         raise HTTPException(404, 'no such project')

@@ -56,17 +56,12 @@ class StreamGuard:
 
 def guard_for(session_token: str | None, authorization: str | None) -> StreamGuard | None:
     """The guard of the credential a request carried, or ``None`` when it carried none."""
-    secret = None if authorization is None else _bearer_secret(authorization)
+    secret = None if authorization is None else credentials.bearer_secret(authorization)
     if secret is not None:
         return StreamGuard(lambda: _key_stands(secret))
     if session_token is not None:
         return StreamGuard(lambda: _session_stands(session_token))
     return None
-
-
-def _bearer_secret(authorization: str) -> str | None:
-    scheme, _, value = authorization.partition(' ')
-    return credentials.parse_api_key(value.strip()) if scheme.lower() == 'bearer' else None
 
 
 async def _session_stands(token: str) -> bool:
@@ -90,8 +85,6 @@ async def _key_stands(secret: str) -> bool:
     except (SQLAlchemyError, OSError) as exc:
         logger.warning('stream_guard_unreadable error=%s', type(exc).__name__)
         return False
-    if record is None or record.revoked_at is not None:
-        return False
-    if record.expires_at is not None and sessions.utc_now() >= record.expires_at:
+    if record is None or not credentials.key_is_live(record, sessions.utc_now()):
         return False
     return record.kind == 'service' or record.state == 'active'
