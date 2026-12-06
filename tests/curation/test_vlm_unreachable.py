@@ -88,6 +88,7 @@ class _Env:
         self.labelled: list[list[str]] = []
         self.outage_calls = 2
         self.fetch_exclude: list[list[str]] = []
+        self.cursor_seen: list[int] = []
         self.sleeps: list[float] = []
         self.stall_seen: list[str | None] = []
         self.stall_fn: Any = None
@@ -121,6 +122,8 @@ class _Env:
 
     async def _fetch(self, **kw: Any) -> list[str]:
         self.fetch_exclude.append(list(kw['exclude_ids']))
+        self.cursor_seen.append(kw['cursor'].after)
+        kw['cursor'].after = 99  # a poll that returns crops moves the cursor past them
         # Like the record: the crops are pending until a call labels them.
         return [] if self.done or set(kw['exclude_ids']) else ['c1', 'c2']
 
@@ -175,6 +178,18 @@ async def test_worker_backs_off_releases_and_resumes_when_the_endpoint_returns(
     # The stall reason is served while down and cleared afterwards.
     assert any(s and 'VLM endpoint unreachable' in s for s in env.stall_seen)
     assert env.stall_fn() is None
+
+
+@pytest.mark.asyncio
+async def test_a_chunk_released_unlabelled_makes_the_next_poll_start_from_the_first_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = _Env(monkeypatch)
+    await asyncio.wait_for(vlm_worker.run(_args()), 10)
+    # the first poll, and the polls after each of the two chunks the endpoint refused (released, so
+    # behind the cursor), start at 0; a poll after the labelled chunk keeps the cursor it moved
+    assert env.cursor_seen.count(0) >= 3
+    assert env.cursor_seen[-1] == 99
 
 
 @pytest.mark.asyncio

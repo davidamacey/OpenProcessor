@@ -33,7 +33,7 @@ TABLES = (
 _DATA_RIGHTS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
 PREVIOUS_HEAD = '0035_prints_books'
 ACCOUNTS = '0036_accounts'
-HEAD = '0054_vchord_indexes'  # chapters 14, 15 and 16 chain after 0036
+HEAD = '0055_query_indexes'  # chapters 14, 15 and 16 chain after 0036
 _FLOW = (
     "INSERT INTO auth_flows (kind, expires_at, return_to) VALUES ('passkey_sign_in', "
     "now() + interval '5 minutes', %s)"

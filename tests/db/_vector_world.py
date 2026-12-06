@@ -42,6 +42,7 @@ NEIGHBOUR_ROWS = 50_000
 NEIGHBOUR_PHOTOS = 250_000
 POOL = 1000
 SCRATCH_ROWS = 2000
+LATE_ROWS = 30_000
 
 
 @dataclass
@@ -144,22 +145,42 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
     )
 
 
-def _fill_world(pg: PgDatabase, project: uuid.UUID, rows: int, *, neighbour: bool = False) -> World:
+def _fill_world(
+    pg: PgDatabase,
+    project: uuid.UUID,
+    rows: int,
+    *,
+    neighbour: bool = False,
+    neighbour_first: bool = False,
+) -> World:
     """``rows`` items of ``project``, a vector for every item but every fifth, a box and a box vector
-    for each; the project's spaces are read after the seed, the tables analysed."""
+    for each; the project's spaces are read after the seed, the tables analysed.
+
+    ``neighbour_first`` seeds the other project's items BEFORE the project's: the project's keys are then
+    the later ones, as those of a project created after another are, and a walk of a global key that
+    filters by project reads the neighbour's whole range first. The vectors are then the project's only
+    (a neighbour has no spaces here)."""
     item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        if neighbour_first:
+            other = new_project_row(conn)
+            seed_items(conn, other, NEIGHBOUR_ROWS)
+            photos_only(conn, other, NEIGHBOUR_PHOTOS)
         seed_items(conn, project, rows)
         if neighbour:  # after the project, so its keys come first, as the plan tests were written
             other = new_project_row(conn)
             seed_items(conn, other, NEIGHBOUR_ROWS)
             photos_only(conn, other, NEIGHBOUR_PHOTOS)
+        mine = f"project_id = '{project}' AND " if neighbour_first else ''
         fill_vectors(
-            conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
+            conn,
+            item_space,
+            f'(SELECT * FROM item_state WHERE {mine}item_key % 5 <> 0)',
+            'x.item_key',
         )
         _seed_boxes(conn, project)
         fill_vectors(
-            conn, box_space, '(SELECT * FROM box_state WHERE box_key % 5 <> 0)', 'x.box_key'
+            conn, box_space, f'(SELECT * FROM box_state WHERE {mine}box_key % 5 <> 0)', 'x.box_key'
         )
         for space in (item_space, box_space):
             conn.execute(f'ANALYZE {space.vector_table}')
@@ -175,6 +196,18 @@ def search_world(pg: PgDatabase) -> World:
     changes its rows: a test that does asks for ``scratch_world``."""
     with service_env(pg):
         return _fill_world(pg, new_project(), ROWS, neighbour=True)
+
+
+@pytest.fixture(scope='module')
+def late_world(pg: PgDatabase) -> World:
+    """A project of ``LATE_ROWS`` items created AFTER another project's (its keys are the later ones), with
+    the vector tables vacuumed as a live table is, so an index-only scan sees the visibility map."""
+    with service_env(pg):
+        world = _fill_world(pg, new_project(), LATE_ROWS, neighbour_first=True)
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            for space in (world.item_space, world.box_space):
+                conn.execute(f'VACUUM ANALYZE {space.vector_table}')
+        return world
 
 
 @pytest.fixture

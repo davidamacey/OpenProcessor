@@ -110,21 +110,30 @@ _CLASSES = text(
     'AND pc.name <> ALL(CAST(:hidden AS text[])) ORDER BY pc.name LIMIT :n'
 )
 # the names of geo_places that start with the typed words, kept to those the library holds: the
-# probe names all four columns of ix_photo_places_filter
+# probe names all four columns of ix_photo_places_filter. The library's own places come first (a few
+# thousand rows through the project's index, once), then each is read from geo_places by its primary
+# key and tested against the typed words: the gazetteer (about 227,000 rows) is never scanned. Started
+# from geo_places, the planner scanned all of it for every keystroke (343 ms).
 _PLACES = (
+    'WITH mine AS MATERIALIZED (SELECT DISTINCT pp.geonames_id, pp.country_code, pp.admin1 '
+    'FROM photo_places pp WHERE pp.project_id = :project AND pp.geonames_id IS NOT NULL{kept}) '
     'SELECT g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin1_name '
-    'FROM geo_places g WHERE (g.ascii_name ILIKE :pattern OR g.name ILIKE :pattern) '
-    'AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.project_id = :project '
-    'AND pp.country_code = g.country_code AND pp.admin1 IS NOT DISTINCT FROM g.admin1_code '
-    'AND pp.geonames_id = g.geonames_id{kept}) '
+    'FROM mine m JOIN geo_places g ON g.geonames_id = m.geonames_id '
+    'AND g.country_code = m.country_code AND g.admin1_code IS NOT DISTINCT FROM m.admin1 '
+    'WHERE (g.ascii_name ILIKE :pattern OR g.name ILIKE :pattern) '
     'ORDER BY g.population DESC NULLS LAST, g.geonames_id LIMIT :n'
 )
+# The first-level regions the library holds, each named by the first row of its (country, code)
+# (``ix_geo_places_admin1``, the name :func:`library_place_reads.admin1_names` gives), then tested. The
+# country is cast to ``char(2)``, the type of ``geo_places.country_code``, so the index is the one compared.
 _ADMIN1 = (
-    'SELECT DISTINCT g.country_code, g.admin1_code, g.admin1_name FROM geo_places g '
-    'WHERE g.admin1_name ILIKE :pattern AND g.admin1_code IS NOT NULL '
-    'AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.project_id = :project '
-    'AND pp.country_code = g.country_code AND pp.admin1 = g.admin1_code{kept}) '
-    'ORDER BY g.admin1_name, g.country_code LIMIT :n'
+    'WITH mine AS MATERIALIZED (SELECT DISTINCT pp.country_code, pp.admin1 FROM photo_places pp '
+    'WHERE pp.project_id = :project AND pp.admin1 IS NOT NULL{kept}) '
+    'SELECT m.country_code, m.admin1 AS admin1_code, n.admin1_name FROM mine m '
+    'CROSS JOIN LATERAL (SELECT g.admin1_name FROM geo_places g '
+    'WHERE g.country_code = CAST(m.country_code AS char(2)) '
+    'AND g.admin1_code = m.admin1 AND g.admin1_name IS NOT NULL ORDER BY g.geonames_id LIMIT 1) n '
+    'WHERE n.admin1_name ILIKE :pattern ORDER BY n.admin1_name, m.country_code LIMIT :n'
 )
 _COUNTRIES = (
     'SELECT DISTINCT pp.country_code FROM photo_places pp WHERE pp.project_id = :project '

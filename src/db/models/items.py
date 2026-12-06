@@ -264,6 +264,8 @@ class Face(Base):
     __tablename__ = 'faces'
     __table_args__ = (
         UniqueConstraint('project_id', 'face_id', name='uq_faces_face_id'),
+        # revision 0055: a project's faces in key order (the unheld-face count walks them from a mark)
+        Index('ix_faces_project_key', 'project_id', 'face_key'),
         fk_index('faces', 'photo_key'),
         fk_index('faces', 'person_item_key', partial=True),
         # the cascade of a deleted video frame (chapter 14): its faces are found by this key

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain import job_states
 
@@ -93,6 +94,18 @@ class Job(Base):
             'ix_jobs_result_age', 'kind', 'finished_at', postgresql_where=text('result IS NOT NULL')
         ),
         Index('ix_jobs_queued', 'queued_at', postgresql_where=text("status = 'queued'")),
+        # revision 0055: the job gauges (``job_stats``) read the open jobs by kind and status, index-only
+        Index(
+            'ix_jobs_open',
+            'kind',
+            'status',
+            postgresql_include=['queued_at'],
+            postgresql_where=text("status IN ('queued', 'running', 'paused', 'interrupted')"),
+        ),
+        # revision 0055: the sweep of a system pause whose cause is gone (``jobs_reaper.select_system_paused``)
+        Index('ix_jobs_paused', 'updated_at', postgresql_where=text("status = 'paused'")),
+        # revision 0055: retention (the oldest finished rows) and the 24-hour failure gauge
+        Index('ix_jobs_finished_at', 'finished_at'),
         Index(
             'ix_jobs_interrupted',
             'updated_at',
@@ -267,3 +280,11 @@ class GpuReservation(Base):
     gpu_uuid: Mapped[str] = mapped_column(primary_key=True)
     holder_job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('jobs.id', ondelete='CASCADE'))
     reserved_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(Job.parent_job_id, partial=True)
+fk_index_on(StreamWorkerClaim.project_id)
+fk_index_on(Event.job_id, partial=True)
+fk_index_on(GpuReservation.holder_job_id)

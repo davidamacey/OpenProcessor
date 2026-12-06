@@ -187,14 +187,22 @@ async def count_filtered(
     cap: int,
 ) -> int:
     """How many subjects of ``target`` the filter keeps that have a vector in ``table``, counting
-    at most ``cap`` (a ``LIMIT`` inside the count, so a large scope is not counted in full)."""
+    at most ``cap`` (a ``LIMIT`` inside the count, so a large scope is not counted in full).
+
+    The vector is tested by a scalar subquery on the vector table's primary key (``subject_key``)
+    rather than by ``EXISTS``: an ``EXISTS`` is joined, and the planner joins it by a hash over a
+    sequential scan of the vector table, whose rows hold the vector inline (about 2.7 kB: a project of
+    76,000 items reads its 200 MB to answer one number, every two minutes in the cluster refresh and
+    on every photo search). A scalar subquery stays a filter: one probe of the key index per
+    candidate, an index-only scan that reads the heap only for the pages the visibility map does not
+    cover (PostgreSQL 18 docs: "Subquery Expressions", "Index-Only Scans and Covering Indexes")."""
     source, subject = _from(target)
     vec = checked_table(table)
     row = await session.execute(
         text(
             'SELECT count(*) FROM (SELECT 1 '  # nosec B608  validated name, bound values
             f'FROM {source} WHERE {_where(where, None)} '
-            f'AND EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
+            f'AND (SELECT true FROM {vec} v WHERE v.subject_key = {subject}) IS NOT NULL '
             'LIMIT :search_cap) c'
         ),
         {**params, 'search_project': project_id, 'flt_project': project_id, 'search_cap': cap},

@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
@@ -65,3 +66,9 @@ class RegionTextRun(Base):
     started_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
     created_by: Mapped[str]
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(RegionTextRun.job_id, partial=True)
+fk_index_on(RegionTextRun.profile_config_id, partial=True)

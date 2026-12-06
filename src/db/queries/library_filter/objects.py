@@ -39,27 +39,30 @@ RULE_FIELDS = (
 )
 
 
-# a photo's or video's classes by the name of the class each merged class rolls into (counted once per
-# class however many items or tracks hold it: the UNION drops a repeated name of one photo)
+# the classes of every photo or video of the project, by the name of the class each merged class rolls
+# into, as ONE set joined to the photos (``(project, photo, name)``; counted once per class however many
+# items or tracks hold it, by the facet's ``count(DISTINCT s.photo_key)``). It is not correlated: a
+# lateral subquery per photo ran its joins once per photo (12,000 loops, 6.1 s for a library of 12,000
+# photos); the set is read once and hash-joined, and the project scopes both ends of the join.
 _CLASSES_OF = (
-    'SELECT r.name AS name FROM items i '
+    'SELECT i.project_id, i.photo_key, r.name AS name FROM items i '
     'JOIN item_state st ON st.item_key = i.item_key '
-    'JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = st.class_id '
+    'JOIN project_classes pc ON pc.project_id = i.project_id AND pc.class_id = st.class_id '
     'JOIN project_classes r ON r.project_id = pc.project_id '
     'AND r.class_id = COALESCE(pc.merged_into, pc.class_id) '
-    'WHERE i.photo_key = s.photo_key AND NOT r.deprecated '
-    'UNION '
-    'SELECT r.name FROM video_object_tracks v '
+    'WHERE NOT r.deprecated '
+    'UNION ALL '
+    'SELECT v.project_id, v.photo_key, r.name FROM video_object_tracks v '
     'JOIN project_classes pc ON pc.project_id = v.project_id AND pc.name = v.class_name '
     'JOIN project_classes r ON r.project_id = pc.project_id '
     'AND r.class_id = COALESCE(pc.merged_into, pc.class_id) '
-    'WHERE v.photo_key = s.photo_key AND v.project_id = s.project_id AND NOT r.deprecated'
+    'WHERE NOT r.deprecated'
 )
 FACETS = {
     'class_name': FacetSpec(
         'oc.name',
         'oc.name',
-        f'CROSS JOIN LATERAL ({_CLASSES_OF}) oc',
+        f'JOIN ({_CLASSES_OF}) oc ON oc.project_id = s.project_id AND oc.photo_key = s.photo_key',
         'oc.name IS NOT NULL',
         distinct=True,
     )

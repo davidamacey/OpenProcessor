@@ -38,14 +38,18 @@ OP_JOBS_FAILED_24H = Gauge(
     multiprocess_mode='livemostrecent',
 )
 
+# The statuses are written into the text (constants of ``job_states``), not bound: the statements must imply
+# the predicate of ``ix_jobs_open`` (kind, status, with queued_at carried, where the status is one of
+# these), which the planner can prove only from constants. Both are index-only scans of the open rows.
+_OPEN = ', '.join(f"'{status}'" for status in STATUSES)
 _COUNTS = text(
-    'SELECT kind, status, count(*) AS n FROM jobs '
-    'WHERE status = ANY(:statuses) GROUP BY kind, status'
+    f'SELECT kind, status, count(*) AS n FROM jobs WHERE status IN ({_OPEN}) GROUP BY kind, status'  # nosec B608  constants of job_states
 )
 _OLDEST = text(
     'SELECT kind, extract(epoch FROM now() - min(queued_at)) AS age FROM jobs '
     "WHERE status = 'queued' GROUP BY kind"
 )
+# ``ix_jobs_finished_at``: the last day's finished rows, then the status test
 _FAILED = text(
     'SELECT kind, count(*) AS n FROM jobs '
     "WHERE status = 'failed' AND finished_at > now() - interval '24 hours' GROUP BY kind"
@@ -55,10 +59,7 @@ _FAILED = text(
 async def tick() -> dict[str, int]:
     """Read the three groupings in one transaction and set every gauge; the queued total."""
     async with async_session_factory()() as session, deployment_tx(session, 'job gauges'):
-        counts = {
-            (r.kind, r.status): int(r.n)
-            for r in (await session.execute(_COUNTS, {'statuses': list(STATUSES)}))
-        }
+        counts = {(r.kind, r.status): int(r.n) for r in (await session.execute(_COUNTS))}
         oldest = {r.kind: float(r.age) for r in (await session.execute(_OLDEST))}
         failed = {r.kind: int(r.n) for r in (await session.execute(_FAILED))}
     kinds = set(KINDS) | {kind for kind, _ in counts} | set(oldest) | set(failed)

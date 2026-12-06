@@ -51,7 +51,7 @@ ORDER BY created_at DESC LIMIT 1"""
 )
 
 
-# the primary key of photo_capture, newest first
+# the newest capture of the project: one probe of ``ix_photo_capture_project_key`` (project, photo key)
 _NEWEST_CAPTURE = text('SELECT max(photo_key) FROM photo_capture WHERE project_id = :p')
 
 

@@ -124,6 +124,9 @@ Index(
     ItemStateRow.updated_at.desc(),
     ItemStateRow.crop_id.desc(),
 )
+# revision 0055: a project's items in key order (the VLM work list's keyset, every ``ORDER BY item_key`` of
+# one project): the primary key walks every project's keys, and a project's rows are a fraction of them
+Index('ix_item_state_project_key', ItemStateRow.project_id, ItemStateRow.item_key)
 Index('ix_item_state_photo_rank', ItemStateRow.photo_key, ItemStateRow.rank, ItemStateRow.crop_id)
 Index(
     'ix_item_state_review_confidence',

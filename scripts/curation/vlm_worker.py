@@ -50,7 +50,7 @@ from scripts.curation._vlm_activity import (
     projects_with_active_vlm,
 )
 from scripts.curation.vlm_cli import parse_args
-from scripts.curation.vlm_pending import fetch_pending_ids
+from scripts.curation.vlm_pending import SweepCursor, fetch_pending_ids
 from scripts.curation.worker.crash import crash_on_unhandled_exception
 from src.config.project_context import bind_project
 from src.core.logging import configure_logging_from_settings
@@ -145,6 +145,8 @@ class _StreamWorker:
         # the same crop id.
         self.in_flight: set[tuple[str, str]] = set()
         self.in_flight_lock = asyncio.Lock()
+        # Where each project's next poll starts (by slug): the work already read is not read again.
+        self.cursors: dict[str, SweepCursor] = {}
         # Why the worker is making no progress (the VLM endpoint or the API does
         # not answer), or None. While ``backing_off`` the producer sleeps and the
         # consumers release their chunks untouched; when the sleep ends the next
@@ -176,6 +178,7 @@ class _StreamWorker:
                 scope_cache=self.scope_cache,
                 batch_size=n,
                 classifier_skip_conf=self.args.classifier_conf_skip,
+                cursor=self.cursors.setdefault(record.slug, SweepCursor()),
                 exclude_ids=exclude_ids,
             )
         # A chunk enqueued between the read of the in-flight set and the statement is still in it.
@@ -331,6 +334,7 @@ class _StreamWorker:
         self, consumer_id: int, client: httpx.AsyncClient, record: Any, chunk: list[str]
     ) -> None:
         t0 = time.monotonic()
+        labelled = False
         try:
             if self.backing_off:
                 return  # released untouched below; the producer's probe comes after the backoff
@@ -353,6 +357,7 @@ class _StreamWorker:
                 await asyncio.sleep(self.args.poll_interval)
                 return
             self._count_chunk(consumer_id, chunk, result, t0)
+            labelled = True
         except httpx.HTTPError as exc:
             print(f'[vlm-worker] consumer {consumer_id} HTTP error: {exc}')
             if isinstance(exc, httpx.TransportError):
@@ -363,6 +368,8 @@ class _StreamWorker:
             async with self.in_flight_lock:
                 for cid in chunk:
                     self.in_flight.discard((record.slug, cid))
+            if not labelled and (cursor := self.cursors.get(record.slug)) is not None:
+                cursor.rewind()  # a released chunk is behind the project's cursor: read the range again
             self.queue.task_done()
 
     async def consumer(self, consumer_id: int, client: httpx.AsyncClient) -> None:

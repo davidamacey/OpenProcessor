@@ -387,6 +387,8 @@ class GeoPlace(Base):
     at that town. No foreign key: the loader upserts the rows in chunks. Last, as ``ADD COLUMN`` puts it."""
 
 
+# revision 0055: the first name of a first-level region, by its (country, code)
+Index('ix_geo_places_admin1', GeoPlace.country_code, GeoPlace.admin1_code, GeoPlace.geonames_id)
 Index(
     'ix_geo_places_point',
     func.point(GeoPlace.lon, GeoPlace.lat),

@@ -132,7 +132,7 @@ SEGMENTS = {
         # the same keys, expects fewer rows than the page and sorts a hash join of the two
         # project indexes. Open for the gate's 10-million-row check: does it use
         # ix_photo_capture_taken there?
-        ('ix_photo_capture_taken', 'ix_photo_capture_project_id'),
+        ('ix_photo_capture_taken', 'ix_photo_capture_project_key'),
     ),
     'unlabeled_count': (
         _segment(

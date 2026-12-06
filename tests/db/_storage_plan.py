@@ -10,6 +10,7 @@ from __future__ import annotations
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _db_audit_plan as db_audit
 import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
@@ -138,10 +139,12 @@ FOREIGN_KEY_INDEXES = (
     }
 )  # fmt: skip
 
-# 0019 drops four of them (a project-leading index replaces each); 0010 still made them
-FOREIGN_KEY_INDEX_NAMES = {
-    f'ix_{t}_{c}' for t, c, _ in FOREIGN_KEY_INDEXES
-} - library.DROPPED_INDEXES
+# 0019 drops four of them (a project-leading index replaces each); 0010 still made them; 0055 drops one more
+FOREIGN_KEY_INDEX_NAMES = (
+    {f'ix_{t}_{c}' for t, c, _ in FOREIGN_KEY_INDEXES}
+    - library.DROPPED_INDEXES
+    - db_audit.DROPPED_INDEXES
+)
 
 # (table, column, referenced table, ON DELETE) as PostgreSQL stores it: c cascade, n set null,
 # a no action.
@@ -544,6 +547,7 @@ ALL_PLAIN_INDEXES = (
     )
     - DROPPED_INDEXES_0011
     - library.DROPPED_INDEXES
+    - db_audit.DROPPED_INDEXES
 )
 ALL_FOREIGN_KEYS = (
     FOREIGN_KEYS
