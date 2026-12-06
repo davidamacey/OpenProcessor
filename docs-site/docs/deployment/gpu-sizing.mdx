@@ -38,6 +38,17 @@ line; PE-Core is installed with the `curation` tier or as the library encoder. W
 4, keeps one instance of each model and the engine's smallest sizes. Its peak on a card held to 3.2 GiB free is
 measured in the test wave, and until then a 4 GB card is best effort.
 
+### Staged ingest on the `tiny` footprint
+
+On a card this small the detector, the library encoder, the faces and the text do not all fit in memory at
+once. A library on the `tiny` footprint therefore ingests **staged** (`OP_STAGED_INGEST=true`, the footprint's
+default): the photo is stored with its objects and its library vector, so it is findable at once, and its faces and
+text wait. The photo's face and text analysis are marked `pending`, and a follow-up reads them with the `faces` and
+`ocr` scopes of the [reprocess](../guides/reprocess.mdx), one pass at a time, loading only the models that pass
+needs. The follow-up starts when an ingest batch ends, and a periodic check starts it again for any `pending` rows left
+behind. Set `OP_STAGED_INGEST=false` to read everything in the ingest (a card that fits all models, which only a
+measurement grants). The other footprints ingest as before.
+
 The installer picks `full` only when the Triton card has **40 GB or more free**: the profile's
 models take 17,408 MiB and the frame engine (the decode and every model call, on the same card)
 about 6 GB more at its working sizes. A 24 or 32 GB Triton card gets `standard` (the Triton models

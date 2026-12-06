@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from src.config.footprint import staged_ingest
 from src.domain.processing_plan import PlanRequest, ResolvedPlan, resolve
 from src.services.curation.ingest_gpu_decode import crop_embed_spec, embed_spec
 from src.services.engine_inference import (
@@ -40,6 +41,9 @@ class IngestRecipe:
     """The branches the request asked for; ``None`` for a workspace project (its policy decides)."""
     library_values: LibraryValues = field(default_factory=LibraryValues)
     """The settings of the library the photos go to (the defaults for a workspace, which has no faces)."""
+    staged: bool = False
+    """Staged ingest (``OP_STAGED_INGEST``): a library's engine plan leaves the faces and the whole-photo text out and
+    its ledger rows wait ``pending`` for the ``faces`` and ``ocr`` scopes of the reprocess."""
 
     def runs(self, branch: Branch, *, default: bool) -> bool:
         """Whether ``branch`` runs: the plan's answer, or ``default`` when the recipe has no plan."""
@@ -48,7 +52,21 @@ class IngestRecipe:
     def runs_faces(self) -> bool:
         """Whether the engine plan has the face branches: face recognition is on for the library (the
         deployment's switch and the library's, :func:`faces_on`) and the request did not drop them."""
-        return faces_on(self.library_values) and self.runs('faces', default=True)
+        return (
+            faces_on(self.library_values) and self.runs('faces', default=True) and not self.staged
+        )
+
+    def runs_text(self) -> bool:
+        """Whether the engine plan has the whole-photo text branch: the request did not drop it and ingest is not staged."""
+        return self.runs('ocr', default=True) and not self.staged
+
+    def defers_faces(self) -> bool:
+        """Whether the faces wait for the reprocess: staged, and the faces would have been read."""
+        return self.staged and faces_on(self.library_values) and self.runs('faces', default=True)
+
+    def defers_text(self) -> bool:
+        """Whether the text waits for the reprocess: staged, and it would have been read."""
+        return self.staged and self.runs('ocr', default=True)
 
     @property
     def models(self) -> tuple[str, ...]:
@@ -60,7 +78,7 @@ def curation_recipe() -> IngestRecipe:
     """The recipe of every project but ``core``: branches from the project's policy; the encoders
     are the bound project's (a workspace's PE, a library's ``OP_CORE_ENCODER``), so the project
     must be bound."""
-    return IngestRecipe('curation_ingest', embed_spec(), crop_embed_spec())
+    return IngestRecipe('curation_ingest', embed_spec(), crop_embed_spec(), staged=staged_ingest())
 
 
 @dataclass(frozen=True)
@@ -104,5 +122,10 @@ def core_recipe(flags: CoreFlags, values: LibraryValues | None = None) -> Ingest
         )  # resolve() refuses an empty plan; a bare store is valid
     )
     return IngestRecipe(
-        'ingest_core', core_frame_embed_spec(), core_crop_embed_spec(), plan, values
+        'ingest_core',
+        core_frame_embed_spec(),
+        core_crop_embed_spec(),
+        plan,
+        values,
+        staged=staged_ingest(),
     )

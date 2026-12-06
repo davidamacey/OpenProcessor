@@ -526,7 +526,7 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         if recipe.runs_faces():
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
-        if recipe.runs('ocr', default=True):
+        if recipe.runs_text():
             branches.append('ocr')
             ocr = ocr_spec()
         if recipe.runs('signals', default=True):
@@ -626,7 +626,9 @@ async def run_engine_stage(
             width,
             height,
             faces_on=service.recipe.runs_faces(),
-            text_on=service.recipe.runs('ocr', default=True),
+            text_on=service.recipe.runs_text(),
+            faces_pending=service.recipe.defers_faces(),
+            text_pending=service.recipe.defers_text(),
         )
         if library
         else None,

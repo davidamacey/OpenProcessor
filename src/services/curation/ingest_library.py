@@ -34,6 +34,7 @@ from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.quality_signals import QualityValues, photo_quality
+from src.domain.staged_analysis import STAGED_REASON
 from src.domain.wire_ids import to_uuid, to_wire
 from src.services.engine_inference import (
     FACE_CONFIDENCE,
@@ -58,7 +59,7 @@ if TYPE_CHECKING:
 #: ledger row says ``failed``, no text rows are written and the ``photo_signals`` row holds NULL values.
 LIBRARY_BRANCHES = frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
-FaceStatus = Literal['done', 'failed', 'skipped']
+FaceStatus = Literal['done', 'failed', 'skipped', 'pending']
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class LibraryAnswer:
     text_reason: str | None = None
     """The engine's reason when the ``ocr`` branch was asked for and failed; ``None`` otherwise (``text``
     is then the lines, or ``None`` because no text branch was asked for)."""
+    text_pending: bool = False
+    """The text is left for the ``ocr`` scope of the reprocess (staged ingest): its ledger row is written ``pending``."""
     signals_failed: bool = False
     """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
     every value NULL and ``colours_read`` false, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
@@ -97,16 +100,19 @@ def library_answer(
     *,
     faces_on: bool,
     text_on: bool = True,
+    faces_pending: bool = False,
+    text_pending: bool = False,
 ) -> LibraryAnswer:
     """Read the faces and text of an engine answer whose frame is ``width`` x ``height`` pixels.
 
     A failed branch is a status, not an exception: the photo keeps its objects and the ledger
     records the failure. With ``faces_on`` false no face branch was asked for, and with ``text_on``
-    false no text branch was (the photo gets no text rows).
+    false no text branch was (the photo gets no text rows). ``faces_pending`` and ``text_pending`` say the part was
+    left for the reprocess (staged ingest): the ledger records ``pending``, not ``skipped``.
     """
     eng = Engine(answer, width, height)
     faces: dict[str, Any] | None = None
-    status: FaceStatus = 'skipped'
+    status: FaceStatus = 'pending' if faces_pending and not faces_on else 'skipped'
     reason: str | None = None
     if faces_on:
         reason = eng.branch_error('faces') or eng.branch_error('face_embed')
@@ -126,6 +132,7 @@ def library_answer(
         reason,
         _signals(eng),
         text_reason=text_reason or None,
+        text_pending=text_pending and not text_on,
         signals_failed=eng.branch_error('signals') is not None,
     )
 
@@ -257,6 +264,8 @@ def _text_rows(text: dict[str, Any], width: int, height: int) -> list[dict[str, 
 
 def _text_entry(photo: LibraryPhoto, analyser: int) -> LedgerEntry:
     """The ``text_reader`` row of a photo: what became of its whole-photo text in this ingest."""
+    if photo.answer.text_pending:
+        return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'pending', STAGED_REASON)
     if photo.answer.text is not None:
         return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'done')
     if photo.answer.text_reason:
@@ -315,6 +324,8 @@ def library_rows(
             reason = photo.answer.faces_reason if status == 'failed' else None
             if status == 'skipped':
                 reason = 'faces_disabled'
+            elif status == 'pending':
+                reason = STAGED_REASON
             ledger.append(
                 LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason)
             )

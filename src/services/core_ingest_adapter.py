@@ -227,7 +227,7 @@ class _Stats:
         self.texts: dict[int, tuple[int, str]] = {}
         self.near: dict[int, list[tuple[reads.PhotoName, float]]] = {}
         self.frame_vectors = recipe.runs('embed_frame', default=True)
-        self.ocr_ran = recipe.runs('ocr', default=True)
+        self.ocr_ran = recipe.runs_text()
 
 
 async def _read_stats(
