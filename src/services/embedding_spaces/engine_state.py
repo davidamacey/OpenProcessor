@@ -15,7 +15,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.domain.embedding_spaces import EmbeddingSpaceError
-from src.services.models.model_readiness import models_not_ready
+from src.services.models.model_readiness import unserved_models
+from src.services.models.model_wait import load_unloaded_models
 from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
 
@@ -30,7 +31,9 @@ RETRY_AFTER_S = 15
 
 
 async def require_loaded(names: Sequence[str]) -> None:
-    """Raise unless every Triton model in ``names`` is READY right now.
+    """Raise unless every Triton model in ``names`` is READY right now, or, under
+    ``OP_TRITON_ON_DEMAND``, loadable: a model Triton holds unloaded is loaded here (the same
+    rule as ``/ready``, ``src.services.models.model_readiness.unserved_models``).
 
     Raises:
         EmbeddingSpaceError: ``embedding_model_loading`` (503, ``Retry-After``) when a model is
@@ -48,8 +51,10 @@ async def require_loaded(names: Sequence[str]) -> None:
         raise EmbeddingSpaceError(
             'embedding_model_unavailable', msg, status=503, retry_after=RETRY_AFTER_S
         ) from exc
-    bad = models_not_ready(index, wanted)
+    bad, unloaded = unserved_models(index, wanted)
     if not bad:
+        if unloaded:
+            await load_unloaded_models(unloaded)
         return
     described = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)
     if all(b['state'] in TRANSITIONAL_STATES for b in bad):

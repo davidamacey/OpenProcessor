@@ -43,10 +43,8 @@ from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
 from src.services.models.model_readiness import (
     UNLOADED_REASON,
-    models_not_ready,
-    models_unloaded,
-    on_demand_model_names,
     required_model_names,
+    unserved_models,
 )
 from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
@@ -156,17 +154,14 @@ def will_not_load(state: str, reason: str) -> bool:
 async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
     """One repository-index read, bounded; an unreachable server is "waiting", never "ready"."""
     required = required_model_names()
-    on_demand = on_demand_model_names(required)
     try:
         index = await asyncio.wait_for(
             TritonControlService().get_repository_index(), timeout=timeout_s
         )
     except (UpstreamError, TimeoutError) as exc:
         return ModelsState(len(required), unreadable=type(exc).__name__)
-    waiting = tuple(models_not_ready(index, required, on_demand))
-    held = {m['name'] for m in waiting}
-    unloaded = tuple(n for n in models_unloaded(index, on_demand) if n not in held)
-    return ModelsState(len(required), waiting, unloaded=unloaded)
+    waiting, unloaded = unserved_models(index, required)
+    return ModelsState(len(required), tuple(waiting), unloaded=tuple(unloaded))
 
 
 async def load_unloaded_models(names: Sequence[str]) -> None:

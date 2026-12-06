@@ -76,6 +76,8 @@ it fails.
 required model only has to be in Triton's repository and loadable (loaded, or unloaded). A model
 that is missing from the repository, or failed to load, still keeps `/ready` red. The body of
 `/ready` lists the loadable models as `services.models.loadable`, and `./openprocessor start` does
-not wait for them.
+not wait for them. The same rule applies when you switch the library encoder (`OP_CORE_ENCODER`) and
+when you start a reindex: a built engine that is only unloaded is accepted (the reindex loads it),
+while a missing or failed one still refuses.
 
 The old `OP_LOAD_PROFILE` setting is refused at start: replace it with the two settings above.

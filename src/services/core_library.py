@@ -35,7 +35,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Targe
 from src.services.core_encoder import CoreEncoder, core_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
-from src.services.models.model_readiness import active_core_models, models_not_ready
+from src.services.models.model_readiness import active_core_models, unserved_models
 from src.services.models.triton_control import TritonControlService
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.store import create_with_default_spaces, versions_of_encoder
@@ -160,7 +160,8 @@ async def _require_engines_ready(encoder: CoreEncoder) -> None:
     A default install holds only the ``config.pbtxt`` of the MobileCLIP models until
     ``./openprocessor models install --only mobileclip`` builds them; a switch accepted without
     them leaves every embed and ingest answering 503. Read from Triton's repository index
-    (``POST v2/repository/index``), so an engine that is on disk but not loaded is refused too.
+    (``POST v2/repository/index``), so an engine that is built but fails to load is refused. With ``OP_TRITON_ON_DEMAND`` an engine
+    that is only unloaded passes (the rule of ``/ready``): the first call loads it.
     An unreachable Triton refuses as well: the switch cannot be shown safe.
     """
     wanted = active_core_models()
@@ -172,7 +173,7 @@ async def _require_engines_ready(encoder: CoreEncoder) -> None:
             f'models {", ".join(wanted)} cannot be shown ready ({exc.reason})'
         )
         raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503) from exc
-    bad = models_not_ready(index, wanted)
+    bad, _unloaded = unserved_models(index, wanted)
     if not bad:
         return
     names = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)

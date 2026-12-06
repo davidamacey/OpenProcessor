@@ -124,3 +124,48 @@ def test_the_refusal_carries_retry_after_on_the_wire() -> None:
         'detail': {'error': 'embedding_model_loading', 'message': 'still loading'}
     }
     assert 'Retry-After' not in client.get('/plain').headers
+
+
+@pytest.fixture
+def on_demand(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'yolo11_small_trt_end2end')
+    loaded: list[list[str]] = []
+
+    async def load(names: Any) -> None:
+        loaded.append(list(names))
+
+    monkeypatch.setattr(engine_state, 'load_unloaded_models', load)
+    return loaded
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_model_is_loaded_when_on_demand_is_on(
+    monkeypatch: pytest.MonkeyPatch, on_demand: list[list[str]]
+) -> None:
+    _serve(monkeypatch, [_index('READY', 'UNAVAILABLE', reason='unloaded')])
+    await engine_state.require_loaded(NAMES)
+    assert on_demand == [[NAMES[1]]]
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_model_refuses_when_on_demand_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
+    _serve(monkeypatch, [_index('READY', 'UNAVAILABLE', reason='unloaded')])
+    with pytest.raises(EmbeddingSpaceError):
+        await engine_state.require_loaded(NAMES)
+
+
+@pytest.mark.asyncio
+async def test_missing_and_failed_models_refuse_even_on_demand(
+    monkeypatch: pytest.MonkeyPatch, on_demand: list[list[str]]
+) -> None:
+    _serve(monkeypatch, [_index('READY', 'UNAVAILABLE', reason='failed to load')])
+    with pytest.raises(EmbeddingSpaceError):
+        await engine_state.require_loaded(NAMES)
+    _serve(monkeypatch, [[]])
+    with pytest.raises(EmbeddingSpaceError):
+        await engine_state.require_loaded(NAMES)
+    assert on_demand == []
