@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -269,3 +270,10 @@ class ProjectionState(Base):
     fitted_at: Mapped[dt.datetime]
     reducer_storage_key: Mapped[str | None]
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('jobs.id', ondelete='SET NULL'))
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(ConfigDocument.cloned_from_id, partial=True)
+fk_index_on(ProjectionState.job_id, partial=True)
+fk_index_on(ConfigActivation.config_id)

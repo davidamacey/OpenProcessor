@@ -31,7 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
-from src.db.models.storage_common import fk_index
+from src.db.models.storage_common import fk_index, fk_index_on
 from src.db.types import NOW, UUIDV7, check, in_list
 from src.domain import near_dup as vocab
 
@@ -249,3 +249,13 @@ class HoldoutNearDupMove(Base):
         ForeignKey('near_dup_runs.id', ondelete='SET NULL')
     )
     moved_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(NearDupPending.claimed_by_job_id, partial=True)
+fk_index_on(NearDupRun.profile_config_id, partial=True)
+fk_index_on(NearDupRun.parent_run_id, partial=True)
+fk_index_on(NearDupRun.job_id, partial=True)
+fk_index_on(HoldoutNearDupMove.freeze_id, partial=True)
+fk_index_on(HoldoutNearDupMove.run_id, partial=True)

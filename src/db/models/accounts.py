@@ -26,6 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Text, Uuid
 
 from src.db.base import Base
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain import access
 
@@ -397,3 +398,9 @@ class AuditEvent(Base):
     ip: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str] = mapped_column(server_default='')
     detail: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(ApiKey.project_id, partial=True)
+fk_index_on(AuthFlow.session_key, partial=True)

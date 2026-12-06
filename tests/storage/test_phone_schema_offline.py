@@ -75,7 +75,7 @@ def test_the_revision_chains_on_the_head_it_was_read_against_and_is_the_one_head
     }
     assert module.down_revision == BASE_HEAD
     assert module.down_revision in named
-    assert code_head() == '0052_ui_preferences'  # the catch-up of installs follows it
+    assert code_head() == '0055_query_indexes'  # the catch-up of installs follows it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

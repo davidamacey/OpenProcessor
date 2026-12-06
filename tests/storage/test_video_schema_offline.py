@@ -76,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0052_ui_preferences', (
+    assert code_head() == '0055_query_indexes', (
         'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
     )
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
@@ -616,7 +616,7 @@ def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
     assert module.down_revision == '0037_library_video'
     assert len(module.revision) <= 32
     assert (
-        code_head() == '0052_ui_preferences'
+        code_head() == '0055_query_indexes'
     )  # chapter 16 chains 0039 after it, then the 0040 catch-up
 
 

@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
-from src.db.models.storage_common import fk_index
+from src.db.models.storage_common import fk_index, fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
@@ -240,3 +240,19 @@ class HoldoutFreeze(Base):
         ForeignKey('near_dup_runs.id', ondelete='SET NULL')
     )
     moved_by_near_dup: Mapped[int] = mapped_column(Integer, server_default='0')
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(CombineRun.target_project_id)
+fk_index_on(DatasetUpload.extract_job_id, partial=True)
+fk_index_on(DatasetUpload.project_id)
+fk_index_on(IngestSourceFile.job_id, partial=True)
+fk_index_on(CombineSource.source_project_id, partial=True)
+fk_index_on(DatasetImport.undo_job_id, partial=True)
+fk_index_on(DatasetImport.project_id)
+fk_index_on(DatasetImport.upload_id, partial=True)
+fk_index_on(HoldoutFreeze.near_dup_item_run_id, partial=True)
+fk_index_on(HoldoutFreeze.project_id)
+fk_index_on(HoldoutFreeze.near_dup_image_run_id, partial=True)
+fk_index_on(LabelOperation.job_id, partial=True)

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _db_audit_plan as db_audit
 import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
@@ -414,6 +415,11 @@ NAMED_CHECKS |= graph.NAMED_CHECKS
 FUNCTIONS |= graph.FUNCTIONS
 POLICIES |= graph.POLICIES
 FOREIGN_KEYS |= graph.FOREIGN_KEYS
+
+# 0055: the indexes of the database query audit (foreign keys, work lists, job gauges); one is replaced
+PARTIAL_INDEXES |= db_audit.PARTIAL_INDEXES
+PLAIN_INDEXES |= db_audit.PLAIN_INDEXES
+PLAIN_INDEXES -= db_audit.DROPPED_INDEXES
 
 
 @pytest.fixture(scope='module')

@@ -106,7 +106,11 @@ LATER_COLUMNS = {'users': ('ui_preferences',)}  # 0052_ui_preferences
 LATER_CHECKS = {'users': {'ui_preferences'}}
 
 # indexes of these tables a later revision adds (the model carries them, this revision does not build them)
-LATER_INDEXES = {'users': {'ix_users_active_name'}}  # 0038_sharing, S19: the people search
+LATER_INDEXES = {
+    'users': {'ix_users_active_name'},  # 0038_sharing, S19: the people search
+    'api_keys': {'ix_api_keys_project_id'},  # 0055_query_indexes: the foreign keys without an index
+    'auth_flows': {'ix_auth_flows_session_key'},
+}
 
 POLICIES = {
     ('users', 'p_users_user'), ('user_sessions', 'p_user_sessions_user'),
@@ -152,7 +156,7 @@ def test_the_revision_chains_on_the_single_head_before_it() -> None:
     }
     assert module.down_revision == '0035_prints_books'
     assert module.down_revision in named
-    assert code_head() == '0052_ui_preferences'  # chapters 14 and 16 chain after it
+    assert code_head() == '0055_query_indexes'  # chapters 14 and 16 chain after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

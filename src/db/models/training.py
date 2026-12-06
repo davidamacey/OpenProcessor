@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
-from src.db.models.storage_common import fk_index, project_column
+from src.db.models.storage_common import fk_index, fk_index_on, project_column
 from src.db.types import EMPTY_ARRAY, NOW, UUIDV7, check, in_list
 
 
@@ -203,3 +203,17 @@ class BakeoffRun(Base):
     models: Mapped[Any] = mapped_column(JSONB)
     results_storage_key: Mapped[str | None]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(BakeoffRun.project_id)
+fk_index_on(DatasetExport.job_id, partial=True)
+fk_index_on(DatasetExport.project_id)
+fk_index_on(TrainingRun.project_id)
+fk_index_on(ModelEngine.model_id)
+fk_index_on(ModelEngine.build_job_id, partial=True)
+fk_index_on(ModelShare.consumer_project_id)
+fk_index_on(Promotion.job_id, partial=True)
+fk_index_on(Promotion.model_id)
+fk_index_on(Promotion.project_id)

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
@@ -311,3 +312,11 @@ class VlmUsageHourly(Base):
     prompt_tokens: Mapped[int] = mapped_column(BigInteger, server_default='0')
     completion_tokens: Mapped[int] = mapped_column(BigInteger, server_default='0')
     usage_missing: Mapped[int] = mapped_column(BigInteger, server_default='0')
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(VlmUsageHourly.endpoint_config_id)
+fk_index_on(AssistLoopRun.preset_config_id, partial=True)
+fk_index_on(AssistLoopNode.label_op_id, partial=True)
+fk_index_on(AssistLoopReview.label_op_id, partial=True)

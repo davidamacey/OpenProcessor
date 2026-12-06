@@ -24,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
+from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain import clustering_vocab as vocab
 
@@ -287,3 +288,19 @@ class ClusterBackendValidation(Base):
     passed: Mapped[bool] = mapped_column(Boolean)
     validated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     validated_by: Mapped[str]
+
+
+# revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
+# up, each by its own index instead of a scan of this table
+fk_index_on(ClusterActivationEvent.project_id)
+fk_index_on(ClusterCalibration.project_id)
+fk_index_on(ClusterPartition.calibration_id, partial=True)
+fk_index_on(ClusterPartition.job_id, partial=True)
+fk_index_on(ClusterPartition.profile_config_id, partial=True)
+fk_index_on(ClusterPartition.parent_partition_id, partial=True)
+fk_index_on(ClusterActivation.serving_partition_id)
+fk_index_on(ClusterActivation.pending_partition_id, partial=True)
+fk_index_on(ClusterIdentity.last_partition_id, partial=True)
+fk_index_on(ClusterIdentity.project_id)
+fk_index_on(ClusterIdentity.first_partition_id, partial=True)
+fk_index_on(PartitionCluster.cluster_uid)

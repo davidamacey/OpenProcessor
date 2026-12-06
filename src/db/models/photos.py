@@ -206,7 +206,9 @@ class PhotoCapture(Base):
 
     __tablename__ = 'photo_capture'
     __table_args__ = (
-        fk_index('photo_capture', 'project_id'),
+        # revision 0055: ``max(photo_key)`` of a project (the report's newest capture) and the project's foreign
+        # key in one: it replaces ``ix_photo_capture_project_id``
+        Index('ix_photo_capture_project_key', 'project_id', 'photo_key'),
         check('position_pair', '(lat IS NULL) = (lon IS NULL)'),
         check('projection', 'projection IS NULL OR ' + in_list('projection', PHOTO_PROJECTIONS)),
         check('hdr_kind', 'hdr_kind IS NULL OR ' + in_list('hdr_kind', HDR_KINDS)),

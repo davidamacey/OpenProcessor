@@ -186,8 +186,8 @@ _LAST_FULL_RUN = text(
     "WHERE project_id = :p AND kind = :kind AND status IN ('completed', 'completed_with_errors') "
     'ORDER BY created_at DESC LIMIT 1'
 )
-# Faces newer than a mark that no person holds, counted to :cap (the faces primary key from the mark
-# on, the project's rows by filter; the face_state primary key per candidate).
+# Faces newer than a mark that no person holds, counted to :cap (``ix_faces_project_key``: the project's
+# faces from the mark on, no other project's; the face_state primary key per candidate).
 _UNHELD_SINCE = text(
     f'SELECT count(*) FROM (SELECT 1 FROM {UNHELD_FACES} AND f.face_key > :mark '  # nosec B608  constant fragment
     'ORDER BY f.face_key LIMIT :cap) AS bounded'
