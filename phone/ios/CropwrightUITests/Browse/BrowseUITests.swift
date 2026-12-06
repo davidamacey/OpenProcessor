@@ -47,7 +47,7 @@ final class BrowseUITests: CropwrightUITestCase {
   }
 
   func testViewerTogglesTheHeartShowsTheOriginalAndTheInfo() {
-    let app = launch(stubTabs("full"))
+    let app = launch(stubTabs("full", ["-stub-cellular"]))
     XCTAssertTrue(firstTile(app).waitForExistence(timeout: 30))
     firstTile(app).tap()
     let heart = app.buttons["viewer.favourite"]
@@ -59,7 +59,7 @@ final class BrowseUITests: CropwrightUITestCase {
     wait(for: [marked], timeout: 15)
     let original = app.buttons["viewer.original"]
     XCTAssertTrue(original.waitForExistence(timeout: 15), "the original is offered")
-    XCTAssertTrue(original.label.hasPrefix("Show original"), "with its size once known: \(original.label)")
+    XCTAssertTrue(original.label.hasPrefix("Show HDR original"), "with its size once known: \(original.label)")
     original.tap()
     waitUntilGone(original)
     app.buttons["viewer.info"].tap()

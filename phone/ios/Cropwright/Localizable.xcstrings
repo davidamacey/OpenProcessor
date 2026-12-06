@@ -112,6 +112,39 @@
         }
       }
     },
+    "Apple Intelligence is turned off in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence is turned off in Settings."
+          }
+        }
+      }
+    },
+    "Apple's on-device model is still getting ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple's on-device model is still getting ready."
+          }
+        }
+      }
+    },
+    "Apple's on-device model suggests memory titles. Your library uses one only when you choose it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple's on-device model suggests memory titles. Your library uses one only when you choose it."
+          }
+        }
+      }
+    },
     "Backed up": {
       "extractionState": "manual",
       "localizations": {
@@ -486,6 +519,17 @@
         }
       }
     },
+    "HDR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDR"
+          }
+        }
+      }
+    },
     "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.": {
       "extractionState": "manual",
       "localizations": {
@@ -673,6 +717,28 @@
         }
       }
     },
+    "Show HDR original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show HDR original"
+          }
+        }
+      }
+    },
+    "Show HDR original (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show HDR original (%@)"
+          }
+        }
+      }
+    },
     "Show more": {
       "extractionState": "manual",
       "localizations": {
@@ -746,6 +812,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Storage on this iPhone"
+          }
+        }
+      }
+    },
+    "Suggest memory titles on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest memory titles on this iPhone"
           }
         }
       }
@@ -882,6 +959,17 @@
         }
       }
     },
+    "This iPhone cannot run Apple's on-device model.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone cannot run Apple's on-device model."
+          }
+        }
+      }
+    },
     "This iPhone has no albums of its own.": {
       "extractionState": "manual",
       "localizations": {
@@ -948,6 +1036,17 @@
         }
       }
     },
+    "This photo is shown in high dynamic range": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo is shown in high dynamic range"
+          }
+        }
+      }
+    },
     "This server does not offer sign-in yet.": {
       "extractionState": "manual",
       "localizations": {
@@ -966,6 +1065,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "This server is ready for you."
+          }
+        }
+      }
+    },
+    "Title drafts need iOS 26 or later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title drafts need iOS 26 or later."
+          }
+        }
+      }
+    },
+    "Titles": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titles"
           }
         }
       }

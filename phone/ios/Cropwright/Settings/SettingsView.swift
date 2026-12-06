@@ -101,6 +101,8 @@ private struct SettingsForm: View {
         Text("Both are off until you switch them on.")
       }
 
+      TitleDraftSection(defaults: model.environment.defaults)
+
       Section {
         Button("Sign out", role: .destructive) { confirmingSignOut = true }
           .accessibilityIdentifier("settings.signout")

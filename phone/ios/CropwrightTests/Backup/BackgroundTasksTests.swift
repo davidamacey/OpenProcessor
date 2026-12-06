@@ -15,7 +15,8 @@ import Testing
     let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
     #expect(
       Set(permitted ?? []) == [
-        BackgroundScheduler.refresh, BackgroundScheduler.fullScan, BackgroundScheduler.nowPrefix + "*",
+        BackgroundScheduler.refresh, BackgroundScheduler.fullScan, BackgroundScheduler.reading,
+        BackgroundScheduler.nowPrefix + "*",
       ])
     #expect(BackgroundScheduler.nowPrefix.hasPrefix(Bundle.main.bundleIdentifier ?? "-"))
     let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]

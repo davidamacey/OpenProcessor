@@ -8,17 +8,25 @@ import SwiftUI
 @Observable
 final class ViewerModel {
   let hub: LibraryHub
+  let hdr: HdrContext
   private(set) var ids: [String]
   var current: String?
   private(set) var photo: Photo?
   private(set) var issue: String?
   private var details: [String: PhotoInfo] = [:]
 
-  init(hub: LibraryHub, ids: [String], start: String) {
+  init(hub: LibraryHub, ids: [String], start: String, hdr: HdrContext = .live()) {
     self.hub = hub
+    self.hdr = hdr
     self.ids = ids
     current = start
-    photo = try? hub.reader.photo(imageId: start)
+    photo = read(start)
+  }
+
+  /// The store's row of a photo (in stub mode with a sample, read as the sample's HDR kind).
+  func read(_ imageId: String) -> Photo? {
+    guard let held = try? hub.reader.photo(imageId: imageId) else { return nil }
+    return hdr.stub?.photo(held) ?? held
   }
 
   var isEmpty: Bool { ids.isEmpty }
@@ -31,7 +39,7 @@ final class ViewerModel {
     guard let index = position else { return }
     let around = ids[max(0, index - 2)...min(ids.count - 1, index + 2)]
     for imageId in around where !hub.holdsPhoto(imageId) { remove(imageId) }
-    if let current, let fresh = try? hub.reader.photo(imageId: current) { photo = fresh }
+    if let current, let fresh = read(current) { photo = fresh }
   }
 
   func remove(_ imageId: String) {
@@ -40,7 +48,7 @@ final class ViewerModel {
     details[imageId] = nil
     guard current == imageId else { return }
     current = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
-    photo = current.flatMap { try? hub.reader.photo(imageId: $0) }
+    photo = current.flatMap { read($0) }
   }
 
   /// The heart: the server first, then the phone's copy (the core does both).

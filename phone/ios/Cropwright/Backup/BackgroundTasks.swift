@@ -14,6 +14,8 @@ enum BackgroundScheduler {
   static let bundle = Bundle.main.bundleIdentifier ?? "cropwright"
   static let refresh = bundle + ".backup.refresh"
   static let fullScan = bundle + ".backup.scan"
+  /// The on-device readings (title drafts): a processing task on external power.
+  static let reading = bundle + ".phone.read"
   /// Back up now runs under a fresh identifier each time (registering one twice ends the app); Info.plist
   /// permits them all with the wildcard `<prefix>*`.
   static let nowPrefix = bundle + ".backup.now."
@@ -30,6 +32,10 @@ enum BackgroundScheduler {
       let system = SystemTask(task)
       MainActor.assumeIsolated { run(system, .fullScan) }
     }
+    _ = BGTaskScheduler.shared.register(forTaskWithIdentifier: reading, using: .main) { task in
+      let system = SystemTask(task)
+      MainActor.assumeIsolated { runReading(system) }
+    }
   }
 
   /// Asks for the next refresh and the next full scan (a request for a task already waiting replaces it).
@@ -41,6 +47,22 @@ enum BackgroundScheduler {
     scan.requiresNetworkConnectivity = true
     scan.requiresExternalPower = true
     try? BGTaskScheduler.shared.submit(scan)
+    let read = BGProcessingTaskRequest(identifier: reading)
+    read.requiresNetworkConnectivity = true
+    read.requiresExternalPower = true
+    try? BGTaskScheduler.shared.submit(read)
+  }
+
+  private static func runReading(_ task: SystemTask) {
+    schedule()
+    guard let core = BackupCenter.shared.core, let defaults = BackupCenter.shared.defaults else {
+      return task.complete(success: true)
+    }
+    let cancel = CancelToken()
+    task.onExpiration { cancel.cancel() }
+    Task {
+      task.complete(success: await ReadingTask.run(core: core, defaults: defaults, cancel: cancel))
+    }
   }
 
   private static func run(_ task: SystemTask, _ trigger: BackupTrigger) {
@@ -149,6 +171,8 @@ final class BackupCenter {
   static let shared = BackupCenter()
 
   private(set) var controller: BackupController?
+  private(set) var core: Core?
+  private(set) var defaults: UserDefaults?
   @ObservationIgnored private var session: UploadSession?
   @ObservationIgnored private var attached: ObjectIdentifier?
   @ObservationIgnored private var eventsFinished: (() -> Void)?
@@ -162,6 +186,8 @@ final class BackupCenter {
       session?.cancelAll()
       session = nil
       controller = nil
+      self.core = nil
+      defaults = nil
       attached = nil
       return
     }
@@ -171,12 +197,7 @@ final class BackupCenter {
     let backup = core.backup()
     let data = environment.paths.data(for: library)
     let describeQueue = DescribeQueue(folder: data)
-    let reader: any LibraryReader & LibraryHistory & ResourceWriter
-    if let stub = environment.stub {
-      reader = StubLibrary(stub: stub, arguments: ProcessInfo.processInfo.arguments)
-    } else {
-      reader = PhotoKitLibrary()
-    }
+    let reader = Self.library(environment)
     let exporter = ResourceExporter(
       writer: reader,
       folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
@@ -205,8 +226,15 @@ final class BackupCenter {
         device: DeviceFacts(
           name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion)))
     attached = ObjectIdentifier(core)
+    self.core = core
+    defaults = environment.defaults
     watchForeground()
     if environment.stub == nil { BackgroundScheduler.schedule() }
+  }
+
+  private static func library(_ environment: AppEnvironment) -> any LibraryReader & LibraryHistory & ResourceWriter {
+    guard let stub = environment.stub else { return PhotoKitLibrary() }
+    return StubLibrary(stub: stub, arguments: ProcessInfo.processInfo.arguments)
   }
 
   /// The system relaunched or woke the app for the upload session's events; `completion` is called on

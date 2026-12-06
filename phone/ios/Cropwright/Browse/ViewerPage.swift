@@ -36,16 +36,20 @@ final class PageModel {
   let standIn: UIImage?
   private(set) var preview: Preview = .loading
   private(set) var original: UIImage?
+  private(set) var hdrPlan: HdrOriginalPlan = .standard
+  let liveText = LiveTextModel()
   private(set) var transfer: Transfer = .idle
   private(set) var player: AVPlayer?
   private(set) var sizeBytes: UInt64?
   private let viewer: ViewerModel
+  private let hdr: HdrContext
   private var token = CancelToken()
 
   init(viewer: ViewerModel, imageId: String) {
     self.viewer = viewer
     self.imageId = imageId
-    let held = try? viewer.hub.reader.photo(imageId: imageId)
+    hdr = viewer.hdr
+    let held = viewer.read(imageId)
     photo = held
     standIn = viewer.hub.loader.cached(imageId, .thumbnail) ?? PictureMaking.placeholder(held?.thumbhash)
   }
@@ -64,9 +68,29 @@ final class PageModel {
     sizeBytes = try? await viewer.info(for: imageId).fileSizeBytes
   }
 
+  /// The viewer shows this page: whether the person is on it now (Live Text waits for the pause).
+  var isCurrent: Bool { viewer.current == imageId }
+
+  /// The picture Live Text reads: the stored original once shown, else the preview.
+  var analysable: UIImage? {
+    if let original { return original }
+    if case .ready(let image) = preview { return image }
+    return nil
+  }
+
+  /// Whether the picture on screen is high dynamic range (what the decoder made of the file, not a claim).
+  var showsHdr: Bool { original?.isHighDynamicRange == true }
+
+  /// An HDR photo on a free network shows its stored original by itself; on a metered one the button asks first.
+  func planOriginal() async {
+    hdrPlan = HdrPolicy.plan(for: photo?.hdrKind, link: await hdr.link.cost())
+    if hdrPlan == .load, original == nil { await showOriginal() }
+  }
+
   func showOriginal() async {
     guard let file = await download(.original) else { return }
-    original = await PictureMaking.downsampled(path: file.path)
+    if photo?.hdrKind?.isHdr == true { original = await HdrDecoding.decode(path: file.path) }
+    if original == nil { original = await PictureMaking.downsampled(path: file.path) }
     if original == nil { transfer = .failed(String(localized: "This picture could not be read.")) }
   }
 
@@ -91,6 +115,7 @@ final class PageModel {
   }
 
   private func download(_ part: MediaPart) async -> OriginalFile? {
+    if let stub = hdr.stub, part == .original { return stub.file() }
     token = CancelToken()
     transfer = .running(nil)
     let relay = ProgressRelay { [weak self] done, total in
@@ -116,6 +141,12 @@ final class PageModel {
   }
 }
 
+/// What restarts a page's Live Text wait: arriving on or leaving the page, and a new picture on it.
+private struct LiveTextTrigger: Hashable {
+  let current: Bool
+  let picture: ObjectIdentifier?
+}
+
 struct ViewerPage: View {
   @State private var page: PageModel
 
@@ -126,6 +157,7 @@ struct ViewerPage: View {
   var body: some View {
     ZStack(alignment: .bottom) {
       picture
+        .overlay(alignment: .topLeading) { hdrBadge }
       controls
         .padding()
         .frame(maxWidth: .infinity)
@@ -133,6 +165,11 @@ struct ViewerPage: View {
     }
     .task { await page.loadPreview() }
     .task { await page.loadSize() }
+    .task { await page.planOriginal() }
+    .task(id: LiveTextTrigger(current: page.isCurrent, picture: page.analysable.map(ObjectIdentifier.init))) {
+      guard page.isCurrent, let image = page.analysable else { return }
+      await page.liveText.settle(on: image)
+    }
     .onDisappear { page.leave() }
   }
 
@@ -151,12 +188,21 @@ struct ViewerPage: View {
   }
 
   private func still(_ image: UIImage) -> some View {
-    Image(uiImage: image)
-      .resizable()
-      .scaledToFit()
+    StillImage(image: image, label: page.photo?.alt ?? "", analysis: page.liveText.analysis)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .accessibilityLabel(Text(verbatim: page.photo?.alt ?? ""))
-      .accessibilityIdentifier("viewer.picture")
+  }
+
+  @ViewBuilder private var hdrBadge: some View {
+    if page.showsHdr {
+      Text("HDR")
+        .font(.caption.bold())
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(.ultraThinMaterial, in: Capsule())
+        .padding(8)
+        .accessibilityLabel(Text("This photo is shown in high dynamic range"))
+        .accessibilityIdentifier("viewer.hdr")
+    }
   }
 
   @ViewBuilder private var controls: some View {
@@ -212,12 +258,19 @@ struct ViewerPage: View {
     Button {
       Task { await page.showOriginal() }
     } label: {
-      if let bytes = page.sizeBytes {
-        Text("Show original (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))")
-      } else {
-        Text("Show original")
-      }
+      originalLabel
     }
     .accessibilityIdentifier("viewer.original")
+  }
+
+  private var originalLabel: Text {
+    let askFirst = page.hdrPlan == .askFirst
+    guard let bytes = page.sizeBytes else {
+      if askFirst { return Text("Show HDR original") }
+      return Text("Show original")
+    }
+    let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    if askFirst { return Text("Show HDR original (\(size))") }
+    return Text("Show original (\(size))")
   }
 }
