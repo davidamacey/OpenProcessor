@@ -58,6 +58,7 @@ fun SettingsScreen(
   val values by model.settings.collectAsStateWithLifecycle(initialValue = DeviceSettingsValues())
   val state by model.state.collectAsStateWithLifecycle()
   var confirming by rememberSaveable { mutableStateOf(false) }
+  var changing by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
@@ -73,6 +74,7 @@ fun SettingsScreen(
     cacheIssue = state.cacheIssue,
     onChange = model::changeSettings,
     onSignOut = { confirming = true },
+    onChangeLibrary = { changing = true },
     modifier = modifier,
     onPause = { paused -> scope.launch { BackupServices.setPaused(context, paused) } },
   )
@@ -92,6 +94,35 @@ fun SettingsScreen(
       },
       dismissButton = {
         TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+  if (changing) {
+    AlertDialog(
+      onDismissRequest = { changing = false },
+      title = { Text(stringResource(R.string.change_library_ask)) },
+      text = { Text(stringResource(R.string.change_library_message)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            changing = false
+            model.changeLibrary()
+          },
+          modifier = Modifier.testTag("settings.changelibrary.confirm"),
+        ) { Text(stringResource(R.string.change_library)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { changing = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+  state.changeLibraryIssue?.let { issue ->
+    AlertDialog(
+      onDismissRequest = model::dismissChangeLibraryIssue,
+      title = { Text(stringResource(R.string.change_library_failed_title)) },
+      text = { Text(issue.resolve()) },
+      confirmButton = {
+        TextButton(onClick = model::dismissChangeLibraryIssue) { Text(stringResource(R.string.ok)) }
       },
     )
   }
@@ -132,6 +163,7 @@ fun SettingsContent(
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
   onPause: (Boolean) -> Unit = {},
+  onChangeLibrary: () -> Unit = {},
 ) {
   Scaffold(
     modifier = modifier,
@@ -182,6 +214,13 @@ fun SettingsContent(
         SwitchRow(R.string.settings_delete_down, values.deleteSyncDown, "settings.deletedown") { on ->
           onChange { it.copy(deleteSyncDown = on) }
         }
+      }
+      OutlinedButton(
+        onClick = onChangeLibrary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("settings.changelibrary"),
+      ) {
+        ButtonIcon(R.drawable.ic_photo_library)
+        Text(stringResource(R.string.change_library))
       }
       OutlinedButton(
         onClick = onSignOut,

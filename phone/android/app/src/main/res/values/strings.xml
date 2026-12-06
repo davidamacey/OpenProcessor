@@ -191,6 +191,11 @@
     <string name="backup_left_kind_video">Video</string>
     <string name="backup_left_size_unknown">Size not known yet</string>
     <string name="backup_back">Back</string>
+    <string name="change_library">Change library</string>
+    <string name="change_library_ask">Change library?</string>
+    <string name="change_library_message">The new library gets its own backup. Photos already backed up stay in this library, and the waiting list for this library on this phone is cleared. Your sign-in stays.</string>
+    <string name="change_library_failed_title">Could not change library</string>
+    <string name="ok">OK</string>
     <string name="backup_not_started">Android did not start the backup. Open Cropwright and try again.</string>
     <string name="backup_decides">Android decides when background backup runs: about every 6 hours at best, when the phone is on the network you allowed and the battery and storage are not low. Back up now starts at once.</string>
     <string name="backup_network_note">Which networks are used is set in Settings.</string>
