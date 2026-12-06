@@ -314,8 +314,10 @@ COPY --chown=appuser:appuser models/ /opt/openprocessor/model_repo_seed/
 # The export scripts run as `python /app/export/x.py` (sys.path[0] is export/) and import `src.*`.
 ENV PYTHONPATH=/app
 # The CUDA runtime comes from the nvidia-cuda-runtime wheel (libcudart.so.13). Polygraphy's TrtRunner, the
-# parity gate of the PE text engine, finds it only through LD_LIBRARY_PATH (`libcudart.so*`).
-ENV LD_LIBRARY_PATH=/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib
+# parity gate of the PE text engine, finds it only through LD_LIBRARY_PATH (`libcudart.so*`). The nvidia-cudnn-cu13
+# wheel keeps libcudnn.so.9 in nvidia/cudnn/lib: ModelOpt's INT8 calibration runs ONNX Runtime's CUDA provider,
+# which loads it through the same path (without it the calibration ran on the CPU).
+ENV LD_LIBRARY_PATH=/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib:/home/appuser/.local/lib/python3.13/site-packages/nvidia/cudnn/lib
 
 USER appuser
 
