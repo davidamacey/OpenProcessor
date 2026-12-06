@@ -75,6 +75,19 @@ def parse_api_key(raw: str) -> str | None:
     return None if found is None else found.group(2)
 
 
+def bearer_secret(authorization: str) -> str | None:
+    """The secret of an ``Authorization: Bearer op_<prefix>_<secret>`` header, else ``None`` (the scheme is
+    case-insensitive, RFC 9110 section 11.1)."""
+    scheme, _, value = authorization.partition(' ')
+    return parse_api_key(value.strip()) if scheme.lower() == 'bearer' else None
+
+
+def key_is_live(record: KeyRecord, now: dt.datetime) -> bool:
+    """Statement A2's rule of the key itself: unrevoked and unexpired. Its person's state is the caller's
+    to judge (a service key has none)."""
+    return record.revoked_at is None and (record.expires_at is None or now < record.expires_at)
+
+
 async def lookup_session(token: str) -> SessionRecord | None:
     """The session of a cookie token (statement A1) with its person."""
     async with credential_tx('session lookup') as session:

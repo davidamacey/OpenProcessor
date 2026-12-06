@@ -258,21 +258,11 @@ def key_principal(record: KeyRecord) -> Principal:
     )
 
 
-def _bearer_secret(authorization: str) -> str | None:
-    scheme, _, value = authorization.partition(' ')
-    return credentials.parse_api_key(value.strip()) if scheme.lower() == 'bearer' else None
-
-
 async def _resolve_key(request: Request, authorization: str, now: dt.datetime) -> Principal:
     """Statement A2: the key must exist, be unexpired and unrevoked, and its person active."""
-    secret = _bearer_secret(authorization)
+    secret = credentials.bearer_secret(authorization)
     record = None if secret is None else await credentials.lookup_key(secret)
-    live = (
-        record is not None
-        and record.revoked_at is None
-        and (record.expires_at is None or now < record.expires_at)
-    )
-    if record is None or not live:
+    if record is None or not credentials.key_is_live(record, now):
         await rate_limits.count(
             'failed_key_address',
             rate_limits.address_key(client_address(request)),
