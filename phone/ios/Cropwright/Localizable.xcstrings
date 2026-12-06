@@ -2721,6 +2721,72 @@
           }
         }
       }
+    },
+    "Change library?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change library?"
+          }
+        }
+      }
+    },
+    "Change library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change library"
+          }
+        }
+      }
+    },
+    "OK": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "Could not change library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not change library"
+          }
+        }
+      }
+    },
+    "The new library gets its own backup. Photos already backed up stay in this library, and the waiting list for this library on this iPhone is cleared.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new library gets its own backup. Photos already backed up stay in this library, and the waiting list for this library on this iPhone is cleared."
+          }
+        }
+      }
+    },
+    "Back up this iPhone into another of your libraries. Your sign-in stays.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up this iPhone into another of your libraries. Your sign-in stays."
+          }
+        }
+      }
     }
   }
 }
