@@ -28355,7 +28355,7 @@
       },
       "IdentityTextDraw": {
         "additionalProperties": false,
-        "description": "``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on a vehicle.",
+        "description": "``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on the photo.\nThe server finds the vehicle: the smallest vehicle of the photo the box lies inside.",
         "examples": [
           {
             "bbox_norm": [
@@ -28364,13 +28364,12 @@
               0.61,
               0.63
             ],
-            "text": "AB-123-CD",
-            "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+            "text": "AB-123-CD"
           }
         ],
         "properties": {
           "bbox_norm": {
-            "description": "The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside the vehicle (422 `box_outside_vehicle`).",
+            "description": "The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside a vehicle of the photo (422 `box_outside_vehicle`).",
             "items": {
               "type": "number"
             },
@@ -28383,14 +28382,9 @@
             "description": "As in the correction.",
             "title": "Text",
             "type": "string"
-          },
-          "vehicle_item": {
-            "title": "Vehicle Item",
-            "type": "string"
           }
         },
         "required": [
-          "vehicle_item",
           "bbox_norm",
           "text"
         ],
@@ -28426,6 +28420,35 @@
           "message"
         ],
         "title": "IdentityTextErrorDetail",
+        "type": "object"
+      },
+      "IdentityTextEstimate": {
+        "additionalProperties": false,
+        "description": "``GET {L}/identity_text/estimate``: how many photos plate reading would look at, shown before it is\nturned on.",
+        "examples": [
+          {
+            "photos": 1204,
+            "sentence": "1,204 photos hold a vehicle large enough to read a plate. Reading runs in the background and your photos stay usable meanwhile."
+          }
+        ],
+        "properties": {
+          "photos": {
+            "description": "Photos of the library holding a vehicle large enough for a plate to be read: the photos the reading pass would search.",
+            "minimum": 0.0,
+            "title": "Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "description": "The count in a sentence, as the screen shows it.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "photos",
+          "sentence"
+        ],
+        "title": "IdentityTextEstimate",
         "type": "object"
       },
       "IdentityTextGroup": {
@@ -28736,6 +28759,27 @@
         "title": "IdentityTextPolicyUpdate",
         "type": "object"
       },
+      "IdentityTextPurge": {
+        "additionalProperties": false,
+        "description": "``POST {L}/identity_text/purge``: the job that removes every stored plate reading.",
+        "examples": [
+          {
+            "job_id": "5c1e6f0a-7a1d-4f55-a4c0-0e9a8f3f2d11"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "description": "The job removing the readings; poll it with the jobs routes.",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "IdentityTextPurge",
+        "type": "object"
+      },
       "IdentityTextReading": {
         "additionalProperties": false,
         "description": "One plate reading: where the plate is, what it says and how sure the readers are.",
@@ -28902,6 +28946,12 @@
                 "label": "Both readers agree"
               }
             },
+            "controls": {
+              "not_a_plate": {
+                "help": "",
+                "label": "Not a plate"
+              }
+            },
             "matches": {
               "exact": {
                 "help": "The whole text is the same.",
@@ -28920,10 +28970,22 @@
             },
             "no_photos_sentence": "No photo has this text.",
             "off_sentence": "Text on objects is not stored",
+            "states": {
+              "pending": {
+                "help": "",
+                "label": "Not read yet"
+              }
+            },
             "tiers": {
               "partial": {
                 "help": "Not every character.",
                 "label": "Partial"
+              }
+            },
+            "unavailable": {
+              "model_not_built": {
+                "help": "",
+                "label": "The plate detector is not installed"
               }
             }
           }
@@ -28935,6 +28997,14 @@
             },
             "description": "By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two readers of one cut stand.",
             "title": "Agreements",
+            "type": "object"
+          },
+          "controls": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By control id (`switch`, `corrected`, `use_reading`, `not_a_plate`, `add_plate`, `to_check`, `turn_off`, `remove_all`): what a button, a chip or a switch says (`label`) and the sentence of its confirm or help line (`help`).",
+            "title": "Controls",
             "type": "object"
           },
           "matches": {
@@ -28963,12 +29033,28 @@
             "title": "Off Sentence",
             "type": "string"
           },
+          "states": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By state id of a photo whose plates are not shown (`pending`, `none_found`): the sentence the photo panel says (`label`) and what to do next (`help`).",
+            "title": "States",
+            "type": "object"
+          },
           "tiers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/IdentityTextWord"
             },
             "description": "By tier id (`confident`, `partial`, `none`): how sure a reading is.",
             "title": "Tiers",
+            "type": "object"
+          },
+          "unavailable": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By the reason id of `identity_text_unavailable_reason` (`model_not_built`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
+            "title": "Unavailable",
             "type": "object"
           }
         },
@@ -28977,6 +29063,9 @@
           "matches",
           "tiers",
           "agreements",
+          "states",
+          "unavailable",
+          "controls",
           "off_sentence",
           "no_photos_sentence"
         ],
@@ -36810,6 +36899,18 @@
             ],
             "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
             "title": "Identity Text Match"
+          },
+          "identity_text_to_check": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "title": "Identity Text To Check"
           },
           "keyword": {
             "anyOf": [
@@ -53631,7 +53732,9 @@
               "text_length",
               "box_outside_vehicle",
               "reading_not_found",
-              "vehicle_not_found"
+              "vehicle_not_found",
+              "identity_text_still_on",
+              "job_busy"
             ],
             "title": "Error",
             "type": "string"
@@ -116098,6 +116201,24 @@
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
             }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
           }
         ],
         "responses": {
@@ -116939,6 +117060,24 @@
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
             }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
           }
         ],
         "responses": {
@@ -117724,6 +117863,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           },
           {
@@ -119667,6 +119824,24 @@
             }
           },
           {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
+          },
+          {
             "in": "query",
             "name": "fields",
             "required": true,
@@ -120213,6 +120388,124 @@
         "tags": [
           "Curation",
           "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/identity_text/estimate": {
+      "get": {
+        "description": "How many photos of the library hold a vehicle large enough for a plate to be read: the photos the\nreading pass would search. Shown before plate reading is turned on; a count, never a text.",
+        "operationId": "get_identity_text_estimate_curation_projects__project__library_identity_text_estimate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identity Text Estimate",
+        "tags": [
+          "Curation",
+          "Library plate text"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/identity_text/purge": {
+      "post": {
+        "description": "Remove every stored plate reading of the library, the ones a person typed included; the photos stay.\nPlate reading must be off first (409 `identity_text_still_on`); 409 `job_busy` while another text job\nruns. Takes an `Idempotency-Key`; answers the job.",
+        "operationId": "post_identity_text_purge_curation_projects__project__library_identity_text_purge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextPurge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateReadingErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Identity Text Purge",
+        "tags": [
+          "Curation",
+          "Library plate text"
         ]
       }
     },
@@ -121458,6 +121751,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           },
           {
@@ -126177,6 +126488,24 @@
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
             }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
           }
         ],
         "responses": {
@@ -128320,7 +128649,7 @@
         ]
       },
       "post": {
-        "description": "Draw a plate the detector missed, with its text. Answers the photo's readings. 400\n`identity_text_off`; 404 `vehicle_not_found`; 422 `box_outside_vehicle`, `text_charset` or\n`text_length`.",
+        "description": "Draw a plate the detector missed, with its text. Answers the photo's readings. 400\n`identity_text_off`; 422 `box_outside_vehicle` (the box lies inside no vehicle of the photo),\n`text_charset` or `text_length`.",
         "operationId": "post_photo_identity_text_curation_projects__project__library_photos__image_id__identity_text_post",
         "parameters": [
           {
@@ -129550,6 +129879,24 @@
             }
           },
           {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
+          },
+          {
             "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
@@ -130465,6 +130812,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           },
           {
@@ -132681,6 +133046,24 @@
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
             }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
           }
         ],
         "responses": {
@@ -134856,6 +135239,24 @@
             }
           },
           {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -135680,6 +136081,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           }
         ],
@@ -136996,6 +137415,24 @@
             }
           },
           {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -137656,6 +138093,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           },
           {
@@ -138381,6 +138836,24 @@
               ],
               "description": "`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). `fuzzy`: up to 2 wrong characters (3 to 12 characters).",
               "title": "Identity Text Match"
+            }
+          },
+          {
+            "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+            "in": "query",
+            "name": "identity_text_to_check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`true` lists the photos holding a plate the two readers read differently, the ones to check. Refused with 400 `identity_text_off` while plate reading is off.",
+              "title": "Identity Text To Check"
             }
           },
           {

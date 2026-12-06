@@ -28,6 +28,7 @@ from _research_seed import make_project
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import identity_text
 from src.db.repos import (
+    library_identity_text_estimate as estimate,
     library_identity_text_reads as reads,
     library_search_reads,
     library_vehicle_reads,
@@ -134,16 +135,21 @@ def test_the_ledger_rows_of_a_photo_are_read_by_the_photo(seeded: Any) -> None:
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
-def test_a_vehicle_and_a_box_of_a_photo_are_read_by_the_crop_and_the_photo(seeded: Any) -> None:
+def test_the_vehicles_and_a_box_of_a_photo_are_read_by_the_photo_and_the_crop(seeded: Any) -> None:
     conn, project = seeded
     crop = conn.execute(
         'SELECT crop_id FROM items WHERE project_id = %s LIMIT 1', (project,)
     ).fetchone()[0]
     photo = conn.execute('SELECT photo_key FROM items WHERE crop_id = %s', (crop,)).fetchone()[0]
     base = {'crop': crop, 'key': photo, 'project': project}
-    vehicle = _plan(conn, project, reads.VEHICLE_SQL, base)
-    assert 'uq_items_crop_id' in vehicle, vehicle
-    _no_scan(vehicle)
+    vehicles = _plan(
+        conn,
+        project,
+        reads.VEHICLES_OF_PHOTO_SQL,
+        {'key': photo, 'project': project, 'classes': ['car', 'bus'], 'cap': reads.VEHICLES_CAP},
+    )
+    assert 'ix_items_photo_key' in vehicles, vehicles
+    _no_scan(vehicles)
     held = _plan(conn, project, reads.HOLDS_BOX_SQL, {**base, 'box': 'b1'})
     assert 'uq_items_crop_id' in held, held
     _no_scan(held)
@@ -165,6 +171,32 @@ def test_a_typed_plate_is_a_semi_join_read_through_the_text_index(seeded: Any) -
     plan = _plan(conn, project, sql, params)
     assert 'ix_box_state_text' in plan, plan
     _no_scan(plan, ('box_state', 'items'))
+
+
+def test_the_plates_to_check_are_read_through_the_detector_index_never_per_photo(
+    seeded: Any,
+) -> None:
+    conn, project = seeded
+    binder = Binder()
+    clause = identity_text.to_check(project, binder)
+    sql = library_search_reads.ranked_plates_sql(
+        [f's.project_id = {binder.bind(project, cast="uuid")}', clause]
+    )
+    plan = _plan(conn, project, sql, {**binder.params, 'search_limit': 500})
+    assert 'ix_box_state_detector' in plan, plan
+    _no_scan(plan, ('box_state',))
+
+
+def test_the_estimate_counts_the_vehicle_photos_of_the_project_by_its_index(seeded: Any) -> None:
+    conn, project = seeded
+    plan = _plan(
+        conn,
+        project,
+        estimate.PHOTOS_WITH_VEHICLES_SQL,
+        {'project': project, 'classes': ['car', 'bus'], 'floor': 534},
+    )
+    assert 'ix_item_state_project_key' in plan, plan
+    _no_scan(plan, ('item_state', 'photos'))
 
 
 def test_a_plate_fragment_is_bounded_by_the_items_its_copy_named(seeded: Any) -> None:

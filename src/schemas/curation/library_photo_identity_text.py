@@ -94,20 +94,44 @@ class IdentityTextCorrection(LibraryWire):
 
 
 class IdentityTextDraw(LibraryWire):
-    """``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on a vehicle."""
+    """``POST {L}/photos/{image_id}/identity_text``: a plate the detector missed, drawn on the photo.
+    The server finds the vehicle: the smallest vehicle of the photo the box lies inside."""
 
-    model_config = example(
-        vehicle_item=VEHICLE_ITEM, bbox_norm=[0.42, 0.55, 0.61, 0.63], text='AB-123-CD'
-    )
+    model_config = example(bbox_norm=[0.42, 0.55, 0.61, 0.63], text='AB-123-CD')
 
-    vehicle_item: str
     bbox_norm: list[float] = Field(
         min_length=4,
         max_length=4,
         description='The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside '
-        'the vehicle (422 `box_outside_vehicle`).',
+        'a vehicle of the photo (422 `box_outside_vehicle`).',
     )
     text: str = Field(description='As in the correction.')
+
+
+class IdentityTextEstimate(LibraryResponse):
+    """``GET {L}/identity_text/estimate``: how many photos plate reading would look at, shown before it is
+    turned on."""
+
+    model_config = example(
+        photos=1204,
+        sentence='1,204 photos hold a vehicle large enough to read a plate. Reading runs in the '
+        'background and your photos stay usable meanwhile.',
+    )
+
+    photos: int = Field(
+        ge=0,
+        description='Photos of the library holding a vehicle large enough for a plate to be read: the '
+        'photos the reading pass would search.',
+    )
+    sentence: str = Field(description='The count in a sentence, as the screen shows it.')
+
+
+class IdentityTextPurge(LibraryResponse):
+    """``POST {L}/identity_text/purge``: the job that removes every stored plate reading."""
+
+    model_config = example(job_id='5c1e6f0a-7a1d-4f55-a4c0-0e9a8f3f2d11')
+
+    job_id: str = Field(description='The job removing the readings; poll it with the jobs routes.')
 
 
 class PlateReadingErrorDetail(LibraryResponse):
@@ -122,6 +146,8 @@ class PlateReadingErrorDetail(LibraryResponse):
         'box_outside_vehicle',
         'reading_not_found',
         'vehicle_not_found',
+        'identity_text_still_on',
+        'job_busy',
     ]
     message: str
 

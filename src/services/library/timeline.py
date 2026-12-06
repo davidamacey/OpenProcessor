@@ -99,6 +99,7 @@ async def scope_for(
         persons=query.persons_of(f),
         points=query.points_of(f),
         typed_text=query.typed_text_of(f),
+        reading_check=bool(f.identity_text_to_check),
     )
 
 

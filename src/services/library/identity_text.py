@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.library_identity_text import VEHICLE_CLASSES
 from src.config.project_context import current_project_id
 from src.db.repos import library_identity_text_reads as reads
 from src.db.session import project_tx
@@ -209,28 +210,27 @@ async def draw(
     session: AsyncSession,
     project: uuid.UUID,
     photo_key: int,
-    vehicle_item: str,
     bbox_norm: Sequence[float],
     text: str,
 ) -> None:
-    """Add a plate the detector missed, with its text (the claim ``box_created``).
+    """Add a plate the detector missed, with its text (the claim ``box_created``). The vehicle is the
+    smallest vehicle of the photo the box lies inside: a person draws on the picture and never names a
+    vehicle, and a vehicle with no reading yet is the case this serves.
 
     Raises:
         IdentityTextOffError: plate reading is off.
         TypedTextError: the text breaks the rules.
-        VehicleNotFoundError: the photo has no vehicle item with that id.
-        OutsideVehicleError: the box does not lie inside the vehicle.
+        OutsideVehicleError: the box lies inside no vehicle of the photo.
     """
     typed = checked_text(text)
     async with project_tx(session, project):
         await require_on(session, project)
-        vehicle = await reads.vehicle_bbox(session, project, photo_key, _crop(vehicle_item))
-    if vehicle is None:
-        raise VehicleNotFoundError(vehicle_item)
-    if not _inside(bbox_norm, vehicle):
-        raise OutsideVehicleError('the plate does not lie inside its vehicle')
+        vehicles = await reads.vehicles_of_photo(session, project, photo_key, VEHICLE_CLASSES)
+    holder = next((crop for crop, box in vehicles if _inside(bbox_norm, box)), None)
+    if holder is None:
+        raise OutsideVehicleError('the plate does not lie inside a vehicle of the photo')
     await _write(
-        vehicle_item,
+        to_wire(holder),
         {'selected': 1, 'drawn': 1},
         lambda op_id: add_box_builder(bbox_norm, text=typed, op_id=op_id),
     )
