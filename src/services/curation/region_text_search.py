@@ -12,7 +12,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from src.db.repos.item_reads import resolve_scope
-from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
+from src.db.repos.text_search import (
+    box_text_fold,
+    fragment_item_keys,
+    fuzzy_candidate_folds,
+    near_folds,
+)
 from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
 from src.domain.wire_ids import parse_wire
@@ -123,9 +128,22 @@ async def resolve_box_text(
         await project_mode(session, project_id), marked=marks_identity_text(profile)
     )
     q = box_text_query(text, match, profile.text_confusables, profile.text_charset)
+    return await read_candidates(session, project_id, q)
+
+
+async def read_candidates(
+    session: AsyncSession, project_id: uuid.UUID, q: BoxTextQuery
+) -> ResolvedBoxText:
+    """``q`` ready for ``box_text_predicate``: a fragment names its items from the copy, the trigram
+    form keeps its candidates within distance 1, the near form takes the folds the deletion keys find.
+    The mode was checked by the caller. Runs inside the caller's ``project_tx``."""
     if q.fragment is not None:
         keys = await fragment_item_keys(session, q.fragment)
         return ResolvedBoxText(q, item_keys=keys)
+    if q.near is not None:
+        key, edits = q.near
+        folds, capped = await near_folds(session, key, edits)
+        return ResolvedBoxText(BoxTextQuery(folds=tuple(sorted(folds))), total_unknown=capped)
     if q.trigram is None:
         return ResolvedBoxText(q)
     key, threshold = q.trigram

@@ -88,6 +88,20 @@ async def fuzzy_candidate_folds(
     return list(row.folds), int(row.n) >= FUZZY_CANDIDATES_MAX
 
 
+_NEAR_FOLDS = text('SELECT n.tok FROM txt.near_folds(:key, :edits, :cap) AS n(tok)')
+
+
+async def near_folds(session: AsyncSession, key: str, max_edits: int) -> tuple[list[str], bool]:
+    """The stored fold tokens within ``max_edits`` edits of ``key`` (Levenshtein, a swap counts two),
+    found by the deletion keys of ``txt.near_folds`` (``ix_item_box_text_del_keys``), and whether they
+    reached :data:`FUZZY_CANDIDATES_MAX`, so a total over them would undercount."""
+    rows = await session.execute(
+        _NEAR_FOLDS, {'key': key, 'edits': max_edits, 'cap': FUZZY_CANDIDATES_MAX}
+    )
+    folds = [str(r.tok) for r in rows]
+    return folds, len(folds) >= FUZZY_CANDIDATES_MAX
+
+
 _PROBE_TAIL = (
     'SELECT count(*) AS n, count(i.item_key) AS visible, '
     "coalesce(array_agg(i.item_key ORDER BY i.item_key DESC) FILTER (WHERE i.item_key IS NOT NULL), '{}') "
