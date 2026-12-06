@@ -74,7 +74,9 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: ``7``: every time the engine stamps counts from the file's presentation start (FFmpeg's start_time), not from
 #: stream time 0: a file whose streams all start late (a video-only MP4 with a leading empty edit) had every time
 #: late by that start against ``ffmpeg -ss``, the HLS and remuxed copies and the player on them.
-ANALYSIS_VERSION: Final = '7'
+#: ``8``: the poster keeps off a scene cut: the two stills flanking a cut are not poster candidates (the best still
+#: anywhere stays the fallback when every candidate is next to one).
+ANALYSIS_VERSION: Final = '8'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value
