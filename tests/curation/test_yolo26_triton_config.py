@@ -10,12 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.domain.fused_detector_config import render_fused_config
-from src.services.training.yolo_triton_config import (
-    DEFAULT_INPUT_SIZE,
-    DEFAULT_MAX_BATCH,
-    render_labels_file,
-)
+from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
+from src.services.training.yolo_triton_config import DEFAULT_INPUT_SIZE, render_labels_file
 
 
 # =============================================================================

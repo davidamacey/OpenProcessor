@@ -35,7 +35,7 @@ TMP_ROOT = Path(os.environ.get('OP_TRAIN_TMP_ROOT', '/tmp'))  # nosec B108 - con
 
 
 # Ultralytics' ONNX export batch cap. Matches
-# src.services.training.yolo_triton_config.DEFAULT_MAX_BATCH so a promote with
+# src.domain.fused_detector_config.DEFAULT_MAX_BATCH so a promote with
 # default settings serves an engine the export actually supports.
 DEFAULT_EXPORT_BATCH = 8
 DEFAULT_INPUT_SIZE = 640

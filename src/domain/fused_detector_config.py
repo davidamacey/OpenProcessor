@@ -15,6 +15,9 @@ FUSED_OUTPUT_NAME = 'output0'
 # One row per detection, [x1, y1, x2, y2, score, class], top 300 per image.
 FUSED_OUTPUT_DIMS = (300, 6)
 FUSED_INPUT_SIZE = 640
+# The ONNX export batch of the trainer (docker/trainer/job_spec.py DEFAULT_EXPORT_BATCH) and the
+# ``max_batch_size`` of a promoted or released detector's plan.
+DEFAULT_MAX_BATCH = 8
 
 
 def render_fused_config(

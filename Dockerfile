@@ -343,14 +343,18 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 # The ONNX of the default models is a release asset (scripts/release/publish_onnx_assets.py,
 # export/onnx_assets.py fetches it by SHA-256), so a box that only needs plans for its own GPU needs
 # TensorRT, Polygraphy and the ONNX tools, not torch, ModelOpt or the export scripts' model packages.
-# It runs the plan builders of export/ (yolo_trt_build.py, build_pe_engine.py): they import neither torch
-# nor ultralytics. Not started by any compose service yet; the first-boot path of the cloud box uses it.
+# It runs the plan builders of export/ (yolo_trt_build.py, build_pe_engine.py) and the export scripts whose
+# ONNX step the asset replaces (the plate detector, SCRFD, ArcFace, PP-OCR): they import neither torch nor
+# ultralytics at module level. Not started by any compose service yet; the first-boot path of the cloud box uses it.
 FROM runtime-base AS engine-builder
 
 COPY --from=builder-engine --chown=appuser:appuser /delta/engine/ /home/appuser/.local/
 
-# The plan builders import only these two modules of the application (the rest of src/ stays out).
+# The builders import only these modules of the application (the rest of src/ stays out; src/services is
+# not copied because its __init__ imports the embedding, inference and Triton services).
+# tests/test_dockerfile_hygiene.py derives the list from the imports.
 COPY --chown=appuser:appuser src/utils/__init__.py src/utils/atomic_write.py src/utils/uint8_input.py ./src/utils/
+COPY --chown=appuser:appuser src/domain/__init__.py src/domain/fused_detector_config.py src/domain/onnx_head.py ./src/domain/
 COPY --chown=appuser:appuser export/ ./export/
 COPY --chown=appuser:appuser scripts/lib/trt_engine_batch.tsv ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./

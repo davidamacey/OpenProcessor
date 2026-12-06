@@ -8,7 +8,7 @@ YOLO26's one-to-one (NMS-free) head gives a single output tensor ``(N, 300, 6)``
 ``[x1, y1, x2, y2, score, class_id]``, with NMS inside the forward pass. An 8.4.x export writes
 the raw one-to-many head unless ``nms=False`` is passed (https://docs.ultralytics.com/modes/export/),
 so the trainer exports with ``src.domain.model_families.export_kwargs``; promote refuses any ONNX
-whose output is not ``[300, 6]`` (``onnx_head.py``). ``class_id`` is float-encoded; clients cast
+whose output is not ``[300, 6]`` (``src/domain/onnx_head.py``). ``class_id`` is float-encoded; clients cast
 it to int.
 """
 
@@ -18,8 +18,6 @@ from src.domain.fused_detector_config import FUSED_INPUT_SIZE
 
 
 DEFAULT_INPUT_SIZE = FUSED_INPUT_SIZE
-# The trainer's ONNX export batch (docker/trainer/job_spec.py DEFAULT_EXPORT_BATCH).
-DEFAULT_MAX_BATCH = 8
 
 
 def render_labels_file(class_id_to_name: dict[int, str]) -> str:
@@ -47,6 +45,5 @@ def render_labels_file(class_id_to_name: dict[int, str]) -> str:
 
 __all__ = [
     'DEFAULT_INPUT_SIZE',
-    'DEFAULT_MAX_BATCH',
     'render_labels_file',
 ]

@@ -744,7 +744,7 @@ vocabulary:
   `labels.txt`. The fused output `[300,6]` the profile check requires (`profile_dependency_checks.py`).
   UINT8 input, FP16 plan, `gpus: [0]` like every model.
 - `export/export_identity_text_detector.py` (new). It downloads our released ONNX (NMS-free YOLO26 head;
-  `nms_free_head_problem` of `src/services/training/onnx_head.py` must pass, and the export reuses it),
+  `nms_free_head_problem` of `src/domain/onnx_head.py` must pass, and the export reuses it),
   pinned by SHA-256, and builds the plan with `export/yolo_trt_build.py`. A separate export script is needed
   (even though `triton_promote.py` already turns a trained ONNX into a Triton model) because the shipped
   detector is installed from a prebuilt release asset, not from a project's training job. TensorRT practice

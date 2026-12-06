@@ -1,7 +1,7 @@
 """Read a trained detector ONNX's output and decide whether Triton may serve it as YOLO26.
 
 The promoted model is registered with the one-to-one contract of
-:mod:`src.services.training.yolo_triton_config`: a single output of ``(batch, 300, 6)`` rows of
+:mod:`src.domain.fused_detector_config`: a single output of ``(batch, 300, 6)`` rows of
 ``[x1, y1, x2, y2, score, class]``. An ONNX with the raw one-to-many head
 (``(batch, 4 + nc, anchors)``) would be served and decoded as if it were NMS-free, so it is
 refused here instead. Ultralytics exports the NMS-free head with ``nms=False``

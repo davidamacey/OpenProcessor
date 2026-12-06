@@ -32,9 +32,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from src.core.logging import get_logger
-from src.domain.fused_detector_config import render_fused_config
+from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
+from src.domain.onnx_head import nms_free_head_problem
 from src.services.training import model_registry
-from src.services.training.onnx_head import nms_free_head_problem
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
     EngineBuildError,
@@ -45,11 +45,7 @@ from src.services.training.promote_errors import (
 )
 from src.services.training.triton_http import TritonHttpControl
 from src.services.training.triton_repo import resolve_triton_http_url, resolve_triton_models_dir
-from src.services.training.yolo_triton_config import (
-    DEFAULT_INPUT_SIZE,
-    DEFAULT_MAX_BATCH,
-    render_labels_file,
-)
+from src.services.training.yolo_triton_config import DEFAULT_INPUT_SIZE, render_labels_file
 
 
 if TYPE_CHECKING:

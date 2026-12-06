@@ -17,7 +17,7 @@ tritonclient[grpc]==2.75.0
 grpcio==1.84.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
 protobuf==6.33.6  # the generated stubs' runtime; onnx needs protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
 
-# ONNX: src/utils/uint8_input.py and src/services/training/onnx_head.py (the promote path)
+# ONNX: src/utils/uint8_input.py and src/domain/onnx_head.py (the promote path)
 onnx==1.21.0  # nvidia-modelopt 0.48 requires onnx~=1.21.0 (export image)
 
 # NVML card inventory of the API process and the GPU workers (src/tasks/runtime/gpu_app.py imports

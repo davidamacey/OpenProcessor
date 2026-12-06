@@ -79,7 +79,7 @@ Findings the table rests on:
 - `hdbscan` has no importer outside `scripts/research/baselines.py`. The comment in `requirements.txt` that names
   `src/services/curation/clustering/methods/hdbscan.py` points at a file that does not exist.
 - `tabulate` and `seaborn` have no importer anywhere in the tree and no pinned package requires them.
-- `onnx` is imported by `src/utils/uint8_input.py:39` and `src/services/training/onnx_head.py:15`, both reached from
+- `onnx` is imported by `src/utils/uint8_input.py:39` and `src/domain/onnx_head.py:15`, both reached from
   `src/services/training/triton_promote.py:38,55` (the promote path), so it stays in the runtime set. The comment that names
   `scripts/curation/seed_class_registry.py` points at a file that does not exist.
 - `scripts/curation/bakeoff/*` imports `cv2`, `onnxruntime`, `torch`, `ultralytics`, `mlflow`; it is shipped in the api image
@@ -487,7 +487,7 @@ asks for included).
 | pydantic 2.14.4, pydantic-settings 2.16.3 | R | keep (runtime) | `src/config/settings.py` and 193 modules |
 | ultralytics 8.4.220 | R | move to ML | `probe_models.py` (A2), `model_export.py` (A1), bake-off; distribution `ultralytics-opencv-headless` (q12) |
 | tritonclient[all] 2.75.0 | R | keep (runtime), as `[grpc]` | `tritonclient.grpc`, `.utils` only (q8) |
-| onnx 1.21.0 | R | keep (runtime) | `src/utils/uint8_input.py`, `src/services/training/onnx_head.py` (promote path) |
+| onnx 1.21.0 | R | keep (runtime) | `src/utils/uint8_input.py`, `src/domain/onnx_head.py` (promote path) |
 | onnxruntime-gpu 1.30.0 | R | move to ML | `probe_models.py:376`, bake-off, export; modelopt needs `>=1.29,<1.31` |
 | torch 2.15.0, torchvision 0.29.1 | R | move to ML | `health.py` (A1), `probe_models.py` (A2); required by ultralytics, timm, open-clip-torch |
 | opencv-python 5.1.0.95 | R | move to ML (as `opencv-python-headless`) | no import in `src/`; bake-off `cv2`; required by ultralytics (q12) |
