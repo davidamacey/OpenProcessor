@@ -239,9 +239,11 @@ _put(
 _put(
     _repo('video_prepare_reads'),
     'video_aware',
-    'L-TP: the lists of the videos the app is about to show join library_videos, so a photo is never listed',
+    'L-TP: the lists of the videos the app is about to show, and the nightly list of analysed videos with no '
+    'storyboard, join library_videos, so a photo is never listed',
     'TODAYS_PICK_SQL',
     'BEST_HIGHLIGHTS_SQL',
+    'NO_STORYBOARD_SQL',
 )
 _put(
     _repo('video_prepare_reads'),

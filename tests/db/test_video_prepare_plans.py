@@ -128,6 +128,17 @@ def test_the_live_clips_of_today_are_read_by_the_featured_log_the_clip_key_and_t
         assert f'Seq Scan on {table}' not in plan, plan
 
 
+def test_the_analysed_videos_with_no_storyboard_are_read_by_their_unique_photo_key(planner) -> None:
+    """The nightly check's list: the project's videos by ``uq_library_videos_photo`` after the last page, each photo
+    and state by its primary key, at most ``n`` rows, never a scan of the videos or a sort."""
+    plan = _seeded_plan(planner, reads.NO_STORYBOARD_SQL, {'after': 0})
+    assert 'uq_library_videos_photo' in plan, plan
+    assert 'pk_photos' in plan, plan
+    assert 'Seq Scan on library_videos' not in plan, plan
+    assert 'Sort' not in plan, plan
+    assert 'uq_video_playables_photo_mode' in plan, plan
+
+
 def test_the_storyboard_attempts_are_read_by_the_idempotency_key_index(planner) -> None:
     conn, base = planner
     project = base['p']

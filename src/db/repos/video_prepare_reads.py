@@ -13,6 +13,9 @@ missing and no statement runs per video. Statements and the index each uses (pla
 * ``todays_live_clips``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
   its primary key, its ``motion_clips`` row by its primary key and its state by ``pk_photo_state`` (``media_kind =
   'photo'``: a Live still, never a video);
+* ``without_storyboard``: the analysed videos with no storyboard, for the nightly check (not a source of the job): the
+  project's videos by their unique ``photo_key`` (``uq_library_videos_photo``) after the last page, each photo and
+  state by its primary key;
 * ``storyboard_attempts``: the storyboard attempts of a source's videos by their idempotency keys, ``uq_jobs_idempotency``
   ``(project_id, kind, idempotency_key)``, one statement for all of them;
 * the modes made, per photo: ``uq_video_playables_photo_mode`` ``(photo_key, mode)`` by its first column.
@@ -139,6 +142,26 @@ async def todays_live_clips(
 async def best_highlights(session: AsyncSession, project: uuid.UUID, limit: int) -> list[Candidate]:
     """The videos whose highlight scored best, best first."""
     rows = await session.execute(BEST_HIGHLIGHTS_SQL, {'project': project, 'n': limit})
+    return [_candidate(r) for r in rows]
+
+
+NO_STORYBOARD_SQL = text(
+    f'SELECT {_COLUMNS}'  # nosec B608  constant fragments; values are bound
+    'FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
+    'JOIN photo_state s ON s.photo_key = v.photo_key '
+    'WHERE v.project_id = :project AND v.photo_key > :after AND v.analysed_at IS NOT NULL '
+    f'AND v.storyboard IS NULL AND {_LIVE} ORDER BY v.photo_key LIMIT :n'
+)
+
+
+async def without_storyboard(
+    session: AsyncSession, project: uuid.UUID, after: int, limit: int
+) -> list[Candidate]:
+    """Up to ``limit`` analysed videos, not locked and not in the trash, after ``after`` (``photo_key``), that have
+    no storyboard. A video waiting for its analysis has no ``analysed_at``: its analysis starts the storyboard."""
+    rows = await session.execute(
+        NO_STORYBOARD_SQL, {'project': project, 'after': after, 'n': limit}
+    )
     return [_candidate(r) for r in rows]
 
 

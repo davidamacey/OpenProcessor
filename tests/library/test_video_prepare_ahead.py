@@ -194,7 +194,7 @@ class World:
         monkeypatch.setattr(ahead, 'SOURCES', (pick, best, live))
         monkeypatch.setattr(ahead.lifecycle, 'prepare', prepare)
         monkeypatch.setattr(ahead.cache, 'bytes_in_use', in_use)
-        monkeypatch.setattr(ahead, '_start_storyboard', start_storyboard)
+        monkeypatch.setattr(ahead, 'start_storyboard', start_storyboard)
         monkeypatch.setattr(ahead.reads, 'storyboard_attempts', attempts)
         monkeypatch.setattr(ahead, 'build_rooted_store', lambda _r: object())
         monkeypatch.setattr(ahead, 'storage_root_paths', lambda: None)
