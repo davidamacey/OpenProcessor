@@ -78,11 +78,14 @@ enum HdrDecoding {
   }
 }
 
-/// A still picture in a view that allows high dynamic range (`preferredImageDynamicRange`). An SDR image looks
-/// the same in it as in a plain image view.
+/// A still picture in a view that allows high dynamic range (`preferredImageDynamicRange`), with the Live Text
+/// interaction on it. An SDR image looks the same in it as in a plain image view.
 struct StillImage: UIViewRepresentable {
   let image: UIImage
   let label: String
+  let analysis: LiveTextResult?
+
+  func makeCoordinator() -> LiveTextInteraction { LiveTextInteraction() }
 
   func makeUIView(context: Context) -> UIImageView {
     let view = UIImageView()
@@ -94,12 +97,14 @@ struct StillImage: UIViewRepresentable {
     view.preferredImageDynamicRange = .high
     view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    context.coordinator.attach(to: view)
     return view
   }
 
   func updateUIView(_ view: UIImageView, context: Context) {
     if view.image !== image { view.image = image }
     view.accessibilityLabel = label
+    context.coordinator.show(analysis)
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {

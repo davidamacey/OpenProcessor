@@ -37,6 +37,7 @@ final class PageModel {
   private(set) var preview: Preview = .loading
   private(set) var original: UIImage?
   private(set) var hdrPlan: HdrOriginalPlan = .standard
+  let liveText = LiveTextModel()
   private(set) var transfer: Transfer = .idle
   private(set) var player: AVPlayer?
   private(set) var sizeBytes: UInt64?
@@ -65,6 +66,16 @@ final class PageModel {
   /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
   func loadSize() async {
     sizeBytes = try? await viewer.info(for: imageId).fileSizeBytes
+  }
+
+  /// The viewer shows this page: whether the person is on it now (Live Text waits for the pause).
+  var isCurrent: Bool { viewer.current == imageId }
+
+  /// The picture Live Text reads: the stored original once shown, else the preview.
+  var analysable: UIImage? {
+    if let original { return original }
+    if case .ready(let image) = preview { return image }
+    return nil
   }
 
   /// Whether the picture on screen is high dynamic range (what the decoder made of the file, not a claim).
@@ -130,6 +141,12 @@ final class PageModel {
   }
 }
 
+/// What restarts a page's Live Text wait: arriving on or leaving the page, and a new picture on it.
+private struct LiveTextTrigger: Hashable {
+  let current: Bool
+  let picture: ObjectIdentifier?
+}
+
 struct ViewerPage: View {
   @State private var page: PageModel
 
@@ -149,6 +166,10 @@ struct ViewerPage: View {
     .task { await page.loadPreview() }
     .task { await page.loadSize() }
     .task { await page.planOriginal() }
+    .task(id: LiveTextTrigger(current: page.isCurrent, picture: page.analysable.map(ObjectIdentifier.init))) {
+      guard page.isCurrent, let image = page.analysable else { return }
+      await page.liveText.settle(on: image)
+    }
     .onDisappear { page.leave() }
   }
 
@@ -167,7 +188,7 @@ struct ViewerPage: View {
   }
 
   private func still(_ image: UIImage) -> some View {
-    StillImage(image: image, label: page.photo?.alt ?? "")
+    StillImage(image: image, label: page.photo?.alt ?? "", analysis: page.liveText.analysis)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
