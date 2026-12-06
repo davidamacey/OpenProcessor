@@ -60,9 +60,12 @@ def run_ffmpeg(ffmpeg: str, argv: list[str], timeout_s: float = FFMPEG_TIMEOUT_S
 def reference_frame_argv(
     src: Path, t_s: float, out: Path, width: int = POSTER_WIDTH_PX
 ) -> list[str]:
-    """One frame of a video at ``t_s``, scaled to ``width`` wide (the poster's source frame by default)."""
+    """The first frame of a video at or after ``t_s``, scaled to ``width`` wide (the poster's source frame by
+    default). ``t_s`` keeps microseconds: an input ``-ss`` decodes and drops every frame before it
+    (https://ffmpeg.org/ffmpeg.html#Main-options, ``-ss`` and ``-accurate_seek``), so a second rounded up to the
+    millisecond lands past a frame stamped 0.041667 and returns the next one."""
     return [
-        '-ss', f'{t_s:.3f}', '-i', str(src), '-frames:v', '1',
+        '-ss', f'{t_s:.6f}', '-i', str(src), '-frames:v', '1',
         '-vf', f'scale={width}:-2', str(out),
     ]  # fmt: skip
 
@@ -98,10 +101,14 @@ class PosterMeasure:
 
 
 def candidate_times(t_s: float, frame_s: float) -> list[tuple[int, float]]:
-    """``(offset in frames, second)`` of the 3 source frames within ``POSTER_OFFSET_FRAMES`` of ``t_s``;
-    a second before the start of the video is left out."""
+    """``(offset in frames, second to seek)`` of the 3 source frames within ``POSTER_OFFSET_FRAMES`` of ``t_s``;
+    a frame before the start of the video is left out. The seek is half a frame before each frame's time, so
+    the first frame ffmpeg keeps (:func:`reference_frame_argv`) is the frame nearest that time whichever way
+    its stamp rounds; the first frame seeks to 0."""
     span = range(-POSTER_OFFSET_FRAMES, POSTER_OFFSET_FRAMES + 1)
-    return [(k, t_s + k * frame_s) for k in span if t_s + k * frame_s >= 0.0]
+    return [
+        (k, max(0.0, t_s + (k - 0.5) * frame_s)) for k in span if t_s + k * frame_s > -frame_s / 2
+    ]
 
 
 def best_candidate(scores: list[tuple[int, float]]) -> tuple[int, float]:
