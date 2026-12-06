@@ -37,7 +37,7 @@ def test_the_revision_follows_the_knowledge_graph_and_is_the_head() -> None:
     assert module.revision == '0052_ui_preferences'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0051_knowledge_graph'
-    assert code_head() == '0063_phone_chain_floor'
+    assert code_head() == '0065_near_folds_key_probe'
 
 
 def test_the_column_is_a_not_null_object_with_a_constant_default() -> None:

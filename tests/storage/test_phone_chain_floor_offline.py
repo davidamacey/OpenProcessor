@@ -37,7 +37,7 @@ def test_the_revision_follows_the_relist_index_and_is_the_head() -> None:
     assert module.revision == '0063_phone_chain_floor'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0062_reindex_relist_index'
-    assert code_head() == '0063_phone_chain_floor'
+    assert code_head() == '0065_near_folds_key_probe'
 
 
 def test_the_upgrade_adds_a_constant_default_so_no_row_is_rewritten() -> None:

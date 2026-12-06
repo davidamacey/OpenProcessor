@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0063_phone_chain_floor'
+HEAD = '0065_near_folds_key_probe'
 
 
 def test_there_is_exactly_one_head() -> None:
