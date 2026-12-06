@@ -74,8 +74,6 @@ def test_every_flag_of_the_old_command_but_the_load_flags_is_kept() -> None:
 def test_the_default_list_is_the_full_set_the_api_can_call() -> None:
     assert default_triton_preload() == [
         'yolov11_small_trt_end2end',
-        'scrfd_10g_bnkps',
-        'arcface_w600k_r50',
         'scrfd_10g_bnkps_uint8',
         'arcface_w600k_r50_uint8',
         'mobileclip2_s2_image_encoder',

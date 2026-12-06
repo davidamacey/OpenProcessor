@@ -16,8 +16,11 @@ def test_default_required_models_cover_core_and_pe_image(monkeypatch: pytest.Mon
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     required = mr.required_model_names()
     assert 'yolov11_small_trt_end2end' in required
-    assert 'scrfd_10g_bnkps' in required
-    assert 'arcface_w600k_r50' in required
+    # The frame engine runs the uint8 face builds; the FP32 pair is not preloaded, so it is not required.
+    assert 'scrfd_10g_bnkps_uint8' in required
+    assert 'arcface_w600k_r50_uint8' in required
+    assert 'scrfd_10g_bnkps' not in required
+    assert 'arcface_w600k_r50' not in required
     assert 'pe_image_encoder' in required
     assert 'pe_crop_encoder' in required
     # OCR is skipped by the minimal profile, so it is not required by default.

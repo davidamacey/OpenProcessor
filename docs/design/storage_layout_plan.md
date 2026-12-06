@@ -1,6 +1,6 @@
 # Storage layout and cleanup plan (dev machine, Dec 2026)
 
-Status: open. Planned 5 Dec 2026 from a read-only inventory. Nothing below has been run yet.
+Status: open. Planned 5 Dec 2026 from a read-only inventory. Only step 1 (cargo scratch and the model cache variable) has been run (lane c-cargohome); the other steps are still open.
 
 **Who this is for.** The fresh agent (or person) who runs the cleanup. Run the steps in order. Each
 step says what it changes, how to check it, and how to undo it. Steps marked **OWNER** need the owner's

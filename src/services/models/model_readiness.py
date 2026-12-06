@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING, Any
 from src.clients import model_residency
 from src.config import get_settings
 from src.config.env import env_str
-from src.config.faces import face_model_names, faces_enabled
+from src.config.faces import (
+    FRAME_ENGINE_FACE_DETECTOR,
+    FRAME_ENGINE_FACE_RECOGNISER,
+    face_model_names,
+    faces_enabled,
+)
 from src.config.installed_tiers import installed_tiers
 from src.services.core_encoder import core_encoder
 
@@ -70,8 +75,8 @@ def _configured_or_default() -> list[str]:
     core = core_encoder()
     wanted = [
         models.YOLO_MODEL,
-        models.FACE_DETECT_MODEL,
-        models.ARCFACE_MODEL,
+        FRAME_ENGINE_FACE_DETECTOR,
+        FRAME_ENGINE_FACE_RECOGNISER,
         core.frame.model,
         core.crop.model,
         core.text_model,
