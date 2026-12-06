@@ -133,9 +133,10 @@ async def upsert_videos(
 
 
 async def set_storyboard(
-    session: AsyncSession, project_id: uuid.UUID, video_key: int, stored: dict[str, Any]
+    session: AsyncSession, project_id: uuid.UUID, video_key: int, stored: dict[str, Any] | None
 ) -> None:
-    """Record the grid and the sheet keys the storyboard job wrote (the primary key ``video_key``)."""
+    """Record the grid and the sheet keys the storyboard job wrote (the primary key ``video_key``); ``None``
+    forgets a storyboard made for another grid before it is written again."""
     await session.execute(
         update(LibraryVideo)
         .where(LibraryVideo.video_key == video_key, LibraryVideo.project_id == project_id)

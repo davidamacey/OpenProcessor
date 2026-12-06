@@ -185,7 +185,7 @@ class World:
         self.video: dict[str, Any] | None = video_row(
             path='source/photos/clip.mov', duration_s=245.0
         )
-        self.written: list[tuple[int, dict[str, Any]]] = []
+        self.written: list[tuple[int, dict[str, Any] | None]] = []
         self.argv: list[str] = []
         self.sheets_written = 2
         self.nvdec = True
@@ -203,7 +203,9 @@ class World:
         async def by_image_id(*_a: Any) -> dict[str, Any] | None:
             return self.video
 
-        async def set_storyboard(_s: Any, _p: Any, video_key: int, stored: dict[str, Any]) -> None:
+        async def set_storyboard(
+            _s: Any, _p: Any, video_key: int, stored: dict[str, Any] | None
+        ) -> None:
             self.written.append((video_key, stored))
 
         monkeypatch.setattr(job, 'bound_job_project', bound)
@@ -310,6 +312,37 @@ async def test_a_video_the_library_does_not_hold_or_that_has_its_storyboard_is_s
     )
     assert 'skipped' in await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
     assert (world.argv, world.written) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_a_storyboard_recorded_for_another_grid_is_made_again_and_its_extra_sheets_go(
+    world: World,
+) -> None:
+    """A recorded storyboard is "already made" only for the grid the video's facts give now: one made for
+    other facts (another duration, so another tile count) is written again, not skipped, and a sheet the new
+    grid does not need is removed with it."""
+    old_grid = layout(facts_of_row(video_row(duration_s=245.0)))
+    assert old_grid is not None
+    old_keys = [video_keys.storyboard_file(PROJECT_KEY, IMAGE_ID, n) for n in range(2)]
+    for key in old_keys:
+        path = world.store.reserve_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'old')
+    world.video = video_row(
+        path='source/photos/clip.mov',
+        duration_s=30.0,
+        storyboard=job.stored_value(old_grid, old_keys),
+    )
+    world.sheets_written = 1
+
+    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+
+    assert (got['sheets'], got['tiles']) == (1, 15)
+    (_k, forgotten), (_key, stored) = world.written
+    assert forgotten is None  # no track names the old grid's tiles while the sheets are written
+    assert recorded(stored) == (layout(facts_of_row(video_row(duration_s=30.0))), old_keys[:1])
+    assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg']
+    assert (world.folder() / '0.jpg').read_bytes() == b'jpeg'
 
 
 @pytest.mark.asyncio
