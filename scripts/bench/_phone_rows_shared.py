@@ -409,7 +409,10 @@ def withdrawal_cases(
 def group_case(owner: Person, second: Person, album: str, grant: str, held_after: Any) -> bool:
     """The share given to a group and the member removed (chapter 15's group routes)."""
     group = need(
-        owner.front('POST', f'{API}/account/groups', json={'name': 'ek17 family'}), 'group'
+        owner.front(
+            'POST', f'{API}/account/groups', json={'name': f'ek17 family {uuid.uuid4().hex[:6]}'}
+        ),
+        'group',
     ).json()['group_id']
     need(
         owner.front(
