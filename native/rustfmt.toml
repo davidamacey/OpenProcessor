@@ -1,0 +1,8 @@
+# rustfmt style of the workspace, written out so it is explicit rather than the tool's default of the day.
+# Every key is a stable option: https://rust-lang.github.io/rustfmt/ (stable options are the ones not marked
+# "unstable" there). `cargo fmt --all -- --check` runs as a pre-commit hook.
+style_edition = "2024"
+max_width = 100
+newline_style = "Unix"
+# `Point { x, y }` rather than `Point { x: x, y: y }` (clippy::redundant_field_names says the same).
+use_field_init_shorthand = true
