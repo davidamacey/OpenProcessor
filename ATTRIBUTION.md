@@ -743,7 +743,8 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | cachetools (bounded per-process TTL and LRU caches) | MIT | ✓ Yes |
 | Clipper 6.4.2 (polygon offset, OCR box unclip, ported to Rust) | Boost Software License 1.0 | ✓ Yes (this file) |
 | PostgreSQL 18 (control-plane database, `postgres` image) | PostgreSQL License | ✓ Yes |
-| pgvector 0.8.7 (vector type of the record's per-space tables, in the `pgvector/pgvector` image) | PostgreSQL License | ✓ Yes |
+| pgvector 0.8.7 (vector type of the record's per-space tables, in the `pgvector/pgvector` base of the `openprocessor-postgres` image) | PostgreSQL License | ✓ Yes |
+| VectorChord 1.5.0, the maintained fork pgsty/vchord (the `vchordrq` index of every vector table, in the `openprocessor-postgres` image built from `docker/postgres/Dockerfile`; unmodified; source <https://github.com/pgsty/vchord/tree/1.5.0>) | AGPL-3.0-only (the fork's [LICENSE](https://github.com/pgsty/vchord/blob/main/LICENSE)); TensorChord's upstream VectorChord offers AGPLv3 or the Elastic License 2.0 at the user's choice, and where its code applies we elect AGPLv3. It combines with this AGPL-3.0-or-later work under AGPL-3.0; the image conveys it with this source offer | ✓ Yes |
 | Valkey 9 (task broker, `valkey` image) | BSD 3-Clause | ✓ Yes |
 | SQLAlchemy 2.1.8 | MIT (installed wheel metadata) | ✓ Yes |
 | Alembic 1.20.1 | MIT (installed wheel metadata) | ✓ Yes |

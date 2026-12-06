@@ -57,6 +57,13 @@ An embedding space (`embedding_spaces`) names its table in `vector_table`. The t
 from) and a `halfvec` `embedding`. Row-level security applies to every vector table. A subject
 deleted by the fold deletes its vectors in the same transaction.
 
+Each vector table has one VectorChord `vchordrq` index (`rq_<table>`, `halfvec_cosine_ops`): IVF lists
+with quantized codes, the vectors reranked from the table (`rerank_in_table`), so the index is a small
+fraction of the table. The space's `vector_index` records the lists and samples it was built with; the lists
+follow the row count and a `relist` run rebuilds the index when the space outgrows them. A build makes the
+new index beside the live one (`rs_<table>`) and renames it into place, so searches always have an index.
+A search sets `vchordrq.probes` (a share of the lists, `OP_VECTOR_PROBES_PERCENT`) for its transaction.
+
 A space carries no search-index field: it has no index role, state field or nested path, because
 no project owns a search index. Its `vector_field` is only the name the cluster tables record as
 `embedding_field`. It is unique per project; the first primary item and box spaces keep their

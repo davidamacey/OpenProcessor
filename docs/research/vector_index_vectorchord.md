@@ -2,6 +2,15 @@
 
 Owner direction 27 Nov 2026: researched for many-vector libraries with no per-machine size limit; adoption waits for the gate B arm at 1M/10M/100M (section 10.5).
 
+**Decision: adopted, lane c-vchord (5 Dec 2026, owner decision re-confirmed).** Every space's index is a
+`vchordrq` index of the maintained fork pgsty/vchord 1.5.0 on the product's own image (`docker/postgres`):
+`halfvec_cosine_ops`, `residual_quantization`, `rerank_in_table`, `spherical_centroids`, lists by Immich's rule
+from the row count, probes a share of the lists (`OP_VECTOR_PROBES_PERCENT`, default 12.5), a prefiltered
+subplan for the middle filter path, a `relist` run when a space outgrows its lists, and revision
+`0054_vchord_indexes` for installed libraries. The bars of section 10.5 are measured by
+`scripts/bench/vectordb/vchord_product.py` on real vectors of both encoders in the wave; its result tunes the
+defaults (section 3's 957k round is the starting evidence).
+
 | Field | Value |
 |---|---|
 | Date | 2026-11-26 (sources read that day; dates of each source below) |
