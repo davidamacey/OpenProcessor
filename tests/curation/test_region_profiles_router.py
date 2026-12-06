@@ -195,6 +195,24 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         return 'ready', None
 
     monkeypatch.setattr(segmenter_health, '_segmenter_health', _health)
+    # The example reads plates with the shipped detector and line reader (the identity_text group), so a
+    # clone of it validates only on a deployment that installed them.
+    from src.services.models.triton_control import TritonControlService
+
+    async def _plate_repo_index() -> list[dict]:
+        return [
+            {'name': name, 'state': 'READY', 'version': '1'}
+            for name in (
+                'identity_text_detector',
+                'identity_text_reader',
+                'paddleocr_det_trt_uint8',
+                'paddleocr_rec_trt_uint8',
+            )
+        ]
+
+    monkeypatch.setattr(
+        TritonControlService, 'get_repository_index', lambda _self: _plate_repo_index()
+    )
     r = app_client.post(
         f'{PREFIX}/license_plate/clone', json={'new_name': 'my_plates', 'source': 'template'}
     )
