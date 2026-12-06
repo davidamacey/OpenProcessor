@@ -2,10 +2,10 @@
 
 Every reading the record stores passes :func:`apply <src.services.record.apply.apply>`: a worker's
 ``box_texts`` rows (as results) and a person's typed text (the claims ``box_text_set`` and
-``box_created``). :func:`admit` is called there once per batch. It reads the project's mode and its
-active region profile only when the batch holds a reading, and for a library whose effective mode is
-``off`` and whose profile marks its regions as text on an object (the case of
-:func:`~src.services.curation.identity_text_mode.text_admitted`):
+``box_created``). :func:`admit` is called there once per batch. It reads the project's mode and
+marking only when the batch holds a reading, and for a project whose effective mode is ``off`` and
+whose regions are text on an object (a library always, a workspace whose active profile marks them:
+:func:`~src.services.curation.identity_text_mode.region_text_marked`):
 
 * the ``box_texts`` rows are dropped before they reach the repository;
 * a ``box_text_set`` claim is refused (``identity_text_off``): a typed reading is final and would be
@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING
 from src.domain.claim_kinds import ClaimKind
 from src.services.curation.identity_text_mode import (
     IdentityTextOffError,
-    marks_identity_text,
     project_mode,
+    region_text_marked,
     text_admitted,
 )
 
@@ -65,13 +65,9 @@ def _strip(claim: ClaimDraft) -> ClaimDraft:
 
 async def texts_admitted(session: AsyncSession, project: uuid.UUID) -> bool:
     """Whether the project may store readings of text on an object now: its mode is not ``off``,
-    or its active profile does not mark its regions as such text."""
-    # record.context imports apply, which imports this module
-    from src.services.record.context import active_region_profile
-
+    or its regions are not such text (:func:`region_text_marked`)."""
     mode = await project_mode(session, project)
-    marked = marks_identity_text(await active_region_profile(session, project))
-    return text_admitted(mode, marked=marked)
+    return text_admitted(mode, marked=await region_text_marked(session, project))
 
 
 async def admit(

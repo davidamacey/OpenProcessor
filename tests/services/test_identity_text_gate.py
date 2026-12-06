@@ -1,17 +1,20 @@
 """The write gate of text on an object (sink S1 to S3), offline.
 
-``admit`` is called once per batch by ``apply``. While the library's effective mode is ``off`` and the
-active profile marks its regions as text on an object, the readings of the batch are held back; in
-``raw`` and for a profile that does not mark text, the batch passes unchanged. The mode and the profile
+``admit`` is called once per batch by ``apply``. While the project's effective mode is ``off`` and its
+regions are text on an object (a library always, a workspace whose active profile marks them), the
+readings of the batch are held back; in ``raw`` and for a workspace profile that does not mark text,
+the batch passes unchanged. The mode and the profile
 are read once and only when the batch holds a reading. Synthetic marks only.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from _identity_text_library import bound_library
 
 from src.db.repos.results import ResultWrite
 from src.domain.claim_builders import ItemView
@@ -61,9 +64,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def profile(_session: object, _project: uuid.UUID) -> Any:
         return Profile() if state['marked'] else None
 
+    async def workspace(_session: object, _project: uuid.UUID) -> bool:
+        return False
+
     monkeypatch.setattr(gate, 'project_mode', mode)
     monkeypatch.setattr('src.services.record.context.active_region_profile', profile)
-    monkeypatch.setattr(gate, 'marks_identity_text', lambda p: p is not None and p.identity_text)
+    monkeypatch.setattr('src.services.curation.identity_text_mode.is_library', workspace)
     return state
 
 
@@ -123,3 +129,49 @@ async def test_a_batch_with_no_reading_reads_nothing(world: dict[str, Any]) -> N
 async def test_the_mode_is_read_once_per_batch(world: dict[str, Any]) -> None:
     await admit([TEXT_ROWS, TEXT_ROWS], [drawn(CANARY), drawn(CANARY)])
     assert world['mode_reads'] == 1
+
+
+@pytest.fixture
+def library(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    with bound_library(monkeypatch, PROJECT) as state:
+        yield state
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_policy_row_stores_no_reading_of_a_worker(
+    library: dict[str, Any],
+) -> None:
+    results, claims = await admit([OTHER_ROWS, TEXT_ROWS], [drawn(CANARY)])
+    assert [r.table for r in results] == ['region_boxes']
+    (claim,) = claims
+    assert claim.payload.text is None
+    assert claim.payload.bbox == BOX
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_policy_row_refuses_a_typed_reading(
+    library: dict[str, Any],
+) -> None:
+    with pytest.raises(IdentityTextOffError) as refused:
+        await admit([], [typed()])
+    assert refused.value.code == 'identity_text_off'
+    assert library['profile_reads'] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_library_in_raw_stores_its_readings(library: dict[str, Any]) -> None:
+    library['row'] = 'raw'
+    results, claims = await admit([TEXT_ROWS], [typed(), drawn(CANARY)])
+    assert [r.table for r in results] == ['box_texts']
+    assert [c.kind for c in claims] == [ClaimKind.BOX_TEXT_SET, ClaimKind.BOX_CREATED]
+    assert claims[1].payload.text == CANARY
+
+
+@pytest.mark.asyncio
+async def test_a_library_under_an_off_ceiling_stores_nothing_whatever_its_row(
+    library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library['row'] = 'raw'
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    results, _claims = await admit([TEXT_ROWS], [])
+    assert results == []

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _identity_text_library import bound_library
 
 from src.db.repos import library_photo_reads as reads
 from src.routers.curation import library_photos
@@ -123,6 +124,21 @@ async def test_while_text_on_objects_is_off_the_read_hides_lines_on_a_marked_box
     fake = _fake(monkeypatch, [], admitted=False)
     await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
     assert fake.asked == [(11, True)]
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_policy_row_hides_lines_on_a_box_with_no_profile_marking_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _Reads([])
+    monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
+    library = uuid.uuid4()
+    with bound_library(monkeypatch, library) as state:
+        await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
+        state['row'] = 'raw'
+        await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
+    assert fake.asked == [(11, True), (12, False)]
+    assert state['profile_reads'] == 0
 
 
 @pytest.mark.asyncio

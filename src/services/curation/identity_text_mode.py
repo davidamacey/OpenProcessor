@@ -1,9 +1,11 @@
 """The one hook every stored reading of text on an object passes.
 
-The mode a library gets is the lower of its policy row and the deployment ceiling
-(``src.config.identity_text``); a library with no row reads as ``off``. Under ``off`` nothing is
-stored, shown or searched. The mode applies to the regions of a profile that marks them as identity
-text (``DetectionProfile.identity_text``); a profile that does not is unaffected. The policy
+The mode a project gets is the lower of its policy row and the deployment ceiling
+(``src.config.identity_text``); a project with no row reads as ``off``. Under ``off`` nothing is
+stored, shown or searched. The mode applies to the regions :func:`region_text_marked` marks as
+identity text: every region of a project of kind ``library`` (each reading there is one by
+construction), and in a workspace the regions of an active profile that marks them
+(``DetectionProfile.identity_text``); a workspace profile that does not is unaffected. The policy
 writes, the purge and the redaction belong to the policy route's lane, which calls this hook.
 """
 
@@ -12,7 +14,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.identity_text import effective_mode
+from src.config.project_context import try_current_project
 from src.db.repos.identity_text_policies import read_policy
+from src.db.repos.photo_state import is_library
 from src.db.session import project_tx
 
 
@@ -44,6 +48,27 @@ async def project_mode(session: AsyncSession, project_id: uuid.UUID) -> Identity
 
 def marks_identity_text(profile: DetectionProfile | None) -> bool:
     return profile is not None and profile.identity_text
+
+
+async def project_is_library(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the project is a library: the kind of the bound record when it is this project (a
+    request or a job), else one read of ``projects.kind`` by id (the combine's target)."""
+    bound = try_current_project()
+    if bound is not None and bound.record.id == project_id:
+        return bound.record.kind == 'library'
+    return await is_library(session, project_id)
+
+
+async def region_text_marked(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the project's region text is identity text, the one marking rule of the gate, the
+    hide rules and the purge: always for a library, else :func:`marks_identity_text` of the active
+    region profile. Runs inside the caller's ``project_tx``."""
+    if await project_is_library(session, project_id):
+        return True
+    # record.context imports apply, which imports the gate, which imports this module
+    from src.services.record.context import active_region_profile
+
+    return marks_identity_text(await active_region_profile(session, project_id))
 
 
 def text_admitted(mode: IdentityTextMode, *, marked: bool) -> bool:
@@ -90,7 +115,9 @@ __all__ = [
     'active_profile_marks_identity_text',
     'admitted_readings',
     'marks_identity_text',
+    'project_is_library',
     'project_mode',
+    'region_text_marked',
     'require_search_allowed',
     'require_text_admitted',
     'text_admitted',

@@ -10,6 +10,9 @@ from typing import Any
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import ProjectKind, new_project_record
 from src.db.repos.identity_text_policies import PolicyRow
 from src.services.curation import identity_text_mode as hook
 
@@ -66,3 +69,70 @@ def test_a_search_while_off_is_refused_with_its_code() -> None:
     assert caught.value.code == 'identity_text_off'
     hook.require_text_admitted('raw', marked=True)
     hook.require_text_admitted('off', marked=False)
+
+
+def _record(kind: ProjectKind, project: uuid.UUID | None = PROJECT) -> Any:
+    return dataclasses.replace(
+        new_project_record('marked', base_curation_config()), kind=kind, id=project
+    )
+
+
+def _profile(monkeypatch: pytest.MonkeyPatch, profile: Any) -> list[uuid.UUID]:
+    asked: list[uuid.UUID] = []
+
+    async def active(_session: Any, project: uuid.UUID) -> Any:
+        asked.append(project)
+        return profile
+
+    monkeypatch.setattr('src.services.record.context.active_region_profile', active)
+    return asked
+
+
+def _kind_read(monkeypatch: pytest.MonkeyPatch, library: bool) -> list[uuid.UUID]:
+    asked: list[uuid.UUID] = []
+
+    async def is_library(_session: Any, project: uuid.UUID) -> bool:
+        asked.append(project)
+        return library
+
+    monkeypatch.setattr(hook, 'is_library', is_library)
+    return asked
+
+
+@pytest.mark.asyncio
+async def test_a_bound_library_is_marked_by_its_kind_with_no_profile_or_kind_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profiles = _profile(monkeypatch, None)
+    kinds = _kind_read(monkeypatch, library=False)
+    with bind_project(_record('library')):
+        assert await hook.region_text_marked(object(), PROJECT) is True  # type: ignore[arg-type]
+    assert (profiles, kinds) == ([], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('profile', 'expected'), [(None, False), (NEUTRAL_REGION_PROFILE, False), (MARKED, True)]
+)
+async def test_a_bound_workspace_is_marked_by_its_active_profile_only(
+    monkeypatch: pytest.MonkeyPatch, profile: Any, expected: bool
+) -> None:
+    profiles = _profile(monkeypatch, profile)
+    kinds = _kind_read(monkeypatch, library=True)
+    with bind_project(_record('workspace')):
+        assert await hook.region_text_marked(object(), PROJECT) is expected  # type: ignore[arg-type]
+    assert (profiles, kinds) == ([PROJECT], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('library', [True, False])
+async def test_a_project_that_is_not_the_bound_one_has_its_kind_read_by_id(
+    monkeypatch: pytest.MonkeyPatch, library: bool
+) -> None:
+    other = uuid.UUID(int=6)
+    profiles = _profile(monkeypatch, None)
+    kinds = _kind_read(monkeypatch, library=library)
+    with bind_project(_record('workspace')):
+        assert await hook.region_text_marked(object(), other) is library  # type: ignore[arg-type]
+    assert kinds == [other]
+    assert profiles == ([] if library else [other])

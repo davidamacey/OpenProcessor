@@ -12,6 +12,7 @@ import uuid
 from typing import Any
 
 import pytest
+from _identity_text_library import bound_library
 
 from src.db.repos.results import ResultWrite
 from src.domain.claim_builders import ItemView
@@ -116,3 +117,18 @@ async def test_a_photo_with_no_line_on_a_box_is_not_refreshed(world: dict[str, A
     world['lines'] = []
     assert await scrub.scrub_marked_lines(None, PROJECT, [1]) == 0  # type: ignore[arg-type]
     assert world['refreshed'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_policy_row_scrubs_the_lines_on_its_boxes(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.identity_text_gate import texts_admitted
+
+    monkeypatch.setattr(scrub, 'texts_admitted', texts_admitted)
+    with bound_library(monkeypatch, PROJECT) as state:
+        assert await scrub.scrub_marked_lines(None, PROJECT, [2, 1]) == 3  # type: ignore[arg-type]
+        state['row'] = 'raw'
+        assert await scrub.scrub_marked_lines(None, PROJECT, [4]) == 0  # type: ignore[arg-type]
+    assert world['dropped'] == [(PROJECT, [1, 2])]
+    assert state['profile_reads'] == 0
