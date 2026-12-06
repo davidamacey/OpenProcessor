@@ -14,13 +14,22 @@ asked for again, and a load that errors because another API worker's load won is
 model is READY afterwards. Readiness is asked of Triton on every call (no process-local memo), so a
 model unloaded by hand or lost to a Triton restart is loaded again; Triton serialises loads, so
 concurrent callers need no lock here.
+
+Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_TRITON_IDLE_UNLOAD_S``,
+``src/services/models/idle_unload.py``). Triton's documentation says nothing about calls in flight
+while a model is unloaded under explicit control, so a call that fails because its model went away is
+run once more after the model is loaded again (:func:`call_reloading`); a second failure fails the call.
 """
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_bool, env_str
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Iterable
 
 
 #: tritonclient ``client_timeout`` (the longest the call may take end to end, DEADLINE_EXCEEDED
@@ -58,15 +67,55 @@ def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
             raise
 
 
-async def ensure_loaded(client: Any, model_name: str) -> None:
-    """``client`` is a ``tritonclient.grpc.aio`` client or an ``AsyncTritonPool``; both calls are
-    bounded by ``client_timeout``."""
+async def ensure_loaded(client: Any, model_name: str) -> bool:
+    """``client`` is a ``tritonclient.grpc.aio`` client or an ``AsyncTritonPool`` on the Triton server
+    (never the frame engine's pool: the engine answers for its own model only); both calls are
+    bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded."""
     if not on_demand():
-        return
+        return False
     if await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
-        return
+        return False
     try:
         await client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
     except Exception:
         if not await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
             raise
+    return True
+
+
+async def load_unloaded(get_client: Callable[[], Any], models: Iterable[str]) -> list[str]:
+    """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked, and
+    ``get_client`` is not called, unless ``OP_TRITON_ON_DEMAND`` is on. A load that fails raises."""
+    names = list(dict.fromkeys(models))
+    if not names or not on_demand():
+        return []
+    client = get_client()
+    return [name for name in names if await ensure_loaded(client, name)]
+
+
+async def call_reloading[T](
+    get_client: Callable[[], Any],
+    models: Iterable[str],
+    call: Callable[[], Awaitable[T]],
+    *,
+    errors: tuple[type[Exception], ...],
+    failed: Callable[[Any], bool],
+) -> T:
+    """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
+    result ``failed`` rejects) and one of ``models`` turns out not to be READY, load it and run
+    ``call`` once more.
+
+    The retry happens only when a model was actually loaded: that is the evidence that an idle
+    unload took the model between the caller's readiness check and the server's use of it, so
+    a photo that fails for any other reason fails once, as before. The second outcome, good or bad, is
+    the call's. A load that fails raises its own error.
+    """
+    try:
+        result = await call()
+    except errors as exc:
+        if not failed(exc) or not await load_unloaded(get_client, models):
+            raise
+        return await call()
+    if failed(result) and await load_unloaded(get_client, models):
+        return await call()
+    return result

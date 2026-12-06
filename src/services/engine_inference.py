@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.clients import frame_engine
-from src.clients.model_residency import ensure_loaded
+from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
@@ -388,6 +388,60 @@ async def default_detector() -> wire.DetectorSpec:
 
 # --- the call ----------------------------------------------------------------------------------
 
+
+def triton_pool() -> AsyncTritonPool:
+    """The pool on the Triton server, where the models load and unload (the frame-engine pool
+    answers for its own model only)."""
+    from src.app.resources import get_async_triton_pool
+
+    return get_async_triton_pool()
+
+
+def _engine_outage(exc: Exception) -> bool:
+    """An engine call that failed for a reason a model loaded afterwards could fix: not an overload
+    (it ends with the caller's budget) and not a verdict on the photo."""
+    return isinstance(exc, frame_engine.EngineCallError) and not (
+        exc.overloaded or exc.refused or exc.budget_spent
+    )
+
+
+def _branch_failed(answer: frame_engine.EngineAnswer) -> bool:
+    """The photo was decoded and a branch failed: Triton refuses a call to an unloaded model with
+    ``NOT_FOUND`` (``has no available versions``), which the engine reports as that branch's failure."""
+    return answer.status == wire.STATUS_OK and any(
+        state != 'ok' for state, _ in answer.branches.values()
+    )
+
+
+def _call_failed(outcome: Any) -> bool:
+    return _engine_outage(outcome) if isinstance(outcome, Exception) else _branch_failed(outcome)
+
+
+async def process_reloading(
+    pool: AsyncTritonPool,
+    photo: Photo,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    derived: wire.DerivedSpec | None = None,
+    *,
+    deadline_s: float | None = None,
+) -> frame_engine.EngineAnswer:
+    """:func:`frame_engine.process`, with one more try after an idle unload.
+
+    With ``OP_TRITON_ON_DEMAND`` on, a model of the plan that the idle unload took between the
+    readiness check and the engine's call makes the call fail (an unavailable engine, or a failed
+    branch). The plan's models are then checked, the missing one is loaded, and the call runs once
+    more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.
+    """
+    return await call_reloading(
+        triton_pool,
+        plan_models(plan),
+        lambda: frame_engine.process(pool, photo, plan, boxes, derived, deadline_s=deadline_s),
+        errors=(frame_engine.EngineCallError,),
+        failed=_call_failed,
+    )
+
+
 #: The engine budget of a request a person waits on (the routes below and the route services that
 #: call :func:`run`); a worker's call keeps :func:`run`'s long default.
 REQUEST_DEADLINE_S = frame_engine.SYNC_DEADLINE_SECONDS
@@ -417,8 +471,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    for model in plan_models(plan):
-        await ensure_loaded(pool, model)
+    await load_unloaded(triton_pool, plan_models(plan))
     plan = await fit_batches(plan)
     try:
         photo = await decode_input(photo)
@@ -427,7 +480,7 @@ async def run(
             raise EngineUnavailableError(exc.detail) from exc
         raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
-        answer = await frame_engine.process(pool, photo, plan, boxes, deadline_s=deadline_s)
+        answer = await process_reloading(pool, photo, plan, boxes, deadline_s=deadline_s)
     except frame_engine.EngineCallError as exc:
         logger.warning(
             'frame_engine_call_failed', extra={'overloaded': exc.overloaded, 'code': exc.code}
