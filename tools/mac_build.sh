@@ -28,7 +28,8 @@
 #   5. copies the results back, then CLEANS UP (also on error, interrupt or timeout): stops what still runs from
 #      the scratch folder, deletes the simulators named opsim-<name>-*, the DerivedData folders of this run's
 #      workspace and the scratch folder, and prints the proof (no ~/op-build, no opsim simulator).
-# The Mac's own Photos library, signing, keychain, Apple ID and simulators are never touched; nothing is
+# The Mac's own Photos library, Apple ID and simulators are never touched (signing is used only by a device build, see
+# phone/ios/scripts/install_device.sh); nothing is
 # installed globally and sudo is never used. Tools the run needs (Xcode, xcodegen, SwiftLint) are the ones the
 # Mac already has.
 #
