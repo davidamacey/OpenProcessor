@@ -199,3 +199,17 @@ async def test_a_library_with_no_row_under_an_off_ceiling_stores_nothing(
     assert claims[0].payload.text is None
     with pytest.raises(IdentityTextOffError):
         await admit([], [typed()])
+
+
+def test_a_batch_that_can_change_a_boxs_text_asks_for_the_search_copy_to_be_rebuilt() -> None:
+    assert gate.changes_box_text([TEXT_ROWS], [])
+    assert gate.changes_box_text([OTHER_ROWS], [])
+    assert gate.changes_box_text([], [typed()])
+    assert gate.changes_box_text([], [drawn(None)])
+    assert gate.changes_box_text([], [moved_state()])
+
+
+def test_a_batch_that_leaves_every_boxs_text_alone_does_not() -> None:
+    assert not gate.changes_box_text([], [])
+    assert not gate.changes_box_text([ResultWrite('region_boxes', [])], [])
+    assert not gate.changes_box_text([ResultWrite('item_scores', [{'x': 1}])], [])

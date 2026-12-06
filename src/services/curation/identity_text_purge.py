@@ -23,7 +23,8 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
 * the crop OCR lines go with their word copy;
 * the items that held a reading are refolded through ``apply``: ``box_state`` loses its text columns (S2)
   and ``txt.put_box_text`` drops the search copy (S4);
-* the whole-photo lines on a box go and the photos' search documents are rebuilt (S5).
+* the whole-photo lines on a box go and the photos' search documents are rebuilt (S5), also those that
+  held a reading in the documents' text on objects.
 
 The count of every sink is read before and after each chunk and summed in the job's ``erasure_jobs`` row;
 the job's result and the audit row (kind ``identity_text``) hold counts only, and a run that stops early
@@ -46,6 +47,7 @@ from src.db.repos import (
 )
 from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.photo_locks import lock_photos
+from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.services.curation.identity_text_mode import (
     marks_identity_text,
     project_is_library,
@@ -154,6 +156,8 @@ async def purge_chunk(
             )
             moves['items_refolded'] = len(affected)
         moves['lines_removed'] = await remove_lines_on_boxes(session, project, items)
+        if affected:
+            await refresh_search_copy(session, photos)
     after = await rows.chunk_counts(session, project, photos, items)
     return {
         **moves,

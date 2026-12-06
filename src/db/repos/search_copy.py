@@ -1,4 +1,5 @@
-"""The word-search copy of a photo: ``photo_search.doc`` from its title, caption, keywords and text.
+"""The word-search copy of a photo: ``photo_search.doc`` from its title, caption, keywords, text and the
+text read on its objects (a registration plate).
 
 ``photo_search`` is derived: it is rebuilt from the record, and this is its one writer. The
 ``photo_state`` writer (:func:`src.db.repos.photo_state.store_photo_states`) runs :func:`refresh` in
@@ -28,12 +29,14 @@ if TYPE_CHECKING:
 CHUNK = 1000
 
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
-# whole-photo text: the text_lines with no item (ix_text_lines_photo_key). A photo with no photo_state row
-# gets the text only. The row policy of the transaction scopes every table to the bound project.
+# whole-photo text: the text_lines with no item (ix_text_lines_photo_key); text on an object: the folded
+# box_state text of the photo's items (ix_items_photo_key, then uq_box_state_item_box), a rejected box
+# excluded, the reading and its fold both so a plate matches as read and as folded. A photo with no
+# photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
 _REFRESH_SQL = """
     INSERT INTO photo_search (photo_key, project_id, doc)
     SELECT p.photo_key, p.project_id,
-           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body))
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -48,6 +51,12 @@ _REFRESH_SQL = """
         FROM text_lines tl
         WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL
     ) tx ON true
+    LEFT JOIN LATERAL (
+        SELECT string_agg(concat_ws(' ', bs.text, bs.text_fold), ' ' ORDER BY bs.item_key, bs.ordinal) AS body
+        FROM items it
+        JOIN box_state bs ON bs.item_key = it.item_key
+        WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'
+    ) bx ON true
     {scope}
     ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc
     WHERE photo_search.doc IS DISTINCT FROM EXCLUDED.doc

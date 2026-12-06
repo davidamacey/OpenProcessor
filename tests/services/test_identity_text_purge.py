@@ -99,6 +99,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(purge, 'fold_context', recorder('context', None))
     monkeypatch.setattr(purge, 'apply', recorder('apply', None))
     monkeypatch.setattr(purge, 'remove_lines_on_boxes', recorder('lines', 4))
+    monkeypatch.setattr(purge, 'refresh_search_copy', recorder('refresh_search', None))
     return log
 
 
@@ -118,6 +119,7 @@ async def test_a_chunk_locks_empties_refolds_and_scrubs_in_that_order(calls: lis
         'context',
         'apply',
         'lines',
+        'refresh_search',
         'count',
     ]
     assert done['before_box_texts'] == 2

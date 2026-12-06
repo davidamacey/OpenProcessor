@@ -81,6 +81,15 @@ def test_a_library_with_no_policy_row_stores_the_reading_by_default(
     assert (held['box_texts'], held['box_state']) == (1, 1)
 
 
+def test_a_library_reading_is_in_the_photos_word_search_copy(
+    pg_env: Any, library: uuid.UUID
+) -> None:
+    project, item_key, det, reader, _photo = seed_item(pg_env, library)
+    asyncio.run(store_a_reading(project, item_key, det, reader))
+    held = asyncio.run(holders(project))
+    assert held['photo_search'] == 1, held
+
+
 def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any) -> None:
     project, photo_key, row = planted
     before = asyncio.run(holders(project))
