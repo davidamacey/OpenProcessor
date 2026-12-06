@@ -16,7 +16,7 @@ describe('SimilarityMeter', () => {
     expect(meter.getAttribute('aria-valuemin')).toBe('0');
     expect(meter.getAttribute('aria-valuemax')).toBe('100');
     expect(meter.getAttribute('aria-valuetext')).toBe('Very similar');
-    expect(meter.getAttribute('aria-label')).toBe('Similarity to the representative');
+    expect(meter.getAttribute('aria-label')).toBe('Similarity to the main photo');
     expect(root.textContent).toContain('Very similar');
   });
 

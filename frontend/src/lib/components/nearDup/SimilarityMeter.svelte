@@ -1,5 +1,5 @@
 <!--
-  How alike a copy is to its group's representative, in the served words ("Nearly identical") with a
+  How alike a copy is to its group's main photo, in the served words ("Nearly identical") with a
   meter drawn from the served percent and tone from the served band. The raw cosine stays for
   people who want it, folded into a details line.
 -->
@@ -28,7 +28,7 @@
   <div
     class="h-2 overflow-hidden rounded-chip bg-surface-2"
     role="meter"
-    aria-label="Similarity to the representative"
+    aria-label="Similarity to the main photo"
     aria-valuemin="0"
     aria-valuemax="100"
     aria-valuenow={similarity.percent}
@@ -42,6 +42,6 @@
   </div>
   <Disclosure class="text-caption text-fg-3">
     {#snippet summary()}Details{/snippet}
-    <p class="pl-5">Cosine to the representative {cosine.toFixed(3)}</p>
+    <p class="pl-5">Cosine to the main photo {cosine.toFixed(3)}</p>
   </Disclosure>
 </div>

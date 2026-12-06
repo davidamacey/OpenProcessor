@@ -1,7 +1,7 @@
 <!--
   One member of a duplicate group as a tile to compare: the picture large, the served facts that
   decide a keep (size on screen, file size, date, format, edit marker), the plain similarity to the
-  representative and, when the group can be resolved, a radio to choose the photo to keep. The tile
+  main photo and, when the group can be resolved, a radio to choose the photo to keep. The tile
   draws what the wire serves; it ranks and measures nothing.
 -->
 <script lang="ts">
@@ -71,7 +71,7 @@
 
   <div class="flex min-h-6 flex-wrap items-center gap-1.5" data-testid="near-dup-chips">
     {#if suggested}<Chip tone="accent" icon="circle-check">Suggested keep</Chip>{/if}
-    {#if member.is_representative}<Chip>Representative</Chip>{/if}
+    {#if member.is_representative}<Chip>Main photo</Chip>{/if}
     {#if photo?.edited}<Chip tone="info">Edited</Chip>{/if}
     {#if member.in_holdout}<Chip tone="holdout">In test holdout</Chip>{/if}
     {#if member.class_name}<Chip>{member.class_name}</Chip>{/if}
