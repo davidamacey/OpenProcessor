@@ -159,7 +159,11 @@ describe('VideoPlayer', () => {
   describe('a start the original file opens with (the start offset)', () => {
     /** The player with its served start and length, the element's metadata loaded with this duration, and the
      *  writes to its playhead. */
-    async function loaded(props: Record<string, unknown>, elementDuration: number) {
+    async function loaded(
+      props: Record<string, unknown>,
+      elementDuration: number,
+      before?: (video: HTMLVideoElement) => void,
+    ) {
       const target = document.createElement('div');
       document.body.append(target);
       const instance = mount(VideoPlayer, {
@@ -179,6 +183,7 @@ describe('VideoPlayer', () => {
       await vi.waitFor(() => expect(player.store.target).toBeTruthy());
       const video = target.querySelector('video')!;
       const writes = loadedVideo(video, elementDuration);
+      before?.(video);
       video.dispatchEvent(new Event('loadedmetadata'));
       const seek = (instance as unknown as { seek: (t: number) => Promise<number> }).seek;
       return { video, writes, seek };
@@ -202,6 +207,50 @@ describe('VideoPlayer', () => {
       setCurrentTime(video, 0.3);
       video.dispatchEvent(new Event('seeked'));
       expect(ontime).toHaveBeenLastCalledWith(0.3);
+    });
+
+    /** Gives the element a text track whose cues were parsed from the stored files. */
+    function withCues(video: HTMLVideoElement, times: Array<[number, number]>) {
+      const cues = times.map(([startTime, endTime]) => ({ startTime, endTime }));
+      Object.defineProperty(video, 'textTracks', {
+        value: Object.assign([{ cues }], { addEventListener: () => undefined }),
+        configurable: true,
+      });
+      return cues;
+    }
+
+    it('moves the storyboard and caption cues by the shift once the metadata is known', async () => {
+      const { video } = await loaded({}, 1.0, (v) =>
+        withCues(v, [
+          [0, 2],
+          [2, 4],
+        ]),
+      );
+      const cues = (
+        video.textTracks as unknown as Array<{
+          cues: Array<{ startTime: number; endTime: number }>;
+        }>
+      )[0].cues;
+      expect(cues.map((c) => [c.startTime, c.endTime])).toEqual([
+        [0.5, 2.5],
+        [2.5, 4.5],
+      ]);
+    });
+
+    it('moves cues of a track that loads after the metadata', async () => {
+      const { video } = await loaded({}, 1.0);
+      const cues = withCues(video, [[1, 3]]);
+      video.querySelector('track')?.dispatchEvent(new Event('load'));
+      video.dispatchEvent(new Event('load'));
+      expect(cues[0].startTime).toBe(1.5);
+    });
+
+    it('leaves the cues alone for an element that starts at the first frame', async () => {
+      const { video } = await loaded({}, 0.5, (v) => withCues(v, [[0, 2]]));
+      const cues = (
+        video.textTracks as unknown as Array<{ cues: Array<{ startTime: number }> }>
+      )[0].cues;
+      expect(cues[0].startTime).toBe(0);
     });
 
     it('never reports a time before the first frame', async () => {

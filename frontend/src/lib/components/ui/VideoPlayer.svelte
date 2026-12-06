@@ -32,6 +32,7 @@
   import type { CaptionTrack } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { releaseMedia } from '$lib/library/mediaRelease';
+  import { CueShifter } from '$lib/library/cueShift';
   import { timelineShift } from '$lib/library/timelineShift';
 
   /** What both media elements give: `<hlsjs-video>` is not an `HTMLMediaElement` but offers these. */
@@ -103,6 +104,18 @@
   let pendingResume: number | null = null;
   /** Seconds the element's timeline is ahead of the served times (0 until the metadata says). */
   let shift = 0;
+  /** The storyboard and caption cues are on the served timeline; they follow the same shift. */
+  const cueShifter = new CueShifter();
+
+  /** The track list when it can be listened to (an element without text tracks has none). */
+  function listenable(tracks: TextTrackList | undefined): TextTrackList | undefined {
+    return typeof tracks?.addEventListener === 'function' ? tracks : undefined;
+  }
+
+  function shiftCues(el: MediaEl): void {
+    const tracks = (el as Partial<HTMLMediaElement>).textTracks;
+    if (tracks) cueShifter.apply(tracks, shift);
+  }
 
   /** A time of the element as the served times count it; never before the first frame. */
   function served(elementTime: number): number {
@@ -166,6 +179,7 @@
     const onError = () => reportError(el);
     const onMetadata = () => {
       shift = timelineShift(startOffsetS, durationS, el.duration);
+      shiftCues(el);
       loaded = true;
       onmetadata?.({ duration: el.duration, videoWidth: el.videoWidth });
       if (pendingResume !== null) {
@@ -173,6 +187,9 @@
         pendingResume = null;
       }
     };
+    // A <track> fires `load` once its file is parsed (it does not bubble, so it is caught on the way
+    // down); a caption track's cues exist only once the track is shown.
+    const onCues = () => shiftCues(el);
     const onSeeked = () => {
       const t = el.currentTime;
       if (clampTo !== null && t > clampTo) {
@@ -185,7 +202,14 @@
     el.addEventListener('error', onError);
     el.addEventListener('loadedmetadata', onMetadata);
     el.addEventListener('seeked', onSeeked);
+    el.addEventListener('load', onCues, true);
+    const tracks = listenable((el as Partial<HTMLMediaElement>).textTracks);
+    tracks?.addEventListener('change', onCues);
+    tracks?.addEventListener('addtrack', onCues);
     return () => {
+      el.removeEventListener('load', onCues, true);
+      tracks?.removeEventListener('change', onCues);
+      tracks?.removeEventListener('addtrack', onCues);
       el.removeEventListener('error', onError);
       el.removeEventListener('loadedmetadata', onMetadata);
       el.removeEventListener('seeked', onSeeked);
