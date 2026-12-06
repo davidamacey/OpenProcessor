@@ -1,0 +1,92 @@
+"""``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
+
+Scheduled every 60 s only under ``OP_TRITON_ON_DEMAND=true`` with ``OP_TRITON_IDLE_UNLOAD_S`` above 0
+(``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
+them to Triton's HTTP API and to the marker, a section of ``deployment_settings('vlm_paused_for_training')``
+(the one GPU document, a section per writer: ``src/domain/gpu_arbiter_state.py``), under the
+``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a pass together.
+
+``OP_TRITON_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
+models a footprint left out: the pass refuses to guess and does nothing, loudly.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from src.clients import model_residency
+from src.config.advisory_locks import MODEL_IDLE_UNLOAD
+from src.core.logging import get_logger
+from src.db.repos import gpu_arbiter as repo
+from src.db.session import async_session_factory, deployment_tx
+from src.services.models import idle_unload as rules
+from src.services.models.triton_control import TritonControlService
+from src.services.periodic.runner import tick_lock
+
+
+logger = get_logger(__name__)
+
+
+class _Triton:
+    """Triton's repository index, statistics and model control as the pass asks for them."""
+
+    def __init__(self) -> None:
+        self._control = TritonControlService()
+
+    async def ready_models(self) -> frozenset[str]:
+        index = await self._control.get_repository_index()
+        return frozenset(
+            str(e['name']) for e in index if e.get('name') and e.get('state') == 'READY'
+        )
+
+    async def model_use(self, name: str) -> rules.ModelUse:
+        return rules.use_from_statistics(await self._control.get_model_statistics(name))
+
+    async def unload(self, name: str) -> None:
+        done, message = await self._control.unload_model(name)
+        if not done:
+            raise rules.ModelUnloadError(message)
+
+
+class _DatabaseMarkers:
+    """The markers as a section of the GPU document; an empty set removes the section."""
+
+    async def read(self) -> dict[str, rules.Marker]:
+        async with (
+            async_session_factory()() as session,
+            deployment_tx(session, 'model idle unload read'),
+        ):
+            value = await session.run_sync(repo.read_value)
+        return rules.markers_from_json(value)
+
+    async def write(self, markers: dict[str, rules.Marker]) -> None:
+        async with (
+            async_session_factory()() as session,
+            deployment_tx(session, 'model idle unload write'),
+        ):
+            if markers:
+                body = {name: m.to_json() for name, m in markers.items()}
+                await session.run_sync(lambda s: repo.set_section(s, rules.MARKER_SECTION, body))
+            else:
+                await session.run_sync(lambda s: repo.drop_section(s, rules.MARKER_SECTION))
+
+
+async def tick() -> dict[str, Any]:
+    """One pass; returns what it did for the task's log line. An unload that fails raises."""
+    idle_s = model_residency.idle_unload_s()
+    if not model_residency.on_demand() or idle_s == 0:
+        return {'skipped': 'idle unload is off'}
+    preloaded = model_residency.preloaded_models()
+    if preloaded is None:
+        logger.warning('model_idle_unload_refused', reason='OP_TRITON_PRELOAD is not set')
+        return {'skipped': 'OP_TRITON_PRELOAD is not set, so the resident models are not known'}
+    async with tick_lock(MODEL_IDLE_UNLOAD, 0) as held:
+        if not held:
+            return {'skipped': 'busy'}
+        report = await rules.run_pass(
+            _Triton(), _DatabaseMarkers(), preloaded=preloaded, idle_s=idle_s, now=time.time()
+        )
+    if report.unloaded:
+        logger.info('model_idle_unload_done', unloaded=report.unloaded)
+    return report.as_dict()

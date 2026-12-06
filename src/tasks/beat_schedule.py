@@ -4,7 +4,8 @@ Each entry carries ``expires`` equal to its interval, so a backlog behind a stal
 dropped instead of replayed (Celery periodic tasks guide). ``src/tasks/app.py`` applies the
 schedule when the app's configuration loads, never at import. An interval that an operator can set
 (``OP_INGEST_DISPATCH_S`` and the like) is read when the schedule is built; ``0`` leaves the entry
-out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set.
+out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set, and ``model_idle_unload`` only when
+``OP_TRITON_ON_DEMAND`` is true and ``OP_TRITON_IDLE_UNLOAD_S`` is above 0.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Any
 
 from celery.schedules import crontab
 
+from src.clients import model_residency
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
 from src.config.env import env_float, env_int, env_str
 
@@ -31,6 +33,7 @@ DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 PHONE_UPLOAD_SWEEP_INTERVAL_S = 24 * 60 * 60
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
+MODEL_IDLE_UNLOAD_INTERVAL_S = 60
 SERVING_INVENTORY_INTERVAL_S = 60
 NEAR_DUP_FULL_BUILD_INTERVAL_S = 7 * 24 * 60 * 60
 GPU_ARBITER_INTERVAL_S = 15
@@ -128,6 +131,10 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
     )
     schedule['reload_promoted'] = _every('op.periodic.reload_promoted', RELOAD_PROMOTED_INTERVAL_S)
+    if model_residency.on_demand() and model_residency.idle_unload_s() > 0:
+        schedule['model_idle_unload'] = _every(
+            'op.periodic.model_idle_unload', MODEL_IDLE_UNLOAD_INTERVAL_S
+        )
     schedule['resource_reachability'] = _every(
         'op.periodic.resource_reachability', RESOURCE_REACHABILITY_INTERVAL_S
     )

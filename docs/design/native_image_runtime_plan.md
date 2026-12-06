@@ -119,10 +119,11 @@ the full list.
   `model_residency.ensure_loaded`. The older load-profile setting is retired
   (`src/config/retired_env.py`).
 - The footprint table (`src/config/footprint.py`) carries `OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND` and
-  `OP_TRITON_IDLE_UNLOAD_S`. The idle-unload tick of deployment §6.2 is **not built yet** (no
-  `src/services/models/idle_unload.py`).
+  `OP_TRITON_IDLE_UNLOAD_S`. The idle-unload tick of deployment §6.2 is
+  `op.periodic.model_idle_unload` (`src/services/models/idle_unload.py`).
 - Deployment §6.2 records the Triton unload race: Triton documents nothing about requests in flight
-  during an unload. Promoted models are therefore never unloaded.
+  during an unload. Promoted models are therefore never unloaded, and a call that fails because its model
+  was unloaded is run once more after the model loads (`model_residency.call_reloading`).
 
 ### 2.5 Video and segmenter [E]
 

@@ -80,4 +80,36 @@ not wait for them. The same rule applies when you switch the library encoder (`O
 when you start a reindex: a built engine that is only unloaded is accepted (the reindex loads it),
 while a missing or failed one still refuses.
 
+## Unloading models that sit idle
+
+With `OP_TRITON_ON_DEMAND=true` a model that nobody calls can give its card memory back. Set
+
+```bash
+# seconds without a call before a base model is unloaded; 0 turns it off (default 300)
+OP_TRITON_IDLE_UNLOAD_S=300
+```
+
+A beat tick, `op.periodic.model_idle_unload`, runs every 60 seconds on the `periodic` queue (only when
+`OP_TRITON_ON_DEMAND=true` and the value is above 0). It asks Triton for its repository index and each
+model's statistics, and unloads a model through the model control API
+([Triton model management](https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md),
+[statistics extension](https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_statistics.md))
+when all of this holds:
+
+- The model is one of the base models the installer exports (the detector, the face, OCR and encoder models).
+  A model you trained and promoted is never unloaded, and neither is a model of `OP_TRITON_PRELOAD`.
+- Its idle time is over the limit. The idle time counts from the model's last call (`last_inference`) or, for a
+  model nobody has called, from the first pass that saw it loaded, whichever is later.
+- It served no call since the previous pass (its `inference_count` is the one the last pass recorded).
+
+The next call that needs the model loads it again, as above. Triton documents nothing about a call in flight at
+the moment its model is unloaded, so a call that fails because of it is run once more after the model is loaded
+again (a second failure fails the call). `/ready` stays green across an unload, because an unloaded model counts as
+loadable.
+
+An unload that Triton refuses is not hidden: the tick fails, with the model named in the task's error. With
+`OP_TRITON_ON_DEMAND=true` and no `OP_TRITON_PRELOAD`, the tick does nothing and logs
+`model_idle_unload_refused`: without the list it cannot tell the models you want resident from the ones a footprint
+left out. The `tiny` and `small` footprints set the value to 300, `standard` to 0.
+
 The old `OP_LOAD_PROFILE` setting is refused at start: replace it with the two settings above.

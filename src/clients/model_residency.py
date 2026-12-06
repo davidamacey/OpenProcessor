@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.config.env import env_bool, env_str
+from src.config.env import env_bool, env_int, env_str
 
 
 if TYPE_CHECKING:
@@ -46,6 +46,16 @@ class _SyncClient(Protocol):
 def on_demand() -> bool:
     """``OP_TRITON_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
     return env_bool('OP_TRITON_ON_DEMAND', False)
+
+
+#: ``OP_TRITON_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).
+DEFAULT_IDLE_UNLOAD_S = 300
+
+
+def idle_unload_s() -> int:
+    """``OP_TRITON_IDLE_UNLOAD_S``: seconds a base model may sit unused before it is unloaded; 0 turns the
+    tick off. A value that is not a whole number of at least 0 is refused, never read as the default."""
+    return env_int('OP_TRITON_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
 
 
 def preloaded_models() -> frozenset[str] | None:
