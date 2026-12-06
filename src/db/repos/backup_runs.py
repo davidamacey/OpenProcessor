@@ -55,7 +55,14 @@ R6_LAST_SUCCESS_SQL: Final = _PER_TARGET.format(
 R7_LAST_VERIFIED_SQL: Final = _PER_TARGET.format(
     columns=RUN_COLUMNS, where='x.verified_at IS NOT NULL', order='x.verified_at DESC'
 )
-"""R7, every target's newest verified run (``ix_backup_runs_verified``): the last good backup."""
+"""R7, every target's run whose restore test passed most recently (``ix_backup_runs_verified``): when a test is due."""
+R14_LAST_GOOD_SQL: Final = _PER_TARGET.format(
+    columns=RUN_COLUMNS,
+    where="x.kind = 'backup' AND x.verified_at IS NOT NULL",
+    order='x.run_key DESC',
+)
+"""R14, every target's newest-made backup that passed a restore test (``ix_backup_runs_target`` backwards): the last
+good backup. A backup tested late does not outrank a newer one that was tested earlier."""
 R8_KEPT_SQL: Final = (
     f'SELECT t.target_id, {RUN_COLUMNS} FROM backup_targets t CROSS JOIN LATERAL ('  # nosec B608  constants only
     "SELECT * FROM backup_runs x WHERE x.target_key = t.target_key AND x.status = 'succeeded' "
@@ -110,8 +117,13 @@ async def last_successes(session: AsyncSession) -> dict[int, RunRow]:
 
 
 async def last_verified(session: AsyncSession) -> dict[int, RunRow]:
-    """R7: each target's newest verified run."""
+    """R7: each target's run whose restore test passed most recently."""
     return await _per_target(session, R7_LAST_VERIFIED_SQL)
+
+
+async def last_good(session: AsyncSession) -> dict[int, RunRow]:
+    """R14: each target's newest-made backup that passed a restore test."""
+    return await _per_target(session, R14_LAST_GOOD_SQL)
 
 
 async def newest_restore_step(session: AsyncSession) -> RunRow | None:

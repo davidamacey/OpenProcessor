@@ -109,6 +109,13 @@ def test_r7_the_newest_verified_run_of_each_target_uses_the_verified_index(plann
     assert 'Seq Scan on backup_runs' not in plan, plan
 
 
+def test_r14_the_last_good_backup_reads_the_target_index_backwards(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R14_LAST_GOOD_SQL, {})
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
 def test_r8_the_newest_restore_step_reads_the_target_index_not_the_heap(planner) -> None:
     conn, _params = planner
     plan = explain_sql(conn, runs_repo.R8_KEPT_SQL, {})
