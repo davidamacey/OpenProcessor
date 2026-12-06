@@ -6,6 +6,10 @@
 # Only the coordinator edits a value, from a measured build; a value only goes down.
 # api = 3000000000 plus the ffmpeg layers of the media image folded into it (109954048 bytes of binary and 38912 of
 # licence text, measured with image_footprint.py on op-local/openprocessor-media:w34d-19e343a06).
+# The four small images were raised on 6 Dec 2026 to the sizes measured on the w34f images (chapter S footprint run,
+# artifacts_local/reports/chS/w34f.md section 2): server 183190000 -> 187584512, frame_engine 254350000 ->
+# 258697216, cropwright 82150000 -> 83211264, postgres 495000000 -> 499979264. The growth is features, not a slimming
+# regression (no Python or CUDA layer is in any of them); the values go down from here.
 # key	parent	max_bytes
 api	-	3109992960
 ml	api	6500000000
@@ -14,7 +18,7 @@ trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	ml	1000000000
 triton	-	8000000000
-frame_engine	-	254350000
-server	-	183190000
-cropwright	-	82150000
-postgres	-	495000000
+frame_engine	-	258697216
+server	-	187584512
+cropwright	-	83211264
+postgres	-	499979264

@@ -31,6 +31,7 @@ from src.db.repos import phone_connect, phone_pairing
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.domain import phone_words
 from src.services.accounts import api_keys, audit, rate_limits
+from src.services.accounts.api_keys import utc_now
 from src.services.accounts.credentials import person_tx
 from src.services.accounts.device_connect import (
     CODE_TTL,
@@ -78,10 +79,6 @@ def _refusal(code: str, status: int = 400) -> RequestRejectedError:
     return rejection(status, code, phone_words.REFUSAL_WORDS[code])  # type: ignore[arg-type]
 
 
-def _now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
-
-
 @asynccontextmanager
 async def _phone_tx(reason: str) -> AsyncIterator[AsyncSession]:
     """The phone has no session and the row is found before the person is known: the system, deployment-wide."""
@@ -101,7 +98,7 @@ async def start(user_key: int, project_slug: str, context: audit.AuditContext) -
     )
     code = new_code()
     pairing = uuid.uuid4()
-    expires_at = _now() + CODE_TTL
+    expires_at = utc_now() + CODE_TTL
     async with person_tx(user_key, 'device pairing: start') as session:
         project = await phone_connect.owned_library(session, user_key, project_slug)
         if project is None:
@@ -135,7 +132,9 @@ async def status(user_key: int, pairing: uuid.UUID) -> PairingView:
         found = await phone_pairing.status(session, pairing, user_key)
     if found is None:
         raise _refusal('pairing_not_found', 404)
-    return PairingView(state_of(found, _now()), found.device_name, found.platform, found.expires_at)
+    return PairingView(
+        state_of(found, utc_now()), found.device_name, found.platform, found.expires_at
+    )
 
 
 async def decide(
@@ -145,7 +144,7 @@ async def decide(
     kind = 'device_pairing_approved' if approve else 'device_pairing_denied'
     async with person_tx(user_key, f'device pairing: {kind}') as session:
         verdict = await phone_pairing.decide(
-            session, pairing, user_key, approve=approve, now=_now()
+            session, pairing, user_key, approve=approve, now=utc_now()
         )
         if verdict is not None:
             await audit.record_in(
@@ -162,7 +161,9 @@ async def decide(
         raise _refusal('pairing_not_found', 404)
     if verdict is None:
         raise _refusal('pairing_not_waiting', 409)
-    return PairingView(state_of(found, _now()), found.device_name, found.platform, found.expires_at)
+    return PairingView(
+        state_of(found, utc_now()), found.device_name, found.platform, found.expires_at
+    )
 
 
 async def _phone_limit(context: audit.AuditContext) -> None:
@@ -178,7 +179,7 @@ async def preview(code: str, context: audit.AuditContext) -> phone_pairing.Previ
     """The account and library an open pairing joins, for the phone to show before it claims."""
     await _phone_limit(context)
     async with _phone_tx('device pairing: preview') as session:
-        found = await phone_pairing.preview(session, code_digest(code), _now())
+        found = await phone_pairing.preview(session, code_digest(code), utc_now())
     if found is None:
         raise invalid_code()
     return found
@@ -196,7 +197,7 @@ async def claim(
             device_name=device_name,
             platform=platform,
             challenge=challenge,
-            now=_now(),
+            now=utc_now(),
         )
     if not claimed:
         raise invalid_code()
@@ -228,7 +229,7 @@ async def poll(code: str, verifier: str, context: audit.AuditContext) -> api_key
     digest = code_digest(code)
     flow = digest.hex()
     await rate_limits.ensure_room('device_code_wrong', 'device_flow', flow, context=context)
-    now = _now()
+    now = utc_now()
     async with _phone_tx('device pairing: poll') as session:
         found = await phone_pairing.lock_claimed(session, digest)
         if found is None:

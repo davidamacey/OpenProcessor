@@ -46,9 +46,7 @@ const queues = (over: Record<string, unknown> = {}) => ({
       stage: 'places',
       label: 'Places',
       job_kind: 'library_places',
-      scopes: ['missing', 'all'],
       n_missing: 120,
-      n_all: 48000,
     },
   ],
   count_labels: {

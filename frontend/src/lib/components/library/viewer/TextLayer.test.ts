@@ -52,6 +52,14 @@ describe('TextLayer', () => {
     expect((spans[0] as HTMLElement).style.left).toBe('10%');
   });
 
+  it('marks each line as drawn at the size of the printed text it covers', async () => {
+    const host = await mount([line(0, 'Rua Augusta 24', 0.2)]);
+    // The audit reads this to know the line is as small as the text it selects, on purpose.
+    expect(
+      host.querySelector('[data-testid=text-line]')!.getAttribute('data-target-size'),
+    ).toBe('drawn');
+  });
+
   it('says nothing was found when the photo has no lines', async () => {
     const host = await mount([]);
     expect(host.querySelector('[data-testid=text-empty]')!.textContent).toContain(

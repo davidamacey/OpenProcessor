@@ -170,6 +170,7 @@
         role="option"
         aria-selected={picked.has(line.seq)}
         data-testid="text-line"
+        data-target-size="drawn"
         data-picked={picked.has(line.seq)}
         use:fit={width + height}
       >

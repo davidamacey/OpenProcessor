@@ -72,10 +72,8 @@ class Stage:
 
     ``ledger_states`` are the ledger states the job takes as its work and the count therefore serves as
     waiting: the assignment job reads only ``pending`` rows (a ``failed`` face row means the face branch
-    failed at ingest, and placing "no faces" over it would close it as done), the others read both.
-
-    ``scopes`` is what the stage's job takes: all of them read their work list from the ledger, and none
-    takes a parameter that means every photo, so ``all`` is not offered for any of them.
+    failed at ingest, and placing "no faces" over it would close it as done), the others read both. Every
+    stage's job reads its work list from the ledger and takes no parameter that means every photo.
     """
 
     stage: str
@@ -83,7 +81,6 @@ class Stage:
     job_kind: str
     ledger_kind: str
     ledger_states: tuple[str, ...] = ('pending', 'failed')
-    scopes: tuple[str, ...] = ('missing',)
 
 
 STAGES: Final[tuple[Stage, ...]] = (

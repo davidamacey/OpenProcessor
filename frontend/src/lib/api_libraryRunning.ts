@@ -11,7 +11,6 @@ import type {
   LibraryStatistics,
   Outbound,
   Queues,
-  StageRunRequest,
 } from '$contracts/ts/libraryWire';
 import type { JobPage } from '$lib/types_jobs';
 
@@ -94,11 +93,11 @@ export function retryJob(jobId: string): Promise<JobRefWire> {
   });
 }
 
-/** `POST {L}/stages/{stage}/run`: a stage again for the photos that miss it, or for all. */
-export function runStage(stage: string, body: StageRunRequest): Promise<JobRefWire> {
+/** `POST {L}/stages/{stage}/run`: a stage again for the photos that miss it. */
+export function runStage(stage: string): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(
     `${scoped()}/library/stages/${encodeURIComponent(stage)}/run`,
-    { method: 'POST', body: JSON.stringify(body) },
+    { method: 'POST' },
   );
 }
 

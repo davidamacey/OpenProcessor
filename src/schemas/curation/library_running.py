@@ -34,7 +34,6 @@ FindingKind = Literal[
     'unknown_file', 'missing_original', 'checksum_mismatch', 'orphan_derived', 'root_unmounted'
 ]
 FindingState = Literal['open', 'dismissed', 'resolved']
-StageScope = Literal['missing', 'all']
 OutboundState = Literal['on', 'off', 'not_configured']
 OutboundScope = Literal['library', 'deployment']
 
@@ -159,19 +158,14 @@ class QueueStage(LibraryResponse):
         stage='places',
         label='Places',
         job_kind='library_places',
-        scopes=['missing', 'all'],
         n_missing=120,
-        n_all=48_000,
     )
 
     stage: str
     label: str
     job_kind: str
-    scopes: list[StageScope] = Field(description='`all` is offered only where the kind takes it.')
-    n_missing: int = Field(ge=0, description='The count `scope=missing` would run on.')
-    n_all: int = Field(
-        ge=0,
-        description='The count `scope=all` would run on; confirm it. 0 where `all` is not offered.',
+    n_missing: int = Field(
+        ge=0, description='The photos a run of the stage would take: those that miss it.'
     )
 
 
@@ -234,21 +228,6 @@ class ClearFailedRequest(LibraryWire):
     model_config = example(confirm_count=2)
 
     confirm_count: int = Field(ge=0)
-
-
-class StageRunRequest(LibraryWire):
-    """``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served."""
-
-    model_config = example(scope='all', confirm_count=48_000)
-
-    scope: StageScope
-    confirm_count: int | None = Field(default=None, ge=0)
-
-    @model_validator(mode='after')
-    def _all_is_confirmed(self) -> Self:
-        if self.scope == 'all' and self.confirm_count is None:
-            raise ValueError('scope all needs confirm_count')
-        return self
 
 
 # --- statistics -------------------------------------------------------------------------

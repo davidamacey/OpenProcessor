@@ -23,7 +23,6 @@ from src.db.models.analysis import ANALYSER_KINDS
 from src.db.repos import library_stage_runs
 from src.db.session import async_session_factory
 from src.domain import queue_words as words
-from src.schemas.curation.library_running import StageRunRequest
 from src.services.jobs import queue_controls as service
 from src.services.library import stage_runs
 
@@ -95,7 +94,6 @@ def test_a_stage_names_a_real_job_a_held_queue_and_a_ledger_kind() -> None:
         assert stage.job_kind in KINDS
         assert KINDS[stage.job_kind].queue in words.PAUSABLE_QUEUES
         assert stage.ledger_kind in ANALYSER_KINDS
-        assert stage.scopes == ('missing',)  # no job of these takes a scope that means every photo
 
 
 @pytest.mark.asyncio
@@ -502,7 +500,7 @@ async def test_a_stage_counts_the_photos_with_an_open_ledger_row(env) -> None:
         )  # fmt: skip
     view = await call(service.read_queues, project)
     places = next(s for s in view.stages if s.stage == 'places')
-    assert (places.n_missing, places.scopes, places.job_kind) == (2, ['missing'], 'library_places')
+    assert (places.n_missing, places.job_kind) == (2, 'library_places')
     assert next(s for s in view.stages if s.stage == 'meanings').n_missing == 0
 
 
@@ -591,15 +589,9 @@ async def test_clear_failed_with_a_stale_count_removes_nothing(env) -> None:
 
 
 @pytest.mark.asyncio
-async def test_every_scope_but_missing_is_refused_and_an_unknown_stage_is_not_found() -> None:
-    project = uuid.uuid4()
-    every = StageRunRequest(scope='all', confirm_count=10)
-    for stage in words.STAGES:
-        with pytest.raises(RequestRejectedError) as refused:
-            await stage_runs.run_stage(None, project, stage.stage, every)  # type: ignore[arg-type]
-        assert refused.value.status_code == 409
+async def test_an_unknown_stage_is_not_found() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        await stage_runs.run_stage(None, project, 'signals', StageRunRequest(scope='missing'))  # type: ignore[arg-type]
+        await stage_runs.run_stage(None, uuid.uuid4(), 'signals')  # type: ignore[arg-type]
     assert refused.value.status_code == 404
 
 
@@ -613,13 +605,13 @@ async def test_run_for_missing_starts_one_job_of_the_stage(
     env, broker, wakes, stage: str, kind: str
 ) -> None:
     project = make_project(env)
-    ref = await call(stage_runs.run_stage, project, stage, StageRunRequest(scope='missing'))
+    ref = await call(stage_runs.run_stage, project, stage)
     assert (ref.kind, ref.id) == (kind, broker.sent()[0])
     assert sql(env, 'SELECT kind, status, params FROM jobs WHERE id = %s', ref.id) == [
         (kind, 'queued', {})
     ]
     with pytest.raises(RequestRejectedError) as busy:  # one job per stage at a time
-        await call(stage_runs.run_stage, project, stage, StageRunRequest(scope='missing'))
+        await call(stage_runs.run_stage, project, stage)
     assert busy.value.detail['error'] == 'job_busy'
 
 
@@ -630,7 +622,7 @@ async def test_a_stage_is_refused_while_its_queue_is_paused(env, broker, wakes) 
     project = make_project(env)
     await call(service.pause_queue, project, 'library')
     with pytest.raises(RequestRejectedError) as refused:
-        await call(stage_runs.run_stage, project, 'places', StageRunRequest(scope='missing'))
+        await call(stage_runs.run_stage, project, 'places')
     assert refused.value.status_code == 409
     assert refused.value.detail['message'] == words.PAUSED_REFUSAL
     assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'library_places'") == [(0,)]

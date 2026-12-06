@@ -17,12 +17,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type {
-    QueueStage,
-    QueueState,
-    Queues,
-    StageRunRequest,
-  } from '$contracts/ts/libraryWire';
+  import type { QueueStage, QueueState, Queues } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     clearFailedJobs,
@@ -136,8 +131,8 @@
     }
   }
 
-  async function runStageNow(stage: QueueStage, body: StageRunRequest): Promise<void> {
-    const started = await runStage(stage.stage, body);
+  async function runStageNow(stage: QueueStage): Promise<void> {
+    const started = await runStage(stage.stage);
     toastStore.success(`${started.label} started`);
     await loadQueues();
   }
@@ -345,7 +340,7 @@
   {@const stage = stageOpen}
   <StageRunDialog
     {stage}
-    onrun={(body) => runStageNow(stage, body)}
+    onrun={() => runStageNow(stage)}
     onclose={() => (stageOpen = null)}
   />
 {/if}
