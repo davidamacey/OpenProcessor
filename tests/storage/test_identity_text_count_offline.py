@@ -83,3 +83,22 @@ def test_the_body_reads_only_the_bound_projects_rows_and_is_bounded() -> None:
     assert 'LIMIT q_cap' in body
     assert 'STABLE' in body
     assert 'plan_cache_mode = force_custom_plan' in body
+
+
+def test_the_revisions_that_change_the_copy_revoke_only_the_functions_they_make() -> None:
+    """0058 runs on an install that has not got ``box_text_count`` yet (0059 makes it): a revoke naming it fails."""
+    from src.db.migrations.schema_0058 import apply as apply_0058
+
+    def revoked(statements: list[str]) -> set[str]:
+        return {
+            m.group(1)
+            for s in statements
+            if (m := re.search(r'REVOKE ALL ON FUNCTION txt\.(\w+)\(', s))
+        }
+
+    assert revoked(apply_0058._changed_functions()) == {
+        'deletion_keys',
+        'near_folds',
+        'put_box_text',
+    }
+    assert revoked(_render('upgrade').split(';')) == {'box_text_count'}

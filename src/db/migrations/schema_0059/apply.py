@@ -20,12 +20,17 @@ SIGNATURE: Final = f'{TEXT_SCHEMA}.{FUNCTION}(bigint[], integer)'
 
 
 def _statements() -> list[str]:
-    """The role switches, the function and the revoke of the file's ``functions`` part, in file order."""
+    """The role switches, the function and its revoke of the file's ``functions`` part, in file order."""
     return [
         s
         for s in txt_search.statements('functions')
-        if s.startswith(('SET ROLE', 'RESET ROLE', 'REVOKE ALL ON FUNCTION'))
-        or s.split('\n', 1)[0].startswith(f'CREATE OR REPLACE FUNCTION {TEXT_SCHEMA}.{FUNCTION}(')
+        if s.startswith(('SET ROLE', 'RESET ROLE'))
+        or s.split('\n', 1)[0].startswith(
+            (
+                f'CREATE OR REPLACE FUNCTION {TEXT_SCHEMA}.{FUNCTION}(',
+                f'REVOKE ALL ON FUNCTION {TEXT_SCHEMA}.{FUNCTION}(',
+            )
+        )
     ]
 
 

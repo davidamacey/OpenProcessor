@@ -274,10 +274,24 @@ BEGIN
               LIMIT q_cap) AS c);
 END $f$;
 -- next statement
-REVOKE ALL ON FUNCTION txt.fragment_items(text, integer), txt.word_items(text[], integer),
-  txt.fuzzy_items(text, real, integer), txt.box_text_has(bigint, text), txt.line_text_has(bigint, text[]),
-  txt.put_box_text(bigint[], text[]), txt.put_line_text(bigint[], text[]),
-  txt.deletion_keys(text, integer), txt.near_folds(text, integer, integer),
-  txt.box_text_count(bigint[], integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION txt.fragment_items(text, integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.word_items(text[], integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.fuzzy_items(text, real, integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.box_text_has(bigint, text) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.line_text_has(bigint, text[]) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.put_box_text(bigint[], text[]) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.put_line_text(bigint[], text[]) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.deletion_keys(text, integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.near_folds(text, integer, integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.box_text_count(bigint[], integer) FROM PUBLIC;
 -- next statement
 RESET ROLE;
