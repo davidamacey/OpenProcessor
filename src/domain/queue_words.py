@@ -72,9 +72,9 @@ class Stage:
 
     ``ledger_states`` are the ledger states the job takes as its work and the count therefore serves as
     waiting: the assignment job reads only ``pending`` rows (a ``failed`` face row means the face branch
-    failed at ingest, and placing "no faces" over it would close it as done), the other two read both.
+    failed at ingest, and placing "no faces" over it would close it as done), the others read both.
 
-    ``scopes`` is what the stage's job takes: all three read their work list from the ledger, and none
+    ``scopes`` is what the stage's job takes: all of them read their work list from the ledger, and none
     takes a parameter that means every photo, so ``all`` is not offered for any of them.
     """
 
@@ -89,6 +89,7 @@ class Stage:
 STAGES: Final[tuple[Stage, ...]] = (
     Stage('places', 'Places', 'library_places', 'geocoder'),
     Stage('meanings', 'Meanings', 'library_meanings_build', 'meanings'),
+    Stage('plates', 'Plates', 'library_identity_text', 'identity_text_read'),
     Stage('people', 'People', 'library_people_assign', 'face_grouping', ledger_states=('pending',)),
 )
 

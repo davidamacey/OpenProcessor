@@ -96,7 +96,7 @@ async def read_region_text(
         )
     general = await _recognizer_of(ocr, 'ocr').read_region_lines(region_jpeg, min_height=height)
     line = None
-    if await _line_reader_installed(profile):
+    if await model_installed(profile.text_line_reader_model):
         lines = await _recognizer_of(ocr, 'line_reader').read_region_lines(
             region_jpeg, min_height=height
         )
@@ -118,10 +118,10 @@ class _InstalledModels:
 _installed = _InstalledModels()
 
 
-async def _line_reader_installed(profile: DetectionProfile) -> bool:
-    """Whether Triton has the profile's line reader. The repository index is read at most once in
-    :data:`_INSTALLED_TTL_S` seconds in a process (it changes only when someone installs a model),
-    not once per box. An unreachable Triton is an outage, never "not installed".
+async def model_installed(model: str) -> bool:
+    """Whether Triton has ``model`` (the line reader of a profile, the plate detector). The repository
+    index is read at most once in :data:`_INSTALLED_TTL_S` seconds in a process (it changes only when
+    someone installs a model), not once per box. An unreachable Triton is an outage, never "not installed".
     """
     now = time.monotonic()
     if now - _installed.at > _INSTALLED_TTL_S:
@@ -132,7 +132,7 @@ async def _line_reader_installed(profile: DetectionProfile) -> bool:
         except (httpx.HTTPError, OSError, TimeoutError, RuntimeError) as exc:
             raise OcrUnavailableError(f'Triton repository index: {exc}') from exc
         _installed.at, _installed.names = now, installed_models(index)
-    return profile.text_line_reader_model in _installed.names
+    return model in _installed.names
 
 
 def _recognizer_of(ocr: PaddleOcrTextRecognizer, recognizer: str) -> PaddleOcrTextRecognizer:

@@ -1887,7 +1887,7 @@ queues, the word for each count and the stages that can run again.
   same kind and parameters, and the failed row keeps its history. Only a failed job can be tried again.
 - `POST .../library/queues/{queue}/clear_failed` removes this library's failed jobs of the queue. Send the count the page
   showed as `confirm_count`; if the count changed, nothing is removed and the answer names the new count.
-- A stage that has a job (places, meanings, people) can be run again for the photos that miss it with
+- A stage that has a job (places, meanings, plates, people) can be run again for the photos that miss it with
   `POST .../library/stages/{stage}/run` and `{"scope": "missing"}`. The queues view says how many photos wait. These jobs
   work from the analysis ledger and none takes a scope that means every photo, so `all` is not offered. It is refused
   while the stage's queue is paused. The engine's own steps (signals, text, faces) have no job to run again.

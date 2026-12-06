@@ -580,6 +580,7 @@ _put(
 
 _ITEM_READS = 'reads items, boxes or faces of a photo: a video has none (its detections are video_frames rows)'
 _put(_repo('region_text_reread'), 'both', _ITEM_READS, 'ITEMS_SQL')
+_put(_repo('library_text_box_reads'), 'both', _ITEM_READS, 'VEHICLES_SQL', 'TEXT_BOXES_SQL')
 _put(_repo('region_results'), 'both', _ITEM_READS, 'pending_region_statement')
 _put(_repo('score_reads'), 'both', _ITEM_READS, '_CANDIDATES', '_POINTS')
 _put(_repo('cluster_card_reads'), 'both', _ITEM_READS, '_REPRESENTATIVES')

@@ -118,7 +118,7 @@ class _Plan:
 
 
 @dataclass(frozen=True)
-class _Read:
+class Read:
     """One box's reading: its rows (none when the reading has no valid text; two for a ``pair``
     profile whose two readers read) and its tier."""
 
@@ -176,13 +176,16 @@ async def _open_or_resume(
     return run_id, 0, counts
 
 
-async def _read_item(
-    item: ReadableItem, plan: _Plan, ocr: PaddleOcrTextRecognizer, run_id: uuid.UUID
-) -> list[_Read]:
+async def read_item(
+    item: ReadableItem,
+    profile: DetectionProfile,
+    rules: RegionTextRules,
+    ocr: PaddleOcrTextRecognizer,
+    run_id: uuid.UUID,
+) -> list[Read]:
     """Read every box of one item from cuts of its photo. A stored box is in the photo's frame and
     the reader takes the item crop's, so each box is mapped into it first. All the cuts of the item
-    are asked in one engine call."""
-    profile = plan.profile
+    are asked in one engine call. The library's plate pass reads its boxes through this too."""
     cuts = ItemCuts(
         DerivedPhoto(item.image_id, item.storage_key, storage_key=item.storage_key), item.bbox
     )
@@ -192,54 +195,53 @@ async def _read_item(
     for box, region in zip(item.boxes, regions, strict=True):
         reading = await read_region_text(ocr, cuts, region, profile)
         if reading is None:
-            reads.append(_Read(box, [], None))
+            reads.append(Read(box, [], None))
             continue
-        fields = resolve_text_fields(profile, reading, rules=plan.rules)
+        fields = resolve_text_fields(profile, reading, rules=rules)
         if not fields.get('text'):
-            reads.append(_Read(box, [], 'none'))
+            reads.append(Read(box, [], 'none'))
             continue
-        reads.append(_Read(box, reading_rows(profile, fields, run_id), fields['text_tier']))
+        reads.append(Read(box, reading_rows(profile, fields, run_id), fields['text_tier']))
     return reads
 
 
 async def _read_page(
     page: ReadPage, plan: _Plan, ocr: PaddleOcrTextRecognizer, run_id: uuid.UUID
-) -> list[_Read]:
+) -> list[Read]:
     """The readings of a page's items, one item after the other, no transaction open."""
-    reads: list[_Read] = []
+    reads: list[Read] = []
     for item in page.items:
-        reads += await _read_item(item, plan, ocr, run_id)
+        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id)
     return reads
 
 
-async def _write_page(
-    ctx: JobContext, project: uuid.UUID, reads: list[_Read], counts: dict[str, int]
+async def write_reads(
+    session: AsyncSession, project: uuid.UUID, reads: list[Read], counts: dict[str, int]
 ) -> None:
-    """Write a page's readings in one transaction: lock the items, keep the boxes that are still what
+    """Write readings in the caller's transaction: lock the items, keep the boxes that are still what
     was read, and store those readings. A box that moved or was typed meanwhile counts
     ``changed_skipped``."""
     if not reads:
         return
     keys = sorted({r.box.item_key for r in reads})
-    async with ctx.session() as session:
-        await lock_items(session, keys)
-        still = await boxes_unchanged(session, [r.box for r in reads])
-        kept = [r for r in reads if (r.box.item_key, r.box.box_id) in still]
-        _add(counts, changed_skipped=len(reads) - len(kept))
-        for r in kept:
-            if r.tier is None:
-                _add(counts, unreadable=1)
-            else:
-                _add(counts, boxes_read=1, **{r.tier: 1})
-        rows = await _rows(session, [(r.box, row) for r in kept for row in r.rows])
-        if rows:
-            await apply(
-                session,
-                project,
-                results=[ResultWrite('box_texts', rows)],
-                item_keys=sorted({r['item_key'] for r in rows}),
-                context=await fold_context(session, project),
-            )
+    await lock_items(session, keys)
+    still = await boxes_unchanged(session, [r.box for r in reads])
+    kept = [r for r in reads if (r.box.item_key, r.box.box_id) in still]
+    _add(counts, changed_skipped=len(reads) - len(kept))
+    for r in kept:
+        if r.tier is None:
+            _add(counts, unreadable=1)
+        else:
+            _add(counts, boxes_read=1, **{r.tier: 1})
+    rows = await _rows(session, [(r.box, row) for r in kept for row in r.rows])
+    if rows:
+        await apply(
+            session,
+            project,
+            results=[ResultWrite('box_texts', rows)],
+            item_keys=sorted({r['item_key'] for r in rows}),
+            context=await fold_context(session, project),
+        )
 
 
 async def _rows(
@@ -309,7 +311,8 @@ async def _read_pages(
             return None
         reads = await _read_page(page, plan, ocr, run_id)
         _add(counts, items=page.seen, typed_skipped=page.typed_skipped, claim_only=page.claim_only)
-        await _write_page(ctx, project, reads, counts)
+        async with ctx.session() as session:
+            await write_reads(session, project, reads, counts)
         after = page.last_key
         await ctx.checkpoint({'run_id': str(run_id), 'after': after, 'counts': counts})
         await ctx.progress(counts['items'], None, STAGE, counts)

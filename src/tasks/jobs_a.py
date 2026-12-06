@@ -27,7 +27,30 @@ async def reprocess(ctx: JobContext) -> JobResult:
     async with support.bound_project(ctx):
         service = await (await ctx.client('ingest')).service()
         result, with_errors = await run_reprocess(ctx, service)
+        await _start_plate_pass(ctx)
     return JobResult(result, with_errors=with_errors)
+
+
+async def _start_plate_pass(ctx: JobContext) -> None:
+    """A reprocess of a library writes the whole-photo text of its photos: the plate pass looks at what it
+    left (it starts nothing for a workspace or while nothing waits). A start that fails does not fail the
+    finished reprocess; the next photo run's end starts it again."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from src.core.exceptions import RequestRejectedError
+    from src.core.logging import get_logger
+    from src.services.library import identity_text_job
+
+    assert ctx.project_id is not None  # a project-scoped kind
+    try:
+        await identity_text_job.start_after_run(ctx.project_id, ctx.job_id)
+    except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
+        get_logger(__name__).warning(
+            'library_chain_not_started',
+            job='library_identity_text',
+            run=str(ctx.job_id),
+            error=str(exc),
+        )
 
 
 async def assist_run(ctx: JobContext) -> JobResult:

@@ -1,7 +1,7 @@
 """Run a library stage again for the photos that miss it (``POST {L}/stages/{stage}/run``).
 
-The stages that have a job (places, meanings, people assignment) work from the analysis ledger: a job takes
-the photos whose row is open and nothing else, and none of the three takes a parameter that means every
+The stages that have a job (places, meanings, plates, people assignment) work from the analysis ledger: a job takes
+the photos whose row is open and nothing else, and none of them takes a parameter that means every
 photo, so only ``missing`` is offered (:data:`src.domain.queue_words.STAGES`; the engine's branches have no
 job to run again). One job per request: the kind's group refuses a second while one is active
 (409 ``job_busy``). A stage whose queue is held is refused, because its job would wait there; the people stage is
