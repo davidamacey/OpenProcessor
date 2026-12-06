@@ -1,5 +1,5 @@
-"""The opt-in install group of the identity text line reader: built only by
-``./openprocessor models install --only identity_text``, never by a tier."""
+"""The install group of the plate reader (the identity text line reader): in the default install since the owner's
+answer of 5 Dec 2026 (plate plan, "Owner answers"), built with the core tier, preloaded, never required."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ def _source(extra: str) -> str:
     return f'set -euo pipefail; source {LIB}; {extra}'
 
 
-def test_no_tier_installs_the_group(bash) -> None:
-    for tiers in ('core', 'curation', 'core curation'):
+def test_the_core_tier_installs_the_group_and_no_tier_requires_its_model(bash) -> None:
+    for tiers, built in (('core', True), ('curation', False), ('core curation', True)):
         groups = bash(_source(f'model_setup_groups_for_tiers "{tiers}"')).stdout.split()
-        assert 'identity_text' not in groups, tiers
+        assert ('identity_text' in groups) is built, tiers
         everything = bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split()
-        assert MODEL not in everything, tiers
+        assert (MODEL in everything) is built, tiers
         required = bash(_source(f'model_setup_required_models "{tiers}"')).stdout
         assert MODEL not in required, tiers
 
 
-def test_the_group_is_outside_the_tier_list_and_has_its_tables(bash) -> None:
+def test_the_group_is_in_the_tier_list_after_the_detector_and_has_its_tables(bash) -> None:
     every = bash(_source('echo "${MODEL_SETUP_ALL_GROUPS[*]}"')).stdout.split()
-    assert 'identity_text' not in every
+    assert every.index('identity_text') == every.index('identity_text_detector') + 1
     assert bash(_source('model_setup_group_models identity_text')).stdout.split() == [MODEL]
     outputs = bash(_source('OP_DIR=/op; model_setup_group_outputs identity_text')).stdout
     assert outputs.split() == [f'/op/models/{MODEL}/1/model.plan']
@@ -46,4 +46,4 @@ def test_the_model_gets_its_config_by_name_only() -> None:
     configs = (REPO_ROOT / 'scripts/lib/config.sh').read_text()
     assert configs.count(MODEL) == 1, 'a case arm, not a member of generate_all_configs'
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert MODEL not in compose, 'the server does not load an opt-in model at start'
+    assert f',{MODEL}}}' in compose, "Triton preloads the default install's plate reader"

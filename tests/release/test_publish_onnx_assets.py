@@ -179,6 +179,9 @@ def test_the_table_covers_every_onnx_of_the_default_install_groups(pub) -> None:
     wanted = {line.split('\t')[1] for line in out.splitlines() if line}
     # The MobileCLIP encoders are an opt-in encoder under a research-only licence: never an asset.
     wanted = {p for p in wanted if 'mobileclip' not in p}
+    # The plate reader's weights carry no licence from their publisher: the install fetches them from the
+    # publisher, pinned by SHA-256 (export/export_identity_text_reader.py), and we never republish them.
+    wanted = {p for p in wanted if not p.startswith('pytorch_models/identity_text/')}
     published = {a.onnx for a in pub.ASSETS}
     assert wanted <= published, sorted(wanted - published)
 
