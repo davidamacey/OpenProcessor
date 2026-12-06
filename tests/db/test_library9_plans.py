@@ -637,12 +637,15 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
     assert 'Seq Scan on face_state' not in plan, plan
 
 
-def test_the_faces_held_count_of_a_purge_reads_the_project_face_index_only(people_planner) -> None:
-    """Both counts are one pass over the project's range of ``uq_faces_face_id``: index-only for the faces,
-    the photo keys of the same range for the photos that hold one; no other library's face is read."""
+def test_the_faces_held_count_of_a_purge_reads_the_project_face_range_once(people_planner) -> None:
+    """Both counts are one pass over the project's range of ``ix_faces_project_key`` (revision 0055); no
+    other library's face is read. The neighbour holds twice the faces, so a walk of ``ix_faces_photo_key`` in
+    full (the order ``count(DISTINCT photo_key)`` wants) or a scan of ``faces`` would read them."""
     conn, params = people_planner
     plan = explain(conn, _psycopg(reads._FACES_HELD), params, project=params['p'])
-    assert 'uq_faces_face_id' in plan, plan
+    assert 'ix_faces_project_key' in plan, plan
+    assert plan.count('on faces') == 1, plan
+    assert 'ix_faces_photo_key' not in plan, plan
     assert 'Seq Scan on faces' not in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 

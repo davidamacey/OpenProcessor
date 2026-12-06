@@ -1,1 +1,2 @@
 tests/db/test_holdout_freeze.py::test_the_cohort_page_walks_the_item_state_primary_key_in_order	gone: renamed to test_the_cohort_page_walks_the_projects_item_state_keys_in_order (ix_item_state_project_key, revision 0055)
+tests/db/test_library9_plans.py::test_the_faces_held_count_of_a_purge_reads_the_project_face_index_only	gone: renamed to test_the_faces_held_count_of_a_purge_reads_the_project_face_range_once (one pass over ix_faces_project_key)
