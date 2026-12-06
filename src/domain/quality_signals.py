@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 
 #: The long edge of the picture the sums are taken from; a smaller frame is used as it is.
 LONG_EDGE = 1024
+#: The blur limit a library starts with: a photo whose sharpness is below it is a suggested reject and is
+#: ``low`` for the quality filter. Fitted on the 1024 px scale to flag the share of real photos the 2048 px
+#: limit of 30 flagged (about 1 in 70); evidence in ``docs/research/sharpness_thresholds.md``. A change of
+#: :data:`LONG_EDGE` changes the scale of every stored sharpness, so it re-fits this and the two constants
+#: that follow it (``memory_scoring.SHARP_SPAN``, ``print_layout.NEUTRAL_SHARPNESS``).
+DEFAULT_BLUR_MAX = 60.0
 #: A grey value at or below this is dark, at or above :data:`EXPOSURE_HIGH` bright.
 EXPOSURE_LOW = 5
 EXPOSURE_HIGH = 250

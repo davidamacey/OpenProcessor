@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.quality_signals import DEFAULT_BLUR_MAX
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -23,10 +25,12 @@ TOP_K: Final = 10
 FACE_AREA_GAIN: Final = 4.0
 """A face covering a quarter of the photo is fully prominent."""
 SHARP_SPAN: Final = 4.0
-"""Sharpness at this many times the blur limit counts as fully sharp."""
+"""Sharpness at this many times the blur limit counts as fully sharp: 240 at the default limit of 60 on the
+1024 px scale, a point that 94 in 100 real photos reach, as 120 (4 x 30) was on the 2048 px scale
+(``docs/research/sharpness_thresholds.md``)."""
 UNMEASURED: Final = 0.5
 CLIPPED_COST: Final = 0.5
-UNSET_BLUR_LIMIT: Final = 30.0
+UNSET_BLUR_LIMIT: Final = DEFAULT_BLUR_MAX
 
 
 @dataclass(frozen=True)

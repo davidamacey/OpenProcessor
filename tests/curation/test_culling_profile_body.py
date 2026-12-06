@@ -20,7 +20,7 @@ def test_the_weights_name_exactly_the_tiers_of_the_pick() -> None:
 
 def test_the_empty_body_is_the_default_profile_with_every_tier_on() -> None:
     body = CullingProfileBody.model_validate({})
-    assert body.thresholds.blur_max == 30.0
+    assert body.thresholds.blur_max == 60.0
     assert body.thresholds.exposure_max == 0.25
     assert body.thresholds.duplicate_of_top is True
     assert active_tiers(body.weights.model_dump()) == TIERS
