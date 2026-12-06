@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, text
 from sqlalchemy.types import REAL
 
 from src.db.models.boxes import TextLine
@@ -31,6 +31,7 @@ from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.faces import face_keys_by_id
 from src.db.repos.photo_colours import replace_colours
 from src.db.repos.results import ResultWrite, upsert_results
+from src.db.repos.text_search import insert_lines
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
 from src.domain.embedding_spaces import Role, Target
@@ -269,7 +270,7 @@ async def _store_text(
         for seq, line in enumerate(f.text_lines)
     ]
     if rows:
-        await session.execute(insert(TextLine), rows)
+        await insert_lines(session, rows)
 
 
 async def store_window(

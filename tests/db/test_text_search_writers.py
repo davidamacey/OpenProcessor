@@ -15,10 +15,11 @@ from typing import Any
 import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
 
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
-from src.db.repos.text_search import fuzzy_candidate_folds, replace_item_lines
+from src.db.repos.text_search import fuzzy_candidate_folds, put_photo_text, replace_item_lines
 from src.db.session import async_session_factory, project_tx
 from src.domain.region_text import (
     TRIGRAM_MIN_KEY,
@@ -197,3 +198,60 @@ async def test_an_item_crop_line_is_found_by_word_and_a_new_read_replaces_it(see
             text('SELECT count(*) FROM text_lines WHERE item_key = :k'), {'k': item_key}
         )
         assert lines.scalar_one() == 0
+
+
+def _insert_statements() -> tuple[list[tuple[str, bool]], Any]:
+    """Every ``INSERT INTO text_lines`` the engine runs while the returned listener is attached, with whether
+    the driver ran it as an ``executemany`` (one statement per parameter set on the server)."""
+    seen: list[tuple[str, bool]] = []
+
+    def capture(
+        _conn: Any, _cursor: Any, statement: str, _parameters: Any, _context: Any, many: bool
+    ) -> None:
+        if statement.lstrip().upper().startswith('INSERT INTO TEXT_LINES'):
+            seen.append((statement, many))
+
+    return seen, capture
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_crop_lines_is_one_multi_row_insert_not_a_statement_per_line(
+    seeded: Any,
+) -> None:
+    project, item_key, _det, reader = seeded
+    page = [{**LINE, 'text': f'Line {n}'} for n in range(100)]
+    seen, capture = _insert_statements()
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await replace_item_lines(session, project, reader, {item_key: page})
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+    assert [many for _, many in seen] == [False]
+    async with async_session_factory()() as session, project_tx(session, project):
+        stored = await session.execute(
+            text('SELECT count(*) FROM text_lines WHERE item_key = :k'), {'k': item_key}
+        )
+        assert stored.scalar_one() == 100
+
+
+@pytest.mark.asyncio
+async def test_the_whole_photo_lines_of_several_photos_are_one_multi_row_insert(
+    seeded: Any,
+) -> None:
+    project, item_key, _det, reader = seeded
+    async with async_session_factory()() as session, project_tx(session, project):
+        photo_key = (
+            await session.execute(
+                text('SELECT photo_key FROM items WHERE item_key = :k'), {'k': item_key}
+            )
+        ).scalar_one()
+    lines = {photo_key: [{**LINE, 'det_score': 0.9, 'rec_score': 0.8} for _ in range(50)]}
+    seen, capture = _insert_statements()
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await put_photo_text(session, project, reader, lines)
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+    assert [many for _, many in seen] == [False]

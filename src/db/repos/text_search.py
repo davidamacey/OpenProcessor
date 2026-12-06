@@ -169,6 +169,17 @@ async def put_line_text(session: AsyncSession, words: Mapping[int, str | None]) 
         await session.execute(_PUT_LINE_TEXT, {'keys': part, 'words': [words[k] for k in part]})
 
 
+async def insert_lines(session: AsyncSession, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Insert ``text_lines`` rows (every row with the same keys) in multi-row statements.
+
+    ``INSERT`` with a list of parameter sets and no ``RETURNING`` is a driver ``executemany``: one
+    statement per row (513,000 statements for 513,000 lines in the audit, 1 ms each). With ``RETURNING``
+    SQLAlchemy's "insertmanyvalues" sends up to 1,000 rows per statement (SQLAlchemy 2.1, "Insert Many
+    Values" behavior; ``use_insertmanyvalues_wo_returning`` is off for psycopg), and the returned keys
+    are dropped here."""
+    await session.execute(insert(TextLine).returning(TextLine.line_key), list(rows))
+
+
 async def replace_item_lines(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -209,12 +220,19 @@ async def replace_item_lines(
         for seq, ln in enumerate(lines[k])
     ]
     if rows:
-        await session.execute(insert(TextLine), rows)
+        await insert_lines(session, rows)
     words = {k: ' '.join(item_text_tokens(lines[k])) or None for k in keys if k in photos}
     await put_line_text(session, words)
 
 
-__all__ = ['PUT_CHUNK', 'put_box_text', 'put_line_text', 'put_photo_text', 'replace_item_lines']
+__all__ = [
+    'PUT_CHUNK',
+    'insert_lines',
+    'put_box_text',
+    'put_line_text',
+    'put_photo_text',
+    'replace_item_lines',
+]
 
 
 async def put_photo_text(
@@ -255,4 +273,4 @@ async def put_photo_text(
         for seq, ln in enumerate(lines[key])
     ]
     if rows:
-        await session.execute(insert(TextLine), rows)
+        await insert_lines(session, rows)
