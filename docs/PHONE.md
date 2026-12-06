@@ -1,0 +1,149 @@
+# The Cropwright phone apps
+
+The iPhone and Android apps back up a phone's photos and videos to your OpenProcessor library and let you
+browse that library on the phone. This page is the user guide and the developer notes in one place. To try a
+build on your own phone today, follow [phone_device_testing.md](phone_device_testing.md): it holds the steps for
+trusting the install's certificate, building and installing a test build, pairing, what to try and how to report
+a problem. This page does not repeat it.
+
+## For people
+
+### Install
+
+- **iPhone.** A TestFlight build, once the owner has uploaded one (see "Releasing" below); until then, a test
+  build you make yourself ([phone_device_testing.md](phone_device_testing.md)). TestFlight needs the app
+  from the invitation; updates arrive through the TestFlight app.
+- **Android.** The Play internal testing track once the owner has uploaded a build; until then, a debug build you
+  install yourself ([phone_device_testing.md](phone_device_testing.md)).
+
+### Connect and sign in
+
+Open the library, then Phones, then "Connect a phone", and scan the QR code in the app. The app opens the
+server's own sign-in page in the phone's browser; it never sees your password and keeps only a key that
+belongs to this phone. "Forget" on the Phones page, or Sign out in the app, ends that key at once. The steps
+are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library).
+
+The phone reaches two ports on the server: the web app's (Cropwright's, 5184 by default) and the upload
+service's, `PHONE_UPLOAD_PORT` (4617). Allow both through the computer's firewall. The install's certificate
+must be one the phone trusts: with the installer's own certificate authority that is a one-time step per
+phone ([phone_device_testing.md](phone_device_testing.md#trust-the-installs-certificate-authority)).
+
+### Back up
+
+The Backup tab backs up photos and videos in the background and on "Back up now". It never stores a photo
+twice and carries on after the app was closed or the network dropped. Settings:
+
+| Setting | Meaning |
+|---|---|
+| Wi-Fi only (on by default) | Back up only on Wi-Fi |
+| Allow cellular data (off) | Let backup use mobile data when Wi-Fi only is off |
+| Download originals from iCloud (iPhone, on) | Fetch originals that are only in iCloud, so the library holds the original |
+| Picture cache | How much space browsing may keep on the phone (1, 2, 5 or 10 GB) |
+
+On iPhone the system decides when background work runs; on Android about every 6 hours at best. "Back up now"
+is the sure way.
+
+### Free up space
+
+Settings, "Free up space after": photos that the library holds, byte for byte (the server verifies the stored
+original against the phone's SHA-256), can be removed from the phone once they are older than the number of
+days you chose (never, or 7 to 180 days). The Free up space screen shows what would be freed and asks before it
+acts. Photos stay in the library. On iPhone the system asks once more and keeps them in Recently Deleted for 30
+days.
+
+### Delete sync
+
+Two switches in Settings, both off by default: "Deleting here deletes in the library" (a photo you delete on
+the phone is moved to the library's trash, which can be undone) and "Deleting in the library offers deleting here" (a photo trashed in the
+library is offered for deletion on the phone). Each act asks first and states how many photos it touches;
+nothing is erased from the library by it. Photos deleted on one side wait in the Status screen until you decide.
+
+### Status
+
+The Status screen lists what is backed up, waiting and failed, the last backup, what space was freed so far
+and the photos deleted on one side only.
+
+### iPhone extras
+
+- **HDR.** A photo or video with HDR shows with its HDR rendering; "Show HDR original" opens the stored file.
+- **Live Text.** In the viewer, text in a photo can be selected and copied, read on the phone.
+- **Hints.** The phone reads text, labels and codes in a photo and sends them to the library, which keeps them
+  only when `OP_PHONE_HINTS` is on (the default; `false` stores nothing).
+- **Memory title drafts.** "Suggest memory titles on this iPhone" uses Apple's on-device model (iOS 26 or
+  later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (off by default) and your library
+  uses one only when you choose it.
+
+### The Phones page
+
+In the web app, library, Phones: one row per phone with its state in words, the last backup, the app version
+and the last error, and "Forget" to end its key.
+
+### Troubleshooting
+
+| What you see | Do |
+|---|---|
+| The server cannot be reached | Open the web app's address in the phone's browser: if it warns about the certificate, trust it first. Check both ports are open |
+| Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
+| A photo shows under Failed | Its row names the reason; a very large file may exceed `OP_PHONE_UPLOAD_MAX_BYTES` |
+| The phone was forgotten | Pair it again |
+
+To report a problem, use the list in [phone_device_testing.md](phone_device_testing.md#report-a-problem).
+
+## For developers
+
+### Layout
+
+```
+native/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client (all state and server calls)
+native/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else
+phone/ios/              SwiftUI app (project.yml for XcodeGen), scripts/, fastlane/
+phone/android/          Jetpack Compose app (Gradle), scripts/, fastlane/
+```
+
+The shells own screens and the system's background work; the core owns state and every server call. The routes
+the phone uses are `.../library/phone/*` in `contracts/openapi/curation.json`; a settings list is in
+`env.template` ("Phone upload service", "Phone sync feed").
+
+### Build and test (one recipe per app)
+
+| App | Command | Where |
+|---|---|---|
+| iOS | `phone/ios/scripts/test.sh` (lint, unit tests, stub-mode UI tests) | a Mac with Xcode 26, XcodeGen, SwiftLint |
+| Android | `phone/android/scripts/test.sh [--device]` | any host with a JDK 21, the Android SDK and NDK 28; `--device` needs an emulator (KVM) |
+
+`tools/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself
+(see its header); one run per name, and the Mac's own Photos library and signing are never touched. The scripts
+call `build_core.sh`, which builds the Rust core for the targets; nothing else holds a build recipe.
+
+### CI
+
+`.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
+scripts on a pull request or a push to main that touches `phone/ios/`, `phone/android/`, the phone core crates,
+`native/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
+Neither workflow signs anything.
+
+### Releasing
+
+Nothing releases on a push. The coordinator runs a lane on the owner's word, from the app's folder:
+
+```bash
+cd phone/ios     && bundle exec fastlane beta       # sign with match (read only), upload to TestFlight
+cd phone/android && bundle exec fastlane internal   # sign with the upload key, upload to Play internal testing
+```
+
+Run `bundle install` first (`Gemfile.lock` pins fastlane 2.242.0). A lane stops at once and names every missing
+environment variable. They are listed in the header of each `Fastfile` and are secrets in CI or the shell,
+never in the tree:
+
+| App | Variables |
+|---|---|
+| iOS | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT` (App Store Connect API key, base64 of the `.p8`), `MATCH_GIT_URL`, `MATCH_PASSWORD`, `MATCH_GIT_BASIC_AUTHORIZATION` (read access to the private certificates repository), `FASTLANE_TEAM_ID` |
+| Android | `PLAY_JSON_KEY_FILE`, `UPLOAD_KEYSTORE_FILE`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD` |
+
+The iOS build number is TestFlight's latest plus one. On Android, raise `versionCode` in
+`phone/android/app/build.gradle.kts` before each upload; `internal` refuses a number already on the track.
+References: fastlane [match](https://docs.fastlane.tools/actions/match/),
+[upload_to_testflight](https://docs.fastlane.tools/actions/upload_to_testflight/),
+[upload_to_play_store](https://docs.fastlane.tools/actions/upload_to_play_store/); Apple's
+[TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/);
+[Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756).
