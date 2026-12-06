@@ -3,20 +3,26 @@
 The crops list checks the mode in its route; the region lists, the review tabs, the cohorts and a
 filter sent in a POST body reach ``resolve_box_text`` without that route. The gate is in
 ``resolve_box_text`` itself, inside the caller's transaction, so no path can search text the
-project's mode says is not stored.
+project's mode says is not stored. Whether the text is identity text is the project's marking
+(``region_text_marked``, df71dda21): a library always, a workspace by its active region profile.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from src.db.repos.identity_text_policies import PolicyRow
 from src.services.curation import identity_text_mode as hook, region_text_search as search
+from src.services.record import context as record_context
+
+
+if TYPE_CHECKING:
+    from src.config import DetectionProfile
 
 
 PROJECT = uuid.UUID(int=7)
@@ -35,25 +41,53 @@ def _policy(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     monkeypatch.setattr(hook, 'read_policy', read_policy)
 
 
+def _project(
+    monkeypatch: pytest.MonkeyPatch, *, library: bool, active: DetectionProfile | None = None
+) -> None:
+    """Which project the search runs in: the marking rule is ``region_text_marked`` (a library always, a
+    workspace by its active region profile), never the profile the caller passes for the text rules."""
+
+    async def is_library(_session: Any, _project: uuid.UUID) -> bool:
+        return library
+
+    async def active_profile(_session: Any, _project: uuid.UUID) -> DetectionProfile | None:
+        return active
+
+    monkeypatch.setattr(hook, 'project_is_library', is_library)
+    monkeypatch.setattr(record_context, 'active_region_profile', active_profile)
+
+
 @pytest.mark.asyncio
-async def test_a_text_search_is_refused_while_the_mode_is_off(
+async def test_a_text_search_in_a_library_is_refused_while_the_mode_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _policy(monkeypatch, 'off')
+    _project(monkeypatch, library=True)
     with pytest.raises(hook.IdentityTextOffError):
-        await search.resolve_box_text(object(), PROJECT, 'AB12CD', 'exact', MARKED)  # type: ignore[arg-type]
+        await search.resolve_box_text(object(), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_a_profile_without_identity_text_is_not_gated(
+async def test_a_workspace_whose_active_profile_marks_identity_text_is_refused_while_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _policy(monkeypatch, 'off')
+    _project(monkeypatch, library=False, active=MARKED)
+    with pytest.raises(hook.IdentityTextOffError):
+        await search.resolve_box_text(object(), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_whose_active_profile_is_ordinary_text_is_not_gated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _policy(monkeypatch, 'off')
+    _project(monkeypatch, library=False, active=NEUTRAL_REGION_PROFILE)
     resolved = await search.resolve_box_text(
         object(),  # type: ignore[arg-type]
         PROJECT,
         'AB12CD',
         'exact',
-        NEUTRAL_REGION_PROFILE,
+        MARKED,
     )
     assert resolved.query is not None
