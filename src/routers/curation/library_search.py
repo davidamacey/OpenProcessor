@@ -55,7 +55,10 @@ async def get_library_search(
     request: Request, session: DbSessionDep, q: Annotated[SearchQuery, Query()]
 ) -> LibrarySearch:
     """Photos ranked by the words and the meaning of `q` (or like `example_image_id`) inside the
-    library filter; a photo below the search floor of the library's image model is left out."""
+    library filter; a photo below the search floor of the library's image model is left out. A typed
+    class name also ranks the videos it is seen in and opens each at its best track. With a
+    `class_name` filter and neither `q` nor an example, the photos and videos of the class,
+    strongest detection first; with any other filter alone, the timeline's list."""
     require_search_enabled()
     try:
         return await search.search_library(

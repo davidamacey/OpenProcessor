@@ -435,16 +435,18 @@ the locked folder is listed nowhere, and a video that is not analyzed yet holds 
 
 ### Searching inside videos
 
-A typed search lists analyzed videos beside photos in one ranked list. A video is found three ways: by its pictures
-(the sampled frames, ranked by the same text tower and the same floor as photos, in the library's encoder),
-by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file, or
-speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
+A typed search lists analyzed videos beside photos in one ranked list. A video is found four ways: by the objects
+the tracker followed (when the words name a class of the library, each video as strong as its best track of it),
+by its pictures (the sampled frames, ranked by the same text tower and the same floor as photos, in the library's
+encoder), by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file,
+or speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
 at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text`, `caption`
 or `object`, with the sentence). A search for a class (the class chip, or the typed name of a class of the library) gives each video
-its `object` moment, the second the tracker saw the class best, unless another way of finding it ranks the video; a class that only a
-hide rule or a smart album names gives none. Every span served for a video, whatever found it, lasts at least one sample interval (2 seconds). The library filter, a hidden or trashed video and the locked folder apply to videos
+its `object` moment, the second its best track of the class is seen best, before any other way of finding it; a class that only a
+hide rule or a smart album names gives none. The class chip with no words is the class's own list: the photos and videos that
+hold it, the strongest detection first (a photo's best item, a video's best track), at most 500. Every span served for a video, whatever found it, lasts at least one sample interval (2 seconds). The library filter, a hidden or trashed video and the locked folder apply to videos
 as to photos. `GET /curation/projects/{project}/library/videos/{image_id}/moments?q=` lists every matching span
-of one video, pictures first, then text, then captions, then every stretch of the class the words name; it answers 404 for a video the person may not see.
+of one video, every stretch of the class the words name first, then pictures, then text, then captions; it answers 404 for a video the person may not see.
 
 ### People in a video
 

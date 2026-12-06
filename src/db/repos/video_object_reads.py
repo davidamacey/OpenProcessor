@@ -1,8 +1,10 @@
-"""What a video's object tracks are read for: the video page's classes and spans, and the spans of named
-classes over a set of videos (a search's moments).
+"""What a video's object tracks are read for: the video page's classes and spans, the spans of named
+classes over a set of videos (a search's moments), and the videos of named classes the filter keeps, each by its
+best track (the object arm of a search).
 
-Every statement names its index (plan tests V27 and V28, ``tests/db/test_video_plans.py``): the tracks of one
-video are read by the primary key ``(photo_key, track_no)``; the spans of named classes over a key set walk
+Every statement names its index (plan tests V27 and V28, ``tests/db/test_video_plans.py``; V45,
+``tests/db/test_video_object_search_plans.py``): the tracks of one video are read by the primary key
+``(photo_key, track_no)``; the spans of named classes over a key set, and the videos of named classes, walk
 ``ix_video_object_tracks_class`` (``project_id``, ``class_name``, ``photo_key`` descending). A class is a name,
 the registry's spelling, never an index. The registry read that turns typed words into class names is one statement
 over ``project_classes`` (its plan test is in ``tests/db/test_video_plans.py``). Every read is bounded.
@@ -11,16 +13,17 @@ over ``project_classes`` (its plan test is in ``tests/db/test_video_plans.py``).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, Text, TextClause, bindparam, text
 
+from src.db.repos.video_moment_reads import keeps
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +55,65 @@ SPANS_SQL = text(
     'WHERE project_id = :project AND class_name = ANY(:names) AND photo_key = ANY(:keys) '
     'ORDER BY photo_key DESC, start_s, track_no LIMIT :cap'
 ).bindparams(bindparam('names', type_=ARRAY(Text)), bindparam('keys', type_=ARRAY(BigInteger)))
+BEST_READ_MAX: Final = 50_000
+"""The most tracks of the named classes the object arm reads, newest videos first; past it the arm is bounded."""
+
+
+def best_tracks_sql(where: Sequence[str]) -> str:
+    """The best track of each video that has a track of ``:object_names`` and that ``where`` (conjuncts over
+    ``photo_state s``) keeps, the strongest first (ties newest first), at most ``:object_cap`` videos, read from at
+    most ``:object_read_cap`` tracks of the class index; each row carries how many tracks were read.
+
+    A video is as strong as its best track: the detector's confidence pooled by the maximum over the video's
+    frames, the usual aggregation of frame scores to one score per video. The filter probes ``photo_state`` once
+    per video, after the tracks are reduced to one per video."""
+    return (
+        'WITH t AS MATERIALIZED (SELECT photo_key, track_no, class_name, start_s, end_s, best_t_s, score '  # nosec B608  constant fragments; values are bound
+        'FROM video_object_tracks WHERE project_id = :object_project AND class_name = ANY(:object_names) '
+        'ORDER BY photo_key DESC LIMIT :object_read_cap), '
+        'b AS (SELECT DISTINCT ON (photo_key) photo_key, track_no, class_name, start_s, end_s, best_t_s, score '
+        'FROM t ORDER BY photo_key DESC, score DESC, start_s, track_no) '
+        'SELECT b.photo_key, b.track_no, b.class_name, b.start_s, b.end_s, b.best_t_s, b.score, '
+        '(SELECT count(*) FROM t) AS n_read '
+        f'FROM b WHERE {keeps("b.photo_key", where)} '
+        'ORDER BY b.score DESC, b.photo_key DESC LIMIT :object_cap'
+    )
+
+
+def best_tracks_text(where: Sequence[str]) -> TextClause:
+    """:func:`best_tracks_sql` as the statement the arm runs, its names bound as a typed array."""
+    return text(best_tracks_sql(where)).bindparams(bindparam('object_names', type_=ARRAY(Text)))
+
+
+async def best_tracks(
+    session: AsyncSession,
+    project: uuid.UUID,
+    names: Sequence[str],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    *,
+    cap: int,
+) -> tuple[list[ObjectTrack], bool]:
+    """The best track of each video of the named classes that the filter keeps, strongest first (at most ``cap``
+    videos), and whether a bound cut the read (more videos could hold the class). No name reads nothing."""
+    if not names:
+        return [], False
+    rows = (
+        await session.execute(
+            best_tracks_text(where),
+            {
+                **params,
+                'object_project': project,
+                'object_names': sorted(set(names)),
+                'object_read_cap': BEST_READ_MAX,
+                'object_cap': cap,
+            },
+        )
+    ).all()
+    read = int(rows[0][7]) if rows else 0
+    return [ObjectTrack(*r[:7]) for r in rows], len(rows) >= cap or read >= BEST_READ_MAX
+
+
 FAMILY_MAX: Final = 200
 """The most registry names one typed word's family returns (a class and the classes merged into it)."""
 FAMILY_SQL = text(

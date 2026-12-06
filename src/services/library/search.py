@@ -18,6 +18,11 @@ and paged from it by a cursor holding the rank reached: a page never uses ``OFFS
 never reads more than the bound. A ``person`` filter narrows both lists to the photos holding a face of
 that person (a merged person counts as the person it was merged into).
 
+A search with a class filter and neither words nor an example is the class's own list (:func:`class_ranked`):
+the photos and videos the filter keeps, each as strong as its best evidence of the named classes (a photo's
+best item, a video's best track), the strongest first, read to the same bound and paged by the same cursor;
+each video opens where its best track is seen. Any other filter-only search is the timeline's list.
+
 On the first page of a typed query of at least :data:`COLLECTION_MIN_CHARS` characters the answer also names
 the events, trips, albums and memories whose title, description or note match the words
 (:func:`collections_found`): at most ten, each served only while it holds a photo the person may see.
@@ -32,6 +37,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import (
     entity_words,
     library_event_reads,
@@ -288,7 +294,8 @@ async def rank(
     """The words list, the meaning list and, when ``stored_name`` names a thing, its stored matches
     inside the filter ``f``, fused (session inside ``project_tx``; the vector made before it). Typed words
     also read the moment arms of the videos the filter keeps (:mod:`src.services.library.video.moments`:
-    the picture in ``video_space``, words read in the picture, captions), each a list of videos in the fusion."""
+    the tracks of the class the words name, the picture in ``video_space``, words read in the picture,
+    captions), each a list of videos in the fusion."""
     built = query.build(scope, query.ListSpec(f))
     lists: list[list[int]] = []
     weights: list[float] = []
@@ -331,6 +338,29 @@ async def rank(
             bounded = bounded or arm.bounded
         found = moments.pick(arms)
     return Ranked(fuse_ranked(lists, weights=weights), cosines, bounded, found)
+
+
+async def class_ranked(
+    session: AsyncSession, scope: FilterScope, project_id: uuid.UUID, f: LibraryFilterSpec
+) -> Ranked:
+    """The photos and videos the filter ``f`` keeps (it names a class), strongest evidence of its classes first,
+    at most :data:`SEARCH_DEPTH`; each video with its best track as its moment (session inside ``project_tx``).
+    The detector's confidence is pooled by the maximum, per photo over its items and per video over its tracks,
+    so a video in which the class is seen clearly once comes before one with a doubtful glimpse."""
+    built = query.build(scope, query.ListSpec(f))
+    families = scope.class_families if isinstance(scope, LibraryScope) else {}
+    ids = sorted({i for name in f.class_name or () for i in families.get(name, ())})
+    names = await moments.object_names(session, project_id, scope, f.class_name or (), None)
+    photos, photos_bounded = await reads.best_items(
+        session, project_id, ids, built.where, built.params, cap=SEARCH_DEPTH
+    )
+    videos = await moments.object_arm(session, project_id, names, built.where, built.params)
+    strength = dict(photos)
+    for key, span in videos.spans.items():
+        strength[key] = max(strength.get(key, 0.0), span.strength)
+    keys = sorted(strength, key=lambda k: (-strength[k], -k))[:SEARCH_DEPTH]
+    bounded = videos.bounded or photos_bounded or len(strength) > SEARCH_DEPTH
+    return Ranked(keys, {}, bounded, {k: videos.spans[k] for k in keys if k in videos.spans})
 
 
 def _start(cursor: str | None) -> int:
@@ -525,7 +555,7 @@ async def _search(
     """The page of ``q`` and the sentence about the translation of its words, when there is one."""
     f = timeline.filter_of(q)
     prepared = await _prepare(session, project_id, q, encoder)
-    if prepared.space is None and f != LibraryFilterSpec():
+    if prepared.space is None and f != LibraryFilterSpec() and not f.class_name:
         return await _listed(session, project_id, f, q), None
     start = _start(q.cursor)
     async with project_tx(session, project_id):
@@ -620,7 +650,7 @@ async def search_neighbours(
     q, _note = await open_saved(session, project_id, q)
     f = timeline.filter_of(q)
     prepared = await _prepare(session, project_id, q, encoder)
-    if prepared.space is None and f != LibraryFilterSpec():
+    if prepared.space is None and f != LibraryFilterSpec() and not f.class_name:
         return await timeline.neighbours(
             session, project_id, image_id, q.model_copy(update={'context': 'timeline'})
         )
@@ -698,9 +728,12 @@ async def _ranked_in(
     terms: SearchTerms,
     prepared: _Prepared,
 ) -> tuple[Ranked, str] | None:
-    """The ranked list of the search and the query as it was understood, or ``None`` when the search
-    has neither words nor an example (the filter is still checked by building it)."""
+    """The ranked list of the search and the query as it was understood: the class's own list for a class
+    filter with neither words nor an example (:func:`class_ranked`), ``None`` for a search with neither and no
+    class (the filter is still checked by building it)."""
     words, space = prepared.words, prepared.space
+    if space is None and f.class_name:
+        return await class_ranked(session, scope, project_id, f), ''
     if space is None:
         query.build(scope, query.ListSpec(f))
         return None
@@ -935,6 +968,7 @@ __all__ = [
     'Ranked',
     'TextEncoder',
     'above_floor',
+    'class_ranked',
     'collections_found',
     'encode_query_text',
     'frame_space',

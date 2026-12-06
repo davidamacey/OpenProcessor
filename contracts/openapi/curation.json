@@ -130521,7 +130521,7 @@
     },
     "/curation/projects/{project}/library/search": {
       "get": {
-        "description": "Photos ranked by the words and the meaning of `q` (or like `example_image_id`) inside the\nlibrary filter; a photo below the search floor of the library's image model is left out.",
+        "description": "Photos ranked by the words and the meaning of `q` (or like `example_image_id`) inside the\nlibrary filter; a photo below the search floor of the library's image model is left out. A typed\nclass name also ranks the videos it is seen in and opens each at its best track. With a\n`class_name` filter and neither `q` nor an example, the photos and videos of the class,\nstrongest detection first; with any other filter alone, the timeline's list.",
         "operationId": "get_library_search_curation_projects__project__library_search_get",
         "parameters": [
           {

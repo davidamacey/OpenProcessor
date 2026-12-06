@@ -264,6 +264,7 @@ async def test_the_library_arms_keep_only_the_videos_the_filter_keeps(
     monkeypatch.setattr(moments, 'picture_arm', picture_arm)
     monkeypatch.setattr(reads, 'frames_matching', frames_matching)
     monkeypatch.setattr(reads, 'cues_matching', cues_matching)
+    monkeypatch.setattr(object_reads, 'family_names_of', _no_class)
     rules = ['NOT s.locked', 's.trashed_at IS NULL']
     arms = await moments.library_arms(
         SESSION,
@@ -294,6 +295,7 @@ async def test_a_library_without_a_video_frame_space_has_no_picture_arm(
 
     monkeypatch.setattr(reads, 'frames_matching', none)
     monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(object_reads, 'family_names_of', _no_class)
     arms = await moments.library_arms(
         SESSION,
         PROJECT,
@@ -487,6 +489,10 @@ async def _no_family(*args: Any, **kwargs: Any) -> tuple[str, ...]:
     raise AssertionError('the registry is read for typed words only')
 
 
+async def _no_class(*args: Any, **kwargs: Any) -> tuple[str, ...]:
+    return ()
+
+
 @pytest.mark.asyncio
 async def test_a_videos_object_moment_is_its_best_track_opened_at_the_best_second(
     monkeypatch: pytest.MonkeyPatch,
@@ -542,11 +548,17 @@ async def test_a_request_with_no_class_and_no_words_reads_nothing(
 
 
 @pytest.mark.asyncio
-async def test_the_moments_of_a_video_end_with_every_track_of_the_named_classes(
+async def test_the_moments_of_a_video_start_with_every_track_of_the_named_classes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The video opened from a search of "dog" opens at its first listed moment: where the dog is seen, before a
+    frame that reads the word "dog" on a sign."""
+
     async def no_frames(*args: Any, **kwargs: Any) -> list:
         return []
+
+    async def frames_with_words(*args: Any, **kwargs: Any) -> list[reads.FrameAt]:
+        return [reads.FrameAt(5, 70, 3.0)]
 
     async def spans_of_classes(
         session: Any, project: Any, keys: Sequence[int], names: Sequence[str]
@@ -557,10 +569,109 @@ async def test_the_moments_of_a_video_end_with_every_track_of_the_named_classes(
             object_reads.ObjectTrack(70, 2, 'dog', 40.0, 44.0, 42.0, 0.8),
         ]
 
-    monkeypatch.setattr(reads, 'frames_with_words', no_frames)
+    monkeypatch.setattr(reads, 'frames_with_words', frames_with_words)
     monkeypatch.setattr(reads, 'cues_with_words', no_frames)
     monkeypatch.setattr(objects, 'spans_of_classes', spans_of_classes)
     found = await moments.moments_in_video(
         SESSION, PROJECT, 70, 'dog', vector=None, space=None, floor=_keep_all, object_names=['dog']
     )
-    assert [(s.why, s.t_s) for s in found] == [('object', 42.0), ('object', 11.0)]
+    assert [(s.why, s.t_s) for s in found] == [('object', 42.0), ('object', 11.0), ('text', 3.0)]
+
+
+# --- the object arm: a typed class name finds the videos the class is seen in ------------------------------
+
+
+def _tracks_read(
+    found: list[object_reads.ObjectTrack], seen: dict[str, Any], bounded: bool = False
+) -> Any:
+    async def best_tracks(
+        session: Any,
+        project: Any,
+        names: Sequence[str],
+        where: Sequence[str],
+        params: Any,
+        *,
+        cap: int,
+    ) -> tuple[list[object_reads.ObjectTrack], bool]:
+        seen.update(names=list(names), where=list(where), params=dict(params), cap=cap)
+        return found, bounded
+
+    return best_tracks
+
+
+@pytest.mark.asyncio
+async def test_typed_words_that_name_a_class_add_the_object_arm_first_over_the_videos_the_filter_keeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ch14 objects row typed "dog": no arm read the dog tracks, so the videos came in the order of pictures
+    that resemble a dog and every moment was a picture's (0 of 62 served the dog)."""
+
+    async def none(*args: Any, **kwargs: Any) -> list:
+        return []
+
+    async def family_names_of(session: Any, project: Any, words: str) -> tuple[str, ...]:
+        return ('dog', 'puppy') if words == 'dog' else ()
+
+    seen: dict[str, Any] = {}
+    tracks = [
+        object_reads.ObjectTrack(90, 4, 'dog', 20.0, 30.0, 26.0, 0.93),
+        object_reads.ObjectTrack(70, 1, 'puppy', 5.0, 5.0, 5.0, 0.41),
+    ]
+    monkeypatch.setattr(reads, 'frames_matching', none)
+    monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(object_reads, 'family_names_of', family_names_of)
+    monkeypatch.setattr(object_reads, 'best_tracks', _tracks_read(tracks, seen, bounded=True))
+    rules = ['NOT s.locked']
+    arms = await moments.library_arms(
+        SESSION,
+        PROJECT,
+        'dog',
+        vector=None,
+        space=None,
+        where=rules,
+        params={'xv_1': 3},
+        floor=_keep_all,
+    )
+    assert [a.why for a in arms] == ['object', 'text', 'caption']
+    found = arms[0]
+    assert found.keys == [90, 70], 'the order the read gives: the strongest best track first'
+    assert found.spans[90] == Span('object', 26.0, 20.0, 30.0, 0.93), 'opens at the best second'
+    assert found.spans[70] == Span('object', 5.0, 5.0, 5.0 + SAMPLE_EVERY_S, 0.41)
+    assert (found.weight, found.bounded) == (moments.EXACT_WORD_WEIGHT, True)
+    assert seen == {
+        'names': ['dog', 'puppy'],
+        'where': rules,
+        'params': {'xv_1': 3},
+        'cap': moments.OBJECT_DEPTH,
+    }
+
+
+@pytest.mark.asyncio
+async def test_words_that_name_no_class_read_no_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def none(*args: Any, **kwargs: Any) -> list:
+        return []
+
+    async def best_tracks(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError('no class is named, so no track is read')
+
+    monkeypatch.setattr(reads, 'frames_matching', none)
+    monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(object_reads, 'family_names_of', _no_class)
+    monkeypatch.setattr(object_reads, 'best_tracks', best_tracks)
+    arms = await moments.library_arms(
+        SESSION, PROJECT, 'beach', vector=None, space=None, where=[], params={}, floor=_keep_all
+    )
+    assert [a.why for a in arms] == ['text', 'caption']
+
+
+def test_a_video_the_object_arm_holds_opens_where_the_class_is_seen() -> None:
+    """The picture arm ranks video 7 first for a frame at 4 s and a sign reads "dog" at 20 s; the tracker saw the
+    dog best at 33 s. The person asked for the dog."""
+    picture = Arm('picture', [7], {7: Span('picture', 4, 4, 6, 0.9)})
+    text = Arm('text', [7], {7: Span('text', 20, 20, 22, 1)})
+    found = Arm(
+        'object', [8, 7], {8: Span('object', 1, 1, 3, 0.9), 7: Span('object', 33, 30, 40, 0.8)}
+    )
+    chosen = moments.pick([found, picture, text])
+    assert (chosen[7].why, chosen[7].t_s) == ('object', 33)
+    assert (chosen[8].why, chosen[8].t_s) == ('object', 1)
