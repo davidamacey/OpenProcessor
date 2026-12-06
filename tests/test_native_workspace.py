@@ -83,7 +83,8 @@ def test_ci_pre_commit_job_skips_the_hooks_the_native_job_runs() -> None:
     steps = WORKFLOW['jobs']['pre-commit']['steps']
     run_all = next(s for s in steps if s.get('name') == 'Run all hooks')
     skipped = set(run_all['env']['SKIP'].split(','))
-    assert skipped == {*CARGO_HOOKS, 'cargo-deny-advisories'}
+    # cargo-shear runs in the native job too (`cargo shear --deny-warnings --locked`)
+    assert skipped == {*CARGO_HOOKS, 'cargo-deny-advisories', 'cargo-shear'}
 
 
 def test_dependabot_watches_the_native_workspace() -> None:
