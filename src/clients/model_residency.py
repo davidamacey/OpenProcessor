@@ -25,7 +25,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.config.env import env_bool, env_int, env_str
+from src.config.env import env_int, env_str
+from src.config.footprint import triton_on_demand
 
 
 if TYPE_CHECKING:
@@ -45,7 +46,7 @@ class _SyncClient(Protocol):
 
 def on_demand() -> bool:
     """``OP_TRITON_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
-    return env_bool('OP_TRITON_ON_DEMAND', False)
+    return triton_on_demand()
 
 
 #: ``OP_TRITON_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).

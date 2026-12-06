@@ -15,6 +15,8 @@ from src.config.env import env_bool, env_choice
 
 FOOTPRINTS: Final = ('tiny', 'small', 'standard')
 DEFAULT_FOOTPRINT: Final = 'standard'
+HOME_FOOTPRINTS: Final = ('tiny', 'small')
+"""The footprints that share one small card: they use the home GPU sequencer, never the Docker-socket arbiter."""
 
 # key -> (tiny, small, standard)
 TABLE: Final[dict[str, tuple[str, str, str]]] = {
@@ -55,6 +57,19 @@ def value(name: str, key: str) -> str:
         msg = f'unknown footprint {name!r} (known: {", ".join(FOOTPRINTS)})'
         raise ValueError(msg)
     return TABLE[key][FOOTPRINTS.index(name)]
+
+
+def triton_on_demand() -> bool:
+    """``OP_TRITON_ON_DEMAND``: Triton loads a model that is not preloaded when a client is about to call it. Unset,
+    the compose default is ``false``; the installer writes the footprint's cell into ``.env``. A value that is not a boolean raises ``EnvError``."""
+    return env_bool('OP_TRITON_ON_DEMAND', False)
+
+
+def sequencer_enabled() -> bool:
+    """Whether the home GPU sequencer serves the GPU claims: a home footprint (``tiny``, ``small``) whose Triton
+    loads on demand, because the models the sequencer takes off the card for a job come back on the next call.
+    ``standard`` uses the Docker-socket arbiter when its overlay is on."""
+    return footprint() in HOME_FOOTPRINTS and triton_on_demand()
 
 
 def staged_ingest() -> bool:

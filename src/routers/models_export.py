@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from src.config.footprint import footprint
+from src.config.footprint import HOME_FOOTPRINTS, footprint
 from src.core.disk_space import DISK_GUARD
 from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
@@ -42,7 +42,7 @@ from src.services.models.model_export_jobs import (
     start_export,
 )
 from src.services.rejections import rejection
-from src.services.system_capabilities import HOME_FOOTPRINTS, export_off_words
+from src.services.system_capabilities import export_off_words
 
 
 router = APIRouter()

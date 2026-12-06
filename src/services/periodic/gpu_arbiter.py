@@ -43,7 +43,7 @@ logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
-class _Intent:
+class Intent:
     claims: tuple[repo.Claim, ...]
     previous: state.ArbiterRecord
 
@@ -55,7 +55,11 @@ class _Applied:
     error: str | None
 
 
-def _read_intent(session: Any) -> _Intent:
+def read_intent(session: Any) -> Intent:
+    """Release the reservations of dead holders, read the claims and keep the record's list of them current.
+
+    The home GPU sequencer (:mod:`src.services.periodic.home_sequencer`) reads its claims the same way.
+    """
     repo.release_dead_holders(session)
     claims = tuple(repo.active_claims(session))
     previous = state.arbiter_record(repo.read_value(session))
@@ -73,7 +77,7 @@ def _read_intent(session: Any) -> _Intent:
                 error=previous.error,
             ).to_json(),
         )
-    return _Intent(claims, previous)
+    return Intent(claims, previous)
 
 
 def _apply(wanted: tuple[str, ...], previous: state.ArbiterRecord) -> _Applied:
@@ -108,7 +112,7 @@ def _apply(wanted: tuple[str, ...], previous: state.ArbiterRecord) -> _Applied:
     return _Applied(ordered + extra, frozenset(down), '; '.join(errors) or None)
 
 
-def _record_outcome(session: Any, intent: _Intent, applied: _Applied) -> state.ArbiterRecord:
+def _record_outcome(session: Any, intent: Intent, applied: _Applied) -> state.ArbiterRecord:
     confirmed = tuple(
         sorted(
             c.job_id
@@ -129,7 +133,7 @@ def _record_outcome(session: Any, intent: _Intent, applied: _Applied) -> state.A
     return record
 
 
-def _wanted(intent: _Intent) -> tuple[str, ...]:
+def _wanted(intent: Intent) -> tuple[str, ...]:
     needed = {s for c in intent.claims for s in claim_services(c.kind, c.cuda_visible_devices)}
     return tuple(s for s in get_gpu_arbiter_config().containers if s in needed)
 
@@ -145,7 +149,7 @@ async def tick() -> dict[str, Any]:
             async_session_factory()() as session,
             deployment_tx(session, 'gpu arbiter intent'),
         ):
-            intent = await session.run_sync(_read_intent)
+            intent = await session.run_sync(read_intent)
         applied = await asyncio.to_thread(_apply, _wanted(intent), intent.previous)
         async with (
             async_session_factory()() as session,

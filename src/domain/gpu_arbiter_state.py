@@ -28,6 +28,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.config.queue import TaskQueues
+
 
 KEY = 'vlm_paused_for_training'
 ARBITER = 'arbiter'
@@ -35,6 +37,10 @@ VLM_SWITCH = 'vlm_switch'
 SEQUENCER = 'sequencer'
 HELD_QUEUES = 'held_queues'
 SWITCH_TTL_S = 1800.0
+SEQUENCER_QUEUES = (TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE)
+"""The queues the sequencer holds while a claim runs: the two whose jobs call the Triton models (the library's
+photo and face work, the video analysis). ``periodic`` and ``interactive`` are never held, and the erasure kinds
+are exempt from every hold (:data:`src.domain.queue_words.EXEMPT_KINDS`)."""
 
 
 @dataclass(frozen=True)
@@ -109,6 +115,18 @@ def sequencer_holds(value: Any, queue: str) -> bool:
     """Whether the sequencer holds ``queue`` in this document (the Python twin of the SQL the claim and the
     reaper run; a person's pause is the ``queue_controls`` row and is not read here)."""
     return queue in sequencer_record(value).held_queues
+
+
+def sequenced_record(
+    claims: tuple[str, ...], previous: ArbiterRecord, *, confirmed: bool, error: str | None
+) -> ArbiterRecord:
+    """The ``arbiter`` section the sequencer writes after a pass.
+
+    ``confirmed`` means every model the claims do not need is off the card: then every claim is acknowledged.
+    Otherwise a claim keeps the acknowledgement it had (its run started on it) and a new one waits.
+    """
+    acknowledged = claims if confirmed else tuple(a for a in previous.acknowledged if a in claims)
+    return ArbiterRecord(claims=claims, stopped=(), acknowledged=acknowledged, error=error)
 
 
 def arbiter_record(value: Any) -> ArbiterRecord:
