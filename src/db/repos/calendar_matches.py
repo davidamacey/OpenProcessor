@@ -36,6 +36,7 @@ from src.db.models.library_advanced import CalendarEvent, CalendarMatch, Calenda
 from src.db.repos.entities import lock_entities
 from src.db.repos.library_event_reads import EventRow
 from src.db.repos.library_memory_reads import OWNING
+from src.db.rowcount import rows_affected
 from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
 
 
@@ -385,7 +386,7 @@ async def auto_accept(session: AsyncSession, project: uuid.UUID, entry_keys: Seq
         _AUTO_ACCEPT.execution_options(preserve_rowcount=True),
         {'p': project, 'keys': sorted(set(entry_keys))},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def album_limits(
@@ -455,7 +456,7 @@ async def upsert_suggestions(
             where=CalendarMatch.state == 'suggested',
         ).execution_options(preserve_rowcount=True)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def drop_stale(
@@ -489,7 +490,7 @@ async def drop_stale(
             )
         )
     result = await session.execute(stale.execution_options(preserve_rowcount=True))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 @dataclass(frozen=True)
@@ -574,7 +575,7 @@ async def set_state(
         .where(CalendarMatch.project_id == project, CalendarMatch.match_id == match_id)
         .values(state=state, decided_by='person', decided_at=func.now())
     )
-    return int(done.rowcount) > 0  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(done) > 0
 
 
 async def event_rows(

@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport, DatasetImportImage
 from src.db.repos.photos import photo_keys_by_image_id
+from src.db.rowcount import rows_affected
 from src.services.curation.dataset_import.report import ImportReport
 
 
@@ -342,7 +343,7 @@ class Ledger:
                 )
                 .values(**values)
             )
-        if written.rowcount != 1:  # type: ignore[attr-defined]
+        if rows_affected(written) != 1:
             raise LookupError(f'import {self.import_id} has no ledger row for {key!r}')
 
     # ----------------------------------------------------------------------------- reads

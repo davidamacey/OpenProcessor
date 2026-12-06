@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import re
 import sys
@@ -61,6 +60,7 @@ from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PR
 from scripts.library.import_takeout import DEFAULT_MAX_UNPACKED_BYTES, _check_archives, _free_bytes
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS, VIDEO_EXTENSIONS
 from src.services.curation.dataset_import.safe_xml import parse_xml_bytes
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -109,16 +109,11 @@ class Entry:
 # --- the parts ----------------------------------------------------------------------------------
 
 
-def _sha256(path: Path) -> str:
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
-
-
 def _distinct_zips(zips: list[Path], report: common.Report) -> list[Path]:
     """One zip per part: a ``(1)`` copy with the bytes of the original is the same part."""
     keep: dict[str, list[tuple[Path, str]]] = {}
     for path in sorted(zips, key=lambda p: (bool(COPY_SUFFIX.search(p.name)), p.name)):
-        digest = _sha256(path)
+        digest = sha256_file(path)
         group = keep.setdefault(COPY_SUFFIX.sub('', path.name), [])
         if any(d == digest for _p, d in group):
             report.count('duplicate archive copies ignored')

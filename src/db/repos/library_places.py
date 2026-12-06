@@ -27,6 +27,7 @@ from sqlalchemy import ARRAY, BigInteger, Float, bindparam, delete, text
 
 from src.db.models.gallery import PhotoPlace
 from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.rowcount import rows_affected
 from src.db.text_fold import folded_sql
 
 
@@ -397,14 +398,14 @@ async def clear_places(session: AsyncSession, photo_keys: Sequence[int]) -> int:
     result = await session.execute(
         delete(PhotoPlace).where(any_of(PhotoPlace.photo_key, photo_keys))
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def seed_pending(session: AsyncSession, analyser_id: int, *, after: int, upto: int) -> int:
     """Open a ``geocoder`` ledger row for every located photo in ``(after, upto]`` that has none or
     whose row is ``done`` for another analyser (a new data set); the rows written."""
     result = await session.execute(_SEED, {'analyser': analyser_id, 'after': after, 'upto': upto})
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def max_photo_key(session: AsyncSession) -> int:
@@ -432,4 +433,4 @@ async def upsert_geo_places(session: AsyncSession, rows: Sequence[GeoRow]) -> No
 
 async def delete_other_versions(session: AsyncSession, version: str) -> int:
     result = await session.execute(_DELETE_OTHER_VERSIONS, {'version': version})
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)

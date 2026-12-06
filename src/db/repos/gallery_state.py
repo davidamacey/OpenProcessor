@@ -38,6 +38,7 @@ from src.db.repos.library_advanced_state import load_generator_covers, store_mem
 from src.db.repos.person_details import store_person_details
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
+from src.db.rowcount import rows_affected
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
 from src.domain.claim_payloads import EntityMerged, EntityNamed, MemoryState
@@ -651,7 +652,7 @@ async def rebuild_person_counts(session: AsyncSession, project: uuid.UUID) -> in
     """Recount every person of the project from ``face_state``; the rows changed. What a rebuild of
     the gallery states runs after it has refolded the faces."""
     result = await session.execute(_RECOUNT_ALL, {'p': project, 'states': list(OWNING)})
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 def _chain_through(merged: Mapping[int, int], targets: set[int]) -> set[int]:

@@ -60,6 +60,7 @@ from src.domain.library_rules import (
 )
 from src.domain.library_visibility import show_less_test
 from src.domain.list_totals import TOTAL_CAP
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_organise import DEFAULT_PAGE, PhotoTile
 from src.schemas.curation.library_rules import (
     LibraryRule,
@@ -158,10 +159,9 @@ def check_rule(rule: LibraryRule, kind: str) -> dict[str, Any]:
 
 
 def _id(smart_album_id: str) -> str:
-    try:
-        return str(uuid.UUID(smart_album_id))
-    except ValueError as exc:
-        raise SmartAlbumNotFoundError(smart_album_id) from exc
+    if parse_dashed(smart_album_id) is None:
+        raise SmartAlbumNotFoundError(smart_album_id)
+    return smart_album_id
 
 
 async def counted(
@@ -327,11 +327,12 @@ def _after(cursor: str | None) -> str | None:
     if cursor is None:
         return None
     values = decode_cursor(cursor, sort_id=_SORT_ID)
-    try:
-        return str(uuid.UUID(str(values[0]))) if len(values) == 1 else None
-    except ValueError as exc:
+    if len(values) != 1:
+        return None
+    if parse_dashed(str(values[0])) is None:
         msg = 'cursor is not one this list served'
-        raise CursorError(msg) from exc
+        raise CursorError(msg)
+    return str(values[0])
 
 
 async def list_smart_albums(

@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -257,7 +259,7 @@ async def track_points_of(session: AsyncSession, track_keys: Sequence[int]) -> i
 async def delete_tracks(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> int:
     """The root delete of the chunk's locked tracks; their points follow by ``ON DELETE CASCADE``."""
     result = await session.execute(_DELETE_TRACKS, {'p': project, 'keys': sorted(set(keys))})
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 # --- the videos among a chunk of photos ------------------------------------------------------------

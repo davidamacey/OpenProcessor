@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import ARRAY, BigInteger, DateTime, bindparam, text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -77,7 +79,7 @@ async def open_work(
         _OPEN,
         {'project': project, 'kind': KIND, 'analyser': analyser_id, 'reason': REASON, 'keys': keys},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def waiting(
@@ -104,7 +106,7 @@ async def close_seen(session: AsyncSession, project: uuid.UUID, seen: Sequence[W
             'seen': [w.updated_at for w in seen],
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 __all__ = ['KIND', 'REASON', 'Waiting', 'close_seen', 'open_work', 'waiting']

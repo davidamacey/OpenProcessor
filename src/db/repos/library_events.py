@@ -14,6 +14,7 @@ from sqlalchemy import ARRAY, BigInteger, DateTime, Integer, bindparam, text
 
 from src.db.models.library_advanced import EventDetail
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -199,7 +200,7 @@ async def delete_edges(
             'analyser': analyser_id,
         },
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def pinned_among(session: AsyncSession, entity_keys: Sequence[int]) -> frozenset[int]:

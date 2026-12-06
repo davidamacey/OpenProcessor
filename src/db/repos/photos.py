@@ -37,6 +37,7 @@ from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
 
@@ -340,7 +341,7 @@ async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: byte
         .where(Photo.photo_key == photo_key, Photo.content_sha256.is_(None))
         .values(content_sha256=sha256)
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]
+    return bool(rows_affected(result))
 
 
 SET_SOURCE_VERSIONS_SQL = text(
@@ -389,7 +390,7 @@ async def set_source_versions(
     else:
         statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
     result = await session.execute(statement, params)
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 def photo_page_statement(project_id: uuid.UUID, after_photo_key: int, limit: int) -> Select[Any]:
@@ -632,4 +633,4 @@ async def set_source_state(
         )
         .values(source_state=state)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)

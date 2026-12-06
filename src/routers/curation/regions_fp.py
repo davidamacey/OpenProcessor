@@ -27,6 +27,7 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.domain.list_totals import Total
+from src.domain.wire_ids import to_wire
 from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_row_models import RegionFpPage
@@ -198,7 +199,7 @@ async def suspected_false_positives(
         scored = [
             (
                 m.distance,
-                m.crop_id.hex,
+                to_wire(m.crop_id),
                 m.box_id,
                 subids[m.subid_index] if 0 <= m.subid_index < len(subids) else None,
             )

@@ -43,7 +43,7 @@ from src.domain.share_words import (
     SHARE_UPLOAD_LIMIT_WORDS,
     link_uploads_sentence,
 )
-from src.domain.wire_ids import to_uuid
+from src.domain.wire_ids import parse_dashed, to_uuid
 from src.schemas.curation.internal_ingest import ShareTargetAnswer
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection, TrashRequest
 from src.schemas.curation.sharing import LinkUploads, UploadGuest
@@ -332,10 +332,10 @@ def _link_gone() -> Exception:
 
 
 def _parse(link_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(link_id)
-    except ValueError:
-        raise _link_gone() from None
+    parsed = parse_dashed(link_id)
+    if parsed is None:
+        raise _link_gone()
+    return parsed
 
 
 async def link_uploads(project: uuid.UUID, link_id: str) -> LinkUploads:

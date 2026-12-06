@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.config.project_context import current_project_id
 from src.db.repos import ingest_sources as repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.bulk_ingest.limits import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_CONCURRENCY,
@@ -135,10 +136,7 @@ def from_row(row: repo.SourceRow) -> IngestSource:
 
 def parse_source_id(value: str) -> uuid.UUID | None:
     """The id a path names, or ``None`` for anything that is not one (such a source never exists)."""
-    try:
-        return uuid.UUID(value)
-    except ValueError:
-        return None
+    return parse_dashed(value)
 
 
 def one_shot_name(backend: str, location: str) -> str:

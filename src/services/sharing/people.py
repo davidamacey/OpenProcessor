@@ -33,7 +33,7 @@ from src.domain.share_words import (
     PEOPLE_MATCH_LABEL,
     PEOPLE_NO_SHARE_WORDS,
 )
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.sharing import PersonLink, PersonLinks
 from src.services.accounts import audit
@@ -464,9 +464,8 @@ async def decide_link(
     async with async_session_factory()() as session, project_tx(session, project):
         person = await require_person(session, project, person_id)
         found = None
-        try:
-            wanted = uuid.UUID(link_id)
-        except ValueError:
+        wanted = parse_dashed(link_id)
+        if wanted is None:
             wanted = None
         if wanted is not None:
             found = await links.link_of_person(session, project, person.entity_key, wanted)

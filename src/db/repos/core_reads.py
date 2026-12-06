@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.search_config import SEARCH_CONFIG
+from src.domain.wire_ids import parse_wire
 
 
 if TYPE_CHECKING:
@@ -193,10 +194,7 @@ class StatsCounts:
 
 
 def _content_id(wire: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(hex=wire) if len(wire) == 32 else None
-    except ValueError:
-        return None
+    return parse_wire(wire)
 
 
 async def photo_key_of(session: AsyncSession, project_id: uuid.UUID, wire_id: str) -> int | None:

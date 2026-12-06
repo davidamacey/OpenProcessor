@@ -17,13 +17,13 @@ carried to another host. The password and the access token never appear in an er
 from __future__ import annotations
 
 import enum
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import httpx
 
 from src.domain.video_transcript import FILE_STATUSES
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -121,10 +121,9 @@ def build_transport() -> httpx.AsyncBaseTransport:
 
 
 def _file_path(file_id: str, suffix: str = '') -> str:
-    try:
-        wire = str(uuid.UUID(file_id))
-    except ValueError:
-        raise TranscribeAnswerError('a file id that is not a uuid') from None
+    wire = parse_dashed(file_id)
+    if wire is None:
+        raise TranscribeAnswerError('a file id that is not a uuid')
     return f'/api/files/{wire}{suffix}'
 
 

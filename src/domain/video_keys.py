@@ -12,7 +12,7 @@ import re
 import uuid
 
 from src.domain.storage_keys import make_key, parse_key, store_kind_key
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_wire, to_wire
 
 
 VIDEO_KIND = 'video'
@@ -63,10 +63,7 @@ def image_id_of(key: str) -> uuid.UUID | None:
     parts = parse_key(key).parts
     if len(parts) < 5 or parts[3] != VIDEO_KIND:
         return None
-    try:
-        return uuid.UUID(parts[4])
-    except ValueError:
-        return None
+    return parse_wire(parts[4])
 
 
 def playable_folder(project_key: int, image_id: uuid.UUID, mode: str, playable_key: int) -> str:

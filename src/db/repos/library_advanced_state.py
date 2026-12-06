@@ -24,6 +24,7 @@ from src.db.models.library_advanced import (
     PhotoExclusion,
 )
 from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.rowcount import rows_affected
 from src.domain.claim_kinds import ClaimKind
 from src.domain.fold_library_advanced import (
     EXCLUSION_KINDS,
@@ -180,4 +181,4 @@ async def store_memory_timelines(
         {'p': project, 'entities': sorted(touched), 'keep': [r['entity_key'] for r in rows]},
     )
     written = await upsert_distinct(session, MemoryTimeline, rows, key=('entity_key',))
-    return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return written + rows_affected(deleted)

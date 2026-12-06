@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, Integer, bindparam, text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,7 +50,7 @@ async def copy_item_counters(
             'region': [r[3] for r in rows],
         },
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 __all__ = ['copy_item_counters']

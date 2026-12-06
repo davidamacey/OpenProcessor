@@ -22,6 +22,7 @@ from src.domain.calendar_matching import NameIndex, names_in, place_agrees, scor
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_visibility import PERSON_RULE
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_calendar import (
     CalendarMatch,
     CalendarMatches,
@@ -235,11 +236,11 @@ def _after(cursor: str | None) -> uuid.UUID | None:
     if cursor is None:
         return None
     (match_id,) = decode_cursor(cursor, sort_id=SORT_ID)[:1]
-    try:
-        return uuid.UUID(str(match_id))
-    except ValueError as exc:
+    parsed = parse_dashed(str(match_id))
+    if parsed is None:
         msg = 'cursor is not one this route served'
-        raise CursorError(msg) from exc
+        raise CursorError(msg)
+    return parsed
 
 
 async def list_matches(
@@ -289,10 +290,9 @@ async def decide(
         RequestRejectedError: ``404 not_found`` for an unknown id or another library's, or for a match
             an events run or a sync deleted while the decision waited.
     """
-    try:
-        wanted = uuid.UUID(match_id)
-    except ValueError as exc:
-        raise rejection(404, 'not_found', f'no calendar match {match_id}') from exc
+    wanted = parse_dashed(match_id)
+    if wanted is None:
+        raise rejection(404, 'not_found', f'no calendar match {match_id}')
     async with project_tx(session, project):
         found = await repo.match_by_id(session, project, wanted)
         # the event is locked first, as every person's write does: an events run that deletes it cascades the

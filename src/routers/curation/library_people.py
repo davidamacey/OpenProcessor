@@ -22,6 +22,7 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.db.session import async_session_factory
+from src.domain.wire_ids import parse_wire
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import send_derived
@@ -313,10 +314,9 @@ async def get_face_thumbnail(
     long. Written once on its first request and kept; no database session is open while the image
     engine works, a busy engine answers 503 with `Retry-After`."""
     project = current_project_id()
-    try:
-        wanted = faces.face_uuid(face_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no face {face_id!r} in this library') from None
+    wanted = parse_wire(face_id)
+    if wanted is None:
+        raise rejection(404, 'not_found', f'no face {face_id!r} in this library')
     async with async_session_factory()() as session:
         found, image_id = await faces.face_crop(session, project, wanted)
         photo = faces.face_source(

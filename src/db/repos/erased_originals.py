@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library import ErasedOriginal
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -93,7 +94,7 @@ async def clear(session: AsyncSession, project_id: uuid.UUID, shas: Sequence[byt
             ErasedOriginal.project_id == project_id, any_of(ErasedOriginal.content_sha256, wanted)
         )
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 _PHOTO_SOURCES = text(
@@ -185,7 +186,7 @@ async def mark_quarantined(
             'quarantine_keys': [m.quarantine_key for m in moved],
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def mark_refused(
@@ -203,7 +204,7 @@ async def mark_refused(
             'source_keys': [key for _, key in refused],
         },
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 # Q1: newest first over ix_erased_originals_quarantine (the partial index); the sha breaks ties.

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from scripts.bench.host_pressure import pressure_io
+from scripts.lib.ffmpeg_run import ffmpeg_version, run_tool
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import transcode
 
@@ -155,14 +156,7 @@ def photo_rate(rows_jsonl: str) -> float:
 
 def run_ffmpeg(argv: list[str], timeout_s: float = DECODE_TIMEOUT_S) -> FfmpegRun:
     """Run one bounded ffmpeg command and parse its stderr."""
-    done = subprocess.run(  # nosec B603  fixed argv, no shell
-        argv,
-        capture_output=True,
-        text=True,
-        timeout=timeout_s,
-        check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    done = run_tool(argv, timeout_s, stdin_devnull=True)
     if done.returncode:
         raise RuntimeError(f'ffmpeg exited {done.returncode}: {done.stderr[-300:]}')
     return parse_ffmpeg(done.stderr)
@@ -204,14 +198,6 @@ def run_parallel(
             raise RuntimeError(f'ffmpeg exited {code}: {err[-300:]}')
     parsed = [parse_ffmpeg(err) for _, err in results]
     return sum(r.frames for r in parsed) / max(r.wall_s for r in parsed)
-
-
-def ffmpeg_version(binary: str) -> str:
-    """The first line of ``ffmpeg -version`` (recorded in the JSON)."""
-    done = subprocess.run(  # nosec B603  fixed argv, no shell
-        [binary, '-version'], capture_output=True, text=True, timeout=30, check=False
-    )
-    return done.stdout.splitlines()[0] if done.stdout else ''
 
 
 def timed(measure: Any) -> dict[str, Any]:
@@ -372,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     args.workdir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
         'date': time.strftime('%Y-%m-%d'),
-        'ffmpeg': {'binary': args.ffmpeg, 'version': ffmpeg_version(args.ffmpeg)},
+        'ffmpeg': {'binary': args.ffmpeg, 'version': ffmpeg_version(args.ffmpeg) or ''},
         'host': {'load_avg': os.getloadavg(), 'cpus': os.cpu_count(), 'io_pressure_us': pressure_io()},
         'photo': _photo(args, args.workdir / 'loadgen.jsonl'),
         'decode': {},

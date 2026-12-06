@@ -49,6 +49,7 @@ from src.domain.share_words import (
     SHARE_ZIP_KEEP_HOURS,
 )
 from src.domain.stored_file import StoredFile
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.sharing_reads import ShareZip
 from src.services.curation.location_policy_store import read_location_policy
@@ -229,10 +230,9 @@ async def _zip_of_link(
     session: AsyncSession, scope: ShareScope, link_id: uuid.UUID, export_id: str
 ) -> jobs_repo.JobRow:
     """The job of ``export_id`` when it is a ``share_zip`` of this very link, else the one 404."""
-    try:
-        wanted = uuid.UUID(export_id)
-    except ValueError:
-        raise not_found('malformed_export_id') from None
+    wanted = parse_dashed(export_id)
+    if wanted is None:
+        raise not_found('malformed_export_id')
     row = await session.run_sync(lambda sync: jobs_repo.get(sync, wanted, scope.project_id))
     if row is None or row.kind != JOB_KIND or row.scope != str(link_id):
         raise not_found('zip_of_another_link')

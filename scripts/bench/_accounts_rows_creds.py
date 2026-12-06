@@ -23,6 +23,7 @@ from scripts.bench._accounts_rows_access import (
     make_key_with_id,
     reauth,
 )
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
@@ -219,8 +220,8 @@ def _timed(fn: Any) -> tuple[float, Any]:
 def retry_after_s(reply: Any) -> float:
     """The ``Retry-After`` of a 429 in seconds (a number of seconds, RFC 9110 section 10.2.3); one second when
     the header is missing or is a date."""
-    value = str(reply.headers.get('retry-after', '')).strip()
-    return float(value) if value.isdigit() and int(value) > 0 else 1.0
+    wait = parse_retry_after(str(reply.headers.get('retry-after', '')), http_date=False)
+    return wait if wait else 1.0
 
 
 def wait_out_limit(

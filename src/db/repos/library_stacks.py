@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.repos.near_dup import GroupToWrite, new_ids, write_groups
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -342,7 +343,7 @@ async def set_auto_tops(session: AsyncSession, tops: Mapping[uuid.UUID, int]) ->
         ),
         {'groups': list(tops), 'tops': list(tops.values())},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 async def picked_photos(

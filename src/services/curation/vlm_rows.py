@@ -18,6 +18,7 @@ from sqlalchemy import func
 
 from src.domain.fold_class import _VLM_WIRE_SOURCE
 from src.domain.ingest_class_sources import OPEN_VOCAB_TARGET_CLASS_SOURCE
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.class_sources import unmatched_class_clear
 from src.services.curation.vlm_class_attempt import (
     NEW_CLASS_SENTINEL,
@@ -244,11 +245,11 @@ def vlm_analyser_key(
 
 
 def _run_id(meta: RunMeta) -> uuid.UUID:
-    try:
-        return uuid.UUID(meta.run_id)
-    except ValueError as exc:
+    parsed = parse_dashed(meta.run_id)
+    if parsed is None:
         msg = f'assist run id {meta.run_id!r} is not a UUID (assist_answers.run_id is a uuid)'
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
+    return parsed
 
 
 def _run_created_at(meta: RunMeta) -> datetime:

@@ -23,6 +23,7 @@ from src.domain.account_words import (
     USER_STATE_LABELS,
 )
 from src.domain.share_words import EMAIL_NOT_SET_UP
+from src.domain.wire_ids import parse_dashed
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
@@ -292,7 +293,7 @@ async def audit_log(q: Annotated[AuditQuery, Query()]) -> AuditPage:
 
 
 def _uuid(value: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(value)
-    except ValueError:
-        raise api_error(422, 'invalid_request', 'user_id is not a person id') from None
+    parsed = parse_dashed(value)
+    if parsed is None:
+        raise api_error(422, 'invalid_request', 'user_id is not a person id')
+    return parsed

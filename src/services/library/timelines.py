@@ -55,7 +55,7 @@ from src.domain.memory_timeline import ShotSeed, Timeline, build_timeline
 from src.domain.motion_plan import frame_timeline, reframe_after_drop
 from src.domain.motion_style import MotionStyle, style_of
 from src.domain.music_pick import LENGTH_S
-from src.domain.wire_ids import WireIdError, to_wire
+from src.domain.wire_ids import WireIdError, parse_dashed, to_wire
 from src.schemas.curation.library_timeline import (
     MAX_TIMELINE_SHOTS,
     MemoryTimeline,
@@ -92,10 +92,12 @@ async def _memory(
     session: AsyncSession, project: uuid.UUID, memory_id: str, e: Eligibility
 ) -> reads.MemoryRow:
     """The memory by its id: 404 for one that is unknown or about a person a rule keeps out."""
-    try:
-        found = await reads.memory_row(session, project, uuid.UUID(memory_id), e.excluded_persons)
-    except ValueError:
-        found = None
+    wanted = parse_dashed(memory_id)
+    found = (
+        None
+        if wanted is None
+        else await reads.memory_row(session, project, wanted, e.excluded_persons)
+    )
     if found is None:
         raise rejection(404, 'not_found', f'no memory {memory_id} in this library')
     return found
@@ -292,9 +294,8 @@ async def _beats_key(session: AsyncSession, project: uuid.UUID, timeline: Timeli
     one that is not analysed yet)."""
     if timeline.music is None:
         return None
-    try:
-        track = uuid.UUID(timeline.music.track_id)
-    except ValueError:
+    track = parse_dashed(timeline.music.track_id)
+    if track is None:
         return None
     return await music_tracks.beats_key_of(session, project, track)
 

@@ -31,6 +31,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory, is_share_not_live, share_actor
 from src.domain.share_roles import PARTNER, VISITOR, ScopeRole, least_role, role_allows
 from src.domain.share_words import SHARE_ROLE_MISSING_WORDS
+from src.domain.wire_ids import parse_dashed
 from src.services.accounts import sessions
 from src.services.library.memories.eligibility import SharedEligibility, shared_eligibility
 from src.services.projects.registry import get_project_registry
@@ -131,10 +132,10 @@ def enforce_route_role(scope: ShareScope, method: str, path_template: str) -> No
 
 
 def _parse(wire_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(wire_id)
-    except ValueError:
-        raise not_found('malformed_id') from None
+    parsed = parse_dashed(wire_id)
+    if parsed is None:
+        raise not_found('malformed_id')
+    return parsed
 
 
 async def _library(slug: str, project_id: uuid.UUID) -> tuple[ProjectRecord, bool]:

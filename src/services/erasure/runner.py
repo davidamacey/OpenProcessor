@@ -58,6 +58,7 @@ from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import video_words
 from src.domain.storage_keys import is_quarantinable
+from src.domain.wire_ids import parse_dashed, to_dashed
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import (
@@ -764,11 +765,11 @@ async def run(ctx: JobContext) -> dict[str, Any]:
 async def _person_key(job_id: uuid.UUID, project_id: uuid.UUID, person_entity_id: object) -> int:
     """The key of the person the job names; refused when the id is malformed or unknown. A resumed
     job reads the key from its running row: an earlier attempt may have deleted the entity already."""
-    try:
-        wanted = str(uuid.UUID(str(person_entity_id)))
-    except ValueError:
+    parsed = parse_dashed(str(person_entity_id))
+    if parsed is None:
         msg = f'library_erasure: person_entity_id is not an id ({person_entity_id!r})'
-        raise ErasureParamsError(msg) from None
+        raise ErasureParamsError(msg)
+    wanted = to_dashed(parsed)
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         resumed = await repo.job_entity_key(session, job_id, project_id)
         if resumed is not None:

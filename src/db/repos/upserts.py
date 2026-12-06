@@ -11,7 +11,7 @@ the wire protocol; :func:`upsert_returning` sends its rows as one JSON parameter
 text, compiled once into SQLAlchemy's cache (https://docs.sqlalchemy.org/en/20/core/connections.html,
 "SQL Compilation Caching"), serves every chunk. The count is the INSERT command tag's, asked
 for with ``preserve_rowcount`` (https://docs.sqlalchemy.org/en/21/core/connections.html, ``Connection.execution_options``
-and ``CursorResult.rowcount``; https://www.postgresql.org/docs/18/sql-insert.html, "Outputs").
+and ``rows_affected(CursorResult)``; https://www.postgresql.org/docs/18/sql-insert.html, "Outputs").
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from sqlalchemy import (
     tuple_,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
+
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -148,11 +150,11 @@ async def upsert_distinct(
         model, rows, key=key, no_compare=no_compare, set_extra=set_extra, guard=guard
     ):
         # SQLAlchemy keeps ``rowcount`` for UPDATE and DELETE only: an INSERT reports -1 unless the
-        # statement sets ``preserve_rowcount`` (CursorResult.rowcount, Connection.execution_options).
+        # statement sets ``preserve_rowcount`` (rows_affected(CursorResult), Connection.execution_options).
         # PostgreSQL's INSERT command tag counts rows inserted or updated, not the rows the
         # ``WHERE ... IS DISTINCT FROM`` skipped (INSERT, "Outputs"): one statement, an exact count.
         result = await session.execute(statement.execution_options(preserve_rowcount=True))
-        written += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+        written += rows_affected(result)
     return written
 
 

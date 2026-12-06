@@ -64,7 +64,7 @@ from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.text_query import EMPTY, NEGATION_ONLY, text_query_fault
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.library_curate import (
     SUBJECT_MODELS,
     AuditRow,
@@ -301,10 +301,9 @@ def _refused(exc: ValueError) -> Exception:
 
 
 async def _one(session: AsyncSession, project: uuid.UUID, rule_id: str) -> dict[str, Any]:
-    try:
-        wanted = uuid.UUID(rule_id)
-    except ValueError as exc:
-        raise RuleNotFoundError(rule_id) from exc
+    wanted = parse_dashed(rule_id)
+    if wanted is None:
+        raise RuleNotFoundError(rule_id)
     rows = await _rows(session, RULE_SQL, {'project': project, 'rule_id': wanted})
     if not rows:
         raise RuleNotFoundError(rule_id)
@@ -355,10 +354,9 @@ async def _stored_subject(
     given = request.subject.model_dump(by_alias=True, exclude_none=True)
     kind = request.subject_kind
     if kind == PERSON_RULE:
-        try:
-            person = uuid.UUID(given['person_id'])
-        except ValueError as exc:
-            raise rejection(422, 'validation_failed', 'person_id is not a person id') from exc
+        person = parse_dashed(given['person_id'])
+        if person is None:
+            raise rejection(422, 'validation_failed', 'person_id is not a person id')
         ends = await library_people_reads.person_end_keys(session, project, [person])
         if ends.get(person) is None:
             raise rejection(
@@ -367,15 +365,11 @@ async def _stored_subject(
         return {'entity_key': ends[person]}
     if kind == 'album':
         found = None
-        try:
+        album = parse_dashed(given['album_id'])
+        if album is not None:
             found = (
-                await session.execute(
-                    text(ALBUM_KEY_SQL),
-                    {'project': project, 'album_id': uuid.UUID(given['album_id'])},
-                )
+                await session.execute(text(ALBUM_KEY_SQL), {'project': project, 'album_id': album})
             ).scalar_one_or_none()
-        except ValueError:
-            found = None
         if found is None:
             raise rejection(
                 422, 'validation_failed', f'no album {given["album_id"]} in this library'

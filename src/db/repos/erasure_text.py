@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import column, delete, select, table
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import uuid
@@ -31,4 +33,4 @@ async def delete_text_chunk(
         .limit(limit)
     )
     result = await session.execute(delete(t).where(t.c[key_column].in_(first.scalar_subquery())))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from src.db.repos import calendar_birthdays as repo, library_people_reads
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_calendar import BirthdayLink, BirthdayLinkRequest
 from src.services.rejections import rejection
 
@@ -37,10 +38,9 @@ async def link_person(
         RequestRejectedError: ``404 not_found`` for an unknown entry; ``422 validation_failed`` for an entry
             that is not a birthday or a person the library does not hold.
     """
-    try:
-        wanted = uuid.UUID(calendar_event_id)
-    except ValueError as exc:
-        raise _not_found(calendar_event_id) from exc
+    wanted = parse_dashed(calendar_event_id)
+    if wanted is None:
+        raise _not_found(calendar_event_id)
     async with project_tx(session, project):
         target = await repo.target_of(session, project, wanted)
         if target is None:
@@ -51,10 +51,9 @@ async def link_person(
             )
         person_key: int | None = None
         if body.person_id is not None:
-            try:
-                person = uuid.UUID(body.person_id)
-            except ValueError as exc:
-                raise rejection(422, 'validation_failed', 'person_id is not a person id') from exc
+            person = parse_dashed(body.person_id)
+            if person is None:
+                raise rejection(422, 'validation_failed', 'person_id is not a person id')
             person_key = (
                 await library_people_reads.person_end_keys(session, project, [person])
             ).get(person)

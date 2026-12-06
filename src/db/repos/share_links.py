@@ -37,6 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.jobs import Job
 from src.db.models.sharing import AlbumShare, ShareLink, ShareLinkPhoto, ShareLinkSession
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -359,7 +360,7 @@ async def update_link(session: AsyncSession, link_key: int, values: Mapping[str,
         .where(ShareLink.link_key == link_key, ShareLink.revoked_at.is_(None))
         .values(**values)
     )
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result) == 1
 
 
 async def revoke_link(session: AsyncSession, link_key: int, now: dt.datetime) -> bool:
@@ -369,7 +370,7 @@ async def revoke_link(session: AsyncSession, link_key: int, now: dt.datetime) ->
         .where(ShareLink.link_key == link_key, ShareLink.revoked_at.is_(None))
         .values(revoked_at=now)
     )
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result) == 1
 
 
 # --- the visitor's side: before a library is bound ---------------------------------------------------------
@@ -409,7 +410,7 @@ async def open_link_session(
     result = await session.execute(
         open_link_session_stmt(session_key, token_hash=token_hash, expires_at=expires_at, now=now)
     )
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result) == 1
 
 
 async def set_guest_name(session: AsyncSession, session_key: int, name: str) -> bool:
@@ -419,7 +420,7 @@ async def set_guest_name(session: AsyncSession, session_key: int, name: str) -> 
         .where(ShareLinkSession.session_key == session_key)
         .values(guest_name=name)
     )
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result) == 1
 
 
 def touch_link_stmt(link_key: int, now: dt.datetime, every: dt.timedelta) -> Any:
@@ -439,7 +440,7 @@ async def touch_link(
     """Write ``last_opened_at`` unless it was written within ``every``: a busy link is one write a minute, and
     two requests of one minute write once (the row's own value decides)."""
     result = await session.execute(touch_link_stmt(link_key, now, every))
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result) == 1
 
 
 # --- the sweep (S13) -------------------------------------------------------------------------------------
@@ -468,14 +469,14 @@ def delete_revoked_link_sessions_stmt(limit: int) -> Any:
 async def delete_expired_sessions(session: AsyncSession, now: dt.datetime, limit: int) -> int:
     """S13: up to ``limit`` visitor sessions past their ``expires_at`` (``ix_share_link_sessions_expires``)."""
     result = await session.execute(delete_expired_sessions_stmt(now, limit))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result)
 
 
 async def delete_revoked_link_sessions(session: AsyncSession, limit: int) -> int:
     """S13: up to ``limit`` visitor sessions of a revoked link. A revoke deletes them in its own transaction and
     no session is made for a revoked link, so this only clears what a crash between the two could leave."""
     result = await session.execute(delete_revoked_link_sessions_stmt(limit))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result)
 
 
 def delete_all_sessions_sync(session: Session) -> int:
@@ -483,7 +484,7 @@ def delete_all_sessions_sync(session: Session) -> int:
     issued after the backup names no session, and one before it names a stranger's). The caller's session is the
     restore's, past row-level security."""
     result = session.execute(delete(ShareLinkSession))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+    return rows_affected(result)
 
 
 __all__ = [

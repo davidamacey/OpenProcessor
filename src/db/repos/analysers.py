@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
 from src.domain import colours
 from src.domain.derived_keys import RENDITIONS
@@ -364,7 +365,7 @@ async def forget_ledger(
     result = await session.execute(
         _FORGET, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
+    return rows_affected(result)
 
 
 _OPEN_OF_IMAGES = text(
@@ -411,7 +412,7 @@ async def settle_ledger(
     result = await session.execute(
         _SETTLE, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 _WORK_LIST = text(

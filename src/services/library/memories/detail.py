@@ -33,6 +33,7 @@ from src.domain.memory_stage import READY
 from src.domain.memory_titles import load_templates, why_lines
 from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.domain.title_words import title_prefix_query
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import (
     Memories,
     MemoriesQuery,
@@ -252,10 +253,9 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         RequestRejectedError: 404 ``not_found`` for an unknown id, another library's, or a memory with
             no eligible photo left.
     """
-    try:
-        wanted = uuid.UUID(memory_id)
-    except ValueError as exc:
-        raise not_found(memory_id) from exc
+    wanted = parse_dashed(memory_id)
+    if wanted is None:
+        raise not_found(memory_id)
     e = await eligibility(session, project)
     async with project_tx(session, project):
         row = await views.memory_row(session, project, wanted, e.excluded_persons)
@@ -394,10 +394,9 @@ async def candidates(
         CursorError: a cursor this list did not serve (400).
     """
     after = _candidate_after(cursor)
-    try:
-        wanted = uuid.UUID(memory_id)
-    except ValueError as exc:
-        raise not_found(memory_id) from exc
+    wanted = parse_dashed(memory_id)
+    if wanted is None:
+        raise not_found(memory_id)
     e = await eligibility(session, project)
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)

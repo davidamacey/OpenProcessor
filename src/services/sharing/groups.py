@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from src.db.repos import user_groups as repo
 from src.db.session import async_session_factory, bind_user_actor, deployment_tx
 from src.domain.share_words import MAX_GROUPS_PER_PERSON
+from src.domain.wire_ids import parse_dashed_set
 from src.services.sharing import directory
 
 
@@ -61,10 +62,10 @@ async def _person_tx(user_key: int) -> AsyncIterator[AsyncSession]:
 
 
 def _public_ids(raw: Collection[str]) -> set[uuid.UUID]:
-    try:
-        return {uuid.UUID(str(item)) for item in raw}
-    except ValueError:
-        raise GroupRequestError('unknown_member') from None
+    found = parse_dashed_set(raw)
+    if found is None:
+        raise GroupRequestError('unknown_member')
+    return found
 
 
 def _view(

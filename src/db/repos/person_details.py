@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.library_memories import PersonDetail
 from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.rowcount import rows_affected
 from src.domain.claim_kinds import ClaimKind
 from src.domain.fold_entity import fold_birth_date, fold_pinned_at
 from src.domain.fold_gallery_state import BirthDateRow
@@ -90,7 +91,7 @@ async def store_person_details(
         _DELETE_STALE, {'p': project, 'persons': touched, 'keep': [r['entity_key'] for r in rows]}
     )
     written = await upsert_distinct(session, PersonDetail, rows, key=('entity_key',))
-    return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return written + rows_affected(deleted)
 
 
 BY_PERSON_ID_SQL = text(

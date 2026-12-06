@@ -21,7 +21,9 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models import ErasureJob
+from src.db.rowcount import rows_affected
 from src.domain.library_operations import PERSON_OPERATION_KINDS
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -68,7 +70,7 @@ class ChunkRows:
     @property
     def wire_ids(self) -> tuple[str, ...]:
         """The image and crop ids as the text columns store them (32 hex digits)."""
-        return tuple(i.hex for i in (*self.image_ids, *self.crop_ids))
+        return tuple(to_wire(i) for i in (*self.image_ids, *self.crop_ids))
 
 
 def _job_row(r: Any) -> JobRow:
@@ -275,7 +277,7 @@ async def delete_vectors(
             result = await session.execute(
                 text(statement).bindparams(bindparam('keys', type_=_KEYS)), {'keys': list(keys)}
             )
-            deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+            deleted += rows_affected(result)
     return deleted
 
 
@@ -382,7 +384,7 @@ async def delete_explicit(
         if only is not None and name not in only:
             continue
         result = await session.execute(statement, params)
-        deleted[name] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+        deleted[name] = rows_affected(result)
     return deleted
 
 
@@ -398,7 +400,7 @@ async def delete_photos(
     result = await session.execute(
         _DELETE_PHOTOS, {'p': project_id, 'keys': sorted(set(photo_keys))}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 _APPEND_FILES = text(
@@ -591,7 +593,7 @@ async def clear_origin(
     params = {'keys': sorted(set(keys)), 'slug': slug, 'erased': sorted(set(erased))}
     await session.execute(_DROP_COLLIDING_ORIGINS, params)
     result = await session.execute(_CLEAR_ORIGINS, params)
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 # --- a person (step 4) -----------------------------------------------------------------------------
@@ -802,7 +804,7 @@ async def _delete_face_claims(
     result = await session.execute(
         _OPERATIONS_BY_ID, {'p': project_id, 'ops': ops, 'kinds': list(PERSON_OPERATION_KINDS)}
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def delete_faces(
@@ -869,7 +871,7 @@ async def delete_person_operations(
         _PERSON_OPERATIONS,
         {'p': project_id, 'set': list(person_keys), 'kinds': list(PERSON_OPERATION_KINDS)},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 # A rule names a person by its wire id; an id is unique, so its quoted text names nothing else.
@@ -930,4 +932,4 @@ async def delete_entities(
     """The root delete of the set (the caller holds it): ``entity_state``, ``entity_edges``,
     ``membership_state`` and every claim of the entities cascade; the rows deleted."""
     result = await session.execute(_DELETE_ENTITIES, {'p': project_id, 'keys': sorted(entity_keys)})
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

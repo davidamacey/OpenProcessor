@@ -25,6 +25,7 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_library_meta import place_corrected
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_metadata import (
     GeotagRequest,
     MediaSelection,
@@ -176,10 +177,8 @@ async def _candidates(
 
 
 async def _span(session: AsyncSession, project: uuid.UUID, track_id: str) -> repo.TrackSpan:
-    try:
-        found = await repo.track_span(session, project, uuid.UUID(track_id))
-    except ValueError:
-        found = None
+    wanted = parse_dashed(track_id)
+    found = None if wanted is None else await repo.track_span(session, project, wanted)
     if found is None:
         raise rejection(404, 'not_found', f'no track {track_id!r} in this library')
     return found

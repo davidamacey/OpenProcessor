@@ -20,6 +20,7 @@ from src.db.repos import jobs as jobs_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import job_states
 from src.domain.understand_words import WORDS
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_understand import AskAnswer, AskRequest, AskState, Understood
 from src.services.jobs import service as jobs_service
@@ -82,10 +83,9 @@ async def ask_answer(session: AsyncSession, project: uuid.UUID, job_id: str) -> 
         RequestRejectedError: 404 for a job that is not a question of this library.
     """
     words = served((await _values(session, project)).language)
-    try:
-        wanted = uuid.UUID(job_id)
-    except ValueError:
-        raise jobs_service.rejection(404, 'job_not_found', f'no job {job_id}') from None
+    wanted = parse_dashed(job_id)
+    if wanted is None:
+        raise jobs_service.rejection(404, 'job_not_found', f'no job {job_id}')
     async with project_tx(session, project):
         row = await session.run_sync(lambda sync: jobs_repo.get(sync, wanted, project))
     if row is None or row.kind != JOB_KIND:

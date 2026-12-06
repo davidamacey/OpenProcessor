@@ -22,6 +22,7 @@ from src.db.repos import jobs as jobs_repo, print_documents, print_outputs
 from src.db.session import async_session_factory, project_tx
 from src.domain import print_words as words
 from src.domain.stored_file import StoredFile
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_prints import PrintOutput, PrintOutputStarted
 from src.services.jobs.service import start_job
 from src.services.library.memories.eligibility import eligibility
@@ -39,10 +40,10 @@ _ACTIVE: Final = ('queued', 'running')
 
 
 def _wanted(print_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(print_id)
-    except ValueError:
-        raise rejection(404, 'not_found', words.PRINT_NOT_FOUND) from None
+    parsed = parse_dashed(print_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', words.PRINT_NOT_FOUND)
+    return parsed
 
 
 async def _head(

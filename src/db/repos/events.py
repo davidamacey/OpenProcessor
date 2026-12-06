@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, insert, select, text
 
 from src.db.models.jobs import EVENT_PAYLOAD_MAX_BYTES, Event
 from src.db.models.projects import Project
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -67,10 +68,8 @@ def _resolve_project(session: Session, project: uuid.UUID | str | None) -> uuid.
         return None
     if isinstance(project, uuid.UUID):
         return project
-    try:
-        return uuid.UUID(project)
-    except ValueError:
-        pass
+    if (parsed := parse_dashed(project)) is not None:
+        return parsed
     found = session.execute(select(Project.id).where(Project.slug == project)).scalar_one_or_none()
     if found is None:
         raise UnknownProjectError(project)

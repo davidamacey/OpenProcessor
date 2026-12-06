@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import ingest_sources as repo
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.bulk_ingest.source_runs import ACTIVE_RUN_STATUSES, KIND
 from src.services.jobs.status import MAX_PAGE, get_job, list_jobs
 
@@ -19,10 +20,7 @@ if TYPE_CHECKING:
 
 
 def parse_run_id(value: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(value)
-    except ValueError:
-        return None
+    return parse_dashed(value)
 
 
 async def get_run(session: AsyncSession, project: uuid.UUID, run_id: str) -> JobView | None:

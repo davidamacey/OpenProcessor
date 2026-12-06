@@ -20,6 +20,7 @@ from src.db.models.accounts import ApiKey, ProjectMember
 from src.db.models.projects import Project
 from src.db.queries.keyset import SortKey, keyset_clause, order_by, sort_spec
 from src.db.repos.accounts import PRUNE_BATCH
+from src.db.rowcount import rows_affected
 from src.domain.api_key_records import KeyRow, OwnedLibrary
 
 
@@ -267,7 +268,7 @@ def revoke_job_keys(session: Session, job_ids: Sequence[uuid.UUID], now: dt.date
         )
         .values(revoked_at=now)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult.rowcount
+    return rows_affected(result)
 
 
 def project_owner(session: Session, project_id: uuid.UUID) -> int | None:
@@ -290,4 +291,4 @@ async def delete_dead_job_keys(session: AsyncSession, before: dt.datetime) -> in
         .limit(PRUNE_BATCH)
     )
     result: Any = await session.execute(delete(ApiKey).where(ApiKey.key_key.in_(doomed)))
-    return int(result.rowcount)
+    return rows_affected(result)

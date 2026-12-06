@@ -37,11 +37,11 @@ from scripts.datasets._video_set_v_core import (
     load_manifest,
     new_entry,
     probe_facts,
-    run_tool,
     safe_relpath,
     save_manifest,
 )
 from scripts.datasets.fetch_hires_set import API_URL, api_get
+from scripts.lib.ffmpeg_run import ffmpeg_version
 
 
 if TYPE_CHECKING:
@@ -543,11 +543,6 @@ def copy_sample(root: Path, dest: Path, doc: dict[str, Any], max_bytes: int) -> 
 STILLS_NEEDED: Final = 90
 
 
-def ffmpeg_version(ffmpeg: str) -> str:
-    done = run_tool([ffmpeg, '-version'], PROBE_TIMEOUT_S)
-    return done.stdout.splitlines()[0] if done.returncode == 0 and done.stdout else 'unknown'
-
-
 def pinned_selection(doc: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """The Commons clips and stills of the manifest's pin; chosen from the API only the first time."""
     if 'selection' in doc:
@@ -618,7 +613,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         if entry['kind'] in VIDEO_KINDS:
             entry['facts'] = probe_facts(args.ffmpeg, root / entry['path'])
     merge_entries(doc, entries)
-    doc['tools'] = {'ffmpeg': ffmpeg_version(args.ffmpeg)}
+    doc['tools'] = {'ffmpeg': ffmpeg_version(args.ffmpeg) or 'unknown'}
     doc['sample'] = select_sample(doc['files'], DEFAULT_SAMPLE_BYTES)
     save_manifest(args.manifest, doc)
     (root / 'ATTRIBUTION.txt').write_text(attribution_text(doc), encoding='utf-8')

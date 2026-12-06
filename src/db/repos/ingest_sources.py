@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.datasets import IngestSource, IngestSourceFile
+from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
 from src.domain.wire_ids import to_wire
 
@@ -311,10 +312,10 @@ def release_claims(session: Session, source_id: uuid.UUID, job_id: uuid.UUID | N
     where = [IngestSourceFile.source_id == source_id, IngestSourceFile.status == CLAIMED]
     if job_id is not None:
         where.append(IngestSourceFile.job_id == job_id)
-    return int(
+    return rows_affected(
         session.execute(
             update(IngestSourceFile).where(*where).values(status=PENDING, updated_at=func.now())
-        ).rowcount  # type: ignore[attr-defined]
+        )
     )
 
 
@@ -493,7 +494,7 @@ def mark_failed(
 
 def retry_dead(session: Session, source_id: uuid.UUID) -> int:
     """Failed rows out of attempts go back to ``pending`` with a clean count."""
-    return int(
+    return rows_affected(
         session.execute(
             update(IngestSourceFile)
             .where(
@@ -508,13 +509,13 @@ def retry_dead(session: Session, source_id: uuid.UUID) -> int:
                 retry_at=None,
                 updated_at=func.now(),
             )
-        ).rowcount  # type: ignore[attr-defined]
+        )
     )
 
 
 def requeue_all(session: Session, source_id: uuid.UUID) -> int:
     """Every ``done`` or ``failed`` row back to ``pending``: a fresh pass over a one-shot source."""
-    return int(
+    return rows_affected(
         session.execute(
             update(IngestSourceFile)
             .where(
@@ -529,7 +530,7 @@ def requeue_all(session: Session, source_id: uuid.UUID) -> int:
                 retry_at=None,
                 updated_at=func.now(),
             )
-        ).rowcount  # type: ignore[attr-defined]
+        )
     )
 
 

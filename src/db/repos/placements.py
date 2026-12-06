@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.clustering import ClusterMembership
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -58,4 +59,4 @@ async def insert_memberships(
         .on_conflict_do_nothing(index_elements=['partition_id', 'subject_key'])
         .execution_options(preserve_rowcount=True)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)

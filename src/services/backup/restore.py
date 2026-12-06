@@ -62,6 +62,7 @@ from src.db.session import deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, RestoreJournal
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import (
     dump_restore,
@@ -304,10 +305,10 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
 
 
 def _uuid(raw: str, what: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise rejection(404, 'not_found', f'There is no {what} {raw}.') from None
+    parsed = parse_dashed(raw)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'There is no {what} {raw}.')
+    return parsed
 
 
 async def _target_and_point(

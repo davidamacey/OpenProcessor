@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 
 from src.db.models.jobs import Job
 from src.db.models.training import BakeoffRun
+from src.db.rowcount import rows_affected
 from src.domain import job_states as js
 from src.domain.storage_keys import make_key
 
@@ -61,7 +62,7 @@ def set_results_key(session: Session, job_id: uuid.UUID, slug: str, run_name: st
         .where(BakeoffRun.job_id == job_id)
         .values(results_storage_key=make_key('bakeoff_results', slug, run_name))
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]
+    return bool(rows_affected(result))
 
 
 def active_bakeoffs(session: Session) -> list[ActiveBakeoff]:

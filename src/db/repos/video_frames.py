@@ -35,6 +35,7 @@ from src.db.repos.text_search import insert_text_lines
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
 from src.domain.embedding_spaces import Role, Target
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -222,14 +223,14 @@ async def _store_faces(
     if not rows or space is None:
         return
     await upsert_results(session, project, [ResultWrite('faces', rows)])
-    face_keys = await face_keys_by_id(session, project, [r['face_id'].hex for r in rows])
+    face_keys = await face_keys_by_id(session, project, [to_wire(r['face_id']) for r in rows])
     await replace_vectors(
         session,
         project,
         lock_key,
         space,
         [
-            VectorRow(face_keys[face.row['face_id'].hex], face.vector)
+            VectorRow(face_keys[to_wire(face.row['face_id'])], face.vector)
             for frame in frames
             for face in frame.faces
         ],

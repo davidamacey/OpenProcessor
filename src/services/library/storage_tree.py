@@ -32,6 +32,7 @@ from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
 from src.domain.storage_keys import original_sha
 from src.domain.storage_tree import BUCKET_REFUSAL, TemplateError, TreeFacts, TreeTemplate, assign
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import StorageTree
 from src.services.jobs.bound import bound_job_project
@@ -160,7 +161,7 @@ class _State:
 def _facts(row: repo.FactsRow) -> TreeFacts:
     return TreeFacts(
         photo_key=row.photo_key,
-        name=row.source_identifier or row.image_id.hex,
+        name=row.source_identifier or to_wire(row.image_id),
         taken_local=row.taken_local,
         camera=row.camera,
         album=row.album,

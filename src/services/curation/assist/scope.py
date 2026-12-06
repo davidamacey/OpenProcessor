@@ -8,13 +8,12 @@ overlap (:func:`membership_overlap`), never by trusting the cluster across a new
 from __future__ import annotations
 
 import hashlib
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
 from src.domain.assist_sampling import MAX_ASSIST_ITEMS, representative_size, stratified_sample
 from src.domain.item_filter import ItemFilter
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, parse_wire, to_wire
 from src.services.curation.assist import member_reads
 from src.services.curation.assist.box_rows import read_item_boxes
 from src.services.curation.assist.class_locks import split_by_class_lock
@@ -135,10 +134,8 @@ async def _box_members(
 
 def _wire(raw: str) -> str:
     """The wire id of ``raw`` when it is a UUID in either form; anything else names no item."""
-    try:
-        return to_wire(uuid.UUID(raw))
-    except ValueError:
-        return raw
+    parsed = parse_wire(raw) or parse_dashed(raw)
+    return raw if parsed is None else to_wire(parsed)
 
 
 def _sample(request: AssistRunRequest, ids: list[str]) -> list[str]:

@@ -10,7 +10,6 @@ its id is the ``task_id`` the status routes take, its progress snapshot and resu
 from __future__ import annotations
 
 import asyncio
-import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.clients import task_queue
@@ -19,6 +18,7 @@ from src.db.repos import engine_builds, jobs as jobs_repo
 from src.db.repos.jobs_listing import JobFilter, get_one, list_page
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.storage_keys import make_key
+from src.domain.wire_ids import parse_dashed
 from src.schemas.models import ExportStatus, ExportTaskStatus
 from src.services.jobs.service import StartResult, rejection, start_job
 from src.services.models.model_export import ExportWorkerUnavailableError, StagedUpload
@@ -202,9 +202,8 @@ _FILTER = JobFilter(project_id=None, kinds=(KIND,))
 
 
 async def get_export_task(task_id: str) -> ExportTaskStatus | None:
-    try:
-        job_id = uuid.UUID(task_id)
-    except ValueError:
+    job_id = parse_dashed(task_id)
+    if job_id is None:
         return None
     async with async_session_factory()() as session, deployment_tx(session, 'model export status'):
         found = await session.run_sync(lambda sync: get_one(sync, _FILTER, job_id))

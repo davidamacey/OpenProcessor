@@ -16,7 +16,7 @@ from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterSql
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_wire, to_wire
 
 
 if TYPE_CHECKING:
@@ -52,10 +52,8 @@ def parse_crop_ids(crop_ids: Sequence[str]) -> list[uuid.UUID]:
     """The ids that are UUIDs, in order, without repeats; any other string names no item."""
     out: dict[uuid.UUID, None] = {}
     for raw in crop_ids:
-        try:
-            out[uuid.UUID(raw)] = None
-        except ValueError:
-            continue
+        if (parsed := parse_wire(raw)) is not None:
+            out[parsed] = None
     return list(out)
 
 

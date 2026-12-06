@@ -10,12 +10,12 @@ first day to :data:`ALL_DAY_TAIL` into the day after its last. Both ends are wal
 from __future__ import annotations
 
 import datetime as dt
-import uuid
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.domain.calendar_events import zone_of
 from src.domain.calendar_matching import window_of
 from src.domain.library_rules import conditions
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -124,10 +124,8 @@ def during_entries(rule: Mapping[str, Any]) -> list[str]:
             and isinstance(item['value'], list)
         ):
             for value in item['value']:
-                try:
-                    out[str(uuid.UUID(str(value)))] = None
-                except ValueError:
-                    continue
+                if parse_dashed(str(value)) is not None:
+                    out[str(value)] = None
     return list(out)
 
 

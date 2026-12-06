@@ -23,6 +23,7 @@ from src.config.smtp import smtp_settings
 from src.db.models.sharing import OUTBOX_KINDS
 from src.db.repos import notifications
 from src.domain.share_words import DIGEST_WINDOW
+from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
@@ -59,11 +60,9 @@ def digest_due(now: dt.datetime) -> dt.datetime:
 
 
 def _wire_id(name: str, value: object) -> None:
-    try:
-        uuid.UUID(str(value))
-    except ValueError:
+    if parse_dashed(str(value)) is None:
         msg = f'payload {name!r} must be a wire id'
-        raise OutboxError(msg) from None
+        raise OutboxError(msg)
 
 
 def _check(kind: str, payload: dict[str, Any]) -> None:

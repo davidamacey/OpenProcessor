@@ -10,6 +10,7 @@ import uuid
 
 from fastapi import HTTPException
 
+from src.domain.wire_ids import parse_dashed
 from src.routers.curation._api_error import api_error
 
 
@@ -20,7 +21,7 @@ def missing(kind: str, wire_id: str) -> HTTPException:
 
 def wire_uuid(kind: str, wire_id: str) -> uuid.UUID:
     """The UUID of ``wire_id``; a 404 (:func:`missing`) when it is not one."""
-    try:
-        return uuid.UUID(wire_id)
-    except ValueError:
-        raise missing(kind, wire_id) from None
+    parsed = parse_dashed(wire_id)
+    if parsed is None:
+        raise missing(kind, wire_id)
+    return parsed

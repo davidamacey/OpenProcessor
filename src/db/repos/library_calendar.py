@@ -41,6 +41,7 @@ from src.db.models.library_advanced import (
 from src.db.models.photos import PhotoCapture
 from src.db.repos import calendar_albums
 from src.db.repos.upserts import upsert_distinct
+from src.db.rowcount import rows_affected
 from src.domain.calendar_albums import album_window, frozen_rule
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
 
@@ -590,7 +591,7 @@ async def _delete_entries(
     where = and_(CalendarEvent.project_id == project, *conditions)
     await freeze_albums_of(session, project, where)
     result = await session.execute(delete(CalendarEvent).where(where))
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return rows_affected(result)
 
 
 async def delete_events(

@@ -16,6 +16,7 @@ from src.db.repos import entity_words as words
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_library_advanced import NOTE_ENTITY_KINDS, entity_note_set
 from src.domain.claim_payloads import NOTE_MAX_CHARS
+from src.domain.wire_ids import parse_dashed
 from src.services.record import human
 from src.services.rejections import rejection
 
@@ -70,10 +71,9 @@ async def set_note(
         RevisionConflictError: ``expected_revision`` is not the entity's (409).
     """
     text = clean_note(note)
-    try:
-        wanted = uuid.UUID(wire_id)
-    except ValueError as exc:
-        raise _not_found(wire_id) from exc
+    wanted = parse_dashed(wire_id)
+    if wanted is None:
+        raise _not_found(wire_id)
     async with async_session_factory()() as session, project_tx(session, project):
         target = await words.note_target(session, project, wanted)
     if target is None:

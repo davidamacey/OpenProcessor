@@ -38,6 +38,7 @@ from src.db.repos.faces import lock_faces
 from src.db.repos.gallery_state import recount_persons
 from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
 from src.db.repos.upserts import any_of
+from src.db.rowcount import rows_affected
 from src.domain.photo_refresh import CLEAR_CONDITION, CLEARED_TABLES
 from src.domain.storage_keys import motion_clip_key
 
@@ -181,8 +182,8 @@ async def update_photo_contents(
             'requests': [c.ingest_request_id for _, c in ordered],
         },
     )
-    if result.rowcount != len(ordered):  # type: ignore[attr-defined]  # a DML result
-        msg = f'{len(ordered)} photos to refresh in project {project_id}, {result.rowcount} written'  # type: ignore[attr-defined]
+    if rows_affected(result) != len(ordered):
+        msg = f'{len(ordered)} photos to refresh in project {project_id}, {rows_affected(result)} written'
         raise LookupError(msg)
 
 

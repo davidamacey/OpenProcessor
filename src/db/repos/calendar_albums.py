@@ -20,6 +20,7 @@ from src.db.models.library import SmartAlbum
 from src.db.models.library_advanced import CalendarEvent, CalendarSource
 from src.db.models.library_memories import SmartAlbumOverride
 from src.db.queries.library_filter.meanings import utility_clause
+from src.db.rowcount import rows_affected
 from src.domain.calendar_matching import SKIPPED_TYPES
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 
@@ -312,7 +313,7 @@ async def set_state(
     done = await session.execute(
         _SET_STATE, {'project': project, 'key': key, 'state': state, 'allowed': list(allowed)}
     )
-    return bool(done.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return bool(rows_affected(done))
 
 
 _SET_MODE = text(

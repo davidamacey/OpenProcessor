@@ -9,6 +9,7 @@ from typing import Any
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.session import async_session_factory
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import ValidationIssue, ValidationReport
 from src.services.jobs import service as jobs
 from src.services.jobs.status import get_job
@@ -164,10 +165,10 @@ async def start(request: CombineStartRequest) -> dict[str, str]:
 
 def _parse(job_id: str) -> uuid.UUID:
     """A malformed id names no job: answered before any database work."""
-    try:
-        return uuid.UUID(job_id)
-    except ValueError:
-        raise rejection(404, 'combine_not_found', f"no combine job '{job_id}'") from None
+    parsed = parse_dashed(job_id)
+    if parsed is None:
+        raise rejection(404, 'combine_not_found', f"no combine job '{job_id}'")
+    return parsed
 
 
 async def _run_of(session: Any, job_id: str) -> runs.CombineRunRow:

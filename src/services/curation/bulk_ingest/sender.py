@@ -28,6 +28,7 @@ from src.services.curation.bulk_ingest.limits import (
 )
 from src.services.curation.bulk_ingest.object_store import ObjectRef
 from src.tasks.runtime.job_keys import authorization_header
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
@@ -91,16 +92,6 @@ def _wait_for_busy(state: RetryCallState) -> float:
     exc = outcome.exception() if outcome is not None else None
     hinted = exc.retry_after if isinstance(exc, BatchBusyError) else 0.0
     return max(hinted, _BACKOFF(state))
-
-
-def _retry_after(resp: httpx.Response) -> float | None:
-    raw = resp.headers.get('Retry-After')
-    if raw is None:
-        return None
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        return None
 
 
 class BatchSender(Protocol):
@@ -179,7 +170,11 @@ class HttpBatchSender:
             raise BatchRequestError(f'{type(exc).__name__}: {exc}'[:300]) from exc
         if resp.status_code != 200:
             message = f'HTTP {resp.status_code}: {resp.text[:250]}'
-            retry_after = _retry_after(resp) if resp.status_code == 503 else None
+            retry_after = (
+                parse_retry_after(resp.headers.get('Retry-After'), http_date=False)
+                if resp.status_code == 503
+                else None
+            )
             if retry_after is not None:
                 raise BatchBusyError(message, retry_after)
             if resp.status_code == _BAD_GATEWAY:

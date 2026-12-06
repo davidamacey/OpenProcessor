@@ -26,7 +26,7 @@ from src.db.session import project_tx
 from src.domain.cleanup import LARGE_VIDEO_BYTES
 from src.domain.cleanup_words import CATEGORY_TITLES, DUPLICATE_FILES_SENTENCE, space_sentence
 from src.domain.list_totals import TOTAL_CAP, Total
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.library_organise import LibraryFilter
 from src.schemas.curation.library_tidy import (
     Cleanup,
@@ -152,10 +152,14 @@ def _after(cursor: str | None) -> tuple[uuid.UUID, str, str] | None:
         return None
     values = decode_cursor(cursor, sort_id=DUPLICATES_SORT_ID)
     try:
-        return uuid.UUID(values[0]), str(values[1]), str(values[2])
-    except (IndexError, TypeError, ValueError) as exc:
+        lineage, name, sha = parse_dashed(values[0]), str(values[1]), str(values[2])
+    except (IndexError, TypeError) as exc:
         msg = 'cursor is not one the duplicate files list served'
         raise CursorError(msg) from exc
+    if lineage is None:
+        msg = 'cursor is not one the duplicate files list served'
+        raise CursorError(msg)
+    return lineage, name, sha
 
 
 def _relative(row: repo.DuplicateRow) -> str:

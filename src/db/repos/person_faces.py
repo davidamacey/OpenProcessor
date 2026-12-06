@@ -18,6 +18,7 @@ from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models.gallery import EntityEdge
 from src.db.repos.upserts import upsert_distinct
 from src.db.repos.video_face_tracks import PEOPLE_VISIBLE, UNHELD_FACES
+from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_wire
 
 
@@ -389,7 +390,7 @@ async def replace_face_edges(
         key=('entity_key', 'subject_kind', 'subject_key', 'analyser_id'),
         no_compare=('project_id',),
     )
-    return int(getattr(deleted, 'rowcount', 0) or 0) + written
+    return rows_affected(deleted) + written
 
 
 async def pending_photos(

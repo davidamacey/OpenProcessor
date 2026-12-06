@@ -28,6 +28,7 @@ from src.domain import print_words
 from src.domain.print_defaults import paper_size_of
 from src.domain.print_geometry import PrintCatalogue, PrintCatalogueError, Profile, load_catalogue
 from src.domain.print_layout import Template, book_fixed_pages, load_templates, min_book_photos
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_prints import (
     PageSize,
     PrintCreate,
@@ -243,10 +244,9 @@ async def _source_entity(
             (``print_too_few_photos``) or more than the choice reads.
     """
     if source.memory_id is not None:
-        try:
-            wanted = uuid.UUID(source.memory_id)
-        except ValueError:
-            raise not_found(source.memory_id) from None
+        wanted = parse_dashed(source.memory_id)
+        if wanted is None:
+            raise not_found(source.memory_id)
         e = await eligibility(session, project)
         async with project_tx(session, project):
             row = await memory_views.memory_row(session, project, wanted, e.excluded_persons)
@@ -331,10 +331,10 @@ def print_uuid(print_id: str) -> uuid.UUID:
     Raises:
         RequestRejectedError: 404 ``not_found``.
     """
-    try:
-        return uuid.UUID(print_id)
-    except ValueError:
-        raise not_found_print(print_id) from None
+    parsed = parse_dashed(print_id)
+    if parsed is None:
+        raise not_found_print(print_id)
+    return parsed
 
 
 def not_found_print(print_id: str) -> Exception:

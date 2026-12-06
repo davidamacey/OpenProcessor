@@ -16,7 +16,6 @@ they are not fetched here.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import sys
@@ -28,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.datasets._common import FetchError, download, sha256_file, write_json
+from scripts.datasets._common import FetchError, download, md5_file, sha256_file, write_json
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -37,14 +36,6 @@ logger = logging.getLogger('fetch_pet_reid')
 RECORD = 'https://zenodo.org/api/records/12578449/files'
 ZIP_NAME = 'DogFaceNet_224resized.zip'
 ZIP_MD5 = '010c207e202bb499039452aa7363b015'
-
-
-def md5_file(path: Path) -> str:
-    h = hashlib.md5()  # nosec B324  the checksum Zenodo publishes
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def safe_members(zf: zipfile.ZipFile) -> list[str]:

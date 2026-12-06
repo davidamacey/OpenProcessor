@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import update
 
 from src.db.models.sharing import AlbumShare, ShareContribution, ShareGrant, ShareLink
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -44,5 +45,5 @@ async def clear_person(session: AsyncSession, user_key: int) -> int:
     changed = 0
     for stmt in clear_person_stmts(user_key):
         result = await session.execute(stmt)
-        changed += int(getattr(result, 'rowcount', 0) or 0)
+        changed += rows_affected(result)
     return changed

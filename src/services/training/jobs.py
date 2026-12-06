@@ -31,6 +31,7 @@ from src.domain.training_keys import (
     run_object_key,
     run_prefix,
 )
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.export_fetch import readable_export
 from src.services.curation.export_support import export_ref_of, resolve_export
 from src.services.jobs import service as job_service
@@ -54,11 +55,11 @@ TRAIN_KIND = 'train'
 
 def parse_run_id(run_id: str) -> uuid.UUID:
     """The job id a run is addressed by; anything else is a bad request."""
-    try:
-        return uuid.UUID(run_id)
-    except ValueError:
+    parsed = parse_dashed(run_id)
+    if parsed is None:
         msg = f'invalid job_id: {run_id!r}'
-        raise ValueError(msg) from None
+        raise ValueError(msg)
+    return parsed
 
 
 def run_store() -> Any:

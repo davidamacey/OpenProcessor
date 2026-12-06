@@ -28,7 +28,7 @@ from src.db.repos import (
 from src.db.session import project_tx
 from src.domain import claim_builders, near_dup as rules
 from src.domain.embedding_spaces import Target
-from src.domain.wire_ids import WireIdError, to_uuid
+from src.domain.wire_ids import WireIdError, parse_dashed, to_uuid
 from src.schemas.curation import near_duplicates as wire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import rejection, start_job
@@ -167,9 +167,12 @@ def _decode_cursor(cursor: str | None) -> tuple[int, uuid.UUID] | None:
         return None
     try:
         size, lineage = _parse_cursor(cursor)
-        return int(size), uuid.UUID(lineage)
+        found = int(size), parse_dashed(lineage)
     except ValueError:
-        raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued') from None  # type: ignore[arg-type]
+        found = None
+    if found is None or found[1] is None:
+        raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued')  # type: ignore[arg-type]
+    return found[0], found[1]
 
 
 def _encode_cursor(row: repo.GroupSummaryRow) -> str:

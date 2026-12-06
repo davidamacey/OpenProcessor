@@ -27,6 +27,7 @@ from src.db.repos import music_tracks as tracks
 from src.db.session import project_tx
 from src.domain.memory_timeline import MusicSeed, music_credit
 from src.domain.music_pick import TrackChoice, pick_track
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import MusicTrack, MusicTracks
 from src.services.jobs.service import start_job
 from src.services.library.render import music
@@ -97,10 +98,10 @@ def _store() -> RootedStore:
 
 
 def _track_uuid(track_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(track_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no music track {track_id!r} in this library') from None
+    parsed = parse_dashed(track_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'no music track {track_id!r} in this library')
+    return parsed
 
 
 async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID) -> None:

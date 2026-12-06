@@ -16,6 +16,7 @@ from src.db.session import project_tx
 from src.domain.calendar_albums import DEFAULT_AUTO_ALBUM_PHOTOS
 from src.domain.calendar_matching import DEFAULT_AUTO_ACCEPT_SCORE, trust_offer
 from src.domain.calendar_words import TRUST_OFFER_SENTENCES
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
     CalendarSource,
@@ -125,10 +126,10 @@ async def patch_sources(
         limits = tuple(
             sorted((c, getattr(toggle, c)) for c in LIMIT_COLUMNS if c in toggle.model_fields_set)
         )
-        try:
-            wanted[uuid.UUID(toggle.source_id)] = (toggle.enabled, limits)
-        except ValueError:
-            raise not_found(toggle.source_id) from None
+        source = parse_dashed(toggle.source_id)
+        if source is None:
+            raise not_found(toggle.source_id)
+        wanted[source] = (toggle.enabled, limits)
     async with project_tx(session, project):
         account = await _account(session, project, account_id)
         held = {r.source_id for r in await repo.sources_of(session, project, account.account_key)}

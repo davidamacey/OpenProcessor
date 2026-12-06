@@ -26,6 +26,7 @@ from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.event_standout import listed_keys
 from src.domain.library_event_titles import event_title
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import (
     CalendarMatchRef,
     Event,
@@ -205,10 +206,9 @@ async def list_event_photos(
         RequestRejectedError: 404 ``not_found`` for an unknown id or another library's.
         CursorError: the cursor is garbage or belongs to another list (400).
     """
-    try:
-        wanted = uuid.UUID(event_id)
-    except ValueError as exc:
-        raise _not_found(event_id) from exc
+    wanted = parse_dashed(event_id)
+    if wanted is None:
+        raise _not_found(event_id)
     async with project_tx(session, project):
         if await reads.event_row(session, project, wanted) is None:
             raise _not_found(event_id)
@@ -226,10 +226,9 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         RequestRejectedError: 404 ``not_found`` for an unknown id, another library's, or an event
             with no visible photo.
     """
-    try:
-        wanted = uuid.UUID(event_id)
-    except ValueError as exc:
-        raise _not_found(event_id) from exc
+    wanted = parse_dashed(event_id)
+    if wanted is None:
+        raise _not_found(event_id)
     f = LibraryFilterSpec()
     async with project_tx(session, project):
         row = await reads.event_row(session, project, wanted)

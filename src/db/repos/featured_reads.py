@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.repos.library_memory_reads import and_conjuncts
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -92,4 +93,4 @@ async def add_picks(
         ),
         {'project': project, 'day': day, 'keys': sorted(set(photo_keys))},
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)

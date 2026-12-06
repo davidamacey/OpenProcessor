@@ -22,7 +22,7 @@ from src.db.repos.person_details import read_birth_dates
 from src.db.session import project_tx
 from src.domain.list_totals import Total
 from src.domain.person_age import age_on
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.schemas.curation.library_today import BirthDate
 from src.services.accounts import locked_access
@@ -97,10 +97,10 @@ async def read_person(
 
 def person_uuid(person_id: str) -> uuid.UUID:
     """The uuid of a person's wire id; 404 for anything else."""
-    try:
-        return uuid.UUID(person_id)
-    except ValueError:
-        raise rejection(404, 'not_found', f'no person {person_id!r} in this library') from None
+    parsed = parse_dashed(person_id)
+    if parsed is None:
+        raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
+    return parsed
 
 
 async def require_people(

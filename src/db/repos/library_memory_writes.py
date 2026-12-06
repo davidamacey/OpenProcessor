@@ -53,6 +53,7 @@ from sqlalchemy import delete, insert, text, update
 from src.db.models.gallery import Entity
 from src.db.models.library_advanced import MemberDetail, MemoryChapter, MemoryDetail
 from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
@@ -416,7 +417,7 @@ async def mark_seen(
         ),
         {'now': now, 'project': project, 'keys': sorted(set(entity_keys))},
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def set_new_photo_count(
@@ -431,7 +432,7 @@ async def set_new_photo_count(
         ),
         {'n': n, 'project': project, 'key': entity_key},
     )
-    return bool(getattr(result, 'rowcount', 0))
+    return bool(rows_affected(result))
 
 
 async def mark_ready(
@@ -447,7 +448,7 @@ async def mark_ready(
         ),
         {'now': now, 'project': project, 'key': entity_key},
     )
-    return bool(getattr(result, 'rowcount', 0))
+    return bool(rows_affected(result))
 
 
 async def edge_photos(session: AsyncSession, entity_key: int) -> list[tuple[int, int]]:
@@ -475,7 +476,7 @@ async def delete_edges_except(
         ),
         {'entity': entity_key, 'analyser': analyser_id, 'keep': sorted(keep)},
     )
-    return int(getattr(result, 'rowcount', 0) or 0)
+    return rows_affected(result)
 
 
 async def write_details(

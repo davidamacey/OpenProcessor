@@ -126,11 +126,6 @@ async def list_suggestions(
     return await _page(session, project, person_id, reads.SUGGESTION_SORT, reads.SUGGESTED, q)
 
 
-def face_uuid(face_id: str) -> uuid.UUID:
-    """The key form of a face's wire id (``ValueError`` for anything else)."""
-    return uuid.UUID(face_id)
-
-
 async def face_crop(
     session: AsyncSession, project: uuid.UUID, face_id: uuid.UUID
 ) -> tuple[reads.FaceForCrop, str]:

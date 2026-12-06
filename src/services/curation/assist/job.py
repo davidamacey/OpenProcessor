@@ -16,6 +16,7 @@ from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import job_items
 from src.db.session import project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.assist.models import (
     AssistProgress,
     AssistResult,
@@ -112,10 +113,7 @@ def queued_state(job: JobRow, prepared: PreparedRun) -> AssistRunState:
 
 
 def _parse(run_id: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(run_id)
-    except ValueError:
-        return None
+    return parse_dashed(run_id)
 
 
 async def read_view(session: AsyncSession, run_id: str) -> JobView | None:

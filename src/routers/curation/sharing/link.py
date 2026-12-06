@@ -25,6 +25,7 @@ from src.domain.share_words import (
     LINK_PASSWORD_WRONG_WORDS,
     link_cookie_name,
 )
+from src.domain.wire_ids import parse_dashed
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.sharing import _pictures
@@ -55,10 +56,10 @@ def _base(link_id: str) -> str:
 
 
 def _link_uuid(link_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(link_id)
-    except ValueError:
-        raise not_found('malformed_id') from None
+    parsed = parse_dashed(link_id)
+    if parsed is None:
+        raise not_found('malformed_id')
+    return parsed
 
 
 def _visit(request: Request) -> link_access.LinkVisit:

@@ -30,6 +30,7 @@ from src.domain.library_operations import (
     SMART_ALBUM_TAKE_OUT,
     photo_count,
 )
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_metadata import (
     LibraryOperations,
     MetadataOpResponse,
@@ -79,10 +80,14 @@ class OperationBusyError(Exception):
 def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     values = decode_cursor(cursor, sort_id=_SORT_ID)
     try:
-        return dt.datetime.fromisoformat(values[0]), uuid.UUID(values[1])
+        stamp, key = dt.datetime.fromisoformat(values[0]), parse_dashed(values[1])
     except (IndexError, TypeError, ValueError) as exc:
         msg = 'cursor is not one the operations list served'
         raise CursorError(msg) from exc
+    if key is None:
+        msg = 'cursor is not one the operations list served'
+        raise CursorError(msg)
+    return stamp, key
 
 
 async def list_operations(
@@ -121,10 +126,9 @@ async def list_operations(
 
 
 async def _operation(project: uuid.UUID, op_id: str) -> Any:
-    try:
-        key = uuid.UUID(op_id)
-    except ValueError as exc:
-        raise OperationNotFoundError(op_id) from exc
+    key = parse_dashed(op_id)
+    if key is None:
+        raise OperationNotFoundError(op_id)
     async with async_session_factory()() as session, project_tx(session, project):
         row = await get_label_operation(session, project, key)
     if row is None or row.kind not in LIBRARY_OPERATION_KINDS:

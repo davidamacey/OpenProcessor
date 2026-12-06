@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -86,7 +88,7 @@ def restart_waits(session: Session, queue: str) -> int:
     deliveries cleared (``ix_jobs_queued``: the queued rows by their wait).
     """
     result = session.execute(_RESTART_WAITS, {'queue': queue})
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 _COUNTS = text(
