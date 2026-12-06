@@ -5,7 +5,7 @@
    * failure with a retry.
    */
   import type { Snippet } from 'svelte';
-  import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
+  import type { MomentTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { plural } from '$lib/format/plural';
   import { SECTION_HEADER, type Box } from '$lib/library/timelineLayout';

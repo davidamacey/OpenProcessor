@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from src.schemas.curation.library_moment import MomentTile
 from src.schemas.curation.library_organise import (
     CountedPage,
     LibraryFilter,
@@ -24,7 +25,6 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_today import CollectionHit
-from src.schemas.curation.library_video_analysis import VideoMoment
 from src.schemas.curation.wire_base import examples
 
 
@@ -35,24 +35,13 @@ class SearchQuery(LibraryFilter, SearchTerms, PageQuery):
     pass
 
 
-class SearchTile(PhotoTile):
+class SearchTile(MomentTile):
     model_config = examples(
-        {**sample(PhotoTile), 'score': 0.41, 'moment': None},
-        {
-            **sample(PhotoTile),
-            'media_kind': 'video',
-            'duration_s': 245.3,
-            'duration_words': '4:05',
-            'score': 0.38,
-            'moment': sample(VideoMoment),
-        },
+        {**sample(MomentTile), 'score': 0.41},
+        {**sample(MomentTile, 1), 'score': 0.38},
     )
 
     score: float
-    moment: VideoMoment | None = Field(
-        default=None,
-        description='A video hit: the best moment, where the player opens; null for a photo.',
-    )
 
 
 class LibrarySearch(CountedPage):

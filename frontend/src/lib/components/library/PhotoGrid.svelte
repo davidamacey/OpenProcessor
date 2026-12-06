@@ -20,7 +20,7 @@
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { PictureWarmer, whenIdle, type WarmPicture } from '$lib/virtual/warm';
   import { keyboardStore } from '$stores/keyboard.svelte';
-  import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
+  import type { MomentTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import type { TimelineSection } from '$lib/library/timelineStore.svelte';
   import type { TimelineStore } from '$lib/library/timelineStore.svelte';
   import {

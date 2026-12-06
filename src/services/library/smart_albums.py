@@ -89,7 +89,8 @@ if TYPE_CHECKING:
 
     from src.db.queries.library_filter.objects import LibraryScope
     from src.schemas.curation.library_calendar import CalendarEventRow
-    from src.schemas.curation.library_organise import PageQuery, TimelinePhotos, TimelinePhotosQuery
+    from src.schemas.curation.library_moment import MomentPhotos
+    from src.schemas.curation.library_organise import PageQuery, TimelinePhotosQuery
     from src.schemas.curation.library_rules import RulePreviewRequest, SearchSaveRequest
 
 SMART_ALBUM_PAGE_BUDGET_MS = 300
@@ -457,9 +458,10 @@ async def delete_smart_album(
 
 async def smart_album_photos(
     session: AsyncSession, project_id: uuid.UUID, smart_album_id: str, q: TimelinePhotosQuery
-) -> TimelinePhotos:
+) -> MomentPhotos:
     """One page of a bucket of the photos a smart album keeps: the timeline read with its
-    ``smart_album`` filter (an unknown smart album keeps no photo).
+    ``smart_album`` filter (an unknown smart album keeps no photo); a video its rule keeps for a class or a
+    person carries the moment it was found at.
 
     Raises:
         ValueError: the filter names another smart album (400).

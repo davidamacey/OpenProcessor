@@ -1,5 +1,6 @@
 import type {
   LibrarySettings,
+  MomentTile,
   Person,
   PhotoTile,
   ReviewCounts,
@@ -28,6 +29,11 @@ export function photoTile(id: string, over: Partial<PhotoTile> = {}): PhotoTile 
     preview_url: null,
     ...over,
   };
+}
+
+/** A served tile of a list that names a video's moment: no moment unless a test gives one. */
+export function momentTile(id: string, over: Partial<MomentTile> = {}): MomentTile {
+  return { ...photoTile(id), moment: null, ...over };
 }
 
 /** A served person with every field present at its default; override what a test cares about. */

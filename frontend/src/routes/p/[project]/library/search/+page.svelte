@@ -69,7 +69,7 @@
   import { effectiveSearch, type Reading } from '$lib/library/searchReading';
   import { fetchSearchPage, viewerContextFor } from '$lib/library/searchSource';
   import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
-  import { photoHref } from '$lib/library/viewerContext';
+  import { tileHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
   import { untrack } from 'svelte';
@@ -200,16 +200,7 @@
   // colour's list by strength when that is what the results are.
   function open(photo: { image_id: string; moment?: { t_s: number } | null }): void {
     searchReturn.opened(photo.image_id);
-    void goto(
-      resolve(
-        photoHref(
-          photo.image_id,
-          viewerContextFor(asked),
-          undefined,
-          photo.moment?.t_s,
-        ) as '/',
-      ),
-    );
+    void goto(resolve(tileHref(photo, viewerContextFor(asked)) as '/'));
   }
 
   // The first read failed; a page read later that failed is shown at the foot of the list instead.

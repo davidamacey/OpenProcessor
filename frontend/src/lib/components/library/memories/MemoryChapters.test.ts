@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Memory } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
+import { momentTile } from '$lib/test/fixtures/libraryWire';
 import MemoryChapters from './MemoryChapters.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
@@ -46,5 +47,52 @@ describe('MemoryChapters', () => {
     expect(text).not.toContain('New York City');
     expect(text).toContain('Photos');
     expect(text).toContain('Central Park');
+  });
+
+  it("shows the frame and the time of a video's highlight and opens the video there, and a photo as before", () => {
+    const moment = {
+      t_s: 71,
+      time_words: '1:11',
+      start_s: 71,
+      end_s: 79,
+      why: 'highlight' as const,
+      why_words: 'The best part of the video.',
+      frame_url: '/curation/projects/holiday/library/videos/v1/frame?t_s=71.0',
+    };
+    const el = mountUi(MemoryChapters, {
+      memory: {
+        title: 'Lisbon',
+        chapters: [
+          {
+            idx: 0,
+            title: 'Arrival',
+            caption: null,
+            photos: [
+              { ...momentTile('v1', { media_kind: 'video', moment }), role: 'member' },
+              { ...momentTile('p1'), role: 'member' },
+            ],
+          },
+        ],
+        meanings: [],
+        why: [],
+        about: [],
+        reasons: [],
+      } as unknown as Memory,
+    });
+    const [video, photo] = [
+      ...el.querySelectorAll<HTMLAnchorElement>('[data-testid="chapter-photo"]'),
+    ];
+    expect(new URL(video!.getAttribute('href')!, 'http://x').searchParams.get('t')).toBe(
+      '71',
+    );
+    expect(video!.querySelector('img')!.getAttribute('src')).toContain(
+      '/videos/v1/frame?t_s=71.0',
+    );
+    expect(video!.querySelector('[data-testid="tile-moment"]')!.textContent).toContain(
+      '1:11',
+    );
+    expect(photo!.getAttribute('href')).not.toContain('t=');
+    expect(photo!.querySelector('img')!.getAttribute('src')).toContain('/t/p1');
+    expect(photo!.querySelector('[data-testid="tile-moment"]')).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import {
   TimelineStore,
   timelineCache,
 } from '$lib/library/timelineStore.svelte';
-import { photoTile } from '$lib/test/fixtures/libraryWire';
+import { momentTile } from '$lib/test/fixtures/libraryWire';
 
 const bucket = (key: string, count: number) => ({
   key,
@@ -36,7 +36,7 @@ const monthPage = (ids: string[]) => ({
   total_capped: false,
   total_unknown: false,
   bucket: 'b',
-  photos: ids.map((id) => photoTile(id)),
+  photos: ids.map((id) => momentTile(id)),
 });
 
 /** A visit that read the two months and left. */

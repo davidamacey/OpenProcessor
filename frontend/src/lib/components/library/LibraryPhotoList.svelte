@@ -30,7 +30,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import type {
     LibraryFilter,
-    PhotoTile as Tile,
+    MomentTile as Tile,
     LibrarySelection as WireSelection,
   } from '$contracts/ts/libraryWire';
   import { pinch } from '$lib/actions/pinch';
@@ -49,7 +49,7 @@
     zoomQuery,
     type Zoom,
   } from '$lib/library/timelineZoom';
-  import { photoHref } from '$lib/library/viewerContext';
+  import { tileHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
   interface Props {
@@ -147,9 +147,7 @@
   // and order.
   function open(photo: Tile, month: string): void {
     gridReturn.opened(photo.image_id, month);
-    void goto(
-      resolve(photoHref(photo.image_id, { context: 'timeline', filter, order }) as '/'),
-    );
+    void goto(resolve(tileHref(photo, { context: 'timeline', filter, order }) as '/'));
   }
 
   function press(photo: Tile, month: string, e: MouseEvent): void {

@@ -1,14 +1,16 @@
 <script lang="ts">
   /**
    * What the memory holds: why the memory was made and what it is about, its chapters with their photos (each opens
-   * in the viewer) and the cover marked, as the server serves them.
+   * in the viewer; a video opens at its highlight, with that frame and its time shown) and the cover marked, as the server serves them.
    */
   import { resolve } from '$app/paths';
+  import MomentBadge from '$components/library/MomentBadge.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Section from '$components/ui/Section.svelte';
   import type { Memory } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { tileHref } from '$lib/library/viewerContext';
   import MemoryWhy from './MemoryWhy.svelte';
 
   interface Props {
@@ -33,21 +35,22 @@
           <li class="relative min-w-0">
             <a
               href={resolve(
-                libraryHref(
-                  `/library/photo/${encodeURIComponent(photo.image_id)}`,
-                ) as '/',
+                tileHref(photo, { context: 'timeline', filter: NO_FILTER }) as '/',
               )}
-              class="block overflow-hidden rounded-card focus-visible:outline-offset-2"
-              title={photo.alt}
+              class="relative block overflow-hidden rounded-card focus-visible:outline-offset-2"
+              title={photo.moment
+                ? `${photo.alt}. ${photo.moment.time_words}`
+                : photo.alt}
               data-testid="chapter-photo"
               data-image-id={photo.image_id}
             >
               <img
-                src={resolveApiUrl(photo.thumbnail_url)}
+                src={resolveApiUrl(photo.moment?.frame_url ?? photo.thumbnail_url)}
                 alt={photo.alt}
                 loading="lazy"
                 class="aspect-square w-full bg-surface-2 object-cover"
               />
+              {#if photo.moment}<MomentBadge moment={photo.moment} />{/if}
             </a>
             {#if photo.role === 'cover'}
               <span

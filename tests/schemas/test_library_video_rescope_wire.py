@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from src.db.queries.library_filter import refuse_pending
 from src.domain import video_words
 from src.domain.library_filter import FILTER_FIELDS, set_fields
-from src.schemas.curation import library_video_analysis as analysis
+from src.schemas.curation import library_moment as moment, library_video_analysis as analysis
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
 from src.schemas.curation.library_organise import (
     LibraryFilter,
@@ -104,10 +104,10 @@ def test_an_object_names_its_class_and_holds_at_most_200_spans() -> None:
 
 
 def test_an_object_is_a_reason_a_moment_matched() -> None:
-    assert 'object' in get_args(analysis.MomentWhy)
-    assert set(video_words.MOMENT_WHY_WORDS) == set(get_args(analysis.MomentWhy))
-    body = {**sample(analysis.VideoMoment), 'why': 'object'}
-    assert analysis.VideoMoment.model_validate(body).why == 'object'
+    assert 'object' in get_args(moment.MomentWhy)
+    assert set(video_words.MOMENT_WHY_WORDS) == set(get_args(moment.MomentWhy))
+    body = {**sample(moment.VideoMoment), 'why': 'object'}
+    assert moment.VideoMoment.model_validate(body).why == 'object'
 
 
 def test_the_transcript_states_are_the_seven_the_plan_names() -> None:

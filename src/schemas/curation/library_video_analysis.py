@@ -27,6 +27,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from src.domain.video_words import TRANSCRIPT_STATE_WORDS
+from src.schemas.curation.library_moment import VideoMoment, starts_before_it_ends
 from src.schemas.curation.library_organise import (
     FACE_ID,
     IMAGE_ID,
@@ -49,7 +50,6 @@ VideoRefusal = Literal[
     'video_corrupt',
     'video_engine_failed',
 ]
-MomentWhy = Literal['picture', 'text', 'caption', 'object']
 CaptionSource = Literal['embedded', 'sidecar', 'speech']
 TranscriptState = Literal[
     'off', 'not_connected', 'no_audio', 'waiting', 'transcribing', 'done', 'failed'
@@ -67,11 +67,6 @@ MAX_HIGHLIGHT_REASONS = 8
 
 _LIB = '/curation/projects/holiday/library'
 CAPTION_ID = '4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92'
-
-
-def _starts_before_it_ends(start_s: float, end_s: float) -> None:
-    if end_s <= start_s:
-        raise ValueError('a span ends after it starts')
 
 
 # --- the analysis of one video ------------------------------------------------------------
@@ -119,37 +114,6 @@ class VideoAnalysis(LibraryResponse):
 # --- moments: the spans of a video a search matches ----------------------------------------
 
 
-class VideoMoment(LibraryResponse):
-    """One span of a video a search matched, and the second to open the player at."""
-
-    model_config = example(
-        t_s=41.0,
-        time_words='0:41',
-        start_s=40.0,
-        end_s=42.0,
-        why='picture',
-        why_words='What is in the picture matches.',
-        frame_url=f'{_LIB}/videos/{IMAGE_ID}/frame?t_s=41.0',
-    )
-
-    t_s: float = Field(ge=0, description='The best second of the span: where the player opens.')
-    time_words: str = Field(description='`t_s` as clock words, e.g. `0:41`.')
-    start_s: float = Field(ge=0)
-    end_s: float
-    why: MomentWhy
-    why_words: str = Field(description='The served sentence for `why`.')
-    frame_url: str = Field(
-        description='The still of the frame at `t_s` (`GET {L}/videos/{image_id}/frame?t_s=`): the '
-        'scrubbing tile that covers the second, or the poster when the video has no scrubbing '
-        'previews yet. A tile shows it in place of the poster.'
-    )
-
-    @model_validator(mode='after')
-    def _span(self) -> Self:
-        _starts_before_it_ends(self.start_s, self.end_s)
-        return self
-
-
 class VideoMoments(LibraryResponse):
     """``GET {L}/videos/{image_id}/moments?q=``: the spans of this video the query matches."""
 
@@ -182,7 +146,7 @@ class VideoPersonSpan(LibraryResponse):
 
     @model_validator(mode='after')
     def _span(self) -> Self:
-        _starts_before_it_ends(self.start_s, self.end_s)
+        starts_before_it_ends(self.start_s, self.end_s)
         return self
 
 
@@ -350,7 +314,7 @@ class VideoTrim(LibraryResponse):
 
     @model_validator(mode='after')
     def _span(self) -> Self:
-        _starts_before_it_ends(self.start_s, self.end_s)
+        starts_before_it_ends(self.start_s, self.end_s)
         return self
 
 
@@ -366,7 +330,7 @@ class VideoTrimEdit(LibraryWire):
 
     @model_validator(mode='after')
     def _span(self) -> Self:
-        _starts_before_it_ends(self.start_s, self.end_s)
+        starts_before_it_ends(self.start_s, self.end_s)
         return self
 
 
@@ -391,7 +355,7 @@ class VideoHighlight(LibraryResponse):
 
     @model_validator(mode='after')
     def _span(self) -> Self:
-        _starts_before_it_ends(self.start_s, self.end_s)
+        starts_before_it_ends(self.start_s, self.end_s)
         return self
 
 

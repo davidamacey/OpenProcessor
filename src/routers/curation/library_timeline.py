@@ -26,6 +26,7 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._search_params import ready_text_tower, search_executor
 from src.schemas.curation.library_browse import Facets, FacetsQuery
+from src.schemas.curation.library_moment import MomentPhotos
 from src.schemas.curation.library_organise import (
     NeighboursQuery,
     PageQuery,
@@ -34,7 +35,6 @@ from src.schemas.curation.library_organise import (
     TimelineBucketsQuery,
     TimelineLocate,
     TimelineLocateQuery,
-    TimelinePhotos,
     TimelinePhotosQuery,
 )
 from src.schemas.curation.library_rules import (
@@ -100,13 +100,13 @@ async def get_timeline_buckets(
 
 @router.get(
     '/library/timeline/photos',
-    response_model=TimelinePhotos,
+    response_model=MomentPhotos,
     tags=['Library timeline'],
     dependencies=_LIBRARY,
 )
 async def get_timeline_photos(
     session: DbSessionDep, q: Annotated[TimelinePhotosQuery, Query()]
-) -> TimelinePhotos:
+) -> MomentPhotos:
     """One page of a bucket (`undated` for the photos with no date), newest first or by `added`."""
     try:
         return await timeline.timeline_photos(session, current_project_id(), q)
@@ -280,13 +280,13 @@ async def get_smart_album(session: DbSessionDep, smart_album_id: str) -> SmartAl
 
 @router.get(
     '/library/smart_albums/{smart_album_id}/photos',
-    response_model=TimelinePhotos,
+    response_model=MomentPhotos,
     tags=_SMART_TAGS,
     dependencies=_LIBRARY,
 )
 async def get_smart_album_photos(
     session: DbSessionDep, smart_album_id: str, q: Annotated[TimelinePhotosQuery, Query()]
-) -> TimelinePhotos:
+) -> MomentPhotos:
     """One page of a bucket of the photos the smart album keeps."""
     try:
         return await smart_albums.smart_album_photos(
