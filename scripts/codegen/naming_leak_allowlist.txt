@@ -116,6 +116,7 @@ docs/design/curation_design_rationale.md # design rationale; documents the subsy
 tests/curation/test_region_worker_routing.py # uses the example profile's real detector_model id ('license_plate_detector') as a realistic detector-source literal
 tests/curation/test_region_worker_verdicts_and_provenance.py # uses the example profile's real detector_model id ('license_plate_detector') as a realistic detector-source literal
 tests/curation/test_models_status_optional_detector.py # uses the example profile's real detector_model id ('license_plate_detector', never-shipped) to exercise the optional/not_installed GET /models/status fields
+tests/curation/test_plate_example_profile.py # loads the public license_plate example profile to prove it names shipped models and passes the field checks
 tests/test_example_region_profiles.py # loads the public license_plate example profile by name to pin its parent_classes
 CLAUDE.md # names the public license_plate example profile in the curation-subsystem summary
 scripts/README.md # example prose for eval_regions_vs_gt.py's cohort description

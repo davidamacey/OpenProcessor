@@ -635,8 +635,15 @@ have the plate boxes of an import read, import them with `label_trust` `suggesti
 them: the boxes then keep a stored row and a re-read reads them.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
-is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
-sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/{project}/identity_text/groups`
+is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped plate example
+profile (`examples/region_profiles/license_plate.json`) finds plates with the shipped detector
+`identity_text_detector` (the segmenter prompt stays as an optional second leg) and reads each plate cut with
+both readers, PP-OCR and the plate reader `identity_text_reader` (`text_recognizer: pair`, with
+`text_reader: ocr`, because a VLM has no place in the pair). Agreement of the two readers marks a
+reading `confident`; the cut stays 0 and has no effect under `pair`. With the plate reader not installed
+(`./openprocessor models install --only identity_text`) the profile still activates and PP-OCR reads
+alone; the profile's status says `reader_missing`. A profile without `pair` and with the cut at 0 has
+readings that are `partial` or `none`. The vote method is `off` in the example. `GET /curation/projects/{project}/identity_text/groups`
 lists the folded texts of `partial` and `confident` readings in folded-text order; a group opens in
 the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group, a
 box carries no `text*` field, and the crops list answers `400 identity_text_off` to `region_text` and
