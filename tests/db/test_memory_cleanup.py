@@ -91,10 +91,10 @@ async def night(world: dict[str, Any], day: dt.date) -> cleanup.Cleaned:
 
 
 def stored(world: dict[str, Any]) -> dict[str, tuple[int, str]]:
-    """``subject: (entity_key, entity_id hex)`` of every memory of the library."""
+    """``subject: (entity_key, dashed entity_id)`` of every memory of the library."""
     rows = _sql(
         world['pg'],
-        "SELECT d.reasons->>'subject', d.entity_key, encode(uuid_send(e.entity_id), 'hex') "
+        "SELECT d.reasons->>'subject', d.entity_key, e.entity_id::text "
         'FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key WHERE d.project_id = %s',
         world['project'],
     )

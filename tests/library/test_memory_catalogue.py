@@ -506,7 +506,7 @@ async def test_a_calendar_memory_has_no_event_twin_unless_it_was_dismissed(
         assert (twin.created, twin.twins) == (0, 1)
         ((memory_id,),) = _sql(
             world['pg'],
-            "SELECT encode(uuid_send(e.entity_id), 'hex') FROM entities e "
+            'SELECT e.entity_id::text FROM entities e '
             "WHERE e.project_id = %s AND e.kind = 'memory'",
             world['project'],
         )
