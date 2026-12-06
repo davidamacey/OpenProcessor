@@ -85,7 +85,9 @@ def _prepare(inst: Path, env_lines: list[str], present: tuple[str, ...]) -> None
 
 
 def _installer_files(shimmed: Shimmed, inst: Path) -> list[str]:
-    """The -f list the installer's dc() passes to compose for this install."""
+    """The -f list the installer's dc() passes to compose for this install. The harness pins
+    ``OP_FOOTPRINT=standard`` in the shell, which Compose's order puts before ``.env``; the footprint
+    of a case comes from its ``.env`` lines, so the shell value is blanked."""
     shimmed.log.write_text('')
     script = (
         f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; OP_PROJECT=opinst-test; OP_DIR="{inst}"; '
@@ -95,7 +97,7 @@ def _installer_files(shimmed: Shimmed, inst: Path) -> list[str]:
         ['bash', '-c', script],
         check=False,
         cwd=str(shimmed.root),
-        env=shimmed.env(),
+        env=shimmed.env(OP_FOOTPRINT=''),
         capture_output=True,
         text=True,
         timeout=60,
@@ -109,7 +111,7 @@ def _installer_files(shimmed: Shimmed, inst: Path) -> list[str]:
 
 def _cli_files(shimmed: Shimmed, inst: Path) -> list[str]:
     shimmed.flag('allow_mutations')
-    assert cli(shimmed, inst, 'stop').returncode == 0
+    assert cli(shimmed, inst, 'stop', OP_FOOTPRINT='').returncode == 0
     downs = [ln for ln in shimmed.mutating_docker_calls() if ln.endswith(' down')]
     assert downs, shimmed.mutating_docker_calls()
     return _files(downs[-1])
