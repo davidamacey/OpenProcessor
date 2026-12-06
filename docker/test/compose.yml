@@ -219,6 +219,31 @@ services:
     networks:
       - verify_net
 
+  # The install owner's row is made by the migrations with no email, and the accounts kit's `--owner-email` and the
+  # sharing evaluation's invitations need one. This one-shot gives it OP_TEST_OWNER_EMAIL (default
+  # owner@harness.test) as a psql client of the harness's own PostgreSQL once the schema exists; it never changes
+  # an owner that already has an address.
+  harness-owner-email:
+    image: *postgres_image
+    restart: "no"
+    environment:
+      OWNER_EMAIL: ${OP_TEST_OWNER_EMAIL:-owner@harness.test}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        PGPASSWORD="$$(cat /run/secrets/op_pg/super_password)" exec psql -h postgres -U op_super -d openprocessor \
+          -v ON_ERROR_STOP=1 -v email="$$OWNER_EMAIL" <<'SQL'
+        UPDATE users SET email = :'email' WHERE is_owner AND email IS NULL;
+        SQL
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - verify_net
+
   fake-triton:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     command: ["python", "-u", "/fake/fake_triton.py"]

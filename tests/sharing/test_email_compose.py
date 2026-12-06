@@ -281,3 +281,16 @@ def test_a_password_never_reaches_a_log_record(
     assert caught.value.code == 'smtp_refused'
     assert 'hunter2' not in caplog.text
     assert 'hunter2' not in repr(caught.value)
+
+
+def test_a_long_unsubscribe_address_is_written_literally_on_the_wire() -> None:
+    """RFC 2369 (List-Unsubscribe) and RFC 8058 want the literal ``<https://...>``. Python's default policy
+    folds a header token longer than 78 characters into RFC 2047 encoded words, which no mail client of
+    the one-click kind finds the address in (gate op-gate34, finding P2)."""
+    long_url = f'{PUBLIC}/curation/notifications/unsubscribe/' + 'a' * 43
+    message = build_message(
+        _mail('album_shared', unsubscribe_url=long_url), sender='p@example.test'
+    )
+    wire = message.as_bytes()
+    assert f'List-Unsubscribe: <{long_url}>\n'.encode() in wire
+    assert b'=?utf-8?' not in wire

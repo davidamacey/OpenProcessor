@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger, get_request_id
+from src.core.request_path import logged_path
 from src.db.session import actor_refusal, async_session_factory, is_share_not_live
 from src.domain.share_words import SHARE_NOT_FOUND_WORDS
 from src.schemas.curation.config_common import error_body
@@ -70,7 +71,7 @@ def _unavailable(code: str, detail: str, retry_after: int) -> JSONResponse:
 
 async def database_busy_response(request: Request, exc: PoolTimeoutError) -> JSONResponse:
     """The request pool had no free connection within its wait."""
-    logger.warning('database_busy', path=request.url.path, error=str(exc))
+    logger.warning('database_busy', path=logged_path(request), error=str(exc))
     return _unavailable(
         'database_busy',
         'The database is busy; retry shortly',
@@ -88,7 +89,7 @@ async def database_unavailable_response(request: Request, exc: OperationalError)
     connect, bounded by ``CONNECT_TIMEOUT_S``) mean no usable connection.
     """
     if getattr(exc.orig, 'sqlstate', None) == _LOCK_NOT_AVAILABLE:
-        logger.warning('database_busy', path=request.url.path, error=str(exc.orig))
+        logger.warning('database_busy', path=logged_path(request), error=str(exc.orig))
         return _unavailable(
             'database_busy',
             'The database is busy; retry shortly',
@@ -96,7 +97,7 @@ async def database_unavailable_response(request: Request, exc: OperationalError)
         )
     if type(exc.orig) not in (psycopg.OperationalError, psycopg.errors.ConnectionTimeout):
         raise exc
-    logger.error('database_unavailable', path=request.url.path, error=str(exc.orig))
+    logger.error('database_unavailable', path=logged_path(request), error=str(exc.orig))
     return _unavailable(
         'database_unavailable',
         'The database is unavailable; retry shortly',
@@ -110,7 +111,7 @@ async def database_role_unavailable_response(
     """A database role's setting or password file cannot be used by this process: 503 with the
     variable's name (never the file path), not a bare 500."""
     req_id = get_request_id()
-    logger.error('database_role_unavailable', path=request.url.path, error=str(exc))
+    logger.error('database_role_unavailable', path=logged_path(request), error=str(exc))
     return JSONResponse(
         status_code=503,
         content={
@@ -126,7 +127,7 @@ async def actor_refused_response(request: Request, exc: ProgrammingError) -> JSO
     """The database refused the actor of the request's transaction (``op_bind_scope``)."""
     if is_share_not_live(exc):
         # a share revoked between the guard and a later transaction of the same request
-        logger.info('share_refused path=%s reason=not_live', request.url.path)
+        logger.info('share_refused path=%s reason=not_live', logged_path(request))
         return JSONResponse(
             status_code=404,
             content={'detail': error_body('share_not_found', SHARE_NOT_FOUND_WORDS)},
@@ -135,12 +136,12 @@ async def actor_refused_response(request: Request, exc: ProgrammingError) -> JSO
     if refusal is None:
         raise exc
     if refusal == 'actor_not_set':
-        logger.error('internal_isolation_error', path=request.url.path, error=refusal)
+        logger.error('internal_isolation_error', path=logged_path(request), error=refusal)
         body = error_body(
             'internal_isolation_error', 'The request was refused to keep projects isolated.'
         )
         return JSONResponse(status_code=500, content={'detail': body})
-    logger.info('project_refused', path=request.url.path, reason=refusal)
+    logger.info('project_refused', path=logged_path(request), reason=refusal)
     return JSONResponse(
         status_code=404, content={'detail': error_body('project_not_found', 'no such project')}
     )

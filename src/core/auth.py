@@ -29,7 +29,6 @@ from typing import TYPE_CHECKING, Annotated, Final, Literal, cast
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import iter_route_contexts
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config.accounts import account_settings
@@ -37,6 +36,7 @@ from src.config.database import DatabaseConfigError
 from src.core import csrf
 from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.client_ip import client_address, refresh_trusted_fronts
+from src.core.request_path import matched_template
 from src.db.session import bind_user_actor, system_actor
 from src.domain.access import ADMIN_SCOPE, DATABASE_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
@@ -185,21 +185,10 @@ def install_account_access(app: FastAPI, rules: AccessRules) -> None:
     app.add_exception_handler(AccountRefusalError, handler)
 
 
-def _template_index(app: FastAPI) -> dict[int, str]:
-    """Route object to its full path template (``route.path`` of an included router is relative)."""
-    index: dict[int, str] | None = getattr(app.state, 'route_templates', None)
-    if index is None:
-        index = {
-            id(ctx.original_route): ctx.path for ctx in iter_route_contexts(app.routes) if ctx.path
-        }
-        app.state.route_templates = index
-    return index
-
-
 def request_class(request: Request) -> tuple[RouteClass, str]:
     """The class and path template of the route that matched. A route nobody classified is
     ``admin``: closed, never open (the walk test fails on it before it ships)."""
-    template = _template_index(request.app).get(id(request.scope.get('route')), request.url.path)
+    template = matched_template(request) or request.url.path
     rules: AccessRules | None = getattr(request.app.state, 'access_rules', None)
     klass = None if rules is None else rules.route_class(request.method, template)
     if klass is None:

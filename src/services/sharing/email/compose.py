@@ -6,7 +6,12 @@ header, and every value is collapsed to one line before it gets there). A kind a
 ``List-Unsubscribe`` with one ``https`` address and ``List-Unsubscribe-Post: List-Unsubscribe=One-Click``; the
 signature that must cover both headers (RFC 8058 section 4) is the sending provider's.
 
-Python's ``email.message.EmailMessage``: https://docs.python.org/3/library/email.message.html.
+Python's ``email.message.EmailMessage``: https://docs.python.org/3/library/email.message.html. The message
+carries ``email.policy.default`` with ``max_line_length`` raised to the 998 characters RFC 5322 section 2.1.1
+allows: at the default 78 the policy folds a header token it cannot break (a long URI has no space) into RFC 2047
+encoded words, and RFC 2369 and RFC 8058 want the literal ``<https://...>``
+(https://docs.python.org/3/library/email.policy.html, ``max_line_length``). ``smtplib.SMTP.send_message``
+serializes with the message's own policy.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.policy import default as default_policy
 from email.utils import formataddr, formatdate, make_msgid
 
 from src.domain.share_words import (
@@ -30,6 +36,8 @@ from src.domain.share_words import (
 MAX_NAME = 80
 _WORDS = {w.kind: w for w in NOTIFICATION_WORDS}
 ONE_CLICK = 'List-Unsubscribe=One-Click'
+MAX_LINE_LENGTH = 998
+WIRE_POLICY = default_policy.clone(max_line_length=MAX_LINE_LENGTH)
 
 
 class ComposeError(ValueError):
@@ -87,7 +95,7 @@ def build_message(mail: Mail, *, sender: str) -> EmailMessage:
             msg = 'the unsubscribe address must be https'
             raise ComposeError(msg)
         text += '\n\n' + UNSUBSCRIBE_LINE.format(link=mail.unsubscribe_url)
-    message = EmailMessage()
+    message = EmailMessage(policy=WIRE_POLICY)
     message['Subject'] = words.subject.format(**values)
     message['From'] = sender
     message['To'] = formataddr((one_line(mail.to_name, ''), _address(mail.to_address)))

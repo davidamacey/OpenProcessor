@@ -54,6 +54,9 @@ services:
   probe-client:
     image: ${OP_GATE_PY_IMAGE:-${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest}
     command: ["sleep", "infinity"]
+    # the API image's HEALTHCHECK probes the API port; this container serves nothing and `up --wait` would never end
+    healthcheck:
+      disable: true
     networks:
       - edge_clients
 

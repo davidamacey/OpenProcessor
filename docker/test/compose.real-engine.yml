@@ -1,0 +1,148 @@
+# =============================================================================
+# Opt-in overlay: the REAL Triton and the REAL frame engine (`--pipeline gpu`) in place of the harness's stand-ins,
+# for the rows that need real inference (the accounts gate's `bootstrap`, ingest and analysis rows). The service
+# names stay `fake-triton` and `frame-engine`, so every address in compose.yml still holds.
+#
+#   export OP_TEST_IMAGE_TAG=<tag of the built images>            # Triton and the engine come from the built images
+#   export OP_TEST_TRITON_MODELS=<a built Triton model repository> # mounted read-only; engines are built, not committed
+#   export OP_TEST_GPU_ID=0                                        # default 0; one GPU for both services
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.built.yml \
+#     -f docker/test/compose.real-engine.yml up -d --no-build --wait
+#
+# Put this file LAST among the harness files that touch these services. It needs the NVIDIA runtime on the host.
+#
+# * `OP_INGEST_SECONDARY_DETECTOR_MODEL` names `seeded_classifier` in compose.yml: a model only the fake Triton
+#   serves. A real Triton does not know it and every ingest answers 503 `engine_unavailable`, so every service that
+#   carries the setting empties it here (tests/test_harness_compose_real_engine.py proves the list is whole).
+# * Compose merge rules (https://docs.docker.com/reference/compose-file/merge/): `!override` replaces a list or map
+#   outright, a plain key merges.
+# =============================================================================
+services:
+  fake-triton:
+    image: op-local/openprocessor-triton:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    command:
+      - /opt/openprocessor/start.sh
+      - --model-store=/models
+      - --backend-config=default-max-batch-size=128
+      - --strict-model-config=false
+      - --grpc-keepalive-permit-without-calls=true
+      - --grpc-http2-min-recv-ping-interval-without-data=20000
+      - --model-control-mode=explicit
+      - --exit-on-error=false
+      - --strict-readiness=false
+      - --allow-client-shm=true
+      - --log-verbose=0
+      - --log-info=true
+    environment: !override
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      OP_TRITON_PRELOAD: yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector
+    volumes: !override
+      - ${OP_TEST_TRITON_MODELS:?set OP_TEST_TRITON_MODELS}:/models:ro
+    shm_size: 8g
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    healthcheck: !override
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OP_TEST_GPU_ID:-0}"]
+              capabilities: [gpu]
+
+  frame-engine:
+    init: true
+    command: ["--pipeline", "gpu"]
+    environment:
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      OP_FRAME_ENGINE_TRITON_URL: fake-triton:8001
+      OP_FRAME_ENGINE_TRANSPORT: cuda
+      OP_FRAME_ENGINE_REGION_MIB: "64"
+      OP_FRAME_ENGINE_POOL_MIB: "727"
+      OP_FRAME_ENGINE_BUDGET_MIB: "630"
+      OP_FRAME_ENGINE_LANES: "1"
+      OP_FRAME_ENGINE_WORKERS: "1"
+      OP_FRAME_ENGINE_MAX_IN_FLIGHT: "128"
+    depends_on:
+      fake-triton:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OP_TEST_GPU_ID:-0}"]
+              capabilities: [gpu]
+
+  api:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  jobs-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  interactive-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  periodic-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  jobs-beat:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  assist-loop-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  cluster-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  library-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  library-scan-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  backup-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  media-remux-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  media-transcode-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  media-analyse-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  library-render:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  trainer:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  open-vocab-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  autolabel-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  export-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  probe-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  detection-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  eval-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  arbiter-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
