@@ -64,6 +64,9 @@ def car(
         conn.execute(
             'UPDATE photos SET width = 4000, height = 3000 WHERE photo_key = %s', (photo_key,)
         )
+        # the item fills the photo: the detection holds it, because the item's box is folded from the detection
+        # again by every write of the pass (a box set on the folded state would be lost at the first run)
+        conn.execute("UPDATE detections SET bbox = '{0,0,1,1}' WHERE item_key = %s", (item_key,))
 
     async def fold() -> None:
         async with async_session_factory()() as session, project_tx(session, project):
@@ -72,8 +75,6 @@ def car(
             )
 
     asyncio.run(fold())
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        conn.execute("UPDATE item_state SET bbox = '{0,0,1,1}' WHERE item_key = %s", (item_key,))
 
     class Engine:
         def __init__(self, _profile: Any) -> None:
