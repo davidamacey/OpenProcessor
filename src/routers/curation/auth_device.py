@@ -3,7 +3,8 @@ API key (chapter 16, lane L-DC; INTERFACE section 9a; RFC 8252 and RFC 7636).
 
 A public route: the app has no session. The answer holds a secret, so beyond this host it needs HTTPS and it
 is never cached (RFC 6749 section 5.1). Every refusal is one 401 ``device_code_invalid``. A thin adapter over
-``src.services.accounts.device_connect``.
+``src.services.accounts.device_connect``; the ``/auth/device/pairing/*`` routes are the phone's side of a pairing
+(``src.services.accounts.device_pairing``, RFC 8628 section 3.5 answers while it waits).
 """
 
 from typing import Annotated
@@ -15,8 +16,13 @@ from src.routers.curation.account_api_keys import key_view
 from src.routers.curation.auth import require_secure_transport
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import ApiKeyCreated
-from src.schemas.curation.phone import DeviceTokenRequest
-from src.services.accounts import device_connect
+from src.schemas.curation.phone import (
+    DevicePairingClaim,
+    DevicePairingCode,
+    DevicePairingPreview,
+    DeviceTokenRequest,
+)
+from src.services.accounts import device_connect, device_pairing
 
 
 SecureTransport = Annotated[None, Depends(require_secure_transport)]
@@ -28,6 +34,47 @@ async def device_token(
 ) -> ApiKeyCreated:
     """The phone's key; its secret is in this answer once and nowhere else."""
     made = await device_connect.redeem_code(body.code, body.code_verifier, request_context(request))
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Pragma'] = 'no-cache'
+    return ApiKeyCreated(key=key_view(made.key), secret=made.secret)
+
+
+# --- the phone's side of a pairing the signed-in computer made (src.services.accounts.device_pairing) ---
+
+
+@global_router.post(
+    '/auth/device/pairing/preview', response_model=DevicePairingPreview, tags=['auth']
+)
+async def pairing_preview(
+    body: DevicePairingCode, request: Request, _secure: SecureTransport
+) -> DevicePairingPreview:
+    """Whose account and which library an open pairing joins, for the phone to show before it asks."""
+    found = await device_pairing.preview(body.code, request_context(request))
+    return DevicePairingPreview(account=found.account, library=found.library, project=found.slug)
+
+
+@global_router.post('/auth/device/pairing/claim', status_code=204, tags=['auth'])
+async def pairing_claim(
+    body: DevicePairingClaim, request: Request, _secure: SecureTransport
+) -> Response:
+    """Ask to join: the computer then shows this phone's name. One claim per code; any other is the one 401."""
+    await device_pairing.claim(
+        body.code,
+        device_name=body.device_name,
+        platform=body.platform,
+        challenge=body.challenge,
+        context=request_context(request),
+    )
+    return Response(status_code=204)
+
+
+@global_router.post('/auth/device/pairing/token', response_model=ApiKeyCreated, tags=['auth'])
+async def pairing_token(
+    body: DeviceTokenRequest, request: Request, response: Response, _secure: SecureTransport
+) -> ApiKeyCreated:
+    """The phone's key once the computer approved it; until then 400 ``authorization_pending`` (or
+    ``slow_down``, ``access_denied``, ``expired_token``; RFC 8628 section 3.5)."""
+    made = await device_pairing.poll(body.code, body.code_verifier, request_context(request))
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Pragma'] = 'no-cache'
     return ApiKeyCreated(key=key_view(made.key), secret=made.secret)

@@ -221,6 +221,8 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'owner_setup': 'Owner account set up',
     'rate_limited': 'Too many attempts',
     'device_connected': 'Phone connected',
+    'device_pairing_approved': 'Phone approved',
+    'device_pairing_denied': 'Phone turned away',
     'device_forgotten': 'Phone forgotten',
     'share_granted': 'Album shared',
     'share_grant_changed': 'Share changed',

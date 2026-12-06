@@ -1,7 +1,8 @@
 # Connect a phone by approving it on the signed-in computer
 
-Status: plan, 6 Dec 2026. Not built yet. It needs a schema change (see "Blocker"), and only the coordinator may
-assign a migration.
+Status: 6 Dec 2026. Server built (revision `0064_phone_pairing`, service, routes, contracts); the Rust phone core,
+the apps and the web dialog follow in that order. Built differently from the first draft: pairing rows live in
+`phone_connect_codes` (see "Schema") and the computer's routes are `/curation/account/devices/pairings...`.
 
 ## Why
 
@@ -37,7 +38,7 @@ named device.
 
 ## Flow
 
-1. **Computer, signed in** (Phones page, "Connect a phone" dialog): `POST {L}/phone/pairings` (class `session`,
+1. **Computer, signed in** (Phones page, "Connect a phone" dialog): `POST /curation/account/devices/pairings` with `{project}` (class `session`,
    step-up, CSRF). Makes a row: SHA-256 of a 32-byte code, `user_key`, `project_key`, `expires_at = now + 5 min`,
    state `open`. Answers `{pairing_id, code, expires_at}`. The QR code is the existing `PhoneConnect` payload
    plus `pairing` (the code). The dialog keeps the text copy and the fallback line.
@@ -46,10 +47,10 @@ named device.
    The phone shows "Join <library> as <name>?" with Join and Cancel.
 3. **Phone, Join**: `POST /curation/auth/device/pairing/claim {code, device_name, platform, challenge}`
    (public, limited). This works once (`open` becomes `claimed`). A second claim gets the one 401.
-4. **Computer, waiting**: the dialog polls `GET {L}/phone/pairings/{pairing_id}` (session), for at most 5
+4. **Computer, waiting**: the dialog polls `GET /curation/account/devices/pairings/{pairing_id}` (session), for at most 5
    minutes. It waits the served `poll_after_s` between polls, the way `$lib/promoteJobController` does, and
    follows that pattern rather than starting a second one. When the state is `claimed`, it shows "<device_name> (<platform>) is waiting" with
-   Approve and Deny. `POST {L}/phone/pairings/{pairing_id}/approve` or `/deny` (session, step-up; the
+   Approve and Deny. `POST /curation/account/devices/pairings/{pairing_id}/approve` or `/deny` (session, step-up; the
    ReauthDialog opens when the step-up window has passed). Each writes its audit row.
 5. **Phone, polling**: `POST /curation/auth/device/pairing/token {code, code_verifier}` every `interval` seconds
    (served, 5 s; RFC 8628 section 3.5). The answer is one of:
@@ -67,34 +68,25 @@ The system-browser path (`POST /account/devices/connect` and `POST /auth/device/
 app falls back to it when the QR code has no `pairing` field, when the address was typed by hand, or when
 the person picks "Sign in instead" on the confirm screen.
 
-## Blocker: schema
+## Schema (as built)
 
-`phone_connect_codes` (`src/db/migrations/schema_0039/tables.py`) has `device_name`, `platform`,
-`challenge` and `state` as `NOT NULL`, and no `claimed_at`, `approved_at` or `denied_at` column. A pairing row
-has none of the device fields until step 3. Proposed: a new table `phone_pairings` (keep the redirect-code
-table as it is):
-
-```
-pairing_key bigint identity PK, pairing_id uuid UNIQUE (public id), code_sha256 bytea UNIQUE (32 bytes),
-user_key bigint NOT NULL FK users, project_key PROJECT, created_at, expires_at timestamptz NOT NULL,
-device_name text NULL (1..MAX_DEVICE_NAME), platform text NULL (PLATFORMS), challenge text NULL (43 chars),
-claimed_at, approved_at, denied_at, used_at, last_poll_at timestamptz NULL,
-CHECK at most one of approved_at/denied_at; CHECK claimed fields all set or all null
-```
-
-RLS is the same as `phone_connect_codes` (owner session reads and writes its own rows; the public routes run
-as the system actor in a `deployment_tx`, as `_redeem_tx` does). Index: the PK and the two unique keys are the
-only lookups. A plan test for each statement goes in `tests/db/test_device_connect_plans.py` (as `op_app`).
-Prune expired rows through the existing phone prune job (`src/services/phone/prune.py`).
+A pairing is a connect code, so it is a row of `phone_connect_codes` (same SHA-256 key, owner, library, expiry, single
+use, prune and policy), not a table of its own. `0064_phone_pairing` adds `pairing_id` (unique, the computer's public
+id), `claimed_at`, `approved_at`, `denied_at` and `polled_at`, makes `device_name`, `platform`, `challenge` and `state`
+nullable, and adds `ck_phone_connect_codes_kind` (a browser-path row is whole as before; a pairing's device columns
+arrive with its claim) and `ck_phone_connect_codes_verdict` (one verdict, only after a claim). The browser path's
+`LOCK_SQL` names `pairing_id IS NULL`, so a claimed pairing can never be redeemed without approval. `audit_events.kind`
+gains `device_pairing_approved` and `device_pairing_denied`. Plan tests: `tests/db/test_device_connect_plans.py`.
 
 ## Files
 
-- Server: `src/services/accounts/device_pairing.py` (new; shares the key-making tail with
-  `device_connect.py`), `src/db/repos/phone_pairing.py` (new), `src/routers/curation/phone.py` (the three
-  `{L}/phone/pairings` routes, thin), `src/routers/curation/auth_device.py` (the three public routes, thin),
-  `src/routers/_access.py` (one row each), `src/schemas/curation/phone.py` (`PhonePairing`,
-  `PairingPreview`, `PairingClaim`, `PairingToken`; `PhoneConnect` gains `pairing`), `src/domain/access.py`
-  (limits and audit actions), `src/domain/phone_words.py` (sentences), the migration, then `make contracts`.
+- Server (built): `src/services/accounts/device_pairing.py` (shares `make_device_key` with
+  `device_connect.py`), `src/db/repos/phone_pairing.py`, `src/routers/curation/account_devices.py` (the four
+  computer routes, thin), `src/routers/curation/auth_device.py` (the three public routes, thin),
+  `src/routers/_access.py` (one row each), `src/schemas/curation/phone.py` (`PhonePairingRequest`,
+  `PhonePairing`, `PhonePairingStarted`, `DevicePairingCode`, `DevicePairingPreview`, `DevicePairingClaim`; the
+  token poll reuses `DeviceTokenRequest`; the QR JSON gains `pairing` in the web dialog), `src/domain/access.py`
+  (public routes, audit kinds; the limits reuse `flow_create_address`, `device_token_address`, `device_code_wrong`), `src/domain/phone_words.py` (sentences), the migration, then `make contracts`.
 - Tests: `tests/phone/test_device_pairing_offline.py` (state machine, the PKCE bind, the RFC 8628 error
   choice), `tests/phone/test_device_pairing.py` (`-m db`: a used code, an expired code, a denied pairing, a
   second claim, a wrong verifier, approval needing step-up, another person's pairing being invisible,
@@ -114,6 +106,6 @@ Prune expired rows through the existing phone prune job (`src/services/phone/pru
 
 ## Order
 
-Migration (coordinator-assigned lane), then server and contracts, then the Rust core and FFI, then iOS,
+Server and contracts (done), then the Rust core and FFI, then iOS,
 Android and web in parallel. One commit per concern. Waves run the `-m db` tests, the Rust net tests, and the
 iOS and Android unit tests.

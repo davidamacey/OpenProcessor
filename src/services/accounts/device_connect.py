@@ -174,6 +174,15 @@ async def redeem_code(code: str, verifier: str, context: audit.AuditContext) -> 
     )
     spent = await _spend(code, verifier, context)
     actor = dataclasses.replace(context, actor_user_key=spent.user_key)
+    return await make_device_key(spent.user_key, spent.device_name, actor)
+
+
+async def make_device_key(
+    user_key: int, device_name: str, actor: audit.AuditContext
+) -> api_keys.CreatedKey:
+    """The phone's key from a spent code (this browser path, or an approved pairing of
+    ``device_pairing``): chapter 13's key service as the person, the four scopes, ``device_connected`` in the
+    same transaction. A disabled or deleted person, or a refused key, is the one :func:`invalid_code`."""
 
     async def connected(session: AsyncSession, key_id: uuid.UUID) -> None:
         # the device's name and the key's public id only: never the code, the verifier or the secret
@@ -182,15 +191,15 @@ async def redeem_code(code: str, verifier: str, context: audit.AuditContext) -> 
             'device_connected',
             'ok',
             actor,
-            subject_user_key=spent.user_key,
-            detail={'device': spent.device_name, 'key_id': str(key_id)},
+            subject_user_key=user_key,
+            detail={'device': device_name, 'key_id': str(key_id)},
         )
 
     try:
         return await api_keys.create_key(
-            spent.user_key,
+            user_key,
             allowed_scopes=DEVICE_KEY_SCOPES,
-            name=key_name(spent.device_name),
+            name=key_name(device_name),
             scopes=list(DEVICE_KEY_SCOPES),
             project_id=None,
             expires_at=None,

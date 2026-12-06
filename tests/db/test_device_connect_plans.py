@@ -21,7 +21,7 @@ from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 
-from src.db.repos import phone_connect as repo
+from src.db.repos import phone_connect as repo, phone_pairing
 
 
 pytestmark = pytest.mark.db
@@ -93,4 +93,64 @@ def test_a_code_is_spent_by_the_primary_key_of_its_table(planner: Any) -> None:
     conn, params = planner
     found = _plan(conn, repo.USE_SQL, {'digest': params['digest'], 'now': params['now']})
     assert 'pk_phone_connect_codes' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+# --- the pairing statements (src.db.repos.phone_pairing, revision 0064) ---------------------------
+
+
+@pytest.fixture(scope='module')
+def pairing_planner(planner: Any) -> Any:
+    """``CODES`` pairing rows beside the browser-path codes, every one with its own ``pairing_id``."""
+    conn, params = planner
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO phone_connect_codes (code_sha256, user_key, project_id, pairing_id, expires_at) '
+        "SELECT sha256(convert_to('p' || n::text, 'UTF8')), %s, project_id, gen_random_uuid(), "
+        "now() + interval '5 minutes' FROM phone_connect_codes LIMIT %s",
+        (params['user'], CODES),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'phone_connect_codes')
+    row = conn.execute(
+        'SELECT pairing_id, code_sha256 FROM phone_connect_codes WHERE pairing_id IS NOT NULL LIMIT 1'
+    ).fetchone()
+    assert row is not None
+    return conn, {**params, 'pairing': row[0], 'digest': row[1]}
+
+
+@pytest.mark.parametrize(
+    ('name', 'extra'),
+    [
+        ('PREVIEW_SQL', {}),
+        (
+            'CLAIM_SQL',
+            {'device_name': 'Phone', 'platform': 'ios', 'challenge': 'c' * 43},
+        ),
+        ('LOCK_SQL', {}),
+        ('POLLED_SQL', {}),
+    ],
+)
+def test_the_phone_finds_a_pairing_by_the_primary_key(
+    pairing_planner: Any, name: str, extra: dict[str, Any]
+) -> None:
+    conn, params = pairing_planner
+    found = _plan(
+        conn,
+        getattr(phone_pairing, name),
+        {'digest': params['digest'], 'now': params['now'], **extra},
+    )
+    assert 'pk_phone_connect_codes' in found, found
+    assert 'Seq Scan on phone_connect_codes' not in found, found
+
+
+@pytest.mark.parametrize('name', ['STATUS_SQL', 'APPROVE_SQL', 'DENY_SQL'])
+def test_the_computer_finds_its_pairing_by_the_public_id(pairing_planner: Any, name: str) -> None:
+    conn, params = pairing_planner
+    found = _plan(
+        conn,
+        getattr(phone_pairing, name),
+        {'pairing': params['pairing'], 'user': params['user'], 'now': params['now']},
+    )
+    assert 'uq_phone_connect_codes_pairing_id' in found, found
     assert 'Seq Scan' not in found, found

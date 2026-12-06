@@ -290,6 +290,15 @@ _SESSION = {
     **_routes('session', 'DELETE', '/curation/account/passkeys/{passkey_id}'),
     # chapter 16's device connect (lane L-DC): a signed-in, freshly confirmed person hands a phone its one-time code
     **_routes('session', 'POST', '/curation/account/devices/connect'),
+    # the pairing of a phone on the signed-in computer (lane c-pwsignin): make, read, approve or turn away
+    **_routes(
+        'session',
+        'POST',
+        '/curation/account/devices/pairings',
+        '/curation/account/devices/pairings/{pairing_id}/approve',
+        '/curation/account/devices/pairings/{pairing_id}/deny',
+    ),
+    **_routes('session', 'GET', '/curation/account/devices/pairings/{pairing_id}'),
     # chapter 15's email choices (lane L-EM)
     **_routes('session', 'GET', '/curation/account/notifications'),
     **_routes('session', 'PUT', '/curation/account/notifications'),

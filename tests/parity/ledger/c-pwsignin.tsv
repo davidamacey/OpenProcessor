@@ -1,0 +1,1 @@
+tests/storage/test_phone_chain_floor_offline.py::test_the_revision_follows_the_relist_index_and_is_the_head	gone: schema 0064 is the head now; renamed test_the_revision_follows_the_relist_index_and_the_phone_pairing_follows_it

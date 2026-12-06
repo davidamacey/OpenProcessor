@@ -1115,6 +1115,23 @@ export interface DeviceConnectRequest {
   project: string;
 }
 
+export interface DevicePairingClaim {
+  code: string;
+  device_name: string;
+  platform: string;
+  challenge: string;
+}
+
+export interface DevicePairingCode {
+  code: string;
+}
+
+export interface DevicePairingPreview {
+  account: string;
+  library: string;
+  project: string;
+}
+
 export interface DeviceReport {
   name: string;
   platform: string;
@@ -3154,6 +3171,29 @@ export interface PhoneDevices {
   words: PhoneScreenWords;
   feed_lag_s: number;
   feed_sentence: string | null;
+}
+
+export interface PhonePairing {
+  pairing_id: string;
+  state: string;
+  device_name: string | null;
+  platform: string | null;
+  expires_at: string;
+  poll_after_s: number;
+}
+
+export interface PhonePairingRequest {
+  project: string;
+}
+
+export interface PhonePairingStarted {
+  pairing_id: string;
+  state: string;
+  device_name: string | null;
+  platform: string | null;
+  expires_at: string;
+  poll_after_s: number;
+  code: string;
 }
 
 export interface PhoneScreenWords {

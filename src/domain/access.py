@@ -107,8 +107,11 @@ SharingAuditKind = Literal[
     'person_link_removed',
 ]
 SHARING_AUDIT_KINDS: Final[tuple[str, ...]] = get_args(SharingAuditKind)
-"""Chapter 15's kinds, the tail of ``AUDIT_KINDS``; ``0038_sharing`` widens the check of the table by them."""
-AuditKind = Literal[_AccountAuditKind, SharingAuditKind]
+"""Chapter 15's kinds, after the account kinds in ``AUDIT_KINDS``; ``0038_sharing`` widens the check of the table by them."""
+PairingAuditKind = Literal['device_pairing_approved', 'device_pairing_denied']
+PAIRING_AUDIT_KINDS: Final[tuple[str, ...]] = get_args(PairingAuditKind)
+"""A phone approved or turned away on the signed-in computer; ``0064_phone_pairing`` widens the check by them."""
+AuditKind = Literal[_AccountAuditKind, SharingAuditKind, PairingAuditKind]
 AUDIT_KINDS: Final[tuple[str, ...]] = get_args(AuditKind)
 """The closed list (``audit_events.kind``'s check). ``detail`` holds codes, counts and public ids,
 never a token, secret, PIN, password, email or name."""
@@ -165,6 +168,10 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     ('POST', '/curation/s/{link_id}/password'),
     # the phone trades its one-time connect code and PKCE verifier for its own key (chapter 16, lane L-DC)
     ('POST', '/curation/auth/device/token'),
+    # the phone reads, claims and polls a pairing the signed-in computer made and approves (lane c-pwsignin)
+    ('POST', '/curation/auth/device/pairing/preview'),
+    ('POST', '/curation/auth/device/pairing/claim'),
+    ('POST', '/curation/auth/device/pairing/token'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 

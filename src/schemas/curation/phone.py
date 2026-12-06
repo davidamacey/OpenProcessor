@@ -556,6 +556,101 @@ class DeviceTokenRequest(LibraryWire):
     )
 
 
+# --- pairing: approve the phone on the signed-in computer (RFC 8628 shape) ---------------------
+
+PairingState = Literal['open', 'waiting', 'approved', 'denied', 'connected', 'expired']
+_PAIRING_CODE = Field(
+    pattern=r'^[A-Za-z0-9_-]{16,128}$', description='The code read from the QR code.'
+)
+
+
+class PhonePairingRequest(LibraryWire):
+    """``POST /curation/account/devices/pairings``: the library the phone will join (the person's own)."""
+
+    model_config = example(project='holiday')
+
+    project: str = Field(min_length=1, max_length=100, description='The library slug.')
+
+
+class PhonePairing(LibraryResponse):
+    """``GET {L}/phone/pairings/{pairing_id}`` and the verdict routes: where a pairing stands. ``open`` until a
+    phone claims it, ``waiting`` for the computer's verdict (the device is named), then ``approved``
+    (the phone collects its key), ``connected``, ``denied`` or ``expired``."""
+
+    model_config = example(
+        pairing_id='0d9f3c2e-8f4a-4b7e-9a1c-2f6e5d4c3b2a',
+        state='waiting',
+        device_name="Anna's iPhone",
+        platform='ios',
+        expires_at='2026-12-06T15:05:00Z',
+        poll_after_s=2,
+    )
+
+    pairing_id: str
+    state: PairingState
+    device_name: str | None
+    platform: Platform | None
+    expires_at: str = Field(description='ISO 8601; the code stops working then.')
+    poll_after_s: int = Field(
+        description='Seconds the page waits before it reads the pairing again.'
+    )
+
+
+class PhonePairingStarted(PhonePairing):
+    """``POST {L}/phone/pairings``: a new pairing and its one-time code, which the page adds to the QR code as
+    ``pairing``. The code is shown once and never stored in clear."""
+
+    model_config = example(
+        pairing_id='0d9f3c2e-8f4a-4b7e-9a1c-2f6e5d4c3b2a',
+        state='open',
+        device_name=None,
+        platform=None,
+        expires_at='2026-12-06T15:05:00Z',
+        poll_after_s=2,
+        code='Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG',
+    )
+
+    code: str
+
+
+class DevicePairingCode(LibraryWire):
+    """``POST /curation/auth/device/pairing/preview``: the code the phone read."""
+
+    model_config = example(code='Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG')
+
+    code: str = _PAIRING_CODE
+
+
+class DevicePairingPreview(LibraryResponse):
+    """What the phone shows before it asks to join: whose account and which library."""
+
+    model_config = example(account='Anna', library='Holiday', project='holiday')
+
+    account: str = Field(description="The account's display name, or its email when it has none.")
+    library: str = Field(description="The library's display name.")
+    project: str = Field(description='The library slug.')
+
+
+class DevicePairingClaim(LibraryWire):
+    """``POST /curation/auth/device/pairing/claim``: the phone asks to join, naming itself and binding its PKCE
+    challenge (RFC 7636, S256); the computer then sees the name and approves or turns it away."""
+
+    model_config = example(
+        code='Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG',
+        device_name="Anna's iPhone",
+        platform='ios',
+        challenge=CHALLENGE,
+    )
+
+    code: str = _PAIRING_CODE
+    device_name: str = Field(min_length=1, max_length=MAX_DEVICE_NAME)
+    platform: Platform
+    challenge: str = Field(
+        pattern=r'^[A-Za-z0-9_-]{43}$',
+        description="Base64url of the SHA-256 of the app's code verifier (RFC 7636, S256).",
+    )
+
+
 # --- devices ----------------------------------------------------------------------------
 
 

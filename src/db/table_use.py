@@ -606,8 +606,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 16',
     ),
     'phone_connect_codes': (
-        'the device connect route (lane L-DC)',
-        'the device token route and the expiry sweep (lanes L-DC, L-SF)',
+        'the device connect route (lane L-DC); the pairing routes: start, claim, verdict, poll (lane c-pwsignin)',
+        'the device token route, the pairing routes and the expiry sweep (lanes L-DC, L-SF, c-pwsignin)',
         'chapter 16',
     ),
     'phone_sync_floors': (

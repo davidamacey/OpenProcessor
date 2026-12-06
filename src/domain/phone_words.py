@@ -49,6 +49,17 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'device_code_invalid': (
         'That sign-in code is not valid or has run out. Start again from the phone.'
     ),
+    # RFC 8628 section 3.5: the answers of the pairing's token route while the phone waits
+    'authorization_pending': 'Waiting for the computer to approve this phone.',
+    'slow_down': 'The phone asked too often. It waits a little longer before it asks again.',
+    'access_denied': 'The computer turned this phone away. Scan the code again to try once more.',
+    'expired_token': (  # nosec B105 - the RFC 8628 error code and its sentence, not a secret
+        'The code ran out before the phone was approved. Show a new code and scan it.'
+    ),
+    'pairing_not_found': 'This phone request is not one of yours, or it has gone.',
+    'pairing_not_waiting': (
+        'This phone request is not waiting for you: it was answered, it ran out, or no phone has scanned it yet.'
+    ),
     'quota_exceeded': 'There is not enough space left in your allowance for this file.',
 }
 REFUSAL_CODES: Final[tuple[str, ...]] = tuple(REFUSAL_WORDS)
