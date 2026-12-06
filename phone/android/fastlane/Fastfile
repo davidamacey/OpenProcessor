@@ -1,0 +1,68 @@
+# The Android app's lanes (run from phone/android with `bundle exec fastlane <lane>`):
+#
+#   test      the same checks as scripts/test.sh (ktlint, Android Lint, unit tests; --device adds the emulator)
+#   internal  build a signed release bundle with the upload key and upload it to the Play internal testing
+#             track; nothing runs it on a push: the coordinator runs it on the owner's word
+#
+# `internal` needs these environment variables (a missing one stops the lane at once, naming it):
+#   PLAY_JSON_KEY_FILE   the Google Play service-account key (a JSON file outside the tree)
+#   UPLOAD_KEYSTORE_FILE, UPLOAD_KEYSTORE_PASSWORD, UPLOAD_KEY_ALIAS, UPLOAD_KEY_PASSWORD   the upload key
+# Play App Signing holds the app signing key; the upload key only proves who uploads.
+# Docs: https://docs.fastlane.tools/actions/upload_to_play_store/ (supply), /actions/gradle/,
+# /actions/google_play_track_version_codes/, https://developer.android.com/studio/publish/app-signing
+default_platform(:android)
+
+INTERNAL_ENV = %w[PLAY_JSON_KEY_FILE UPLOAD_KEYSTORE_FILE UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_ALIAS
+                  UPLOAD_KEY_PASSWORD].freeze
+APP_DIR = File.expand_path("..", __dir__)
+
+def require_env!(names)
+  missing = names.select { |name| ENV.fetch(name, "").empty? }
+  return if missing.empty?
+
+  UI.user_error!("internal needs these environment variables, and they are not set: #{missing.join(', ')} " \
+                 "(see the header of phone/android/fastlane/Fastfile and docs/PHONE.md)")
+end
+
+# The versionCode app/build.gradle.kts declares: a person raises it for each upload.
+def declared_version_code
+  File.read(File.join(APP_DIR, "app", "build.gradle.kts"))[/versionCode\s*=\s*(\d+)/, 1].to_i
+end
+
+platform :android do
+  desc "ktlint, Android Lint and unit tests (scripts/test.sh)"
+  lane :test do
+    sh(File.join(APP_DIR, "scripts", "test.sh"))
+  end
+
+  desc "Build a signed release bundle and upload it to the Play internal testing track"
+  lane :internal do
+    require_env!(INTERNAL_ENV)
+    uploaded = google_play_track_version_codes(track: "internal").max || 0
+    if declared_version_code <= uploaded
+      UI.user_error!("versionCode #{declared_version_code} in app/build.gradle.kts is already on the internal " \
+                     "track (highest #{uploaded}); raise it before uploading")
+    end
+    sh(File.join(APP_DIR, "scripts", "build_core.sh"))
+    # The Android Gradle plugin's injected signing properties sign the release without a key in the tree.
+    gradle(
+      project_dir: APP_DIR,
+      task: "bundle",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file" => ENV.fetch("UPLOAD_KEYSTORE_FILE"),
+        "android.injected.signing.store.password" => ENV.fetch("UPLOAD_KEYSTORE_PASSWORD"),
+        "android.injected.signing.key.alias" => ENV.fetch("UPLOAD_KEY_ALIAS"),
+        "android.injected.signing.key.password" => ENV.fetch("UPLOAD_KEY_PASSWORD")
+      }
+    )
+    upload_to_play_store(
+      track: "internal",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+end
