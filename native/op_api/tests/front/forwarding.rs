@@ -211,8 +211,7 @@ async fn forwarded_seen(trusted: &str, sent: &[(&str, &str)]) -> (Vec<String>, V
     let list = |name: &str| -> Vec<String> {
         seen[name]
             .as_array()
-            .map(|all| all.iter().map(|v| v.as_str().unwrap().to_owned()).collect())
-            .unwrap_or_default()
+            .map_or_default(|all| all.iter().map(|v| v.as_str().unwrap().to_owned()).collect())
     };
     (list("x-forwarded-for"), list("x-forwarded-proto"))
 }

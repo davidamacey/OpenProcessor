@@ -68,8 +68,6 @@ struct HintRunSummary: Equatable {
   var unavailable = 0
   /// Photos whose readings the core would not take; they are not read again.
   var refused = 0
-  /// What the flush sent, when the network allowed one.
-  var flush: HintFlush?
 }
 
 /// One run of the on-device reader: the backed-up photos still on the phone that no reading has covered, oldest
@@ -116,7 +114,7 @@ struct HintRun: Sendable {
       if !done.isEmpty { _ = try assets.markHinted(localRefs: done, nowMs: now()) }
       after = page.next
     } while after != nil && seen < photosPerRun && !cancel.isCancelled()
-    summary.flush = try? await queue.flush(cancel: cancel)
+    _ = try? await queue.flush(cancel: cancel)
     return summary
   }
 }

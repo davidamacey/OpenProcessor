@@ -26,9 +26,9 @@ pub enum PackError {
 impl fmt::Display for PackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PackError::NoImagesAllowed => write!(f, "--max-images must be at least 1"),
-            PackError::EmptyList => write!(f, "the list holds no photo"),
-            PackError::PhotoOverByteCap {
+            Self::NoImagesAllowed => write!(f, "--max-images must be at least 1"),
+            Self::EmptyList => write!(f, "the list holds no photo"),
+            Self::PhotoOverByteCap {
                 index,
                 size,
                 max_bytes,

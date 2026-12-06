@@ -49,7 +49,7 @@ impl ShareDetails {
 }
 
 /// One album of another library that the person may read now (the feed's `shared_album.v1` data).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SharedAlbumRow {
     /// The share; the shared picture routes take it.

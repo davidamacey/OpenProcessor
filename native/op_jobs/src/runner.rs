@@ -306,7 +306,7 @@ async fn drive<S: JobStore>(
     let spec: &KindSpec = registered.spec;
     let soft = spec.soft_limit();
     let lead = Duration::from_secs_f64(contract().wrapper.soft_limit_lead_s).min(soft / 10);
-    let soft_timer = tokio::time::sleep(soft - lead);
+    let soft_timer = tokio::time::sleep(soft.saturating_sub(lead));
     tokio::pin!(soft_timer);
     let mut drain_at: Option<Instant> = None;
     if *shutdown.borrow() {

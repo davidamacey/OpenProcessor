@@ -179,11 +179,11 @@ mod tests {
 
     use super::*;
 
-    fn track(handler: &[u8; 4], codecs: Vec<Codec>) -> Trak {
+    fn track(handler: [u8; 4], codecs: Vec<Codec>) -> Trak {
         Trak {
             mdia: Mdia {
                 hdlr: Hdlr {
-                    handler: FourCC::new(handler),
+                    handler: FourCC::new(&handler),
                     name: String::new(),
                 },
                 minf: Minf {
@@ -244,7 +244,7 @@ mod tests {
         });
         let (_dir, path) = write(
             "iphone.mov",
-            &movie(vec![track(b"soun", vec![]), track(b"vide", vec![video])]),
+            &movie(vec![track(*b"soun", vec![]), track(*b"vide", vec![video])]),
         );
         let found = read_entry_boxes(&path).await.unwrap().unwrap();
         assert_eq!(found.hvcc, Some(body_of(&hvcc).unwrap()));
@@ -266,7 +266,7 @@ mod tests {
             avcc: avcc.clone(),
             ..Avc1::default()
         });
-        let (_dir, path) = write("avc.mp4", &movie(vec![track(b"vide", vec![avc])]));
+        let (_dir, path) = write("avc.mp4", &movie(vec![track(*b"vide", vec![avc])]));
         let found = read_entry_boxes(&path).await.unwrap().unwrap();
         assert_eq!(found.avcc, Some(body_of(&avcc).unwrap()));
         assert_eq!(found.transfer, None);
@@ -286,7 +286,7 @@ mod tests {
             }],
             ..Av01::default()
         });
-        let (_dir, path) = write("av1.mp4", &movie(vec![track(b"vide", vec![av1])]));
+        let (_dir, path) = write("av1.mp4", &movie(vec![track(*b"vide", vec![av1])]));
         let found = read_entry_boxes(&path).await.unwrap().unwrap();
         assert_eq!(found.av1c, Some(body_of(&av1c).unwrap()));
         assert_eq!(found.transfer, Some(16), "PQ");
@@ -299,13 +299,13 @@ mod tests {
             &[&[0, 0, 0, 11], b"mdat".as_slice(), &[1, 2, 3]].concat(),
         );
         assert_eq!(read_entry_boxes(&none).await.unwrap(), None);
-        let (_dir, audio) = write("audio.mp4", &movie(vec![track(b"soun", vec![])]));
+        let (_dir, audio) = write("audio.mp4", &movie(vec![track(*b"soun", vec![])]));
         assert_eq!(read_entry_boxes(&audio).await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn a_movie_cut_short_in_its_moov_gives_nothing() {
-        let mut bytes = movie(vec![track(b"vide", vec![])]);
+        let mut bytes = movie(vec![track(*b"vide", vec![])]);
         bytes.truncate(bytes.len() - 6);
         let (_dir, path) = write("cut.mov", &bytes);
         assert_eq!(read_entry_boxes(&path).await.unwrap(), None);

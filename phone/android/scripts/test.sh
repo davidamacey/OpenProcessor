@@ -19,21 +19,21 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 LINT_ONLY=0 DEVICE=0 APK_ONLY=0
 for arg in "$@"; do
-  case "$arg" in
-    --lint-only) LINT_ONLY=1 ;;
-    --unit-only) DEVICE=0 ;;
-    --device) DEVICE=1 ;;
-    --apk-only) APK_ONLY=1 ;;
-    -h | --help)
-      sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *) die "unknown argument: $arg" 2 ;;
-  esac
+    case "$arg" in
+        --lint-only) LINT_ONLY=1 ;;
+        --unit-only) DEVICE=0 ;;
+        --device) DEVICE=1 ;;
+        --apk-only) APK_ONLY=1 ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) die "unknown argument: $arg" 2 ;;
+    esac
 done
-: >"$OP_RESULTS_DIR/summary.txt"
+: > "$OP_RESULTS_DIR/summary.txt"
 if [[ $APK_ONLY == 1 ]]; then
-  exec "$ANDROID_DIR/scripts/build_apk.sh"
+    exec "$ANDROID_DIR/scripts/build_apk.sh"
 fi
 ensure_core
 
@@ -51,8 +51,8 @@ gradle :app:testDebugUnitTest
 summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"
 
 if [[ $DEVICE == 1 ]]; then
-  trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
-  say "instrumented tests"
-  gradle :app:pixel6api36DebugAndroidTest
-  summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
+    trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
+    say "instrumented tests"
+    gradle :app:pixel6api36DebugAndroidTest
+    summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
 fi

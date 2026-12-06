@@ -2,7 +2,7 @@
 # Test double for du -sk: a fixed size from $SHIM_STATE/du_kib when set (the install dirs
 # of a test hold no real gigabytes), else the real du.
 if [[ -f "${SHIM_STATE:-/nonexistent}/du_kib" ]]; then
-    printf '%s\t%s\n' "$(<"${SHIM_STATE}/du_kib")" "${*: -1}"
+    printf '%s\t%s\n' "$(< "${SHIM_STATE}/du_kib")" "${*: -1}"
     exit 0
 fi
 exec /usr/bin/du "$@"

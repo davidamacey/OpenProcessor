@@ -12,32 +12,32 @@ mkdir -p "$OP_DERIVED_DATA" "$OP_RESULTS_DIR"
 
 say() { echo "== $*"; }
 die() {
-  echo "error: $*" >&2
-  exit "${2:-1}"
+    echo "error: $*" >&2
+    exit "${2:-1}"
 }
 
 require_mac() {
-  [[ $(uname -s) == Darwin ]] || die "this runs on the Mac build host: tools/mac_build.sh <lane> $0" 3
+    [[ $(uname -s) == Darwin ]] || die "this runs on the Mac build host: tools/mac_build.sh <lane> $0" 3
 }
 
 # Names and versions of every tool the run uses (the first thing to read when a run fails early).
 probe_tools() {
-  say "tools"
-  sw_vers 2>/dev/null || true
-  xcodebuild -version 2>&1 || true
-  local tool
-  for tool in xcodegen swiftlint cargo rustup; do
-    if command -v "$tool" >/dev/null 2>&1; then
-      echo "$tool: $(command -v "$tool") $("$tool" --version 2>&1 | head -1)"
-    else
-      echo "$tool: MISSING"
-    fi
-  done
-  xcrun swift-format --version 2>&1 | head -1 || echo "swift-format: MISSING"
-  rustup target list --installed 2>/dev/null || true
-  xcrun simctl list runtimes available 2>&1 | head -20 || true
-  xcrun simctl list devicetypes 2>&1 | rg -n "iPhone SE \(3rd|iPhone 17" 2>/dev/null \
-    || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
+    say "tools"
+    sw_vers 2> /dev/null || true
+    xcodebuild -version 2>&1 || true
+    local tool
+    for tool in xcodegen swiftlint cargo rustup; do
+        if command -v "$tool" > /dev/null 2>&1; then
+            echo "$tool: $(command -v "$tool") $("$tool" --version 2>&1 | head -1)"
+        else
+            echo "$tool: MISSING"
+        fi
+    done
+    xcrun swift-format --version 2>&1 | head -1 || echo "swift-format: MISSING"
+    rustup target list --installed 2> /dev/null || true
+    xcrun simctl list runtimes available 2>&1 | head -20 || true
+    xcrun simctl list devicetypes 2>&1 | rg -n "iPhone SE \(3rd|iPhone 17" 2> /dev/null \
+        || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
 # in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
@@ -47,21 +47,21 @@ probe_tools() {
 # domain (https://developer.apple.com/library/archive/technotes/tn2083/_index.html, "Daemons and Agents"; man
 # launchctl). Bounded by OP_LOGIN_TIMEOUT_S (default 1500).
 in_login_session() {
-  local log=$1 dir label var status deadline
-  shift
-  dir=$(mktemp -d "${TMPDIR:-/tmp}/login.XXXXXX")
-  label=op.build.$(basename "$dir")
-  {
-    echo '#!/bin/bash'
-    for var in PATH HOME OP_BUILD_ROOT OP_DERIVED_DATA OP_RESULTS_DIR OP_SIM_PREFIX CARGO_TARGET_DIR TMPDIR; do
-      printf 'export %s=%q\n' "$var" "${!var:-}"
-    done
-    printf 'cd %q\n' "$PWD"
-    printf '%q ' "$@"
-    printf '>%q 2>&1\n' "$log"
-    printf 'echo $? >%q\n' "$dir/status"
-  } >"$dir/run.sh"
-  cat >"$dir/job.plist" <<PLIST
+    local log=$1 dir label var status deadline
+    shift
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/login.XXXXXX")
+    label=op.build.$(basename "$dir")
+    {
+        echo '#!/bin/bash'
+        for var in PATH HOME OP_BUILD_ROOT OP_DERIVED_DATA OP_RESULTS_DIR OP_SIM_PREFIX CARGO_TARGET_DIR TMPDIR; do
+            printf 'export %s=%q\n' "$var" "${!var:-}"
+        done
+        printf 'cd %q\n' "$PWD"
+        printf '%q ' "$@"
+        printf '>%q 2>&1\n' "$log"
+        printf 'echo $? >%q\n' "$dir/status"
+    } > "$dir/run.sh"
+    cat > "$dir/job.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -70,77 +70,100 @@ in_login_session() {
 <key>RunAtLoad</key><true/>
 </dict></plist>
 PLIST
-  launchctl bootstrap "gui/$(id -u)" "$dir/job.plist" || die "no login session to run the command in (is the Mac user logged in?)" 9
-  deadline=$((SECONDS + ${OP_LOGIN_TIMEOUT_S:-1500}))
-  until [[ -s $dir/status ]]; do
-    ((SECONDS < deadline)) || {
-      launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-      die "the login-session command did not finish in time ($*)" 9
-    }
-    sleep 2
-  done
-  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-  status=$(<"$dir/status")
-  rm -rf "$dir"
-  return "$status"
+    launchctl bootstrap "gui/$(id -u)" "$dir/job.plist" || die "no login session to run the command in (is the Mac user logged in?)" 9
+    deadline=$((SECONDS + ${OP_LOGIN_TIMEOUT_S:-1500}))
+    until [[ -s $dir/status ]]; do
+        ((SECONDS < deadline)) || {
+            launchctl bootout "gui/$(id -u)/$label" 2> /dev/null || true
+            die "the login-session command did not finish in time ($*)" 9
+        }
+        sleep 2
+    done
+    launchctl bootout "gui/$(id -u)/$label" 2> /dev/null || true
+    status=$(< "$dir/status")
+    rm -rf "$dir"
+    return "$status"
 }
 
 # The phone core's xcframework and Swift bindings (phone/ios/Generated), debug profile: the tests do
 # not need the optimised library, and the build host builds it from nothing every run.
 build_core() {
-  say "core"
-  "$IOS_DIR/scripts/build_core.sh" --debug
+    say "core"
+    "$IOS_DIR/scripts/build_core.sh" --debug
 }
 
 generate_project() {
-  say "project"
-  command -v xcodegen >/dev/null 2>&1 || die "xcodegen is not installed for the build user" 4
-  (cd "$IOS_DIR" && xcodegen generate --spec project.yml --quiet)
+    say "project"
+    command -v xcodegen > /dev/null 2>&1 || die "xcodegen is not installed for the build user" 4
+    (cd "$IOS_DIR" && xcodegen generate --spec project.yml --quiet)
 }
 
 # runtime_id: the newest available iOS simulator runtime.
 runtime_id() {
-  xcrun simctl list runtimes available | awk '/^iOS / {id=$NF} END {print id}'
+    xcrun simctl list runtimes available | awk '/^iOS / {id=$NF} END {print id}'
 }
 
 # device_type_id <name>: e.g. "iPhone 17 Pro Max" -> com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
 device_type_id() {
-  xcrun simctl list devicetypes | grep -F "$1 (" | head -1 | sed -E 's/.*\((com\.apple[^)]*)\)$/\1/'
+    xcrun simctl list devicetypes | grep -F "$1 (" | head -1 | sed -E 's/.*\((com\.apple[^)]*)\)$/\1/'
 }
 
 # sim_create <tag> <device name>: a simulator named with the prefix, booted; prints its UDID.
 sim_create() {
-  local tag=$1 name=$2 type runtime udid
-  type=$(device_type_id "$name")
-  runtime=$(runtime_id)
-  [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime" 5
-  udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
-  xcrun simctl boot "$udid" >/dev/null 2>&1 || true
-  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
-  echo "$udid"
+    local tag=$1 name=$2 type runtime udid
+    type=$(device_type_id "$name")
+    runtime=$(runtime_id)
+    [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime" 5
+    udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
+    xcrun simctl boot "$udid" > /dev/null 2>&1 || true
+    xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
+    echo "$udid"
 }
 
 # Removes every simulator carrying OP_SIM_PREFIX. Found by name, not from a list kept in the shell: sim_create
 # runs inside $(...), so a list it appended to would be lost with that subshell.
 sims_remove() {
-  local udid
-  while read -r udid; do
-    [[ -n $udid ]] || continue
-    xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
-    xcrun simctl delete "$udid" >/dev/null 2>&1 || true
-  done < <(xcrun simctl list devices | sed -nE "s/^ *$OP_SIM_PREFIX-.* \\(([0-9A-F-]{36})\\) \\(.*/\\1/p")
+    local udid
+    while read -r udid; do
+        [[ -n $udid ]] || continue
+        xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true
+        xcrun simctl delete "$udid" > /dev/null 2>&1 || true
+    done < <(xcrun simctl list devices | sed -nE "s/^ *$OP_SIM_PREFIX-.* \\(([0-9A-F-]{36})\\) \\(.*/\\1/p")
+}
+
+# Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery, MIT, the last open-source
+# release; the project moved to a commercial product in 2026, so the pin is deliberate). The Mac has no copy
+# and nothing is installed globally: the release binary is fetched into the run's scratch folder, checked against
+# the pinned digest and removed with it.
+PERIPHERY_VERSION=3.8.0
+PERIPHERY_SHA256=07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7
+
+# ensure_periphery: prints the path of the pinned periphery binary, fetching it first when the run has none.
+ensure_periphery() {
+    local dir="${OP_BUILD_ROOT:-$IOS_DIR/.derived}/tools/periphery-$PERIPHERY_VERSION" zip
+    if [[ ! -x $dir/periphery ]]; then
+        mkdir -p "$dir"
+        zip="$dir/periphery.zip"
+        curl -fsSL --max-time 300 -o "$zip" \
+            "https://github.com/peripheryapp/periphery/releases/download/$PERIPHERY_VERSION/periphery-$PERIPHERY_VERSION.zip" \
+            || die "could not download periphery $PERIPHERY_VERSION" 7
+        [[ $(shasum -a 256 "$zip" | cut -d' ' -f1) == "$PERIPHERY_SHA256" ]] || die "periphery $PERIPHERY_VERSION: digest mismatch" 7
+        unzip -q -o "$zip" -d "$dir" && rm -f "$zip"
+        chmod +x "$dir/periphery"
+    fi
+    echo "$dir/periphery"
 }
 
 # summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
 # and the console; returns 1 unless something ran, nothing failed and nothing was skipped.
 summarise() {
-  local bundle=$1 label=$2 json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
-  xcrun xcresulttool get test-results summary --path "$bundle" >"$json" 2>/dev/null \
-    || die "no test summary in $bundle" 6
-  total=$(plutil -extract totalTestCount raw -o - "$json" 2>/dev/null || echo 0)
-  passed=$(plutil -extract passedTests raw -o - "$json" 2>/dev/null || echo 0)
-  failed=$(plutil -extract failedTests raw -o - "$json" 2>/dev/null || echo 0)
-  skipped=$(plutil -extract skippedTests raw -o - "$json" 2>/dev/null || echo 0)
-  echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
-  [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
+    local bundle=$1 label=$2 json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
+    xcrun xcresulttool get test-results summary --path "$bundle" > "$json" 2> /dev/null \
+        || die "no test summary in $bundle" 6
+    total=$(plutil -extract totalTestCount raw -o - "$json" 2> /dev/null || echo 0)
+    passed=$(plutil -extract passedTests raw -o - "$json" 2> /dev/null || echo 0)
+    failed=$(plutil -extract failedTests raw -o - "$json" 2> /dev/null || echo 0)
+    skipped=$(plutil -extract skippedTests raw -o - "$json" 2> /dev/null || echo 0)
+    echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
+    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
 }

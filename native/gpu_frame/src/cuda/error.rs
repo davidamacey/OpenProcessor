@@ -83,28 +83,28 @@ impl CudaError {
     /// How this failure bears on the process.
     pub fn fault(&self) -> Fault {
         match self {
-            CudaError::Driver { code, .. } => fault_of(*code),
+            Self::Driver { code, .. } => fault_of(*code),
             _ => Fault::Other,
         }
     }
 
     pub(crate) fn invalid(what: impl Into<String>) -> Self {
-        CudaError::Invalid { what: what.into() }
+        Self::Invalid { what: what.into() }
     }
 }
 
 impl fmt::Display for CudaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CudaError::LibraryMissing { library } => {
+            Self::LibraryMissing { library } => {
                 write!(
                     f,
                     "the {library} library could not be loaded (library path)"
                 )
             }
-            CudaError::Driver { call, code } => write!(f, "{call} answered {code:?}"),
-            CudaError::Nvrtc { call, code, log } => write!(f, "{call} answered {code}: {log}"),
-            CudaError::Invalid { what } => write!(f, "refused: {what}"),
+            Self::Driver { call, code } => write!(f, "{call} answered {code:?}"),
+            Self::Nvrtc { call, code, log } => write!(f, "{call} answered {code}: {log}"),
+            Self::Invalid { what } => write!(f, "refused: {what}"),
         }
     }
 }
@@ -124,7 +124,7 @@ mod tests {
 
     /// (runtime code, runtime name, the driver's code): every `cudaError` whose documentation
     /// says the process must be terminated and relaunched
-    /// (https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html, read
+    /// (<https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html>, read
     /// 2026-11-15). `None`: no `CUresult` in cudarc 0.19.10's CUDA 13.2 bindings, so the driver
     /// calls this crate makes cannot return it.
     const RUNTIME_STICKY: [(i32, &str, Option<&str>); 13] = [

@@ -90,7 +90,7 @@ show_status() {
 
     for model in paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8; do
         local status
-        status=$(curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/$model" 2>/dev/null | grep -o '"state":"[^"]*"' | cut -d'"' -f4)
+        status=$(curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/$model" 2> /dev/null | grep -o '"state":"[^"]*"' | cut -d'"' -f4)
         if [ "$status" = "READY" ]; then
             echo -e "  $model: ${GREEN}READY${NC}"
         elif [ -n "$status" ]; then

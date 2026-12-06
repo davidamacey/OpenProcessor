@@ -182,7 +182,7 @@ async fn tick_loop(tick: Tick, mut shutdown: watch::Receiver<bool>) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(tick = tick.name, %error, "a tick failed"),
             Err(_) => {
-                tracing::warn!(tick = tick.name, limit = ?tick.timeout, "a tick ran out of time")
+                tracing::warn!(tick = tick.name, limit = ?tick.timeout, "a tick ran out of time");
             }
         }
     }

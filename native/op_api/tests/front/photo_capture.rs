@@ -140,7 +140,8 @@ async fn a_pool_that_cannot_take_a_second_callers_read_is_a_failed_item_with_the
             call(&internal, CALL, &keys[..2]),
             call(&internal, CALL, &keys[2..])
         );
-        let got: Vec<Value> = [first, second].iter().flat_map(results).collect();
+        let mut got: Vec<Value> = results(&first);
+        got.extend(results(&second));
         let busy = got
             .iter()
             .filter(|e| e["error"]["kind"] == "failed" && e["error"]["detail"] == "busy")

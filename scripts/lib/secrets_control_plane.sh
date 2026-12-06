@@ -40,7 +40,10 @@ _cp_ensure_empty_file() {
     local file="$1"
     _cp_refuse_directory "$file" || return 1
     [[ -e "$file" ]] && return 0
-    ( umask 077; : > "$file" ) || return 1
+    (
+        umask 077
+        : > "$file"
+    ) || return 1
     chmod 600 "$file"
 }
 
@@ -51,7 +54,10 @@ _cp_ensure_file() {
     [[ -f "$file" && -s "$file" ]] && return 0
     value="$(_cp_random)" || return 1
     [[ -n "$value" ]] || return 1
-    ( umask 077; printf '%s%s' "$prefix" "$value" > "$file" ) || return 1
+    (
+        umask 077
+        printf '%s%s' "$prefix" "$value" > "$file"
+    ) || return 1
     chmod 600 "$file"
 }
 
@@ -70,7 +76,10 @@ _cp_ensure_fernet_file() {
     [[ -f "$file" && -s "$file" ]] && return 0
     value="$(_cp_fernet_key)" || return 1
     [[ "${#value}" -eq 44 ]] || return 1
-    ( umask 077; printf '%s\n' "$value" > "$file" ) || return 1
+    (
+        umask 077
+        printf '%s\n' "$value" > "$file"
+    ) || return 1
     chmod 600 "$file"
 }
 
@@ -83,7 +92,10 @@ _cp_ensure_base64_file() {
     [[ -f "$file" && -s "$file" ]] && return 0
     value="$(head -c 32 /dev/urandom | base64 | tr -d '\n')" || return 1
     [[ "${#value}" -eq 44 ]] || return 1
-    ( umask 077; printf '%s' "$value" > "$file" ) || return 1
+    (
+        umask 077
+        printf '%s' "$value" > "$file"
+    ) || return 1
     chmod 600 "$file"
 }
 
@@ -93,7 +105,10 @@ _cp_ensure_base64_file() {
 # files are never rewritten, so `backup init` run twice, or on a machine that already has them, changes nothing.
 ensure_backup_secrets() {
     local sdir="${1:-.}/secrets/backup"
-    ( umask 077; mkdir -p "$sdir/local" ) || return 1
+    (
+        umask 077
+        mkdir -p "$sdir/local"
+    ) || return 1
     chmod 700 "$sdir" "$sdir/local"
     _cp_ensure_base64_file "$sdir/local/repository_password" || return 1
     _cp_ensure_base64_file "$sdir/verify_db_password" || return 1
@@ -105,7 +120,10 @@ ensure_backup_secrets() {
 ensure_storage_secret_files() {
     local sdir="${1:-.}/secrets" dir file
     for dir in storage_s3 storage_s3_local; do
-        ( umask 077; mkdir -p "$sdir/$dir" ) || return 1
+        (
+            umask 077
+            mkdir -p "$sdir/$dir"
+        ) || return 1
         chmod 700 "$sdir/$dir"
     done
     for file in storage_s3/access_key_id storage_s3/secret_access_key \
@@ -123,7 +141,10 @@ SERVICE_KEY_NAMES=(detection-worker vlm-worker)
 # keys are written into them by `./openprocessor user service-keys` (the database must be up).
 ensure_service_key_files() {
     local sdir="${1:-.}/secrets" name
-    ( umask 077; mkdir -p "$sdir/service_keys" ) || return 1
+    (
+        umask 077
+        mkdir -p "$sdir/service_keys"
+    ) || return 1
     chmod 700 "$sdir/service_keys"
     for name in "${SERVICE_KEY_NAMES[@]}"; do
         _cp_ensure_empty_file "$sdir/service_keys/$name" || return 1
@@ -141,7 +162,7 @@ ensure_service_key_files() {
 ensure_tls_dir() {
     local root="${1:-.}" tls="${1:-.}/secrets/tls"
     if [[ -d "$tls" && ! -w "$tls" ]]; then
-        if [[ -n "$(ls -A "$tls" 2>/dev/null)" ]]; then
+        if [[ -n "$(ls -A "$tls" 2> /dev/null)" ]]; then
             echo "error: ${tls} is not writable by this user (Docker made it root-owned) and holds files." >&2
             echo "  Hand it back, then run this again: sudo chown -R \"\$(id -u):\$(id -g)\" ${tls}" >&2
             return 1
@@ -149,7 +170,10 @@ ensure_tls_dir() {
         [[ "${2:-}" == --check ]] || rmdir "$tls" || return 1
     fi
     [[ "${2:-}" == --check ]] && return 0
-    ( umask 077; mkdir -p "$root/secrets" "$tls" ) || return 1
+    (
+        umask 077
+        mkdir -p "$root/secrets" "$tls"
+    ) || return 1
     chmod 700 "$root/secrets" && chmod 755 "$tls"
 }
 
@@ -164,22 +188,28 @@ ensure_control_plane_secrets() {
     # an install that never stored a remote VLM key; hand it back through the image, as the
     # installer does for models/ and data/.
     if [[ -d "$sdir" && ! -w "$sdir" ]]; then
-        [[ -n "$image" ]] || image="$(env_get_key "$root/.env" OP_API_IMAGE 2>/dev/null || true)"
+        [[ -n "$image" ]] || image="$(env_get_key "$root/.env" OP_API_IMAGE 2> /dev/null || true)"
         [[ -n "$image" ]] || image="${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}"
         docker run --rm --user 0 --entrypoint chown -v "${root}:/w" "$image" \
             -R "$(id -u):$(id -g)" /w/secrets || return 1
     fi
-    ( umask 077; mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" ) || return 1
+    (
+        umask 077
+        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp"
+    ) || return 1
     chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp"
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1
     done
     _cp_ensure_file "$sdir/valkey/password" || return 1
-    pw="$(<"$sdir/valkey/password")"
+    pw="$(< "$sdir/valkey/password")"
     # The conf is derived from the password, so a lost or stale conf is rebuilt, never the password.
-    if [[ ! -f "$sdir/valkey/valkey.conf" || "$(<"$sdir/valkey/valkey.conf")" != "requirepass ${pw}" ]]; then
-        ( umask 077; printf 'requirepass %s\n' "$pw" > "$sdir/valkey/valkey.conf" ) || return 1
+    if [[ ! -f "$sdir/valkey/valkey.conf" || "$(< "$sdir/valkey/valkey.conf")" != "requirepass ${pw}" ]]; then
+        (
+            umask 077
+            printf 'requirepass %s\n' "$pw" > "$sdir/valkey/valkey.conf"
+        ) || return 1
     fi
     chmod 600 "$sdir/valkey/valkey.conf"
     _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
@@ -190,8 +220,8 @@ ensure_control_plane_secrets() {
     ensure_backup_secrets "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then
-        env_get_key "$root/.env" OP_UID >/dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1
-        env_get_key "$root/.env" OP_GID >/dev/null || env_set_key "$root/.env" OP_GID "$(id -g)" || return 1
+        env_get_key "$root/.env" OP_UID > /dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1
+        env_get_key "$root/.env" OP_GID > /dev/null || env_set_key "$root/.env" OP_GID "$(id -g)" || return 1
     fi
     if [[ "$(id -u)" != 1000 ]]; then
         echo "note: the application image runs as uid 1000; secrets owned by uid $(id -u) need a matching host user" >&2

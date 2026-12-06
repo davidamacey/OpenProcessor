@@ -1,5 +1,10 @@
 //! The item handling every photo-path call shares, through a test route over `run_items`.
 
+#![expect(
+    clippy::large_futures,
+    reason = "a test drives a whole router and store in one future, awaited once on the test thread"
+)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

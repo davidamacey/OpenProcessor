@@ -44,7 +44,7 @@ const DEFAULT_COMMIT_TIMEOUT_S: u64 = 600;
 const DEFAULT_CONNECT_TIMEOUT_S: u64 = 5;
 
 /// The settings of the call to the Python API that follows an upload.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PyCallSettings {
     /// Where the Python API listens (`OP_PY_API_URL`).
     pub base: Url,

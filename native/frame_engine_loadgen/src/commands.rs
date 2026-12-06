@@ -27,7 +27,7 @@ pub enum Command {
     Engine(Box<EngineArgs>),
     /// Measure the models alone: the same model calls with inputs already resident.
     Z(Box<ZArgs>),
-    /// Exit 0 when the server answers ServerReady and ModelReady for a model.
+    /// Exit 0 when the server answers `ServerReady` and `ModelReady` for a model.
     Ready(ReadyArgs),
     /// List the model server's CUDA shared-memory regions; exit 0 when one carries the prefix.
     Regions(RegionsArgs),

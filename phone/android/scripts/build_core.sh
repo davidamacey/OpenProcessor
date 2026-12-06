@@ -33,29 +33,29 @@ DRY=0
 HOST=0
 ABIS=()
 while (($#)); do
-  case "$1" in
-    --debug) PROFILE=debug ;;
-    --dry-run) DRY=1 ;;
-    --host) HOST=1 ;;
-    --abi)
-      shift
-      [[ ${1:-} =~ ^(arm64-v8a|x86_64)$ ]] || {
-        echo "--abi takes arm64-v8a or x86_64" >&2
-        exit 2
-      }
-      ABIS+=("$1")
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "unknown argument: $1" >&2
-      usage >&2
-      exit 2
-      ;;
-  esac
-  shift
+    case "$1" in
+        --debug) PROFILE=debug ;;
+        --dry-run) DRY=1 ;;
+        --host) HOST=1 ;;
+        --abi)
+            shift
+            [[ ${1:-} =~ ^(arm64-v8a|x86_64)$ ]] || {
+                echo "--abi takes arm64-v8a or x86_64" >&2
+                exit 2
+            }
+            ABIS+=("$1")
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+    shift
 done
 ((${#ABIS[@]})) || ABIS=(arm64-v8a x86_64)
 
@@ -72,45 +72,45 @@ CARGO_PROFILE_FLAG=()
 [[ $PROFILE == release ]] && CARGO_PROFILE_FLAG=(--release)
 
 triple() {
-  case "$1" in
-    arm64-v8a) echo aarch64-linux-android ;;
-    x86_64) echo x86_64-linux-android ;;
-  esac
+    case "$1" in
+        arm64-v8a) echo aarch64-linux-android ;;
+        x86_64) echo x86_64-linux-android ;;
+    esac
 }
 
 run() {
-  echo "+ $*"
-  [[ $DRY == 1 ]] || "$@"
+    echo "+ $*"
+    [[ $DRY == 1 ]] || "$@"
 }
 
 if [[ $DRY == 0 && $HOST == 0 ]]; then
-  [[ -d $ANDROID_NDK_HOME ]] || {
-    echo "the Android NDK is not at $ANDROID_NDK_HOME: install 'ndk;28.2.13676358' with sdkmanager or set ANDROID_NDK_HOME" >&2
-    exit 3
-  }
-  command -v cargo-ndk >/dev/null || {
-    echo "cargo-ndk is missing: cargo install cargo-ndk --version 4.1.2 --locked" >&2
-    exit 3
-  }
-  # From native/, so that rust-toolchain.toml's pinned toolchain is the one asked.
-  installed=$(cd "$NATIVE" && rustup target list --installed)
-  for abi in "${ABIS[@]}"; do
-    grep -qx "$(triple "$abi")" <<<"$installed" || {
-      echo "missing Rust target $(triple "$abi"): run 'rustup target add $(triple "$abi")'" >&2
-      exit 4
+    [[ -d $ANDROID_NDK_HOME ]] || {
+        echo "the Android NDK is not at $ANDROID_NDK_HOME: install 'ndk;28.2.13676358' with sdkmanager or set ANDROID_NDK_HOME" >&2
+        exit 3
     }
-  done
+    command -v cargo-ndk > /dev/null || {
+        echo "cargo-ndk is missing: cargo install cargo-ndk --version 4.1.2 --locked" >&2
+        exit 3
+    }
+    # From native/, so that rust-toolchain.toml's pinned toolchain is the one asked.
+    installed=$(cd "$NATIVE" && rustup target list --installed)
+    for abi in "${ABIS[@]}"; do
+        grep -qx "$(triple "$abi")" <<< "$installed" || {
+            echo "missing Rust target $(triple "$abi"): run 'rustup target add $(triple "$abi")'" >&2
+            exit 4
+        }
+    done
 fi
 
 if [[ $HOST == 1 ]]; then
-  cd "$NATIVE"
-  run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
-  # A cdylib is .dylib on macOS and .so elsewhere; JNA finds either by the library's name.
-  HOST_LIB=libop_phone_ffi.so
-  [[ $(uname -s) == Darwin ]] && HOST_LIB=libop_phone_ffi.dylib
-  run mkdir -p "$CORE/generated/host"
-  run cp "$CARGO_TARGET_DIR/$PROFILE/$HOST_LIB" "$CORE/generated/host/"
-  exit 0
+    cd "$NATIVE"
+    run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
+    # A cdylib is .dylib on macOS and .so elsewhere; JNA finds either by the library's name.
+    HOST_LIB=libop_phone_ffi.so
+    [[ $(uname -s) == Darwin ]] && HOST_LIB=libop_phone_ffi.dylib
+    run mkdir -p "$CORE/generated/host"
+    run cp "$CARGO_TARGET_DIR/$PROFILE/$HOST_LIB" "$CORE/generated/host/"
+    exit 0
 fi
 
 cd "$NATIVE"
@@ -124,11 +124,11 @@ run cargo ndk "${TARGET_ARGS[@]}" -o "$JNILIBS" build -p op_phone_ffi --lib --lo
 BUILT=$CARGO_TARGET_DIR/$(triple "${ABIS[0]}")/$PROFILE/libop_phone_ffi.so
 # The generator runs on the host and is never shipped: always a debug build.
 run cargo run -q -p op_phone_ffi --locked --features bindgen \
-  --bin uniffi-bindgen -- generate --library "$BUILT" --language kotlin --no-format --out-dir "$GENERATED"
+    --bin uniffi-bindgen -- generate --library "$BUILT" --language kotlin --no-format --out-dir "$GENERATED"
 
 if [[ $DRY == 0 ]]; then
-  for abi in "${ABIS[@]}"; do
-    du -k "$JNILIBS/$abi/libop_phone_ffi.so" | awk -v a="$abi" '{printf "library %s: %d KiB\n", a, $1}'
-  done
-  find "$GENERATED" -name '*.kt' | sort
+    for abi in "${ABIS[@]}"; do
+        du -k "$JNILIBS/$abi/libop_phone_ffi.so" | awk -v a="$abi" '{printf "library %s: %d KiB\n", a, $1}'
+    done
+    find "$GENERATED" -name '*.kt' | sort
 fi

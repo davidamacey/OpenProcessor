@@ -20,6 +20,7 @@ this is an API bug:
 What you expected to happen instead.
 
 **Environment**
+
 - OpenProcessor version/commit: `curl http://localhost:4603/health | jq .version`
 - Deployment profile (`minimal`/`standard`/`full`, `docker-compose.a6000.yml` vs default, etc.):
 - GPU(s):

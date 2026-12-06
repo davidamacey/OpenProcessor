@@ -45,10 +45,10 @@ pub enum SliceError {
 impl fmt::Display for SliceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SliceError::Overload { need } => {
+            Self::Overload { need } => {
                 write!(f, "{need} bytes of the region not free in time")
             }
-            SliceError::TooLarge { need, region } => {
+            Self::TooLarge { need, region } => {
                 write!(f, "{need} bytes exceed the region of {region}")
             }
         }
@@ -90,8 +90,8 @@ pub struct FirstFit {
 
 impl FirstFit {
     /// A free list over `size` bytes; `size` must be a positive multiple of [`ALIGN`].
-    pub fn new(size: usize) -> Option<FirstFit> {
-        (size > 0 && size.is_multiple_of(ALIGN)).then(|| FirstFit {
+    pub fn new(size: usize) -> Option<Self> {
+        (size > 0 && size.is_multiple_of(ALIGN)).then(|| Self {
             size,
             free: vec![(0, size)],
             in_use: 0,
@@ -182,8 +182,8 @@ pub struct SlabUsage {
 
 impl Slab {
     /// A slab of `size` bytes, or `None` when `size` is not a positive multiple of [`ALIGN`].
-    pub fn new(size: usize) -> Option<Slab> {
-        Some(Slab {
+    pub fn new(size: usize) -> Option<Self> {
+        Some(Self {
             list: Mutex::new(FirstFit::new(size)?),
             cond: Condvar::new(),
             notify: Notify::new(),
@@ -248,7 +248,8 @@ impl Slab {
             tokio::pin!(notified);
             // Registered before the check, so a release between the check and the wait wakes it.
             notified.as_mut().enable();
-            if let Some(off) = self.lock().take(n) {
+            let taken = self.lock().take(n);
+            if let Some(off) = taken {
                 return Ok(off);
             }
             if !waited {

@@ -8,7 +8,7 @@
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-/// `str.strip()`: Unicode White_Space plus the four information separators U+001C to U+001F.
+/// `str.strip()`: Unicode `White_Space` plus the four information separators U+001C to U+001F.
 pub(crate) fn strip(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }
@@ -57,8 +57,8 @@ pub(crate) fn parse_float(text: &str) -> Option<f64> {
     while let Some(c) = chars.next() {
         if c == '_' {
             let after = chars.peek().copied();
-            if !previous.is_some_and(|p| digit_value(p).is_some())
-                || !after.is_some_and(|n| digit_value(n).is_some())
+            if previous.is_none_or(|p| digit_value(p).is_none())
+                || after.is_none_or(|n| digit_value(n).is_none())
             {
                 return None;
             }

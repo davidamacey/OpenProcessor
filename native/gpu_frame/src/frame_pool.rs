@@ -31,8 +31,8 @@ impl AllocError {
     /// Whether the photo answers `gpu_memory`.
     pub fn is_out_of_memory(&self) -> bool {
         match self {
-            AllocError::Cap(_) => true,
-            AllocError::Cuda(e) => e.fault() == Fault::OutOfMemory,
+            Self::Cap(_) => true,
+            Self::Cuda(e) => e.fault() == Fault::OutOfMemory,
         }
     }
 }
@@ -40,8 +40,8 @@ impl AllocError {
 impl fmt::Display for AllocError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AllocError::Cap(e) => e.fmt(f),
-            AllocError::Cuda(e) => e.fmt(f),
+            Self::Cap(e) => e.fmt(f),
+            Self::Cuda(e) => e.fmt(f),
         }
     }
 }
@@ -50,7 +50,7 @@ impl std::error::Error for AllocError {}
 
 impl From<CudaError> for AllocError {
     fn from(e: CudaError) -> Self {
-        AllocError::Cuda(e)
+        Self::Cuda(e)
     }
 }
 
@@ -64,7 +64,9 @@ pub struct FramePool {
 
 impl fmt::Debug for FramePool {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FramePool").field("cap", &self.cap).finish()
+        f.debug_struct("FramePool")
+            .field("cap", &self.cap)
+            .finish_non_exhaustive()
     }
 }
 
@@ -74,9 +76,9 @@ impl FramePool {
     /// # Errors
     ///
     /// [`CudaError`] when the device memory pool cannot be created on the context.
-    pub fn new(ctx: &Arc<Context>, cap: Arc<DeviceCap>) -> Result<FramePool, CudaError> {
+    pub fn new(ctx: &Arc<Context>, cap: Arc<DeviceCap>) -> Result<Self, CudaError> {
         let pool = MemPool::new(ctx, cap.limit() as u64)?;
-        Ok(FramePool {
+        Ok(Self {
             pool: Arc::new(pool),
             cap,
         })
@@ -141,7 +143,7 @@ impl fmt::Debug for DeviceBuf {
         f.debug_struct("DeviceBuf")
             .field("ptr", &self.alloc.ptr())
             .field("len", &self.len)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 /// What the person sets for this iPhone, the way out, and what this app is.
 struct SettingsView: View {
   @Environment(AppModel.self) private var model
+  // periphery:ignore - read through its projected value (`$confirmingSignOut`), which the index does not count
   @State private var confirmingSignOut = false
 
   var body: some View {

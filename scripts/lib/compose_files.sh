@@ -32,17 +32,20 @@ compose_triton_preload() {
     local -a names=() kept=()
     [[ -z "${OP_TRITON_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_TRITON_PRELOAD)" ]] || return 0
     case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
-        0|false|no|off) ;;
+        0 | false | no | off) ;;
         *) return 0 ;;
     esac
-    list="$(sed -n -E 's/^ *- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2>/dev/null)"
+    list="$(sed -n -E 's/^ *- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
     [[ -n "$list" ]] || return 0
     face_models=" $(model_setup_group_models faces) "
     IFS=',' read -ra names <<< "$list"
     for name in "${names[@]}"; do
         [[ "$face_models" == *" ${name} "* ]] || kept+=("$name")
     done
-    (IFS=','; echo "${kept[*]}")
+    (
+        IFS=','
+        echo "${kept[*]}"
+    )
 }
 
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
@@ -81,7 +84,7 @@ compose_file_args() {
     # Quarantine (OP_QUARANTINE_OVERLAY=true): the front may write to the source folder it names so
     # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
     case "$(compose_env_value "$env_file" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
-        1|true|yes|on)
+        1 | true | yes | on)
             if [[ -f "$dir/docker-compose.quarantine.yml" ]]; then
                 COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.quarantine.yml")
             fi
@@ -97,7 +100,7 @@ compose_file_args() {
 # compose_args_run_up ARGS...: succeeds when the compose subcommand in ARGS (after the global flags and
 # `--profile X`) is `up`, the call that creates or recreates containers.
 compose_args_run_up() {
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
             --profile) shift 2 ;;
             -*) shift ;;
@@ -121,8 +124,8 @@ compose_remove_leftovers() {
     while IFS= read -r name; do
         [[ "$name" =~ ^[0-9a-f]{12}_${project}- ]] && left+=("$name")
     done < <(docker ps -a --filter "label=com.docker.compose.project=${project}" --filter status=created \
-        --format '{{.Names}}' 2>/dev/null || true)
-    (( ${#left[@]} )) || return 0
+        --format '{{.Names}}' 2> /dev/null || true)
+    ((${#left[@]})) || return 0
     printf 'removing %d container(s) an interrupted start left half-created: %s\n' "${#left[@]}" "${left[*]}" >&2
-    docker rm "${left[@]}" >/dev/null
+    docker rm "${left[@]}" > /dev/null
 }

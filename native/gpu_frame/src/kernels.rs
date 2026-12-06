@@ -71,8 +71,8 @@ pub enum KernelError {
 impl fmt::Display for KernelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KernelError::Compile { name, log } => write!(f, "{name} did not compile:\n{log}"),
-            KernelError::Cuda(e) => e.fmt(f),
+            Self::Compile { name, log } => write!(f, "{name} did not compile:\n{log}"),
+            Self::Cuda(e) => e.fmt(f),
         }
     }
 }
@@ -86,11 +86,11 @@ impl From<CudaError> for KernelError {
                 call: "nvrtcCompileProgram",
                 log,
                 ..
-            } => KernelError::Compile {
+            } => Self::Compile {
                 name: String::new(),
                 log,
             },
-            other => KernelError::Cuda(other),
+            other => Self::Cuda(other),
         }
     }
 }
@@ -106,7 +106,7 @@ impl fmt::Debug for Kernels {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Kernels")
             .field("options", &self.options)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -117,11 +117,11 @@ impl Kernels {
     ///
     /// [`KernelError::Cuda`] when the compute capability or NVRTC's version cannot be read (no
     /// driver, no NVRTC).
-    pub fn new(ctx: &Arc<Context>) -> Result<Kernels, KernelError> {
+    pub fn new(ctx: &Arc<Context>) -> Result<Self, KernelError> {
         let cc = ctx.compute_capability()?;
         let version = nvrtc_version()?;
         let options = cupy_options(cc, version);
-        Ok(Kernels {
+        Ok(Self {
             ctx: ctx.clone(),
             options,
             cache: Mutex::new(HashMap::new()),
@@ -153,7 +153,7 @@ impl Kernels {
                     name: name.to_string(),
                     log,
                 },
-                other => other,
+                other @ KernelError::Cuda(_) => other,
             })?;
         let module = Module {
             inner: Arc::new(LoadedModule::load(&self.ctx, &cubin)?),
@@ -270,13 +270,13 @@ pub enum KernelArg {
 impl KernelArg {
     pub(crate) fn as_param(&mut self) -> *mut c_void {
         match self {
-            KernelArg::U8(v) => (v as *mut u8).cast(),
-            KernelArg::I32(v) => (v as *mut i32).cast(),
-            KernelArg::U32(v) => (v as *mut u32).cast(),
-            KernelArg::I64(v) => (v as *mut i64).cast(),
-            KernelArg::U64(v) => (v as *mut u64).cast(),
-            KernelArg::F32(v) => (v as *mut f32).cast(),
-            KernelArg::F64(v) => (v as *mut f64).cast(),
+            Self::U8(v) => std::ptr::from_mut::<u8>(v).cast(),
+            Self::I32(v) => std::ptr::from_mut::<i32>(v).cast(),
+            Self::U32(v) => std::ptr::from_mut::<u32>(v).cast(),
+            Self::I64(v) => std::ptr::from_mut::<i64>(v).cast(),
+            Self::U64(v) => std::ptr::from_mut::<u64>(v).cast(),
+            Self::F32(v) => std::ptr::from_mut::<f32>(v).cast(),
+            Self::F64(v) => std::ptr::from_mut::<f64>(v).cast(),
         }
     }
 }

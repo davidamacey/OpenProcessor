@@ -1,0 +1,12 @@
+include = ["**/*.toml"]
+exclude = ["**/target/**", "**/node_modules/**", "**/.venv/**", "**/venv/**", "native/frame_engine/tests/golden/**"]
+
+[formatting]
+column_width = 120
+array_auto_expand = false
+array_auto_collapse = false
+align_entries = false
+align_comments = true
+reorder_keys = false
+allowed_blank_lines = 2
+indent_string = "    "

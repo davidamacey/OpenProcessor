@@ -264,7 +264,7 @@ download_profile_models() {
         minimal)
             download_essential_models
             ;;
-        standard|full)
+        standard | full)
             download_all_models
             ;;
         *)
@@ -343,7 +343,7 @@ estimate_download_size() {
             # Essential models only (~250MB)
             total_mb=250
             ;;
-        small|standard|full|all)
+        small | standard | full | all)
             # All models (~500MB)
             total_mb=500
             ;;
@@ -371,7 +371,7 @@ clone_mobileclip_repo() {
 
     if git clone --depth 1 \
         https://github.com/apple/ml-mobileclip.git \
-        "$repo_dir" 2>/dev/null; then
+        "$repo_dir" 2> /dev/null; then
         log_success "MobileCLIP repo cloned"
         return 0
     else

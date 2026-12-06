@@ -447,7 +447,7 @@ mod tests {
             (Kind::Jpeg, 640, 480, 3, 8)
         );
         assert_eq!(
-            (h.progressive, h.lossless, h.orientation, h.icc.clone()),
+            (h.progressive, h.lossless, h.orientation, h.icc),
             (false, false, 1, None)
         );
         assert_eq!(jpeg_end(&data), Some(data.len()));

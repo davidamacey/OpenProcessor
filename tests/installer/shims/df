@@ -4,7 +4,7 @@
 # Docker's data root is $SHIM_STATE (`docker info` answers it): with $SHIM_STATE/docker_root_free_kib
 # it is a second filesystem with that many KiB free.
 if [[ -f "${SHIM_STATE:-/nonexistent}/docker_root_free_kib" && "${*: -1}" == "${SHIM_STATE}"* ]]; then
-    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nrootfs 4000000000 1000000000 %s 33%% /var/lib/docker\n' "$(<"${SHIM_STATE}/docker_root_free_kib")"
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nrootfs 4000000000 1000000000 %s 33%% /var/lib/docker\n' "$(< "${SHIM_STATE}/docker_root_free_kib")"
     exit 0
 fi
 low=0
@@ -14,10 +14,10 @@ if [[ -f "${SHIM_STATE:-/nonexistent}/low_disk_path" ]]; then
     [[ "${*: -1}" == "${prefix}"* ]] && low=1
 fi
 if [[ -f "${SHIM_STATE:-/nonexistent}/free_kib" ]]; then
-    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 4000000000 1000000000 %s 33%% /\n' "$(<"${SHIM_STATE}/free_kib")"
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 4000000000 1000000000 %s 33%% /\n' "$(< "${SHIM_STATE}/free_kib")"
     exit 0
 fi
-if (( low )); then
+if ((low)); then
     printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 100000000 96000000 4194304 96%% /\n'
     exit 0
 fi

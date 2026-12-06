@@ -1,0 +1,29 @@
+# markdownlint (rules: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md; config:
+# https://github.com/DavidAnson/markdownlint-cli2#configuration), run by pre-commit on the tracked Markdown.
+config:
+  default: true
+  # Prose is written one paragraph per line, so a line-length limit would only force a reflow.
+  MD013: false
+  # Release notes repeat Added/Changed/Fixed in every version, and [Unreleased] collects entries from
+  # parallel work; the changelog's own CI rules check its structure.
+  MD024: false
+  # Docs embed HTML, open with a badge or link, and use bold lines as captions.
+  MD033: false
+  MD036: false
+  MD041: false
+  # A bare URL is a link on GitHub and in Docusaurus (autolink).
+  MD034: false
+  # Tables are written for the eye, not column-aligned.
+  MD060: false
+  # Docusaurus takes the page title from the front matter and the page then starts with its own heading.
+  MD025:
+    front_matter_title: ""
+# Records and working papers keep their original form: measurement logs and reviews are evidence that is
+# not reworded, and design plans are deleted when their batch merges.
+ignores:
+  - docs/research/**
+  - docs/benchmarks/**
+  - docs/reviews/**
+  - docs/market/**
+  - docs/design/**
+  - "**/node_modules/**"

@@ -9,7 +9,7 @@ suite checks (plan 18a, sections 3.1 and 3.2).
 `tests/parity/ledger/<slice>.tsv`, for example `r5.tsv`. One row per deleted test, two tab-separated
 columns; blank lines and lines starting with `#` are skipped.
 
-```
+```text
 <test id><TAB><replacement>
 ```
 

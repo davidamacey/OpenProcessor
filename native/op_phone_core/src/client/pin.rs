@@ -2,7 +2,7 @@
 //! its own authority.
 //!
 //! The web page's connect code carries the base64 SHA-256 of the public key of the certificate the
-//! web app serves (the SubjectPublicKeyInfo, the pin format of RFC 7469 and of OkHttp's
+//! web app serves (the `SubjectPublicKeyInfo`, the pin format of RFC 7469 and of `OkHttp`'s
 //! `CertificatePinner`). A phone that scanned it trusts exactly that key for that server, so nothing
 //! is installed on the phone. A server with another key is refused, with a sentence that says what to
 //! do. The certificate must also be inside its validity dates. The hostname and the chain are not

@@ -137,7 +137,8 @@ impl GrpcInferenceService for Shared {
         request: Request<RepositoryModelLoadRequest>,
     ) -> Result<Response<RepositoryModelLoadResponse>, Status> {
         let model = request.into_inner().model_name;
-        if let Some(status) = self.0.load_fails.lock().unwrap().clone() {
+        let failure = self.0.load_fails.lock().unwrap().clone();
+        if let Some(status) = failure {
             return Err(status);
         }
         self.0.ready.lock().unwrap().insert(model.clone(), true);

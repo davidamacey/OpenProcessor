@@ -52,8 +52,9 @@ generate_model_config() {
 
     # Before the backup below overwrites the exporter's file with the damaged one.
     case "$model_name" in
-        scrfd_10g_bnkps_uint8|arcface_w600k_r50_uint8|paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8)
-            heal_uint8_engine_config "$MODELS_DIR/$model_name" ;;
+        scrfd_10g_bnkps_uint8 | arcface_w600k_r50_uint8 | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8)
+            heal_uint8_engine_config "$MODELS_DIR/$model_name"
+            ;;
         *) ;;
     esac
 
@@ -73,7 +74,7 @@ generate_model_config() {
         arcface_w600k_r50)
             generate_arcface_config "$config_file" "$profile" "$gpu_id"
             ;;
-        scrfd_10g_bnkps_uint8|arcface_w600k_r50_uint8)
+        scrfd_10g_bnkps_uint8 | arcface_w600k_r50_uint8)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
         mobileclip2_s2_image_encoder)
@@ -82,7 +83,7 @@ generate_model_config() {
         mobileclip2_s2_text_encoder)
             generate_mobileclip_text_config "$config_file" "$profile" "$gpu_id"
             ;;
-        paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8|identity_text_reader)
+        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | identity_text_reader)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
         *)
@@ -272,12 +273,14 @@ generate_env_file() {
     # A worker count the user already set survives a forced regeneration (default min(nproc, cap of the footprint), footprint.sh).
     local workers=""
     [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
-    [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || { log_error "could not read the CPU count to size API_WORKERS"; return 1; }
+    [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || {
+        log_error "could not read the CPU count to size API_WORKERS"; return 1
+    }
 
     log_step "Generating .env file..."
 
     # --force re-applies the profile and GPU; every other value already in the file is kept.
-    env_generate "$PROJECT_DIR/env.template" "$env_file" >/dev/null || return 1
+    env_generate "$PROJECT_DIR/env.template" "$env_file" > /dev/null || return 1
     env_set_key "$env_file" GPU_PROFILE "$profile" \
         && env_set_key "$env_file" GPU_ID "$gpu_id" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_REGION_MIB "$PROFILE_FRAME_ENGINE_REGION_MIB" \
@@ -303,11 +306,13 @@ apply_profile_to_env() {
     local env_file="$PROJECT_DIR/.env"
 
     load_profile "$profile" || return 1
-    [[ -f "$env_file" ]] || { log_error "no .env at $env_file to update"; return 1; }
+    [[ -f "$env_file" ]] || {
+        log_error "no .env at $env_file to update"; return 1
+    }
 
     local key value
     for key in GPU_PROFILE OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB \
-            OP_FRAME_ENGINE_BUDGET_MIB OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
+        OP_FRAME_ENGINE_BUDGET_MIB OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
         case "$key" in
             GPU_PROFILE) value="$profile" ;;
             OP_FRAME_ENGINE_REGION_MIB) value="$PROFILE_FRAME_ENGINE_REGION_MIB" ;;

@@ -35,27 +35,43 @@ STACK="" SEED="" OUT="" LIBRARY="" SERIAL="" APK="" SERVER_URL="" WAIT=900
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() {
-  echo "error: $*" >&2
-  exit "${2:-1}"
+    echo "error: $*" >&2
+    exit "${2:-1}"
 }
 
 while (($#)); do
-  case "$1" in
-    --stack) STACK=${2:?}; shift ;;
-    --seed) SEED=${2:?}; shift ;;
-    --out) OUT=${2:?}; shift ;;
-    --library) LIBRARY=${2:?}; shift ;;
-    --serial) SERIAL=${2:?}; shift ;;
-    --apk) APK=${2:?}; shift ;;
-    --server-url) SERVER_URL=${2:?}; shift ;;
-    --wait) WAIT=${2:?}; shift ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *) die "unknown argument: $1" 2 ;;
-  esac
-  shift
+    case "$1" in
+        --stack)
+            STACK=${2:?}; shift
+            ;;
+        --seed)
+            SEED=${2:?}; shift
+            ;;
+        --out)
+            OUT=${2:?}; shift
+            ;;
+        --library)
+            LIBRARY=${2:?}; shift
+            ;;
+        --serial)
+            SERIAL=${2:?}; shift
+            ;;
+        --apk)
+            APK=${2:?}; shift
+            ;;
+        --server-url)
+            SERVER_URL=${2:?}; shift
+            ;;
+        --wait)
+            WAIT=${2:?}; shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *) die "unknown argument: $1" 2 ;;
+    esac
+    shift
 done
 [[ -n $STACK && -n $SEED && -n $OUT && -n $LIBRARY ]] || die "--stack, --seed, --out and --library are required" 2
 [[ -d $SEED ]] || die "no seed folder: $SEED" 2
@@ -64,38 +80,38 @@ ADB=(adb)
 [[ -n $SERIAL ]] && ADB=(adb -s "$SERIAL")
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
-command -v adb >/dev/null || die "adb is not installed (set ANDROID_HOME)" 3
+command -v adb > /dev/null || die "adb is not installed (set ANDROID_HOME)" 3
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gate_backup.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 echo "== backup gate against stack $STACK (library $LIBRARY)"
 if [[ -n $SERVER_URL ]]; then
-  curl --silent --show-error --fail --max-time 10 --output /dev/null "$SERVER_URL/health" ||
-    die "the server does not answer at $SERVER_URL" 4
+    curl --silent --show-error --fail --max-time 10 --output /dev/null "$SERVER_URL/health" \
+        || die "the server does not answer at $SERVER_URL" 4
 fi
-"${ADB[@]}" get-state >/dev/null || die "no device" 5
-[[ -n $APK ]] && "${ADB[@]}" install -r -g "$APK" >/dev/null
+"${ADB[@]}" get-state > /dev/null || die "no device" 5
+[[ -n $APK ]] && "${ADB[@]}" install -r -g "$APK" > /dev/null
 
 # --- the seed: push, scan, permissions
 echo "== seed"
 "${ADB[@]}" shell rm -rf "/sdcard/DCIM/gate_seed"
 while IFS= read -r -d '' file; do
-  rel=${file#"$SEED"/}
-  [[ $rel == *.json ]] && continue
-  "${ADB[@]}" shell mkdir -p "/sdcard/DCIM/$(dirname "$rel")"
-  "${ADB[@]}" push "$file" "/sdcard/DCIM/$rel" >/dev/null
+    rel=${file#"$SEED"/}
+    [[ $rel == *.json ]] && continue
+    "${ADB[@]}" shell mkdir -p "/sdcard/DCIM/$(dirname "$rel")"
+    "${ADB[@]}" push "$file" "/sdcard/DCIM/$rel" > /dev/null
 done < <(find "$SEED" -type f -print0)
-"${ADB[@]}" shell content call --uri content://media/ --method scan_volume --arg external_primary >/dev/null
+"${ADB[@]}" shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null
 for permission in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION POST_NOTIFICATIONS; do
-  "${ADB[@]}" shell pm grant "$PKG" "android.permission.$permission" 2>/dev/null || true
+    "${ADB[@]}" shell pm grant "$PKG" "android.permission.$permission" 2> /dev/null || true
 done
 
 # --- the UI: find a node by its text in a uiautomator dump and tap its centre
 tap_text() {
-  "${ADB[@]}" shell uiautomator dump /sdcard/gate_ui.xml >/dev/null
-  "${ADB[@]}" pull /sdcard/gate_ui.xml "$WORK/ui.xml" >/dev/null
-  local point
-  point=$(python3 -I - "$WORK/ui.xml" "$1" <<'PY'
+    "${ADB[@]}" shell uiautomator dump /sdcard/gate_ui.xml > /dev/null
+    "${ADB[@]}" pull /sdcard/gate_ui.xml "$WORK/ui.xml" > /dev/null
+    local point
+    point=$(python3 -I - "$WORK/ui.xml" "$1" << 'PY'
 import re, sys, xml.etree.ElementTree as ET
 for node in ET.parse(sys.argv[1]).iter("node"):
     if node.get("text") == sys.argv[2] and node.get("enabled") == "true":
@@ -103,26 +119,26 @@ for node in ET.parse(sys.argv[1]).iter("node"):
         print((l + r) // 2, (t + b) // 2)
         break
 PY
-)
-  [[ -n $point ]] || return 1
-  # shellcheck disable=SC2086
-  "${ADB[@]}" shell input tap $point
+    )
+    [[ -n $point ]] || return 1
+    # shellcheck disable=SC2086
+    "${ADB[@]}" shell input tap $point
 }
-start_app() { "${ADB[@]}" shell am start -n "$PKG/.MainActivity" >/dev/null; }
-run_log() { "${ADB[@]}" exec-out run-as "$PKG" cat "files/cropwright/$LIBRARY/run_log.json" 2>/dev/null || echo '{}'; }
+start_app() { "${ADB[@]}" shell am start -n "$PKG/.MainActivity" > /dev/null; }
+run_log() { "${ADB[@]}" exec-out run-as "$PKG" cat "files/cropwright/$LIBRARY/run_log.json" 2> /dev/null || echo '{}'; }
 field() { python3 -I -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], 0))' "$1"; }
 wait_for_run() { # <user_initiated_runs before>
-  local deadline=$((SECONDS + WAIT))
-  while ((SECONDS < deadline)); do
-    (($(run_log | field user_initiated_runs) > $1)) && return 0
-    sleep 5
-  done
-  die "the backup run did not finish within ${WAIT}s" 6
+    local deadline=$((SECONDS + WAIT))
+    while ((SECONDS < deadline)); do
+        (($(run_log | field user_initiated_runs) > $1)) && return 0
+        sleep 5
+    done
+    die "the backup run did not finish within ${WAIT}s" 6
 }
 press_back_up_now() {
-  start_app
-  sleep 3
-  tap_text "Back up now" || die "no enabled 'Back up now' button on screen (is the app connected and allowed?)" 7
+    start_app
+    sleep 3
+    tap_text "Back up now" || die "no enabled 'Back up now' button on screen (is the app connected and allowed?)" 7
 }
 
 # --- the run: three kills and a network pause, then to the end
@@ -131,10 +147,10 @@ before=$(run_log | field user_initiated_runs)
 kills=0
 press_back_up_now
 for _ in 1 2 3; do
-  sleep 20
-  "${ADB[@]}" shell am force-stop "$PKG"
-  kills=$((kills + 1))
-  press_back_up_now
+    sleep 20
+    "${ADB[@]}" shell am force-stop "$PKG"
+    kills=$((kills + 1))
+    press_back_up_now
 done
 "${ADB[@]}" shell svc wifi disable
 sleep 65
@@ -150,7 +166,7 @@ for line in sys.stdin:
         print(m.group(1))
         break
 ')
-[[ -n $job ]] && "${ADB[@]}" shell cmd jobscheduler run -f "$PKG" "$job" >/dev/null
+[[ -n $job ]] && "${ADB[@]}" shell cmd jobscheduler run -f "$PKG" "$job" > /dev/null
 sleep 30
 
 echo "== second run, nothing new"
@@ -158,16 +174,16 @@ before=$(run_log | field user_initiated_runs)
 press_back_up_now
 wait_for_run "$before"
 log=$(run_log)
-second=$(field last_run_bytes <<<"$log")
-periodic=$(field periodic_runs <<<"$log")
-user=$(field user_initiated_runs <<<"$log")
-access=$(field media_access <<<"$log")
+second=$(field last_run_bytes <<< "$log")
+periodic=$(field periodic_runs <<< "$log")
+user=$(field user_initiated_runs <<< "$log")
+access=$(field media_access <<< "$log")
 
 # --- the asset list
 echo "== export"
-"${ADB[@]}" shell content query --uri content://media/external/images/media --projection _id:_display_name:relative_path >"$WORK/images.txt"
-"${ADB[@]}" shell content query --uri content://media/external/video/media --projection _id:_display_name:relative_path >"$WORK/videos.txt"
-python3 -I - "$SEED" "$WORK/images.txt" "$WORK/videos.txt" "$OUT" "$kills" 65 "$second" "$periodic" "$user" "$access" <<'PY'
+"${ADB[@]}" shell content query --uri content://media/external/images/media --projection _id:_display_name:relative_path > "$WORK/images.txt"
+"${ADB[@]}" shell content query --uri content://media/external/video/media --projection _id:_display_name:relative_path > "$WORK/videos.txt"
+python3 -I - "$SEED" "$WORK/images.txt" "$WORK/videos.txt" "$OUT" "$kills" 65 "$second" "$periodic" "$user" "$access" << 'PY'
 import hashlib, json, pathlib, re, sys
 
 seed, images, videos, out = (pathlib.Path(p) for p in sys.argv[1:5])

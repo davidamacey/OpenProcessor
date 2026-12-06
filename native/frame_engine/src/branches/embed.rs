@@ -85,7 +85,7 @@ impl BoxCut {
         };
         Ok(Resample {
             roi: [x1, y1, rw, rh],
-            size: [g.0, g.1],
+            size: g.into(),
             window,
             dst_offset: k * square + offset,
             plane: t * t,
@@ -130,7 +130,7 @@ pub fn frame_square(
 }
 
 /// One crop encoder call: its rectangles' squares in one input, on the fill.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
     /// The encoder input tensor for this chunk: name and `[n, 3, size, size]` shape.
     pub input: InputSpec,

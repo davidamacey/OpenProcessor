@@ -37,7 +37,7 @@ use crate::metrics::{ByModelCall, Metrics};
 use crate::pipeline::PipelineError;
 
 /// A call's answer as the branches see it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     /// The call's output tensors.
     Outputs(Vec<OutputTensor>),

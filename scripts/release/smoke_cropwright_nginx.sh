@@ -32,7 +32,7 @@ trap 'rm -rf "$WORK"' EXIT
 # readable by the image's uid 101: it is a directory bind mount, where the host's modes apply.
 TLS_DIR="$WORK/tls"
 mkdir "$TLS_DIR"
-bash "$(dirname "${BASH_SOURCE[0]}")/../tls/make_self_signed.sh" "$TLS_DIR" smoke.example.test >/dev/null
+bash "$(dirname "${BASH_SOURCE[0]}")/../tls/make_self_signed.sh" "$TLS_DIR" smoke.example.test > /dev/null
 chmod 0755 "$TLS_DIR"
 TLS="-v $TLS_DIR:/run/secrets/op_tls:ro"
 

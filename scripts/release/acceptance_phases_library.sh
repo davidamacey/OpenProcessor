@@ -26,7 +26,8 @@ ph_library_ingest() {
     st_set library_slug "$lib"
     create_project_and_wait "$lib" "" library
     ingest_images_into "$lib_api"
-    api GET "${lib_api}/ingest/status"; expect 200
+    api GET "${lib_api}/ingest/status"
+    expect 200
     stored="$(jqb '.total // 0')"
     [[ "$stored" =~ ^[0-9]+$ && "$stored" -gt 0 ]] || fail "library ${lib} stores ${stored} photos after the upload"
     # the month counts must add up to the photos the library stored
@@ -60,12 +61,12 @@ ph_exclusion_rule() {
     _rule_counted() {
         api GET "${lib_api}/library/exclusions"
         [[ "$HTTP_CODE" == 200 ]] || return 1
-        n_excluded="$(jq -r --arg r "$rule_id" '.rules[] | select(.rule_id == $r) | .n_excluded // empty' "$BODY" 2>/dev/null)"
+        n_excluded="$(jq -r --arg r "$rule_id" '.rules[] | select(.rule_id == $r) | .n_excluded // empty' "$BODY" 2> /dev/null)"
         [[ "$n_excluded" =~ ^[0-9]+$ ]]
     }
     poll "$PHASE_TIMEOUT" _rule_counted \
         || fail "rule ${rule_id} has no excluded count within ${PHASE_TIMEOUT}s"
-    (( n_excluded > 0 && n_excluded < photos )) \
+    ((n_excluded > 0 && n_excluded < photos)) \
         || fail "rule on '${EXCLUDE_CLASS}' covers ${n_excluded} of ${photos} photos; it must cover some and not all"
     st_set exclusion_n "$n_excluded"
     ev "rule covers ${n_excluded} of ${photos} photos"
@@ -82,7 +83,8 @@ ph_send_to_project() {
     [[ -n "$(st_get library_slug)" ]] || fail "library_ingest did not create the library"
     local lib_api n_photos n_items n_classes job_id status result base_total left_out excluded
     lib_api="$(library_api)"
-    api_json POST "${lib_api}/library/send_to_project" "$(send_body true)"; expect 200
+    api_json POST "${lib_api}/library/send_to_project" "$(send_body true)"
+    expect 200
     n_photos="$(jqb '.n_photos')"
     n_items="$(jqb '.n_items')"
     n_classes="$(jqb '.classes | length')"
@@ -94,10 +96,12 @@ ph_send_to_project() {
     excluded="${excluded:-0}"
     [[ "$left_out" == "$excluded" ]] \
         || fail "the dry run left out by rules ${left_out} photos; the rule covers ${excluded}"
-    api GET "${PROJECT_API}/ingest/status"; expect 200
+    api GET "${PROJECT_API}/ingest/status"
+    expect 200
     base_total="$(jqb '.total // 0')"
 
-    api_json POST "${lib_api}/library/send_to_project" "$(send_body false)"; expect 200
+    api_json POST "${lib_api}/library/send_to_project" "$(send_body false)"
+    expect 200
     job_id="$(jqb '.job_id')"
     [[ -n "$job_id" && "$job_id" != null ]] || fail "the send answered no job_id: $(snippet)"
     ev "send job ${job_id} started"
@@ -119,11 +123,11 @@ ph_send_to_project() {
         || fail "job copied ${got_photos} photos, ${got_items} items, ${got_classes} classes; the dry run said ${n_photos}, ${n_items}, ${n_classes}"
     _training_has_photos() {
         api GET "${PROJECT_API}/ingest/status"
-        [[ "$HTTP_CODE" == 200 ]] && (( $(jqb '.total // 0') - base_total == n_photos ))
+        [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') - base_total == n_photos))
     }
     poll "$PHASE_TIMEOUT" _training_has_photos \
         || fail "training project ${SLUG} holds $(jqb '.total // 0') photos (before the send ${base_total}); the send copied ${n_photos}"
-    (( n_photos == $(st_get library_photos) - excluded )) \
+    ((n_photos == $(st_get library_photos) - excluded)) \
         || fail "the send holds ${n_photos} photos; the library has $(st_get library_photos) and the rule leaves out ${excluded}"
     st_set ingested "$n_photos"
     ev "training project ${SLUG} holds ${n_photos} sent photos; counts match the dry run (${n_photos} photos, ${n_items} items, ${n_classes} classes, ${excluded} left out by the rule)"
@@ -134,13 +138,15 @@ ph_send_to_project() {
 # timeline, paged by cursor).
 library_image_ids() {
     local lib_api="$1" key cursor
-    api GET "${lib_api}/library/timeline/buckets"; expect 200
+    api GET "${lib_api}/library/timeline/buckets"
+    expect 200
     local -a keys
     mapfile -t keys < <(jqb '.buckets[].key')
     for key in "${keys[@]}"; do
         cursor=""
         while true; do
-            api GET "${lib_api}/library/timeline/photos?bucket=${key}&limit=500${cursor:+&cursor=${cursor}}"; expect 200
+            api GET "${lib_api}/library/timeline/photos?bucket=${key}&limit=500${cursor:+&cursor=${cursor}}"
+            expect 200
             jqb '.photos[].image_id'
             cursor="$(jqb '.next_cursor // empty')"
             [[ -n "$cursor" ]] || break
@@ -176,15 +182,18 @@ send_in_parts() {
     existing_target="$(jq -nc --arg s "$slug" '{slug:$s}')"
     for part in 1 2; do
         api_json POST "${lib_api}/library/send_to_project" \
-            "$(send_part_body "$WORKDIR/part${part}.ids" "$new_target" | jq -c '.dry_run = true')"; expect 200
+            "$(send_part_body "$WORKDIR/part${part}.ids" "$new_target" | jq -c '.dry_run = true')"
+        expect 200
         dry_sum=$((dry_sum + $(jqb '.n_photos')))
         names+="$(jqb '.classes[].class_name') "
         ev "part ${part} dry run: $(jqb '.n_photos') photos, $(jqb '.n_items') items"
     done
     local job1 job2
-    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part1.ids" "$new_target")"; expect 200
+    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part1.ids" "$new_target")"
+    expect 200
     job1="$(jqb '.job_id')"
-    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part2.ids" "$existing_target")"; expect 200
+    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part2.ids" "$existing_target")"
+    expect 200
     job2="$(jqb '.job_id')"
     [[ -n "$job1" && "$job1" != null && -n "$job2" && "$job2" != null ]] || fail "a part answered no job_id (${job1:-}, ${job2:-})"
     ev "parts queued back to back: jobs ${job1} and ${job2} into the new project ${slug}"
@@ -200,9 +209,11 @@ send_in_parts() {
         [[ "$status" == completed ]] || fail "part job ${job} ended ${status}: $(jqb '.error_code // ""') $(jqb '.error_message // ""')"
         copied=$((copied + $(jqb '.result.n_photos_copied')))
     done
-    api GET "${API_PREFIX}/projects/${slug}"; expect 200
+    api GET "${API_PREFIX}/projects/${slug}"
+    expect 200
     [[ "$(jqb '.status')" == active ]] || fail "new project ${slug} is $(jqb '.status'), not active, after both parts completed"
-    api GET "${API_PREFIX}/projects/${slug}/ingest/status"; expect 200
+    api GET "${API_PREFIX}/projects/${slug}/ingest/status"
+    expect 200
     local total
     total="$(jqb '.total // 0')"
     local excluded want
@@ -210,7 +221,8 @@ send_in_parts() {
     want=$((stored - ${excluded:-0}))
     [[ "$total" == "$copied" && "$total" == "$want" ]] \
         || fail "new project ${slug} holds ${total} photos; the jobs copied ${copied}, the library has ${stored} and ${want} to send (each photo once)"
-    api GET "${API_PREFIX}/projects/${slug}/classes"; expect 200
+    api GET "${API_PREFIX}/projects/${slug}/classes"
+    expect 200
     local dup name
     dup="$(jqb '[.classes[].class_name] | group_by(.) | map(select(length > 1) | .[0]) | join(",")')"
     [[ -z "$dup" ]] || fail "classes of ${slug} repeat by name: ${dup}"

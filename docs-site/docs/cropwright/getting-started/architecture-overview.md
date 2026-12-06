@@ -26,7 +26,7 @@ everything under one path prefix (`PUBLIC_API_PREFIX`, default `/curation`)
 to the OpenProcessor API container by Docker network name — no CORS, and no
 backend hostname is ever exposed to the browser.
 
-```
+```text
 Browser  --same-origin-->  nginx (Cropwright, :8080 non-root)  --docker network-->  OpenProcessor API
 ```
 

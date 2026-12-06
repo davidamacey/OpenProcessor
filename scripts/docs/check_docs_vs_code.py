@@ -404,8 +404,8 @@ def _user_docs() -> list[Path]:
 
 def _cli_commands() -> set[str]:
     main = (REPO_ROOT / 'openprocessor').read_text(encoding='utf-8').split('main() {', 1)[1]
-    labels = re.findall(r'^ {8}([a-z\-|]+)\)$', main, re.M)
-    return {w for label in labels for w in label.split('|') if w[0].isalpha()}
+    labels = re.findall(r'^ {8}([a-z\-| ]+)\)$', main, re.M)
+    return {w for label in labels for w in map(str.strip, label.split('|')) if w[0].isalpha()}
 
 
 def _cli_corpus() -> str:

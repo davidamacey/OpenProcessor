@@ -23,7 +23,7 @@ print_summary() {
     [[ -n "$export_ref" ]] || export_ref="${OP_IMAGE_REPO}/openprocessor-export:${OP_IMAGE_TAG}"
     echo "  export image: ${export_ref}"
     local export_bytes frees=""
-    export_bytes="$(docker image inspect --format '{{.Size}}' "$export_ref" 2>/dev/null || true)"
+    export_bytes="$(docker image inspect --format '{{.Size}}' "$export_ref" 2> /dev/null || true)"
     if [[ "$export_bytes" =~ ^[0-9]+$ ]]; then
         frees=" (frees about $(awk -v b="$export_bytes" 'BEGIN { printf "%.1f GB", b / 1073741824 }'))"
     fi
@@ -33,9 +33,18 @@ print_summary() {
     echo "    API docs    http://${h}:${api}/docs"
     echo "    API health  http://${h}:${api}/health"
     echo "    Triton      http://${h}:${tri}/v2/health/ready"
-    if _has_tier segmenter; then seg="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"; echo "    Segmenter   http://${h}:${seg}/health"; fi
-    if _has_tier vlm; then vlmp="$(read_env_var "$ENV_FILE" VLM_PORT)"; echo "    VLM         http://${h}:${vlmp}/v1/models (${VLM_PICK})"; fi
-    if _has_tier trainer; then ml="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"; echo "    MLflow      http://${h}:${ml}"; fi
+    if _has_tier segmenter; then
+        seg="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"
+        echo "    Segmenter   http://${h}:${seg}/health"
+    fi
+    if _has_tier vlm; then
+        vlmp="$(read_env_var "$ENV_FILE" VLM_PORT)"
+        echo "    VLM         http://${h}:${vlmp}/v1/models (${VLM_PICK})"
+    fi
+    if _has_tier trainer; then
+        ml="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"
+        echo "    MLflow      http://${h}:${ml}"
+    fi
     if _has_tier cropwright; then
         local scheme=http
         [[ -s "${OP_DIR}/secrets/tls/fullchain.pem" && -s "${OP_DIR}/secrets/tls/privkey.pem" ]] && scheme=https
@@ -69,20 +78,20 @@ print_summary() {
     else
         echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     fi
-    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
+    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$failed" ]]; then
         echo ""
         echo "  Failed model groups: ${failed}"
         for g in $failed; do echo "    re-run: ./openprocessor models install --only ${g}"; done
     fi
-    degraded="$(awk -F'\t' '$2 == "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
+    degraded="$(awk -F'\t' '$2 == "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$degraded" ]]; then
         echo ""
         echo "  DEGRADED model groups (an FP32 fallback engine was built instead of FP16): ${degraded}"
         echo "    details: ./openprocessor models status"
         for g in $degraded; do echo "    retry FP16: ./openprocessor models install --only ${g}"; done
     fi
-    stale="$(awk -F'\t' '$2 == "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
+    stale="$(awk -F'\t' '$2 == "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$stale" ]]; then
         echo ""
         echo "  STALE model groups (this release pins another build; the rebuild failed, so the old engines keep serving): ${stale}"
@@ -103,16 +112,19 @@ dry_run_report() {
     log_step "Dry-run: changes a real run would make in ${OP_REAL_DIR}"
     while IFS= read -r rel; do
         if [[ ! -f "${OP_REAL_DIR}/${rel}" ]]; then
-            echo "  would add    ${rel}"; changed=1
+            echo "  would add    ${rel}"
+            changed=1
         elif ! cmp -s "${OP_DIR}/${rel}" "${OP_REAL_DIR}/${rel}"; then
-            echo "  would change ${rel}"; changed=1
+            echo "  would change ${rel}"
+            changed=1
         fi
     done < <(manifest_installed_files "$OP_DIR")
     while IFS= read -r key; do
         [[ -z "$key" ]] && continue
         if [[ "$(read_env_var "${OP_DIR}/.env" "$key" || true)" != "$(read_env_var "${OP_REAL_DIR}/.env" "$key" || true)" ]]; then
-            echo "  would set    .env ${key}"; changed=1
+            echo "  would set    .env ${key}"
+            changed=1
         fi
-    done < <(awk -F= '/^[A-Z_][A-Z0-9_]*=/ { print $1 }' "${OP_DIR}/.env" 2>/dev/null | sort -u)
-    (( changed )) || echo "  no file or .env changes"
+    done < <(awk -F= '/^[A-Z_][A-Z0-9_]*=/ { print $1 }' "${OP_DIR}/.env" 2> /dev/null | sort -u)
+    ((changed)) || echo "  no file or .env changes"
 }

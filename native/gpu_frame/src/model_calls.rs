@@ -80,17 +80,17 @@ impl CallError {
     /// Whether the server may be gone, so readiness should be probed now (a deadline or an
     /// unavailable channel is evidence about that call only; the probe decides).
     pub fn suspects_server(&self) -> bool {
-        matches!(self, CallError::Unavailable(_) | CallError::Deadline)
+        matches!(self, Self::Unavailable(_) | Self::Deadline)
     }
 }
 
 impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CallError::Unavailable(m) => write!(f, "model server unavailable: {m}"),
-            CallError::Deadline => write!(f, "no answer within the call's deadline"),
-            CallError::Model { code, message } => write!(f, "model error {code}: {message}"),
-            CallError::RegionUnknown(m) => write!(f, "region unknown to the model server: {m}"),
+            Self::Unavailable(m) => write!(f, "model server unavailable: {m}"),
+            Self::Deadline => write!(f, "no answer within the call's deadline"),
+            Self::Model { code, message } => write!(f, "model error {code}: {message}"),
+            Self::RegionUnknown(m) => write!(f, "region unknown to the model server: {m}"),
         }
     }
 }

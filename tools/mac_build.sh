@@ -46,44 +46,46 @@ SHIP_PATHS=(phone native contracts)
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
 die() {
-  echo "mac_build: $*" >&2
-  exit "${2:-2}"
+    echo "mac_build: $*" >&2
+    exit "${2:-2}"
 }
 
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    --dry-run) DRY=1 ;;
-    --host)
-      [[ $# -ge 2 ]] || die "--host needs a value"
-      HOST=$2
-      shift
-      ;;
-    --timeout)
-      [[ $# -ge 2 ]] || die "--timeout needs a value"
-      TIMEOUT_S=$2
-      shift
-      ;;
-    --results)
-      [[ $# -ge 2 ]] || die "--results needs a value"
-      RESULTS=$2
-      shift
-      ;;
-    --) shift; break ;;
-    -*) die "unknown option: $1" ;;
-    *) break ;;
-  esac
-  shift
+    case "$1" in
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --dry-run) DRY=1 ;;
+        --host)
+            [[ $# -ge 2 ]] || die "--host needs a value"
+            HOST=$2
+            shift
+            ;;
+        --timeout)
+            [[ $# -ge 2 ]] || die "--timeout needs a value"
+            TIMEOUT_S=$2
+            shift
+            ;;
+        --results)
+            [[ $# -ge 2 ]] || die "--results needs a value"
+            RESULTS=$2
+            shift
+            ;;
+        --)
+            shift; break
+            ;;
+        -*) die "unknown option: $1" ;;
+        *) break ;;
+    esac
+    shift
 done
 
 [[ $# -ge 1 ]] || {
-  usage >&2
-  exit 2
+    usage >&2
+    exit 2
 }
 NAME=$1
 shift
@@ -96,13 +98,13 @@ COMMAND=("$@")
 [[ ${COMMAND[0]} =~ ^phone/[A-Za-z0-9_./-]+\.sh$ && ${COMMAND[0]} != *..* ]] || die "the command must be a phone/**.sh script"
 [[ -f $REPO/${COMMAND[0]} ]] || die "no such script in the repository: ${COMMAND[0]}"
 for word in "${COMMAND[@]:1}"; do
-  [[ $word =~ ^[A-Za-z0-9_./=:,+-]+$ ]] || die "argument '$word' has characters other than letters, digits and _./=:,+-"
+    [[ $word =~ ^[A-Za-z0-9_./=:,+-]+$ ]] || die "argument '$word' has characters other than letters, digits and _./=:,+-"
 done
 [[ -n $RESULTS ]] || RESULTS=$REPO/.claude/tmp/mac_build-$NAME
 SCRATCH="op-build/$NAME" # relative to the Mac user's home, where ssh starts
 
 if [[ $DRY == 1 ]]; then
-  cat <<EOF
+    cat << EOF
 mac_build dry run
   host:      $HOST
   scratch:   ~/$SCRATCH on the Mac (deleted at the end)
@@ -111,11 +113,11 @@ mac_build dry run
   simulators: opsim-$NAME-* (deleted at the end)
   results:   $RESULTS
 EOF
-  exit 0
+    exit 0
 fi
 
 # The part that runs on the Mac, sent over ssh as the script of `bash -s`: nothing is stored there.
-read -r -d '' REMOTE <<'REMOTE_EOF' || true
+read -r -d '' REMOTE << 'REMOTE_EOF' || true
 set -euo pipefail
 sub=$1 name=$2
 shift 2
@@ -193,35 +195,35 @@ esac
 REMOTE_EOF
 
 remote() { # <subcommand> <args...>: the remote script on stdin of bash -s
-  printf '%s\n' "$REMOTE" | "${SSH[@]}" "$HOST" bash -s -- "$1" "$NAME" "${@:2}"
+    printf '%s\n' "$REMOTE" | "${SSH[@]}" "$HOST" bash -s -- "$1" "$NAME" "${@:2}"
 }
 
 CLAIMED=0
 cleanup() {
-  local status=$?
-  trap - EXIT INT TERM
-  if [[ $CLAIMED == 1 ]]; then
-    echo "== cleanup on $HOST"
-    remote clean || echo "mac_build: cleanup reported an error" >&2
-    if ! remote check; then status=93; fi
-  fi
-  exit "$status"
+    local status=$?
+    trap - EXIT INT TERM
+    if [[ $CLAIMED == 1 ]]; then
+        echo "== cleanup on $HOST"
+        remote clean || echo "mac_build: cleanup reported an error" >&2
+        if ! remote check; then status=93; fi
+    fi
+    exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 echo "== claim ~/$SCRATCH on $HOST"
 if ! "${SSH[@]}" "$HOST" "mkdir -p op-build && mkdir '$SCRATCH' && mkdir '$SCRATCH/src'"; then
-  die "could not claim ~/$SCRATCH (name already in use, or the Mac is unreachable)" 90
+    die "could not claim ~/$SCRATCH (name already in use, or the Mac is unreachable)" 90
 fi
 CLAIMED=1
 
 echo "== ship the working tree"
 cd "$REPO"
 git ls-files -z --cached --others --exclude-standard -- "${SHIP_PATHS[@]}" \
-  | while IFS= read -r -d '' file; do [[ -e $file ]] && printf '%s\0' "$file"; done \
-  | tar --null -T - -cf - \
-  | "${SSH[@]}" "$HOST" "tar -xf - -C '$SCRATCH/src'"
+    | while IFS= read -r -d '' file; do [[ -e $file ]] && printf '%s\0' "$file"; done \
+    | tar --null -T - -cf - \
+    | "${SSH[@]}" "$HOST" "tar -xf - -C '$SCRATCH/src'"
 
 echo "== run: ${COMMAND[*]} (timeout ${TIMEOUT_S}s)"
 STATUS=0

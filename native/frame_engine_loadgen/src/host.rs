@@ -71,9 +71,7 @@ pub fn cpuinfo() -> CpuInfo {
 
 /// The host name; empty when it cannot be read.
 pub fn hostname() -> String {
-    fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    fs::read_to_string("/proc/sys/kernel/hostname").map_or_default(|s| s.trim().to_string())
 }
 
 /// Milliseconds since the Unix epoch.
@@ -109,6 +107,8 @@ pub fn iso_utc(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+
     use super::*;
 
     #[test]
@@ -126,9 +126,11 @@ mod tests {
         for package in 0..2 {
             for core in 0..2 {
                 for _ in 0..2 {
-                    text.push_str(&format!(
+                    write!(
+                        text,
                         "processor\t: {n}\nmodel name\t: Test CPU @ 2.5GHz\nphysical id\t: {package}\ncore id\t\t: {core}\n\n"
-                    ));
+                    )
+                    .unwrap();
                     n += 1;
                 }
             }

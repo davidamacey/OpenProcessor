@@ -243,7 +243,7 @@ impl FakeStore {
     /// Test hook: the lease of a running job ends in the past.
     pub fn expire_lease(&self, id: JobId) {
         self.with(id, |j| {
-            j.lease_expires = Some(Instant::now() - Duration::from_secs(1))
+            j.lease_expires = Some(Instant::now() - Duration::from_secs(1));
         });
     }
 

@@ -35,7 +35,7 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 
 ## Model Directory Structure
 
-```
+```text
 pytorch_models/
 ├── yolo11s.pt                          # YOLO11 PyTorch model
 ├── arcface_w600k_r50.onnx              # ArcFace ONNX model
@@ -349,32 +349,38 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
 ## Model Specifications
 
 ### YOLO11 Object Detection
+
 - Input: `images` `[B, 3, 640, 640]` UINT8 RGB, letterboxed; the engine divides by 255 in the graph
   (`export/uint8_input.py`, added after the FP16 bake)
 - Output: `output0` `[B, 300, 6]` (`x1, y1, x2, y2, score, class` in letterboxed input pixels, zero rows as padding)
 - Dynamic batching: 1-64 (configurable)
 
 ### SCRFD-10G Face Detection
+
 - Input: `[B, 3, 640, 640]` FP32, RGB, (x-127.5)/128.0 normalized
 - Output: 9 tensors (3 FPN strides x score/bbox/kps), CPU post-processed
 - Dynamic batching: 1-32
 
 ### ArcFace Embeddings
+
 - Input: `[B, 3, 112, 112]` FP16, aligned face crops
 - Output: `[B, 512]` L2-normalized embeddings
 - Dynamic batching: 1-128
 
 ### MobileCLIP Image Encoder
+
 - Input: `[B, 3, 256, 256]` FP32, normalized [0, 1]
 - Output: `[B, 512]` L2-normalized embeddings
 - Dynamic batching: 1-128
 
 ### MobileCLIP Text Encoder
+
 - Input: `[B, 77]` INT64 token IDs
 - Output: `[B, 512]` L2-normalized embeddings
 - Dynamic batching: 1-64
 
 ### PE-Core-L14-336 Image Encoder (frame vector)
+
 - Input: `images` `[B, 3, 336, 336]` UINT8 RGB
   (resize shorter edge to 336, center-crop — see
   `scripts/bench/pe_preprocess.py`, the Python copy of the rule); the engine applies PE-Core's
@@ -384,6 +390,7 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
 - Dynamic batching: 1-32 (engine profile min=1 / opt=8 / max=32)
 
 ### PE-Core Crop Encoder (`pe_crop_encoder`, object-crop vector)
+
 - The same weights and the same text tower as the frame encoder, built at a 224 input
   (`export_pe_image_encoder.py --crop`, `PE_ROLE=crop build_pe_trt.sh`; `make pe-export-crop`,
   `make pe-build-crop-trt`). PE's own code interpolates the absolute position embedding and rebuilds
@@ -404,6 +411,7 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
   later is a model, a size and those two settings.
 
 ### PE-Core-L14-336 Text Encoder
+
 - Input: `text_tokens` `[B, T]` INT64, `T <= 32` — PE `SimpleTokenizer` ids,
   trimmed after the batch's last EOT by the client
 - Output: `text_embeddings` `[B, 1024]` FP32, L2-normalized
@@ -411,16 +419,19 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
   the only text backend)
 
 ### PP-OCRv6 Detection
+
 - Input: `[B, 3, H, W]` FP32, dynamic size
 - Output: Text region polygons
 
 ### PP-OCRv6 Recognition
+
 - Input: `[B, 3, 48, W]` FP32, dynamic width
 - Output: Character sequence probabilities
 
 ## TensorRT Build Settings
 
 All exports use these common settings:
+
 - Precision: FP16 (configurable)
 - Workspace: 4 GB, except the PE image encoder and the PaddleOCR recognizer (8 GB)
 - Optimization profiles for dynamic batching
@@ -442,20 +453,26 @@ names are read by the `model-export-worker` as well.
 ## Troubleshooting
 
 ### "Model file not found"
+
 Download PyTorch models first:
+
 ```bash
 make download-models
 ```
 
 ### "Failed to build TensorRT engine" / `permanent:oom`
+
 The build card also holds loaded Triton engines. Free it, or rebuild with the small target
 (`./openprocessor models repair --build-target small`). Check GPU memory:
+
 ```bash
 docker compose exec api-py nvidia-smi
 ```
 
 ### Triton fails to load model
+
 Verify file structure and restart Triton:
+
 ```bash
 ls -lh models/{model_name}/1/
 docker compose restart triton-server

@@ -116,7 +116,7 @@ impl ListenEvents for Listener {
 
 impl ListenEvents for mpsc::Receiver<ListenerEvent> {
     async fn recv(&mut self) -> Option<ListenerEvent> {
-        mpsc::Receiver::recv(self).await
+        Self::recv(self).await
     }
 }
 
@@ -218,7 +218,7 @@ impl PgConnector {
 #[derive(Debug)]
 pub struct PgSession {
     notifications: mpsc::Receiver<Notification>,
-    _client: tokio_postgres::Client,
+    client: tokio_postgres::Client,
     driver: JoinHandle<()>,
 }
 
@@ -290,11 +290,11 @@ impl ListenConnector for PgConnector {
         });
         let session = PgSession {
             notifications,
-            _client: client,
+            client,
             driver,
         };
         // The driver task must be running for the statements to be answered.
-        match tokio::time::timeout(LISTEN_TIMEOUT, session._client.batch_execute(&sql)).await {
+        match tokio::time::timeout(LISTEN_TIMEOUT, session.client.batch_execute(&sql)).await {
             Ok(Ok(())) => Ok(session),
             Ok(Err(e)) => Err(DbError::call("listen.listen", e)),
             Err(_) => Err(DbError::CallTimeout {
@@ -364,6 +364,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a scripted notification is a `Result` item of the fake session"
+    )]
     fn note(payload: &str) -> Result<Option<Notification>, Down> {
         Ok(Some(Notification {
             channel: "op_jobs".into(),

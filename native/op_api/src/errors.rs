@@ -54,7 +54,7 @@ pub struct ValidationIssue {
 
 /// An error answer: a status, a JSON body of one of the shapes above, and optionally
 /// `Retry-After`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiError {
     status: StatusCode,
     body: Map<String, Value>,

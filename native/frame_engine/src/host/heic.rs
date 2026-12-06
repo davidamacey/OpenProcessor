@@ -121,16 +121,16 @@ pub fn decode(data: &[u8]) -> Result<Pixels, String> {
 mod tests {
     use super::*;
 
-    fn head(brand: &[u8; 4]) -> Vec<u8> {
-        [&[0, 0, 0, 24][..], b"ftyp", brand, &[0; 12]].concat()
+    fn head(brand: [u8; 4]) -> Vec<u8> {
+        [&[0, 0, 0, 24][..], b"ftyp", &brand, &[0; 12]].concat()
     }
 
     #[test]
     fn the_major_brand_decides_not_the_name() {
         for brand in BRANDS {
-            assert!(is_heif(&head(brand)), "{brand:?}");
+            assert!(is_heif(&head(*brand)), "{brand:?}");
         }
-        assert!(!is_heif(&head(b"qt  ")));
+        assert!(!is_heif(&head(*b"qt  ")));
         assert!(!is_heif(&[0, 0, 0, 24]));
         assert!(!is_heif(b"\xFF\xD8\xFF\xE0 not heif at all"));
     }

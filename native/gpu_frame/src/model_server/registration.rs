@@ -53,9 +53,9 @@ impl RegistrationCause {
     /// The short name of the cause, used as a metric label.
     pub fn label(self) -> &'static str {
         match self {
-            RegistrationCause::Start => "start",
-            RegistrationCause::ServerLostRegion => "server_lost_region",
-            RegistrationCause::RegionUnknown => "region_unknown",
+            Self::Start => "start",
+            Self::ServerLostRegion => "server_lost_region",
+            Self::RegionUnknown => "region_unknown",
         }
     }
 
@@ -133,7 +133,7 @@ impl<A: ServerApi> Registrar<A> {
         timeout: Duration,
         may_import: Arc<AtomicBool>,
     ) -> Self {
-        Registrar {
+        Self {
             api,
             id,
             mode,
@@ -171,7 +171,7 @@ impl<A: ServerApi> Registrar<A> {
     pub(crate) fn last_error(&self) -> Option<String> {
         self.last_error
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -235,7 +235,7 @@ impl<A: ServerApi> Registrar<A> {
         *self
             .last_error
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = outcome.err().map(|e| {
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = outcome.err().map(|e| {
             format!(
                 "registering region {} with the model server failed: {}",
                 self.id.name,
@@ -329,9 +329,12 @@ mod tests {
     }
 
     impl FakeServer {
-        fn with(regions: &[&str]) -> FakeServer {
-            let s = FakeServer::default();
-            *s.regions.lock().unwrap() = regions.iter().map(|r| r.to_string()).collect();
+        fn with(regions: &[&str]) -> Self {
+            let s = Self::default();
+            *s.regions.lock().unwrap() = regions
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect();
             s
         }
 
@@ -350,7 +353,7 @@ mod tests {
 
     impl ServerApi for &FakeServer {
         async fn server_ready(&self, _t: Duration) -> Result<bool, Status> {
-            self.gone().map(|_| true)
+            self.gone().map(|()| true)
         }
 
         async fn region_names(&self, _t: Duration) -> Result<Vec<String>, Status> {
@@ -368,7 +371,8 @@ mod tests {
             _t: Duration,
         ) -> Result<(), Status> {
             self.gone()?;
-            if let Some(why) = self.refuse_register.lock().unwrap().clone() {
+            let refusal = self.refuse_register.lock().unwrap().clone();
+            if let Some(why) = refusal {
                 return Err(Status::internal(why));
             }
             assert_eq!(handle.len(), IPC_HANDLE_BYTES);

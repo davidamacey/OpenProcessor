@@ -58,13 +58,18 @@ model_cache_weights_dir() {
 model_cache_make_dirs() {
     local dir
     for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")"; do
-        mkdir -p -- "$dir" || { log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1; }
+        mkdir -p -- "$dir" || {
+            log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1
+        }
     done
 }
 
 ensure_bind_mount_dirs() {
     local root="${1:-.}"
-    ( umask 077; mkdir -p "$root/secrets/vlm" )
+    (
+        umask 077
+        mkdir -p "$root/secrets/vlm"
+    )
     ensure_control_plane_secrets "$root" || return 1
     mkdir -p "$root/data/source" "$root/library-backup"
     model_cache_make_dirs "$root" || return 1

@@ -43,7 +43,7 @@ dc() {
 # True when the compose SERVICE has a running container. Container names are
 # ${COMPOSE_PROJECT_NAME}-<service>, so a bare name match never hits.
 check_container() {
-    [[ -n "$(dc ps -q "$1" 2>/dev/null)" ]]
+    [[ -n "$(dc ps -q "$1" 2> /dev/null)" ]]
 }
 
 wait_for_triton() {

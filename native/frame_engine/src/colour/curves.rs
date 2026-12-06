@@ -10,7 +10,7 @@
 //! `np.linspace(0, 1, n)` (index `k` at `k * (1 / (n - 1))`, the last at exactly 1).
 
 const TAG_TABLE: usize = 128;
-const CURVE_TAGS: [&[u8; 4]; 3] = [b"rTRC", b"gTRC", b"bTRC"];
+const CURVE_TAGS: [[u8; 4]; 3] = [*b"rTRC", *b"gTRC", *b"bTRC"];
 
 /// One channel's curve, from the encoded value in `[0, 1]` to linear light.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,14 +40,14 @@ fn s15(b: &[u8], at: usize) -> Option<f64> {
 }
 
 /// `_tag_data`: the bytes of one tag, or `None` when it is absent or its entry leaves the file.
-fn tag_data<'a>(icc: &'a [u8], signature: &[u8; 4]) -> Option<&'a [u8]> {
+fn tag_data(icc: &[u8], signature: [u8; 4]) -> Option<&[u8]> {
     let count = usize::try_from(be_u32(icc, TAG_TABLE)?).ok()?;
     if count > (icc.len() - TAG_TABLE - 4) / 12 {
         return None;
     }
     let entry = (0..count)
         .map(|i| TAG_TABLE + 4 + 12 * i)
-        .find(|at| &icc[*at..at + 4] == signature)?;
+        .find(|at| icc[*at..at + 4] == signature)?;
     let offset = usize::try_from(be_u32(icc, entry + 4)?).ok()?;
     let size = usize::try_from(be_u32(icc, entry + 8)?).ok()?;
     if offset + size > icc.len() {
@@ -120,10 +120,10 @@ impl Curve {
     /// The curve at `x` (`NaN` where Python's answers `NaN`: a parametric curve with `a = 0`).
     pub fn eval(&self, x: f64) -> f64 {
         match self {
-            Curve::Identity => x,
-            Curve::Gamma(g) => x.powf(*g),
-            Curve::Parametric(kind, p) => parametric_at(*kind, p, x),
-            Curve::Sampled(table) => interp(x, table),
+            Self::Identity => x,
+            Self::Gamma(g) => x.powf(*g),
+            Self::Parametric(kind, p) => parametric_at(*kind, p, x),
+            Self::Sampled(table) => interp(x, table),
         }
     }
 }
@@ -169,6 +169,10 @@ fn parametric_at(kind: u16, p: &[f64], x: f64) -> f64 {
 
 /// `np.interp(x, np.linspace(0, 1, n), table)` for `x` in `[0, 1]` (`arr_interp`: the sample at
 /// or left of `x`, then `slope * (x - xp[j]) + fp[j]`, exactly `fp[j]` on a sample).
+#[expect(
+    clippy::float_cmp,
+    reason = "a knot hit exactly returns its table value"
+)]
 fn interp(x: f64, table: &[f64]) -> f64 {
     let n = table.len();
     let step = 1.0 / (n - 1) as f64;
@@ -228,7 +232,7 @@ pub fn srgb_encode_level(linear: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn tag(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    fn tag(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = kind.to_vec();
         out.extend([0; 4]);
         out.extend(body);
@@ -237,19 +241,19 @@ mod tests {
 
     #[test]
     fn curves_are_read_as_the_specification_lays_them_out() {
-        assert_eq!(curve(&tag(b"curv", &[0, 0, 0, 0])), Some(Curve::Identity));
+        assert_eq!(curve(&tag(*b"curv", &[0, 0, 0, 0])), Some(Curve::Identity));
         assert_eq!(
-            curve(&tag(b"curv", &[0, 0, 0, 1, 2, 0x33])),
+            curve(&tag(*b"curv", &[0, 0, 0, 1, 2, 0x33])),
             Some(Curve::Gamma(563.0 / 256.0))
         );
-        let table = curve(&tag(b"curv", &[0, 0, 0, 2, 0, 0, 0xFF, 0xFF])).expect("sampled");
+        let table = curve(&tag(*b"curv", &[0, 0, 0, 2, 0, 0, 0xFF, 0xFF])).expect("sampled");
         assert_eq!(table.eval(0.25), 0.25);
         // function type 1 needs three parameters: two is too short
         assert_eq!(
-            curve(&tag(b"para", &[0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0])),
+            curve(&tag(*b"para", &[0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0])),
             None
         );
-        assert_eq!(curve(&tag(b"desc", &[0; 8])), None);
+        assert_eq!(curve(&tag(*b"desc", &[0; 8])), None);
         assert_eq!(tone_curves(&[0; 100]), None);
     }
 

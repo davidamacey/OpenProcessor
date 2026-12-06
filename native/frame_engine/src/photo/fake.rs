@@ -209,7 +209,7 @@ impl Fake {
         cancel: &CancelToken,
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Result<JobHandle<T>, JobError> {
-        self.pool.submit(cancel, move |_: &mut ()| job())
+        self.pool.submit(cancel, move |(): &mut ()| job())
     }
 }
 

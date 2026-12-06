@@ -21,14 +21,14 @@ FRAME_ENGINE_LANE_MIB=211
 # its config.pbtxt. Prints nothing when neither is known.
 _gpu_model_mib() {
     local model="$1" mib=""
-    if command -v docker &> /dev/null && [[ -n "$(dc ps -q postgres 2>/dev/null)" ]]; then
+    if command -v docker &> /dev/null && [[ -n "$(dc ps -q postgres 2> /dev/null)" ]]; then
         mib="$(dc exec -T postgres psql -U op_owner -d openprocessor -Atc \
             "SELECT device_mib_measured FROM model_engines WHERE triton_model_name = '${model}' AND status = 'ready' AND device_mib_measured IS NOT NULL ORDER BY built_at DESC NULLS LAST LIMIT 1" \
-            2>/dev/null | head -1 | tr -d '[:space:]')" || mib=""
+            2> /dev/null | head -1 | tr -d '[:space:]')" || mib=""
     fi
     if [[ ! "$mib" =~ ^[0-9]+$ ]]; then
         mib="$(sed -n -E '/GPU_MIB_PER_INSTANCE/{s/.*string_value: *"([0-9]+)".*/\1/p;n;s/.*string_value: *"([0-9]+)".*/\1/p}' \
-            "${PROJECT_DIR}/models/${model}/config.pbtxt" 2>/dev/null | head -1)" || mib=""
+            "${PROJECT_DIR}/models/${model}/config.pbtxt" 2> /dev/null | head -1)" || mib=""
     fi
     [[ "$mib" =~ ^[0-9]+$ ]] && echo "$mib"
     return 0
@@ -39,7 +39,7 @@ _gpu_model_mib() {
 # (https://docs.docker.com/reference/compose-file/services/#labels), never a name.
 _compose_service_running() {
     [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$1" \
-        --filter "label=com.docker.compose.service=$2" 2>/dev/null)" ]]
+        --filter "label=com.docker.compose.service=$2" 2> /dev/null)" ]]
 }
 
 # _gpu_crop_floor_mib: the planning figure of the crop encoder at the configured PE_CROP_SIZE (MiB).
@@ -68,8 +68,8 @@ _gpu_plan_placement() {
     crop_mib="$(_gpu_model_mib pe_crop_encoder)"
     local crop_floor
     crop_floor="$(_gpu_crop_floor_mib)"
-    (( ${crop_mib:-0} >= crop_floor )) || crop_mib="$crop_floor"
-    pe_mib=$(( ${frame_mib:-1536} + crop_mib ))
+    ((${crop_mib:-0} >= crop_floor)) || crop_mib="$crop_floor"
+    pe_mib=$((${frame_mib:-1536} + crop_mib))
     project="$(_env_value COMPOSE_PROJECT_NAME)"
     if command -v docker &> /dev/null \
         && _compose_service_running "${project:-openprocessor}" triton-server; then
@@ -112,16 +112,16 @@ _gpu_plan_decode() {
     region="$(_env_value OP_FRAME_ENGINE_REGION_MIB)"
     pool="$(_env_value OP_FRAME_ENGINE_POOL_MIB)"
     lanes="$(_env_value OP_FRAME_ENGINE_LANES)"
-    decode_mib=$(( FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} + ${lanes:-0} * FRAME_ENGINE_LANE_MIB ))
+    decode_mib=$((FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} + ${lanes:-0} * FRAME_ENGINE_LANE_MIB))
     echo "  Frame engine (ingest): the frame engine holds about ${decode_mib} MiB on the primary card"
     primary="$(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
-    local idx name total used cc need=$(( primary_mib + decode_mib )) have
+    local idx name total used cc need=$((primary_mib + decode_mib)) have
     # shellcheck disable=SC2034  # name and cc are positional fields of the nvidia-smi row
     while IFS='|' read -r idx name total used cc; do
         [[ "$idx" == "$primary" ]] || continue
         # A running Triton already holds its models, so only the card's total can be judged then.
-        if [[ "$running" == 1 ]]; then have=$total; else have=$(( total - used )); fi
-        if (( have < need )); then
+        if [[ "$running" == 1 ]]; then have=$total; else have=$((total - used)); fi
+        if ((have < need)); then
             log_warn "GPU ${idx} has ${have} MiB $([[ "$running" == 1 ]] && echo total || echo free); the ${profile} profile's models (${primary_mib} MiB) plus the frame engine (${decode_mib} MiB) need about ${need} MiB. Without room the engine cannot hold its frames and ingest answers 503 engine_unavailable; use the profile's small engine sizes (openprocessor profile)"
         fi
     done <<< "$table"
@@ -167,7 +167,7 @@ cmd_gpu() {
 
 cmd_vlm() {
     local sub="${1:-list}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
     case "$sub" in
         list)
             log_step "VLM catalog"
@@ -190,18 +190,26 @@ cmd_vlm() {
                 log_error "slug must match [a-z0-9][a-z0-9_-]{0,63}"
                 return 2
             fi
-            if ! { : </dev/tty; } 2>/dev/null; then
+            if ! { : < /dev/tty; } 2> /dev/null; then
                 log_error "no terminal to read the key from"
                 return 2
             fi
-            ( umask 077; mkdir -p "${PROJECT_DIR}/secrets/vlm" )
+            (
+                umask 077
+                mkdir -p "${PROJECT_DIR}/secrets/vlm"
+            )
             chmod 700 "${PROJECT_DIR}/secrets" "${PROJECT_DIR}/secrets/vlm"
             local key_value=""
-            printf "VLM API key for '%s' (input hidden): " "$slug" >/dev/tty
-            IFS= read -rs key_value </dev/tty || true
-            printf '\n' >/dev/tty
-            [[ -n "$key_value" ]] || { log_error "empty key"; return 2; }
-            ( umask 077; printf '%s' "$key_value" > "${PROJECT_DIR}/secrets/vlm/${slug}" )
+            printf "VLM API key for '%s' (input hidden): " "$slug" > /dev/tty
+            IFS= read -rs key_value < /dev/tty || true
+            printf '\n' > /dev/tty
+            [[ -n "$key_value" ]] || {
+                log_error "empty key"; return 2
+            }
+            (
+                umask 077
+                printf '%s' "$key_value" > "${PROJECT_DIR}/secrets/vlm/${slug}"
+            )
             key_value=""
             chmod 600 "${PROJECT_DIR}/secrets/vlm/${slug}"
             log_success "stored secrets/vlm/${slug} (mode 600); reference it as secret:${slug}"
@@ -224,7 +232,11 @@ cmd_train_mode() {
         on)
             log_step "train-mode on: stopping ${services[*]} for the training run"
             dc stop "${services[@]}"
-            ( umask 077; mkdir -p "${PROJECT_DIR}/.install"; printf 'on %s\n' "${services[*]}" > "$state" )
+            (
+                umask 077
+                mkdir -p "${PROJECT_DIR}/.install"
+                printf 'on %s\n' "${services[*]}" > "$state"
+            )
             log_success "train-mode on (stopped: ${services[*]})"
             ;;
         off)
@@ -234,7 +246,10 @@ cmd_train_mode() {
             fi
             log_step "train-mode off: starting ${services[*]}"
             dc up -d "${services[@]}"
-            ( umask 077; printf 'off\n' > "$state" )
+            (
+                umask 077
+                printf 'off\n' > "$state"
+            )
             log_success "train-mode off (started: ${services[*]})"
             ;;
         *)

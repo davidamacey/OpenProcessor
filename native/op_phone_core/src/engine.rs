@@ -105,17 +105,14 @@ impl SyncEngine {
             let mut splitter = LineSplitter::new();
             let mut pending: Vec<String> = Vec::new();
             loop {
-                let chunk = match cancel.run(stream.next_chunk()).await? {
-                    Ok(Some(chunk)) => chunk,
-                    // The end of the body, or a connection that broke: both leave a stream that is
-                    // opened again below unless it completed.
-                    Ok(None) | Err(_) => break,
+                let Ok(Some(chunk)) = cancel.run(stream.next_chunk()).await? else {
+                    break;
                 };
                 pending.extend(splitter.push(&chunk)?);
                 while pending.len() >= PAGE_LINES {
                     let page: Vec<String> = pending.drain(..PAGE_LINES).collect();
                     if self.apply(&page, &mut report, cancel).await? {
-                        reset_asked = self.reset_once(reset_asked)?;
+                        reset_asked = Self::reset_once(reset_asked)?;
                         continue 'streams;
                     }
                 }
@@ -124,7 +121,7 @@ impl SyncEngine {
             if !pending.is_empty() {
                 let page = std::mem::take(&mut pending);
                 if self.apply(&page, &mut report, cancel).await? {
-                    reset_asked = self.reset_once(reset_asked)?;
+                    reset_asked = Self::reset_once(reset_asked)?;
                     continue 'streams;
                 }
             }
@@ -193,7 +190,7 @@ impl SyncEngine {
     }
 
     /// A reset was applied: allowed once per run, so a server that keeps asking cannot loop the app.
-    fn reset_once(&self, already: bool) -> Result<bool, SyncError> {
+    fn reset_once(already: bool) -> Result<bool, SyncError> {
         if already {
             return Err(SyncError::ResetLoop);
         }

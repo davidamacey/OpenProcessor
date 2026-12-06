@@ -172,7 +172,7 @@ fn origin_of(value: &str, key: &'static str) -> Result<String, OriginError> {
         ));
     }
     let host = url.host_str().unwrap_or_default();
-    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let port = url.port().map_or_default(|p| format!(":{p}"));
     Ok(format!("{}://{host}{port}", url.scheme()))
 }
 

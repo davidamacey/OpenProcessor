@@ -332,7 +332,7 @@ fn weights_of(
         }
         let total = pairwise_sum(row);
         for v in row.iter_mut() {
-            *v = if total != 0.0 { *v / total } else { 0.0 };
+            *v = if total == 0.0 { 0.0 } else { *v / total };
         }
     }
     Ok(FilterWeights {
@@ -346,7 +346,7 @@ fn weights_of(
 /// One axis's filter packed as the kernels read it (`prep_kernels._weights`):
 /// `first int32[n] | count int32[n] | weights float32[n * kmax]`, little endian, for the `take`
 /// outputs from `left`, with what the caller sizes its scratch from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weights {
     /// The packed little-endian bytes the kernels read.
     pub blob: Vec<u8>,
@@ -509,8 +509,14 @@ mod tests {
             (f.kmax, f.first.as_slice(), f.count.as_slice()),
             (3, [0, 1].as_slice(), [3, 3].as_slice())
         );
-        assert_eq!(f.weights[..3], [0.42857143f32, 0.42857143, 0.14285715]);
-        assert_eq!(f.weights[3..], [0.14285715f32, 0.42857143, 0.42857143]);
+        assert_eq!(
+            f.weights[..3],
+            [0.428_571_43_f32, 0.428_571_43, 0.142_857_15]
+        );
+        assert_eq!(
+            f.weights[3..],
+            [0.142_857_15_f32, 0.428_571_43, 0.428_571_43]
+        );
         let plain = filter_weights(4, 2, false).expect("weights");
         assert_eq!(
             (plain.kmax, plain.first.as_slice()),

@@ -88,7 +88,7 @@ switcher in the top bar, or `/projects`, to create another; see
 
 ## The end-to-end workflow
 
-```
+```text
 /ingest  ->  /workspace (Review and the other views)  ->  /classes  ->  /export  ->  /train  ->  /bakeoff  ->  back to Review
 ```
 

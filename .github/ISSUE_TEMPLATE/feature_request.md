@@ -19,6 +19,7 @@ What you'd like to see happen. If you have an API shape in mind
 Any alternative solutions or workarounds you've tried or considered.
 
 **Scope**
+
 - [ ] Core API (detect/faces/embed/OCR/ingest/query)
 - [ ] Curation subsystem (experimental — `/curation/*`)
 - [ ] Deployment / Docker / infra

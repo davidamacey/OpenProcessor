@@ -5,3 +5,6 @@ allow-unwrap-in-tests = true
 cognitive-complexity-threshold = 15
 too-many-lines-threshold = 100
 too-many-arguments-threshold = 7
+# Product and format names the documentation spells in prose, without backticks
+# (clippy::doc_markdown; the `..` keeps the built-in list).
+doc-valid-idents = ["..", "ExifTool", "OpenCV", "ThumbHash", "GoPro", "TurboJPEG", "KServe", "PhotoKit", "FastAPI", "QuickTime", "CuPy", "PackBits", "ArcFace", "OpenMetrics", "PaddleOCR", "OpenProcessor", "MobileCLIP", "UniFFI", "FFmpeg", "PgBouncer", "PaddleX", "OpenJPEG", "OpenAPI", "MinIO", "InsightFace", "ImageMagick", "PCIe", "LCh"]

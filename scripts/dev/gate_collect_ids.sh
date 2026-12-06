@@ -12,8 +12,8 @@
 set -u
 
 if [[ $# -lt 2 ]]; then
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
-  exit 2
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
 fi
 TIER=$1
 OUT=$2
@@ -21,15 +21,15 @@ shift 2
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 PY=${GATE_PYTHON:-$ROOT/.venv/bin/python}
 mkdir -p "$OUT"
-"$PY" -m pytest --collect-only -q -p no:cacheprovider -o addopts= "$@" >"$OUT/collect_${TIER}.log" 2>&1
+"$PY" -m pytest --collect-only -q -p no:cacheprovider -o addopts= "$@" > "$OUT/collect_${TIER}.log" 2>&1
 RC=$?
 # A node id is the only kind of line with "::"; the summary and warnings are not.
-grep '::' "$OUT/collect_${TIER}.log" >"$OUT/ids_${TIER}.txt" || true
-COUNT=$(wc -l <"$OUT/ids_${TIER}.txt")
-echo "$COUNT" >"$OUT/ids_${TIER}.count"
+grep '::' "$OUT/collect_${TIER}.log" > "$OUT/ids_${TIER}.txt" || true
+COUNT=$(wc -l < "$OUT/ids_${TIER}.txt")
+echo "$COUNT" > "$OUT/ids_${TIER}.count"
 echo "gate_collect_ids: $TIER selects $COUNT tests (pytest exit $RC)"
 if [[ "$COUNT" -eq 0 ]]; then
-  echo "NOT MEASURED: tier $TIER selects zero tests" >&2
-  exit 4
+    echo "NOT MEASURED: tier $TIER selects zero tests" >&2
+    exit 4
 fi
 exit 0

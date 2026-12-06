@@ -391,10 +391,10 @@ pub async fn without_location(
         Err(
             LocationError::LocationRemains(_)
             | LocationError::DetailsRemain(_)
-            | LocationError::ExifTool(ExifToolError::NotCreated),
+            | LocationError::ExifTool(ExifToolError::NotCreated)
+            | LocationError::BadPosition,
         ) => Ok(None),
         Err(LocationError::ExifTool(e)) => Err(TakeError::ExifTool(e)),
-        Err(LocationError::BadPosition) => Ok(None),
     }
 }
 

@@ -16,22 +16,22 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 case "${1:-}" in
-  "") ;;
-  --dry-run)
-    echo "would build the core, run gradle :app:assembleDebug and copy the APK to $OP_RESULTS_DIR"
-    exit 0
-    ;;
-  -h | --help)
-    sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-    exit 0
-    ;;
-  *) die "unknown argument: $1" 2 ;;
+    "") ;;
+    --dry-run)
+        echo "would build the core, run gradle :app:assembleDebug and copy the APK to $OP_RESULTS_DIR"
+        exit 0
+        ;;
+    -h | --help)
+        sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *) die "unknown argument: $1" 2 ;;
 esac
 
 ensure_core
 say "assembleDebug"
 gradle :app:assembleDebug
-apk=$(ls "$ANDROID_DIR"/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1 || true)
+apk=$(ls "$ANDROID_DIR"/app/build/outputs/apk/debug/*.apk 2> /dev/null | head -1 || true)
 [[ -n $apk ]] || die "gradle made no APK under app/build/outputs/apk/debug" 6
 cp -- "$apk" "$OP_RESULTS_DIR/cropwright-debug.apk"
-echo "APK: $OP_RESULTS_DIR/cropwright-debug.apk ($(wc -c <"$OP_RESULTS_DIR/cropwright-debug.apk") bytes)"
+echo "APK: $OP_RESULTS_DIR/cropwright-debug.apk ($(wc -c < "$OP_RESULTS_DIR/cropwright-debug.apk") bytes)"

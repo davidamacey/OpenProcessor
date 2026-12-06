@@ -106,7 +106,7 @@ impl Answer {
         let status = PhotoStatus::parse(&tensors.text("status")?)?;
         let decode_route = DecodeRoute::parse(&tensors.text("decode_route")?)?;
         let branches = branches::parse_states(&tensors.text("branch_status")?)?;
-        let mut answer = Answer {
+        let mut answer = Self {
             status,
             decode_route,
             branches,

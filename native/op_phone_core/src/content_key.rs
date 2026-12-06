@@ -5,6 +5,7 @@
 //! content_key.py`, `content_image_id`); the imohash is `op_local_file::imohash`, the one
 //! golden-tested port of py-imohash 1.1.0, so the phone has no second copy of either.
 
+use std::fmt::Write;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -79,7 +80,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
         .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            out.push_str(&format!("{b:02x}"));
+            let _ = write!(out, "{b:02x}");
             out
         })
 }

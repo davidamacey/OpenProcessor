@@ -162,11 +162,10 @@ pub async fn heartbeat_loop<S: JobStore>(store: Arc<S>, lease: Lease, watch: Lea
                 return;
             }
             failure => {
-                match failure {
-                    Ok(Err(error)) => {
-                        tracing::warn!(job = %lease.job_id, %error, "heartbeat failed");
-                    }
-                    _ => tracing::warn!(job = %lease.job_id, "heartbeat did not answer in time"),
+                if let Ok(Err(error)) = failure {
+                    tracing::warn!(job = %lease.job_id, %error, "heartbeat failed");
+                } else {
+                    tracing::warn!(job = %lease.job_id, "heartbeat did not answer in time");
                 }
                 if !watch.may_write() {
                     watch.note_lost();

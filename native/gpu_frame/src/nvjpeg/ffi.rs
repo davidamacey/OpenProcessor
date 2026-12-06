@@ -71,6 +71,10 @@ type DevFree = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, CudaStream)
 
 /// `nvjpegDevAllocatorV2_t`.
 #[repr(C)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "mirrors the C struct nvjpegDevAllocatorV2_t, whose fields are named so"
+)]
 struct DevAllocatorV2 {
     dev_malloc: DevMalloc,
     dev_free: DevFree,
@@ -79,6 +83,10 @@ struct DevAllocatorV2 {
 
 /// `nvjpegPinnedAllocatorV2_t` (the same callback shapes).
 #[repr(C)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "mirrors the C struct nvjpegPinnedAllocatorV2_t, whose fields are named so"
+)]
 struct PinnedAllocatorV2 {
     pinned_malloc: DevMalloc,
     pinned_free: DevFree,
@@ -176,6 +184,10 @@ fn open(soname: &str, dir: Option<&Path>) -> Result<&'static libloading::Library
 
 /// The library's version (`nvjpegGetProperty` MAJOR, MINOR, PATCH), read before the rest of the
 /// table so a missing symbol can name the version that lacks it.
+#[expect(
+    clippy::tuple_array_conversions,
+    reason = "the three parts are read in a loop into an array and kept as the tuple `version()` returns"
+)]
 fn version_of(lib: &libloading::Library) -> Result<(i32, i32, i32), String> {
     type GetProperty = unsafe extern "C" fn(c_int, *mut c_int) -> Status;
     // SAFETY: the library is leaked (`open`); the signature is the header's.
@@ -235,12 +247,9 @@ unsafe extern "C" fn dev_malloc(
     let raw_stream = stream.cast::<sys::CUstream_st>();
     // SAFETY: the pool is live; nvJPEG passes its stream or the legacy default stream; the
     // allocation is handed to nvJPEG, which frees it once through `dev_free`.
-    let ptr = match unsafe { c.pool.alloc_raw(size.max(1), raw_stream) } {
-        Ok(p) => p,
-        Err(_) => {
-            c.device.give(size);
-            return 1;
-        }
+    let Ok(ptr) = (unsafe { c.pool.alloc_raw(size.max(1), raw_stream) }) else {
+        c.device.give(size);
+        return 1;
     };
     // SAFETY: the stream is the one the allocation was ordered on; waiting makes the memory
     // usable from the lane's own stream too.
@@ -277,7 +286,7 @@ unsafe extern "C" fn dev_free(
             .free_raw(ptr as u64, stream.cast::<sys::CUstream_st>())
     };
     c.device.give(size);
-    if freed.is_ok() { 0 } else { 1 }
+    i32::from(freed.is_err())
 }
 
 /// Pinned host bytes for nvJPEG, counted in the [`ByteCount`].
@@ -323,7 +332,7 @@ unsafe extern "C" fn pinned_free(
         .ctx
         .check("cuMemFreeHost", unsafe { result::free_host(ptr) });
     c.host.sub(size);
-    if freed.is_ok() { 0 } else { 1 }
+    i32::from(freed.is_err())
 }
 
 /// The library, one handle created with the counting allocators, and one decoder per backend.
@@ -342,6 +351,10 @@ pub(crate) struct Shared {
     _counters: Arc<Counters>,
 }
 
+#[expect(
+    clippy::non_send_fields_in_send_ty,
+    reason = "the raw handles are the fields the SAFETY note below covers"
+)]
 // SAFETY: the handle and decoders are shared across threads as documented (handle) and practised
 // (decoders), see above; the boxes are never mutated after creation; the counters are atomics.
 unsafe impl Send for Shared {}
@@ -357,7 +370,7 @@ impl Shared {
         pool: &Arc<MemPool>,
         device: &Arc<ByteCount>,
         host: &Arc<ByteCount>,
-    ) -> Result<Shared, String> {
+    ) -> Result<Self, String> {
         let lib = open(NVJPEG_SONAME, dir)?;
         let version = version_of(lib)?;
         let lacks = |missing: &str| {
@@ -397,14 +410,14 @@ impl Shared {
         check("nvjpegCreateExV2", unsafe {
             (fns.nvjpegCreateExV2)(
                 NVJPEG_BACKEND_DEFAULT,
-                &mut *dev_alloc,
-                &mut *pinned_alloc,
+                &raw mut *dev_alloc,
+                &raw mut *pinned_alloc,
                 NVJPEG_FLAGS_UPSAMPLING_WITH_INTERPOLATION,
-                &mut handle,
+                &raw mut handle,
             )
         })
         .map_err(|e| e.to_string())?;
-        let mut shared = Shared {
+        let mut shared = Self {
             fns,
             enc,
             handle,
@@ -423,7 +436,7 @@ impl Shared {
             // SAFETY: the handle is live; `d` is a valid out-parameter. On failure `shared` is
             // dropped, destroying exactly what was created (null decoders are skipped).
             check("nvjpegDecoderCreate", unsafe {
-                (shared.fns.nvjpegDecoderCreate)(shared.handle, backend.raw(), &mut d)
+                (shared.fns.nvjpegDecoderCreate)(shared.handle, backend.raw(), &raw mut d)
             })
             .map_err(|e| e.to_string())?;
             shared.decoders[i].1 = d;
@@ -493,8 +506,8 @@ unsafe impl Send for LaneObjects {}
 
 impl LaneObjects {
     /// Create a lane's objects; the calling thread must have the context bound.
-    pub(crate) fn new(shared: Arc<Shared>) -> Result<LaneObjects, NvjpegFailure> {
-        let mut lane = LaneObjects {
+    pub(crate) fn new(shared: Arc<Shared>) -> Result<Self, NvjpegFailure> {
+        let mut lane = Self {
             shared,
             states: [ptr::null_mut(); 2],
             pinned: [ptr::null_mut(); 2],
@@ -514,18 +527,22 @@ impl LaneObjects {
                     (f.nvjpegDecoderStateCreate)(
                         sh.handle,
                         sh.decoder(*backend),
-                        &mut lane.states[i],
+                        &raw mut lane.states[i],
                     ),
                 )?;
-                let pinned_alloc = (&*sh.pinned_alloc as *const PinnedAllocatorV2).cast_mut();
+                let pinned_alloc = (&raw const *sh.pinned_alloc).cast_mut();
                 check(
                     "nvjpegBufferPinnedCreateV2",
-                    (f.nvjpegBufferPinnedCreateV2)(sh.handle, pinned_alloc, &mut lane.pinned[i]),
+                    (f.nvjpegBufferPinnedCreateV2)(
+                        sh.handle,
+                        pinned_alloc,
+                        &raw mut lane.pinned[i],
+                    ),
                 )?;
-                let dev_alloc = (&*sh.dev_alloc as *const DevAllocatorV2).cast_mut();
+                let dev_alloc = (&raw const *sh.dev_alloc).cast_mut();
                 check(
                     "nvjpegBufferDeviceCreateV2",
-                    (f.nvjpegBufferDeviceCreateV2)(sh.handle, dev_alloc, &mut lane.device[i]),
+                    (f.nvjpegBufferDeviceCreateV2)(sh.handle, dev_alloc, &raw mut lane.device[i]),
                 )?;
                 check(
                     "nvjpegStateAttachPinnedBuffer",
@@ -538,11 +555,11 @@ impl LaneObjects {
             }
             check(
                 "nvjpegJpegStreamCreate",
-                (f.nvjpegJpegStreamCreate)(sh.handle, &mut lane.stream),
+                (f.nvjpegJpegStreamCreate)(sh.handle, &raw mut lane.stream),
             )?;
             check(
                 "nvjpegDecodeParamsCreate",
-                (f.nvjpegDecodeParamsCreate)(sh.handle, &mut lane.params),
+                (f.nvjpegDecodeParamsCreate)(sh.handle, &raw mut lane.params),
             )?;
             check(
                 "nvjpegDecodeParamsSetOutputFormat",
@@ -574,11 +591,11 @@ impl LaneObjects {
             )?;
             check(
                 "nvjpegJpegStreamGetFrameDimensions",
-                (f.nvjpegJpegStreamGetFrameDimensions)(self.stream, &mut w, &mut h),
+                (f.nvjpegJpegStreamGetFrameDimensions)(self.stream, &raw mut w, &raw mut h),
             )?;
             check(
                 "nvjpegJpegStreamGetComponentsNum",
-                (f.nvjpegJpegStreamGetComponentsNum)(self.stream, &mut n),
+                (f.nvjpegJpegStreamGetComponentsNum)(self.stream, &raw mut n),
             )?;
         }
         Ok(StreamInfo {
@@ -597,7 +614,7 @@ impl LaneObjects {
                 self.shared.decoder(backend),
                 self.stream,
                 self.params,
-                &mut answer,
+                &raw mut answer,
             )
         })?;
         Ok(answer == 0)
@@ -655,7 +672,7 @@ impl LaneObjects {
             )?;
             check(
                 "nvjpegDecodeJpegDevice",
-                (f.nvjpegDecodeJpegDevice)(handle, decoder, state, &mut image, stream),
+                (f.nvjpegDecodeJpegDevice)(handle, decoder, state, &raw mut image, stream),
             )?;
         }
         Ok(())

@@ -98,7 +98,7 @@ stop_spinner() {
     local pid_file="/tmp/spinner_$$_pid"
 
     if [[ -f "$pid_file" ]]; then
-        kill "$(cat "$pid_file")" 2>/dev/null || true
+        kill "$(cat "$pid_file")" 2> /dev/null || true
         rm -f "$pid_file"
     fi
 

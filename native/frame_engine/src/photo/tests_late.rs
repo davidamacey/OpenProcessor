@@ -41,7 +41,7 @@ fn a_conditional_branch_and_what_needs_it_run_late_and_follow_the_detectors_clas
 }
 
 /// A photo's [`Work`] on the fake, with its frame from a decode with no writes.
-async fn late_bed<'a>(
+fn late_bed<'a>(
     b: &'a Bed,
     clock: &'a mut StageClock,
 ) -> (Work<'a, Fake>, Arc<super::fake::Frame>) {
@@ -91,7 +91,7 @@ async fn a_late_round_writes_its_inputs_in_launches_within_the_window_and_releas
         Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
         Arc::clone(&b.flow.metrics),
     );
-    let (mut work, frame) = late_bed(&b, &mut clock).await;
+    let (mut work, frame) = late_bed(&b, &mut clock);
     // five inputs of 1.2 MB in a 4 MiB window: three fit together; with their calls in flight
     // each later input is staged after the photo's oldest call is collected, one at a time
     let calls = (0..5).map(|_| late_call("faces", 1)).collect();
@@ -135,7 +135,7 @@ async fn a_late_conditions_verdict_ends_the_branch_and_what_needs_it() {
         Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
         Arc::clone(&b.flow.metrics),
     );
-    let (mut work, frame) = late_bed(&b, &mut clock).await;
+    let (mut work, frame) = late_bed(&b, &mut clock);
     let late = ["faces", "face_embed"];
     assert_eq!(work.check_conditions(&plan, &late, Some(&[16])), late);
     assert_eq!(
@@ -144,7 +144,7 @@ async fn a_late_conditions_verdict_ends_the_branch_and_what_needs_it() {
     );
     assert_eq!(work.answers.states["faces"], BranchState::NotRun);
     assert_eq!(work.answers.states["face_embed"], BranchState::NotRun);
-    let (mut other, _) = late_bed(&b, &mut clock).await;
+    let (mut other, _) = late_bed(&b, &mut clock);
     assert!(other.check_conditions(&plan, &late, None).is_empty());
     assert_eq!(
         other.answers.states["face_embed"],
@@ -162,7 +162,7 @@ async fn a_late_job_that_fails_fails_the_photo_and_gives_its_slices_back() {
         Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
         Arc::clone(&b.flow.metrics),
     );
-    let (mut work, frame) = late_bed(&b, &mut clock).await;
+    let (mut work, frame) = late_bed(&b, &mut clock);
     let failed = work.late_round1(&frame, vec![late_call("faces", 1)]).await;
     assert!(
         matches!(failed, Err(Stop::Fail(PipelineError::Engine(m))) if m.contains("late kernel"))

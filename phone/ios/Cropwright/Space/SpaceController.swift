@@ -19,18 +19,15 @@ struct KeepAlbumStore {
 struct SpaceLog {
   static let countKey = "freed_count"
   static let bytesKey = "freed_bytes"
-  static let lastKey = "freed_last"
 
   let defaults: UserDefaults
 
   var count: Int { defaults.integer(forKey: Self.countKey) }
   var bytes: UInt64 { UInt64(max(0, defaults.integer(forKey: Self.bytesKey))) }
-  var last: Date? { defaults.object(forKey: Self.lastKey) as? Date }
 
-  func record(count: Int, bytes: UInt64, at date: Date) {
+  func record(count: Int, bytes: UInt64) {
     defaults.set(self.count + count, forKey: Self.countKey)
     defaults.set(Int(self.bytes + bytes), forKey: Self.bytesKey)
-    defaults.set(date, forKey: Self.lastKey)
   }
 }
 
@@ -42,8 +39,6 @@ struct SpaceOffer: Equatable, Sendable {
   var bytes: UInt64 { sizes.values.reduce(0, +) }
   /// Assets kept back because they are in a keep-on-phone album.
   let keptByAlbum: Int
-  /// Assets the server could not prove (queued again or declined).
-  let notProven: Int
 }
 
 /// What the space and delete-sync controllers work with, so a test or stub mode swaps one part.
@@ -148,7 +143,7 @@ final class SpaceController {
       if refs.isEmpty {
         state = .nothing(notProven: notProven)
       } else {
-        let found = SpaceOffer(refs: refs, sizes: sizes, keptByAlbum: keptByAlbum, notProven: notProven)
+        let found = SpaceOffer(refs: refs, sizes: sizes, keptByAlbum: keptByAlbum)
         offer = found
         state = .ready(found)
       }
@@ -169,7 +164,7 @@ final class SpaceController {
       let gone = result.deleted + result.missing
       if !gone.isEmpty { _ = try backup.forget(localRefs: gone) }
       let bytes = result.deleted.reduce(UInt64(0)) { $0 + (offer.sizes[$1] ?? 0) }
-      if !result.deleted.isEmpty { log.record(count: result.deleted.count, bytes: bytes, at: clock()) }
+      if !result.deleted.isEmpty { log.record(count: result.deleted.count, bytes: bytes) }
       self.offer = nil
       state = .done(deleted: result.deleted.count, bytes: bytes, declined: result.declined)
     } catch {

@@ -57,8 +57,7 @@ pub fn region_prefix(card: &str, instance: &str) -> String {
 /// `transport.process_identity`: the host name (the container id under Docker) and the process id.
 pub fn process_identity() -> String {
     let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|h| h.trim().to_owned())
-        .unwrap_or_else(|_| "host".into());
+        .map_or_else(|_| "host".into(), |h| h.trim().to_owned());
     format!("{host}-{}", std::process::id())
 }
 
@@ -177,7 +176,9 @@ fn host_decode_budget(s: &Settings, metrics: &Metrics) -> HostDecodeBudget {
 }
 
 fn new_failure(seen: &StdMutex<Option<String>>, now: Option<String>) -> Option<String> {
-    let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut seen = seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *seen == now {
         return None;
     }
@@ -428,12 +429,11 @@ impl Pipeline for GpuPipeline {
             return;
         };
         let server = gpu.into_server();
-        match Arc::try_unwrap(server) {
-            Ok(server) => {
-                let freed = server.close().await;
-                tracing::info!("region unregistered and freed: {freed}");
-            }
-            Err(_) => tracing::warn!("a call still holds the region: it is left to process exit"),
+        if let Ok(server) = Arc::try_unwrap(server) {
+            let freed = server.close().await;
+            tracing::info!("region unregistered and freed: {freed}");
+        } else {
+            tracing::warn!("a call still holds the region: it is left to process exit");
         }
     }
 }

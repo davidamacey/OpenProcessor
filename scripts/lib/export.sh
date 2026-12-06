@@ -68,7 +68,7 @@ check_triton_container() {
     # G-03: check by compose SERVICE state, not a hardcoded container
     # name -- container_name is now ${COMPOSE_PROJECT_NAME}-triton, which
     # differs on a second isolated stack (or any COMPOSE_PROJECT_NAME).
-    if [[ -z "$(dc ps --status running --services triton-server 2>/dev/null)" ]]; then
+    if [[ -z "$(dc ps --status running --services triton-server 2> /dev/null)" ]]; then
         log_error "triton-server container not running"
         log_info "Start with: docker compose up -d triton-server"
         return 1
@@ -107,7 +107,6 @@ unload_models_for_export() {
     sleep 3
     log_success "Models unloaded"
 }
-
 
 # =============================================================================
 # Batch Export Functions
@@ -277,7 +276,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: YOLO detection"
     step_start=$SECONDS
-    if export_yolo_detection; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_yolo_detection; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("YOLO detection")
     model_times+=("$elapsed")
@@ -286,7 +288,10 @@ export_essential_models() {
     if model_setup_faces_enabled; then
         log_step "Exporting model $((++step_no))/$total: SCRFD face detection"
         step_start=$SECONDS
-        if export_scrfd; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+        if export_scrfd; then model_status+=("OK"); else
+            failed=$((failed + 1))
+            model_status+=("FAIL")
+        fi
         elapsed=$((SECONDS - step_start))
         model_names+=("SCRFD face detection")
         model_times+=("$elapsed")
@@ -294,7 +299,10 @@ export_essential_models() {
 
         log_step "Exporting model $((++step_no))/$total: ArcFace"
         step_start=$SECONDS
-        if export_arcface; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+        if export_arcface; then model_status+=("OK"); else
+            failed=$((failed + 1))
+            model_status+=("FAIL")
+        fi
         elapsed=$((SECONDS - step_start))
         model_names+=("ArcFace embedding")
         model_times+=("$elapsed")
@@ -303,7 +311,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: MobileCLIP image"
     step_start=$SECONDS
-    if export_mobileclip_image; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_mobileclip_image; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("MobileCLIP image encoder")
     model_times+=("$elapsed")
@@ -311,7 +322,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: MobileCLIP text"
     step_start=$SECONDS
-    if export_mobileclip_text; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_mobileclip_text; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("MobileCLIP text encoder")
     model_times+=("$elapsed")
@@ -320,7 +334,10 @@ export_essential_models() {
     # PE-Core backs curation ingest embeddings, search and item scores.
     log_step "Exporting model $((++step_no))/$total: PE-Core image encoder"
     step_start=$SECONDS
-    if export_pe; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_pe; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("PE-Core image encoder")
     model_times+=("$elapsed")
@@ -356,23 +373,23 @@ export_model() {
     local model_name="$1"
 
     case "$model_name" in
-        yolo|yolov11|detection)
+        yolo | yolov11 | detection)
             export_yolo_detection
             ;;
-        face|scrfd|arcface)
+        face | scrfd | arcface)
             if ! model_setup_faces_enabled; then
                 log_error "the face models are off (OP_FACES_ENABLED=false in .env)"
                 return 1
             fi
             if [[ "$model_name" == arcface ]]; then export_arcface; else export_scrfd; fi
             ;;
-        clip-image|mobileclip-image)
+        clip-image | mobileclip-image)
             export_mobileclip_image
             ;;
-        clip-text|mobileclip-text)
+        clip-text | mobileclip-text)
             export_mobileclip_text
             ;;
-        ocr|paddleocr)
+        ocr | paddleocr)
             export_paddleocr
             ;;
         all)

@@ -1,6 +1,7 @@
 //! The client's rules: what is retried, what is not, what a refusal carries, the credential and
 //! the cancel token.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -171,7 +172,7 @@ async fn a_cancelled_call_returns_at_once_instead_of_waiting_for_the_server() {
         failed: 0,
         last_backup_at: None,
         last_error: None,
-        settings: Default::default(),
+        settings: BTreeMap::default(),
     };
     let started = Instant::now();
     let error = client_for(&server.url)

@@ -249,8 +249,8 @@ fn store_error(error: StorageError) -> ItemError {
         StorageError::SizeMismatch { .. } => ErrorKind::Conflict,
         StorageError::Io { source, .. } if is_missing(source) => ErrorKind::NotFound,
         StorageError::Io { .. } => ErrorKind::NotReadable,
-        StorageError::NotFound { .. } => ErrorKind::NotFound,
-        StorageError::Store {
+        StorageError::NotFound { .. }
+        | StorageError::Store {
             source: object_store::Error::NotFound { .. },
             ..
         } => ErrorKind::NotFound,

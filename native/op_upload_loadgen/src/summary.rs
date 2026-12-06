@@ -53,14 +53,14 @@ pub struct Spread {
 }
 
 impl Spread {
-    fn of(mut values: Vec<f64>) -> Spread {
+    fn of(mut values: Vec<f64>) -> Self {
         if values.is_empty() {
-            return Spread::default();
+            return Self::default();
         }
         let mean = values.iter().sum::<f64>() / values.len() as f64;
         let p50 = percentile(&mut values, 50.0);
         let p99 = percentile(&mut values, 99.0);
-        Spread {
+        Self {
             p50,
             p99,
             mean,

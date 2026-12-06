@@ -87,6 +87,10 @@ impl LineSplitter {
 
 /// What a page changed.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per kind of change a page can make; the app reads each on its own"
+)]
 pub struct PageOutcome {
     /// The checkpoint now stored for each kind the page touched, to post to `.../phone/sync/ack`.
     pub acks: Vec<Ack>,

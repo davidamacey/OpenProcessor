@@ -23,10 +23,10 @@ slice = "R11a"
 fixtures = ["projects"]
 # create, list, read, update, delete, archive: the project record. `fixtures` shows the worked example
 paths = [
-  "/curation/projects",
-  "/curation/projects/{project}",
-  "/curation/projects/{project}/archive",
-  "/curation/projects/{project}/unarchive",
+    "/curation/projects",
+    "/curation/projects/{project}",
+    "/curation/projects/{project}/archive",
+    "/curation/projects/{project}/unarchive",
 ]
 
 [[family]]
@@ -35,7 +35,7 @@ contract = "curation"
 slice = "R9"
 # combine several projects into a new one
 paths = [
-  "/curation/projects/combine/*",
+    "/curation/projects/combine/*",
 ]
 
 [[family]]
@@ -44,9 +44,9 @@ contract = "curation"
 slice = "R1c"
 # upload, direct upload, batch, objects, bulk, sources, path lookup, status
 paths = [
-  "/curation/projects/{project}/ingest/*",
-  "/curation/projects/{project}/uploads/*",
-  "/curation/projects/{project}/source_backfill/*",
+    "/curation/projects/{project}/ingest/*",
+    "/curation/projects/{project}/uploads/*",
+    "/curation/projects/{project}/source_backfill/*",
 ]
 
 [[family]]
@@ -55,12 +55,12 @@ contract = "curation"
 slice = "R4"
 # reads of photos, objects, crops, thumbnails, map, table, projection
 paths = [
-  "GET /curation/projects/{project}/crops/*",
-  "/curation/projects/{project}/images/*",
-  "/curation/projects/{project}/library/*",
-  "/curation/projects/{project}/map/*",
-  "/curation/projects/{project}/table/*",
-  "/curation/projects/{project}/viz/*",
+    "GET /curation/projects/{project}/crops/*",
+    "/curation/projects/{project}/images/*",
+    "/curation/projects/{project}/library/*",
+    "/curation/projects/{project}/map/*",
+    "/curation/projects/{project}/table/*",
+    "/curation/projects/{project}/viz/*",
 ]
 
 [[family]]
@@ -69,19 +69,19 @@ contract = "curation"
 slice = "R5"
 # labelling acts, undo, review, classes, counts. Writes on crops are acts; reads on crops are gallery
 paths = [
-  "POST,PUT,PATCH,DELETE /curation/projects/{project}/crops/*",
-  "/curation/projects/{project}/classes/*",
-  "/curation/projects/{project}/class_sources",
-  "/curation/projects/{project}/review/*",
-  "/curation/projects/{project}/label_ops/*",
-  "/curation/projects/{project}/select/*",
-  "/curation/projects/{project}/selection/*",
-  "/curation/projects/{project}/scores/*",
-  "/curation/projects/{project}/stats/*",
-  "/curation/projects/{project}/detections/*",
-  "/curation/projects/{project}/exclude_reasons",
-  "/curation/projects/{project}/next_steps",
-  "/curation/projects/{project}/quality/*",
+    "POST,PUT,PATCH,DELETE /curation/projects/{project}/crops/*",
+    "/curation/projects/{project}/classes/*",
+    "/curation/projects/{project}/class_sources",
+    "/curation/projects/{project}/review/*",
+    "/curation/projects/{project}/label_ops/*",
+    "/curation/projects/{project}/select/*",
+    "/curation/projects/{project}/selection/*",
+    "/curation/projects/{project}/scores/*",
+    "/curation/projects/{project}/stats/*",
+    "/curation/projects/{project}/detections/*",
+    "/curation/projects/{project}/exclude_reasons",
+    "/curation/projects/{project}/next_steps",
+    "/curation/projects/{project}/quality/*",
 ]
 
 [[family]]
@@ -90,7 +90,7 @@ contract = "curation"
 slice = "R5e"
 # privacy audit
 paths = [
-  "/curation/projects/{project}/audit/*",
+    "/curation/projects/{project}/audit/*",
 ]
 
 [[family]]
@@ -98,8 +98,8 @@ name = "search_embedding"
 contract = "curation"
 slice = "R6a"
 paths = [
-  "/curation/projects/{project}/search/*",
-  "/curation/projects/{project}/embedding/*",
+    "/curation/projects/{project}/search/*",
+    "/curation/projects/{project}/embedding/*",
 ]
 
 [[family]]
@@ -107,7 +107,7 @@ name = "near_duplicates"
 contract = "curation"
 slice = "R6b"
 paths = [
-  "/curation/projects/{project}/near_duplicates/*",
+    "/curation/projects/{project}/near_duplicates/*",
 ]
 
 [[family]]
@@ -116,11 +116,11 @@ contract = "curation"
 slice = "R7"
 # the region stage and the text on its boxes; ingest/region_drain is more specific than the ingest prefix
 paths = [
-  "/curation/projects/{project}/regions/*",
-  "/curation/projects/{project}/region_stage/*",
-  "/curation/projects/{project}/identity_text/*",
-  "/curation/projects/{project}/region_text/*",
-  "/curation/projects/{project}/ingest/region_drain",
+    "/curation/projects/{project}/regions/*",
+    "/curation/projects/{project}/region_stage/*",
+    "/curation/projects/{project}/identity_text/*",
+    "/curation/projects/{project}/region_text/*",
+    "/curation/projects/{project}/ingest/region_drain",
 ]
 
 [[family]]
@@ -128,8 +128,8 @@ name = "clusters"
 contract = "curation"
 slice = "R8"
 paths = [
-  "/curation/projects/{project}/clusters/*",
-  "/curation/projects/{project}/cluster/*",
+    "/curation/projects/{project}/clusters/*",
+    "/curation/projects/{project}/cluster/*",
 ]
 
 [[family]]
@@ -138,13 +138,13 @@ contract = "curation"
 slice = "R9"
 # dataset import, export, training, promotion and the models they produce
 paths = [
-  "/curation/projects/{project}/datasets/*",
-  "/curation/projects/{project}/export/*",
-  "/curation/projects/{project}/train/*",
-  "/curation/projects/{project}/models/*",
-  "/curation/projects/{project}/training_cohorts/*",
-  "/curation/projects/{project}/training_set/*",
-  "/curation/projects/{project}/test_holdout/*",
+    "/curation/projects/{project}/datasets/*",
+    "/curation/projects/{project}/export/*",
+    "/curation/projects/{project}/train/*",
+    "/curation/projects/{project}/models/*",
+    "/curation/projects/{project}/training_cohorts/*",
+    "/curation/projects/{project}/training_set/*",
+    "/curation/projects/{project}/test_holdout/*",
 ]
 
 [[family]]
@@ -153,15 +153,15 @@ contract = "curation"
 slice = "R10"
 # the assist loop, open vocabulary, auto-label pipeline, reprocess, probe and the VLM label batch
 paths = [
-  "/curation/projects/{project}/assist/*",
-  "/curation/projects/{project}/assist_loop_presets/*",
-  "/curation/projects/{project}/open_vocab/*",
-  "/curation/projects/{project}/pipeline/*",
-  "/curation/projects/{project}/reprocess/*",
-  "/curation/projects/{project}/probe/*",
-  "/curation/projects/{project}/vlm/label_batch",
-  "/curation/projects/{project}/crops/{crop_id}/reprocess",
-  "/curation/projects/{project}/images/{image_id}/reprocess",
+    "/curation/projects/{project}/assist/*",
+    "/curation/projects/{project}/assist_loop_presets/*",
+    "/curation/projects/{project}/open_vocab/*",
+    "/curation/projects/{project}/pipeline/*",
+    "/curation/projects/{project}/reprocess/*",
+    "/curation/projects/{project}/probe/*",
+    "/curation/projects/{project}/vlm/label_batch",
+    "/curation/projects/{project}/crops/{crop_id}/reprocess",
+    "/curation/projects/{project}/images/{image_id}/reprocess",
 ]
 
 [[family]]
@@ -170,38 +170,38 @@ contract = "curation"
 slice = "R11"
 # configuration documents, the VLM registry, keymap, settings, pause, bake-off, health, about (version, licence, notices), embedding models, ingest config and policy
 paths = [
-  "/curation/projects/{project}/prompt_packs/*",
-  "/curation/projects/{project}/region_profiles/*",
-  "/curation/projects/{project}/ingest_profiles/*",
-  "/curation/projects/{project}/cluster_profiles/*",
-  "/curation/projects/{project}/near_dup_profiles/*",
-  "/curation/projects/{project}/culling_profiles/*",
-  "/curation/projects/{project}/memories_profiles/*",
-  "/curation/projects/{project}/meaning_sets/*",
-  "/curation/serving_profiles/*",
-  "/curation/vlm/*",
-  "/curation/projects/{project}/vlm/endpoints/*",
-  "/curation/projects/{project}/vlm/policy",
-  "/curation/projects/{project}/keymap/*",
-  "/curation/projects/{project}/location_policy",
-  "/curation/projects/{project}/settings",
-  "/curation/projects/{project}/pause",
-  "/curation/projects/{project}/resume",
-  "/curation/projects/{project}/clone_settings",
-  "/curation/projects/{project}/methods",
-  "/curation/projects/{project}/config/*",
-  "/curation/projects/{project}/bakeoff/*",
-  "/curation/projects/{project}/health",
-  "/curation/health",
-  "/curation/system/status",
-  "/curation/about",
-  "/curation/about/*",
-  "/curation/backup",
-  "/curation/backup/*",
-  "/curation/maintenance",
-  "/curation/embedding/models",
-  "/curation/projects/{project}/ingest/config",
-  "/curation/projects/{project}/ingest/policy/*",
+    "/curation/projects/{project}/prompt_packs/*",
+    "/curation/projects/{project}/region_profiles/*",
+    "/curation/projects/{project}/ingest_profiles/*",
+    "/curation/projects/{project}/cluster_profiles/*",
+    "/curation/projects/{project}/near_dup_profiles/*",
+    "/curation/projects/{project}/culling_profiles/*",
+    "/curation/projects/{project}/memories_profiles/*",
+    "/curation/projects/{project}/meaning_sets/*",
+    "/curation/serving_profiles/*",
+    "/curation/vlm/*",
+    "/curation/projects/{project}/vlm/endpoints/*",
+    "/curation/projects/{project}/vlm/policy",
+    "/curation/projects/{project}/keymap/*",
+    "/curation/projects/{project}/location_policy",
+    "/curation/projects/{project}/settings",
+    "/curation/projects/{project}/pause",
+    "/curation/projects/{project}/resume",
+    "/curation/projects/{project}/clone_settings",
+    "/curation/projects/{project}/methods",
+    "/curation/projects/{project}/config/*",
+    "/curation/projects/{project}/bakeoff/*",
+    "/curation/projects/{project}/health",
+    "/curation/health",
+    "/curation/system/status",
+    "/curation/about",
+    "/curation/about/*",
+    "/curation/backup",
+    "/curation/backup/*",
+    "/curation/maintenance",
+    "/curation/embedding/models",
+    "/curation/projects/{project}/ingest/config",
+    "/curation/projects/{project}/ingest/policy/*",
 ]
 
 [[family]]
@@ -211,10 +211,10 @@ slice = "C13"
 # chapter 13: sign-in, sessions, setup links, the person's own account and the admin's people pages;
 # Python keeps them and the front forwards them
 paths = [
-  "/curation/auth/*",
-  "/curation/account",
-  "/curation/account/*",
-  "/curation/admin/*",
+    "/curation/auth/*",
+    "/curation/account",
+    "/curation/account/*",
+    "/curation/admin/*",
 ]
 
 [[family]]
@@ -225,10 +225,10 @@ slice = "C15"
 # the front forwards it; the recipient's album activity (comments and likes) and the token-only unsubscribe
 # link of a share email. The owner's share routes live under the library and belong to gallery
 paths = [
-  "/curation/server/*",
-  "/curation/shared/*",
-  "/curation/s/*",
-  "/curation/notifications/unsubscribe/*",
+    "/curation/server/*",
+    "/curation/shared/*",
+    "/curation/s/*",
+    "/curation/notifications/unsubscribe/*",
 ]
 
 [[family]]
@@ -237,9 +237,9 @@ contract = "curation"
 slice = "R3b"
 # the three event streams, publish and stats; pipeline/events is more specific than the assist pipeline prefix
 paths = [
-  "/curation/events",
-  "/curation/projects/{project}/events/*",
-  "/curation/projects/{project}/pipeline/events",
+    "/curation/events",
+    "/curation/projects/{project}/events/*",
+    "/curation/projects/{project}/pipeline/events",
 ]
 
 [[family]]
@@ -247,8 +247,8 @@ name = "jobs"
 contract = "curation"
 slice = "R3a"
 paths = [
-  "/curation/jobs/*",
-  "/curation/projects/{project}/jobs/*",
+    "/curation/jobs/*",
+    "/curation/projects/{project}/jobs/*",
 ]
 
 [[family]]
@@ -257,16 +257,16 @@ contract = "core"
 slice = "R2a"
 # engine-backed routes; the faces search and identify routes belong to core_store in 18b, split here when core.json shows them
 paths = [
-  "/detect/*",
-  "/v1/detect/*",
-  "/analyze/*",
-  "/v1/analyze/*",
-  "/ocr/*",
-  "/v1/ocr/*",
-  "/embed/*",
-  "/v1/embed/*",
-  "/faces/*",
-  "/v1/faces/*",
+    "/detect/*",
+    "/v1/detect/*",
+    "/analyze/*",
+    "/v1/analyze/*",
+    "/ocr/*",
+    "/v1/ocr/*",
+    "/embed/*",
+    "/v1/embed/*",
+    "/faces/*",
+    "/v1/faces/*",
 ]
 
 [[family]]
@@ -274,17 +274,17 @@ name = "core_store"
 contract = "core"
 slice = "R2b"
 paths = [
-  "/ingest/*",
-  "/v1/ingest/*",
-  "/search/*",
-  "/v1/search/*",
-  "/persons/*",
-  "/v1/persons/*",
-  "/clusters/*",
-  "/v1/clusters/*",
-  "/query/*",
-  "/v1/query/*",
-  "/jobs/*",
+    "/ingest/*",
+    "/v1/ingest/*",
+    "/search/*",
+    "/v1/search/*",
+    "/persons/*",
+    "/v1/persons/*",
+    "/clusters/*",
+    "/v1/clusters/*",
+    "/query/*",
+    "/v1/query/*",
+    "/jobs/*",
 ]
 
 [[family]]
@@ -293,8 +293,8 @@ contract = "core"
 slice = "R2a"
 # listing is R2a, lifecycle and export R11: split when core.json shows them
 paths = [
-  "/models/*",
-  "/v1/models/*",
+    "/models/*",
+    "/v1/models/*",
 ]
 
 [[family]]
@@ -302,10 +302,10 @@ name = "core_health"
 contract = "core"
 slice = "R11"
 paths = [
-  "/health/*",
-  "/",
-  "/live",
-  "/ready",
-  "/metrics",
-  "/connection_pool_info",
+    "/health/*",
+    "/",
+    "/live",
+    "/ready",
+    "/metrics",
+    "/connection_pool_info",
 ]

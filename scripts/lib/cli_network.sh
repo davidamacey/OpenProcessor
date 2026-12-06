@@ -22,7 +22,9 @@ _network_bind() {
     local bind key
     for key in OP_CROPWRIGHT_BIND_ADDRESS OP_UI_BIND_ADDRESS OP_BIND_ADDRESS; do
         bind="$(_env_value "$key")"
-        [[ -n "$bind" ]] && { echo "$bind"; return 0; }
+        [[ -n "$bind" ]] && {
+            echo "$bind"; return 0
+        }
     done
     echo 127.0.0.1
 }
@@ -89,13 +91,15 @@ _network_apply() {
     configure_lan_access "$PROJECT_DIR" "$bind" "$port" "$url" || return 1
     sync_tls_hsts "$PROJECT_DIR"
     # phone-upload is published where the web app is and serves the same certificate: it moves with it.
-    dc up -d --no-deps --force-recreate cropwright phone-upload api api-py || { log_error "could not recreate the web app, the phone upload service and the API"; return 1; }
+    dc up -d --no-deps --force-recreate cropwright phone-upload api api-py || {
+        log_error "could not recreate the web app, the phone upload service and the API"; return 1
+    }
     host="$bind"
     [[ "$bind" == 0.0.0.0 ]] && host=127.0.0.1
     # shellcheck disable=SC2034  # verify_cropwright (cropwright_access.sh) reads OP_CROPWRIGHT_PORT
     OP_CROPWRIGHT_PORT="$port"
     verify_cropwright "$host"
-    if (( ${#fails[@]} )); then
+    if ((${#fails[@]})); then
         printf '  %s\n' "${fails[@]}" >&2
         log_error "the web app did not come up healthy on ${bind}:${port}: ./openprocessor logs cropwright"
         return 1
@@ -108,24 +112,33 @@ _network_apply() {
 _network_lan() {
     local address=0.0.0.0 url="" port lan_addresses
     port="$(_env_value OP_CROPWRIGHT_PORT)"
-    while (( $# )); do
+    while (($#)); do
         case "$1" in
             --address)
                 lan_addresses="$(lan_ipv4_addresses || true)"
-                if [[ -z "${2:-}" ]] || ! grep -qxF -- "$2" <<<"$lan_addresses"; then
-                    log_error "--address must be one of this computer's LAN addresses ($(paste -sd' ' - <<<"$lan_addresses")); ${_NETWORK_USAGE}"
+                if [[ -z "${2:-}" ]] || ! grep -qxF -- "$2" <<< "$lan_addresses"; then
+                    log_error "--address must be one of this computer's LAN addresses ($(paste -sd' ' - <<< "$lan_addresses")); ${_NETWORK_USAGE}"
                     return 2
                 fi
-                address="$2"; OP_LAN_ADDRESS="$2"; shift 2 ;;
+                address="$2"
+                OP_LAN_ADDRESS="$2"; shift 2
+                ;;
             --url)
                 if [[ -z "${2:-}" ]] || ! valid_public_url "$2"; then
                     log_error "--url must be an origin such as https://photos.home.lan:${port:-5184} (no path); ${_NETWORK_USAGE}"
                     return 2
                 fi
-                url="$2"; shift 2 ;;
-            --tls-cert) OP_TLS_CERT_FILE="${2:-}"; shift 2 ;;
-            --tls-key) OP_TLS_KEY_FILE="${2:-}"; shift 2 ;;
-            *) log_error "unknown option '$1'; ${_NETWORK_USAGE}"; return 2 ;;
+                url="$2"; shift 2
+                ;;
+            --tls-cert)
+                OP_TLS_CERT_FILE="${2:-}"; shift 2
+                ;;
+            --tls-key)
+                OP_TLS_KEY_FILE="${2:-}"; shift 2
+                ;;
+            *)
+                log_error "unknown option '$1'; ${_NETWORK_USAGE}"; return 2
+                ;;
         esac
     done
     _network_apply "$address" "$url"
@@ -134,9 +147,24 @@ _network_lan() {
 cmd_network() {
     local sub="${1:-}"
     case "$sub" in
-        status) (( $# == 1 )) || { log_error "$_NETWORK_USAGE"; return 2; }; _network_status ;;
-        lan) shift; _network_lan "$@" ;;
-        local) (( $# == 1 )) || { log_error "$_NETWORK_USAGE"; return 2; }; _network_apply 127.0.0.1 ;;
-        *) log_error "$_NETWORK_USAGE"; return 2 ;;
+        status)
+            (($# == 1)) || {
+                log_error "$_NETWORK_USAGE"; return 2
+            }
+            _network_status
+            ;;
+        lan)
+            shift
+            _network_lan "$@"
+            ;;
+        local)
+            (($# == 1)) || {
+                log_error "$_NETWORK_USAGE"; return 2
+            }
+            _network_apply 127.0.0.1
+            ;;
+        *)
+            log_error "$_NETWORK_USAGE"; return 2
+            ;;
     esac
 }

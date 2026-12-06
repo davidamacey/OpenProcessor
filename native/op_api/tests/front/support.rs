@@ -74,8 +74,7 @@ pub async fn echo(request: Request) -> Response {
     let bytes = body
         .collect()
         .await
-        .map(http_body_util::Collected::to_bytes)
-        .unwrap_or_default();
+        .map_or_default(http_body_util::Collected::to_bytes);
     let mut headers: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, value) in &parts.headers {
         headers
@@ -353,7 +352,7 @@ pub struct Front {
     pub addr: SocketAddr,
     /// The internal listener of the same front, when it was built with [`op_api::build`] by
     /// [`start_front_with`] (it serves the front's own metrics). Stopped with this one.
-    pub internal: Option<Box<Front>>,
+    pub internal: Option<Box<Self>>,
     stop: Option<oneshot::Sender<()>>,
     done: Option<tokio::task::JoinHandle<Stopped>>,
 }
@@ -473,14 +472,13 @@ pub async fn start_front(upstream: SocketAddr, extra: &[(&str, &str)]) -> Front 
 
 /// Start a front from settings, optionally with a router built by the test.
 pub async fn start_front_with(settings: ApiSettings, router: Option<Router>) -> Front {
-    match router {
-        Some(router) => serve_router(&settings, router).await,
-        None => {
-            let built = op_api::build(&settings).await.unwrap();
-            let mut front = serve_router(&settings, built.public).await;
-            front.internal = Some(Box::new(serve_router(&settings, built.internal).await));
-            front
-        }
+    if let Some(router) = router {
+        serve_router(&settings, router).await
+    } else {
+        let built = op_api::build(&settings).await.unwrap();
+        let mut front = serve_router(&settings, built.public).await;
+        front.internal = Some(Box::new(serve_router(&settings, built.internal).await));
+        front
     }
 }
 

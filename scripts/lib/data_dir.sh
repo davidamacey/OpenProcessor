@@ -33,9 +33,13 @@ data_dir_create() {
         return 1
     fi
     for sub in "${DATA_DIR_SUBDIRS[@]}"; do
-        mkdir -p "$dir/$sub" || { log_error "cannot create ${dir}/${sub}"; return 1; }
+        mkdir -p "$dir/$sub" || {
+            log_error "cannot create ${dir}/${sub}"; return 1
+        }
     done
-    mkdir -p "$dir/store/landing" || { log_error "cannot create ${dir}/store/landing"; return 1; }
+    mkdir -p "$dir/store/landing" || {
+        log_error "cannot create ${dir}/store/landing"; return 1
+    }
 }
 
 # data_dir_prepare PROJECT_DIR PROJECT: create the directories, then refuse when they would
@@ -66,9 +70,9 @@ _data_dir_check_owner() {
 data_dir_volume_has_data() {
     local volume="$1" image="$2"
     local volumes
-    volumes="$(docker volume ls -q 2>/dev/null)" || return 1
-    grep -Fxq "$volume" <<<"$volumes" || return 1
-    [[ -n "$(docker run --rm --pull=never -v "${volume}:/v:ro" --entrypoint ls "$image" -A /v 2>/dev/null)" ]]
+    volumes="$(docker volume ls -q 2> /dev/null)" || return 1
+    grep -Fxq "$volume" <<< "$volumes" || return 1
+    [[ -n "$(docker run --rm --pull=never -v "${volume}:/v:ro" --entrypoint ls "$image" -A /v 2> /dev/null)" ]]
 }
 
 # data_dir_refuse_empty_over_volume PROJECT DIR: a named volume of this project holds data and
@@ -77,7 +81,7 @@ data_dir_refuse_empty_over_volume() {
     local project="$1" dir="$2" sub volume image
     local -a stale=()
     for sub in "${DATA_DIR_SUBDIRS[@]}"; do
-        [[ -z "$(ls -A "$dir/$sub" 2>/dev/null)" ]] || continue
+        [[ -z "$(ls -A "$dir/$sub" 2> /dev/null)" ]] || continue
         volume="${project}_${DATA_DIR_VOLUME[$sub]}"
         image="$(_data_dir_image "$sub")"
         [[ -n "$image" ]] || continue
@@ -85,7 +89,7 @@ data_dir_refuse_empty_over_volume() {
             stale+=("$volume -> ${dir}/${sub}")
         fi
     done
-    (( ${#stale[@]} )) || return 0
+    ((${#stale[@]})) || return 0
     log_error "OP_DATA_DIR=${dir} is empty but these Docker volumes already hold data, so the stack would start with empty databases:"
     printf '  %s\n' "${stale[@]}" >&2
     log_error "Nothing was started. Move the data first: stop the stack, copy each volume into its directory, verify, then start."
@@ -97,7 +101,7 @@ data_dir_refuse_empty_over_volume() {
 _data_dir_image() {
     local svc
     case "$1" in postgres) svc=postgres ;; valkey) svc=valkey ;; store) svc=api ;; esac
-    dc config --images "$svc" 2>/dev/null | head -n1
+    dc config --images "$svc" 2> /dev/null | head -n1
 }
 
 # --- rotational detection ------------------------------------------------------------------
@@ -108,29 +112,35 @@ _data_dir_image() {
 _rota_dev() {
     local name="$1" sys="${SYS_ROOT:-/sys}" parent s r result="no" sub
     local base="$sys/class/block/$name"
-    [[ -e "$base" ]] || { echo unknown; return; }
+    [[ -e "$base" ]] || {
+        echo unknown; return
+    }
     if [[ -e "$base/partition" ]]; then
         parent="$(basename "$(dirname "$(readlink -f "$base")")")"
         _rota_dev "$parent"; return
     fi
-    if [[ -d "$base/slaves" ]] && [[ -n "$(ls -A "$base/slaves" 2>/dev/null)" ]]; then
+    if [[ -d "$base/slaves" ]] && [[ -n "$(ls -A "$base/slaves" 2> /dev/null)" ]]; then
         for s in "$base"/slaves/*; do
             sub="$(_rota_dev "$(basename "$s")")"
-            [[ "$sub" == yes ]] && { echo yes; return; }
+            [[ "$sub" == yes ]] && {
+                echo yes; return
+            }
             [[ "$sub" == unknown ]] && result=unknown
         done
         echo "$result"; return
     fi
-    r="$(cat "$base/queue/rotational" 2>/dev/null || true)"
+    r="$(cat "$base/queue/rotational" 2> /dev/null || true)"
     case "$r" in 1) echo yes ;; 0) echo no ;; *) echo unknown ;; esac
 }
 
 storage_rotational() {
     local path="$1" src dev
     while [[ ! -e "$path" && "$path" != / ]]; do path="$(dirname -- "$path")"; done
-    src="$(findmnt -n -o SOURCE --target "$path" 2>/dev/null | head -n1)" || src=""
+    src="$(findmnt -n -o SOURCE --target "$path" 2> /dev/null | head -n1)" || src=""
     src="${src%%\[*}"
-    [[ "$src" == /dev/* ]] || { echo unknown; return; }
+    [[ "$src" == /dev/* ]] || {
+        echo unknown; return
+    }
     dev="$(basename "$(readlink -f "$src")")"
     _rota_dev "$dev"
 }
@@ -159,7 +169,7 @@ storage_check_data_location() {
     if [[ -n "$dir" ]]; then
         storage_warn_if_rotational "$dir" "OP_DATA_DIR"
     else
-        dir="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+        dir="$(docker info --format '{{.DockerRootDir}}' 2> /dev/null || true)"
         [[ -n "$dir" ]] && storage_warn_if_rotational "$dir" "Docker's data root"
     fi
     return 0

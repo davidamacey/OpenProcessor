@@ -32,7 +32,7 @@
 
 # Paths and ports are read by the sourced lib/paddleocr_*.sh functions.
 # shellcheck disable=SC2034
-set -eo pipefail  # Exit on error; propagate pipe failures
+set -eo pipefail # Exit on error; propagate pipe failures
 
 # Colors for output
 RED='\033[0;31m'
@@ -154,7 +154,7 @@ main() {
         clean)
             clean_all
             ;;
-        help|--help|-h)
+        help | --help | -h)
             show_help
             ;;
         *)

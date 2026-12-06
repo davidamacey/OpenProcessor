@@ -110,7 +110,11 @@ final class LibraryHub {
     let forgotten = change.withdrawn
     let everything = change.reset
     let loader = loader
-    Task { await loader.forget(forgotten, everything: everything) }
+    let sharedLoader = sharedLoader
+    Task {
+      await loader.forget(forgotten, everything: everything)
+      await sharedLoader.forget(forgotten)
+    }
   }
 
   /// Read the feed to its end. A failure keeps what the phone holds and says why.

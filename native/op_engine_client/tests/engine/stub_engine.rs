@@ -42,7 +42,7 @@ fn ingest(crop_vectors: CropVectors) -> EnginePlan {
     )
 }
 
-async fn client(stub: &Stub) -> (EngineClient, Arc<Counts>) {
+fn client(stub: &Stub) -> (EngineClient, Arc<Counts>) {
     let counts = Arc::new(Counts::default());
     let client = EngineClient::new(&settings(stub.addr), Some(counts.clone())).unwrap();
     (client, counts)
@@ -51,7 +51,7 @@ async fn client(stub: &Stub) -> (EngineClient, Arc<Counts>) {
 #[tokio::test]
 async fn an_ingested_photo_comes_back_with_its_objects_vectors_and_crops() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let answer = client
         .process(PHOTO, &ingest(CropVectors::Every), None)
         .await
@@ -77,7 +77,7 @@ async fn an_ingested_photo_comes_back_with_its_objects_vectors_and_crops() {
 #[tokio::test]
 async fn a_photo_with_stored_boxes_skips_the_detector_and_may_have_no_box_at_all() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let plan = EnginePlan::stored_boxes_embed(&encoders());
     let boxes = [
         [0.1, 0.1, 0.5, 0.6],
@@ -98,7 +98,7 @@ async fn a_photo_with_stored_boxes_skips_the_detector_and_may_have_no_box_at_all
 #[tokio::test]
 async fn faces_text_and_renditions_come_back_typed() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let plan = EnginePlan {
         branches: BTreeSet::from([Branch::Detect, Branch::Faces, Branch::FaceEmbed, Branch::Ocr]),
         detector: Some(detector()),
@@ -142,7 +142,7 @@ async fn faces_text_and_renditions_come_back_typed() {
 #[tokio::test]
 async fn a_photo_the_engine_cannot_read_is_an_answer_with_a_status() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let plan = ingest(CropVectors::Every);
     let corrupt = client
         .process(b"stub:status=corrupt", &plan, None)
@@ -161,7 +161,7 @@ async fn a_photo_the_engine_cannot_read_is_an_answer_with_a_status() {
 #[tokio::test]
 async fn a_status_the_client_does_not_know_fails_the_photo_loudly() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let error = client
         .process(
             b"stub:status=quarantined",
@@ -177,7 +177,7 @@ async fn a_status_the_client_does_not_know_fails_the_photo_loudly() {
 #[tokio::test]
 async fn the_engines_own_failure_for_a_photo_is_not_sent_again() {
     let stub = Stub::start(None, 8).await;
-    let (client, counts) = client(&stub).await;
+    let (client, counts) = client(&stub);
     let error = client
         .process(b"stub:fail=internal", &ingest(CropVectors::Every), None)
         .await
@@ -202,7 +202,7 @@ async fn the_engines_own_failure_for_a_photo_is_not_sent_again() {
 #[tokio::test]
 async fn an_engine_that_is_down_is_asked_four_times_and_is_unavailable() {
     let stub = Stub::start(None, 8).await;
-    let (client, counts) = client(&stub).await;
+    let (client, counts) = client(&stub);
     for body in [&b"stub:fail=unavailable"[..], b"stub:fail=context_lost"] {
         let error = client
             .process(body, &ingest(CropVectors::Every), None)
@@ -244,7 +244,7 @@ async fn an_overloaded_engine_is_asked_until_the_photos_deadline() {
 #[tokio::test]
 async fn a_plan_the_engine_refuses_is_rejected_and_not_retried() {
     let stub = Stub::start(None, 8).await;
-    let (client, counts) = client(&stub).await;
+    let (client, counts) = client(&stub);
     let error = client
         .process(PHOTO, &EnginePlan::default(), None)
         .await
@@ -265,7 +265,7 @@ async fn the_engine_says_whether_it_is_ready() {
     let flag =
         std::env::temp_dir().join(format!("op_engine_client-{}-not-ready", std::process::id()));
     let stub = Stub::start(Some(flag.clone()), 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let first = client.probe_ready(MODEL).await;
     assert_eq!((first.outcome, first.attempts), (ProbeOutcome::Ready, 1));
     assert!(first.ready());
@@ -324,7 +324,7 @@ async fn photos_beyond_the_in_flight_cap_wait_their_turn() {
         }));
     }
     let mut peak = 0;
-    while !tasks.iter().all(|t| t.is_finished()) {
+    while !tasks.iter().all(tokio::task::JoinHandle::is_finished) {
         peak = peak.max(stub.handle.in_flight());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -364,7 +364,7 @@ async fn a_photo_that_cannot_get_a_permit_before_its_deadline_is_overloaded() {
 #[tokio::test]
 async fn a_plan_with_later_detectors_gets_every_detectors_boxes_and_one_letterbox_row_each() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let mut plan = ingest(CropVectors::Every);
     plan.more_detectors = vec![ExtraDetectorSpec {
         model: "det_b".into(),
@@ -394,7 +394,7 @@ async fn a_plan_with_later_detectors_gets_every_detectors_boxes_and_one_letterbo
 #[tokio::test]
 async fn the_branch_region_answers_one_detection_inside_each_given_box() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let plan = EnginePlan {
         branches: BTreeSet::from([Branch::Region]),
         region_detector: Some(RegionDetectorSpec {
@@ -418,7 +418,7 @@ async fn the_branch_region_answers_one_detection_inside_each_given_box() {
 #[tokio::test]
 async fn the_branch_signals_answers_one_row_of_five_sums_and_needs_no_other_branch() {
     let stub = Stub::start(None, 8).await;
-    let (client, _) = client(&stub).await;
+    let (client, _) = client(&stub);
     let plan = EnginePlan {
         branches: BTreeSet::from([Branch::Signals]),
         ..EnginePlan::default()

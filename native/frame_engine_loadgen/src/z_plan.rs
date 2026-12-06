@@ -119,9 +119,8 @@ impl CropCounts {
     /// # Errors
     ///
     /// Returns `Err` when the text is not a crop-count file, was recorded for another list, or holds a different number of photos than `photos`.
-    pub fn parse(text: &str, list_sha256: &str, photos: usize) -> Result<CropCounts, String> {
-        let counts: CropCounts =
-            serde_json::from_str(text).map_err(|e| format!("crop counts: {e}"))?;
+    pub fn parse(text: &str, list_sha256: &str, photos: usize) -> Result<Self, String> {
+        let counts: Self = serde_json::from_str(text).map_err(|e| format!("crop counts: {e}"))?;
         if counts.list_sha256 != list_sha256 {
             return Err(format!(
                 "crop counts were recorded for list {} but the list is {}",

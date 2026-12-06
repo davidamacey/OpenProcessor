@@ -16,20 +16,20 @@ pub enum Backend {
 
 impl Backend {
     /// The order of attempt.
-    pub const ORDER: [Backend; 2] = [Backend::GpuHybrid, Backend::Hybrid];
+    pub const ORDER: [Self; 2] = [Self::GpuHybrid, Self::Hybrid];
 
     pub(crate) fn raw(self) -> c_int {
         match self {
-            Backend::Hybrid => 1,
-            Backend::GpuHybrid => 2,
+            Self::Hybrid => 1,
+            Self::GpuHybrid => 2,
         }
     }
 
     /// The name the Python engine reports (`gpu_hybrid`, `hybrid`).
     pub fn name(self) -> &'static str {
         match self {
-            Backend::GpuHybrid => "gpu_hybrid",
-            Backend::Hybrid => "hybrid",
+            Self::GpuHybrid => "gpu_hybrid",
+            Self::Hybrid => "hybrid",
         }
     }
 }
@@ -40,7 +40,7 @@ pub struct NvjpegStatus(pub i32);
 
 impl NvjpegStatus {
     /// `NVJPEG_STATUS_ALLOCATOR_FAILURE`: the photo answers `gpu_memory` (`prep_budget.py`).
-    pub const ALLOCATOR_FAILURE: NvjpegStatus = NvjpegStatus(5);
+    pub const ALLOCATOR_FAILURE: Self = Self(5);
 
     /// The header's name of the status.
     pub fn name(self) -> &'static str {

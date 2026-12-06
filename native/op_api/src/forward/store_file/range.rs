@@ -86,6 +86,10 @@ mod tests {
         HeaderValue::from_str(text).unwrap()
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "`parse` returns an `Option`, and every case compares against one"
+    )]
     fn span(start: u64, end_inclusive: Option<u64>) -> Option<ByteRange> {
         Some(ByteRange::Span {
             start,

@@ -22,11 +22,11 @@ host_memory_mb() {
     local mb="${OP_HOST_MEM_MB:-}"
     if [[ ! "$mb" =~ ^[0-9]+$ ]]; then
         local kb
-        kb="$(awk '/^MemTotal:/ {print $2}' "${OP_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+        kb="$(awk '/^MemTotal:/ {print $2}' "${OP_MEMINFO:-/proc/meminfo}" 2> /dev/null)"
         [[ "$kb" =~ ^[0-9]+$ ]] || return 1
-        mb=$(( kb / 1024 ))
+        mb=$((kb / 1024))
     fi
-    (( mb >= 1 )) || return 1
+    ((mb >= 1)) || return 1
     echo "$mb"
 }
 
@@ -43,16 +43,16 @@ host_memory_mb() {
 postgres_memory_for_host() {
     local host limit work
     host="$(host_memory_mb)" || return 1
-    limit=$(( host / 4 ))
-    (( limit < 2048 )) && limit=2048
-    (( limit > 65536 )) && limit=65536
+    limit=$((host / 4))
+    ((limit < 2048)) && limit=2048
+    ((limit > 65536)) && limit=65536
     work=16
-    (( limit >= 16384 )) && work=32
-    local maintenance=$(( limit / 16 ))
-    (( maintenance > 1024 )) && maintenance=1024
+    ((limit >= 16384)) && work=32
+    local maintenance=$((limit / 16))
+    ((maintenance > 1024)) && maintenance=1024
     echo "OP_PG_MEM_LIMIT=${limit}m"
-    echo "OP_PG_SHARED_BUFFERS=$(( limit / 4 ))MB"
-    echo "OP_PG_EFFECTIVE_CACHE_SIZE=$(( limit * 3 / 4 ))MB"
+    echo "OP_PG_SHARED_BUFFERS=$((limit / 4))MB"
+    echo "OP_PG_EFFECTIVE_CACHE_SIZE=$((limit * 3 / 4))MB"
     echo "OP_PG_MAINTENANCE_WORK_MEM=${maintenance}MB"
     echo "OP_PG_WORK_MEM=${work}MB"
 }
@@ -62,9 +62,13 @@ postgres_memory_for_host() {
 # read.
 host_sizing_defaults() {
     local workers pg line
-    workers="$(api_workers_for_host)" || { log_error "could not read the CPU count (nproc)"; return 1; }
+    workers="$(api_workers_for_host)" || {
+        log_error "could not read the CPU count (nproc)"; return 1
+    }
     env_set_default API_WORKERS "$workers"
-    pg="$(postgres_memory_for_host)" || { log_error "could not read the host memory (MemTotal)"; return 1; }
+    pg="$(postgres_memory_for_host)" || {
+        log_error "could not read the host memory (MemTotal)"; return 1
+    }
     while IFS= read -r line; do
         env_set_default "${line%%=*}" "${line#*=}"
     done <<< "$pg"

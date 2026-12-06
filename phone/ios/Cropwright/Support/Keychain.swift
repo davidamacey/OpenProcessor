@@ -9,6 +9,7 @@ protocol SecretStore {
 }
 
 struct KeychainError: Error, Equatable {
+  // periphery:ignore - the OSStatus is what a debugger or a crash report shows of the error
   let status: OSStatus
 }
 
@@ -62,6 +63,7 @@ struct KeychainStore: SecretStore {
     SecItemDelete(query(account) as CFDictionary)
   }
 
+  // periphery:ignore - called by KeychainStoreTests only, which scans without the test targets
   /// The accessibility class stored with an item (for the test that proves the class).
   func accessibility(of account: String) -> String? {
     var query = query(account)

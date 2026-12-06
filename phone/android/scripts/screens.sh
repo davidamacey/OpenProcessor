@@ -15,18 +15,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ONLY=""
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --only)
-      ONLY=${2:?--only needs a prefix}
-      shift
-      ;;
-    -h | --help)
-      sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *) die "unknown argument: $1" 2 ;;
-  esac
-  shift
+    case "$1" in
+        --only)
+            ONLY=${2:?--only needs a prefix}
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) die "unknown argument: $1" 2 ;;
+    esac
+    shift
 done
 ensure_core
 
@@ -39,12 +39,12 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 count=0
 while IFS= read -r -d '' png; do
-  name=$(basename "$png")
-  [[ -z $ONLY || $name == "$ONLY"* ]] || continue
-  # <State>_<size>_<hash>_0.png -> <State>_<size>.png
-  clean=$(echo "$name" | sed -E 's/_[0-9a-f]{8}_[0-9]+\.png$/.png/')
-  cp "$png" "$OUT/$clean"
-  count=$((count + 1))
+    name=$(basename "$png")
+    [[ -z $ONLY || $name == "$ONLY"* ]] || continue
+    # <State>_<size>_<hash>_0.png -> <State>_<size>.png
+    clean=$(echo "$name" | sed -E 's/_[0-9a-f]{8}_[0-9]+\.png$/.png/')
+    cp "$png" "$OUT/$clean"
+    count=$((count + 1))
 done < <(find "$ANDROID_DIR/app/src/screenshotTestDefaultDebug/reference" -name '*.png' -print0)
 echo "screenshots: $count" | tee "$OP_RESULTS_DIR/screens-summary.txt"
 [[ $count -gt 0 ]] || die "no screenshots were made" 7

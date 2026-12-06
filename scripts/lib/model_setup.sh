@@ -28,7 +28,7 @@ _MODEL_SETUP_SH_LOADED=1
 
 # Logging: reuse the caller's log_* if it has them (the installer defines
 # its own self-contained set); otherwise load the repo's colors.sh.
-if ! declare -F log_info >/dev/null 2>&1; then
+if ! declare -F log_info > /dev/null 2>&1; then
     # shellcheck source=colors.sh
     source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/colors.sh"
 fi
@@ -50,7 +50,9 @@ model_setup_redact() {
 # Prints one of: transient | permanent:<why> | unknown
 classify_failure() {
     local logfile="$1"
-    [[ -f "$logfile" ]] || { echo "unknown"; return 0; }
+    [[ -f "$logfile" ]] || {
+        echo "unknown"; return 0
+    }
 
     # Permanent, checked first: no point retrying these.
     if grep -qE 'ModuleNotFoundError' "$logfile"; then
@@ -90,21 +92,29 @@ classify_failure() {
 permanent_hint() {
     case "$1" in
         permanent:stale_image)
-            echo "image is stale or wrong; run 'openprocessor repair --images'" ;;
+            echo "image is stale or wrong; run 'openprocessor repair --images'"
+            ;;
         permanent:gated)
-            echo "token or license issue: accept the model's license and re-check the token" ;;
+            echo "token or license issue: accept the model's license and re-check the token"
+            ;;
         permanent:disk)
-            echo "no space left on the install filesystem" ;;
+            echo "no space left on the install filesystem"
+            ;;
         permanent:oom)
-            echo "out of GPU memory (the build card also holds loaded Triton engines); free the card, move Triton with --gpu-plan triton=N, or rebuild with './openprocessor models repair --build-target small' (2 GB workspace, half the max batch)" ;;
+            echo "out of GPU memory (the build card also holds loaded Triton engines); free the card, move Triton with --gpu-plan triton=N, or rebuild with './openprocessor models repair --build-target small' (2 GB workspace, half the max batch)"
+            ;;
         *)
-            echo "" ;;
+            echo ""
+            ;;
     esac
 }
 
 _model_setup_logdir() {
     local d="${MODEL_SETUP_LOGDIR:-${OP_DIR:?OP_DIR not set}/.install/logs}"
-    ( umask 077; mkdir -p "$d" )
+    (
+        umask 077
+        mkdir -p "$d"
+    )
     chmod 700 "$d"
     printf '%s\n' "$d"
 }
@@ -131,10 +141,13 @@ retry_step() {
     local attempt=1 last_rc=1 cls sleep_s
     local backoffs=(15 45)
 
-    while (( attempt <= max )); do
+    while ((attempt <= max)); do
         # `if` keeps errexit out of play without touching the caller's
         # shell options; PIPESTATUS[0] is the step's own exit code.
-        if ( umask 077; "$@" 2>&1 | model_setup_redact > "$logfile"; exit "${PIPESTATUS[0]}" ); then
+        if (
+            umask 077
+            "$@" 2>&1 | model_setup_redact > "$logfile"; exit "${PIPESTATUS[0]}"
+        ); then
             log_success "step ${name}: ok (attempt ${attempt})"
             return 0
         else
@@ -147,18 +160,18 @@ retry_step() {
             log_error "step ${name}: permanent failure (${cls#permanent:}): $(permanent_hint "$cls")"
             return "$last_rc"
         fi
-        if [[ "$cls" == "unknown" ]] && (( attempt >= 2 )); then
+        if [[ "$cls" == "unknown" ]] && ((attempt >= 2)); then
             log_error "step ${name}: unknown failure, no more retries (log: ${logfile})"
             return "$last_rc"
         fi
-        if (( attempt >= max )); then
+        if ((attempt >= max)); then
             log_error "step ${name}: exhausted ${max} attempts (log: ${logfile})"
             return "$last_rc"
         fi
 
         sleep_s="${backoffs[$((attempt - 1))]:-45}"
         log_warn "step ${name}: ${cls} failure (attempt ${attempt}/${max}), retrying in ${sleep_s}s"
-        if declare -F wait_for_gpu_memory >/dev/null 2>&1; then
+        if declare -F wait_for_gpu_memory > /dev/null 2>&1; then
             wait_for_gpu_memory || true
         fi
         sleep "$sleep_s"
@@ -180,7 +193,7 @@ _ms_triton_url() {
 
 # triton_model_ready NAME
 triton_model_ready() {
-    curl -fsS --max-time 5 "$(_ms_triton_url)/v2/models/${1}/ready" >/dev/null 2>&1
+    curl -fsS --max-time 5 "$(_ms_triton_url)/v2/models/${1}/ready" > /dev/null 2>&1
 }
 
 # triton_load_and_wait NAME [TIMEOUT_S] [strict]
@@ -198,15 +211,15 @@ triton_load_and_wait() {
         return 1
     }
     code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 -X POST \
-        "$(_ms_triton_url)/v2/repository/models/${name}/load" 2>/dev/null)" || rc=$?
-    if (( rc != 0 || code >= 400 )); then
+        "$(_ms_triton_url)/v2/repository/models/${name}/load" 2> /dev/null)" || rc=$?
+    if ((rc != 0 || code >= 400)); then
         if [[ "$strict" == strict ]]; then
-            (( rc == 0 )) && return 1
-            (( rc == 28 )) || return 2
+            ((rc == 0)) && return 1
+            ((rc == 28)) || return 2
         fi
         log_warn "load request for ${name} was rejected; waiting for READY anyway"
     fi
-    while (( waited < timeout )); do
+    while ((waited < timeout)); do
         if triton_model_ready "$name"; then
             return 0
         fi
@@ -308,7 +321,9 @@ _ms_pe_uint8_prepare() {
         "/app/models/${model}.build.u8.onnx" $_MS_PE_NORMALIZE \
         && _ms_export python /app/export/check_input_dtype.py \
             "/app/models/${model}.build.u8.onnx" "/app/models/${model}/config.pbtxt" \
-        || { log_error "${model}: the engine input would not match config.pbtxt; Triton would refuse to load it"; return 1; }
+        || {
+            log_error "${model}: the engine input would not match config.pbtxt; Triton would refuse to load it"; return 1
+        }
 }
 
 # _ms_config_input_dtype MODEL: the input datatype (UINT8, FP32, ...) the shipped
@@ -374,15 +389,21 @@ _ms_pe_build_engine() {
     _ms_export mkdir -p "/app/models/${model}/1"
     if { _ms_export python /app/export/trt_utils.py "/app/${onnx_rel}" "/app/models/${build}.onnx" \
         && _ms_pe_uint8_prepare "$model" \
-        && _ms_pe_build_plan "$model" "${build}.u8.onnx"; } >"$raw" 2>&1; then
-        ( umask 077; model_setup_redact < "$raw" > "$attempt_log" )
+        && _ms_pe_build_plan "$model" "${build}.u8.onnx"; } > "$raw" 2>&1; then
+        (
+            umask 077
+            model_setup_redact < "$raw" > "$attempt_log"
+        )
         rm -f "$raw"
         cat "$attempt_log"
         _ms_export rm -f "/app/models/${build}.onnx" "/app/models/${build}.u8.onnx"
         _ms_record_precision "$model" fp16 "" "$onnx_rel" "$(_ms_pe_flags "$model")"
         return 0
     fi
-    ( umask 077; model_setup_redact < "$raw" > "$attempt_log" )
+    (
+        umask 077
+        model_setup_redact < "$raw" > "$attempt_log"
+    )
     rm -f "$raw"
     cat "$attempt_log"
     reason="$(grep -m1 -E 'bake_fp16_onnx failed|\[E\]|Error' "$attempt_log" | cut -c1-300)"
@@ -507,7 +528,7 @@ _ms_retry3() {
 # engine is named with the command that rebuilds it. Returns 1 otherwise, and the failure stands.
 _ms_keep_old_engines() {
     local group="$1" refresh="$2" secs="$3" m model onnx_rel why
-    (( refresh == 1 )) || return 1
+    ((refresh == 1)) || return 1
     for m in $(model_setup_group_models "$group"); do
         triton_model_ready "$m" || return 1
     done
@@ -587,8 +608,8 @@ model_setup_restart_triton_fallback() {
     local api_port="${1:-${API_PORT:-4603}}" waited=0
     log_warn "falling back to a Triton restart after a failed load"
     dc restart triton-server || return 1
-    while (( waited < 180 )); do
-        if curl -fsS --max-time 5 "$(_ms_triton_url)/v2/health/ready" >/dev/null 2>&1; then
+    while ((waited < 180)); do
+        if curl -fsS --max-time 5 "$(_ms_triton_url)/v2/health/ready" > /dev/null 2>&1; then
             break
         fi
         sleep 3
@@ -596,7 +617,7 @@ model_setup_restart_triton_fallback() {
     done
     curl -fsS --max-time 30 -X POST \
         "http://${OP_HEALTH_HOST:-127.0.0.1}:${api_port}/curation/projects/${OP_CURATION_PROJECT:-default}/train/reload_promoted" \
-        >/dev/null 2>&1 || true
+        > /dev/null 2>&1 || true
     return 0
 }
 
@@ -620,7 +641,7 @@ model_setup_run_groups() {
     else
         mapfile -t groups < <(model_setup_groups_for_tiers "$tiers")
         # mapfile hides the substitution's status; a malformed switch must stop the run.
-        model_setup_faces_enabled || (( $? == 1 )) || return 2
+        model_setup_faces_enabled || (($? == 1)) || return 2
     fi
     for g in "${groups[@]}"; do
         if model_setup_run_group "$g"; then
@@ -628,9 +649,9 @@ model_setup_run_groups() {
         else
             rc=$?
         fi
-        if (( rc == 3 )); then
+        if ((rc == 3)); then
             load_failed+=("$g")
-        elif (( rc == 4 )); then
+        elif ((rc == 4)); then
             MODEL_SETUP_STALE_GROUPS+="${MODEL_SETUP_STALE_GROUPS:+ }${g}"
         else
             failed+=("$g")
@@ -642,14 +663,14 @@ model_setup_run_groups() {
         fi
     done
 
-    if (( ${#load_failed[@]} > 0 )) && [[ "${OP_DRY_RUN:-0}" != "1" ]]; then
+    if ((${#load_failed[@]} > 0)) && [[ "${OP_DRY_RUN:-0}" != "1" ]]; then
         model_setup_restart_triton_fallback "${API_PORT:-4603}" || true
         for g in "${load_failed[@]}"; do
             local m ok=1
             for m in $(model_setup_group_models "$g"); do
                 triton_load_and_wait "$m" 120 || ok=0
             done
-            if (( ok == 1 )); then
+            if ((ok == 1)); then
                 if _ms_warn_if_degraded "$g"; then
                     _ms_record "$g" degraded 0
                 else
@@ -673,7 +694,7 @@ model_setup_run_groups() {
 # and the network. A data set that is already loaded is left alone unless --force. Exit 1 means
 # "places: not loaded" (no network, or files that are not GeoNames).
 model_setup_places() {
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.library.install_places "$@" </dev/null
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.library.install_places "$@" < /dev/null
 }
 
 # model_setup_sample_coco [--full]

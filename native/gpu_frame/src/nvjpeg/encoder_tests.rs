@@ -15,7 +15,7 @@ thread_local! {
 fn note(call: &'static str, detail: String) -> c_int {
     LOG.with(|l| {
         l.borrow_mut()
-            .push(format!("{call} {detail}").trim_end().to_owned())
+            .push(format!("{call} {detail}").trim_end().to_owned());
     });
     FAIL.with(|f| match *f.borrow() {
         Some((name, status)) if name == call => status,

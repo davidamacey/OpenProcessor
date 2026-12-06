@@ -43,11 +43,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; BOLD='\033[1m'; NC='\033[0m'
-log()  { echo -e "${BLUE}[release]${NC} $*" >&2; }
-ok()   { echo -e "${GREEN}[release] OK${NC} $*" >&2; }
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+BOLD='\033[1m'
+NC='\033[0m'
+log() { echo -e "${BLUE}[release]${NC} $*" >&2; }
+ok() { echo -e "${GREEN}[release] OK${NC} $*" >&2; }
 warn() { echo -e "${YELLOW}[release] !${NC} $*" >&2; }
-err()  { echo -e "${RED}${BOLD}[release] X${NC} $*" >&2; }
+err() { echo -e "${RED}${BOLD}[release] X${NC} $*" >&2; }
 
 EXIT_GATE=1
 EXIT_MISUSE=2
@@ -87,18 +92,18 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE=""            # "dry-run" or "push"
+MODE="" # "dry-run" or "push"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
-SCAN_SEVERITY="CRITICAL"   # the gate
+SCAN_SEVERITY="CRITICAL" # the gate
 REPORT_DIR=""
-OS_REFRESH=""      # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
+OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
-    cat >&2 <<'EOF'
+    cat >&2 << 'EOF'
 Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
                              [--scan-severity LIST] [--report-dir DIR] [--os-refresh VALUE]
@@ -121,27 +126,61 @@ A build of every image (no --only) also checks each image's size against scripts
 EOF
 }
 
-[[ $# -eq 0 ]] && { usage; exit "$EXIT_MISUSE"; }
+[[ $# -eq 0 ]] && {
+    usage; exit "$EXIT_MISUSE"
+}
 
-while (( $# > 0 )); do
+while (($# > 0)); do
     case "$1" in
-        --dry-run) MODE="dry-run"; shift ;;
-        --push) MODE="push"; shift ;;
-        --only) ONLY="$2"; shift 2 ;;
-        --version) VERSION_OVERRIDE="$2"; shift 2 ;;
-        --namespace) OP_IMAGE_NAMESPACE="$2"; shift 2 ;;
-        --allow-dirty) ALLOW_DIRTY=true; shift ;;
-        --rev) BUILD_REV="$2"; shift 2 ;;
-        --local-tag-suffix) LOCAL_TAG_SUFFIX="$2"; shift 2 ;;
-        --scan-severity) SCAN_SEVERITY="$2"; shift 2 ;;
-        --report-dir) REPORT_DIR="$2"; shift 2 ;;
-        --os-refresh) OS_REFRESH="${2-}"; [[ -n "$OS_REFRESH" ]] || { err "--os-refresh needs a non-empty value"; exit "$EXIT_MISUSE"; }; shift 2 ;;
-        -h|--help) usage; exit 0 ;;
-        *) err "unknown option: $1"; usage; exit "$EXIT_MISUSE" ;;
+        --dry-run)
+            MODE="dry-run"; shift
+            ;;
+        --push)
+            MODE="push"; shift
+            ;;
+        --only)
+            ONLY="$2"; shift 2
+            ;;
+        --version)
+            VERSION_OVERRIDE="$2"; shift 2
+            ;;
+        --namespace)
+            OP_IMAGE_NAMESPACE="$2"; shift 2
+            ;;
+        --allow-dirty)
+            ALLOW_DIRTY=true; shift
+            ;;
+        --rev)
+            BUILD_REV="$2"; shift 2
+            ;;
+        --local-tag-suffix)
+            LOCAL_TAG_SUFFIX="$2"; shift 2
+            ;;
+        --scan-severity)
+            SCAN_SEVERITY="$2"; shift 2
+            ;;
+        --report-dir)
+            REPORT_DIR="$2"; shift 2
+            ;;
+        --os-refresh)
+            OS_REFRESH="${2-}"
+            [[ -n "$OS_REFRESH" ]] || {
+                err "--os-refresh needs a non-empty value"; exit "$EXIT_MISUSE"
+            }; shift 2
+            ;;
+        -h | --help)
+            usage; exit 0
+            ;;
+        *)
+            err "unknown option: $1"
+            usage; exit "$EXIT_MISUSE"
+            ;;
     esac
 done
 
-[[ -n "$MODE" ]] || { err "one of --dry-run or --push is required"; exit "$EXIT_MISUSE"; }
+[[ -n "$MODE" ]] || {
+    err "one of --dry-run or --push is required"; exit "$EXIT_MISUSE"
+}
 OS_REFRESH="${OS_REFRESH:-$(date -u +%Y-%m-%d)}"
 # --scan-severity may widen the gate for a push, never drop CRITICAL from it.
 if [[ "$MODE" == push && ",${SCAN_SEVERITY}," != *",CRITICAL,"* ]]; then
@@ -152,7 +191,9 @@ fi
 if [[ -n "$ONLY" ]]; then
     IFS=',' read -r -a SERVICES <<< "$ONLY"
     for svc in "${SERVICES[@]}"; do
-        [[ -n "${IMAGE_SPECS[$svc]:-}" ]] || { err "unknown service in --only: $svc"; exit "$EXIT_MISUSE"; }
+        [[ -n "${IMAGE_SPECS[$svc]:-}" ]] || {
+            err "unknown service in --only: $svc"; exit "$EXIT_MISUSE"
+        }
     done
 else
     read -r -a SERVICES <<< "$ALL_SERVICES"
@@ -161,7 +202,9 @@ fi
 # ── version / preflight ─────────────────────────────────────────────────────
 
 VERSION_FILE="$REPO_ROOT/VERSION"
-[[ -f "$VERSION_FILE" ]] || { err "no VERSION file at $VERSION_FILE"; exit "$EXIT_PRECONDITION"; }
+[[ -f "$VERSION_FILE" ]] || {
+    err "no VERSION file at $VERSION_FILE"; exit "$EXIT_PRECONDITION"
+}
 FILE_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
 
 if [[ -n "$VERSION_OVERRIDE" ]]; then
@@ -185,7 +228,7 @@ if [[ "$MODE" == "push" && "$ALLOW_DIRTY" != true ]]; then
         exit "$EXIT_GATE"
     fi
     tag="v$VERSION"
-    if git -C "$REPO_ROOT" rev-parse "$tag" >/dev/null 2>&1; then
+    if git -C "$REPO_ROOT" rev-parse "$tag" > /dev/null 2>&1; then
         head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
         tag_sha="$(git -C "$REPO_ROOT" rev-parse "${tag}^{commit}")"
         if [[ "$head_sha" != "$tag_sha" ]]; then
@@ -196,7 +239,7 @@ if [[ "$MODE" == "push" && "$ALLOW_DIRTY" != true ]]; then
 fi
 
 # The build context is the committed tree at BUILD_REV, never the working directory.
-BUILD_COMMIT="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "${BUILD_REV}^{commit}" 2>/dev/null || true)"
+BUILD_COMMIT="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "${BUILD_REV}^{commit}" 2> /dev/null || true)"
 if [[ -z "$BUILD_COMMIT" ]]; then
     err "'$BUILD_REV' is not a committed revision; refusing to build"
     exit "$EXIT_GATE"
@@ -207,19 +250,23 @@ BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 log "version=$VERSION namespace=$OP_IMAGE_NAMESPACE mode=$MODE services=${SERVICES[*]}"
 log "OS_PACKAGES_REFRESH=$OS_REFRESH (a new value re-runs each image's OS package upgrade)"
 
-command -v "$DOCKER_BIN" >/dev/null 2>&1 || { err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"; }
+command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
+    err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
+}
 
 EXPORT_DIR="$(mktemp -d)"
 trap 'rm -rf "$EXPORT_DIR"' EXIT
 git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
-    || { err "could not export $BUILD_REV from the repository"; exit "$EXIT_GATE"; }
+    || {
+        err "could not export $BUILD_REV from the repository"; exit "$EXIT_GATE"
+    }
 log "build context: committed tree ${BUILD_COMMIT:0:12} exported to $EXPORT_DIR"
-if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]]; then
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2> /dev/null)" ]]; then
     warn "worktree has uncommitted or untracked changes; they are NOT in the build context"
 fi
 
 HAVE_TRIVY=true
-if ! command -v "$TRIVY_BIN" >/dev/null 2>&1; then
+if ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
     if [[ "$MODE" == "push" ]]; then
         err "$TRIVY_BIN not found: a push is never made without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
@@ -316,7 +363,9 @@ audit_image() {
         --rev "$BUILD_COMMIT" \
         "${target_args[@]}" \
         --docker-bin "$DOCKER_BIN" \
-        --allowlist "$SCRIPT_DIR/image_audit_allowlist.txt" || { err "image audit failed for $svc; nothing will be pushed"; return 1; }
+        --allowlist "$SCRIPT_DIR/image_audit_allowlist.txt" || {
+            err "image audit failed for $svc; nothing will be pushed"; return 1
+        }
     ok "audit clean: $svc"
 }
 
@@ -326,7 +375,9 @@ smoke_cropwright() {
     local tag="$1"
     log "smoke-testing cropwright ($tag): entrypoint render + nginx -t per config variant"
     DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_cropwright_nginx.sh" "$tag" \
-        || { err "nginx rejects a Cropwright config variant; nothing will be pushed"; return 1; }
+        || {
+            err "nginx rejects a Cropwright config variant; nothing will be pushed"; return 1
+        }
     ok "smoke clean: cropwright"
 }
 
@@ -336,7 +387,9 @@ smoke_binaries() {
     local check="$1" tag="$2"
     log "smoke-testing $check ($tag)"
     DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_image_binaries.sh" "$check" "$tag" \
-        || { err "$check failed for $tag; nothing will be pushed"; return 1; }
+        || {
+            err "$check failed for $tag; nothing will be pushed"; return 1
+        }
     ok "smoke clean: $check"
 }
 
@@ -363,9 +416,15 @@ scan_image() {
     "$TRIVY_BIN" image --scanners vuln --severity "$SCAN_SEVERITY" --ignore-unfixed --exit-code 10 \
         --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" "$tag" || rc=$?
     case "$rc" in
-        0) ok "$tag -- no fixable un-allowlisted $SCAN_SEVERITY findings"; return 0 ;;
-        10) err "$tag has a fixable $SCAN_SEVERITY finding not in $ALLOWLIST_FILE"; return 1 ;;
-        *) err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout or DB failure) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1 ;;
+        0)
+            ok "$tag -- no fixable un-allowlisted $SCAN_SEVERITY findings"; return 0
+            ;;
+        10)
+            err "$tag has a fixable $SCAN_SEVERITY finding not in $ALLOWLIST_FILE"; return 1
+            ;;
+        *)
+            err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout or DB failure) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1
+            ;;
     esac
 }
 
@@ -378,7 +437,9 @@ report_image() {
     local ignorefile
     ignorefile="$(mktemp)"
     trap 'rm -f "$ignorefile"' RETURN
-    build_trivy_ignorefile "$ignorefile" || { warn "no report for $svc: the allowlist did not parse"; return 0; }
+    build_trivy_ignorefile "$ignorefile" || {
+        warn "no report for $svc: the allowlist did not parse"; return 0
+    }
     log "writing the CRITICAL,HIGH report for $svc -> $REPORT_DIR/${image_name}.json"
     "$TRIVY_BIN" image --scanners vuln --severity CRITICAL,HIGH \
         --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" --format json \
@@ -400,8 +461,10 @@ push_image() {
     "$DOCKER_BIN" push "$latest_tag" >&2
 
     local digest
-    digest="$("$DOCKER_BIN" image inspect "$tag" --format '{{index .RepoDigests 0}}' 2>/dev/null)"
-    [[ -n "$digest" ]] || { err "could not read a pushed digest for $tag"; return 1; }
+    digest="$("$DOCKER_BIN" image inspect "$tag" --format '{{index .RepoDigests 0}}' 2> /dev/null)"
+    [[ -n "$digest" ]] || {
+        err "could not read a pushed digest for $tag"; return 1
+    }
     # RepoDigests is "repo@sha256:...": strip the repo, we already know it.
     echo "${digest##*@}"
 }
@@ -413,9 +476,13 @@ resolve_third_party() {
     local key="$1" src digest
     src="$(image_key_field "$key" source)"
     log "resolving $key ($src)"
-    "$DOCKER_BIN" pull "$src" >&2 || { err "could not pull $src"; return 1; }
-    digest="$("$DOCKER_BIN" image inspect "$src" --format '{{index .RepoDigests 0}}' 2>/dev/null)"
-    [[ "$digest" == *@sha256:* ]] || { err "no repo digest for $src"; return 1; }
+    "$DOCKER_BIN" pull "$src" >&2 || {
+        err "could not pull $src"; return 1
+    }
+    digest="$("$DOCKER_BIN" image inspect "$src" --format '{{index .RepoDigests 0}}' 2> /dev/null)"
+    [[ "$digest" == *@sha256:* ]] || {
+        err "no repo digest for $src"; return 1
+    }
     echo "${digest##*@}"
 }
 
@@ -450,14 +517,18 @@ declare -A DIGESTS=()
 FAILED=false
 
 for svc in "${SERVICES[@]}"; do
-    tag="$(build_image "$svc")" || { FAILED=true; continue; }
+    tag="$(build_image "$svc")" || {
+        FAILED=true; continue
+    }
     BUILT_TAGS["$svc"]="$tag"
     audit_image "$svc" "$tag" || FAILED=true
     [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
     [[ "$svc" == triton ]] && { smoke_binaries triton-libs "$tag" || FAILED=true; }
 done
 
-$FAILED && { err "one or more builds failed"; exit "$EXIT_GATE"; }
+$FAILED && {
+    err "one or more builds failed"; exit "$EXIT_GATE"
+}
 
 # size budgets: only a build of every image can be compared (an --only subset lacks the parents)
 check_size_budgets() {
@@ -468,7 +539,9 @@ check_size_budgets() {
     done
     log "checking image sizes against $BUDGETS_FILE"
     python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
-        || { err "an image is over its size budget (or could not be measured); nothing will be pushed"; return 1; }
+        || {
+            err "an image is over its size budget (or could not be measured); nothing will be pushed"; return 1
+        }
     ok "image sizes within budget"
 }
 [[ -z "$ONLY" ]] && { check_size_budgets || exit "$EXIT_GATE"; }
@@ -478,7 +551,9 @@ for svc in "${SERVICES[@]}"; do
     report_image "$svc" "${BUILT_TAGS[$svc]}"
 done
 
-$FAILED && { err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"; }
+$FAILED && {
+    err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"
+}
 
 if [[ "$MODE" == "dry-run" ]]; then
     ok "dry-run complete: built + scanned ${#SERVICES[@]} image(s), nothing pushed"
@@ -486,20 +561,28 @@ if [[ "$MODE" == "dry-run" ]]; then
 fi
 
 for svc in "${SERVICES[@]}"; do
-    digest="$(push_image "$svc" "${BUILT_TAGS[$svc]}")" || { FAILED=true; continue; }
+    digest="$(push_image "$svc" "${BUILT_TAGS[$svc]}")" || {
+        FAILED=true; continue
+    }
     # shellcheck disable=SC2034  # read via the write_images_lock nameref
     DIGESTS["$svc"]="$digest"
 done
 
-$FAILED && { err "one or more pushes failed"; exit "$EXIT_GATE"; }
+$FAILED && {
+    err "one or more pushes failed"; exit "$EXIT_GATE"
+}
 
 for key in $THIRD_PARTY_KEYS; do
-    digest="$(resolve_third_party "$key")" || { FAILED=true; continue; }
+    digest="$(resolve_third_party "$key")" || {
+        FAILED=true; continue
+    }
     # shellcheck disable=SC2034  # read via the write_images_lock nameref
     DIGESTS["$key"]="$digest"
 done
 
-$FAILED && { err "one or more third-party digests could not be resolved"; exit "$EXIT_GATE"; }
+$FAILED && {
+    err "one or more third-party digests could not be resolved"; exit "$EXIT_GATE"
+}
 
 write_images_lock DIGESTS
 write_lock_sums

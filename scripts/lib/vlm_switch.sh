@@ -39,14 +39,20 @@ _vlm_api() {
             log_error "OP_API_KEY is not sent in clear over http to ${host}; use this machine's loopback address"
             return 1
         fi
-        hdr="$(umask 077; mktemp)"
-        ( umask 077; printf 'Authorization: Bearer %s\n' "$key" > "$hdr" )
+        hdr="$(
+            umask 077
+            mktemp
+        )"
+        (
+            umask 077
+            printf 'Authorization: Bearer %s\n' "$key" > "$hdr"
+        )
         args+=(-H "@${hdr}")
     fi
     out="$(mktemp)"
     args[2]="$out"
     [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' -d "$body")
-    code="$(curl "${args[@]}" "http://${host}:${API_PORT}${path}" 2>/dev/null)" || code=000
+    code="$(curl "${args[@]}" "http://${host}:${API_PORT}${path}" 2> /dev/null)" || code=000
     cat "$out"
     rm -f "$out" ${hdr:+"$hdr"}
     if [[ "$code" == 401 || "$code" == 403 ]]; then
@@ -64,7 +70,10 @@ _vlm_json_field() {
 # _vlm_env_backup -> path of a mode-600 copy of .env
 _vlm_env_backup() {
     local backup
-    backup="$(umask 077; mktemp "${PROJECT_DIR}/.env.vlm-backup.XXXXXX")"
+    backup="$(
+        umask 077
+        mktemp "${PROJECT_DIR}/.env.vlm-backup.XXXXXX"
+    )"
     cp -p "${PROJECT_DIR}/.env" "$backup"
     chmod 600 "$backup"
     echo "$backup"
@@ -74,23 +83,28 @@ _vlm_env_backup() {
 # value never in an argv (mirrors setup-openprocessor.sh _env_write)
 _vlm_env_set() {
     local key="$1" value="$2" file="${PROJECT_DIR}/.env" tmp line found=0
-    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { log_error "invalid .env key: ${key}"; return 1; }
+    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || {
+        log_error "invalid .env key: ${key}"; return 1
+    }
     if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
         log_error "refusing a multi-line value for ${key}"
         return 1
     fi
-    tmp="$(umask 077; mktemp "${PROJECT_DIR}/.env.XXXXXX")" || return 1
+    tmp="$(
+        umask 077
+        mktemp "${PROJECT_DIR}/.env.XXXXXX"
+    )" || return 1
     chmod 600 "$tmp"
     if ! {
         while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ "$line" == "${key}="* ]]; then
-                (( found == 0 )) && printf '%s=%s\n' "$key" "$value"
+                ((found == 0)) && printf '%s=%s\n' "$key" "$value"
                 found=1
             else
                 printf '%s\n' "$line"
             fi
         done < "$file"
-        (( found == 0 )) && printf '%s=%s\n' "$key" "$value"
+        ((found == 0)) && printf '%s=%s\n' "$key" "$value"
         true
     } > "$tmp" || ! mv -f "$tmp" "$file"; then
         rm -f "$tmp"
@@ -100,12 +114,12 @@ _vlm_env_set() {
 
 # _vlm_lock_ref KEY -> the digest-pinned image for an images.lock key
 _vlm_lock_ref() {
-    awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2); exit }' "${PROJECT_DIR}/images.lock" 2>/dev/null
+    awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2); exit }' "${PROJECT_DIR}/images.lock" 2> /dev/null
 }
 
 # _vlm_card_mib INDEX -> "total free" in MiB for that GPU
 _vlm_card_mib() {
-    nvidia-smi -i "$1" --query-gpu=memory.total,memory.free --format=csv,noheader,nounits 2>/dev/null \
+    nvidia-smi -i "$1" --query-gpu=memory.total,memory.free --format=csv,noheader,nounits 2> /dev/null \
         | head -1 | tr -d ' ' | tr ',' ' '
 }
 
@@ -116,12 +130,16 @@ _vlm_card_mib() {
 # script is standalone, so it cannot be sourced here), narrowed to the vlm service.
 _vlm_own_mib() {
     local gpu="$1" cid pids apps idx
-    cid="$(dc ps -q vlm 2>/dev/null | head -1)"
-    [[ -n "$cid" ]] || { echo 0; return 0; }
-    pids="$(docker top "$cid" -eo pid 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ' || true)"
-    [[ -n "${pids// /}" ]] || { echo 0; return 0; }
-    apps="$(nvidia-smi --query-compute-apps=pid,gpu_uuid,used_gpu_memory --format=csv,noheader,nounits 2>/dev/null || true)"
-    idx="$(nvidia-smi --query-gpu=index,uuid --format=csv,noheader 2>/dev/null || true)"
+    cid="$(dc ps -q vlm 2> /dev/null | head -1)"
+    [[ -n "$cid" ]] || {
+        echo 0; return 0
+    }
+    pids="$(docker top "$cid" -eo pid 2> /dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ' || true)"
+    [[ -n "${pids// /}" ]] || {
+        echo 0; return 0
+    }
+    apps="$(nvidia-smi --query-compute-apps=pid,gpu_uuid,used_gpu_memory --format=csv,noheader,nounits 2> /dev/null || true)"
+    idx="$(nvidia-smi --query-gpu=index,uuid --format=csv,noheader 2> /dev/null || true)"
     awk -F', *' -v pids="$pids" -v idxmap="$idx" -v gpu="$gpu" '
         BEGIN {
             n = split(pids, a, " "); for (i = 1; i <= n; i++) mine[a[i]] = 1
@@ -148,10 +166,16 @@ _vlm_hf_ok() {
         log_error "${repo} is gated: set HF_TOKEN in ${PROJECT_DIR}/.env first"
         return 1
     fi
-    hdr="$(umask 077; mktemp)"
-    ( umask 077; printf 'Authorization: Bearer %s\n' "$token" > "$hdr" )
+    hdr="$(
+        umask 077
+        mktemp
+    )"
+    (
+        umask 077
+        printf 'Authorization: Bearer %s\n' "$token" > "$hdr"
+    )
     code="$(curl --proto '=https' --tlsv1.2 -sS -o /dev/null -w '%{http_code}' \
-        --max-time 30 -H "@${hdr}" "https://huggingface.co/api/models/${repo}" 2>/dev/null)" || true
+        --max-time 30 -H "@${hdr}" "https://huggingface.co/api/models/${repo}" 2> /dev/null)" || true
     rm -f "$hdr"
     if [[ "$code" != "200" ]]; then
         log_error "Hugging Face answered ${code:-000} for ${repo}: accept its terms and check HF_TOKEN"
@@ -165,17 +189,17 @@ _vlm_wait_served() {
     local base waited=0 models
     base="http://$(_vlm_host):$(_env_value VLM_PORT)"
     [[ "$base" == *: ]] && base="http://$(_vlm_host):4612"
-    while (( waited <= limit )); do
-        if curl -sf --max-time 5 "${base}/health" >/dev/null 2>&1; then
-            models="$(curl -sf --max-time 5 "${base}/v1/models" 2>/dev/null || true)"
+    while ((waited <= limit)); do
+        if curl -sf --max-time 5 "${base}/health" > /dev/null 2>&1; then
+            models="$(curl -sf --max-time 5 "${base}/v1/models" 2> /dev/null || true)"
             if [[ "$models" == *"\"id\":\"${VLM_ALIAS}\""* || "$models" == *"\"id\": \"${VLM_ALIAS}\""* ]] \
                 && [[ "$models" == *"\"root\":\"${hf_repo}\""* || "$models" == *"\"root\": \"${hf_repo}\""* ]]; then
                 return 0
             fi
         fi
-        (( waited % 60 == 0 )) && log_info "waiting for the vlm container to serve ${hf_repo} (${waited}s; the first start downloads the model)"
+        ((waited % 60 == 0)) && log_info "waiting for the vlm container to serve ${hf_repo} (${waited}s; the first start downloads the model)"
         sleep "$poll"
-        waited=$(( waited + poll ))
+        waited=$((waited + poll))
     done
     return 1
 }
@@ -187,7 +211,7 @@ _vlm_recreate_targets() {
     local clients="$1" svc running
     echo vlm
     [[ "$clients" == 1 ]] || return 0
-    running="$(dc ps --services --status running 2>/dev/null || true)"
+    running="$(dc ps --services --status running 2> /dev/null || true)"
     for svc in api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker; do
         [[ $'\n'"$running"$'\n' == *$'\n'"$svc"$'\n'* ]] && echo "$svc"
     done
@@ -229,7 +253,9 @@ _vlm_status() {
 _vlm_probe() {
     local endpoint body
     endpoint="$(_env_value OP_LOCAL_VLM_ENDPOINT)"
-    [[ -n "$endpoint" ]] || { _vlm_no_endpoint ""; return 1; }
+    [[ -n "$endpoint" ]] || {
+        _vlm_no_endpoint ""; return 1
+    }
     if ! body="$(_vlm_api POST "/curation/vlm/endpoints/${endpoint}/probe")"; then
         log_error "probe of '${endpoint}' failed: ${body}"
         return 1
@@ -251,7 +277,7 @@ _vlm_on_signal() {
         cp -p "$_VLM_ENV_BACKUP" "${PROJECT_DIR}/.env" && chmod 600 "${PROJECT_DIR}/.env"
         rm -f "$_VLM_ENV_BACKUP"
     fi
-    (( _VLM_PAUSE_OWNED == 1 )) && _vlm_in_api pause-remove
+    ((_VLM_PAUSE_OWNED == 1)) && _vlm_in_api pause-remove
     log_info "re-run 'openprocessor vlm use <id>' (or 'vlm apply') to finish the switch"
     exit 130
 }
@@ -274,26 +300,39 @@ _vlm_switch() {
         case "$arg" in
             --force) force=1 ;;
             --yes) yes=1 ;;
-            -*) log_error "unknown option: ${arg}"; return 2 ;;
+            -*)
+                log_error "unknown option: ${arg}"; return 2
+                ;;
             *) id="$arg" ;;
         esac
     done
-    [[ -n "$id" ]] || { log_error "usage: openprocessor vlm use <id> [--force] [--yes]"; return 2; }
-    [[ -f "${PROJECT_DIR}/.env" ]] || { log_error "no .env in ${PROJECT_DIR}"; return 1; }
+    [[ -n "$id" ]] || {
+        log_error "usage: openprocessor vlm use <id> [--force] [--yes]"; return 2
+    }
+    [[ -f "${PROJECT_DIR}/.env" ]] || {
+        log_error "no .env in ${PROJECT_DIR}"; return 1
+    }
 
     local hf_repo vram_gb gated image_key revision
     hf_repo="$(vlm_catalog_field "$id" hf_repo)" \
-        || { log_error "'${id}' is not in the catalog (openprocessor vlm list)"; return 1; }
+        || {
+            log_error "'${id}' is not in the catalog (openprocessor vlm list)"; return 1
+        }
     revision="$(vlm_catalog_field "$id" revision)"
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
-        || { log_error "the catalog row '${id}' has no 40-hex revision; a model is only served at a pinned commit"; return 1; }
+        || {
+            log_error "the catalog row '${id}' has no 40-hex revision; a model is only served at a pinned commit"; return 1
+        }
     vram_gb="$(vlm_catalog_field "$id" vram_gb)"
     gated="$(vlm_catalog_field "$id" gated)"
     image_key="$(vlm_catalog_field "$id" vllm_image_key)"
     local endpoint gpu_id total_mib free_mib
     endpoint="$(_env_value OP_LOCAL_VLM_ENDPOINT)"
-    [[ -n "$endpoint" ]] || { _vlm_no_endpoint "switch"; return 1; }
-    gpu_id="$(_env_value VLM_GPU_ID)"; gpu_id="${gpu_id:-0}"
+    [[ -n "$endpoint" ]] || {
+        _vlm_no_endpoint "switch"; return 1
+    }
+    gpu_id="$(_env_value VLM_GPU_ID)"
+    gpu_id="${gpu_id:-0}"
 
     # 1. fits the card
     read -r total_mib free_mib <<< "$(_vlm_card_mib "$gpu_id")"
@@ -304,8 +343,8 @@ _vlm_switch() {
     local total_gb need_mib
     total_gb="$(awk -v t="$total_mib" 'BEGIN { printf "%.1f", t / 1024 }')"
     need_mib="$(awk -v v="$vram_gb" 'BEGIN { printf "%d", v * 1024 }')"
-    if (( total_mib < need_mib )); then
-        if (( force == 0 )); then
+    if ((total_mib < need_mib)); then
+        if ((force == 0)); then
             log_error "${id} needs about ${vram_gb} GB; GPU ${gpu_id} has ${total_gb} GB (--force to try anyway)"
             return 1
         fi
@@ -313,9 +352,9 @@ _vlm_switch() {
     fi
     local own_mib
     own_mib="$(_vlm_own_mib "$gpu_id")"
-    free_mib=$(( free_mib + own_mib ))
-    if (( free_mib < need_mib )) && (( force == 0 )); then
-        log_error "${id} needs about ${vram_gb} GB free; GPU ${gpu_id} would have $(( free_mib / 1024 )) GB free once the running vlm (${own_mib} MiB) is replaced (--force to try anyway)"
+    free_mib=$((free_mib + own_mib))
+    if ((free_mib < need_mib)) && ((force == 0)); then
+        log_error "${id} needs about ${vram_gb} GB free; GPU ${gpu_id} would have $((free_mib / 1024)) GB free once the running vlm (${own_mib} MiB) is replaced (--force to try anyway)"
         return 1
     fi
     if [[ "$gated" == "true" ]]; then
@@ -339,21 +378,24 @@ _vlm_switch() {
     [[ "$current_alias" == "$VLM_ALIAS" ]] || migrate=1
     # The API and workers read the image cap when they start, so a changed cap
     # needs them recreated too (the compose default is 8).
-    old_max="$(_env_value OP_VLM_MAX_IMAGES_PER_CALL)"; old_max="${old_max:-8}"
+    old_max="$(_env_value OP_VLM_MAX_IMAGES_PER_CALL)"
+    old_max="${old_max:-8}"
     new_max="$(vlm_catalog_field "$id" max_images)"
-    { (( migrate == 1 )) || [[ "$old_max" != "$new_max" ]]; } && clients=1
-    if (( migrate == 1 )); then
+    { ((migrate == 1)) || [[ "$old_max" != "$new_max" ]]; } && clients=1
+    if ((migrate == 1)); then
         log_warn "this install still serves the model as '${current_alias:-the compose default}': this one time the API and workers are recreated too, so they send '${VLM_ALIAS}'"
     fi
-    if (( yes == 0 )) && [[ -t 0 ]]; then
+    if ((yes == 0)) && [[ -t 0 ]]; then
         local answer
         read -r -p "Switch the local VLM to ${id} (${hf_repo})? [y/N] " answer
-        [[ "$answer" =~ ^[Yy] ]] || { log_info "cancelled"; return 1; }
+        [[ "$answer" =~ ^[Yy] ]] || {
+            log_info "cancelled"; return 1
+        }
     fi
 
     # 3. pause the workers (only if nobody else already did)
     local created_pause=0 paused
-    paused="$(_vlm_in_api pause-create 2>/dev/null || true)"
+    paused="$(_vlm_in_api pause-create 2> /dev/null || true)"
     if [[ "$paused" != created && "$paused" != present ]]; then
         log_error "cannot reach the api-py container to pause the workers; is the stack running?"
         return 1
@@ -365,7 +407,7 @@ _vlm_switch() {
     local backup targets
     backup="$(_vlm_env_backup)" || {
         log_error "cannot back up .env; nothing was changed"
-        (( created_pause == 1 )) && _vlm_in_api pause-remove
+        ((created_pause == 1)) && _vlm_in_api pause-remove
         return 1
     }
     _VLM_ENV_BACKUP="$backup"
@@ -395,10 +437,10 @@ _vlm_switch() {
         _vlm_fail "$backup" "$created_pause" "$clients"
         return 1
     fi
-    _vlm_api DELETE /curation/vlm/local/select >/dev/null || log_warn "could not clear the desired-model request"
+    _vlm_api DELETE /curation/vlm/local/select > /dev/null || log_warn "could not clear the desired-model request"
 
     # 7. unpause (only what this command paused) and report
-    (( created_pause == 1 )) && _vlm_in_api pause-remove || true
+    ((created_pause == 1)) && _vlm_in_api pause-remove || true
     rm -f "$backup"
     log_success "the local VLM now serves ${id} (${hf_repo})"
     printf '%s' "$probe_out" | grep -o '"message":"[^"]*"' | sed 's/^"message":"/  warning: /;s/"$//' || true
@@ -435,13 +477,17 @@ _vlm_fail() {
     rm -f "$backup"
     readarray -t targets < <(_vlm_recreate_targets "$clients")
     dc up -d "${targets[@]}" || log_error "could not recreate ${targets[*]} on the old values; run 'docker compose up -d vlm' yourself"
-    (( created_pause == 1 )) && _vlm_in_api pause-remove || true
+    ((created_pause == 1)) && _vlm_in_api pause-remove || true
 }
 
 _vlm_apply() {
     local body id
-    body="$(_vlm_api GET /curation/vlm/local)" || { log_error "the API is not answering"; return 1; }
+    body="$(_vlm_api GET /curation/vlm/local)" || {
+        log_error "the API is not answering"; return 1
+    }
     id="$(printf '%s' "$body" | sed -n 's/.*"desired":{"catalog_id":"\([^"]*\)".*/\1/p' | head -1)"
-    [[ -n "$id" ]] || { log_info "nothing to apply: no local model has been requested"; return 0; }
+    [[ -n "$id" ]] || {
+        log_info "nothing to apply: no local model has been requested"; return 0
+    }
     _vlm_use "$id" "$@"
 }

@@ -99,7 +99,7 @@ pub fn body_field_refusal(
 }
 
 /// The body of a call's 200 answer: one entry per input item, in input order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ItemResults {
     /// An entry is the call's own result object, or `{"<key field>": "<key>", "error": {...}}`.
     pub results: Vec<Value>,

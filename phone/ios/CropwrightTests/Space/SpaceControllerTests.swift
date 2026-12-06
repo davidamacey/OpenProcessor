@@ -84,7 +84,7 @@ import Testing
     }
     #expect((deleted, declined) == (501, false))
     #expect(bytes == offer.bytes)
-    #expect(rig.space.log.count == 501 && rig.space.log.bytes == offer.bytes && rig.space.log.last != nil)
+    #expect(rig.space.log.count == 501 && rig.space.log.bytes == offer.bytes)
     #expect(try rig.rig.backup.freeUpCandidates(createdBeforeMs: Int64.max, after: nil, limit: 10).items.isEmpty)
     // The change history now reports the deletions: freed photos are not "deleted on this iPhone".
     await rig.pass()

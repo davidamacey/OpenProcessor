@@ -495,9 +495,13 @@ async fn a_request_without_derived_makes_and_answers_no_placeholder() {
         Some(Tensor::Bytes(items)) if items.len() == 1
     ));
     let events = b.fake.log.lock().expect("log");
-    let renditions: Vec<_> = events
-        .iter()
-        .filter(|e| matches!(e, fake::Event::Renditions(_)))
-        .collect();
-    assert_eq!(renditions.len(), 1, "the one job of the plan");
+
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, fake::Event::Renditions(_)))
+            .count(),
+        1,
+        "the one job of the plan"
+    );
 }

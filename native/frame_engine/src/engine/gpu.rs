@@ -105,7 +105,7 @@ struct Shared {
     face_warp: FaceWarpKernel,
     text_warp: TextWarpKernel,
     interleave: InterleaveKernel,
-    /// One cache per lane, locked only by that lane's thread (lanes own their state in gpu_frame).
+    /// One cache per lane, locked only by that lane's thread (lanes own their state in `gpu_frame`).
     lane_weights: Vec<Mutex<WeightCache<DeviceBuf>>>,
     stage_sync: bool,
     /// `OP_FRAME_ENGINE_TRANSPORT=body`: written inputs are copied to the host.
@@ -226,7 +226,7 @@ impl Gpu {
         let text_warp = TextWarpKernel::load(&loader)?;
         let interleave = InterleaveKernel::load(&loader)?;
         let shared = Arc::new(Shared {
-            frames: frames.clone(),
+            frames,
             kernels,
             face_warp,
             text_warp,

@@ -188,7 +188,7 @@ mod tests {
         let reprocess = kind("reprocess").unwrap();
         assert_eq!(reprocess.exclusive_group.as_deref(), Some("reprocess"));
         assert!(reprocess.auto_resume);
-        assert_eq!(reprocess.soft_limit(), Duration::from_secs(24 * 3600));
+        assert_eq!(reprocess.soft_limit(), Duration::from_hours(24));
         assert_eq!(reprocess.runtime, Runtime::Python);
         let label_op = kind("label_op").unwrap();
         assert_eq!(label_op.exclusive_scope, "op_id");

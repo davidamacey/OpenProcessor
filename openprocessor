@@ -63,12 +63,18 @@ resolve_project() {
     local from_env from_state=""
     from_env="$(_env_value COMPOSE_PROJECT_NAME)"
     if [[ "$IS_CHECKOUT" != 1 ]]; then
-        [[ -f "$PROJECT_DIR/.env" ]] || { log_error "no .env in ${PROJECT_DIR}: not an OpenProcessor install dir"; exit 3; }
-        [[ -n "$from_env" ]] || { log_error "${PROJECT_DIR}/.env has no COMPOSE_PROJECT_NAME; refusing to guess a compose project"; exit 3; }
+        [[ -f "$PROJECT_DIR/.env" ]] || {
+            log_error "no .env in ${PROJECT_DIR}: not an OpenProcessor install dir"; exit 3
+        }
+        [[ -n "$from_env" ]] || {
+            log_error "${PROJECT_DIR}/.env has no COMPOSE_PROJECT_NAME; refusing to guess a compose project"; exit 3
+        }
         # The install's own state.json is the proof this directory (and so
         # this project) was created by setup-openprocessor.sh.
         local state="$PROJECT_DIR/.install/state.json" from_dir
-        [[ -f "$state" ]] || { log_error "${PROJECT_DIR} has no .install/state.json: not an install made by setup-openprocessor.sh"; exit 3; }
+        [[ -f "$state" ]] || {
+            log_error "${PROJECT_DIR} has no .install/state.json: not an install made by setup-openprocessor.sh"; exit 3
+        }
         from_state="$(sed -n -E 's/^  "project": "([^"]*)",?$/\1/p' "$state" | head -n1)"
         from_dir="$(sed -n -E 's/^  "install_dir": "([^"]*)",?$/\1/p' "$state" | head -n1)"
         if [[ "$from_state" != "$from_env" ]]; then
@@ -101,11 +107,11 @@ resolve_project() {
 }
 
 _dc_is_readonly() {
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
             --profile) shift 2 ;;
             -*) shift ;;
-            config|ps|version|images|ls|logs|port|top) return 0 ;;
+            config | ps | version | images | ls | logs | port | top) return 0 ;;
             *) return 1 ;;
         esac
     done
@@ -119,11 +125,13 @@ assert_project_owned() {
     local project="$1" dir="$2" out wd
     [[ -n "${_OWNED_OK[$project]:-}" ]] && return 0
     if ! out="$(docker ps -a --filter "label=com.docker.compose.project=${project}" \
-            --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' 2>&1)"; then
+        --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' 2>&1)"; then
         log_error "cannot query Docker (${out}); refusing to change project '${project}'"
         exit 5
     fi
-    [[ -z "$out" ]] && { _OWNED_OK[$project]=1; return 0; }
+    [[ -z "$out" ]] && {
+        _OWNED_OK[$project]=1; return 0
+    }
     while IFS= read -r wd; do
         wd="${wd#*|}"
         if [[ -z "$wd" ]]; then
@@ -297,11 +305,11 @@ cmd_logs() {
 # status is never appended a second time.
 status_probe() {
     local label="$1" active="$2" service="$3" url="$4" down_color="$5" code
-    if [[ -n "$active" ]] && ! grep -qx -- "$service" <<<"$active"; then
+    if [[ -n "$active" ]] && ! grep -qx -- "$service" <<< "$active"; then
         echo -e "  ${label}not part of this install"
         return 0
     fi
-    code="$(curl -s -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w "%{http_code}" "$url" 2> /dev/null || true)"
     code="${code:-000}"
     if [[ "$code" == "200" ]]; then
         echo -e "  ${label}${GREEN}healthy${NC}"
@@ -317,19 +325,19 @@ status_probe() {
 # health (db-migrate is a one-shot: exit code 0 is its healthy end state).
 status_internal_services() {
     local active="$1" ps svc line state health code
-    ps="$(dc ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null || true)"
+    ps="$(dc ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2> /dev/null || true)"
     for svc in api-py frame-engine postgres valkey db-migrate jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower library-render; do
-        if [[ -n "$active" ]] && ! grep -qx -- "$svc" <<<"$active"; then
+        if [[ -n "$active" ]] && ! grep -qx -- "$svc" <<< "$active"; then
             printf '  %-20snot part of this install\n' "${svc}:"
             continue
         fi
-        line="$(awk -F'|' -v s="$svc" '$1 == s { print; exit }' <<<"$ps")"
-        IFS='|' read -r _ state health code <<<"$line"
+        line="$(awk -F'|' -v s="$svc" '$1 == s { print; exit }' <<< "$ps")"
+        IFS='|' read -r _ state health code <<< "$line"
         if [[ -z "$line" ]]; then
             printf '  %-20s%bnot created%b\n' "${svc}:" "$YELLOW" "$NC"
         elif [[ "$svc" == db-migrate && "$state" == exited && "$code" == 0 ]]; then
             printf '  %-20s%bcompleted%b\n' "${svc}:" "$GREEN" "$NC"
-        elif [[ "$health" == healthy || ( -z "$health" && "$state" == running ) ]]; then
+        elif [[ "$health" == healthy || (-z "$health" && "$state" == running) ]]; then
             printf '  %-20s%b%s%b\n' "${svc}:" "$GREEN" "${health:-running}" "$NC"
         elif [[ "$health" == starting ]]; then
             printf '  %-20s%bstarting%b\n' "${svc}:" "$YELLOW" "$NC"
@@ -346,8 +354,8 @@ cmd_status() {
 
     # Container status
     echo -e "${BOLD}Containers:${NC}"
-    dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || \
-        dc ps
+    dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2> /dev/null \
+        || dc ps
 
     echo ""
 
@@ -357,11 +365,11 @@ cmd_status() {
     echo -e "${BOLD}Health Checks:${NC}"
 
     local active
-    active="$(dc config --services 2>/dev/null || true)"
+    active="$(dc config --services 2> /dev/null || true)"
 
     status_probe "API (${API_PORT}):       " "$active" api "localhost:${API_PORT}/health" "$RED"
     # While the API is not ready, say how far the models are (a 503 above is "loading", not "broken").
-    if [[ -z "$active" ]] || grep -qx -- api <<<"$active"; then
+    if [[ -z "$active" ]] || grep -qx -- api <<< "$active"; then
         api_ready_status_line "localhost:${API_PORT}"
     fi
     status_probe "Triton (${TRITON_HTTP_PORT}):    " "$active" triton-server \
@@ -383,16 +391,15 @@ cmd_health() {
     log_info "Checking API health..."
 
     local response
-    response=$(curl -s "localhost:${API_PORT}/health" 2>/dev/null)
+    response=$(curl -s "localhost:${API_PORT}/health" 2> /dev/null)
 
     if [[ -n "$response" ]]; then
-        echo "$response" | python3 -m json.tool 2>/dev/null || echo "$response"
+        echo "$response" | python3 -m json.tool 2> /dev/null || echo "$response"
     else
         log_error "API not responding"
         return 1
     fi
 }
-
 
 # =============================================================================
 # Main
@@ -400,11 +407,11 @@ cmd_health() {
 
 main() {
     local command="${1:-help}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
 
     # Only here: dc() often runs inside a command substitution, where an exit is swallowed.
     case "$command" in
-        help|--help|-h|version) ;;
+        help | --help | -h | version) ;;
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 
@@ -533,7 +540,7 @@ main() {
         version)
             echo "openprocessor CLI ${OP_CLI_VERSION:-0.6.0}"
             ;;
-        help|--help|-h)
+        help | --help | -h)
             load_cli_core_lib
             show_help
             ;;

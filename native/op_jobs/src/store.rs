@@ -39,7 +39,7 @@ pub struct Lease {
 }
 
 /// A job a runner has claimed.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimedJob {
     /// The claim.
     pub lease: Lease,
@@ -80,7 +80,7 @@ pub struct Control {
 }
 
 /// How a run ended, as the one fenced write that ends it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conclusion {
     /// A terminal status. A row that is `cancelling` can only end `cancelled` (the transition
     /// table has no other exit), so the store writes `cancelled` there and keeps the result.

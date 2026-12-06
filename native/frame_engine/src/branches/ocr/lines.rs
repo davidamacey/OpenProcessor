@@ -35,7 +35,7 @@ pub fn det_size(h: i64, w: i64, side: i64, limit: &str, max_side: i64) -> Option
 }
 
 /// `crop_dims`: the longer of each pair of opposite sides, truncated. numpy's norm of a float32
-/// pair is `sqrt(x*x + y*y)` added in float32 in that order (OpenBLAS `sdot`).
+/// pair is `sqrt(x*x + y*y)` added in float32 in that order (`OpenBLAS` `sdot`).
 pub fn crop_dims(q: &[[i32; 2]; 4]) -> (i64, i64) {
     let f = q.map(|p| [p[0] as f32, p[1] as f32]);
     let norm = |a: [f32; 2], b: [f32; 2]| {
@@ -308,12 +308,12 @@ mod tests {
         // offset of a half pixel (its entries of about 1e-17 are rounding noise of its solve)
         let m = line_map(&q, 120, 4).expect("a map");
         let python = [
-            0.8333333f32,
+            0.833_333_3_f32,
             0.0,
-            9.916667,
+            9.916_667,
             0.0,
-            0.8333333,
-            19.916666,
+            0.833_333_3,
+            19.916_666,
             0.0,
             0.0,
             1.0,

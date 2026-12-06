@@ -72,7 +72,7 @@ impl PlanFile {
     /// # Errors
     ///
     /// Returns `Err` when `text` is not the plan JSON or its `version` is not 1.
-    pub fn parse(text: &str) -> Result<PlanFile, String> {
+    pub fn parse(text: &str) -> Result<Self, String> {
         let f: Fields = serde_json::from_str(text).map_err(|e| format!("plan JSON: {e}"))?;
         if f.version != 1 {
             return Err(format!(
@@ -80,7 +80,7 @@ impl PlanFile {
                 f.version
             ));
         }
-        Ok(PlanFile {
+        Ok(Self {
             text: text.to_string(),
             sha256: sha256_hex(text.as_bytes()),
             branches: f.branches,
@@ -95,9 +95,9 @@ impl PlanFile {
     /// # Errors
     ///
     /// Returns `Err` when the file cannot be read or does not parse as a plan.
-    pub fn load(path: &Path) -> io::Result<PlanFile> {
+    pub fn load(path: &Path) -> io::Result<Self> {
         let text = fs::read_to_string(path)?;
-        PlanFile::parse(text.trim_end_matches('\n')).map_err(|e| {
+        Self::parse(text.trim_end_matches('\n')).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{}: {e}", path.display()),

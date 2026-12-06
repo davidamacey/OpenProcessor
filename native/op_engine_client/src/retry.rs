@@ -48,7 +48,7 @@ pub fn classify(status: &Status) -> Class {
 }
 
 /// What to do after a failed call.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     /// Give up and report the failure.
     Stop,

@@ -41,7 +41,9 @@ fi
 [[ $# -ge 2 ]] || usage
 out="$1"
 shift
-[[ -d "$out" ]] || { echo "${0##*/}: ${out} is not a folder" >&2; exit 1; }
+[[ -d "$out" ]] || {
+    echo "${0##*/}: ${out} is not a folder" >&2; exit 1
+}
 
 # A host name (letters, digits, dots, hyphens; labels not starting or ending with a hyphen) or an
 # address (IPv4 dotted quad, IPv6 hex groups). Nothing else may reach the openssl argument.
@@ -65,41 +67,56 @@ for name in "$@" localhost 127.0.0.1; do
 done
 
 for file in fullchain.pem privkey.pem; do
-    [[ ! -e "${out}/${file}" ]] || { echo "${0##*/}: ${out}/${file} is already there; remove it first" >&2; exit 1; }
+    [[ ! -e "${out}/${file}" ]] || {
+        echo "${0##*/}: ${out}/${file} is already there; remove it first" >&2; exit 1
+    }
 done
 
-command -v openssl >/dev/null 2>&1 || { echo "${0##*/}: openssl is required" >&2; exit 1; }
+command -v openssl > /dev/null 2>&1 || {
+    echo "${0##*/}: openssl is required" >&2; exit 1
+}
 tmp="$(mktemp -d "${out}/.selfsigned.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
-san_list="$(IFS=,; echo "${sans[*]}")"
+san_list="$(
+    IFS=,
+    echo "${sans[*]}"
+)"
 leaf_ext=(-addext "subjectAltName=${san_list}" -addext "basicConstraints=critical,CA:FALSE"
     -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth")
 if [[ -z "$ca_dir" ]]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$DAYS" \
         -subj "/CN=${cn}" "${leaf_ext[@]}" \
-        -keyout "${tmp}/privkey.pem" -out "${tmp}/fullchain.pem" 2>/dev/null
+        -keyout "${tmp}/privkey.pem" -out "${tmp}/fullchain.pem" 2> /dev/null
 else
-    [[ -d "$ca_dir" ]] || { echo "${0##*/}: ${ca_dir} is not a folder" >&2; exit 1; }
+    [[ -d "$ca_dir" ]] || {
+        echo "${0##*/}: ${ca_dir} is not a folder" >&2; exit 1
+    }
     if [[ ! -e "${ca_dir}/ca.pem" ]]; then
-        [[ ! -e "${ca_dir}/ca.key" ]] || { echo "${0##*/}: ${ca_dir}/ca.key is there without ca.pem; remove it first" >&2; exit 1; }
-        ( umask 077
-          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$CA_DAYS" \
-              -subj "/CN=OpenProcessor local CA" \
-              -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-              -addext "keyUsage=critical,keyCertSign,cRLSign" \
-              -keyout "${tmp}/ca.key" -out "${tmp}/ca.pem" 2>/dev/null )
+        [[ ! -e "${ca_dir}/ca.key" ]] || {
+            echo "${0##*/}: ${ca_dir}/ca.key is there without ca.pem; remove it first" >&2; exit 1
+        }
+        (
+            umask 077
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$CA_DAYS" \
+                -subj "/CN=OpenProcessor local CA" \
+                -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+                -addext "keyUsage=critical,keyCertSign,cRLSign" \
+                -keyout "${tmp}/ca.key" -out "${tmp}/ca.pem" 2> /dev/null
+        )
         chmod 600 "${tmp}/ca.key"
         chmod 644 "${tmp}/ca.pem"
         mv "${tmp}/ca.key" "${tmp}/ca.pem" "${ca_dir}/"
     fi
-    [[ -s "${ca_dir}/ca.key" ]] || { echo "${0##*/}: ${ca_dir}/ca.key is missing" >&2; exit 1; }
+    [[ -s "${ca_dir}/ca.key" ]] || {
+        echo "${0##*/}: ${ca_dir}/ca.key is missing" >&2; exit 1
+    }
     openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=${cn}" \
-        -keyout "${tmp}/privkey.pem" -out "${tmp}/leaf.csr" 2>/dev/null
+        -keyout "${tmp}/privkey.pem" -out "${tmp}/leaf.csr" 2> /dev/null
     printf '%s\n' "subjectAltName=${san_list}" "basicConstraints=critical,CA:FALSE" \
         "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" > "${tmp}/leaf.ext"
     openssl x509 -req -in "${tmp}/leaf.csr" -CA "${ca_dir}/ca.pem" -CAkey "${ca_dir}/ca.key" -CAcreateserial \
-        -CAserial "${tmp}/ca.srl" -days "$DAYS" -extfile "${tmp}/leaf.ext" -out "${tmp}/fullchain.pem" 2>/dev/null
+        -CAserial "${tmp}/ca.srl" -days "$DAYS" -extfile "${tmp}/leaf.ext" -out "${tmp}/fullchain.pem" 2> /dev/null
 fi
 
 chmod 644 "${tmp}/privkey.pem" "${tmp}/fullchain.pem"

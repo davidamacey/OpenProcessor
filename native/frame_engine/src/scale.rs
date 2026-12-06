@@ -66,7 +66,7 @@ fn gcd(a: u32, b: u32) -> u32 {
 fn library_table() -> Vec<(i32, i32)> {
     let mut count: std::ffi::c_int = 0;
     // SAFETY: `count` is a live `c_int` the call writes; the call has no other input.
-    let list = unsafe { tj::tj3GetScalingFactors(&mut count) };
+    let list = unsafe { tj::tj3GetScalingFactors(&raw mut count) };
     let Ok(len) = usize::try_from(count) else {
         return Vec::new();
     };

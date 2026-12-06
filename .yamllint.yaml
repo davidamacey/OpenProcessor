@@ -1,0 +1,24 @@
+# yamllint (https://yamllint.readthedocs.io/en/stable/configuration.html), run by pre-commit on the tracked YAML.
+extends: default
+ignore: |
+  native/video_engine/configs/
+  native/video_engine/tests/fixtures/configs/
+rules:
+  # Off: compose files and workflows hold shell command strings and JSON bodies in one scalar; wrapping
+  # one would change what runs, so a length limit only forces churn. Prose belongs in comments, which wrap.
+  line-length: disable
+  document-start: disable
+  # GitHub Actions' `on:` key is a key, not a boolean.
+  # `YES` and `NO` are Xcode build-setting values in phone/ios/project.yml.
+  truthy:
+    allowed-values: ["true", "false", "YES", "NO"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  # Off: a commented-out block (monitoring/grafana-alerting.yml) sits where its list dash would, not where the next key is.
+  comments-indentation: disable
+  indentation:
+    spaces: consistent
+    indent-sequences: consistent
+  brackets:
+    max-spaces-inside: 1

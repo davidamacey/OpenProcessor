@@ -26,7 +26,7 @@ fn member(
     taken: Option<&str>,
     ack: &str,
 ) -> String {
-    let taken = taken.map_or("null".to_owned(), |t| format!(r#""{t}""#));
+    let taken = taken.map_or_else(|| "null".to_owned(), |t| format!(r#""{t}""#));
     format!(
         r#"{{"type":"shared_album_member.v1","data":{{"share_id":"{share}","album_id":"{album}","image_id":"{image}","position":{position},"aspect":1.5,"thumbhash":null,"taken_local":{taken},"taken_utc":null,"place":"Lisbon","file_name":null,"alt":"Photo"}},"ack":"{ack}"}}"#
     )
@@ -177,7 +177,7 @@ fn a_snapshot_withdraws_a_share_that_is_not_in_it_and_names_the_files_to_drop() 
     // p3 is in both shares: dropping s2 leaves it held by s1.
     let outcome = apply_page(&mut store, &[snapshot(&["s1"])]).unwrap();
     assert_eq!(names(store.conn()), [("s1".to_owned(), "a1".to_owned())]);
-    let mut gone = outcome.shared_withdrawn.clone();
+    let mut gone = outcome.shared_withdrawn;
     gone.sort();
     assert_eq!(
         gone,
@@ -326,7 +326,7 @@ fn every_statement_names_its_index_in_its_query_plan() {
         assert!(!text.contains("TEMP B-TREE"), "{name} sorts:\n{text}");
         for line in text.lines() {
             assert!(
-                !(line.starts_with("SCAN") && !line.contains("USING")),
+                !line.starts_with("SCAN") || line.contains("USING"),
                 "{name} scans a table without an index:\n{text}"
             );
         }

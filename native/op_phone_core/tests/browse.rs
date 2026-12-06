@@ -171,8 +171,7 @@ fn months_are_newest_first_with_the_undated_last() {
         let month: String = p
             .taken_local
             .as_deref()
-            .map(|t| t[..7].to_owned())
-            .unwrap_or_default();
+            .map_or_default(|t| t[..7].to_owned());
         match expected.iter_mut().find(|(m, _)| *m == month) {
             Some((_, count)) => *count += 1,
             None => expected.push((month, 1)),

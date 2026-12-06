@@ -76,7 +76,7 @@ impl Fixture {
         self.dir.path().join("landing")
     }
 
-    fn calls(&self, front: &Front, body: &Value) -> http::Request<Body> {
+    fn calls(front: &Front, body: &Value) -> http::Request<Body> {
         request(front, "POST", PATH)
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
@@ -85,7 +85,7 @@ impl Fixture {
 
     async fn land(&self, project: i64, objects: &Value) -> Answer {
         let body = json!({"project_key": project, "objects": objects});
-        send(self.calls(&self.front, &body)).await
+        send(Self::calls(&self.front, &body)).await
     }
 }
 
@@ -262,7 +262,7 @@ async fn a_second_large_fetch_waits_while_the_first_holds_the_megabytes() {
         let body = json!({"project_key": 8, "objects": [
             {"bucket": "bkt", "key": "p/h1.jpg", "size": MIB},
             {"bucket": "bkt", "key": "p/h2.jpg", "size": MIB}]});
-        let call = tokio::spawn(send(fx.calls(&fx.front, &body)));
+        let call = tokio::spawn(send(Fixture::calls(&fx.front, &body)));
         let probe = &fx.bucket.probe;
         permit(&probe.entered, "the first download to begin").await;
         // The only negative wait of these tests: nothing the front does tells that the second

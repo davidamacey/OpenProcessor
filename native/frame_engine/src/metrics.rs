@@ -646,10 +646,10 @@ mod tests {
         let text = Metrics::new().render();
         let s = samples(&text);
         let number = |name: &str| -> f64 {
-            s.iter()
-                .find(|(n, _, _)| n == name)
-                .map(|(_, _, v)| v.parse().expect("a number"))
-                .unwrap_or_else(|| panic!("{name}:\n{text}"))
+            s.iter().find(|(n, _, _)| n == name).map_or_else(
+                || panic!("{name}:\n{text}"),
+                |(_, _, v)| v.parse().expect("a number"),
+            )
         };
         assert!(number("process_resident_memory_bytes") > 1_000_000.0);
         assert!(number("process_virtual_memory_bytes") >= number("process_resident_memory_bytes"));

@@ -1,4 +1,4 @@
-//! The workspace unifies Cargo features: `frame_engine` turns on serde_json's
+//! The workspace unifies Cargo features: `frame_engine` turns on `serde_json`'s
 //! `arbitrary_precision` and `preserve_order`, and they then apply to the server crates in
 //! `cargo test --workspace`. These round-trips fail if the shapes the wire models rely on (an
 //! internally tagged enum, `#[serde(flatten)]`) break under those features, which are known to
@@ -53,7 +53,7 @@ fn a_flattened_struct_round_trips_integers_and_floats() {
     assert_eq!(serde_json::from_str::<Outer>(&text).unwrap(), value);
 }
 
-/// serde_json's default float parser can land one ULP from the correctly rounded value; the
+/// `serde_json`'s default float parser can land one ULP from the correctly rounded value; the
 /// workspace turns on `float_roundtrip` (in `[workspace.dependencies]`) so every crate parses as
 /// Python's `json.loads` does. This number is the letterbox scale of a 3x7 photo at 640, from
 /// the golden geometry file: the default parser reads it one ULP off.

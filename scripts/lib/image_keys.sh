@@ -84,6 +84,6 @@ compose_image_refs() {
     local p
     while IFS= read -r p; do
         [[ -n "$p" ]] && args+=(--profile "$p")
-    done < <(read_env_var "$ENV_FILE" COMPOSE_PROFILES 2>/dev/null | tr ',' '\n' || true)
+    done < <(read_env_var "$ENV_FILE" COMPOSE_PROFILES 2> /dev/null | tr ',' '\n' || true)
     dc "${args[@]}" config --images
 }

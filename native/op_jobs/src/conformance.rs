@@ -362,19 +362,16 @@ impl World for FakeWorld {
             .as_deref()
             .map(|g| (g.to_owned(), format!("{:?}|{}", new.project, new.scope)));
         let group_ref = group.as_ref().map(|(g, s)| (g.as_str(), s.as_str()));
-        match self.store.insert(kind, params, group_ref) {
-            Ok(id) => {
-                self.jobs.insert(job.to_owned(), id);
-                self.names.insert(id, job.to_owned());
-                Inserted::Created
-            }
-            Err(_) => {
-                let active = self.names.iter().find_map(|(id, name)| {
-                    let j = self.store.job(*id);
-                    (j.status.is_active() && j.group == group).then(|| name.clone())
-                });
-                Inserted::Busy(active)
-            }
+        if let Ok(id) = self.store.insert(kind, params, group_ref) {
+            self.jobs.insert(job.to_owned(), id);
+            self.names.insert(id, job.to_owned());
+            Inserted::Created
+        } else {
+            let active = self.names.iter().find_map(|(id, name)| {
+                let j = self.store.job(*id);
+                (j.status.is_active() && j.group == group).then(|| name.clone())
+            });
+            Inserted::Busy(active)
         }
     }
 

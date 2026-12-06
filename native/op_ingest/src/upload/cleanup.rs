@@ -123,7 +123,7 @@ async fn clean_up<S: PartSink>(cleanup: Cleanup<S>) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
-            tracing::warn!(error = %e, folder = %folder.display(), "an upload folder was not removed")
+            tracing::warn!(error = %e, folder = %folder.display(), "an upload folder was not removed");
         }
     }
 }

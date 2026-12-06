@@ -136,8 +136,7 @@ fn found(input: u32, rows: &[[f32; 6]]) -> Detections {
 fn tensor(out: &[(&'static str, Tensor)], name: &str) -> Tensor {
     out.iter()
         .find(|(n, _)| *n == name)
-        .map(|(_, t)| t.clone())
-        .unwrap_or_else(|| panic!("no output {name}"))
+        .map_or_else(|| panic!("no output {name}"), |(_, t)| t.clone())
 }
 
 #[test]
@@ -169,7 +168,7 @@ fn a_one_detector_answer_has_zero_sources_one_letterbox_row_and_no_errors() {
 fn several_detectors_are_concatenated_in_list_order_each_with_its_own_letterbox_row() {
     let main = found(640, &ROWS[..2]);
     let second = found(1280, &ROWS[2..]);
-    let out = outputs(&main, &[Ok(second.clone()), Ok(main.clone())]);
+    let out = outputs(&main, &[Ok(second), Ok(main.clone())]);
     assert_eq!(
         tensor(&out, "det_source"),
         Tensor::Int32 {

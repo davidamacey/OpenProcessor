@@ -5,7 +5,7 @@
 //! returns and hyper closes the connection with the rest of the body unread. Closing a socket
 //! that still receives data makes the kernel send a reset, which erases the answer the client has
 //! not read yet: nginx, which streams the upload with `proxy_request_buffering off`, logs
-//! "writev() failed (32: Broken pipe) while sending request to upstream" and answers the browser
+//! "`writev()` failed (32: Broken pipe) while sending request to upstream" and answers the browser
 //! 502 instead of the 413. RFC 9112 section 9.6 ("Tear-down") says what a server does: it keeps
 //! reading until the client has finished, and only then closes. This layer reads and discards what
 //! is left of the body after the answer is made, like nginx's own `lingering_close`

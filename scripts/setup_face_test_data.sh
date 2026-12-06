@@ -56,10 +56,10 @@ download_lfw() {
     mkdir -p "$FACES_DIR"
 
     # Check if already extracted
-    if [ -d "$LFW_DIR" ] && [ "$(ls -A "$LFW_DIR" 2>/dev/null | wc -l)" -gt 100 ]; then
+    if [ -d "$LFW_DIR" ] && [ "$(ls -A "$LFW_DIR" 2> /dev/null | wc -l)" -gt 100 ]; then
         log_info "LFW dataset already exists at $LFW_DIR"
-        log_info "  People: $(ls -d "$LFW_DIR"/*/ 2>/dev/null | wc -l)"
-        log_info "  Images: $(find "$LFW_DIR" -name "*.jpg" 2>/dev/null | wc -l)"
+        log_info "  People: $(ls -d "$LFW_DIR"/*/ 2> /dev/null | wc -l)"
+        log_info "  Images: $(find "$LFW_DIR" -name "*.jpg" 2> /dev/null | wc -l)"
         return 0
     fi
 
@@ -107,9 +107,9 @@ download_lfw() {
 
     # Verify extraction
     local num_people
-    num_people=$(ls -d "$LFW_DIR"/*/ 2>/dev/null | wc -l)
+    num_people=$(ls -d "$LFW_DIR"/*/ 2> /dev/null | wc -l)
     local num_images
-    num_images=$(find "$LFW_DIR" -name "*.jpg" 2>/dev/null | wc -l)
+    num_images=$(find "$LFW_DIR" -name "*.jpg" 2> /dev/null | wc -l)
 
     log_info "LFW dataset extracted successfully!"
     log_info "  Location: $LFW_DIR"
@@ -150,7 +150,7 @@ create_test_subset() {
         local person_name
         person_name=$(basename "$person_dir")
         local num_images
-        num_images=$(ls "$person_dir"/*.jpg 2>/dev/null | wc -l)
+        num_images=$(ls "$person_dir"/*.jpg 2> /dev/null | wc -l)
 
         if [ "$num_images" -ge "$IMAGES_PER_PERSON" ]; then
             # Copy first N images
@@ -218,9 +218,9 @@ create_test_pairs() {
 
     # Negative pairs (different people)
     local num_people=${#people[@]}
-    for ((i=0; i<num_people-1; i++)); do
+    for ((i = 0; i < num_people - 1; i++)); do
         local person1="${people[$i]}"
-        local person2="${people[$((i+1))]}"
+        local person2="${people[$((i + 1))]}"
         local img1
         img1=$(ls "$SUBSET_DIR/$person1"/*.jpg | head -1 | xargs basename)
         local img2
@@ -244,9 +244,9 @@ print_summary() {
 
     if [ -d "$FACES_DIR/lfw-deepfunneled" ]; then
         local lfw_people
-        lfw_people=$(ls -d "$FACES_DIR/lfw-deepfunneled"/*/ 2>/dev/null | wc -l)
+        lfw_people=$(ls -d "$FACES_DIR/lfw-deepfunneled"/*/ 2> /dev/null | wc -l)
         local lfw_images
-        lfw_images=$(find "$FACES_DIR/lfw-deepfunneled" -name "*.jpg" 2>/dev/null | wc -l)
+        lfw_images=$(find "$FACES_DIR/lfw-deepfunneled" -name "*.jpg" 2> /dev/null | wc -l)
         log_info "LFW Deep Funneled:"
         log_info "  Path: test_images/faces/lfw-deepfunneled/"
         log_info "  People: $lfw_people"
@@ -257,9 +257,9 @@ print_summary() {
 
     if [ -d "$FACES_DIR/test_subset" ]; then
         local subset_people
-        subset_people=$(ls -d "$FACES_DIR/test_subset"/*/ 2>/dev/null | wc -l)
+        subset_people=$(ls -d "$FACES_DIR/test_subset"/*/ 2> /dev/null | wc -l)
         local subset_images
-        subset_images=$(find "$FACES_DIR/test_subset" -name "*.jpg" 2>/dev/null | wc -l)
+        subset_images=$(find "$FACES_DIR/test_subset" -name "*.jpg" 2> /dev/null | wc -l)
         log_info ""
         log_info "Test Subset:"
         log_info "  Path: test_images/faces/test_subset/"
@@ -301,7 +301,7 @@ main() {
         --summary)
             print_summary
             ;;
-        --help|-h)
+        --help | -h)
             echo "Usage: $0 [--full|--subset|--all|--summary]"
             echo ""
             echo "Options:"

@@ -50,7 +50,7 @@ pub(crate) fn classify(constraint: Option<&str>) -> Conflict {
 }
 
 /// A job to insert as `queued`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewJob {
     /// The kind.
     pub kind: String,
@@ -233,7 +233,7 @@ const START_SAVEPOINT: SavepointName = SavepointName::new("start_job");
 const REQUEUE_SAVEPOINT: SavepointName = SavepointName::new("requeue_row");
 
 /// What an insert did.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inserted {
     /// The job is `queued`; runners were woken.
     Created(JobId),

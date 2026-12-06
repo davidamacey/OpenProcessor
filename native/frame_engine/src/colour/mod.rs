@@ -61,9 +61,9 @@ impl Colour {
     /// The `op_frame_engine_colour` label of the outcome.
     pub fn label(&self) -> &'static str {
         match self {
-            Colour::Srgb => "srgb",
-            Colour::Ignored => "ignored",
-            Colour::Convert(_) => "converted",
+            Self::Srgb => "srgb",
+            Self::Ignored => "ignored",
+            Self::Convert(_) => "converted",
         }
     }
 }

@@ -135,8 +135,8 @@ pub struct MemoryRead {
 
 impl Cgroup {
     /// A handle on the cgroup whose `cpu.stat` file is at `cpu_stat`.
-    pub fn new(cpu_stat: PathBuf) -> Cgroup {
-        Cgroup { cpu_stat }
+    pub fn new(cpu_stat: PathBuf) -> Self {
+        Self { cpu_stat }
     }
 
     /// The `cpu.stat` path this handle reads, as given on the command line.

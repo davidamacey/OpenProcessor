@@ -22,7 +22,7 @@ impl<D: Device> Work<'_, D> {
     /// Start the renditions `specs` of `frame` on the launch pool, and the placeholder's picture
     /// when the photo carries `derived`; `None` when there is nothing to make.
     pub fn start_renditions(
-        &mut self,
+        &self,
         specs: &[RenditionSpec],
         frame: &Arc<D::Frame>,
     ) -> Result<Option<RenditionsInFlight>, Stop> {

@@ -23,7 +23,7 @@ use crate::store::{Control, JobId, JobStore, Lease};
 use crate::watch::LeaseWatch;
 
 /// How a handler's run ended.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// Done: the result object (`completed`).
     Completed(Map<String, Value>),
@@ -226,7 +226,7 @@ impl<S: JobStore> JobContext<S> {
                 .inner
                 .progress
                 .lock()
-                .unwrap_or_else(|p| p.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.unwritten = Some(snapshot.clone());
             state
                 .last_at
@@ -244,7 +244,7 @@ impl<S: JobStore> JobContext<S> {
             .inner
             .progress
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .unwritten
             .clone();
         if let Some(snapshot) = pending {
@@ -259,7 +259,10 @@ impl<S: JobStore> JobContext<S> {
         })
         .await;
         self.settle("progress", written);
-        let mut state = inner.progress.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = inner
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.last_at = Some(Instant::now());
         state.last_stage = snapshot
             .get("stage")

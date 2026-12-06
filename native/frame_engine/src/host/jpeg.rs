@@ -256,7 +256,9 @@ fn lenient(data: &[u8], has_end: bool, bounds: Bounds) -> Result<Rgb, String> {
     if cmyk_space.contains(&cs) {
         let mut cmyk = vec![0u8; w * ht * 4];
         h.decompress(data, &mut cmyk, w, tj::TJPF_TJPF_CMYK, 4, true)?;
-        cmyk.iter_mut().for_each(|v| *v = 255 - *v);
+        for v in &mut cmyk {
+            *v = 255 - *v;
+        }
         return rgb(cmyk_to_rgb(&cmyk), w, ht);
     }
     let mut out = vec![0u8; w * ht * 3];
@@ -296,8 +298,8 @@ mod tests {
                 0,
                 i32::try_from(height).expect("a height"),
                 tj::TJPF_TJPF_RGB,
-                &mut out,
-                &mut size,
+                &raw mut out,
+                &raw mut size,
             )
         };
         assert_eq!(rc, 0, "tj3Compress8");

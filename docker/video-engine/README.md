@@ -38,7 +38,7 @@ registry made at that moment. It then builds the TensorRT engines that are missi
 --build-engines`, minutes on the first start) into the `openprocessor-video-engines` volume, under the
 engine key
 
-```
+```text
 trt<TensorRT>-cuda<CUDA>-sm<compute capability>-<card name>-b<slots>-<precision>-m<hash of manifest.json>
 ```
 

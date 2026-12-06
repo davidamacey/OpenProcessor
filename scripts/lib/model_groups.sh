@@ -23,9 +23,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 model_setup_faces_enabled() {
     local v="${OP_FACES_ENABLED:-true}"
     case "${v,,}" in
-        1|true|yes|on) return 0 ;;
-        0|false|no|off) return 1 ;;
-        *) echo "OP_FACES_ENABLED=${v}: not a boolean (use true or false)" >&2; return 2 ;;
+        1 | true | yes | on) return 0 ;;
+        0 | false | no | off) return 1 ;;
+        *)
+            echo "OP_FACES_ENABLED=${v}: not a boolean (use true or false)" >&2; return 2
+            ;;
     esac
 }
 
@@ -34,8 +36,10 @@ model_setup_faces_enabled() {
 model_setup_core_encoder() {
     local v="${OP_CORE_ENCODER:-pe}"
     case "$v" in
-        pe|mobileclip) echo "$v" ;;
-        *) echo "OP_CORE_ENCODER=${v}: not one of pe, mobileclip" >&2; return 2 ;;
+        pe | mobileclip) echo "$v" ;;
+        *)
+            echo "OP_CORE_ENCODER=${v}: not one of pe, mobileclip" >&2; return 2
+            ;;
     esac
 }
 
@@ -48,7 +52,7 @@ model_setup_core_encoder() {
 model_setup_groups_for_tiers() {
     local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0 video=0
     model_setup_faces_enabled || faces_rc=$?
-    (( faces_rc == 2 )) && return 2
+    ((faces_rc == 2)) && return 2
     encoder="$(model_setup_core_encoder)" || return 2
     [[ "$tiers" == *" core "* ]] && core=1
     [[ "$tiers" == *" curation "* ]] && curation=1
@@ -58,10 +62,10 @@ model_setup_groups_for_tiers() {
     for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
         [[ "$g" == faces && $faces_rc -eq 1 ]] && continue
         case "$g" in
-            pe) (( curation || (core && pe) )) && echo "$g" ;;
-            mobileclip) (( core && mobileclip )) && echo "$g" ;;
-            video) (( core && video )) && echo "$g" ;;
-            *) (( core )) && echo "$g" ;;
+            pe) ((curation || (core && pe))) && echo "$g" ;;
+            mobileclip) ((core && mobileclip)) && echo "$g" ;;
+            video) ((core && video)) && echo "$g" ;;
+            *) ((core)) && echo "$g" ;;
         esac
     done
     return 0
@@ -112,20 +116,25 @@ model_setup_group_engines() {
         yolo) echo "yolov11_small_trt_end2end${t}models/yolov11_small_end2end/1/model.onnx${t}fp16" ;;
         mobileclip)
             echo "mobileclip2_s2_image_encoder${t}pytorch_models/mobileclip2_s2_image_encoder.onnx${t}fp16"
-            echo "mobileclip2_s2_text_encoder${t}pytorch_models/mobileclip2_s2_text_encoder.onnx${t}fp32" ;;
+            echo "mobileclip2_s2_text_encoder${t}pytorch_models/mobileclip2_s2_text_encoder.onnx${t}fp32"
+            ;;
         faces)
             echo "scrfd_10g_bnkps${t}pytorch_models/scrfd_10g_bnkps.onnx${t}fp16"
             echo "arcface_w600k_r50${t}pytorch_models/arcface_w600k_r50.onnx${t}fp16"
             echo "scrfd_10g_bnkps_uint8${t}pytorch_models/scrfd_10g_bnkps.onnx${t}fp16"
-            echo "arcface_w600k_r50_uint8${t}pytorch_models/arcface_w600k_r50.onnx${t}fp16" ;;
+            echo "arcface_w600k_r50_uint8${t}pytorch_models/arcface_w600k_r50.onnx${t}fp16"
+            ;;
         ocr)
             echo "paddleocr_det_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_det_medium.onnx${t}fp32"
-            echo "paddleocr_rec_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_rec_medium.onnx${t}fp32" ;;
+            echo "paddleocr_rec_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_rec_medium.onnx${t}fp32"
+            ;;
         identity_text)
-            echo "identity_text_reader${t}pytorch_models/identity_text/cct_s_v2_global.onnx${t}fp32" ;;
+            echo "identity_text_reader${t}pytorch_models/identity_text/cct_s_v2_global.onnx${t}fp32"
+            ;;
         pe)
             echo "pe_image_encoder${t}pytorch_models/pe_image_encoder.onnx${t}fp16"
-            echo "pe_crop_encoder${t}pytorch_models/pe_crop_encoder.onnx${t}fp16" ;;
+            echo "pe_crop_encoder${t}pytorch_models/pe_crop_encoder.onnx${t}fp16"
+            ;;
         *) return 0 ;;
     esac
 }
@@ -150,5 +159,8 @@ model_setup_required_models() {
             [[ "$m" == pe_text_encoder ]] || out+=("$m")
         done
     done
-    (IFS=,; echo "${out[*]}")
+    (
+        IFS=,
+        echo "${out[*]}"
+    )
 }

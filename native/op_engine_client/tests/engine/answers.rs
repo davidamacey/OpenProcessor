@@ -304,10 +304,8 @@ fn every_python_answer_reads_the_same_in_rust() {
         );
         assert_eq!(answer.ok(), expected["ok"].as_bool().unwrap(), "{id}");
         for (name, state) in &answer.branches {
-            let [py_state, py_reason] = [
-                expected["branches"][name.name()][0].as_str().unwrap(),
-                expected["branches"][name.name()][1].as_str().unwrap(),
-            ];
+            let py_state = expected["branches"][name.name()][0].as_str().unwrap();
+            let py_reason = expected["branches"][name.name()][1].as_str().unwrap();
             assert_eq!(
                 state_name(*state),
                 (py_state, py_reason),

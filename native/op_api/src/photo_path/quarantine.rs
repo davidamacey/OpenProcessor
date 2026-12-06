@@ -81,6 +81,10 @@ struct MovesBody {
 
 /// The answer of one move.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`moved` is the wire name of the field"
+)]
 struct Moved {
     key: String,
     to: String,

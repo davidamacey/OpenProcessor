@@ -12,7 +12,7 @@ _QUARANTINE_USAGE="usage: openprocessor quarantine on | off | status"
 
 _quarantine_is_on() {
     case "$(_env_value OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
-        1|true|yes|on) return 0 ;;
+        1 | true | yes | on) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -22,12 +22,12 @@ _quarantine_mount_state() {
     local target cid rw
     target="$(_env_value OP_QUARANTINE_SOURCE_TARGET)"
     target="${target:-/data/keys/source_root}"
-    cid="$(dc ps -q api 2>/dev/null | head -n1 || true)"
+    cid="$(dc ps -q api 2> /dev/null | head -n1 || true)"
     if [[ -z "$cid" ]]; then
         echo "api is not running: its mount of ${target} is set when it starts"
         return 0
     fi
-    rw="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"${target}\"}}{{.RW}}{{end}}{{end}}" "$cid" 2>/dev/null || true)"
+    rw="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"${target}\"}}{{.RW}}{{end}}{{end}}" "$cid" 2> /dev/null || true)"
     case "$rw" in
         true) echo "api mount ${target}: writable" ;;
         false) echo "api mount ${target}: read-only" ;;
@@ -52,15 +52,35 @@ _quarantine_apply() {
     # shellcheck disable=SC2034  # DC_FILES is read by dc() in openprocessor
     DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
     cd "$PROJECT_DIR" || return 1
-    dc up -d || { log_error "could not recreate the services; the .env now says OP_QUARANTINE_OVERLAY=${value}"; return 1; }
+    dc up -d || {
+        log_error "could not recreate the services; the .env now says OP_QUARANTINE_OVERLAY=${value}"; return 1
+    }
     _quarantine_status
 }
 
 cmd_quarantine() {
     case "${1:-}" in
-        on) (( $# == 1 )) || { log_error "$_QUARANTINE_USAGE"; return 2; }; _quarantine_apply true ;;
-        off) (( $# == 1 )) || { log_error "$_QUARANTINE_USAGE"; return 2; }; _quarantine_apply false ;;
-        status) (( $# == 1 )) || { log_error "$_QUARANTINE_USAGE"; return 2; }; resolve_project; _quarantine_status ;;
-        *) log_error "$_QUARANTINE_USAGE"; return 2 ;;
+        on)
+            (($# == 1)) || {
+                log_error "$_QUARANTINE_USAGE"; return 2
+            }
+            _quarantine_apply true
+            ;;
+        off)
+            (($# == 1)) || {
+                log_error "$_QUARANTINE_USAGE"; return 2
+            }
+            _quarantine_apply false
+            ;;
+        status)
+            (($# == 1)) || {
+                log_error "$_QUARANTINE_USAGE"; return 2
+            }
+            resolve_project
+            _quarantine_status
+            ;;
+        *)
+            log_error "$_QUARANTINE_USAGE"; return 2
+            ;;
     esac
 }

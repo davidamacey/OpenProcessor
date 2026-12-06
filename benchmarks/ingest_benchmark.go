@@ -33,43 +33,43 @@ import (
 
 // Config holds benchmark configuration
 type Config struct {
-	Directory        string
-	APIHost          string
-	APIPort          int
-	Workers          int
-	Timeout          time.Duration
-	ClearIndex       bool
-	ReportEvery      int
-	LogFile          string
-	EnableDetection  bool
-	EnableFaces      bool
-	EnableClip       bool
-	EnableOCR        bool
+	Directory       string
+	APIHost         string
+	APIPort         int
+	Workers         int
+	Timeout         time.Duration
+	ClearIndex      bool
+	ReportEvery     int
+	LogFile         string
+	EnableDetection bool
+	EnableFaces     bool
+	EnableClip      bool
+	EnableOCR       bool
 }
 
 // Stats holds benchmark statistics
 type Stats struct {
-	TotalImages       int64
-	Processed         int64
-	Successful        int64
-	Failed            int64
-	StartTime         time.Time
-	Latencies         []float64
-	LatenciesMutex    sync.Mutex
-	LastReportTime    time.Time
-	LastReportCount   int64
-	IntervalRates     []float64
-	IntervalRatesMu   sync.Mutex
+	TotalImages     int64
+	Processed       int64
+	Successful      int64
+	Failed          int64
+	StartTime       time.Time
+	Latencies       []float64
+	LatenciesMutex  sync.Mutex
+	LastReportTime  time.Time
+	LastReportCount int64
+	IntervalRates   []float64
+	IntervalRatesMu sync.Mutex
 }
 
 // Result holds final benchmark results
 type Result struct {
 	// Summary
-	TotalImages      int64   `json:"total_images"`
-	Processed        int64   `json:"processed"`
-	Successful       int64   `json:"successful"`
-	Failed           int64   `json:"failed"`
-	SuccessRate      float64 `json:"success_rate_percent"`
+	TotalImages int64   `json:"total_images"`
+	Processed   int64   `json:"processed"`
+	Successful  int64   `json:"successful"`
+	Failed      int64   `json:"failed"`
+	SuccessRate float64 `json:"success_rate_percent"`
 
 	// Timing
 	TotalTimeSeconds float64 `json:"total_time_seconds"`

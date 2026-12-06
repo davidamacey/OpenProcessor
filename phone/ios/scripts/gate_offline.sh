@@ -15,18 +15,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 DEVICE="iPhone 17"
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --device)
-      DEVICE=${2:?--device needs a name}
-      shift
-      ;;
-    -h | --help)
-      sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *) die "unknown argument: $1" 2 ;;
-  esac
-  shift
+    case "$1" in
+        --device)
+            DEVICE=${2:?--device needs a name}
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) die "unknown argument: $1" 2 ;;
+    esac
+    shift
 done
 require_mac
 build_core
@@ -37,10 +37,10 @@ UDID=$(sim_create gate-offline "$DEVICE")
 rm -rf "$OP_RESULTS_DIR/gate-offline.xcresult"
 status=0
 TEST_RUNNER_OP_GATE_OFFLINE=1 \
-  xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
-  -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
-  -resultBundlePath "$OP_RESULTS_DIR/gate-offline.xcresult" \
-  -only-testing:CropwrightUITests/OfflineReopenTests >"$OP_RESULTS_DIR/gate-offline.log" 2>&1 || status=$?
+    xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
+    -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
+    -resultBundlePath "$OP_RESULTS_DIR/gate-offline.xcresult" \
+    -only-testing:CropwrightUITests/OfflineReopenTests > "$OP_RESULTS_DIR/gate-offline.log" 2>&1 || status=$?
 tail -15 "$OP_RESULTS_DIR/gate-offline.log"
 summarise "$OP_RESULTS_DIR/gate-offline.xcresult" gate-offline || status=1
 exit "$status"

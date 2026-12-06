@@ -19,12 +19,14 @@ Ultralytics code is vendored or modified here.
 MobileCLIP2-S2 generates the image and text embeddings of the library side (the core routes and every library) only when `OP_CORE_ENCODER=mobileclip` is set, which the installer does for `--encoder mobileclip` or `--encoder both`; the default is PE-Core (Apache-2.0), so a default install downloads and uses no `apple-amlr` weights.
 
 ### Repository Information
+
 - **Repository:** https://github.com/apple/ml-mobileclip
 - **Paper:** "MobileCLIP: Fast Image-Text Models through Multi-Modal Reinforced Training"
 - **Model:** MobileCLIP2-S2 (35.7M parameters, 77.2% ImageNet accuracy)
 - **Code license:** Apple Sample Code License (`ml-mobileclip` repository)
 
 ### Model-weight license note (separate from the code license)
+
 The pretrained **weights** used by this project come from
 `apple/MobileCLIP2-S2` on the HuggingFace Hub, published under the
 **Apple ML Research (`apple-amlr`) model license** — a research-only
@@ -37,12 +39,14 @@ export-mobileclip`. Verify current terms on the HuggingFace model card before an
 deployment.
 
 ### Usage in This Project
+
 - Image encoder exported to TensorRT for GPU-accelerated embedding generation
 - Text encoder exported to TensorRT for text query embedding
 - Reference implementation cloned to `reference_repos/ml-mobileclip/` during setup
 - 512-dimensional L2-normalized embeddings for similarity search
 
 ### Integration
+
 The MobileCLIP models are exported to TensorRT via the export scripts. The repository applies patches to OpenCLIP for MobileCLIP2 support.
 
 ---
@@ -52,6 +56,7 @@ The MobileCLIP models are exported to TensorRT via the export scripts. The repos
 The SCRFD face detection model and post-processing pipeline are based on InsightFace's official implementation.
 
 ### Repository Information
+
 - **Repository:** https://github.com/deepinsight/insightface
 - **Paper:** "Sample and Computation Redistribution for Efficient Face Detection" (ICLR 2022)
 - **Model:** SCRFD-10G with Batch Normalization and Keypoints (scrfd_10g_bnkps)
@@ -59,11 +64,13 @@ The SCRFD face detection model and post-processing pipeline are based on Insight
 - **Authors:** Jia Guo, Jiankang Deng, Xiang An, Zongguang Yu
 
 ### Code Adapted
+
 - **Post-processing pipeline** (`native/frame_engine/src/branches/faces/scrfd.rs`): Anchor generation, `distance2bbox`, `distance2kps`, and NMS functions adapted from InsightFace's `insightface/model_zoo/scrfd.py` and `detection/scrfd/tools/scrfd.py`
 - **Face alignment** (`native/frame_engine/src/branches/faces/align.rs`): Umeyama similarity transform and ArcFace reference template from `insightface/utils/face_align.py`
 - **ArcFace model**: Pre-trained `w600k_r50` from InsightFace's buffalo_l model pack
 
 ### Model-weight license note (separate from the code license)
+
 **The MIT License above covers InsightFace's code** (the SCRFD/ArcFace
 model architectures and the `insightface` Python package). The
 *pretrained weights* distributed through InsightFace's model zoo —
@@ -79,6 +86,7 @@ commercially-licensed detector/embedding weights if that use case
 applies to you.
 
 ### What This Enables
+
 - 5-point facial landmark detection (left eye, right eye, nose, left mouth, right mouth)
 - Umeyama similarity transform alignment for ArcFace (industry standard)
 - 95.2% Easy / 93.9% Medium / 83.1% Hard on WiderFace benchmark
@@ -92,6 +100,7 @@ The OCR subsystem (`docker/segmenter/` is unrelated; see
 models exported to ONNX/TensorRT.
 
 ### Repository Information
+
 - **Repository:** https://github.com/PaddlePaddle/PaddleOCR
 - **License:** Apache License 2.0
 - **Model:** PP-OCRv6 medium detection + recognition (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`)
@@ -103,6 +112,7 @@ models exported to ONNX/TensorRT.
   `character_dict` of that repo's `inference.yml`; the recognition export refuses to build when the two differ.
 
 ### Usage in This Project
+
 - `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
 - `export/download_paddleocr.py`: fetches the ONNX source models
 - No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by Triton
@@ -117,12 +127,14 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 `export/export_pe_text_encoder.py`).
 
 ### Repository Information
+
 - **Repository:** https://github.com/facebookresearch/perception_models
 - **License:** Apache License 2.0
 - **Model:** `facebook/PE-Core-L14-336` on the HuggingFace Hub (not gated)
 - **Authors:** Meta AI (FAIR) Perception Encoder team
 
 ### Usage in This Project
+
 - `export/download_pe_weights.py`: downloads and SHA-256-verifies the
   pinned `PE-Core-L14-336.pt` checkpoint
 - `export/export_pe_image_encoder.py` / `export/export_pe_text_encoder.py`: export the vision/text towers to ONNX/TensorRT
@@ -138,6 +150,7 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to serve the curation detection cascade's segmenter leg.
 
 ### Repository Information
+
 - **Repository:** https://github.com/facebookresearch/sam3
 - **License (code and weights):** the **SAM License** (Meta's custom
   license, not OSI-approved, **not Apache-2.0**; last updated November 19,
@@ -152,6 +165,7 @@ The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to ser
 - **Model weights:** pulled from HuggingFace at first run (gated; requires `HF_TOKEN`)
 
 ### Usage in This Project
+
 - the `builder-segmenter` stage of the root `Dockerfile` (the `segmenter` target) pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
 - `docker/segmenter/sam3_backend.py` imports `sam3.model_builder.build_sam3_image_model` and `sam3.model.sam3_image_processor.Sam3Processor`
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
@@ -164,12 +178,14 @@ Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through
 `frontend/src/lib/components/ui/Icon.svelte`. No emoji or Unicode glyph is used as an icon.
 
 ### Repository Information
+
 - **Package:** `@lucide/svelte` 1.72.0 (npm dependency, one deep import per icon)
 - **Repository:** https://github.com/lucide-icons/lucide
 - **License:** ISC. The icons Lucide derives from the Feather project are MIT (Copyright (c)
   2013-present Cole Bemis); the package's `LICENSE` file carries both texts.
 
 ### Usage in This Project
+
 - `frontend/src/lib/components/ui/iconRegistry.ts` lists the icons in use; nothing is vendored
   or modified.
 
@@ -182,11 +198,13 @@ does the WebAuthn call and the base64url encoding; the server's options and the 
 through it unchanged.
 
 ### Repository Information
+
 - **Package:** `@simplewebauthn/browser` 14.0.0 (npm dependency)
 - **Repository:** https://github.com/MasterKale/SimpleWebAuthn
 - **License:** MIT (the package `LICENSE.md`).
 
 ### Usage in This Project
+
 - `frontend/src/lib/components/account/passkeyCeremony.ts` calls `startAuthentication`,
   `startRegistration` and `browserSupportsWebAuthn`; nothing is vendored or modified.
 
@@ -198,11 +216,13 @@ Cropwright (`frontend/`) opens a 360 photo as a sphere with Photo Sphere Viewer,
 three.js (a dependency of the viewer, installed by npm).
 
 ### Repository Information
+
 - **Packages:** `@photo-sphere-viewer/core` 5.15.1 and `three` (the version the viewer's lock entry pins)
 - **Repositories:** https://github.com/mistic100/Photo-Sphere-Viewer and https://github.com/mrdoob/three.js
 - **License:** MIT for both (the package `LICENSE` files).
 
 ### Usage in This Project
+
 - `frontend/src/lib/components/library/viewer/PanoramaView.svelte` creates and destroys the viewer;
   nothing is vendored or modified.
 
@@ -215,6 +235,7 @@ them itself and a LAN-only deployment needs no CDN. Inter is the interface face.
 used only for code, ids, hashes and paths.
 
 ### Repository Information
+
 - **Packages:** `@fontsource-variable/inter` 5.3.0 and `@fontsource-variable/jetbrains-mono` 5.3.0
   (npm dependencies, exact pins)
 - **Sources:** https://github.com/rsms/inter (The Inter Project Authors) and
@@ -224,6 +245,7 @@ used only for code, ids, hashes and paths.
   carries the text.
 
 ### Usage in This Project
+
 - `frontend/src/routes/+layout.svelte` imports both packages; `frontend/src/app.css` names the
   families in `@theme` (`--font-sans`, `--font-mono`). The font files are not modified.
 
@@ -236,12 +258,14 @@ built from the Video.js 10 HTML custom elements. A video the browser cannot play
 and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Repository Information
+
 - **Packages:** `@videojs/html` 10.6.0 and `@videojs/hlsjs-video` 10.6.0 (npm dependencies, exact pins); `hls.js` 1.7.4
   comes pinned exactly by `@videojs/hlsjs-video`
 - **Sources:** https://github.com/videojs/video.js and https://github.com/video-dev/hls.js
 - **License:** Apache License 2.0, for both. Each package's `LICENSE` file carries the text.
 
 ### Usage in This Project
+
 - The player is themed through the skin's documented CSS custom properties; no Video.js or hls.js file is vendored or
   modified.
 
@@ -250,11 +274,13 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## GeoNames (place names of the photo library)
 
 ### Repository Information
+
 - **Data:** https://download.geonames.org/export/dump/ (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low`, and the alternate names `alternateNamesV2`)
 - **Website:** https://www.geonames.org/
 - **License:** Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/); the data is provided "as is" without warranty of accuracy, timeliness or completeness
 
 ### Usage in This Project
+
 - `scripts/library/fetch_geonames.py` downloads the files; `src/services/library/places_load.py` loads them into `geo_places`; the place job names a photo's country, region and town from its position without any network call; a photo far from every town (Antarctica, Greenland's ice, the outback) is named by the country boundary it lies in (`geo_country_shapes`, the `shapes_all_low` file); the alternate names of the first-level regions (`geo_place_aliases`, the `alternateNamesV2` file, with `examples/place_aliases.json` for names it lacks) let a region be typed by the name people know. The English country names in `src/domain/country_names.py` come from `countryInfo.txt`.
 - Credit: "Place data by GeoNames (https://www.geonames.org), licensed under CC BY 4.0." Shown with the places in the app when the data is used.
 
@@ -263,11 +289,13 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Overture Maps places (landmarks of the photo library)
 
 ### Repository Information
+
 - **Data:** the places theme of Overture Maps, release 2026-11-18.0, filtered to landmark classes with a confidence of at least 0.5, as a download the person chooses (never shipped in an image)
 - **Website:** https://overturemaps.org; attribution page https://docs.overturemaps.org/attribution/
 - **Licenses of the sources in the places theme:** CDLA Permissive 2.0 (Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye, Uberall, OpenTravel Alliance; https://cdla.dev/permissive-2-0/), Apache 2.0 (Foursquare, with its NOTICE file, https://opensource.foursquare.com/places-notice-txt/) and CC0 1.0 (AllThePlaces); no ODbL data is part of it
 
 ### Usage in This Project
+
 - `src/services/points_fetch.py` (command line `scripts/library/fetch_points.py`) downloads the file, its manifest and Foursquare's NOTICE.txt and refuses a manifest with any other licence; `src/services/library/points_load.py` loads it into `geo_points`; the place job names the nearest landmark within 100 metres of a photo, only under the location policy `store`, without any network call. Foursquare's rows were transformed to the Overture schema by Overture and are filtered here; the notice travels with the data (the `NOTICE.txt` of the download) as the Apache 2.0 licence asks.
 - Credit: "Places of interest by the Overture Maps Foundation (https://overturemaps.org), from Meta, Microsoft, Foursquare and other sources." Served with the places in the app (`GET .../library/points`, `attribution_sentence`).
 
@@ -276,10 +304,12 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Argon2 password hashing and the rate limiter (Python packages of accounts)
 
 ### Repository Information
+
 - **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `argon2-cffi` 25.1.0 (https://github.com/hynek/argon2-cffi, with `argon2-cffi-bindings`, the reference Argon2 C code) and `limits` 5.8.0 (https://github.com/alisaifee/limits)
 - **Licenses:** both MIT. The Argon2 reference code is CC0 1.0 or Apache 2.0.
 
 ### Usage in This Project
+
 - `src/services/accounts/passwords.py` hashes and verifies passwords with `argon2.PasswordHasher` (Argon2id, its default RFC 9106 low-memory profile); `src/services/accounts/rate_limits.py` counts sign-in attempts with `limits` on the Valkey server. Neither is vendored or modified.
 
 ---
@@ -287,28 +317,34 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## ua-parser (the device label of a session)
 
 ### Repository Information
+
 - **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `ua-parser` 1.0.2 (https://github.com/ua-parser/uap-python) and `ua-parser-builtins` 202610 (its precompiled rules, from https://github.com/ua-parser/uap-core)
 - **Licenses:** both Apache-2.0.
 
 ### Usage in This Project
+
 - `src/services/accounts/devices.py` turns the stored user agent of a session into "Firefox on Linux" at read time. Neither package is vendored or modified.
 
 ## py_webauthn (Python package of passkeys)
 
 ### Repository Information
+
 - **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `webauthn` 3.0.1, py_webauthn (https://github.com/duo-labs/py_webauthn)
 - **License:** BSD-3-Clause
 
 ### Usage in This Project
+
 - `src/services/accounts/passkeys.py` makes the options of a passkey registration, sign-in or confirmation and verifies the browser's answer with `generate_registration_options`, `verify_registration_response`, `generate_authentication_options` and `verify_authentication_response`. It is not vendored or modified. The browser side is the SimpleWebAuthn browser package above.
 
 ## Single sign-on libraries (Python packages of accounts)
 
 ### Repository Information
+
 - **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `Authlib` 1.9.10 (https://github.com/authlib/authlib), `joserfc` 1.8.0 (https://github.com/authlib/joserfc), `httpx2` 2.13.1 with `httpcore2` 2.13.1 (https://github.com/pydantic/httpx2, the HTTP client Authlib 1.9.10 builds on), `truststore` 0.10.4 (https://github.com/sethmlarson/truststore) and `idna` 3.20 (https://github.com/kjd/idna)
 - **Licenses:** Authlib, joserfc, httpx2, httpcore2 and idna are BSD-3-Clause; truststore is MIT.
 
 ### Usage in This Project
+
 - `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when the owner sets `OP_OIDC_ISSUER` and `OP_OIDC_CLIENT_ID` (listed as an opt-in destination in `src/domain/outbound.py`).
 
 ---
@@ -316,10 +352,12 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Common-password list (accounts)
 
 ### Repository Information
+
 - **Data:** the passwords of 15 to 256 characters of the SecLists common-password files, release 2026.2 (https://github.com/danielmiessler/SecLists, `Passwords/Common-Credentials`)
 - **License:** MIT (SecLists)
 
 ### Usage in This Project
+
 - `src/domain/common_passwords.txt` is read by `src/services/accounts/passwords.py`: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
 
 ---
@@ -327,6 +365,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Calendar files and holidays (Python packages of the photo library)
 
 ### Repository Information
+
 - **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `icalendar` 7.3.2 (https://github.com/collective/icalendar),
   `recurring-ical-events` 3.8.2 (https://github.com/niccokunzmann/python-recurring-ical-events), `x-wr-timezone` 2.0.1
   (https://github.com/niccokunzmann/x-wr-timezone), `holidays` 0.109 (https://github.com/vacanza/holidays), `pycountry` 26.2.16 (https://github.com/pycountry/pycountry), `tzdata` 2026.6
@@ -336,6 +375,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   a deployment can replace them with another version of the same package.
 
 ### Usage in This Project
+
 - `src/services/library/calendar/ics.py` reads an ICS file or link with `icalendar` and lists the occurrences of its repeating
   entries with `recurring-ical-events`; `src/domain/holidays.py` asks `holidays` for the public holidays of the library's
   country and names its countries and regions with `pycountry` (ISO 3166-1 and 3166-2) for the settings picker. No holiday date or ICS parser is written in this repository.
@@ -345,6 +385,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Community detection (Python package of the photo library)
 
 ### Repository Information
+
 - **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `graspologic-native` 1.3.1
   (https://github.com/graspologic-org/graspologic-native), the Rust implementation of the Leiden algorithm that graspologic
   (https://graspologic-org.github.io/graspologic/reference/reference/partition.html) uses for `hierarchical_leiden`. It needs
@@ -352,6 +393,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **License:** MIT.
 
 ### Usage in This Project
+
 - `src/services/library/graph/groups.py` finds the social groups of the memories knowledge graph with its seeded
   `hierarchical_leiden` (V. A. Traag, L. Waltman and N. J. van Eck, "From Louvain to Leiden: guaranteeing well-connected
   communities", Scientific Reports 9:5233, https://doi.org/10.1038/s41598-019-41695-z). No community detection is written in
@@ -362,6 +404,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## CalDAV client (Python package of the photo library)
 
 ### Repository Information
+
 - **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `caldav` 3.7.0a0 (https://github.com/python-caldav/caldav,
   https://caldav.readthedocs.io/). It is the alpha of release 3.7.0 that the project publishes without its `niquests`
   dependency, as its page on HTTP libraries (https://caldav.readthedocs.io/stable/http-libraries.html) describes for a virtual
@@ -374,6 +417,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   distributed under the same two-licence offer (Apache-2.0 taken).
 
 ### Usage in This Project
+
 - `src/services/library/calendar/caldav.py` connects to a CalDAV server by address, user name and app password, lists its
   calendars and reads their entries (an incremental `sync-collection` report where the server has one); the entries are
   read by the ICS reader described above. The protocol is not written in this repository. Every request of the client goes
@@ -384,11 +428,13 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## FFmpeg in the render image (`render` target of the root `Dockerfile`)
 
 ### Repository Information
+
 - **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the media image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
 - **License:** GPL-3.0-or-later, built with `--enable-gpl --enable-version3` and never `--enable-nonfree` (https://ffmpeg.org/legal.html). The licence text is shipped at `/usr/share/doc/media/COPYING.GPLv3`. `tests/docker/test_render_image_licence.py` fails when the built image
   reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
 
 ### Usage in This Project
+
 - A separate program in the image, run as a child process (`src/services/library/video/ffmpeg.py`) and never linked into
   Python. It renders a memory's slideshow (`zoompan`, `xfade`, `overlay`; `libx264`, or `h264_nvenc` on a card) and decodes a
   music file for the beat analysis. The licence text is in the image under `/usr/share/doc/media/`.
@@ -398,6 +444,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Starter music tracks (slideshow soundtracks, fetched on first use)
 
 ### Repository Information
+
 - **Source page:** https://archive.org/details/musopen-chopin (Musopen, uploaded 2015-01-29; pianist Aaron Dunn)
 - **License:** CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/), as the item page states; the
   compositions (Chopin) are public domain. Size and SHA-1 of every file are the ones of https://archive.org/metadata/musopen-chopin
@@ -407,6 +454,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   no. 2 in C major. The moods are this project's own judgement, not the source's.
 
 ### Usage in This Project
+
 - Nothing is bundled in an image. The first analysis job of a starter track downloads the file, refuses it when its size or
   SHA-1 differ from the manifest, and stores it under the library's `music/` folder. CC0 asks for no credit, so the end card
   of a render names none for these tracks.
@@ -416,6 +464,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Beat This! (beat and downbeat tracking, render image)
 
 ### Repository Information
+
 - **Package:** `beat-this` 1.1.0 on PyPI; source https://github.com/CPJKU/beat_this (Foscarin, Schlüter and Widmer, ISMIR 2024)
 - **License:** MIT for the code and for the published model weights (README, "License"). The README adds that some of the
   training files are fully copyrighted or under limited Creative Commons licences and that it is up to the user to assess
@@ -423,6 +472,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   checked against a pinned SHA-256; the worker never downloads at run time.
 
 ### Usage in This Project
+
 - `src/services/library/render/beats.py` finds the beat and downbeat times of an uploaded or starter music track once
   (`library_music_analyse`); the render cuts to them. PyTorch (BSD-3-Clause) comes from the ML layer of the image; torchaudio 2.11.1 and Beat This! are pinned in `docker/library-render/requirements.txt`.
 
@@ -431,6 +481,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ## Native frame engine (`native/gpu_frame`)
 
 ### nvJPEG bindings
+
 - **File:** `native/gpu_frame/src/nvjpeg/ffi.rs`
 - **Source:** the nvJPEG part of `src/decode/nvjpeg/ffi.rs` in ortloom, the owner's Rust
   serving project, at commit `59fbb42` (Copyright (c) 2026 David Macey)
@@ -441,6 +492,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   at run time and not redistributed here.
 
 ### libjpeg-turbo (crop JPEGs of `native/frame_engine`)
+
 - **Source:** https://libjpeg-turbo.org, through the `turbojpeg` 1.5.1 and `turbojpeg-sys` 1.2.0
   crates (Unlicense OR MIT): built from the crate's bundled source, or from the release tarball
   the engine's image builds (`TURBOJPEG_SOURCE=explicit`), and linked statically
@@ -448,6 +500,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   `LICENSE.md` sets out; the binary carries the library unmodified
 
 ### libheif (HEIC and HEIF photos of `native/frame_engine`)
+
 - **Source:** https://github.com/strukturag/libheif, version 1.23.6 (the version run R6 measured,
   `docs/research/colour_heic_eval.md`), the Debian trixie packages `libheif1` and
   `libheif-plugin-libde265` (the HEVC decoder is libde265, LGPL-3.0), through the `libheif-rs` 3.0.0
@@ -462,6 +515,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   ICC profile (`native/frame_engine/src/host/heic.rs`)
 
 ### AVIF decoding (AVIF photos of `native/frame_engine`)
+
 - **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
   1.5.1, https://code.videolan.org/videolan/dav1d), loaded by libheif as its AV1 decoder plugin
 - **License:** BSD-2-Clause (dav1d); LGPL-3.0 for libheif as above
@@ -469,6 +523,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **Usage:** `host/heic.rs` accepts the `avif` and `avis` brands and decodes the primary image as it does a HEIC
 
 ### Rust decoders of the photo formats (`native/frame_engine/src/host/`)
+
 Statically linked crates, pinned exactly in `native/frame_engine/Cargo.toml`; `cargo deny` checks their
 licences. Researched in `docs/research/decoders_and_linear_light.md`.
 
@@ -479,6 +534,7 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 | `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
 
 ### Little CMS (colour step of `native/frame_engine`)
+
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
   the `lcms2` 6.2.0 and `lcms2-sys` 4.0.7 crates (MIT), built from the source `lcms2-sys` vendors
   and linked statically
@@ -487,6 +543,7 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
   (`native/frame_engine/src/colour/`), equal to the byte to the Python engine's through Pillow
 
 ### OpenCV area resize (crop side cap of `native/frame_engine`)
+
 - **File:** `native/frame_engine/src/branches/area.rs`
 - **Source:** the 8-bit `INTER_AREA` paths of `modules/imgproc/src/resize.cpp` in OpenCV 5.0.0
   (https://github.com/opencv/opencv, tag `5.0.0`): `computeResizeAreaTab`, `resizeAreaFast_`,
@@ -496,6 +553,7 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
   so a capped crop is byte-equal to the Python engine's `cv2.resize`
 
 ### OpenCV (text boxes of `native/frame_engine`)
+
 - **Files:** `native/frame_engine/src/branches/ocr/contours.rs`, `min_rect.rs`, `fill.rs`
 - **Source:** OpenCV 5.0.0 (https://github.com/opencv/opencv, tag `5.0.0`):
   `modules/imgproc/src/contours_new.cpp` and `contours_common.hpp` (`findContours`, Suzuki
@@ -507,6 +565,7 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
   `CHAIN_APPROX_SIMPLE`; integer points; line type 8, no shift), arithmetic type for type
 
 ### Clipper (text box unclip of `native/frame_engine`)
+
 - **File:** `native/frame_engine/src/branches/ocr/offset.rs`
 - **Source:** Clipper 6.4.2 by Angus Johnson, `clipper.cpp` as pyclipper 1.4.0 ships it
   (https://github.com/fonttools/pyclipper)
@@ -532,6 +591,7 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 ## PDF checking packages (test-only evaluation kit of the print outputs)
 
 ### Repository Information
+
 - **Packages (exact pins, `requirements-test.txt` only, never in an image):** `pikepdf` 10.18.3
   (https://github.com/pikepdf/pikepdf, https://pikepdf.readthedocs.io/en/latest/), `pypdfium2` 5.15.2
   (https://github.com/pypdfium2-team/pypdfium2, https://pypdfium2.readthedocs.io/en/stable/)
@@ -539,6 +599,7 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
   BSD-3-Clause and Apache-2.0). Both are installed as unmodified libraries and imported.
 
 ### Usage in This Project
+
 - `scripts/bench/_print_rules.py` reads a print PDF's dictionaries and stream bytes with `pikepdf` (qpdf's check, the XMP
   packet, the output intent, the image placements) and extracts each page's text with `pypdfium2`; the evaluation kit
   `scripts/bench/library_eval_prints.py` renders the pages for the vision check with `pypdfium2`. No open-source tool certifies
@@ -650,6 +711,7 @@ beside them).
 The following repositories were used as **reference only** (no code directly copied):
 
 ### 1. levipereira/triton-server-yolo
+
 - **URL:** https://github.com/levipereira/triton-server-yolo
 - **Usage:** Reference architecture for deploying end2end YOLO models on Triton Inference Server
 - **What We Learned:**
@@ -659,6 +721,7 @@ The following repositories were used as **reference only** (no code directly cop
 - **Author:** Levi Pereira (@levipereira)
 
 ### 2. omarabid59/yolov8-triton
+
 - **URL:** https://github.com/omarabid59/yolov8-triton
 - **Usage:** Reference for Triton ensemble patterns and model repository structure
 - **What We Learned:**
@@ -667,12 +730,14 @@ The following repositories were used as **reference only** (no code directly cop
 - **License:** Not specified in repository
 
 ### 3. NVIDIA Triton Inference Server
+
 - **URL:** https://github.com/triton-inference-server/server
 - **Documentation:** https://docs.nvidia.com/deeplearning/triton-inference-server/
 - **Usage:** Official Triton documentation and examples. `native/gpu_frame/proto/grpc_service.proto` and `model_config.proto` are Triton's (tag r26.11, from `triton-inference-server/common`), unchanged but for one header line naming the tag; the native frame engine generates its KServe server and its model-server client from them
 - **License:** BSD 3-Clause License
 
 ### 4. hiennguyen9874/triton-face-recognition
+
 - **URL:** https://github.com/hiennguyen9874/triton-face-recognition
 - **Usage:** Reference architecture for deploying face detection + recognition on Triton with dynamic batching
 - **What We Learned:**
@@ -683,6 +748,7 @@ The following repositories were used as **reference only** (no code directly cop
 - **Author:** Hien Nguyen (@hiennguyen9874)
 
 ### 5. efwfe/Labely
+
 - **URL:** https://github.com/efwfe/Labely
 - **Usage:** Reference for the shape of a SAM 3 inference service (`services/sam3_inference/main.py`); `docker/segmenter/` is a clean rewrite, not a copy
 - **What We Learned:**
@@ -690,6 +756,7 @@ The following repositories were used as **reference only** (no code directly cop
 - **License:** README states MIT License (no LICENSE file in the repository as of 2026-05-09)
 
 ### 6. SthPhoenix/InsightFace-REST
+
 - **URL:** https://github.com/SthPhoenix/InsightFace-REST
 - **Usage:** Reference for SCRFD TensorRT deployment with dynamic batching at scale
 - **What We Learned:**
@@ -721,6 +788,7 @@ Special thanks to:
 ## License Compliance
 
 ### This Project
+
 This project's original code is licensed under **AGPL-3.0-or-later**
 (see [LICENSE](LICENSE)). It was previously MIT-badged and was re-badged
 AGPL-3.0-or-later while it vendored an AGPL-3.0 Ultralytics fork; the fork is gone,
@@ -795,11 +863,13 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 ## restic (backup engine)
 
 ### Repository Information
+
 - **Repository:** https://github.com/restic/restic (release 0.20.0, https://restic.net/)
 - **License:** BSD-2-Clause
 - **Authors:** Alexander Neumann and the restic contributors
 
 ### Usage in This Project
+
 - The `api` image carries the unmodified official release binary (`restic_0.20.0_linux_amd64.bz2`, checked against its line of the release's `SHA256SUMS` when the image is built) at `/usr/local/bin/restic`. It is a separate program, started as a child process only by `src/clients/restic.py`; nothing links it and no restic source is copied into this repository.
 
 ---
@@ -856,6 +926,7 @@ built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled
 ## Contact and Questions
 
 For questions about attribution or licensing:
+
 1. Consult the original repository licenses linked above
 2. For fork-specific questions, contact the fork maintainer: https://github.com/levipereira
 

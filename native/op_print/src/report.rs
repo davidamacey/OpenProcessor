@@ -74,7 +74,7 @@ pub struct TextCut {
 }
 
 /// A text with characters the font cannot draw.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TextUnprintable {
     /// Page of the text.
     pub page: usize,
@@ -176,7 +176,7 @@ impl ErrorCode {
 }
 
 /// One refusal or failure: a code, a sentence for the log, and the item it names.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PrintError {
     #[serde(serialize_with = "serialize_code")]
     code: ErrorCode,
@@ -189,6 +189,10 @@ pub struct PrintError {
     file: Option<String>,
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `serialize_with` calls the function with a reference"
+)]
 fn serialize_code<S: serde::Serializer>(code: &ErrorCode, out: S) -> Result<S::Ok, S::Error> {
     out.serialize_str(code.as_str())
 }

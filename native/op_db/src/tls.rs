@@ -57,9 +57,8 @@ enum Check {
 
 fn check_of(mode: SslMode, has_roots_file: bool) -> Check {
     match mode {
-        SslMode::Disable | SslMode::Prefer => Check::Nothing,
         SslMode::Require if has_roots_file => Check::Chain,
-        SslMode::Require => Check::Nothing,
+        SslMode::Disable | SslMode::Prefer | SslMode::Require => Check::Nothing,
         SslMode::VerifyCa => Check::Chain,
         SslMode::VerifyFull => Check::ChainAndName,
     }

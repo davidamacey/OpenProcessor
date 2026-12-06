@@ -153,7 +153,7 @@ pub struct PhotoRow {
 }
 
 /// One album (the feed's `album.v1` data).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct AlbumRow {
     /// The album's wire id.

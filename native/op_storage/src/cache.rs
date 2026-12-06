@@ -168,11 +168,11 @@ fn now_secs() -> u64 {
 }
 
 async fn write_atomically(path: &Path, writer: &str, data: &[u8]) -> std::io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path
         .parent()
         .ok_or_else(|| std::io::Error::other("cache file has no folder"))?;
     tokio::fs::create_dir_all(dir).await?;
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let tmp = dir.join(format!(
         ".{writer}.{}.tmp",
         NEXT.fetch_add(1, Ordering::Relaxed)

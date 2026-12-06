@@ -52,7 +52,7 @@ CVEs/month to *any* bugfix, and scanners map them onto `linux-libc-dev`. NVIDIA 
 same for its GPU Operator images ("known high CVEs from base images, not in libraries the
 software uses").
 
-## 4. Can the base-image CVEs be fixed *properly*? — Yes. Three stackable tiers.
+## 4. Can the base-image CVEs be fixed *properly*? — Yes. Three stackable tiers
 
 **Tier 1 — Patch (proper fix).** `apt-get update && apt-get upgrade` pulls the available
 `noble-security` fixes, including `linux-libc-dev`, `curl`, `libgnutls30`, `perl`, `systemd`.
@@ -109,6 +109,7 @@ reach the port. See [SECURITY.md](../../SECURITY.md).
 ---
 
 ### Sources
+
 - NVIDIA Triton Security Bulletin — August 2025 (23310/23311/23317, fixed 25.07): https://nvidia.custhelp.com/app/answers/detail/a_id/5687
 - NVIDIA Triton Security Bulletin — December 2025 (33201/33211, fixed 25.10): https://nvidia.custhelp.com/app/answers/detail/a_id/5734
 - Wiz — CVE-2025-23319 Triton takeover chain: https://www.wiz.io/blog/nvidia-triton-cve-2025-23319-vuln-chain-to-ai-server

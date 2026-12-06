@@ -101,9 +101,9 @@ pub enum Stop {
 impl From<GpuFault> for Stop {
     fn from(f: GpuFault) -> Self {
         match f {
-            GpuFault::OutOfMemory(detail) => Stop::Memory(detail),
-            GpuFault::ContextLost(m) => Stop::Fail(PipelineError::ContextLost(m)),
-            GpuFault::Failed(m) => Stop::Fail(PipelineError::Engine(m)),
+            GpuFault::OutOfMemory(detail) => Self::Memory(detail),
+            GpuFault::ContextLost(m) => Self::Fail(PipelineError::ContextLost(m)),
+            GpuFault::Failed(m) => Self::Fail(PipelineError::Engine(m)),
         }
     }
 }
@@ -195,6 +195,10 @@ fn unsupported(plan: &EnginePlan) -> BTreeMap<String, BranchState> {
 
 /// The built branches the plan runs.
 #[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per branch of the plan; each is read on its own"
+)]
 struct Runs {
     detect: bool,
     region: bool,

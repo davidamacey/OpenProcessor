@@ -31,8 +31,8 @@ pub struct CancelToken(Arc<AtomicBool>);
 
 impl CancelToken {
     /// A token that is not cancelled.
-    pub fn new() -> CancelToken {
-        CancelToken::default()
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Cancel every job submitted with this token (or a clone) that has not started.
@@ -60,9 +60,9 @@ pub enum JobError {
 impl fmt::Display for JobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            JobError::Cancelled => write!(f, "cancelled before it started"),
-            JobError::Panicked(m) => write!(f, "panicked: {m}"),
-            JobError::Closed => write!(f, "the pool is shut down"),
+            Self::Cancelled => write!(f, "cancelled before it started"),
+            Self::Panicked(m) => write!(f, "panicked: {m}"),
+            Self::Closed => write!(f, "the pool is shut down"),
         }
     }
 }
@@ -83,9 +83,9 @@ pub enum PoolError<E> {
 impl<E: fmt::Display> fmt::Display for PoolError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PoolError::Init(e) => write!(f, "a pool thread's state failed: {e}"),
-            PoolError::Panicked(m) => write!(f, "a pool thread's state panicked: {m}"),
-            PoolError::Spawn(e) => write!(f, "a pool thread could not start: {e}"),
+            Self::Init(e) => write!(f, "a pool thread's state failed: {e}"),
+            Self::Panicked(m) => write!(f, "a pool thread's state panicked: {m}"),
+            Self::Spawn(e) => write!(f, "a pool thread could not start: {e}"),
         }
     }
 }
@@ -132,7 +132,7 @@ impl<S> fmt::Debug for WorkerPool<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WorkerPool")
             .field("threads", &self.threads.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -155,7 +155,7 @@ impl<S: 'static> WorkerPool<S> {
     ///
     /// [`PoolError`] carrying the `init` error of the first thread whose state could not be built,
     /// or the failure to start a thread.
-    pub fn new<E, F>(name: &str, count: usize, init: F) -> Result<WorkerPool<S>, PoolError<E>>
+    pub fn new<E, F>(name: &str, count: usize, init: F) -> Result<Self, PoolError<E>>
     where
         E: Send + 'static,
         F: Fn(usize) -> Result<S, E> + Send + Sync + 'static,
@@ -163,7 +163,7 @@ impl<S: 'static> WorkerPool<S> {
         let (tx, rx) = crossbeam_channel::unbounded::<Job<S>>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), PoolError<E>>>();
         let init = Arc::new(init);
-        let mut pool = WorkerPool {
+        let mut pool = Self {
             tx: Some(tx),
             threads: Vec::with_capacity(count),
         };
@@ -245,7 +245,7 @@ fn run_thread<S, E>(
         }
     };
     // Every job catches its own panic (`submit`), so this loop ends only when the queue closes.
-    for job in rx.iter() {
+    for job in rx {
         job(&mut state);
     }
 }
@@ -350,7 +350,7 @@ mod tests {
         let ran = Arc::new(AtomicBool::new(false));
         let flag = ran.clone();
         let orphan = p.submit(&CancelToken::new(), move |_s: &mut usize| {
-            flag.store(true, Ordering::SeqCst)
+            flag.store(true, Ordering::SeqCst);
         });
         drop(orphan);
         go_tx.send(()).unwrap();

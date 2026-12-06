@@ -93,27 +93,26 @@ impl ImageStore {
     /// # Errors
     /// `image_missing`, `image_invalid` (not a JPEG krilla reads), `image_aspect`.
     pub fn place(&mut self, file: &str, box_mm: &[f64; 4]) -> Result<Placed, PrintError> {
-        let image = match self.loaded.get(file) {
-            Some(image) => image.clone(),
-            None => {
-                let path = self.resolve(file)?;
-                let bytes = fs::read(&path).map_err(|err| {
-                    PrintError::new(
-                        ErrorCode::ImageMissing,
-                        format!("cannot read the image: {err}"),
-                    )
-                    .file(file)
-                })?;
-                let image = Image::from_jpeg(Arc::new(bytes).into(), false).map_err(|err| {
-                    PrintError::new(
-                        ErrorCode::ImageInvalid,
-                        format!("not a JPEG krilla reads: {err}"),
-                    )
-                    .file(file)
-                })?;
-                self.loaded.insert(file.to_owned(), image.clone());
-                image
-            }
+        let image = if let Some(image) = self.loaded.get(file) {
+            image.clone()
+        } else {
+            let path = self.resolve(file)?;
+            let bytes = fs::read(&path).map_err(|err| {
+                PrintError::new(
+                    ErrorCode::ImageMissing,
+                    format!("cannot read the image: {err}"),
+                )
+                .file(file)
+            })?;
+            let image = Image::from_jpeg(Arc::new(bytes).into(), false).map_err(|err| {
+                PrintError::new(
+                    ErrorCode::ImageInvalid,
+                    format!("not a JPEG krilla reads: {err}"),
+                )
+                .file(file)
+            })?;
+            self.loaded.insert(file.to_owned(), image.clone());
+            image
         };
         let pixels = image.size();
         let (width_mm, height_mm) = (box_mm[2] - box_mm[0], box_mm[3] - box_mm[1]);

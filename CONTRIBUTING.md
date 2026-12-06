@@ -290,6 +290,40 @@ not a brace-expanded shorthand). Public data only in docs and fixtures (COCO,
 Open Images); no real hostnames, secrets or private product names
 (`scripts/codegen/check_naming_leaks.py` enforces the last one).
 
+## Formatters, linters and dead-code tools
+
+Every language in the tree has a formatter, a linter and, where a tool exists, an unused-code check. Each
+runs as a pre-commit hook scoped to the files of that language, with its version pinned in
+`.pre-commit-config.yaml`, and `.venv/bin/pre-commit run --all-files` runs them all. A finding is fixed, not
+recorded: a suppression carries a written reason at the site (`#[expect(.., reason = "..")]`,
+`# noqa: CODE  # why`, `// periphery:ignore - why`), and a rule switched off for the whole tree says why next
+to its setting. The developer page [Code quality gates](docs-site/docs/developer-guide/code-quality.md) explains
+the choices.
+
+| Language | Formatter | Linter | Unused code | Config |
+|---|---|---|---|---|
+| Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
+| TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; cargo-shear for dependencies and unlinked files | `native/rustfmt.toml`, `native/Cargo.toml` (`[workspace.lints]`), `native/clippy.toml`, `native/deny.toml` |
+| Swift | swift-format | SwiftLint | Periphery (Mac build host) | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
+| Kotlin | ktlint | Android Lint, compiler warnings as errors (detekt waits for a stable Kotlin 2.4 release) | the compiler, Android Lint | `phone/android/gradle/libs.versions.toml` |
+| C++ | clang-format | clang-tidy (image build) | none | `native/video_engine/.clang-format`, `.clang-tidy` |
+| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
+| Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook |
+| Dockerfile | none | hadolint | none | `.hadolint.yaml` |
+| YAML | none | yamllint | none | `.yamllint.yaml` |
+| GitHub workflows | none | actionlint | none | none |
+| TOML | taplo | taplo format check, TOML parser | none | `.taplo.toml` |
+| Markdown | markdownlint (`--fix`) | markdownlint-cli2 | link and route check (`check_docs_vs_code.py`) | `.markdownlint-cli2.yaml` |
+| JSON | prettier (`frontend/` only) | JSON parser with duplicate keys refused | none | none |
+| SQL | none | plan tests as the application role, the RLS guard | none | none |
+
+SQL has no formatter or linter of its own because the hand-written SQL is three files, one a `pg_dump` and
+one of PL/pgSQL function bodies that sqlfluff's PostgreSQL grammar cannot parse; queries are checked where
+they run, by plan tests. JSON outside `frontend/` is generated (drift hooks) or data other code reads
+byte for byte, so only the parser runs on it. Docusaurus pages, the generated contracts and the Gradle
+wrapper script are not reformatted.
+
 ## Guards and baselines
 
 `.venv/bin/pre-commit run --all-files` runs the guards below; each is a script in
@@ -319,7 +353,7 @@ Never add a line to hide a new finding; fix it.
 | ruff on `frontend/**/*.py` | the Playwright e2e suite and the docs-screenshot scripts are linted and formatted by the same ruff hooks as `src/`, with a short `per-file-ignores` block for test idioms (`pyproject.toml`) |
 | `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; it runs `svelte-kit sync` first because the config extends the generated tsconfig) |
 | ruff `TID251` | `src/` reads the environment only through `src/config/env.py` (`env_str`, `env_int`, `env_float`, `env_bool`, `env_path`); a malformed value raises naming the variable |
-| `noqa-needs-reason` | every `# noqa: CODE` ends with `  # <why>` |
+| `noqa-needs-reason` | every `# noqa: CODE` ends with `# <why>` |
 
 The config that makes these work, each guard's baseline and proof recipe, and the pitfalls hit while
 landing them are in [docs/design/engineering_standards.md](docs/design/engineering_standards.md).
@@ -337,11 +371,15 @@ that is unset, `<op.cargoScratch>/<checkout name>`. Set the folder once with
 without either, cargo builds into `native/target/` in the checkout, which `git worktree remove` deletes.
 Nothing is built inside `.git`. `scripts/dev/check_cargo_targets.py` reports a leftover `.git/native-target`
 or a build folder whose worktree is gone. Plain cargo in `native/` builds into `native/target/` or wherever
-`CARGO_TARGET_DIR` points. Install `cargo-deny`
-once at the version CI uses: `cargo install --locked cargo-deny@0.20.2`. A commit that touches
-`native/` runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
-denied, `cargo test` and `cargo deny check licenses bans sources` (hooks `cargo-fmt`, `cargo-clippy`,
-`cargo-doc`, `cargo-test`, `cargo-deny`, each scoped to `^native/`). The workspace lints deny
+`CARGO_TARGET_DIR` points. Install `cargo-deny` and `cargo-shear`
+once at the versions CI uses: `cargo install --locked cargo-deny@0.20.2 cargo-shear@1.14.1`. A commit that touches
+`native/` runs `cargo fmt --check` (style in `native/rustfmt.toml`), `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
+denied, `cargo test`, `cargo deny check licenses bans sources` and `cargo shear --deny-warnings` (an unused
+dependency or a source file no module reaches; the three crates it cannot see are listed with reasons under
+`[workspace.metadata.cargo-shear]`) (hooks `cargo-fmt`, `cargo-clippy`,
+`cargo-doc`, `cargo-test`, `cargo-deny`, `cargo-shear`, each scoped to `^native/`). The workspace lints deny
+the whole `clippy::pedantic` group, minus the lints `[workspace.lints.clippy]` allows with a reason each, and
+the nursery lints it names; they also deny
 undocumented public items (say what it is for; add `# Errors` and `# Panics` where they apply),
 functions above cognitive complexity 15 or 100 lines (split them by concern; there is no baseline),
 and any `#[allow]` or an `#[expect]` without a `reason`; duplicated Rust is caught by the same jscpd
@@ -358,6 +396,7 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `build`,
 `chore`, `security`, `perf`, `ci`. The `commit-msg` hook checks the format.
 
 Examples from this repo's history:
+
 - `feat(curation): add generic YOLO label import`
 - `fix(config): unify feature-flag and crop-cache env vars across router and service layers`
 - `docs(curation): add the curation user guide`

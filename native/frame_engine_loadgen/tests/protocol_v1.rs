@@ -122,7 +122,9 @@ impl GrpcInferenceService for Shared {
         &self,
         _: Request<CudaSharedMemoryStatusRequest>,
     ) -> Result<Response<CudaSharedMemoryStatusResponse>, Status> {
-        let region = |name: &str| (name.to_string(), Default::default());
+        let region = |name: &str| {
+            (name.to_string(), frame_engine_loadgen::proto::cuda_shared_memory_status_response::RegionStatus::default())
+        };
         Ok(Response::new(CudaSharedMemoryStatusResponse {
             regions: [region("op-fe-1234"), region("other-region")].into(),
         }))
@@ -288,7 +290,7 @@ async fn each_kind_of_answer_has_its_own_failure_key() {
     let c = client_for(&address, &photos).await;
     let key = |o: Outcome| match o {
         Outcome::Failed { key } => key,
-        ok => panic!("expected a failure, got {ok:?}"),
+        ok @ Outcome::Ok { .. } => panic!("expected a failure, got {ok:?}"),
     };
     assert_eq!(key(c.exchange(1).await), "grpc:RESOURCE_EXHAUSTED");
     assert_eq!(key(c.exchange(2).await), "status:corrupt");

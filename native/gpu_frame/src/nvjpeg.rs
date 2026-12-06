@@ -54,9 +54,9 @@ impl DecodeError {
     /// Whether the photo answers `gpu_memory` (`prep_budget.is_memory_error`).
     pub fn is_out_of_memory(&self) -> bool {
         match self {
-            DecodeError::Nvjpeg(f) => f.status == NvjpegStatus::ALLOCATOR_FAILURE,
-            DecodeError::Alloc(e) => e.is_out_of_memory(),
-            DecodeError::Cuda(e) => e.fault() == Fault::OutOfMemory,
+            Self::Nvjpeg(f) => f.status == NvjpegStatus::ALLOCATOR_FAILURE,
+            Self::Alloc(e) => e.is_out_of_memory(),
+            Self::Cuda(e) => e.fault() == Fault::OutOfMemory,
             _ => false,
         }
     }
@@ -64,9 +64,7 @@ impl DecodeError {
     /// Whether the context is lost (refuse work, exit for a restart).
     pub fn is_context_lost(&self) -> bool {
         match self {
-            DecodeError::Cuda(e) | DecodeError::Alloc(AllocError::Cuda(e)) => {
-                e.fault() == Fault::ContextLost
-            }
+            Self::Cuda(e) | Self::Alloc(AllocError::Cuda(e)) => e.fault() == Fault::ContextLost,
             _ => false,
         }
     }
@@ -75,12 +73,12 @@ impl DecodeError {
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DecodeError::Library(m) => write!(f, "nvJPEG: {m}"),
-            DecodeError::Unsupported => write!(f, "no nvJPEG backend supports this stream"),
-            DecodeError::Nvjpeg(e) => e.fmt(f),
-            DecodeError::Alloc(e) => e.fmt(f),
-            DecodeError::Cuda(e) => e.fmt(f),
-            DecodeError::Job(e) => e.fmt(f),
+            Self::Library(m) => write!(f, "nvJPEG: {m}"),
+            Self::Unsupported => write!(f, "no nvJPEG backend supports this stream"),
+            Self::Nvjpeg(e) => e.fmt(f),
+            Self::Alloc(e) => e.fmt(f),
+            Self::Cuda(e) => e.fmt(f),
+            Self::Job(e) => e.fmt(f),
         }
     }
 }
@@ -158,7 +156,7 @@ impl fmt::Debug for Lane {
         f.debug_struct("Lane")
             .field("index", &self.index)
             .field("held", &self.held.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -271,7 +269,7 @@ impl fmt::Debug for Lanes {
         f.debug_struct("Lanes")
             .field("lanes", &self.pool.threads())
             .field("nvjpeg", &self.version)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -291,7 +289,7 @@ impl Lanes {
         device: &Arc<ByteCount>,
         count: usize,
         library_dir: Option<&Path>,
-    ) -> Result<Lanes, DecodeError> {
+    ) -> Result<Self, DecodeError> {
         let ctx = frames.context().clone();
         ctx.bind().map_err(DecodeError::Cuda)?;
         let shared = Arc::new(
@@ -322,7 +320,7 @@ impl Lanes {
                 DecodeError::Library(format!("a lane thread could not start: {e}"))
             }
         })?;
-        Ok(Lanes {
+        Ok(Self {
             pool,
             version,
             encoders,

@@ -95,7 +95,7 @@ To report a problem, use the list in [phone_device_testing.md](phone_device_test
 
 ### Layout
 
-```
+```text
 native/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client (all state and server calls)
 native/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else
 phone/ios/              SwiftUI app (project.yml for XcodeGen), scripts/, fastlane/

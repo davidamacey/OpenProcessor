@@ -5,7 +5,7 @@
 //! stride grid, two anchors per centre, distances times the stride; each axis mapped back by its
 //! own scale; one greedy NMS over every pass with the `+1` area convention, stable descending
 //! order. A Python float meeting a float32 array (`score_min`, `nms`, the edge margin) is cast to
-//! float32 first, as NumPy 2 does for a Python scalar (NEP 50).
+//! float32 first, as `NumPy` 2 does for a Python scalar (NEP 50).
 
 use super::passes::DetPass;
 
@@ -50,14 +50,14 @@ impl Dets {
         self.landmarks.push(k);
     }
 
-    fn extend(&mut self, other: &Dets) {
+    fn extend(&mut self, other: &Self) {
         self.scores.extend_from_slice(&other.scores);
         self.boxes.extend_from_slice(&other.boxes);
         self.landmarks.extend_from_slice(&other.landmarks);
     }
 
-    fn pick(&self, rows: &[usize]) -> Dets {
-        let mut out = Dets::default();
+    fn pick(&self, rows: &[usize]) -> Self {
+        let mut out = Self::default();
         for &r in rows {
             out.push(self.scores[r], self.boxes[r], self.landmarks[r]);
         }

@@ -144,7 +144,7 @@ fn a_python_answer_with_detector_errors_reads_and_the_merge_sums_the_count() {
     assert_eq!(first.results[0].detector_errors[0].model, "later");
     assert_eq!(first.results[0].detector_errors[0].error, "boom");
     assert!(batch(false).results[0].detector_errors.is_empty());
-    let mut both = first.clone();
+    let mut both = first;
     both.results.extend(batch(false).results);
     both.summary.detector_failures += batch(true).summary.detector_failures;
     let merged = merge(Vec::new(), Some(both));

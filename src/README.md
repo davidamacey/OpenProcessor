@@ -12,7 +12,7 @@ Response shapes are in the live schema at `http://localhost:4603/docs`.
 
 ## File structure
 
-```
+```text
 src/
 ├── main.py              # Builds the `app` that `uvicorn src.main:app` serves
 ├── app/                 # factory.py (create_app, middleware, router mounting),
