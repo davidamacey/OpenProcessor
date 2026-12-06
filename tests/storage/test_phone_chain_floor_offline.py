@@ -43,7 +43,7 @@ def test_the_revision_follows_the_relist_index_and_is_the_head() -> None:
 def test_the_upgrade_adds_a_constant_default_so_no_row_is_rewritten() -> None:
     sql = _render('upgrade')
     assert (
-        "ALTER TABLE phone_sync_checkpoints ADD COLUMN chain_floor xid8 NOT NULL DEFAULT '0'::xid8"
+        "ALTER TABLE phone_sync_checkpoints ADD COLUMN IF NOT EXISTS chain_floor xid8 NOT NULL DEFAULT '0'::xid8"
         in sql
     )
 
