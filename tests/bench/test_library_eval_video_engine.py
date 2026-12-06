@@ -364,3 +364,24 @@ def test_with_ot_stopped_the_state_must_be_not_connected_and_analysis_done(tmp_p
                 }
             }
     assert eng.row_transcript(ctx)[0]['verdict'] == 'pass'
+
+
+def test_the_counters_read_the_engines_prometheus_text_with_typed_total_counters() -> None:
+    # The engine's exposer (prometheus-cpp) serves the Prometheus text format: a counter family is
+    # declared as a counter under its full ``_total`` name, which the OpenMetrics parser refuses (clashing name).
+    s = eng.ENGINE_SERIES
+    text = (
+        '# HELP exposer_transferred_bytes_total Transferred bytes to metrics services\n'
+        '# TYPE exposer_transferred_bytes_total counter\n'
+        'exposer_transferred_bytes_total 3354\n'
+        f'# HELP {s["decoded"]}_total frames decoded\n'
+        f'# TYPE {s["decoded"]}_total counter\n'
+        f'{s["decoded"]}_total{{gpu="0"}} 40\n'
+        f'{s["decoded"]}_total{{gpu="2"}} 2\n'
+        f'# TYPE {s["windows"]}_total counter\n'
+        f'{s["windows"]}_total 3\n'
+    )
+    counters = eng.read_counters(text)
+    assert counters.decoded == 42
+    assert counters.windows == 3
+    assert counters.inferred == 0
