@@ -130,6 +130,19 @@ impl Store {
         key
     }
 
+    /// The kept still of a video frame of project 12:
+    /// `projects/12/derived/video/<video id>/stills/<ms, nine digits>.jpg`.
+    pub fn still(&self, video_id: &str, ms: u32, bytes: &[u8]) -> String {
+        self.still_named(video_id, &format!("{ms:09}.jpg"), bytes)
+    }
+
+    /// A file of project 12's `stills` folder under any name, to plant a key that is nearly right.
+    fn still_named(&self, video_id: &str, name: &str, bytes: &[u8]) -> String {
+        let key = format!("projects/12/derived/video/{video_id}/stills/{name}");
+        Self::write(&self.root.join(&key), bytes);
+        key
+    }
+
     /// A kept original of project 12 under its SHA-256 (the caller gives the digest).
     pub fn original(&self, sha256: &str, bytes: &[u8]) -> String {
         let key = format!("projects/12/originals/{}/{sha256}", &sha256[..2]);
@@ -282,6 +295,49 @@ async fn a_bad_key_a_missing_file_and_a_folder_are_error_values_in_place() {
         assert_eq!(kind(&got[4]), "bad_key");
         assert_eq!(kind(&got[5]), "not_found");
         assert_eq!(kind(&got[6]), "bad_key");
+    })
+    .await;
+}
+
+/// The still a video face is cut from and the poster rendition a video row is rendered from are
+/// read like an original; every near-miss of either key, though the file is there, is `bad_key`.
+#[tokio::test]
+async fn a_kept_video_still_and_a_poster_rendition_answer_and_every_near_miss_is_a_bad_key() {
+    bounded("fingerprint_still", async {
+        let store = Store::new(&[]);
+        let small = host_image(SMALL);
+        let video = "0123456789abcdef0123456789abcdef";
+        let still = store.still(video, 12_500, &small);
+        let poster = store.derived(video, "grid_360.jpg", &small);
+        let near_misses = [
+            // each of these is a real file, so only the key rule can refuse it
+            store.still(&video.to_uppercase(), 12_500, &small),
+            store.still(&video[..31], 12_500, &small),
+            store.still_named(video, "0000125000.jpg", &small),
+            store.still_named(video, "000012500.jpeg", &small),
+            store.derived(video, "mid_999.jpg", &small),
+            store.derived(video, "motion.mp4", &small),
+            store.derived(&video.to_uppercase(), "grid_360.jpg", &small),
+            "projects/12/derived/crops/ab/cd_0.jpg".to_owned(),
+            format!("projects/12/derived/video/{video}/storyboard/0.jpg"),
+            format!("projects/12/derived/video/{video}/stills/extra/000012500.jpg"),
+            format!("projects/12/derived/video/{video}/stills/../stills/000012500.jpg"),
+            format!("projects/012/derived/video/{video}/stills/000012500.jpg"),
+        ];
+        let mut keys = vec![still.clone(), poster.clone()];
+        keys.extend(near_misses.iter().cloned());
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        assert_eq!(got.len(), keys.len());
+        for (entry, key) in got.iter().zip([&still, &poster]) {
+            assert_eq!(
+                *entry,
+                fingerprint(key, SMALL_LEN, SMALL_IMOHASH, SMALL_SHA256)
+            );
+        }
+        for (entry, key) in got[2..].iter().zip(&near_misses) {
+            assert_eq!(kind(entry), "bad_key", "{key}: {entry}");
+        }
     })
     .await;
 }

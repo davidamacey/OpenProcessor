@@ -10,9 +10,12 @@ a size and a hash, the way ``json.dumps(..., sort_keys=True)`` writes it).
 The checks run in this order, and the first that fails answers: the text is JSON with no repeated
 key and is an object (``bad_source_json``); a field other than the three is present, a field is
 missing or has the wrong type (``bad_source_field``, the field named); the key breaks the key
-rule (``bad_key``); its root is not the landing zone, a source root or the folder of kept originals,
+rule (``bad_key``); its root is not the landing zone, a source root, the folder of kept originals,
 ``projects/<project key>/originals/<xx>/<sha256>`` with ``<xx>`` the first two characters of the 64 lowercase
-hex ``<sha256>`` (``unknown_root``); the size
+hex ``<sha256>``, the kept still of a video frame,
+``projects/<project key>/derived/video/<32 hex>/stills/<9 digits>.jpg``, or a rendition of a poster,
+``projects/<project key>/derived/thumbs/<32 hex>/<grid_360|mid_720|preview_1600>.jpg``
+(``unknown_root``); the size
 is not an integer from 0 to 2**53 - 1 or the hash is not 32 lowercase hex characters
 (``bad_claim``, the field named). The status details are ``<fault>: <repr of the subject>``
 (``bad_source_json`` carries no subject: the text of a malformed document is the JSON decoder's).
@@ -29,6 +32,9 @@ UPLOAD = '00000000-0000-4000-8000-000000000abc'
 HASH = '8e0124d8a93f5a1b7c6d2e3f40516273'
 LANDING = f'landing/7/{SHA}.{UPLOAD}.3'
 ORIGINAL = f'projects/7/originals/{SHA[:2]}/{SHA}'
+VIDEO = SHA[:32]
+STILL = f'projects/7/derived/video/{VIDEO}/stills/000012500.jpg'
+POSTER = f'projects/7/derived/thumbs/{VIDEO}/grid_360.jpg'
 MAX_SIZE = 2**53 - 1
 
 #: Faults in the order the checks run.
@@ -62,6 +68,8 @@ def _valid() -> list[dict]:
         _ok('landing_key', LANDING, 6_812_345),
         _ok('source_key', 'source/trip/IMG_1.jpg', 6_812_345),
         _ok('original_key', ORIGINAL, 6_812_345),
+        _ok('video_still_key', STILL, 6_812_345),
+        _ok('poster_rendition_key', POSTER, 6_812_345),
         _ok('empty_file', 'source/empty.jpg', 0),
         _ok('largest_size', 'source/big.jpg', MAX_SIZE),
         _ok('non_ascii_key_escaped', 'source/café/é 1.jpg', 1234),
@@ -145,6 +153,16 @@ def _key_faults() -> list[dict]:
         root('original_project_with_a_leading_zero', f'projects/07/originals/{SHA[:2]}/{SHA}'),
         root('original_hash_uppercase', f'projects/7/originals/{SHA[:2].upper()}/{SHA.upper()}'),
         root('original_one_segment_too_deep', f'projects/7/originals/{SHA[:2]}/{SHA}/x'),
+        root('still_video_id_uppercase', STILL.replace(VIDEO, VIDEO.upper())),
+        root('still_video_id_short', STILL.replace(VIDEO, VIDEO[:31])),
+        root('still_time_not_nine_digits', STILL.replace('000012500', '12500')),
+        root('still_other_extension', STILL.replace('.jpg', '.png')),
+        root('still_one_segment_too_deep', STILL.replace('/stills/', '/stills/x/')),
+        root('still_project_with_a_leading_zero', STILL.replace('projects/7/', 'projects/07/')),
+        root('derived_video_storyboard', STILL.replace('stills/000012500.jpg', 'storyboard/0.jpg')),
+        root('derived_thumbs_motion_clip', POSTER.replace('grid_360.jpg', 'motion.mp4')),
+        root('poster_unknown_rendition', POSTER.replace('grid_360', 'grid_999')),
+        root('poster_image_id_uppercase', POSTER.replace(VIDEO, VIDEO.upper())),
         root('models_root', 'models/a.onnx'),
         root('cache_root', 'cache/a'),
         # the key rule is checked before the root, the root before the claim

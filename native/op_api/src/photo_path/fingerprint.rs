@@ -13,14 +13,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use op_local_file::{Root, check_original};
+use op_local_file::{Root, check_original, check_stored_source};
 use op_media::dimensions::{Dimensions, read_dimensions};
 use op_media::imohash::hash_file;
 use op_storage::error::StorageError;
 use op_storage::hash::Sha256Stream;
 use op_storage::keys::{ContentHash, StorageKey};
 use op_storage::landing::Landing;
-use op_storage::local::{LocalRoots, original_path};
+use op_storage::local::{LocalRoots, original_path, stored_source_path};
 use op_storage::originals::materialise;
 use serde::{Deserialize, Serialize};
 
@@ -127,8 +127,9 @@ async fn header_size(
     read.ok_or_else(|| ItemError::new(ErrorKind::NotReadable, "the file's header gives no size"))
 }
 
-/// The file of a key for the length of one call. A landing, source or local-store file is the
-/// file itself; a kept original on a bucket is a copy in the landing folder that is removed when
+/// The file of a key for the length of one call. A landing, source or local-store file (a kept
+/// original, the kept still of a video frame or a rendition of a video's poster) is the file
+/// itself; a kept original on a bucket is a copy in the landing folder that is removed when
 /// this value is dropped, so a call that ends, fails or is dropped by its client leaves none.
 ///
 /// The copy is removed with two `unlink`-class calls in `Drop` (a file and its empty folder): a
@@ -167,16 +168,19 @@ impl Drop for LocalFile {
     }
 }
 
-/// The file of a landing, source or kept-original key, canonical and inside its root.
+/// The file of a landing, source, kept-original, kept-video-still or poster-rendition key,
+/// canonical and inside its root.
 ///
 /// A landing or source key goes through [`LocalRoots::resolve`], an original's key through
-/// [`original_path`] under the store's local directory. An original on a store with no local
-/// directory (a bucket) is copied into the landing folder by [`materialise`], which checks its
-/// bytes against the key. Any other key is `bad_key`.
+/// [`original_path`] under the store's local directory, a video still's or a poster's through
+/// [`stored_source_path`] (the one key rule of [`check_stored_source`]). An original on a store
+/// with no local directory (a bucket) is copied into the landing folder by [`materialise`], which
+/// checks its bytes against the key; a still or a poster on a bucket is `bad_key` (they are read
+/// from a local store only). Any other key is `bad_key`.
 ///
 /// # Errors
 ///
-/// [`ErrorKind::BadKey`] for a key that is none of the three forms, [`ErrorKind::NotFound`] for
+/// [`ErrorKind::BadKey`] for a key that is none of the five forms, [`ErrorKind::NotFound`] for
 /// a missing file or object, [`ErrorKind::Failed`] with detail `changed...` when a stored
 /// original's bytes are not the ones its key names, and the item error of the key error
 /// (`not_allowed`, `not_readable`) when the file cannot be resolved.
@@ -212,10 +216,21 @@ fn resolve(
     if matches!(key.root(), Root::Landing | Root::Source) {
         return roots.resolve(key).map(Some).map_err(ItemError::from);
     }
-    check_original(key.as_str())?;
-    store
-        .map(|dir| original_path(dir, key.as_str()).map_err(ItemError::from))
-        .transpose()
+    check_stored_source(key.as_str())?;
+    if check_original(key.as_str()).is_ok() {
+        return store
+            .map(|dir| original_path(dir, key.as_str()).map_err(ItemError::from))
+            .transpose();
+    }
+    let dir = store.ok_or_else(|| {
+        ItemError::new(
+            ErrorKind::BadKey,
+            format!("{key} is read from a local store only; this store is a bucket"),
+        )
+    })?;
+    stored_source_path(dir, key.as_str())
+        .map(Some)
+        .map_err(ItemError::from)
 }
 
 /// What a failed copy of a stored original means to the caller.

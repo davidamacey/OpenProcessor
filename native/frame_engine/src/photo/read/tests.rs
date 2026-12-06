@@ -272,6 +272,87 @@ fn an_original_with_no_store_root_is_refused_and_the_message_names_the_setting()
     assert!(absent.contains("store root") && absent.contains("not usable"));
 }
 
+const VIDEO: &str = "0123456789abcdef0123456789abcdef";
+
+fn still_key() -> String {
+    format!("projects/7/derived/video/{VIDEO}/stills/000012500.jpg")
+}
+
+fn poster_key() -> String {
+    format!("projects/7/derived/thumbs/{VIDEO}/grid_360.jpg")
+}
+
+/// Write `bytes` at `key` in the disk's store folder.
+fn put_in_store(d: &Disk, key: &str, bytes: &[u8]) {
+    let file = d.base.join("store").join(key);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, bytes).unwrap();
+}
+
+#[test]
+fn a_kept_video_still_and_a_poster_rendition_are_read_whole_from_the_store_directory() {
+    let d = disk();
+    let roots = with_store(&d);
+    let bytes = photo(150_000);
+    for key in [still_key(), poster_key()] {
+        put_in_store(&d, &key, &bytes);
+        assert!(roots.check(&named(&key, &bytes), None).is_ok(), "{key}");
+        let got = roots.read(&named(&key, &bytes)).expect("read");
+        assert_eq!(got.as_ref(), bytes.as_slice(), "{key}");
+    }
+    // the same refusals as a kept original: changed bytes, a file that is gone
+    let still = named(&still_key(), &bytes);
+    put_in_store(&d, &still_key(), &photo(150_001));
+    assert_eq!(status(&roots, &still), "changed");
+    fs::remove_file(d.base.join("store").join(still_key())).unwrap();
+    assert_eq!(status(&roots, &still), "missing");
+}
+
+#[test]
+fn a_kept_still_that_is_a_link_out_of_the_store_is_unreadable() {
+    let d = disk();
+    let roots = with_store(&d);
+    fs::write(d.base.join("outside/secret.jpg"), photo(100)).unwrap();
+    let file = d.base.join("store").join(still_key());
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    symlink(d.base.join("outside/secret.jpg"), file).unwrap();
+    assert_eq!(
+        status(&roots, &named(&still_key(), &photo(100))),
+        "unreadable"
+    );
+}
+
+#[test]
+fn a_video_still_is_never_read_from_a_bucket_and_the_refusal_says_why() {
+    let d = disk();
+    let bucket = memory_store(Some("photos"));
+    for key in [still_key(), poster_key()] {
+        let file = named(&key, b"x");
+        assert!(
+            d.roots.bucket_store(&file, Some(&bucket)).is_none(),
+            "{key}"
+        );
+        let refused = d.roots.check(&file, Some(&bucket)).expect_err("a bucket");
+        assert!(
+            refused
+                .to_string()
+                .starts_with("root_not_configured: 'projects'")
+                && refused.to_string().contains("file://"),
+            "{refused}"
+        );
+        assert!(d.roots.check(&file, None).is_err());
+    }
+}
+
+#[test]
+fn the_poster_renditions_of_the_key_rule_are_the_engines_own() {
+    let engine: Vec<&str> = crate::photo::derived_files::RENDITIONS
+        .iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(engine, op_local_file::POSTER_RENDITIONS);
+}
+
 fn memory_store(bucket: Option<&str>) -> Durable {
     Durable::from_store_named(
         std::sync::Arc::new(object_store::memory::InMemory::new()),

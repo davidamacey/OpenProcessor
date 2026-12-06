@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 use op_config::{Env, EnvError};
 
-use op_local_file::{CanonicalDirError, canonical_dir as canonical, check_original, resolve_under};
+use op_local_file::{
+    CanonicalDirError, canonical_dir as canonical, check_original, check_stored_source,
+    resolve_under,
+};
 
 use crate::error::{KeyError, StorageError};
 use crate::keys::{Root, StorageKey};
@@ -144,9 +147,10 @@ pub fn prepare_landing(store_dir: &Path, landing: &Path) -> Result<(), StorageEr
 
 /// The file of a kept original, `projects/<project>/originals/<xx>/<sha256>`, canonical and
 /// inside `store_dir` (the canonical directory of [`crate::durable::local_store_dir`]). This is the
-/// one read of an original's file: the front and the frame engine both call it. It asks the file
-/// system, so an async caller runs it on a blocking thread. A landing, source or derived key is
-/// refused here: [`LocalRoots::resolve`] is for those.
+/// one read of an original's file for every caller that must see an original and nothing else
+/// (the front's link, erase and keep calls). It asks the file system, so an async caller runs it on
+/// a blocking thread. A landing, source or derived key is refused here: [`LocalRoots::resolve`] is
+/// for the first two, [`stored_source_path`] for the kept video still and the poster rendition.
 ///
 /// # Errors
 ///
@@ -155,6 +159,28 @@ pub fn prepare_landing(store_dir: &Path, landing: &Path) -> Result<(), StorageEr
 /// (a symlink that leaves it).
 pub fn original_path(store_dir: &Path, key: &str) -> Result<PathBuf, KeyError> {
     check_original(key)?;
+    contained_file(store_dir, key)
+}
+
+/// The file of a key a local store is read as a photo from, canonical and inside `store_dir`: a
+/// kept original, the kept still of a video frame or a rendition of a video's poster, exactly the
+/// three shapes of [`check_stored_source`]. It is a sibling of [`original_path`] rather than a
+/// widening of it, so the callers that must see an original only (erase, link, keep) keep a rule
+/// that refuses every derived key; the readers that render a photo (the front's fingerprint and
+/// the frame engine) call this one. Any other derived key is refused here too.
+///
+/// # Errors
+///
+/// [`KeyError::NotAStoredSource`] for any other key, [`KeyError::Unresolvable`] when the file does
+/// not exist or cannot be read, [`KeyError::OutsideRoot`] when it resolves outside `store_dir`.
+pub fn stored_source_path(store_dir: &Path, key: &str) -> Result<PathBuf, KeyError> {
+    check_stored_source(key)?;
+    contained_file(store_dir, key)
+}
+
+/// `key` joined to `store_dir`, canonicalised and refused unless it is still inside `store_dir`;
+/// the caller has checked the key's shape.
+fn contained_file(store_dir: &Path, key: &str) -> Result<PathBuf, KeyError> {
     let joined = key
         .split('/')
         .fold(store_dir.to_path_buf(), |path, segment| path.join(segment));
@@ -383,6 +409,65 @@ mod tests {
                 "{key}: {err}"
             );
         }
+    }
+
+    const VIDEO: &str = "0123456789abcdef0123456789abcdef";
+
+    fn still_key() -> String {
+        format!("projects/12/derived/video/{VIDEO}/stills/000012500.jpg")
+    }
+
+    #[test]
+    fn the_file_of_a_kept_still_and_of_a_poster_rendition_is_found_under_the_store() {
+        let (_dir, store, _) = store_with_outside();
+        for key in [
+            still_key(),
+            format!("projects/12/derived/thumbs/{VIDEO}/grid_360.jpg"),
+            original_key(),
+        ] {
+            let file = store.join(&key);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, b"jpeg").unwrap();
+            assert_eq!(stored_source_path(&store, &key).unwrap(), file, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_still_is_no_original_and_any_other_derived_key_is_no_stored_source() {
+        let (_dir, store, _) = store_with_outside();
+        let file = store.join(still_key());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"jpeg").unwrap();
+        let err = original_path(&store, &still_key()).unwrap_err();
+        assert!(matches!(err, KeyError::NotAnOriginal { .. }), "{err}");
+        for key in [
+            format!("projects/12/derived/video/{VIDEO}/storyboard/0.jpg"),
+            format!("projects/12/derived/crops/{VIDEO}/0123456789abcdef_0.jpg"),
+            format!("projects/12/derived/video/{VIDEO}/stills/../remux.mp4"),
+            "landing/12/file".to_owned(),
+            "source/source_root/a.jpg".to_owned(),
+        ] {
+            let err = stored_source_path(&store, &key).unwrap_err();
+            assert!(
+                matches!(err, KeyError::NotAStoredSource { .. }),
+                "{key}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_symlinked_still_that_leaves_the_store_and_a_missing_one_are_refused() {
+        let (_dir, store, outside) = store_with_outside();
+        let missing = stored_source_path(&store, &still_key()).unwrap_err();
+        assert!(
+            matches!(missing, KeyError::Unresolvable { .. }),
+            "{missing}"
+        );
+        let file = store.join(still_key());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        symlink(outside.join("secret"), &file).unwrap();
+        let err = stored_source_path(&store, &still_key()).unwrap_err();
+        assert!(matches!(err, KeyError::OutsideRoot { .. }), "{err}");
     }
 
     #[test]

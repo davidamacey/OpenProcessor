@@ -137,6 +137,14 @@ READ_BY_KEY: dict[str, Any] = {
         {'name': 'imohash', 'type': 'string', 'form': '32 lowercase hexadecimal characters'},
     ],
     'local_roots': ['landing', 'source', 'projects/<project key>/originals'],
+    # the only two derived files the engine reads: the kept still of a video frame (the face of a
+    # video is cut from it) and a rendition of a video's poster. A local store directory only
+    # (a bucket answers root_not_configured), and the request must carry a ``derived`` input of the
+    # same project, or it is refused as ``source_project: '<key>'``
+    'derived_sources': [
+        'projects/<project key>/derived/video/<video id>/stills/<nine digits>.jpg',
+        'projects/<project key>/derived/thumbs/<image id>/<rendition>.jpg',
+    ],
     'size_limit': 'OP_FRAME_ENGINE_MAX_MESSAGE_MIB',
     'request_rules': [
         {'id': 'image_and_source', 'message': 'image and source are exclusive: send one'},

@@ -5,10 +5,12 @@
 //! The rule that turns a key into a file is `op_local_file::resolve_under`, the one copy the
 //! server's `op_storage` uses too: a key resolves only to a file inside the canonical root, and a
 //! symlink that leaves the root is refused. A kept original,
-//! `projects/<project>/originals/<xx>/<sha256>`, is found with `op_storage::local::original_path`
-//! under the local store directory (`OP_STORAGE_URL`), which applies the same containment. With an
-//! `s3://` store there is no directory: the original is fetched from the bucket on the network
-//! runtime ([`KeyedRoots::read_stored`]). After the read the photo is the same `Bytes` a bytes
+//! `projects/<project>/originals/<xx>/<sha256>`, the kept still of a video frame and a poster
+//! rendition (the three shapes of `op_local_file::check_stored_source`) are found with
+//! `op_storage::local::stored_source_path` under the local store directory (`OP_STORAGE_URL`),
+//! which applies the same containment. With an `s3://` store there is no directory: an original
+//! is fetched from the bucket on the network runtime ([`KeyedRoots::read_stored`]); a still or a
+//! poster is refused (they are read from a local store only). After the read the photo is the same `Bytes` a bytes
 //! request carries and follows the same path (route, budget, decode); only the way the bytes
 //! arrive differs.
 //!
@@ -24,10 +26,12 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
-use op_local_file::{CanonicalDirError, FileRef, KeyError, Root, canonical_dir, resolve_under};
+use op_local_file::{
+    CanonicalDirError, FileRef, KeyError, Root, canonical_dir, check_original, resolve_under,
+};
 use op_storage::durable::Durable;
 use op_storage::error::StorageError;
-use op_storage::local::original_path;
+use op_storage::local::stored_source_path;
 use op_storage::originals;
 use rustix::fs::OFlags;
 
@@ -120,7 +124,8 @@ impl KeyedRoots {
         }
     }
 
-    /// The bucket `file` is read from, when it is read from one: a kept original's key, no local
+    /// The bucket `file` is read from, when it is read from one: a kept original's key (never a
+    /// video still or a poster, which a bucket store does not serve), no local
     /// store directory, and a store that has a bucket (`OP_STORAGE_URL=s3://...`). `store` is the
     /// engine's store (`None` when `OP_STORAGE_URL` is unset).
     #[must_use]
@@ -131,6 +136,7 @@ impl KeyedRoots {
     ) -> Option<&'a Durable> {
         store.filter(|durable| {
             matches!(file.root(), Root::Projects)
+                && check_original(file.key()).is_ok()
                 && self.store.is_none()
                 && durable.bucket().is_some()
         })
@@ -144,6 +150,12 @@ impl KeyedRoots {
     pub fn check(&self, file: &FileRef, store: Option<&Durable>) -> Result<(), RequestError> {
         if self.dir(file.root()).is_some() || self.bucket_store(file, store).is_some() {
             return Ok(());
+        }
+        if file.root() == Root::Projects && check_original(file.key()).is_err() {
+            return Err(RequestError(format!(
+                "root_not_configured: {} (a kept video still or poster is read from a local store directory only: OP_STORAGE_URL must be a file:// URL)",
+                repr_str(file.root().as_str()),
+            )));
         }
         let setting = match file.root() {
             Root::Landing => "OP_FRAME_ENGINE_LANDING_ROOT",
@@ -172,7 +184,7 @@ impl KeyedRoots {
             return Err(refuse("unreadable", "no root is configured"));
         };
         let path = match file.root() {
-            Root::Projects => original_path(dir, file.key()),
+            Root::Projects => stored_source_path(dir, file.key()),
             _ => resolve_under(dir, file.key()),
         }
         .map_err(resolve_refusal)?;

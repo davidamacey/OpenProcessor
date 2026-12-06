@@ -718,6 +718,10 @@
     "ocr_max_det_side": 1920
   },
   "read_by_key": {
+    "derived_sources": [
+      "projects/<project key>/derived/video/<video id>/stills/<nine digits>.jpg",
+      "projects/<project key>/derived/thumbs/<image id>/<rendition>.jpg"
+    ],
     "document_fields": [
       {
         "name": "key",
