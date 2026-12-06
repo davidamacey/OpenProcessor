@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shlex
 import shutil
 import subprocess  # nosec B404  fixed argv lists, no shell
@@ -12,14 +13,23 @@ from urllib.parse import urlparse
 
 import httpx
 
-from scripts.bench import _accounts_judge_ops as judge, _accounts_wire as wire
-from scripts.bench._accounts_http import Client
-from scripts.bench._accounts_rows_access import add_person, reauth, run_walk, setup_owner
+from scripts.bench import (
+    _accounts_judge_ops as judge,
+    _accounts_sources as sources,
+    _accounts_wire as wire,
+)
+from scripts.bench._accounts_rows_access import (
+    add_person,
+    make_key_with_id,
+    reauth,
+    run_walk,
+    setup_owner,
+)
 from scripts.bench._accounts_rows_creds import creds, token_of
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from scripts.bench._accounts_ctx import Ctx
 
@@ -32,6 +42,11 @@ ZAP_IMAGE = 'ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc
 ZAP_TIMEOUT = 3600.0
 ZAP_SKIP_URLS = ('logout', 'revoke', 'lock')  # a scan must not sign itself out or lock anything
 SUB_PATHS = ('/grafana/', '/prometheus/', '/mlflow/')
+GATEWAY_UPSTREAMS = {  # sub-path: (the compose service nginx proxies it to, the profile of docker-compose.yml that has it)
+    '/grafana/': ('grafana', 'monitoring'),
+    '/prometheus/': ('prometheus', 'monitoring'),
+    '/mlflow/': ('curation-mlflow', 'training'),
+}
 BIND_ITERATIONS = 400
 DEFAULT_PAGES = ('/', '/login', '/account')
 KEEP_NAMES = ('new_rows_per_s', 'old_rows_per_s')
@@ -165,8 +180,40 @@ def row_audit(ctx: Ctx) -> dict[str, Any]:
     return judge.judge_audit(o, wire.AUDIT_KINDS)
 
 
+def _audit_rows(ctx: Ctx, email: str) -> int:
+    return int(
+        ctx.stack.query(
+            'select count(*) from audit_events where subject_user_key = (select user_key from users where email = {e})',
+            e=email,
+        )[0][0]
+    )
+
+
+def _add_passkey_row(ctx: Ctx, email: str) -> None:
+    """A credential row made through SQL: a real ceremony needs a browser (the passkeys row makes those). What a
+    restore must keep is the row, so the row is what is counted."""
+    ctx.stack.query(
+        'insert into passkeys (user_key, credential_id, public_key, sign_count, backup_eligible, backed_up, name) '
+        "values ((select user_key from users where email = {e}), decode({cid}, 'hex'), decode({pk}, 'hex'), 0, "
+        "false, false, 'restore kit') returning 1",
+        e=email,
+        cid=secrets.token_hex(16),
+        pk=secrets.token_hex(32),
+    )
+
+
+def _passkey_rows(ctx: Ctx, email: str) -> int:
+    return int(
+        ctx.stack.query(
+            "select count(*) from passkeys where name = 'restore kit' and user_key = (select user_key from users where email = {e})",
+            e=email,
+        )[0][0]
+    )
+
+
 def row_restore(ctx: Ctx) -> dict[str, Any]:
-    """Back up, change A's password, revoke a key, restore the earlier point; then a restore onto a fresh install."""
+    """Back up; then (all after the backup point) revoke a key, add a passkey row and change the password; restore the
+    backup point: the accounts must stay as they are now, not as they were at the backup. Then a restore onto a fresh install."""
     extra = ctx.options.extra
     if not all(extra.get(k) for k in ('backup_cmd', 'restore_cmd', 'fresh_restore_cmd')):
         raise RuntimeError(
@@ -174,9 +221,12 @@ def row_restore(ctx: Ctx) -> dict[str, Any]:
         )
     person = add_person(ctx, 'rs1')
     old_password = person.password
+    key, key_id = make_key_with_id(ctx, 'rs1', ['library.read'])
     _command(ctx, extra['backup_cmd'])
     client = ctx.session('rs1')
     reauth(client, person)
+    client.send('DELETE', f'{wire.ACCOUNT_KEYS}/{key_id}')
+    _add_passkey_row(ctx, person.email)
     new_password = old_password[::-1] + 'Z9'
     client.send(
         'POST',
@@ -184,7 +234,9 @@ def row_restore(ctx: Ctx) -> dict[str, Any]:
         json={'current_password': old_password, 'new_password': new_password},
     )
     person.password = new_password
+    audit_before = _audit_rows(ctx, person.email)
     _command(ctx, extra['restore_cmd'])
+    anonymous = ctx.new_client().anonymous()
     o: dict[str, Any] = {
         'new_password_works': ctx.new_client()
         .send('POST', wire.LOGIN, json=creds(ctx, 'rs1'))
@@ -195,8 +247,13 @@ def row_restore(ctx: Ctx) -> dict[str, Any]:
         .status
         == 401,
         'sessions_ended': client.send('GET', wire.SESSION).status == 401,
+        'revoked_key_stays_revoked': anonymous.send(
+            'GET', wire.PROJECTS, key=key, origin=None
+        ).status
+        == 401,
+        'passkey_stays': _passkey_rows(ctx, person.email) == 1,
+        'audit_kept': _audit_rows(ctx, person.email) >= audit_before,
     }
-    o['revoked_key_stays_revoked'] = o['passkey_stays'] = o['audit_kept'] = None
     _command(ctx, extra['fresh_restore_cmd'])
     o['fresh_owner_signs_in'] = (
         ctx.new_client().send('POST', wire.LOGIN, json=creds(ctx, 'a')).status == 200
@@ -278,7 +335,7 @@ def row_zap(ctx: Ctx) -> dict[str, Any]:
         if ctx.options.extra.get('zap_exceptions')
         else {}
     )
-    origin = ctx.options.origin
+    origin = str(ctx.options.extra.get('zap_target') or ctx.options.origin)
     _zap(ctx, 'zap-baseline.py', '-t', origin, '-j', '-J', 'app.json')
     alerts = judge.zap_alerts(json.loads((folder / 'app.json').read_text()))
     scans = 1
@@ -344,9 +401,19 @@ def judge_literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def missing_upstreams(ctx: Ctx) -> dict[str, str]:
+    """Per sub-path, why no upstream stands behind it: the service nginx proxies to is not running in the stack
+    (its compose profile is off and ``compose.gateway-upstreams.yml`` is not added)."""
+    running = set(ctx.stack.compose('ps', '--format', '{{.Service}}').stdout.split())
+    return {
+        path: f'no running service "{service}" (profile "{profile}", or docker/test/compose.gateway-upstreams.yml)'
+        for path, (service, profile) in GATEWAY_UPSTREAMS.items()
+        if service not in running
+    }
+
+
 def row_gateway(ctx: Ctx) -> dict[str, Any]:
-    person = add_person(ctx, 'gw1')
-    del person
+    add_person(ctx, 'gw1')
     answers: dict[str, dict[str, int]] = {}
     clients = {
         'anonymous': ctx.new_client().anonymous(),
@@ -355,30 +422,47 @@ def row_gateway(ctx: Ctx) -> dict[str, Any]:
     }
     for path in SUB_PATHS:
         answers[path] = {who: c.send('GET', path).status for who, c in clients.items()}
-    return judge.judge_gateway(answers)
+    return judge.judge_gateway(answers, missing_upstreams(ctx))
+
+
+def _senders(
+    ctx: Ctx, body: dict[str, str]
+) -> list[Callable[[Mapping[str, str]], tuple[str, int]]]:
+    """One sender per caller: a container on each Docker network the edge serves (``--client-service``), else a
+    host client per ``--client-address``."""
+    extra = ctx.options.extra
+    services = extra.get('client_services') or []
+    if services:
+        url = extra.get('client_url') or sources.edge_url(ctx)
+        return [
+            sources.container_sender(ctx.stack, s, url, wire.LOGIN, body, ctx.options.origin)
+            for s in services
+        ]
+    addresses = extra.get('client_addresses') or ('127.0.0.2', '127.0.0.3')
+    return [sources.host_sender(ctx, a, wire.LOGIN, body) for a in addresses]
 
 
 def row_proxy_address(ctx: Ctx) -> dict[str, Any]:
-    addresses = list(ctx.options.extra.get('client_addresses') or ('127.0.0.2', '127.0.0.3'))
     forged = '203.0.113.9'
     person = add_person(ctx, 'px1')
-    for address in addresses:
-        _from(ctx, address).send('POST', wire.LOGIN, json=creds(ctx, 'px1'))
-    _from(ctx, addresses[0]).send(
-        'POST', wire.LOGIN, json=creds(ctx, 'px1'), headers={'X-Forwarded-For': forged}
-    )
+    senders = _senders(ctx, creds(ctx, 'px1'))
+    sent = [send({}) for send in senders]
+    forged_from = senders[0]({'X-Forwarded-For': forged})
+    addresses = [source for source, _ in sent]
     rows = ctx.stack.query(
         "select host(ip) from audit_events where kind = 'sign_in' and subject_user_key = "
-        '(select user_key from users where email = {e}) order by event_key desc limit 3',
+        '(select user_key from users where email = {e}) order by event_key desc limit {n}',
         e=person.email,
+        n=len(senders) + 1,
     )
     seen = [r[0] for r in rows]
     listed = ctx.session('px1').send('GET', wire.ACCOUNT_SESSIONS, params={'limit': 50}).text
     shown = [a for a in addresses if a in listed]
-    return judge.judge_proxy(seen[1:], addresses[::-1], forged, seen[0] if seen else None, shown)
-
-
-def _from(ctx: Ctx, address: str) -> Client:
-    o = ctx.options
-    transport = httpx.HTTPTransport(local_address=address, verify=o.verify)
-    return Client(o.app_url, origin=o.origin, transport=transport)
+    return judge.judge_proxy(
+        seen[1:],
+        addresses[::-1],
+        forged,
+        seen[0] if seen else None,
+        shown,
+        statuses=[status for _, status in [*sent, forged_from]],
+    )

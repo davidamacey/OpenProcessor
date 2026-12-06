@@ -11,7 +11,7 @@ from typing import Final
 
 ROWS: Final = (
     'bootstrap', 'anonymous', 'isolation', 'csrf', 'sessions', 'passwords', 'timing', 'keys', 'jobs',
-    'quota', 'locked', 'passkeys', 'oidc', 'upgrade', 'audit', 'restore', 'headers', 'zap',
+    'quota', 'locked', 'passkeys', 'oidc', 'oidc_claims', 'upgrade', 'audit', 'restore', 'headers', 'zap',
     'bind_cost', 'gateway', 'proxy_address', 'limits',
 )  # fmt: skip  # `limits` is last: it stops Valkey
 
@@ -37,7 +37,7 @@ BARS: Final[dict[str, str]] = {
     ),
     'limits': (
         'the 6th failed sign-in in a minute is 429 with Retry-After across two processes (also for an unknown '
-        'email); the PIN locks after 5 tries; Valkey stopped: 503 rate_limiter_unavailable'
+        'email); the PIN locks after 5 tries and refuses even the right one after 15 wrong tries over three windows until a step-up; Valkey stopped: 503 rate_limiter_unavailable'
     ),
     'passwords': (
         '7 characters refused (password_too_short), a listed password refused (password_common) when the install has a list; the stored '
@@ -52,8 +52,13 @@ BARS: Final[dict[str, str]] = {
         'challenge and a lower counter are refused; a passkey-only account signs in; require_passkey refuses a password'
     ),
     'oidc': (
-        'auto-create; the role claim promotes and demotes; the quota claim applies; the owner is never demoted; '
-        'a reused state, a wrong nonce, a foreign issuer and a missing verifier are refused; sign-out reaches the end-session endpoint'
+        'auto-create; the role claim promotes and demotes; the owner is never demoted; a reused state, a wrong nonce '
+        'and an unbound browser are refused; sign-out reaches the end-session endpoint'
+    ),
+    'oidc_claims': (
+        'the quota claim applies at auto-create and on change, once per change, and a negative, boolean, text or absent '
+        'claim changes nothing; a foreign issuer, a foreign audience, several audiences without azp, another azp and an '
+        'expired token are refused, set no cookie and make no account'
     ),
     'keys': (
         'a library.read key reads and gets 403 scope_missing on writes; a one-library key gets 404 elsewhere; '

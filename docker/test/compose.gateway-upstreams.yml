@@ -1,0 +1,39 @@
+# =============================================================================
+# Stand-ins for the three UIs behind the Cropwright gateway, for a stack that runs no `monitoring` or `training`
+# profile: the gateway row of the chapter 13 gate (scripts/bench/accounts_eval.py --row gateway) needs something to
+# answer 200 behind /grafana/, /prometheus/ and /mlflow/ for the owner. The service names are the ones the gateway's
+# nginx proxies to (frontend/docker-entrypoint.sh: grafana:3000, prometheus:9090, curation-mlflow:5000). On a stack
+# that runs the real profiles do not add this file; the row looks for the services by name and measures either.
+#
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.edge.yml \
+#       -f docker/test/compose.gateway-upstreams.yml up -d --wait
+#
+# Reuses the API image for python3 only (OP_GATE_PY_IMAGE names it on a built stack, e.g.
+# op-local/openprocessor-api:<tag>); the script is docker/test/fake_upstream.py.
+# =============================================================================
+x-fake-upstream: &fake-upstream
+  image: ${OP_GATE_PY_IMAGE:-${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest}
+  volumes:
+    - ./fake_upstream.py:/opt/fake_upstream.py:ro
+  command: ["python3", "-u", "/opt/fake_upstream.py"]
+  networks:
+    - verify_net
+
+services:
+  grafana:
+    <<: *fake-upstream
+    environment:
+      FAKE_UPSTREAM_NAME: grafana
+      FAKE_UPSTREAM_PORT: "3000"
+
+  prometheus:
+    <<: *fake-upstream
+    environment:
+      FAKE_UPSTREAM_NAME: prometheus
+      FAKE_UPSTREAM_PORT: "9090"
+
+  curation-mlflow:
+    <<: *fake-upstream
+    environment:
+      FAKE_UPSTREAM_NAME: mlflow
+      FAKE_UPSTREAM_PORT: "5000"

@@ -73,6 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
         default='https://localhost:5184',
         help='the origin people use (Cropwright nginx)',
     )
+    parser.add_argument(
+        '--localhost-url',
+        default='',
+        help='sessions row: a plain-http loopback address of the app (default http://localhost:4603; on a '
+        "gate stack the front's published port, http://localhost:<VERIFY_API_PORT>)",
+    )
     parser.add_argument('--origin', help='the allowed Origin the kit sends (default --app-url)')
     parser.add_argument('--ca-file', type=Path, help="the gate's test certificate (PEM) to trust")
     parser.add_argument(
@@ -169,6 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
         help='zap row: JSON {plugin id: reason} written in the hand-over',
     )
     parser.add_argument(
+        '--zap-target',
+        default='',
+        help="zap row: the app as the ZAP container reaches it (default --origin; on a gate stack the edge's "
+        'port inside the network, https://<host>:8080)',
+    )
+    parser.add_argument(
         '--zap-network',
         default='',
         help="zap row: the stack's compose network (default <project>_verify_net)",
@@ -190,6 +202,19 @@ def build_parser() -> argparse.ArgumentParser:
         action='append',
         default=[],
         help='proxy_address row: a local source address (repeat)',
+    )
+    parser.add_argument(
+        '--client-service',
+        action='append',
+        default=[],
+        help='proxy_address row: a compose service whose container signs in to the edge by its public name '
+        '(repeat; give services on two different Docker networks, e.g. api and probe-client of '
+        'docker/test/compose.edge.yml). Preferred over --client-address',
+    )
+    parser.add_argument(
+        '--client-url',
+        default='',
+        help='proxy_address row: the edge as those containers reach it (default https://<app host>:8080)',
     )
     parser.add_argument(
         '--log-service',
@@ -242,12 +267,12 @@ def make_ctx(args: argparse.Namespace, stack: Stack, specs: list[dict[str, Any]]
         py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link, owner_email=args.owner_email, owner_password_file=args.owner_password_file,
         a_libraries=parse_libraries(args.a_library), b_upload_folder=args.b_upload_folder,
         expiry_wait_s=args.expiry_wait_s,
-        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir,
+        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir, 'localhost_url': args.localhost_url,
             'backup_cmd': args.backup_cmd, 'restore_cmd': args.restore_cmd, 'fresh_restore_cmd': args.fresh_restore_cmd,
             'pages': args.pages.read_text().split() if args.pages else None, 'expect_hsts': not args.no_hsts,
-            'zap_exceptions': args.zap_exceptions, 'zap_network': args.zap_network,
+            'zap_exceptions': args.zap_exceptions, 'zap_target': args.zap_target, 'zap_network': args.zap_network,
             'bind_reads': {n: Path(f) for n, _, f in (x.partition('=') for x in args.bind_read)} or None,
-            'bulk_keep_json': args.bulk_keep_json, 'client_addresses': args.client_address or None,
+            'bulk_keep_json': args.bulk_keep_json, 'client_addresses': args.client_address or None, 'client_services': args.client_service, 'client_url': args.client_url,
             'log_services': tuple(args.log_service) or ('api', 'front', 'cropwright'),
         },
     )  # fmt: skip

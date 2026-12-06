@@ -168,8 +168,7 @@ def row_oidc(ctx: Ctx) -> dict[str, Any]:
     out = client.send('POST', wire.LOGOUT)
     o['end_session'] = 'logout' in out.text and 'dex' in out.text
     o['owed'] = [
-        'quota_claim: Dex carries no numeric custom claim; a provider that does (Keycloak) is needed',
-        'foreign_issuer_and_audience: needs a provider that signs a forged token; covered by the auth unit tests',
+        'quota_claim and foreign issuer/audience: the oidc_claims row (compose.oidc-claims.yml), another provider'
     ]
     return judge.judge_oidc(o)
 

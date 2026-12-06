@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 USERS = ('a', 'b', 'c')
 CONNECTOR = 'local'  # the password database's connector id, the second field of Dex's subject
 DEX_ISSUER = 'http://dex:5556/dex'
+DEX_BASE = DEX_ISSUER.rsplit('/dex', 1)[0]
 ADMIN_GROUP = 'openprocessor-admin'
 DEFAULT_ORIGIN = 'https://localhost:5184'  # the origin docker/test/dex/config.yaml is written for
 
@@ -123,13 +124,17 @@ def env_lines(env: dict[str, str]) -> str:
     return '\n'.join(f'export {k}={shlex.quote(v)}' for k, v in env.items())
 
 
-def authorize(stack: Stack, service: str, auth_url: str, email: str, password: str) -> str:
-    """Follow ``auth_url`` inside the network and sign in at Dex; the redirect URL back to the app (code and state)."""
-    args = {
-        'url': auth_url,
-        'login': email,
-        'password': password,
-        'dex': DEX_ISSUER.rsplit('/dex', 1)[0],
-    }
+def authorize(
+    stack: Stack,
+    service: str,
+    auth_url: str,
+    email: str,
+    password: str,
+    *,
+    provider_base: str = DEX_BASE,
+) -> str:
+    """Follow ``auth_url`` inside the network and sign in at the provider (Dex unless ``provider_base`` names another);
+    the redirect URL back to the app (code and state)."""
+    args = {'url': auth_url, 'login': email, 'password': password, 'dex': provider_base}
     out = run_snippet(stack, service, SNIPPET, args)
     return str(json.loads(out)['location'])

@@ -157,19 +157,26 @@ def judge_bind_cost(
     )
 
 
-def judge_gateway(answers: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
-    """``answers``: per sub-path, the status for ``anonymous``, ``person`` and ``owner``."""
+def judge_gateway(
+    answers: Mapping[str, Mapping[str, int]], missing: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """``answers``: per sub-path, the status for ``anonymous``, ``person`` and ``owner``. ``missing`` names, per
+    sub-path, why the stack has no upstream behind it: the owner's 200 cannot be measured there, so the row is
+    ``not_measured`` with that reason (a wrong answer anywhere else still fails it). A path that has an upstream
+    always needs its 200."""
+    gone = dict(missing or {})
     failed = [
         f'{path} as {who}: {status}'
         for path, by_who in answers.items()
         for who, status in by_who.items()
-        if status not in GATEWAY_ANSWERS[who]
+        if status not in GATEWAY_ANSWERS[who] and not (who == 'owner' and path in gone)
     ]
+    skipped = {p: gone[p] for p in answers if p in gone}
     return verdict(
         BARS['gateway'],
-        {'answers': dict(answers), 'failed': failed},
+        {'answers': dict(answers), 'failed': failed, 'owner_not_measured': skipped},
         not failed,
-        judged=bool(answers),
+        judged=bool(answers) and (bool(failed) or not skipped),
     )
 
 
@@ -179,19 +186,25 @@ def judge_proxy(
     forged: str,
     forged_ip: str | None,
     sessions_ips: Sequence[str],
+    statuses: Sequence[int] = (),
 ) -> dict[str, Any]:
-    """Audit rows and the sessions list hold each real client address; a forged ``X-Forwarded-For`` changes nothing."""
+    """Audit rows and the sessions list hold each real client address; a forged ``X-Forwarded-For`` changes nothing.
+    ``expected`` must be two or more different addresses (one address proves nothing about telling clients apart),
+    and every sign-in the row made must have been accepted."""
     ok = (
         len(set(ips)) == len(expected)
+        and len(set(expected)) == len(expected) >= 2
         and set(ips) == set(expected)
         and set(expected) <= set(sessions_ips)
         and forged_ip is not None
         and forged_ip != forged
+        and all(s == 200 for s in statuses)
     )
     measured = {
         'audit_ips': list(ips),
         'expected': list(expected),
         'sessions_ips': list(sessions_ips),
         'forged_row_ip': forged_ip,
+        'sign_in_statuses': list(statuses),
     }
     return verdict(BARS['proxy_address'], measured, ok, judged=bool(ips))

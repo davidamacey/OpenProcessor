@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.bench import (
     _accounts_rows_access as access,
+    _accounts_rows_claims as claims,
     _accounts_rows_creds as creds,
     _accounts_rows_data as data,
     _accounts_rows_ops as ops,
@@ -32,6 +33,7 @@ ROW_FUNCS: dict[str, Callable[[Ctx], dict[str, Any]]] = {
     'quota': data.row_quota,
     'locked': data.row_locked,
     'oidc': sso.row_oidc,
+    'oidc_claims': claims.row_oidc_claims,
     'passkeys': sso.row_passkeys,
     'upgrade': ops.row_upgrade,
     'audit': ops.row_audit,

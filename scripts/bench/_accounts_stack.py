@@ -25,6 +25,8 @@ LIVE_PROJECT = 'openprocessor'
 PROJECT_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_-]{1,40}$')
 COMMAND_TIMEOUT = 300.0
 DB_SERVICE = 'postgres'
+VALKEY_SERVICE = 'valkey'
+_KEY_GLOB = re.compile(r'^[A-Za-z0-9*:/_.-]+$')
 DB_SUPERUSER = 'op_super'
 DB_NAME = 'openprocessor'
 CHUNK_BYTES = 1 << 20
@@ -177,6 +179,18 @@ class Stack:
             'exec', '-T', DB_SERVICE, 'psql', '-U', DB_SUPERUSER, '-d', DB_NAME, '-X', '-v', 'ON_ERROR_STOP=1', '-c', sql,
             check=False,
         )  # fmt: skip
+
+    def valkey_forget(self, pattern: str) -> int:
+        """Delete the keys of the queue store that match ``pattern`` (a glob); how many. The rate limiter keeps
+        its windows there, so this is what the passing of a window looks like without the wait."""
+        if not _KEY_GLOB.match(pattern):
+            raise StackError(f'{pattern!r} is not a plain key glob')
+        script = (
+            'export REDISCLI_AUTH="$(cat /run/secrets/op_valkey/password)"; n=0; '
+            'for k in $(valkey-cli --scan --pattern "$1"); do valkey-cli DEL "$k" >/dev/null; n=$((n+1)); done; echo $n'
+        )
+        out = self.exec(VALKEY_SERVICE, 'sh', '-c', script, 'sh', pattern)
+        return int(out.stdout.strip() or 0)
 
     def logs(self, service: str) -> str:
         return self.compose('logs', '--no-color', service, check=False, timeout=600.0).stdout
