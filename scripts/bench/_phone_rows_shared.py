@@ -263,10 +263,16 @@ def phone_of(
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(STATE_BYTES)
     code = person.browser.device_code(person.project, challenge, state)
-    with httpx.Client(base_url=base, timeout=60.0, transport=transport) as plain:
-        key, _ = _key_of(exchange(plain, code, verifier))
+    origin = person.browser.client.headers['Origin']
+    with httpx.Client(
+        base_url=base, timeout=60.0, transport=transport, headers={'Origin': origin}
+    ) as plain:  # the token route is under chapter 13's CSRF rule: it needs the allowed Origin
+        made = exchange(plain, code, verifier)
+    key, _ = _key_of(made)
     if not key:
-        raise SetupError('the second person got no device key')
+        raise SetupError(
+            f'the second person got no device key: the token route answered {made.status_code}'
+        )
     http = PhoneHttp(base, person.project, key, transport=transport)
     _, device = new_phone(http, 'EK17 scripted phone (shared)')
     return http, device
@@ -430,10 +436,17 @@ def limited_key_accepted(
 ) -> int:
     """1 when a key limited to one library is served a shared picture (chapter 15: refused on every ``shared`` route)."""
     second.step_up()
-    projects = need(second.front('GET', f'{PROJECTS}?limit=200'), 'projects').json()['projects']
-    own = next(p for p in projects if p['slug'] == second.project)
+    options = (
+        need(second.front('GET', f'{ACCOUNT}/api_keys'), 'key page').json().get('library_options')
+        or []
+    )
+    own = next(
+        (o['value'] for o in options if o.get('label') == second.project), None
+    )  # the project list carries no wire id; the key page names each library by it
+    if own is None:
+        raise SetupError(f'the key page does not list library {second.project!r}: {options!r}')
     made = need(
-        second.front('POST', f'{ACCOUNT}/api_keys', json={'name': 'ek17 limited', 'scopes': ['library.read'], 'project_id': own.get('project_id') or own.get('id')}),
+        second.front('POST', f'{ACCOUNT}/api_keys', json={'name': 'ek17 limited', 'scopes': ['library.read'], 'project_id': own}),
         'limited key',
     ).json()  # fmt: skip
     key = made.get('secret') or made.get('key')
