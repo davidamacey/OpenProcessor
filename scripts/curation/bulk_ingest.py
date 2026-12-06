@@ -68,6 +68,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.lib import api_auth
 from src.config import get_curation_config
 from src.services.projects.script_binding import add_project_argument, bind_script_project
+from src.utils.byte_format import format_bytes
 
 
 TERMINAL = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'})
@@ -178,14 +179,6 @@ def _fmt_eta(seconds: float | None) -> str:
     return f'{hours}h{minutes:02d}m' if hours else f'{minutes}m{secs:02d}s'
 
 
-def _fmt_bytes(count: float) -> str:
-    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
-        if abs(count) < 1024 or unit == 'TiB':
-            return f'{count:.0f} {unit}' if unit == 'B' else f'{count:.1f} {unit}'
-        count /= 1024
-    return f'{count:.1f} TiB'
-
-
 def _fmt_duration(low: float, high: float) -> str:
     if round(low) == round(high):
         return f'about {low:.1f} s' if low < 10 else f'about {_fmt_eta(low)}'
@@ -195,9 +188,9 @@ def _fmt_duration(low: float, high: float) -> str:
 def print_preview(preview: dict[str, Any], config: dict[str, Any]) -> None:
     """Render a ``POST .../ingest/bulk/preview`` answer; every figure is the server's."""
     print(f'{preview["kind"]} {preview["target"]}')
-    print(f'  files: {preview["files"]}, {_fmt_bytes(preview["total_bytes"])}')
+    print(f'  files: {preview["files"]}, {format_bytes(preview["total_bytes"])}')
     for ext, totals in sorted(preview['by_extension'].items()):
-        print(f'    {ext}: {totals["files"]} files, {_fmt_bytes(totals["bytes"])}')
+        print(f'    {ext}: {totals["files"]} files, {format_bytes(totals["bytes"])}')
     mp = preview['megapixels']
     if mp['sampled']:
         shares = ', '.join(f'{k} MP: {v}' for k, v in mp['histogram'].items())
