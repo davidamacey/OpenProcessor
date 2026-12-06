@@ -21,6 +21,12 @@
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import { clearPadding } from '$lib/library/barClearance.svelte';
+  import {
+    resultCount,
+    resultKind,
+    resultPlural,
+    showingWords,
+  } from '$lib/library/resultNoun';
   import BrowseFilters from '$components/library/search/BrowseFilters.svelte';
   import GroupedFilterDialog from '$components/library/search/GroupedFilterDialog.svelte';
   import SaveSearchDialog from '$components/library/search/SaveSearchDialog.svelte';
@@ -193,11 +199,15 @@
       }),
   });
 
-  // The footer of the filters drawer says what pressing it shows: the photos found so far.
+  // The words follow what was found: photos, videos, or items for a mix.
+  const kind = $derived(resultKind(results.items));
+  const foundCount = $derived(
+    resultCount(kind, results.totalText, results.total === 1 && !results.totalCapped),
+  );
+
+  // The footer of the filters drawer says what pressing it shows: the results found so far.
   const showLabel = $derived(
-    results.loaded && results.total > 0
-      ? `Show ${results.totalText} ${results.total === 1 && !results.totalCapped ? 'photo' : 'photos'}`
-      : 'Done',
+    results.loaded && results.total > 0 ? `Show ${foundCount}` : 'Done',
   );
 
   let resultsEl = $state<HTMLDivElement | null>(null);
@@ -446,7 +456,7 @@
     <PageHeader
       title="Search"
       description={searching && results.loaded && results.total > 0
-        ? `${results.totalText} ${results.total === 1 && !results.totalCapped ? 'photo' : 'photos'}`
+        ? foundCount
         : undefined}
     >
       {#snippet actions()}
@@ -570,7 +580,7 @@
       {:else if results.items.length === 0}
         <EmptyState
           icon="search"
-          title="No photos match"
+          title="No results match"
           description="Try other words, or take a filter out."
         >
           {#snippet action()}
@@ -586,7 +596,7 @@
           </p>
         {:else if echo}
           <p class="mb-2 text-body text-fg-2" data-testid="search-echo">
-            Showing photos for {echo}
+            Showing {showingWords(kind)} for {echo}
           </p>
         {/if}
         <FlatPhotoGrid bind:this={grid} pager={results} {list} label="Search results" />
@@ -596,7 +606,7 @@
             total={results.total}
             capped={results.totalCapped}
             unknown={results.totalUnknown}
-            noun="photos"
+            noun={resultPlural(kind)}
             loading={results.loadingMore}
             error={results.error}
             testid="search-more"

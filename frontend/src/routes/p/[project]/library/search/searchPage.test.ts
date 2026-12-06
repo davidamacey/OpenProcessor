@@ -137,3 +137,61 @@ describe('the search page with one color picked', () => {
     expect(getColourPhotos).not.toHaveBeenCalled();
   });
 });
+
+describe('the words of the results name what was found', () => {
+  const found = (media_kind: string) => ({
+    photos: [
+      { ...tile, media_kind },
+      { ...tile, image_id: 'p2', media_kind },
+    ],
+    next_cursor: null,
+    total: 2,
+    total_capped: false,
+    total_unknown: false,
+    query_echo: 'car',
+    collections: [],
+  });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  it('says videos for a search that found only videos', async () => {
+    vi.mocked(getSearch).mockResolvedValue(found('video') as never);
+    visit('/p/demo/library/search?q=car');
+    const el = mountUi(Page);
+    await settle();
+    expect(el.querySelector('[data-testid="search-echo"]')!.textContent!.trim()).toBe(
+      'Showing videos for car',
+    );
+    expect(el.textContent).toContain('2 videos');
+    expect(el.textContent).not.toContain('2 photos');
+  });
+
+  it('says photos for photos and photos and videos for a mix', async () => {
+    vi.mocked(getSearch).mockResolvedValue(found('photo') as never);
+    visit('/p/demo/library/search?q=car');
+    let el = mountUi(Page);
+    await settle();
+    expect(el.querySelector('[data-testid="search-echo"]')!.textContent!.trim()).toBe(
+      'Showing photos for car',
+    );
+    const mixed = found('photo');
+    mixed.photos[1] = { ...mixed.photos[1], media_kind: 'video' };
+    vi.mocked(getSearch).mockResolvedValue(mixed as never);
+    visit('/p/demo/library/search?q=car&x=1');
+    el = mountUi(Page);
+    await settle();
+    expect(el.querySelector('[data-testid="search-echo"]')!.textContent!.trim()).toBe(
+      'Showing photos and videos for car',
+    );
+    expect(el.textContent).toContain('2 items');
+  });
+});

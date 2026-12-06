@@ -1646,7 +1646,8 @@ services:
   # holds the one slot of the short library jobs of the others (library-worker); the optimizing guide advises
   # two separately configured workers for a mix of long and short tasks
   # (https://docs.celeryq.dev/en/stable/userguide/optimizing.html). CPU only, a fresh child per job releases
-  # memory; the same mounts and settings as library-worker.
+  # memory; the same mounts and settings as library-worker. Three slots, so one library's hour-long scan
+  # leaves two for the scans of the others.
   library-scan-worker:
     init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
@@ -1656,8 +1657,8 @@ services:
     cap_drop:
       - ALL
     restart: unless-stopped
-    mem_reservation: 1g
-    command: celery -A src.tasks.app worker -Q library_scan -c 1 --max-tasks-per-child=1 --hostname library_scan@%h -E
+    mem_reservation: 2g
+    command: celery -A src.tasks.app worker -Q library_scan -c 3 --max-tasks-per-child=1 --hostname library_scan@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env

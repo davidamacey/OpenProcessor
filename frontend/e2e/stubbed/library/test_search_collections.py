@@ -103,6 +103,6 @@ def test_collections_without_photos_still_show_above_the_empty_state(stub, page,
     _serve(stub, HITS, photos=0)
     _open(page, app_url, NARROW)
     expect(page.get_by_test_id('search-collections')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_text('No photos match')).to_be_visible()
+    expect(page.get_by_text('No results match')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     stub.assert_fail_closed()
