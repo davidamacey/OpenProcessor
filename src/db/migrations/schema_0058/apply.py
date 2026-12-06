@@ -50,6 +50,9 @@ def upgrade_all() -> None:
         op.execute(statement)
     with op.get_context().autocommit_block():
         op.execute(f"SET lock_timeout = '{changes.LOCK_TIMEOUT}'")
+        op.execute(
+            'SET jit = off'
+        )  # the key function runs once per row: JIT costs tens of ms a call
         try:
             _as_owner(
                 changes.BACKFILL_SQL,
@@ -57,6 +60,7 @@ def upgrade_all() -> None:
                 _key_index_sql(),
             )
         finally:
+            op.execute('RESET jit')
             op.execute('RESET lock_timeout')
 
 

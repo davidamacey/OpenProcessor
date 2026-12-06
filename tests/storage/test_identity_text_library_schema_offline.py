@@ -107,8 +107,11 @@ def test_the_upgrade_orders_the_check_the_lists_the_columns_the_functions_then_o
 def test_the_keys_are_filled_by_primary_key_chunks_that_commit_and_are_counted_first() -> None:
     sql = _flat(changes.BACKFILL_SQL)
     assert 'ceil(count(*) / 5000.0)::integer + 1 INTO v_rounds' in sql, 'the loop is bounded'
-    assert 'WHERE i.item_key > v_last AND i.del_keys IS NULL ORDER BY i.item_key LIMIT 5000' in sql
-    assert 'EXIT WHEN v_done = 0; COMMIT;' in sql
+    assert 'WHERE i.item_key > v_last ORDER BY i.item_key LIMIT 5000' in sql, (
+        'a read of the key in order'
+    )
+    assert 'AND t.del_keys IS NULL RETURNING' in sql, 'rows that have keys are left as they are'
+    assert 'EXIT WHEN v_seen = 0; COMMIT;' in sql
     assert 'txt.deletion_keys(t.folds, 2)' in sql
 
 
@@ -118,6 +121,10 @@ def test_the_index_is_built_after_the_backfill_as_the_owner_of_the_copies() -> N
     assert tail.index('SET ROLE op_text_owner') < tail.index('UPDATE txt.item_box_text')
     assert tail.index('RESET ROLE') > tail.index('CREATE INDEX CONCURRENTLY')
     assert "SET lock_timeout = '60s'" in tail
+    assert tail.index('SET jit = off') < tail.index('UPDATE txt.item_box_text'), (
+        'a call per row, no JIT'
+    )
+    assert tail.index('RESET jit') > tail.index('CREATE INDEX CONCURRENTLY')
     assert 'USING gin (project_id, del_keys)' in tail
 
 

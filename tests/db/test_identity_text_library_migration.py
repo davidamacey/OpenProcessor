@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import library
 from _research_seed import make_project
 from alembic import command
 from alembic.script import ScriptDirectory
@@ -207,6 +208,28 @@ def test_a_rerun_over_a_finished_upgrade_changes_nothing(
             conn.execute('SELECT item_key, del_keys FROM txt.item_box_text ORDER BY 1').fetchall()
             == before
         )
+
+
+def test_the_backfill_fills_more_rows_than_one_chunk(pg: PgDatabase, world: dict[str, Any]) -> None:
+    """12,000 stored folds with no keys (three chunks of 5,000) are all keyed by one re-run of the revision."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = make_project(conn, f'near-chunks-{uuid.uuid4().hex[:6]}')
+        library(conn, project, 12_000)
+        conn.execute(
+            'INSERT INTO txt.item_box_text (item_key, project_id, folds) '
+            'SELECT item_key, project_id, upper(substr(md5(item_key::text), 1, 8)) '
+            'FROM items WHERE project_id = %s',
+            (project,),
+        )
+        conn.execute('UPDATE alembic_version SET version_num = %s', (PREVIOUS,))
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        assert conn.execute(
+            'SELECT count(*), count(*) FILTER (WHERE del_keys IS NULL), '
+            'count(*) FILTER (WHERE del_keys = txt.deletion_keys(folds, 2)) FROM txt.item_box_text '
+            'WHERE project_id = %s',
+            (project,),
+        ).fetchone() == (12_000, 0, 12_000)
 
 
 def test_the_writer_keeps_the_keys_of_a_changed_fold(pg: PgDatabase, world: dict[str, Any]) -> None:
