@@ -47,12 +47,14 @@ def build() -> list[Any]:
         return run
 
     def filters(then: Callable[[Any], None] | None = None) -> Callable[[Any], None]:
-        """Opens the filters drawer where the facets are not beside the results (under 768 px),
-        then runs `then`."""
+        """Opens the filters drawer where the page offers its button (the facets are not beside the
+        results: the browse pages under 768 px, the search page under its own container width), then
+        runs `then`."""
 
         def run(page: Any) -> None:
-            if page.viewport_size['width'] < 768:
-                page.get_by_test_id('open-facets').click()
+            opener = page.get_by_test_id('open-facets')
+            if opener.count() and opener.first.is_visible():
+                opener.first.click()
             page.locator('[data-testid=browse-filters]:visible').first.wait_for(
                 state='visible', timeout=wait_ms
             )
