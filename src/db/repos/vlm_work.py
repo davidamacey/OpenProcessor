@@ -9,7 +9,7 @@ import's class and a holdout item are never sent to the model; a person's box do
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import text
 
@@ -49,8 +49,8 @@ def recent_empty_sql() -> str:
 
 
 _PENDING = (
-    'SELECT s.crop_id FROM item_state s WHERE s.project_id = :p AND {eligible} AND {embedded} '
-    'AND {scope} '
+    'SELECT s.item_key, s.crop_id FROM item_state s WHERE s.project_id = :p AND s.item_key > :after '
+    'AND {eligible} AND {embedded} AND {scope} '
     'AND NOT EXISTS (SELECT 1 FROM class_opinions o WHERE o.item_key = s.item_key '
     "AND o.source = 'vlm' AND (o.outcome <> 'empty' OR o.created_at >= :retry_cutoff "
     'OR s.class_source = :open_vocab_target)) '
@@ -62,10 +62,18 @@ _PENDING = (
 )
 
 
+class PendingCrop(NamedTuple):
+    """One item the worker should ask about: its key (the cursor the next read starts after) and wire id."""
+
+    item_key: int
+    crop_id: str
+
+
 async def pending_ids(
     session: AsyncSession,
     project_id: uuid.UUID,
     *,
+    after: int,
     limit: int,
     busy: Sequence[str],
     scope: FilterSql,
@@ -73,14 +81,15 @@ async def pending_ids(
     classifier_sources: Sequence[str],
     skip_conf: float,
     retry_cutoff: dt.datetime,
-) -> list[str]:
-    """Up to ``limit`` wire ids of the items the VLM worker should be asked about, in item-key order
-    (15b row 49): eligible, embedded, inside the scope, with no VLM opinion yet (an empty answer
+) -> list[PendingCrop]:
+    """Up to ``limit`` items the VLM worker should be asked about, in item-key order after the key
+    ``after`` (a keyset cursor: ``0`` starts at the project's first item; 15b row 49): eligible, embedded, inside the scope, with no VLM opinion yet (an empty answer
     only keeps an item out for the retry window, an open-vocabulary target is asked once), not
     carried over by a propagation and not already settled by a confident classifier. ``busy`` is the
     caller's in-flight ids, one array; ``retry_cutoff`` is now minus the empty-answer retry window.
 
-    Indexes: the ``item_state`` primary key in key order; ``class_opinions`` primary key
+    Indexes: ``ix_item_state_project_key`` (``project_id``, ``item_key``) for the keyset range of the
+    project: the primary key would walk every project's keys; ``class_opinions`` primary key
     ``(item_key, source)`` for the anti-join; the vector table's primary key (``subject_key``) for
     ``embedded``; ``cluster_memberships`` primary key ``(partition_id, subject_key)`` for the
     representatives scope.
@@ -96,6 +105,7 @@ async def pending_ids(
             **embedded.params,
             **scope.params,
             'p': project_id,
+            'after': after,
             'sel_import': LABEL_IMPORT_CLASS_SOURCE,
             'retry_cutoff': retry_cutoff,
             'open_vocab_target': OPEN_VOCAB_TARGET_CLASS_SOURCE,
@@ -106,7 +116,7 @@ async def pending_ids(
             'limit': limit,
         },
     )
-    return [to_wire(r.crop_id) for r in rows]
+    return [PendingCrop(int(r.item_key), to_wire(r.crop_id)) for r in rows]
 
 
 def sendable_where(keys: Sequence[int]) -> FilterSql:

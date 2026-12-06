@@ -100,6 +100,7 @@ def test_pending_ids_reads_the_state_in_key_order_and_anti_joins_the_opinion_key
         return await vlm_work.pending_ids(
             session,
             opinions.project,
+            after=0,
             limit=64,
             busy=[uuid.uuid4().hex for _ in range(30)],
             scope=FilterSql('', {}),
@@ -239,6 +240,7 @@ def test_the_work_list_picks_what_may_be_asked_and_nothing_a_person_or_a_result_
         return await vlm_work.pending_ids(
             session,
             project,
+            after=0,
             limit=100,
             busy=[wire[busy]],
             scope=FilterSql('', {}),
@@ -250,7 +252,8 @@ def test_the_work_list_picks_what_may_be_asked_and_nothing_a_person_or_a_result_
 
     picked, _plans = _plan_run(pg, run)
     # an old empty answer is asked again; an open-vocabulary target is asked once, empty or not
-    assert picked == [wire[k] for k in (plain, empty_old, kept_box, no_source)]
+    assert [c.crop_id for c in picked] == [wire[k] for k in (plain, empty_old, kept_box, no_source)]
+    assert [c.item_key for c in picked] == [plain, empty_old, kept_box, no_source]
 
 
 def test_the_oracle_read_pages_by_item_key_and_probes_both_opinions_by_key(

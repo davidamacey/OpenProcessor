@@ -15,6 +15,7 @@ import pytest
 from scripts.curation import vlm_pending
 from src.db.queries.item_filter import FilterSql
 from src.db.repos import vlm_work
+from src.db.repos.vlm_work import PendingCrop
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.curation.vlm_scope import scope_filter
 
@@ -37,6 +38,7 @@ class _Session:
 async def _statement(**over: Any) -> tuple[str, dict[str, Any]]:
     session = _Session()
     args: dict[str, Any] = {
+        'after': 0,
         'limit': 10,
         'busy': [],
         'scope': FilterSql('', {}),
@@ -55,9 +57,12 @@ async def _statement(**over: Any) -> tuple[str, dict[str, Any]]:
 @pytest.mark.asyncio
 async def test_the_work_list_is_one_key_ordered_limited_statement_on_the_record() -> None:
     sql, params = await _statement()
-    assert sql.startswith('SELECT s.crop_id FROM item_state s WHERE s.project_id = :p')
+    assert sql.startswith(
+        'SELECT s.item_key, s.crop_id FROM item_state s WHERE s.project_id = :p '
+        'AND s.item_key > :after'
+    )
     assert sql.endswith('ORDER BY s.item_key LIMIT :limit')
-    assert (params['p'], params['limit']) == (PROJECT, 10)
+    assert (params['p'], params['after'], params['limit']) == (PROJECT, 0, 10)
     assert 'opensearch' not in sql.lower()
 
 
@@ -153,7 +158,13 @@ class _Cache:
 
 @pytest.fixture
 def poll(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    seen = SimpleNamespace(calls=[], sessions=0, remaining=None, sources=['det_model'])
+    seen = SimpleNamespace(
+        calls=[],
+        sessions=0,
+        remaining=None,
+        sources=['det_model'],
+        found=[PendingCrop(7, 'c1')],
+    )
 
     @asynccontextmanager
     async def session_cm() -> Any:
@@ -167,9 +178,9 @@ def poll(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def resolve(_s: Any, _p: Any, _f: Any) -> Any:
         return SimpleNamespace()
 
-    async def pending(_s: Any, _p: Any, **kw: Any) -> list[str]:
+    async def pending(_s: Any, _p: Any, **kw: Any) -> list[PendingCrop]:
         seen.calls.append(kw)
-        return ['c1']
+        return seen.found[: kw['limit']]
 
     async def left(_s: Any, _p: Any, _policy: Any) -> int | None:
         return seen.remaining
@@ -188,6 +199,7 @@ def poll(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 async def _fetch(policy: VlmPolicy, **over: Any) -> list[str]:
+    over.setdefault('cursor', vlm_pending.SweepCursor())
     return await vlm_pending.fetch_pending_ids(
         slug='default',
         scope_cache=_Cache(policy),  # type: ignore[arg-type]
@@ -233,3 +245,48 @@ async def test_an_empty_classifier_source_list_warns_once(
     await _fetch(VlmPolicy(scope='all'))
     await _fetch(VlmPolicy(scope='all'))
     assert capsys.readouterr().out.count('classifier_class_sources() is empty') == 1
+
+
+def _crops(first: int, n: int) -> list[PendingCrop]:
+    return [PendingCrop(first + i, f'c{first + i}') for i in range(n)]
+
+
+@pytest.mark.asyncio
+async def test_a_poll_reads_after_the_cursor_and_moves_it_to_the_last_key_it_returned(
+    poll: SimpleNamespace,
+) -> None:
+    cursor = vlm_pending.SweepCursor()
+    poll.found = _crops(10, 64)
+    assert len(await _fetch(VlmPolicy(scope='all'), cursor=cursor)) == 64
+    poll.found = _crops(80, 64)
+    await _fetch(VlmPolicy(scope='all'), cursor=cursor)
+    assert [c['after'] for c in poll.calls] == [0, 73]
+    assert cursor.after == 143
+    assert cursor.swept_at is None  # two full polls: the sweep is not at the end
+
+
+@pytest.mark.asyncio
+async def test_a_short_poll_ends_the_sweep_and_the_next_polls_read_only_the_tail(
+    poll: SimpleNamespace,
+) -> None:
+    cursor = vlm_pending.SweepCursor()
+    poll.found = _crops(10, 5)
+    await _fetch(VlmPolicy(scope='all'), cursor=cursor)
+    assert cursor.swept_at is not None
+    poll.found = []
+    for _ in range(3):
+        await _fetch(VlmPolicy(scope='all'), cursor=cursor)
+    assert [c['after'] for c in poll.calls] == [0, 14, 14, 14]  # no read of the range already swept
+
+
+def test_the_range_is_swept_again_from_the_first_item_after_the_resweep_interval() -> None:
+    cursor = vlm_pending.SweepCursor(after=900, swept_at=100.0)
+    assert cursor.start(100.0 + vlm_pending.RESWEEP_AFTER_S - 1) == 900
+    assert cursor.start(100.0 + vlm_pending.RESWEEP_AFTER_S) == 0
+    assert cursor.swept_at is None
+
+
+def test_a_chunk_released_unlabelled_rewinds_the_cursor_to_the_first_item() -> None:
+    cursor = vlm_pending.SweepCursor(after=900, swept_at=100.0)
+    cursor.rewind()
+    assert (cursor.after, cursor.swept_at) == (0, None)
