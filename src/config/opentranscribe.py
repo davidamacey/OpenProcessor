@@ -1,15 +1,23 @@
-"""The connection to the person's own OpenTranscribe server (chapter 14): address, user and password.
+"""The connection to the person's own OpenTranscribe server (chapter 14): address and credential.
 
-``OP_TRANSCRIBE_URL`` empty means not connected. The user is a dedicated OpenTranscribe user whose password
-is set here in ``.env`` and nowhere else: it never lands in a revisioned config document or the database,
-and it never appears in a log line or an error (``SecretStr``). A URL with no user name or password does not
-stop the start; the connection then says in words which variable is missing (``missing``).
+``OP_TRANSCRIBE_URL`` empty means not connected. The credential is one of two, and the token wins when both
+are set:
+
+* a service token (OpenTranscribe 0.8.0 and later, scopes ``media:submit`` and ``media:read``), read from the
+  file ``OP_TRANSCRIBE_TOKEN_FILE`` names (the Docker secrets ``_FILE`` convention,
+  https://docs.docker.com/compose/how-tos/use-secrets/): never from an environment value;
+* a dedicated OpenTranscribe user (older servers), whose password is set here in ``.env`` and nowhere else.
+
+Neither lands in a revisioned config document or the database, and neither appears in a log line or an error
+(``SecretStr``). A URL with no credential does not stop the start; the connection then says in words which
+variable is missing (``missing``). A token file that is named and cannot be read stops with an ``EnvError``.
 """
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -21,30 +29,41 @@ from src.config.env import EnvError, env_str
 URL_ENV = 'OP_TRANSCRIBE_URL'
 USERNAME_ENV = 'OP_TRANSCRIBE_USERNAME'
 PASSWORD_ENV = 'OP_TRANSCRIBE_PASSWORD'  # nosec B105  the variable's name
+TOKEN_FILE_ENV = 'OP_TRANSCRIBE_TOKEN_FILE'  # nosec B105  the variable's name
 
 
 @dataclass(frozen=True)
 class TranscribeSettings:
     url: str
-    username: str
+    username: str = ''
     password: SecretStr = field(repr=False, default=SecretStr(''))
+    token: SecretStr = field(repr=False, default=SecretStr(''))
 
     @classmethod
     def from_env(cls) -> Self:
-        """The three variables.
+        """The variables; the token file is read only when an address is set.
 
         Raises:
             EnvError: ``OP_TRANSCRIBE_URL`` is set and is not a plain http(s) address with a host (a user name
-                or password inside the address is refused, so a credential never travels in a URL).
+                or password inside the address is refused, so a credential never travels in a URL); or
+                ``OP_TRANSCRIBE_TOKEN_FILE`` names a file that cannot be read or is empty.
         """
         url = env_str(URL_ENV).rstrip('/')
+        file_text = ''
         if url:
             _check_url(url)
+            file_text = _read_token(env_str(TOKEN_FILE_ENV))
         return cls(
             url=url,
             username=env_str(USERNAME_ENV),
             password=SecretStr(env_str(PASSWORD_ENV)),
+            token=SecretStr(file_text),
         )
+
+    @property
+    def uses_token(self) -> bool:
+        """Whether calls carry the service token (it wins over a user name and password)."""
+        return bool(self.token.get_secret_value())
 
     @property
     def configured(self) -> bool:
@@ -55,6 +74,8 @@ class TranscribeSettings:
         """The name of the first variable a connection needs and lacks, or ``None``."""
         if not self.url:
             return URL_ENV
+        if self.uses_token:
+            return None
         if not self.username:
             return USERNAME_ENV
         if not self.password.get_secret_value():
@@ -63,8 +84,27 @@ class TranscribeSettings:
 
     @property
     def config_id(self) -> str:
-        """SHA-256 of the address and the user name: it changes when either does, and never holds the password."""
-        return hashlib.sha256(f'{self.url}\n{self.username}'.encode()).hexdigest()
+        """SHA-256 of the address and the user (or, with a token, a digest of it, so a rotated token is tried at
+        once): it changes when either does, and never holds the password or the token."""
+        who = (
+            'token:' + hashlib.sha256(self.token.get_secret_value().encode()).hexdigest()
+            if self.uses_token
+            else self.username
+        )
+        return hashlib.sha256(f'{self.url}\n{who}'.encode()).hexdigest()
+
+
+def _read_token(path: str) -> str:
+    """The token in the file ``path`` names, trimmed; ``''`` when no file is named."""
+    if not path:
+        return ''
+    try:
+        text = Path(path).read_text(encoding='utf-8').strip()
+    except OSError as exc:
+        raise EnvError(TOKEN_FILE_ENV, path, f'cannot be read ({exc.strerror})') from None
+    if not text:
+        raise EnvError(TOKEN_FILE_ENV, path, 'is empty')
+    return text
 
 
 def _check_url(url: str) -> None:

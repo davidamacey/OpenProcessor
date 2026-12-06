@@ -5,13 +5,16 @@ sign in ``api/endpoints/auth/login.py:490`` (OAuth2 password form, answer ``sche
 a user with two-step sign-in gets ``mfa_required`` instead, ``auth/login_completion.py:181``), prepare
 ``api/endpoints/files/prepare_upload.py:162``, upload ``files/__init__.py:166``, status ``files/single_file.py:113``,
 captions ``files/captions.py:48``, delete ``files/cancel_upload.py:24`` and ``files/trash.py:136``, readiness
-``api/health.py:172``. It has no service tokens: the client signs in as a dedicated user.
+``api/health.py:172``. OpenTranscribe 0.8.0 and later issues service tokens (scopes ``media:submit`` and
+``media:read``): with ``OP_TRANSCRIBE_TOKEN_FILE`` set the client sends the token as the Bearer header and never signs
+in. An older server has none, so the client signs in as a dedicated user. The address is the server's own, with no
+``/api`` (the client adds it).
 
 httpx 0.29.0 does the transport work (https://www.python-httpx.org/advanced/transports/ and ``/advanced/timeouts/``):
 the transport's own ``retries`` retries a failed *connect* only, a 5xx, a 429 or a read timeout ends the call as
 :class:`TranscribeUnreachableError` and the sweep tries again later, and nothing is retried by hand. Redirects are not
 followed (https://www.python-httpx.org/quickstart/#redirection-and-history): a 3xx is an error, so audio can never be
-carried to another host. The password and the access token never appear in an error or a log line.
+carried to another host. The password and the tokens never appear in an error or a log line.
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ class TranscribeError(Exception):
 
 
 class TranscribeNotConfiguredError(TranscribeError):
-    """No address, user or password is set; ``variable`` names the first one missing."""
+    """No address, credential (token, or user and password) is set; ``variable`` names the first one missing."""
 
     def __init__(self, variable: str) -> None:
         super().__init__(f'{variable} is not set')
@@ -199,6 +202,8 @@ class OpenTranscribeClient:
         await self._token()
 
     async def _token(self) -> str:
+        if self._settings.uses_token:
+            return self._settings.token.get_secret_value()
         return await self._cache.get() or await self._sign_in()
 
     @staticmethod
@@ -220,6 +225,8 @@ class OpenTranscribeClient:
         response = await self._guarded(lambda: attempt(token))
         if response.status_code != 401:
             return response
+        if self._settings.uses_token:
+            raise TranscribeRefusedError('transcribe_login')
         await self._cache.delete()
         token = await self._sign_in()
         response = await self._guarded(lambda: attempt(token))
