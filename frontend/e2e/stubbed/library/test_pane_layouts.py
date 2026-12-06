@@ -77,7 +77,7 @@ def test_search_keeps_its_facets_in_the_drawer_while_the_pane_is_narrow(stub, pa
     serve_search(stub)
     _open(page, app_url, f'{LIBRARY_URL}/search?q=beach', 'search-screen', TABLET)
     expect(page.get_by_test_id('open-facets')).to_be_visible()
-    expect(page.get_by_role('complementary', name='Facets')).to_be_hidden()
+    expect(page.get_by_role('complementary', name='Filters')).to_be_hidden()
     # The results take the pane, not what the facet column leaves.
     assert _width(page.get_by_test_id('search-results')) >= 480
 
@@ -86,7 +86,7 @@ def test_search_shows_its_facet_column_when_the_pane_is_wide(stub, page, app_url
     serve_library(stub)
     serve_search(stub)
     _open(page, app_url, f'{LIBRARY_URL}/search?q=beach', 'search-screen', DESKTOP)
-    expect(page.get_by_role('complementary', name='Facets')).to_be_visible()
+    expect(page.get_by_role('complementary', name='Filters')).to_be_visible()
     expect(page.get_by_test_id('open-facets')).to_be_hidden()
 
 

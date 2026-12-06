@@ -2,8 +2,10 @@
   /**
    * Search: words and filters in one place. The box suggests as you type (a place, a keyword, an
    * album, an object, a camera, text in photos); a picked suggestion becomes a filter chip, and
-   * the facets beside the results (year, objects, country, camera, lens, keyword) narrow the
-   * search by a press. The words, the chips and the facets are all in the address, so a search
+   * the facets in the column titled Filters (year, objects, country, camera, lens, keyword; the
+   * Filters button opens the same column in a drawer when the pane is narrow) narrow the
+   * search by a press. The column also stands beside the "Search your photos" empty state: its
+   * values and its colour, size and grouped filters are the way to start a search with no words. The words, the chips and the facets are all in the address, so a search
    * can be shared and the Back button steps through it. Results are the library's photos in the
    * served order, in the timeline's tile; selecting brings up the same bulk bar. One colour picked
    * with nothing else is the colour's own list, strongest first (`$lib/library/searchSource`).
@@ -605,8 +607,14 @@
     </div>
     <aside
       class="hidden w-72 shrink-0 overflow-y-auto border-l border-line @3xl:block"
-      aria-label="Facets"
+      aria-labelledby="search-filters-title"
     >
+      <h2
+        id="search-filters-title"
+        class="border-b border-line px-4 py-3 text-title font-semibold text-fg-1"
+      >
+        Filters
+      </h2>
       <FacetPanel
         facets={facets.facets}
         status={facets.status}
