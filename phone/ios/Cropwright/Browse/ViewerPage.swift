@@ -83,8 +83,25 @@ final class PageModel {
 
   /// An HDR photo on a free network shows its stored original by itself; on a metered one the button asks first.
   func planOriginal() async {
-    hdrPlan = HdrPolicy.plan(for: photo?.hdrKind, link: await hdr.link.cost())
+    let link = await hdr.link.cost()
+    let held = await viewer.hub.ownCopy.holds(imageId: imageId)
+    hdrPlan = HdrPolicy.plan(for: photo?.hdrKind, link: link, ownCopy: held)
+    if hdrPlan == .own {
+      if await showOwnCopy() { return }
+      // The phone could not give its copy just now (it is only in iCloud): the stored original is the source.
+      hdrPlan = HdrPolicy.plan(for: photo?.hdrKind, link: link, ownCopy: false)
+    }
     if hdrPlan == .load, original == nil { await showOriginal() }
+  }
+
+  /// The person's own copy, decoded with HDR preferred; false when the phone gave nothing to show.
+  private func showOwnCopy() async -> Bool {
+    if original != nil { return true }
+    guard let data = await viewer.hub.ownCopy.data(imageId: imageId),
+      let image = await HdrDecoding.decode(data: data)
+    else { return false }
+    original = image
+    return true
   }
 
   func showOriginal() async {

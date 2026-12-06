@@ -29,6 +29,7 @@ mod browse_records;
 mod error;
 mod hints;
 mod records;
+mod shared;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -56,7 +57,8 @@ pub use browse_records::{
 pub use error::PhoneError;
 pub use hints::{
     HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
-    TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles,
+    TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles, UploadedAsset,
+    UploadedPage,
 };
 pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupFailure, BackupStatus, CheckSummary,
@@ -65,6 +67,9 @@ pub use records::{
     Library, ListSummary, LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue,
     StubScenario, SyncSummary, UploadAnswer, UploadPlan, UploadRequest, UploadResult, UploadRole,
     VerifySummary,
+};
+pub use shared::{
+    ShareDetails, SharedAlbum, SharedAlbumPage, SharedAlbums, SharedPhoto, SharedPhotoPage,
 };
 
 uniffi::setup_scaffolding!();
@@ -246,6 +251,11 @@ impl Core {
     /// The library copy as pages, and the change signal.
     pub fn browse(&self) -> Arc<Browse> {
         Browse::new(Arc::clone(&self.shared))
+    }
+
+    /// The albums other people share with the person, read-only.
+    pub fn shared_albums(&self) -> Arc<SharedAlbums> {
+        SharedAlbums::new(Arc::clone(&self.shared))
     }
 
     /// The backup run.

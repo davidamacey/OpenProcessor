@@ -17,7 +17,7 @@ use op_phone_core::client::ClientError;
 use op_phone_core::client::library::{LibraryError, PhotoCalls};
 use op_phone_core::feed::apply_page;
 use op_phone_core::store::{Reader, Store, photos};
-use op_phone_core::wire::LibraryOpResponse;
+use op_phone_core::wire_detail::LibraryOpResponse;
 use tempfile::TempDir;
 
 use super::common::{client_for, photo_line, route, serve};

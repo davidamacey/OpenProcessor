@@ -28,6 +28,9 @@ const LINES: &[&str] = &[
     "PhotoV2Line",
     "AlbumLine",
     "AlbumMemberLine",
+    "SharedAlbumSetLine",
+    "SharedAlbumLine",
+    "SharedAlbumMemberLine",
     "CompleteLine",
 ];
 

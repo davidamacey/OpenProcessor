@@ -2446,6 +2446,50 @@
           }
         }
       }
+    },
+    "Shared with you": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared with you"
+          }
+        }
+      }
+    },
+    "Shared by %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared by %@"
+          }
+        }
+      }
+    },
+    "%lld photos, shared by %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld photos, shared by %@"
+          }
+        }
+      }
+    },
+    "Photos shared in this album appear here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos shared in this album appear here."
+          }
+        }
+      }
     }
   }
 }

@@ -6,6 +6,7 @@ import UIKit
 struct AlbumsScreen: View {
   @Environment(LibraryHub.self) private var hub
   @State private var albums: [Album] = []
+  @State private var sharedAlbums: [SharedAlbum] = []
   @State private var readFailure: String?
 
   private var state: ContentState {
@@ -24,6 +25,9 @@ struct AlbumsScreen: View {
         .accessibilityIdentifier("albums.favourites")
       }
       Section("Albums") { albumRows }
+      if !sharedAlbums.isEmpty {
+        Section("Shared with you") { SharedAlbumRows(albums: sharedAlbums) }
+      }
     }
     .navigationTitle("Albums")
     .refreshable { await hub.refresh() }
@@ -70,6 +74,7 @@ struct AlbumsScreen: View {
       } while after != nil
       albums = found
       readFailure = nil
+      if let shared = try? SharedLists.albums(hub.sharedReader) { sharedAlbums = shared }
     } catch {
       readFailure = BrowseWords.sentence(for: error)
     }

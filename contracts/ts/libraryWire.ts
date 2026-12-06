@@ -2980,6 +2980,8 @@ export interface PhoneConfig {
   page_size: number;
   cache_cap_default_bytes: number;
   refusals: Record<string, string>;
+  hints: boolean;
+  title_drafts: boolean;
 }
 
 export interface PhoneConnect {

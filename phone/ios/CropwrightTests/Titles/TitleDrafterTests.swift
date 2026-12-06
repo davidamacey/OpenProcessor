@@ -36,8 +36,10 @@ private struct FakeTitleWriter: TitleWriting {
 }
 
 @Suite struct TitleDrafterTests {
-  private func drafter(_ calls: FakeTitleCalls, _ writer: FakeTitleWriter, on: Bool = true) -> TitleDrafter {
-    TitleDrafter(calls: calls, writer: writer, isOn: { on })
+  private func drafter(
+    _ calls: FakeTitleCalls, _ writer: FakeTitleWriter, on: Bool = true, serverTakes: Bool = true
+  ) -> TitleDrafter {
+    TitleDrafter(calls: calls, writer: writer, isOn: { on }, serverTakes: serverTakes)
   }
 
   @Test func nothingIsAskedOrDraftedWhileTheSwitchIsOff() async throws {
@@ -45,6 +47,14 @@ private struct FakeTitleWriter: TitleWriting {
     let outcome = try await drafter(calls, FakeTitleWriter(), on: false).run(cancel: CancelToken())
     #expect(outcome == .off)
     #expect(calls.asked == 0)
+    #expect(calls.sent.isEmpty)
+  }
+
+  @Test func nothingIsAskedOrDraftedWhenTheServerConfigSaysItTakesNoDrafts() async throws {
+    let calls = FakeTitleCalls([request("m1")])
+    let outcome = try await drafter(calls, FakeTitleWriter(), serverTakes: false).run(cancel: CancelToken())
+    #expect(outcome == .serverOff)
+    #expect(calls.asked == 0, "the phone does not learn it from a refusal")
     #expect(calls.sent.isEmpty)
   }
 

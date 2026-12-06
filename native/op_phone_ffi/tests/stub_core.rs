@@ -603,3 +603,15 @@ async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash
     assert!(backup.deleted_on_server(None, 10).unwrap().items.is_empty());
     assert_eq!(backup.back_up_again(vec!["L2".into()]).unwrap(), 0);
 }
+
+#[tokio::test]
+async fn the_served_config_says_whether_the_server_takes_hints_and_title_drafts() {
+    let dir = TempDir::new().unwrap();
+    let config = open(StubScenario::Full, &dir)
+        .server_config(CancelToken::new())
+        .await
+        .unwrap();
+    // The contract's example: readings kept, drafts not taken.
+    assert!(config.hints);
+    assert!(!config.title_drafts);
+}

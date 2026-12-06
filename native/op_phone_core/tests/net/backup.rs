@@ -31,6 +31,8 @@ fn config(check: u32, verify: u32) -> PhoneConfig {
         page_size: 1000,
         cache_cap_default_bytes: 1 << 30,
         refusals: BTreeMap::new(),
+        hints: true,
+        title_drafts: false,
     }
 }
 
