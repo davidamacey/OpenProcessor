@@ -2,6 +2,8 @@
 //! engine's did: `repr()` of a string and the `g` format of a float (Python's format
 //! specification mini-language: <https://docs.python.org/3/library/string.html#formatspec>).
 
+use std::fmt::Write;
+
 /// `repr(s)` for a `str`: single quotes unless the text holds a single and no double quote.
 pub fn repr_str(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') {
@@ -24,11 +26,11 @@ pub fn repr_str(s: &str) -> String {
             c if c.is_control() => {
                 let n = u32::from(c);
                 if n <= 0xff {
-                    out.push_str(&format!("\\x{n:02x}"));
+                    let _ = write!(out, "\\x{n:02x}");
                 } else if n <= 0xffff {
-                    out.push_str(&format!("\\u{n:04x}"));
+                    let _ = write!(out, "\\u{n:04x}");
                 } else {
-                    out.push_str(&format!("\\U{n:08x}"));
+                    let _ = write!(out, "\\U{n:08x}");
                 }
             }
             c => out.push(c),
@@ -149,7 +151,7 @@ mod tests {
             (1e15, "1000000000000000.0"),
             (0.0001, "0.0001"),
             (0.00001, "1e-05"),
-            (123456.789, "123456.789"),
+            (123_456.789, "123456.789"),
             (0.1, "0.1"),
             (f64::INFINITY, "inf"),
             (f64::NEG_INFINITY, "-inf"),
@@ -170,7 +172,7 @@ mod tests {
             (262_144.0, "262144"),
             (100_000.0, "100000"),
             (1_000_000.0, "1e+06"),
-            (1234567.0, "1.23457e+06"),
+            (1_234_567.0, "1.23457e+06"),
             (0.0001, "0.0001"),
             (0.00001, "1e-05"),
             (2.5, "2.5"),

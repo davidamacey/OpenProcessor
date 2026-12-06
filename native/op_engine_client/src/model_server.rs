@@ -14,7 +14,7 @@ use crate::settings::ModelServerSettings;
 
 /// A readiness answer is a flag read: it gets seconds, not a photo's deadline.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(5);
-/// Loading a TensorRT engine into the server can take most of a minute.
+/// Loading a `TensorRT` engine into the server can take most of a minute.
 pub const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The model server refused or could not take a load request.

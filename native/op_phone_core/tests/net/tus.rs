@@ -49,7 +49,10 @@ async fn create(State(tus): State<Shared>, headers: HeaderMap) -> impl IntoRespo
     }
     tus.log.push("POST".into());
     tus.length = headers["upload-length"].to_str().unwrap().parse().unwrap();
-    tus.metadata = headers["upload-metadata"].to_str().unwrap().to_owned();
+    headers["upload-metadata"]
+        .to_str()
+        .unwrap()
+        .clone_into(&mut tus.metadata);
     let mut out = tus_headers();
     out.insert("location", HeaderValue::from_static("/phone/v1/uploads/u1"));
     (StatusCode::CREATED, out).into_response()

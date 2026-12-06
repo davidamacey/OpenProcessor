@@ -38,27 +38,24 @@ impl<D: Device> Work<'_, D> {
     pub fn ocr_entry<'p>(&self, spec: &'p OcrSpec) -> Result<LateCall<'p>, Stop> {
         let (w, h) = self.size;
         let (stage, model, input, outputs, resample): (_, &str, _, &[&str], _) =
-            match &spec.line_reader {
-                Some(reader) => {
-                    let (input, r) = slots::read_canvas(reader, w, h).map_err(engine)?;
-                    (
-                        OCR_REC,
-                        reader.model.as_str(),
-                        input,
-                        &slots::READER_OUTPUTS[..],
-                        r,
-                    )
-                }
-                None => {
-                    let (input, r) = ocr::det_canvas(spec, w, h).map_err(engine)?;
-                    (
-                        OCR_DETECT,
-                        spec.detector.as_str(),
-                        input,
-                        &ocr::DET_OUTPUTS[..],
-                        r,
-                    )
-                }
+            if let Some(reader) = &spec.line_reader {
+                let (input, r) = slots::read_canvas(reader, w, h).map_err(engine)?;
+                (
+                    OCR_REC,
+                    reader.model.as_str(),
+                    input,
+                    &slots::READER_OUTPUTS[..],
+                    r,
+                )
+            } else {
+                let (input, r) = ocr::det_canvas(spec, w, h).map_err(engine)?;
+                (
+                    OCR_DETECT,
+                    spec.detector.as_str(),
+                    input,
+                    &ocr::DET_OUTPUTS[..],
+                    r,
+                )
             };
         Ok(LateCall {
             call: ("ocr", stage, model, input, outputs),

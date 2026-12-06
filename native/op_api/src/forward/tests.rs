@@ -169,7 +169,7 @@ async fn the_wait_is_bounded_and_ends_in_the_503_with_retry_after() {
         assert_eq!(retry.as_deref(), Some("5"));
         let waited = started.elapsed();
         assert!(
-            waited >= WAIT - RETRY * 2,
+            waited >= WAIT.checked_sub(RETRY * 2).unwrap(),
             "gave up after {waited:?}, before {WAIT:?}"
         );
         assert!(waited < WAIT * 3, "waited {waited:?}");

@@ -3,7 +3,7 @@
 //!
 //! The cgroup v2 limit when this process is in one that has a number in `memory.max`
 //! (<https://docs.kernel.org/admin-guide/cgroup-v2.html>: `max` means no limit), else the kernel's
-//! `MemAvailable` estimate from `/proc/meminfo` (proc_meminfo(5)). Read once at start, as the
+//! `MemAvailable` estimate from `/proc/meminfo` (`proc_meminfo(5)`). Read once at start, as the
 //! decode lanes are derived once from the cores.
 
 use std::fs;

@@ -142,7 +142,7 @@ fn destination_key(project: ProjectId, destination: &str) -> Result<StorageKey, 
     })?;
     let segments: Vec<&str> = key.segments().collect();
     let file = segments[segments.len() - 1];
-    if file.len() <= ".xmp".len() || !file.ends_with(".xmp") {
+    if Path::new(file).extension().is_none_or(|ext| ext != "xmp") {
         return Err(ItemError::new(
             ErrorKind::BadKey,
             "the destination does not end in .xmp",
@@ -326,8 +326,7 @@ fn copy_extension(path: &Path) -> String {
     path.extension()
         .and_then(|e| e.to_str())
         .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
-        .map(|e| format!(".{}", e.to_ascii_lowercase()))
-        .unwrap_or_default()
+        .map_or_default(|e| format!(".{}", e.to_ascii_lowercase()))
 }
 
 fn location_failure(error: &LocationError) -> ItemError {

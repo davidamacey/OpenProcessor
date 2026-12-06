@@ -39,7 +39,7 @@ impl From<op_phone_core::wire_shared::ShareDetails> for ShareDetails {
 }
 
 /// One album of another library that the person may read now.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SharedAlbum {
     /// The share; every shared call takes it.
     pub share_id: String,
@@ -126,7 +126,7 @@ impl From<SharedAlbumMemberRow> for SharedPhoto {
 }
 
 /// A page of shared albums; pass `next` as `after` to read the page after it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SharedAlbumPage {
     /// The albums, by name.
     pub albums: Vec<SharedAlbum>,

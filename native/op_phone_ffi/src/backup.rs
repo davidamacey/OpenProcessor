@@ -145,8 +145,7 @@ impl Backup {
             .shared
             .config_held()
             .as_ref()
-            .map(|config| config.refusals.clone())
-            .unwrap_or_default();
+            .map_or_default(|config| config.refusals.clone());
         let headers: Vec<(String, String)> = headers
             .into_iter()
             .map(|header| (header.name, header.value))

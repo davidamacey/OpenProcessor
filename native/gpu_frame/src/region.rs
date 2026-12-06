@@ -42,7 +42,7 @@ struct RegionMemory {
 
 impl RegionMemory {
     /// One `cuMemAlloc` of `bytes` and its slab, not yet exported.
-    fn alloc(ctx: &Arc<Context>, bytes: usize) -> Result<RegionMemory, CudaError> {
+    fn alloc(ctx: &Arc<Context>, bytes: usize) -> Result<Self, CudaError> {
         let slab = Slab::new(bytes).ok_or_else(|| {
             CudaError::invalid(format!(
                 "region of {bytes} bytes: not a positive multiple of {ALIGN}"
@@ -52,7 +52,7 @@ impl RegionMemory {
         // SAFETY: a plain synchronous allocation; the pointer is owned by the returned value from
         // the next statement on, which frees it.
         let ptr = ctx.check("cuMemAlloc", unsafe { result::malloc_sync(bytes) })?;
-        Ok(RegionMemory {
+        Ok(Self {
             ctx: ctx.clone(),
             ptr,
             len: bytes,
@@ -99,7 +99,7 @@ impl Region {
     ///
     /// [`CudaError::Invalid`] when `bytes` is not a positive multiple of the alignment;
     /// [`CudaError::Driver`] when the allocation or its export fails.
-    pub fn new(ctx: &Arc<Context>, bytes: usize) -> Result<Region, CudaError> {
+    pub fn new(ctx: &Arc<Context>, bytes: usize) -> Result<Self, CudaError> {
         let mut mem = RegionMemory::alloc(ctx, bytes)?;
         let mut handle = MaybeUninit::<sys::CUipcMemHandle>::zeroed();
         // SAFETY: `ptr` is the base of a live cuMemAlloc allocation of this context (the only
@@ -111,7 +111,7 @@ impl Region {
         for (dst, src) in mem.handle.iter_mut().zip(handle.reserved.iter()) {
             *dst = *src as u8;
         }
-        Ok(Region { mem: Arc::new(mem) })
+        Ok(Self { mem: Arc::new(mem) })
     }
 
     /// The same allocation and slab, not exported: for the body transport, where the inputs are
@@ -121,8 +121,8 @@ impl Region {
     /// # Errors
     ///
     /// As [`Region::new`], without the export.
-    pub fn local(ctx: &Arc<Context>, bytes: usize) -> Result<Region, CudaError> {
-        Ok(Region {
+    pub fn local(ctx: &Arc<Context>, bytes: usize) -> Result<Self, CudaError> {
+        Ok(Self {
             mem: Arc::new(RegionMemory::alloc(ctx, bytes)?),
         })
     }
@@ -225,7 +225,7 @@ impl fmt::Debug for Slice {
         f.debug_struct("Slice")
             .field("offset", &self.offset)
             .field("len", &self.len)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

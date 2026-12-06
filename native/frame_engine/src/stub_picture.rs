@@ -288,7 +288,9 @@ fn grid_vector(square: &[u8], side: u32, dim: usize) -> Vec<f32> {
     let mut out: Vec<f32> = (0..dim).map(|i| flat[i % flat.len()]).collect();
     let norm = out.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 0.0 {
-        out.iter_mut().for_each(|v| *v /= norm);
+        for v in &mut out {
+            *v /= norm;
+        }
     }
     out
 }

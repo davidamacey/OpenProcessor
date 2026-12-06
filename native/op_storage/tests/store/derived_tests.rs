@@ -16,7 +16,7 @@ use op_storage::originals::ByteRange;
 
 use crate::support::{World, pattern, sha, world};
 
-const DAY: Duration = Duration::from_secs(86_400);
+const DAY: Duration = Duration::from_hours(24);
 
 fn derived(w: &World, cap: Option<u64>) -> Derived {
     let durable = Durable::from_store(Arc::new(InMemory::new()), Backend::Streamed, true);
@@ -437,12 +437,11 @@ async fn processes_writing_reading_and_evicting_in_one_directory_never_see_a_bad
             .join("cache")
             .join(format!("projects/1/derived/thumbs/{}", image(1))),
     )
-    .map(|d| {
+    .map_or(0, |d| {
         d.flatten()
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .count()
-    })
-    .unwrap_or(0);
+    });
     assert_eq!(leftovers, 0);
 }
 

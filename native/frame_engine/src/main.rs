@@ -39,12 +39,12 @@ enum PipelineChoice {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Exit 0 when the engine on OP_FRAME_ENGINE_PORT answers ModelReady, 1 otherwise.
+    /// Exit 0 when the engine on `OP_FRAME_ENGINE_PORT` answers `ModelReady`, 1 otherwise.
     Health {
         #[arg(long, default_value_t = 2.0)]
         timeout_seconds: f64,
     },
-    /// Start the GPU pipeline against the model server at OP_FRAME_ENGINE_TRITON_URL and run one
+    /// Start the GPU pipeline against the model server at `OP_FRAME_ENGINE_TRITON_URL` and run one
     /// photo through plan F and plan C, one line per stage; exit 1 on any failure.
     SelfCheck {
         /// A JPEG to use instead of the built-in pattern (which has no objects to crop).
@@ -242,7 +242,7 @@ async fn run<P: Pipeline>(
     match Arc::try_unwrap(pipeline) {
         Ok(pipeline) => pipeline.close().await,
         Err(_) => {
-            tracing::warn!("the pipeline is still held: what it holds is left to process exit")
+            tracing::warn!("the pipeline is still held: what it holds is left to process exit");
         }
     }
     tracing::info!("stopped");

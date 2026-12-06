@@ -87,8 +87,8 @@ async fn a_written_sidecar_holds_the_given_tags_and_no_others() {
         "XMP-lr:HierarchicalSubject": "Places|Coast|Pier",
         "XMP-exif:DateTimeOriginal": "2020:01:02 03:04:05+02:00",
         "XMP-photoshop:DateCreated": "2020:01:02 03:04:05+02:00",
-        "XMP-exif:GPSLatitude": 48.123456789,
-        "XMP-exif:GPSLongitude": -122.987654321,
+        "XMP-exif:GPSLatitude": 48.123_456_789,
+        "XMP-exif:GPSLongitude": -122.987_654_321,
         "XMP-exif:GPSAltitude": 12.5,
         "XMP-exif:GPSAltitudeRef": 1,
     });

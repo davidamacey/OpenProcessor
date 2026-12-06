@@ -118,9 +118,7 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn folders_under(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir)
-        .map(|entries| entries.map(|e| e.unwrap().path()).collect())
-        .unwrap_or_default()
+    std::fs::read_dir(dir).map_or_default(|entries| entries.map(|e| e.unwrap().path()).collect())
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

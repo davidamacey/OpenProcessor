@@ -161,7 +161,7 @@ pub struct Sampler {
 
 impl Sampler {
     /// Start the thread that reads `source` every `interval`; the thread stops when the sampler is dropped. A failed read is kept for `read_errors`.
-    pub fn start<S: Source>(mut source: S, interval: Duration) -> Sampler {
+    pub fn start<S: Source>(mut source: S, interval: Duration) -> Self {
         let samples = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let errors = Arc::new(Mutex::new(Vec::new()));
@@ -180,7 +180,7 @@ impl Sampler {
                 }
             })
         };
-        Sampler {
+        Self {
             samples,
             stop,
             errors,
@@ -225,7 +225,7 @@ impl NvmlSource {
     /// # Errors
     ///
     /// Returns `Err` when NVML cannot be loaded or initialised, no card has `bus_id`, or the card's name or PCI information cannot be read.
-    pub fn open(bus_id: &str) -> Result<(NvmlSource, Identity), String> {
+    pub fn open(bus_id: &str) -> Result<(Self, Identity), String> {
         let nvml = Nvml::builder()
             .lib_path(std::ffi::OsStr::new("libnvidia-ml.so.1"))
             .init()
@@ -246,7 +246,7 @@ impl NvmlSource {
             }
         };
         Ok((
-            NvmlSource {
+            Self {
                 nvml,
                 bus_id: bus_id.to_string(),
             },

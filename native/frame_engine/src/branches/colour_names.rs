@@ -340,7 +340,7 @@ pub fn class_table() -> &'static [u8] {
 }
 
 /// The table index of a pixel (what `colour_counts` of `kernels/signals.cu` reads).
-fn cell(px: &[u8; 3]) -> usize {
+fn cell(px: [u8; 3]) -> usize {
     let shift = 8 - TABLE_BITS;
     (usize::from(px[0] >> shift) << (2 * TABLE_BITS))
         | (usize::from(px[1] >> shift) << TABLE_BITS)
@@ -377,7 +377,7 @@ pub fn host_counts(rgb: &[u8], w: u32, h: u32) -> [[i64; CLASSES]; 2] {
         .take(width * h as usize)
         .enumerate()
     {
-        let class = usize::from(table[cell(px)]);
+        let class = usize::from(table[cell(*px)]);
         counts[0][class] += 1;
         let (x, y) = ((i % width) as u32, (i / width) as u32);
         if (x0..x1).contains(&x) && (y0..y1).contains(&y) {

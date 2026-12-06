@@ -129,7 +129,8 @@ impl Shared {
 
     /// The server's configuration, asked for once and remembered.
     async fn config(&self, cancel: &CoreCancel) -> Result<PhoneConfig, PhoneError> {
-        if let Some(held) = self.config_held().clone() {
+        let held = self.config_held().clone();
+        if let Some(held) = held {
             return Ok(held);
         }
         let fresh = self.client.config(cancel).await?;

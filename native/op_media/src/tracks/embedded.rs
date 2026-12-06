@@ -78,7 +78,7 @@ pub(super) enum SpeedUnit {
 const GOPRO_KMH_FROM: (u32, u32) = (13, 4);
 
 /// The unit of the `GPSSpeed` and `GPSSpeed3D` of a GoPro `gpmd` track. GPMF stores them in m/s;
-/// ExifTool 13.04 "Convert GoPro GPSSpeed and GPSSpeed3D from m/s to km/h" (Changes,
+/// ExifTool 13.04 "Convert GoPro `GPSSpeed` and `GPSSpeed3D` from m/s to km/h" (Changes,
 /// <https://exiftool.org/history.html>), and its GoPro tag table says "stored as m/s but converted
 /// to km/h when extracted" (<https://exiftool.org/TagNames/GoPro.html>). Neither prints a
 /// `GPSSpeedRef`, so the version of the process that answered decides.
@@ -282,7 +282,7 @@ pub(super) fn read_points(tags: &Tags, unit: SpeedUnit, max_dop: Option<f64>) ->
 pub(super) const MAX_GOPRO_DOP: f64 = 5.0;
 
 /// The fastest a camera is taken to move between two neighbouring fixes, in metres per second. A
-/// GPS receiver stops reporting a position above 1,000 knots (515 m/s) under the CoCom limits that
+/// GPS receiver stops reporting a position above 1,000 knots (515 m/s) under the `CoCom` limits that
 /// the Wassenaar Arrangement's export rules for GNSS receivers set, so no receiver's own track
 /// holds a faster move: a step that implies more is a wrong fix, not a journey.
 const MAX_SPEED_MPS: f64 = 515.0;
@@ -357,6 +357,10 @@ pub(super) fn drop_jumps(points: Vec<Point>) -> Vec<Point> {
 
 /// One point per second: the first of each second, then the last point of all (which is kept even
 /// when its second already has a point). Each kept point keeps its own media time.
+#[expect(
+    clippy::float_cmp,
+    reason = "`floor()` gives whole seconds, so equal seconds compare exactly"
+)]
 pub(super) fn thin_per_second(points: Vec<Point>) -> Vec<Point> {
     let Some(last) = points.last().cloned() else {
         return points;

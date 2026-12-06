@@ -79,29 +79,29 @@ pub enum Branch {
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Branch; 8] = [
-        Branch::Detect,
-        Branch::EmbedFrame,
-        Branch::EmbedCrops,
-        Branch::Faces,
-        Branch::FaceEmbed,
-        Branch::Ocr,
-        Branch::Region,
-        Branch::Signals,
+    pub const ALL: [Self; 8] = [
+        Self::Detect,
+        Self::EmbedFrame,
+        Self::EmbedCrops,
+        Self::Faces,
+        Self::FaceEmbed,
+        Self::Ocr,
+        Self::Region,
+        Self::Signals,
     ];
 
     /// The name the plan, the contract and `branch_status` use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Branch::Detect => "detect",
-            Branch::EmbedFrame => "embed_frame",
-            Branch::EmbedCrops => "embed_crops",
-            Branch::Faces => "faces",
-            Branch::FaceEmbed => "face_embed",
-            Branch::Ocr => "ocr",
-            Branch::Region => "region",
-            Branch::Signals => "signals",
+            Self::Detect => "detect",
+            Self::EmbedFrame => "embed_frame",
+            Self::EmbedCrops => "embed_crops",
+            Self::Faces => "faces",
+            Self::FaceEmbed => "face_embed",
+            Self::Ocr => "ocr",
+            Self::Region => "region",
+            Self::Signals => "signals",
         }
     }
 }

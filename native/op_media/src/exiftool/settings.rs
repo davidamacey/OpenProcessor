@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(s.pool.pool_size, 1);
         assert_eq!(s.bound(0), Duration::from_secs(30));
         assert_eq!(s.bound(2 * 1024 * 1024 * 1024), Duration::from_secs(150));
-        assert_eq!(s.bound(u64::MAX), Duration::from_secs(4 * 3600));
+        assert_eq!(s.bound(u64::MAX), Duration::from_hours(4));
         let env = Env::from_pairs([
             (TRACKS_POOL_SIZE_KEY, "2"),
             (TRACKS_TIMEOUT_BASE_KEY, "5"),

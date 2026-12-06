@@ -11,7 +11,7 @@
 //!
 //! The pixels move only for 2 to 8 (`orient_array`, `ImageOps.exif_transpose`).
 
-/// `TiffImagePlugin.PREFIXES`: classic and BigTIFF headers in both byte orders.
+/// `TiffImagePlugin.PREFIXES`: classic and `BigTIFF` headers in both byte orders.
 const PREFIXES: [&[u8; 4]; 6] = [
     b"MM\x00\x2a",
     b"II\x2a\x00",
@@ -128,7 +128,7 @@ mod tests {
                 v.to_le_bytes()
             } else {
                 v.to_be_bytes()
-            })
+            });
         };
         put16(&mut b, tag);
         put16(&mut b, kind);

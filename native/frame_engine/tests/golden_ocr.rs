@@ -68,8 +68,8 @@ fn raster(case: &Value) -> Vec<f32> {
             }
             let noise = int(&case["noise"]);
             if noise != 0 {
-                let hsh =
-                    ((x * 73856093) ^ (y * 19349663) ^ (int(&case["seed"]) * 83492791)) & 0xFFFF;
+                let hsh = ((x * 73_856_093) ^ (y * 19_349_663) ^ (int(&case["seed"]) * 83_492_791))
+                    & 0xFFFF;
                 q = (q + hsh % noise).min(255);
             }
             out.push(q as f32 / 255.0);
@@ -231,6 +231,10 @@ fn crop_dims_ratios_maps_and_taps_equal_python() {
                 );
                 // the solve's rounding noise (|v| near 1e-17 where the map is 0) is not compared
                 for (a, b) in got.map.iter().zip(&want) {
+                    #[expect(
+                        clippy::float_cmp,
+                        reason = "a pair that is exactly equal is close; the tolerance covers the rest"
+                    )]
                     let close = a == b || (a - b).abs() <= 1e-9 + 2.0 * f32::EPSILON * b.abs();
                     assert!(
                         close,

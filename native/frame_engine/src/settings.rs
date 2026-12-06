@@ -542,10 +542,12 @@ fn parse_py_int(text: &str) -> Option<i128> {
         return None;
     }
     // a value past i128 is far outside every range: report it as out of range, not as text
-    Some(clean.parse::<i128>().unwrap_or(if clean.starts_with('-') {
-        i128::MIN
-    } else {
-        i128::MAX
+    Some(clean.parse::<i128>().unwrap_or_else(|_| {
+        if clean.starts_with('-') {
+            i128::MIN
+        } else {
+            i128::MAX
+        }
     }))
 }
 

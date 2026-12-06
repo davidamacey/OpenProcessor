@@ -5,6 +5,11 @@
 //! of the plan's bar ("embedded track points equal the ExifTool `-p ... -ee3` reference: count,
 //! first and last fix").
 
+#![expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the box and GPMF helpers take the b\"....\" key literals as written at each call"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;

@@ -112,8 +112,8 @@ async fn every_exported_field_reads_back_with_exiftool_and_the_original_is_untou
             "XMP-lr:HierarchicalSubject": ["Pier", "Places|Coast|Pier"],
             "XMP-exif:DateTimeOriginal": "2020:01:02 03:04:05+02:00",
             "XMP-photoshop:DateCreated": "2020:01:02 03:04:05+02:00",
-            "XMP-exif:GPSLatitude": 48.12345679,
-            "XMP-exif:GPSLongitude": -122.98765432,
+            "XMP-exif:GPSLatitude": 48.123_456_79,
+            "XMP-exif:GPSLongitude": -122.987_654_32,
             "XMP-exif:GPSAltitude": 12.5,
             "XMP-exif:GPSAltitudeRef": 1,
         });

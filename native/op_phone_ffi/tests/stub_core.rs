@@ -168,7 +168,7 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
         .forget_device(libraries[0].slug.clone(), DEVICE.into(), CancelToken::new())
         .await
         .unwrap();
-    assert!(!gone.state_label.is_empty());
+    assert_ne!(gone.state_label, "");
 
     let empty = Directory::open_stub(StubScenario::Empty);
     assert!(
@@ -254,7 +254,7 @@ async fn the_hint_queue_and_the_title_calls_run_end_to_end_over_the_stub() {
         .unwrap();
     assert_eq!(result.stored, 0);
     assert_eq!(result.refused[0].code, "title_facts_changed");
-    assert!(!result.refused[0].sentence.is_empty());
+    assert_ne!(result.refused[0].sentence, "");
 }
 
 #[tokio::test]
@@ -566,13 +566,13 @@ async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash
     let names: Vec<&str> = page.items.iter().map(|a| a.local_ref.as_str()).collect();
     assert_eq!(names, ["L1", "L2"], "oldest first");
     assert_eq!(page.items[0].size_bytes, 4096);
-    assert!(
+    assert_eq!(
         backup
             .free_up_candidates(500, None, 500)
             .unwrap()
             .items
-            .len()
-            == 1
+            .len(),
+        1
     );
 
     let verdict = backup

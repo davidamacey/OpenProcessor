@@ -125,10 +125,10 @@ fn every_family_is_the_python_engines_or_a_reviewed_difference() {
             .collect();
         match labels {
             Some(got) if *got != want => {
-                problems.push(format!("{name}: labels {got:?}, python {want:?}"))
+                problems.push(format!("{name}: labels {got:?}, python {want:?}"));
             }
             None if !want.is_empty() => {
-                problems.push(format!("{name}: no sample to read labels from"))
+                problems.push(format!("{name}: no sample to read labels from"));
             }
             _ => {}
         }

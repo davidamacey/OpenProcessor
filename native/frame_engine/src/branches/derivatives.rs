@@ -47,7 +47,7 @@ pub const INTERLEAVE_SOURCE: &str = include_str!("../../kernels/planes_to_rgb.cu
 const THREADS: u32 = 128;
 
 /// One rendition to make: its size, the resample (none when it is the frame) and its quality.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendition {
     /// Width and height of the rendition.
     pub size: (u32, u32),

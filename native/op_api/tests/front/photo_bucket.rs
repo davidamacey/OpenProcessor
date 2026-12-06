@@ -2,6 +2,11 @@
 //! the bucket an in-memory object store: `keep` and `forget_originals` run the handlers of a
 //! local store unchanged, and every call that reads a file by key reads a stored original too.
 
+#![expect(
+    clippy::large_futures,
+    reason = "a test drives a whole router and store in one future, awaited once on the test thread"
+)]
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;

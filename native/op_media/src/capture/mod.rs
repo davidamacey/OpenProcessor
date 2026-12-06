@@ -33,7 +33,7 @@ pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_c
 pub const PARSER_VERSION: &str = "capture@6";
 
 /// The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
-/// specification calls BodySerialNumber; ExifTool names it `SerialNumber`, see
+/// specification calls `BodySerialNumber`; ExifTool names it `SerialNumber`, see
 /// <https://exiftool.org/TagNames/EXIF.html>), then the maker-note body serials, then the maker
 /// notes that keep the body serial only in an internal field.
 pub const SERIAL_TAGS: [&str; 14] = [
@@ -60,7 +60,7 @@ const CAPTION_TAGS: [&str; 3] = [
     "IFD0:ImageDescription",
 ];
 const FLAT_KEYWORD_TAGS: [&str; 2] = ["XMP-dc:Subject", "IPTC:Keywords"];
-/// The GPano tag of a 360 photo (<https://exiftool.org/TagNames/XMP.html#GPano>).
+/// The `GPano` tag of a 360 photo (<https://exiftool.org/TagNames/XMP.html#GPano>).
 pub const PROJECTION_TAG: &str = "XMP-GPano:ProjectionType";
 const HIERARCHY_TAG: &str = "XMP-lr:HierarchicalSubject";
 const MAKE_TAGS: [&str; 2] = ["IFD0:Make", "Keys:Make"];

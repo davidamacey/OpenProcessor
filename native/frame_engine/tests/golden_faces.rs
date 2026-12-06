@@ -171,7 +171,7 @@ fn nms_keeps_pythons_rows_in_pythons_order_with_ties_and_the_threshold_itself() 
 
 /// Float32 ulps between two values of the same sign.
 fn ulps(a: f32, b: f32) -> u32 {
-    (a.to_bits() as i64 - b.to_bits() as i64).unsigned_abs() as u32
+    (i64::from(a.to_bits()) - i64::from(b.to_bits())).unsigned_abs() as u32
 }
 
 #[test]

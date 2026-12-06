@@ -87,7 +87,7 @@ impl std::error::Error for PlanError {}
 type Parsed<T> = Result<T, PlanError>;
 
 /// The detector model and its network input.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DetectorSpec {
     /// Detector model name on the model server.
     pub model: String,
@@ -133,7 +133,7 @@ pub struct RegionDetectorSpec {
 }
 
 /// The whole-frame embedding model.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EmbedSpec {
     /// Encoder model name on the model server.
     pub model: String,
@@ -144,7 +144,7 @@ pub struct EmbedSpec {
 }
 
 /// The crop embedding model, with its own size, preprocessing and vector space.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CropEmbedSpec {
     /// Encoder model name on the model server.
     pub model: String,
@@ -171,7 +171,7 @@ pub struct FaceSpec {
     pub batch: u32,
     /// Detector score below which a face is dropped.
     pub score_min: f64,
-    /// IoU above which overlapping faces are merged.
+    /// `IoU` above which overlapping faces are merged.
     pub nms: f64,
     /// Faces kept per photo; the rest are counted as overflow.
     pub max_faces: u32,
@@ -225,7 +225,7 @@ pub struct OcrSpec {
 }
 
 /// One stored rendition of the photo.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RenditionSpec {
     /// Name the rendition is answered under.
     pub name: String,

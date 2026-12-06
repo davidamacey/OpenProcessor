@@ -38,18 +38,18 @@ pub enum PhotoStatus {
 
 impl PhotoStatus {
     /// Every status, with the name the engine writes.
-    pub const ALL: [(PhotoStatus, &'static str); 11] = [
-        (PhotoStatus::Ok, "ok"),
-        (PhotoStatus::Corrupt, "corrupt"),
-        (PhotoStatus::Huge, "huge"),
-        (PhotoStatus::OverBudget, "over_budget"),
-        (PhotoStatus::GpuMemory, "gpu_memory"),
-        (PhotoStatus::Decoder, "decoder"),
-        (PhotoStatus::DerivedFailed, "derived_failed"),
-        (PhotoStatus::Missing, "missing"),
-        (PhotoStatus::Changed, "changed"),
-        (PhotoStatus::TooLarge, "too_large"),
-        (PhotoStatus::Unreadable, "unreadable"),
+    pub const ALL: [(Self, &'static str); 11] = [
+        (Self::Ok, "ok"),
+        (Self::Corrupt, "corrupt"),
+        (Self::Huge, "huge"),
+        (Self::OverBudget, "over_budget"),
+        (Self::GpuMemory, "gpu_memory"),
+        (Self::Decoder, "decoder"),
+        (Self::DerivedFailed, "derived_failed"),
+        (Self::Missing, "missing"),
+        (Self::Changed, "changed"),
+        (Self::TooLarge, "too_large"),
+        (Self::Unreadable, "unreadable"),
     ];
 
     pub(super) fn parse(text: &str) -> Result<Self, AnswerError> {
@@ -84,7 +84,7 @@ impl PhotoStatus {
     /// photo is worth sending again later).
     #[must_use]
     pub fn is_transient(self) -> bool {
-        self == PhotoStatus::GpuMemory
+        self == Self::GpuMemory
     }
 }
 
@@ -120,16 +120,16 @@ pub enum DecodeRoute {
 
 impl DecodeRoute {
     /// Every route, with the name the engine writes.
-    pub const ALL: [(DecodeRoute, &'static str); 9] = [
-        (DecodeRoute::Gpu, "gpu"),
-        (DecodeRoute::Cpu(CpuReason::NotJpeg), "cpu_not_jpeg"),
-        (DecodeRoute::Cpu(CpuReason::Precision), "cpu_precision"),
-        (DecodeRoute::Cpu(CpuReason::Components), "cpu_components"),
-        (DecodeRoute::Cpu(CpuReason::Progressive), "cpu_progressive"),
-        (DecodeRoute::Cpu(CpuReason::Truncated), "cpu_truncated"),
-        (DecodeRoute::Cpu(CpuReason::Small), "cpu_small"),
-        (DecodeRoute::Cpu(CpuReason::OverCap), "cpu_over_cap"),
-        (DecodeRoute::None, "none"),
+    pub const ALL: [(Self, &'static str); 9] = [
+        (Self::Gpu, "gpu"),
+        (Self::Cpu(CpuReason::NotJpeg), "cpu_not_jpeg"),
+        (Self::Cpu(CpuReason::Precision), "cpu_precision"),
+        (Self::Cpu(CpuReason::Components), "cpu_components"),
+        (Self::Cpu(CpuReason::Progressive), "cpu_progressive"),
+        (Self::Cpu(CpuReason::Truncated), "cpu_truncated"),
+        (Self::Cpu(CpuReason::Small), "cpu_small"),
+        (Self::Cpu(CpuReason::OverCap), "cpu_over_cap"),
+        (Self::None, "none"),
     ];
 
     pub(super) fn parse(text: &str) -> Result<Self, AnswerError> {
@@ -197,11 +197,11 @@ pub enum BranchError {
 
 impl BranchError {
     /// Every reason, with the name the engine writes.
-    pub const ALL: [(BranchError, &'static str); 4] = [
-        (BranchError::UnsupportedBranch, "unsupported_branch"),
-        (BranchError::ModelError, "model_error"),
-        (BranchError::DependencyFailed, "dependency_failed"),
-        (BranchError::ImageFailed, "image_failed"),
+    pub const ALL: [(Self, &'static str); 4] = [
+        (Self::UnsupportedBranch, "unsupported_branch"),
+        (Self::ModelError, "model_error"),
+        (Self::DependencyFailed, "dependency_failed"),
+        (Self::ImageFailed, "image_failed"),
     ];
 
     /// The name the engine writes.

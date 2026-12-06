@@ -187,7 +187,7 @@ impl StubTransport {
         Ok(match request.route {
             Route::SyncAck | Route::SyncReset => no_content,
             Route::Config => Self::json(200, &self.example("PhoneConfig")),
-            Route::PutDevice => Self::json(200, &self.example("PhoneDevice")),
+            Route::PutDevice | Route::ForgetDevice => Self::json(200, &self.example("PhoneDevice")),
             Route::ImportBatch => Self::json(200, &self.example("ImportBatchResult")),
             Route::BackupCheck => {
                 let asked: BackupCheckRequest = parse(body)?;
@@ -229,12 +229,9 @@ impl StubTransport {
                 answer["dry_run"] = json!(false);
                 Self::json(200, &answer)
             }
-            Route::Original(_) | Route::Member(..) => Response {
-                status: 200,
-                body: PICTURE.to_vec(),
-                retry_after: None,
-            },
-            Route::Thumbnail(_)
+            Route::Original(_)
+            | Route::Member(..)
+            | Route::Thumbnail(_)
             | Route::Preview(_)
             | Route::SharedThumbnail(..)
             | Route::SharedPreview(..) => Response {
@@ -247,7 +244,6 @@ impl StubTransport {
             Route::SyncStream => Self::json(200, &json!({})),
             Route::AuthStatus => Self::json(200, &self.auth_status()),
             Route::ListProjects(_) => Self::json(200, &self.projects()),
-            Route::ForgetDevice => Self::json(200, &self.example("PhoneDevice")),
             Route::Hints => Self::json(200, &self.example("HintBatchAnswer")),
             Route::TitleRequests { .. } => Self::json(200, &self.title_requests()),
             Route::TitleDrafts => Self::json(200, &self.example("TitleDraftAnswer")),

@@ -55,6 +55,10 @@ fn fields(s: &Settings) -> Map<String, Value> {
     map
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "parity with the Python settings is exact equality of the parsed numbers"
+)]
 fn same(a: &Value, b: &Value) -> bool {
     match (a.as_f64(), b.as_f64()) {
         (Some(x), Some(y)) => x == y,
@@ -137,17 +141,14 @@ fn the_native_only_settings_are_listed_with_a_reason() {
         .expect("native_only_refused_values");
     for (name, reason) in doc["native_only"].as_object().expect("native_only") {
         assert!(!reason.as_str().expect("reason").is_empty(), "{name}");
-        match refused.get(name) {
-            Some(bad) => {
-                let bad = bad.as_str().expect("a refused value is text").to_owned();
-                let env = HashMap::from([(name.clone(), bad)]);
-                let text = read(&env).expect_err("a bad value is refused");
-                assert!(text.contains(name), "{text}");
-            }
-            None => {
-                let env = HashMap::from([(name.clone(), "/data/photos".to_owned())]);
-                assert!(read(&env).is_ok(), "{name} takes any text");
-            }
+        if let Some(bad) = refused.get(name) {
+            let bad = bad.as_str().expect("a refused value is text").to_owned();
+            let env = HashMap::from([(name.clone(), bad)]);
+            let text = read(&env).expect_err("a bad value is refused");
+            assert!(text.contains(name), "{text}");
+        } else {
+            let env = HashMap::from([(name.clone(), "/data/photos".to_owned())]);
+            assert!(read(&env).is_ok(), "{name} takes any text");
         }
     }
     for name in refused.keys() {

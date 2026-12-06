@@ -65,8 +65,8 @@ pub fn encode(rgb: &[u8], width: usize, height: usize, progressive: bool) -> Vec
             0,
             h,
             tj::TJPF_TJPF_RGB,
-            &mut out,
-            &mut size,
+            &raw mut out,
+            &raw mut size,
         )
     };
     assert_eq!(rc, 0, "tj3Compress8");
@@ -164,8 +164,8 @@ pub fn encode_cmyk(rgb: &[u8], width: usize, height: usize, progressive: bool) -
             0,
             h,
             tj::TJPF_TJPF_CMYK,
-            &mut out,
-            &mut size,
+            &raw mut out,
+            &raw mut size,
         )
     };
     assert_eq!(rc, 0, "tj3Compress8 CMYK");

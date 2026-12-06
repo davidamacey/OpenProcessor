@@ -39,7 +39,7 @@ fn the_parser_answers_every_case_as_the_table_says() {
                 }
             }
             (None, Err(e)) => {
-                failures.push(format!("{id}: refused ({e}) but the table accepts it"))
+                failures.push(format!("{id}: refused ({e}) but the table accepts it"));
             }
             (Some(fault), Ok(file)) => {
                 failures.push(format!(

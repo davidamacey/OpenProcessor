@@ -41,7 +41,10 @@ fn sklansky(p: &[Point], start: isize, end: isize, nsign: i32, sign2: i32) -> Ve
         let cury = i64::from(at(pcur)[1]);
         let by = i64::from(at(pnext)[1]) - cury;
         let n = stack.len();
-        if sign(by) != nsign {
+        if sign(by) == nsign {
+            pnext += incr;
+            stack[n - 1] = pnext;
+        } else {
             let ax = i64::from(at(pcur)[0]) - i64::from(at(pprev)[0]);
             let ay = cury - i64::from(at(pprev)[1]);
             let bx = i64::from(at(pnext)[0]) - i64::from(at(pcur)[0]);
@@ -62,9 +65,6 @@ fn sklansky(p: &[Point], start: isize, end: isize, nsign: i32, sign2: i32) -> Ve
                 pprev = stack[n - 4];
                 stack.pop();
             }
-        } else {
-            pnext += incr;
-            stack[n - 1] = pnext;
         }
     }
     stack.pop();
@@ -134,7 +134,7 @@ pub fn convex_hull(points: &[Point]) -> Vec<Point> {
             .map(|i| i as usize)
             .collect()
     };
-    for h in hull.iter_mut() {
+    for h in &mut hull {
         *h = order[*h];
     }
     cyclic_shift(&mut hull);
@@ -237,7 +237,7 @@ fn calipers(p: &[[f32; 2]]) -> [[f32; 2]; 3] {
             vect[pindex][1] * inv_len[pindex],
         ];
         let (base_a, base_b) = match main {
-            0 => (lead[0], lead[1]),
+            0 => lead.into(),
             1 => (lead[1], -lead[0]),
             2 => (-lead[0], -lead[1]),
             _ => (-lead[1], lead[0]),
@@ -365,9 +365,9 @@ mod tests {
     fn a_tilted_triangle_has_opencvs_rectangle() {
         // cv2.minAreaRect(np.array([[1, 2], [5, 7], [3, 9]]).reshape(-1, 1, 2)), OpenCV 5.0.0
         let r = min_area_rect(&[[1, 2], [5, 7], [3, 9]]);
-        assert_eq!(r.center, [3.1886797, 5.1603765]);
-        assert_eq!(r.size, [2.4724896, 7.280109]);
-        assert_eq!(r.angle, -15.945396);
+        assert_eq!(r.center, [3.188_679_7, 5.160_376_5]);
+        assert_eq!(r.size, [2.472_489_6, 7.280_109]);
+        assert_eq!(r.angle, -15.945_396);
     }
 
     #[test]

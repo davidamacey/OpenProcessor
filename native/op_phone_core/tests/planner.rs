@@ -360,12 +360,14 @@ fn an_uploaded_item_is_verified_and_a_different_one_is_queued_again() {
     assert_eq!(plan[0].key, b.key);
     assert_eq!(plan[0].attempts, 0);
     // Verified items are not asked about again.
-    let again: Vec<String> = verify_batch(&store)
-        .unwrap()
-        .into_iter()
-        .map(|i| i.item_ref)
-        .collect();
-    assert!(!again.contains(&item_ref(&a.key)));
+
+    assert!(
+        !verify_batch(&store)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.item_ref)
+            .any(|x| x == item_ref(&a.key))
+    );
 }
 
 #[test]
@@ -473,13 +475,12 @@ fn a_stored_null_size_is_filled_by_a_later_listing_and_is_not_a_change() {
     let row = assets::get(store.conn(), &a.key).unwrap().unwrap();
     assert_eq!((row.size, row.state), (Some(7), AssetState::New));
 }
-
 #[test]
 fn listing_a_phone_deleted_resource_clears_the_mark() {
     let mut store = Store::open_in_memory().unwrap();
     let a = asset("L1", ResourceKind::Photo, 1);
     let b = asset("L2", ResourceKind::Photo, 2);
-    list_assets(&mut store, &[a.clone(), b.clone()]).unwrap();
+    list_assets(&mut store, &[a.clone(), b]).unwrap();
     store
         .conn()
         .execute("UPDATE local_assets SET local_deleted_ms = 5", [])

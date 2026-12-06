@@ -1,6 +1,7 @@
 //! The stub transport: every route the app calls answers with the example of its model in the
 //! generated contract, and the scenarios give the screens their four states.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -99,7 +100,7 @@ async fn every_route_the_app_calls_answers_with_its_contract_example() {
         failed: 0,
         last_backup_at: None,
         last_error: None,
-        settings: Default::default(),
+        settings: BTreeMap::default(),
     };
     let device = client.put_device(&report, &none).await.unwrap();
     assert_eq!(

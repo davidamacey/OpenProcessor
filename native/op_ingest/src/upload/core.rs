@@ -87,6 +87,10 @@ impl Dialect {
 /// What the core form carries besides the photos, as `options` of the `uploaded` call
 /// (`src/schemas/curation/internal_ingest.py`, `CoreOptions`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the options of the form, one flag per field of the wire"
+)]
 pub struct CoreOptions {
     /// One entry per image of the form: the client's id, or none.
     pub image_ids: Vec<Option<String>>,
@@ -284,7 +288,7 @@ pub struct CoreBatch {
 }
 
 /// A finished core answer: its status and body.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreAnswer {
     /// 201, or 200 for a duplicate single.
     pub status: StatusCode,

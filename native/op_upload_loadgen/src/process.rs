@@ -12,7 +12,7 @@ use serde::Serialize;
 const USER_HZ: f64 = 100.0;
 
 /// Cumulative CPU seconds of this process.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuSeconds {
     /// User time in clock ticks.
     pub utime: u64,

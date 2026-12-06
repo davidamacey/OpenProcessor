@@ -37,7 +37,7 @@ const DOTS_PER_INCH: u8 = 1;
 const FRESH_JFIF: [u8; JFIF_LEN] = [b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 
 /// The list file: the crop files to tag, by name inside the input folder.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TagList {
     /// List version, 1.

@@ -62,8 +62,8 @@ impl std::error::Error for CapExceeded {}
 
 impl DeviceCap {
     /// A cap of `limit` bytes with nothing counted, shared by every holder of the returned `Arc`.
-    pub fn new(limit: usize) -> Arc<DeviceCap> {
-        Arc::new(DeviceCap {
+    pub fn new(limit: usize) -> Arc<Self> {
+        Arc::new(Self {
             limit,
             in_use: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
@@ -209,8 +209,8 @@ pub enum AdmitError {
 impl fmt::Display for AdmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AdmitError::Overload(c) => write!(f, "overload: {c:?} not free by the deadline"),
-            AdmitError::NeverFits(c) => write!(f, "larger than the whole {c:?} bound"),
+            Self::Overload(c) => write!(f, "overload: {c:?} not free by the deadline"),
+            Self::NeverFits(c) => write!(f, "larger than the whole {c:?} bound"),
         }
     }
 }
@@ -271,9 +271,9 @@ pub fn kib_of(bytes: u64) -> Option<u32> {
 
 impl Admission {
     /// `max_count` units of count and `budget_bytes` (rounded down to whole KiB) of bytes.
-    pub fn new(max_count: u32, budget_bytes: u64) -> Admission {
+    pub fn new(max_count: u32, budget_bytes: u64) -> Self {
         let total_kib = u32::try_from(budget_bytes / 1024).unwrap_or(u32::MAX);
-        Admission {
+        Self {
             count: Arc::new(Semaphore::new(max_count as usize)),
             kib: Arc::new(Semaphore::new(total_kib as usize)),
             max_count,

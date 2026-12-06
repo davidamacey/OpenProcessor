@@ -77,6 +77,10 @@ async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
 /// divides by the blur pixel counts, L2-normalises the vectors and stores them in indexes of
 /// fixed width, and indexes the crop JPEGs by detection row.
 #[tokio::test]
+#[expect(
+    clippy::suspicious_operation_groupings,
+    reason = "n * sum of squares - sum squared is the variance numerator"
+)]
 async fn a_plain_answer_is_one_the_api_can_store() {
     let stub = StubPipeline::new(None);
     for plan in [FRAME, INGEST] {

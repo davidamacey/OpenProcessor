@@ -75,7 +75,11 @@ fn the_centre_box_is_pythons() {
             .map(|v| u32::try_from(*v).expect("a pixel"))
             .collect();
         let (x0, x1, y0, y1) = centre_box(w, h);
-        assert_eq!([x0, x1, y0, y1].to_vec(), want, "{w} x {h}");
+        assert_eq!(
+            <[u32; 4]>::from((x0, x1, y0, y1)).to_vec(),
+            want,
+            "{w} x {h}"
+        );
     }
 }
 

@@ -45,6 +45,10 @@ struct PreviewRequest {
 /// The preview of one RAW: where it is, how big and whether this call made it. A file that is a
 /// picture of its own has no `preview_key` (`null`): the file itself is decoded, `size` is its size.
 #[derive(Debug, Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`preview_key` is the wire name of the field"
+)]
 struct Preview {
     key: String,
     preview_key: Option<String>,

@@ -16,6 +16,7 @@ fn letterbox() -> Resample {
 
 #[test]
 fn the_letterbox_launches_as_resample_into_does() {
+    use KernelArg::{I32, I64, U64};
     let r = letterbox();
     // filter_weights(750, 480): every source row is read, so lo 0 and hi 750 (Python, numpy 2.5.4)
     let shape = resample_shape(&r, 0, 750).expect("shape");
@@ -31,7 +32,6 @@ fn the_letterbox_launches_as_resample_into_does() {
         lo: 0,
     };
     let h = resample_h_args((0x9000, 1000, 750), &r, wx, 0, 750, 0x7000).expect("args");
-    use KernelArg::{I32, I64, U64};
     assert_eq!(
         h,
         [

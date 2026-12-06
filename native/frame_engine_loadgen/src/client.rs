@@ -10,6 +10,7 @@
 //! (<https://docs.rs/tonic/0.14.9/tonic/transport/channel/struct.Endpoint.html>). No retry: a
 //! refusal is a result, not something to hide behind a second try.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -84,7 +85,7 @@ fn bytes_input(name: &str) -> InferInputTensor {
         name: name.to_string(),
         datatype: "BYTES".to_string(),
         shape: vec![1],
-        parameters: Default::default(),
+        parameters: HashMap::default(),
         contents: None,
     }
 }
@@ -195,7 +196,7 @@ pub struct EngineClient {
 impl EngineClient {
     /// An engine client that spreads photos over `clients` round robin, packing every photo and the `plan` text once; each exchange is bounded by `timeout`.
     pub fn new(clients: Vec<Client>, photos: &[Bytes], plan: &str, timeout: Duration) -> Self {
-        EngineClient {
+        Self {
             clients,
             next: AtomicUsize::new(0),
             images: photos.iter().map(|p| pack_bytes(p)).collect(),
@@ -214,7 +215,7 @@ impl EngineClient {
         plan: &str,
         timeout: Duration,
     ) -> Self {
-        EngineClient {
+        Self {
             clients,
             next: AtomicUsize::new(0),
             images: documents.iter().map(|d| pack_bytes(d.as_bytes())).collect(),

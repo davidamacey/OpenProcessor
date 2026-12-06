@@ -183,8 +183,8 @@ mod tests {
     }
 
     impl Fake {
-        fn new(delay: Duration, fail_every: usize) -> Arc<Fake> {
-            Arc::new(Fake {
+        fn new(delay: Duration, fail_every: usize) -> Arc<Self> {
+            Arc::new(Self {
                 delay,
                 fail_every,
                 seen: Mutex::new(Vec::new()),
@@ -259,7 +259,7 @@ mod tests {
         );
         assert_eq!(r.routes["gpu"], 800);
         assert_eq!(r.response_bytes, 80_000);
-        let mut l = r.latencies_ms.clone();
+        let mut l = r.latencies_ms;
         assert!((crate::arith::percentile(&mut l, 99.0) - 100.0).abs() < 1.0);
     }
 

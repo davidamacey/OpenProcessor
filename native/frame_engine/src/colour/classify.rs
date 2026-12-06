@@ -42,9 +42,9 @@ impl Kind {
     /// The word of `ProfileKind`.
     pub fn as_str(self) -> &'static str {
         match self {
-            Kind::Srgb => "srgb",
-            Kind::Convert => "convert",
-            Kind::Other => "other",
+            Self::Srgb => "srgb",
+            Self::Convert => "convert",
+            Self::Other => "other",
         }
     }
 }

@@ -153,8 +153,9 @@ async fn original(State(origin): State<Origin>, headers: HeaderMap) -> Response 
     let data = origin.data.as_slice();
     let from = start_of(range.as_deref());
     match (origin.mode, from) {
-        (Mode::CutFirst, None) if call == 0 => broken(data, 0, data.len() / 2, false),
-        (Mode::CutThenIgnore, _) if call == 0 => broken(data, 0, data.len() / 2, false),
+        (Mode::CutFirst, None) | (Mode::CutThenIgnore, _) if call == 0 => {
+            broken(data, 0, data.len() / 2, false)
+        }
         (Mode::StallFirst, None) if call == 0 => broken(data, 0, data.len() / 2, true),
         (Mode::CutThenIgnore, _) => whole(data),
         (Mode::Short, _) => answer(

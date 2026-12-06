@@ -118,7 +118,9 @@ async fn a_real_raw_keeps_its_embedded_jpeg_under_its_content_once() {
         let preview_key = first[0]["preview_key"].as_str().unwrap();
         assert!(
             preview_key.starts_with("projects/12/derived/raw_previews/")
-                && preview_key.ends_with(".jpg"),
+                && Path::new(&preview_key)
+                    .extension()
+                    .is_some_and(|ext| ext == "jpg"),
             "{preview_key}"
         );
         let stored = state

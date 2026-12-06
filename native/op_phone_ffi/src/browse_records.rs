@@ -120,7 +120,7 @@ impl From<PhotoRow> for Photo {
 }
 
 /// One album (the server's `AlbumRow`).
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Album {
     /// The album's id.
     pub album_id: String,
@@ -186,7 +186,7 @@ impl From<Page<PhotoRow>> for PhotoPage {
 }
 
 /// A page of albums; pass `next` as `after` to read the page after it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AlbumPage {
     /// The albums, by name.
     pub albums: Vec<Album>,

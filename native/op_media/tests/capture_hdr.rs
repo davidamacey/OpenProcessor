@@ -107,7 +107,7 @@ fn the_second_look_merges_the_version_of_any_embedded_image_and_nothing_else() {
     assert_eq!(hdr_kind(&read), Some("none"));
     merge_second_image(
         &mut read,
-        &tags(json!({"Doc3:Copy1:HDRGainMapVersion": 131072})),
+        &tags(json!({"Doc3:Copy1:HDRGainMapVersion": 131_072})),
     );
     assert_eq!(hdr_kind(&read), Some("gain_map"));
     let mut nulls = tags(json!({"File:MIMEType": "image/jpeg"}));

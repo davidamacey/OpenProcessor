@@ -51,7 +51,7 @@ impl PhotoList {
     /// # Errors
     ///
     /// Returns `Err` when the list or a photo cannot be read, the list is not UTF-8, or it names no photo.
-    pub fn load(path: &Path) -> io::Result<PhotoList> {
+    pub fn load(path: &Path) -> io::Result<Self> {
         let raw = fs::read(path)?;
         let text = String::from_utf8(raw.clone())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -71,7 +71,7 @@ impl PhotoList {
                 format!("{}: the list names no photo", path.display()),
             ));
         }
-        Ok(PhotoList {
+        Ok(Self {
             path: path.to_path_buf(),
             sha256: sha256_hex(&raw),
             photos,

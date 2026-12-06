@@ -328,20 +328,18 @@ fn property_names(schema: &Value) -> BTreeSet<String> {
     schema
         .get("properties")
         .and_then(Value::as_object)
-        .map(|p| p.keys().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|p| p.keys().cloned().collect())
 }
 
 fn required_names(schema: &Value) -> BTreeSet<String> {
     schema
         .get("required")
         .and_then(Value::as_array)
-        .map(|r| {
+        .map_or_default(|r| {
             r.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The name of the contract component a schema points at, through a nullable wrapper.

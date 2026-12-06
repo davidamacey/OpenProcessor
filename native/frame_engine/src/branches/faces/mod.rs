@@ -44,7 +44,7 @@ pub const OUTPUT: &str = "output";
 pub const PASSES_PER_CALL: usize = 8;
 
 /// One detector call: its input, the passes it holds (in batch order) and their resamples.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetCall {
     /// The detector's input: `[passes, 3, net, net]` uint8.
     pub input: InputSpec,

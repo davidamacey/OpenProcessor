@@ -251,8 +251,8 @@ impl Durable {
     /// (the store assumes a source object is already durable), and the store, built with
     /// `with_fsync(true)`, `fsync`s the destination's directory after the link, the directories
     /// it had to create, and the source's directory after the removal. The `fsync(2)` man page
-    /// is why: "calling fsync() does not necessarily ensure that the entry in the directory
-    /// containing the file has also reached disk. For that an explicit fsync() on a file
+    /// is why: "calling `fsync()` does not necessarily ensure that the entry in the directory
+    /// containing the file has also reached disk. For that an explicit `fsync()` on a file
     /// descriptor for the directory is also needed" (<https://man7.org/linux/man-pages/man2/fsync.2.html>).
     ///
     /// Guaranteed when this returns `Ok` on a local store: the object's bytes and its directory

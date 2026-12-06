@@ -7,9 +7,9 @@
 //! ```
 //!
 //! Pass rule: every `s3_` test passes. The server is the local S3 server (Silo, a MinIO fork, lane
-//! BK8b) and the bucket must exist. What this run proves that no other step does:
+//! `BK8b`) and the bucket must exist. What this run proves that no other step does:
 //! `S3ConditionalPut::ETagMatch` needs the server to honour `If-Match` and `If-None-Match`
-//! (object_store 0.14.2 docs), and Silo's own pages do not state that; `make_durable`'s
+//! (`object_store` 0.14.2 docs), and Silo's own pages do not state that; `make_durable`'s
 //! create-only write and the "second write is not created" assertions below fail if it does not.
 //! Then `make_durable` needs the fallback the crate documents (a red gate for lane BK1, reported
 //! to the coordinator). Amazon S3, MinIO and Cloudflare R2 are known to honour them. The run also

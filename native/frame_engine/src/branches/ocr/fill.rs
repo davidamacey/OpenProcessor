@@ -40,13 +40,13 @@ fn clip_line(w: i64, h: i64, p1: &mut [i64; 2], p2: &mut [i64; 2]) -> bool {
     };
     let (mut c1, mut c2) = (code(p1), code(p2));
     if (c1 & c2) == 0 && (c1 | c2) != 0 {
-        if c1 & 12 != 0 {
+        if c1 & 0b1100 != 0 {
             let a = if c1 < 8 { 0 } else { bottom };
             p1[0] += ((a - p1[1]) as f64 * (p2[0] - p1[0]) as f64 / (p2[1] - p1[1]) as f64) as i64;
             p1[1] = a;
             c1 = i32::from(p1[0] < 0) + i32::from(p1[0] > right) * 2;
         }
-        if c2 & 12 != 0 {
+        if c2 & 0b1100 != 0 {
             let a = if c2 < 8 { 0 } else { bottom };
             p2[0] += ((a - p2[1]) as f64 * (p2[0] - p1[0]) as f64 / (p2[1] - p1[1]) as f64) as i64;
             p2[1] = a;

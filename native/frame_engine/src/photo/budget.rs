@@ -38,7 +38,7 @@ fn scratch_bytes(rows: u32, widths: &[u32]) -> u64 {
 /// scratch when that is more. This decides `over_budget`, as in Python.
 pub fn need_bytes(h: &JpegHeader, sides: &[u32]) -> u64 {
     let frame = u64::from(h.width) * u64::from(h.height) * 3;
-    let held = if h.orientation != 1 { 2 * frame } else { frame };
+    let held = if h.orientation == 1 { frame } else { 2 * frame };
     let (w, rows) = oriented_size(h);
     held.max(frame + scratch_bytes(rows, &rendition_widths(w, rows, sides)))
 }

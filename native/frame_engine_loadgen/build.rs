@@ -1,8 +1,8 @@
 //! Generates the KServe v2 client (and, for the tests' in-process engine, the server) from the
 //! model server's protos in `../gpu_frame/proto`, the one copy both crates and this client read
 //! (Triton tag r26.11), with protox so the build needs no `protoc`
-//! (https://docs.rs/protox/0.10.0/protox/fn.compile.html,
-//! https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html).
+//! (<https://docs.rs/protox/0.10.0/protox/fn.compile.html>,
+//! <https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html>).
 //!
 //! Only the calls this client makes are generated (the same trimming the engine's own build uses
 //! for its server), so the in-process engine of the tests implements five methods, not the

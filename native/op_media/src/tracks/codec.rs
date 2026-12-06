@@ -13,6 +13,8 @@
 //! - AAC: `mp4a.<object type indication in hex>.<audio object type>` from the `esds` box
 //!   (RFC 6381 section 3.3; the MP4 registration authority's object type list).
 
+use std::fmt::Write;
+
 /// The video sample entries whose `codecs` value starts with the entry itself and an `avcC`
 /// derived tail.
 const AVC_ENTRIES: [&str; 4] = ["avc1", "avc2", "avc3", "avc4"];
@@ -24,7 +26,7 @@ const AAC_OBJECT_TYPE_INDICATION: u8 = 0x40;
 const DEFAULT_AAC: &str = "mp4a.40.2";
 
 /// The `codecs` value of the video stream of sample entry `fourcc` whose configuration box is
-/// `avcc`, `hvcc` or `av1c`; `None` for an entry this does not know (ProRes, ...) or a box that is
+/// `avcc`, `hvcc` or `av1c`; `None` for an entry this does not know (`ProRes`, ...) or a box that is
 /// too short or of another version.
 #[must_use]
 pub fn video_codec_string(
@@ -135,7 +137,7 @@ fn hevc_codec_string(entry: &str, config: &[u8]) -> Option<String> {
         config[12]
     );
     for byte in &constraints[..used] {
-        text.push_str(&format!(".{byte:X}"));
+        let _ = write!(text, ".{byte:X}");
     }
     Some(text)
 }
@@ -438,8 +440,8 @@ mod tests {
         assert_eq!(video_bit_depth("hvc1", None, None, None), None);
     }
 
-    /// The `esds` box ffmpeg wrote for AAC-LC: ES_Descriptor, DecoderConfigDescriptor with object
-    /// type 0x40, DecoderSpecificInfo `12 08` (audio object type 00010 = 2).
+    /// The `esds` box ffmpeg wrote for AAC-LC: `ES_Descriptor`, `DecoderConfigDescriptor` with object
+    /// type 0x40, `DecoderSpecificInfo` `12 08` (audio object type 00010 = 2).
     const ESDS_LC: [u8; 46] = [
         0, 0, 0, 0, 3, 0x80, 0x80, 0x80, 0x25, 0, 2, 0, 4, 0x80, 0x80, 0x80, 0x17, 0x40, 0x15, 0,
         0, 0, 0, 1, 0x0f, 0xef, 0, 1, 0x0f, 0xef, 5, 0x80, 0x80, 0x80, 5, 0x12, 8, 0x56, 0xe5, 0,

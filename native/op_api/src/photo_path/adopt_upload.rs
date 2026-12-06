@@ -464,7 +464,7 @@ mod tests {
             path
         }
 
-        fn request(&self, path: &Path, sha: &str) -> AdoptRequest {
+        fn request(path: &Path, sha: &str) -> AdoptRequest {
             AdoptRequest {
                 project_key: 7,
                 path: path.display().to_string(),
@@ -476,7 +476,7 @@ mod tests {
             adopt(
                 &self.settings,
                 &self.landing,
-                &self.request(path, sha),
+                &Self::request(path, sha),
                 Uuid::from_u128(5),
             )
             .await
@@ -662,7 +662,7 @@ mod tests {
             world.settings.upload_root.join("12-dddd"),
         ] {
             world.upload("12-dddd", &data);
-            let request = world.request(&given, SMALL.1);
+            let request = World::request(&given, SMALL.1);
             adopt(&settings, &world.landing, &request, Uuid::new_v4())
                 .await
                 .unwrap();
@@ -683,7 +683,7 @@ mod tests {
         );
         let settings = AdoptSettings { upload_root: root };
 
-        let request = world.request(&path, SMALL.1);
+        let request = World::request(&path, SMALL.1);
         let error = adopt(&settings, &world.landing, &request, Uuid::new_v4())
             .await
             .unwrap_err();

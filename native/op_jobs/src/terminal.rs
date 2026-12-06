@@ -101,7 +101,9 @@ pub fn plan_conclusion(
         Outcome::Failed { code, message } => {
             fail(code, message, AttemptOutcome::Failed, message_limit)
         }
-        Outcome::Cancelled if flags.cancel_requested => cancelled(None),
+        Outcome::Cancelled | Outcome::Yield | Outcome::Paused(_) if flags.cancel_requested => {
+            cancelled(None)
+        }
         Outcome::Cancelled => fail(
             "cancel_not_requested",
             "the handler stopped as cancelled but no cancel was requested",
@@ -113,7 +115,6 @@ pub fn plan_conclusion(
         {
             cancelled(Some(result.clone()))
         }
-        Outcome::Yield | Outcome::Paused(_) if flags.cancel_requested => cancelled(None),
         Outcome::Paused(reason) => pause_or_fail(kind, *reason, message_limit),
         Outcome::Yield if flags.pause_requested => pause_or_fail(kind, None, message_limit),
         Outcome::Yield if kind.slice_s.is_none() => fail(

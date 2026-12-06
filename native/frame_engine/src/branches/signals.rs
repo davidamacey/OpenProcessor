@@ -47,7 +47,7 @@ pub const EXPOSURE_LOW: i32 = 5;
 pub const EXPOSURE_HIGH: i32 = 250;
 
 /// The grey of one RGB pixel (`grey_bt601` of R5).
-fn grey(rgb: &[u8; 3]) -> i32 {
+fn grey(rgb: [u8; 3]) -> i32 {
     (i32::from(rgb[0]) * 9798 + i32::from(rgb[1]) * 19235 + i32::from(rgb[2]) * 3735 + 16384) >> 15
 }
 
@@ -84,7 +84,7 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], Str
             rgb.len()
         ));
     }
-    let greys: Vec<i32> = rgb.as_chunks::<3>().0.iter().map(grey).collect();
+    let greys: Vec<i32> = rgb.as_chunks::<3>().0.iter().map(|px| grey(*px)).collect();
     let (mut sum, mut squares, mut dark, mut bright) = (0_i64, 0_i64, 0_i64, 0_i64);
     let (wi, hi) = (w as i64, h as i64);
     for y in 0..h {
@@ -107,7 +107,7 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], Str
 
 /// The picture the sums are taken from: its size and the resample that makes it, none when the
 /// frame itself fits [`LONG_EDGE`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     /// Width and height of the picture.
     pub size: (u32, u32),

@@ -4,6 +4,7 @@
 //! batch merge the same response. The expectations are never typed here.
 
 use axum::body::Body;
+use std::fmt::Write;
 
 use crate::common::{self, answer, multipart_request, rig};
 use op_config::Env;
@@ -36,7 +37,7 @@ fn encode(boundary: &str, parts: &[Value]) -> Vec<u8> {
             out.extend_from_slice(b"\r\n");
         } else {
             if let Some(filename) = part["filename"].as_str() {
-                head.push_str(&format!("; filename=\"{filename}\""));
+                write!(head, "; filename=\"{filename}\"").unwrap();
             }
             out.extend_from_slice(format!("{head}\r\nContent-Type: image/jpeg\r\n\r\n").as_bytes());
             out.extend(std::iter::repeat_n(

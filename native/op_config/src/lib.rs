@@ -206,6 +206,6 @@ mod tests {
     #[test]
     fn from_process_sees_the_real_environment() {
         let path = Env::from_process().require::<String>("PATH").unwrap();
-        assert!(!path.is_empty());
+        assert_ne!(path, "");
     }
 }

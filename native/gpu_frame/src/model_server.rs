@@ -111,9 +111,9 @@ pub enum ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ConfigError::Url(m) => write!(f, "model server URL: {m}"),
-            ConfigError::RegionName(m) => write!(f, "region name: {m}"),
-            ConfigError::Channels => write!(f, "at least one model server channel is needed"),
+            Self::Url(m) => write!(f, "model server URL: {m}"),
+            Self::RegionName(m) => write!(f, "region name: {m}"),
+            Self::Channels => write!(f, "at least one model server channel is needed"),
         }
     }
 }
@@ -252,7 +252,7 @@ impl fmt::Debug for ModelServer {
         f.debug_struct("ModelServer")
             .field("region", &self.registrar.name())
             .field("ready", &self.is_ready())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -266,7 +266,7 @@ impl ModelServer {
     /// [`ConfigError::RegionName`] when the region name does not extend a non-empty prefix,
     /// [`ConfigError::Channels`] when zero channels are asked for, [`ConfigError::Url`] when the
     /// URL is not a valid endpoint.
-    pub fn new(cfg: ModelServerConfig, region: Region) -> Result<ModelServer, ConfigError> {
+    pub fn new(cfg: ModelServerConfig, region: Region) -> Result<Self, ConfigError> {
         check_names(&cfg.region_prefix, &cfg.region_name)?;
         if cfg.channels == 0 {
             return Err(ConfigError::Channels);
@@ -303,7 +303,7 @@ impl ModelServer {
             cfg.call_timeout,
             region.registration_flag(),
         );
-        Ok(ModelServer {
+        Ok(Self {
             registrar,
             region,
             call_timeout: cfg.call_timeout,
@@ -738,7 +738,7 @@ mod tests {
         let b = Bytes::from_static(&[9; 8]);
         let response = proto::ModelInferResponse {
             outputs: vec![tensor("a"), tensor("b")],
-            raw_output_contents: vec![a.clone(), b.clone()],
+            raw_output_contents: vec![a.clone(), b],
             ..Default::default()
         };
         let got = outputs_of(response.clone(), &["b", "a"]).unwrap();

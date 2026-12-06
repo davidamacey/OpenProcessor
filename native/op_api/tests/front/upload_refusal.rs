@@ -1,7 +1,7 @@
 //! A refusal reaches a client that is still sending (chapter 13). nginx with
 //! `proxy_request_buffering off` writes the whole body before it reads the answer; when the front
 //! answered early and closed with the rest of the body unread, the kernel reset the connection,
-//! nginx logged "writev() failed (32: Broken pipe) while sending request to upstream" and the
+//! nginx logged "`writev()` failed (32: Broken pipe) while sending request to upstream" and the
 //! browser got a 502 instead of the 413. RFC 9112 section 9.6 (Tear-down): a server that closes
 //! with data still arriving risks a reset that erases the answer, so it reads and discards what is
 //! left (nginx's own `lingering_close` does the same).

@@ -14,7 +14,7 @@ use crate::support::{Counts, Fake, Reply, serve_fake, settings};
 
 const PHOTO: &[u8] = b"photo";
 
-async fn scripted() -> (
+fn scripted() -> (
     Arc<Fake>,
     EnginePlan,
     op_engine_client::proto::ModelInferResponse,
@@ -26,7 +26,7 @@ async fn scripted() -> (
 
 #[tokio::test]
 async fn a_call_the_transport_lost_is_sent_again_until_it_goes_through() {
-    let (fake, plan, answer) = scripted().await;
+    let (fake, plan, answer) = scripted();
     for message in ["Stream removed", "Received RST_STREAM with error code 1"] {
         fake.then(Reply::Fail(Status::internal(message)));
     }
@@ -43,7 +43,7 @@ async fn a_call_the_transport_lost_is_sent_again_until_it_goes_through() {
 
 #[tokio::test]
 async fn an_overload_that_clears_is_ridden_out_however_many_calls_it_takes() {
-    let (fake, plan, answer) = scripted().await;
+    let (fake, plan, answer) = scripted();
     for _ in 0..5 {
         fake.then(Reply::Fail(Status::resource_exhausted("full")));
     }
@@ -59,7 +59,7 @@ async fn an_overload_that_clears_is_ridden_out_however_many_calls_it_takes() {
 
 #[tokio::test]
 async fn statuses_that_a_second_call_cannot_change_are_not_sent_again() {
-    let (fake, plan, _) = scripted().await;
+    let (fake, plan, _) = scripted();
     let addr = serve_fake(Arc::clone(&fake)).await;
     let client = EngineClient::new(&settings(addr), None).unwrap();
     let cases = [
@@ -103,7 +103,7 @@ async fn statuses_that_a_second_call_cannot_change_are_not_sent_again() {
 
 #[tokio::test]
 async fn a_call_with_no_answer_in_time_fails_the_photo_without_a_second_call() {
-    let (fake, plan, _) = scripted().await;
+    let (fake, plan, _) = scripted();
     *fake.hold.lock().unwrap() = Duration::from_millis(600);
     let addr = serve_fake(Arc::clone(&fake)).await;
     let mut settings = settings(addr);
@@ -126,7 +126,7 @@ async fn a_call_with_no_answer_in_time_fails_the_photo_without_a_second_call() {
 
 #[tokio::test]
 async fn the_request_is_protocol_version_1_exactly() {
-    let (fake, _, answer) = scripted().await;
+    let (fake, _, answer) = scripted();
     fake.answering(answer);
     let addr = serve_fake(Arc::clone(&fake)).await;
     let client = EngineClient::new(&settings(addr), None).unwrap();
@@ -211,7 +211,7 @@ fn the_wait_doubles_from_50_ms_with_up_to_200_ms_of_jitter_and_is_capped_at_two_
 #[tokio::test]
 async fn readiness_is_asked_on_the_next_channel_when_the_transport_refuses_one() {
     // a probe answered "not ready" is an answer; only an undelivered one is asked again
-    let (fake, _, _) = scripted().await;
+    let (fake, _, _) = scripted();
     let addr = serve_fake(Arc::clone(&fake)).await;
     let client = EngineClient::new(&settings(addr), None).unwrap();
     let readiness = client.probe_ready("frame_engine").await;

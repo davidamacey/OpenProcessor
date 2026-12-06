@@ -57,7 +57,7 @@ impl Context {
     ///
     /// [`CudaError::LibraryMissing`] when libcuda cannot be loaded, [`CudaError::Driver`] when the
     /// driver cannot retain the device's primary context (a bad ordinal, a lost card).
-    pub fn new(ordinal: usize) -> Result<Arc<Context>, CudaError> {
+    pub fn new(ordinal: usize) -> Result<Arc<Self>, CudaError> {
         // SAFETY: probing the loader has no precondition; it only tries to open the library.
         if !unsafe { sys::is_culib_present() } {
             return Err(CudaError::LibraryMissing {
@@ -65,7 +65,7 @@ impl Context {
             });
         }
         let inner = driver("cuDevicePrimaryCtxRetain", CudaContext::new(ordinal))?;
-        Ok(Arc::new(Context {
+        Ok(Arc::new(Self {
             inner,
             lost: AtomicBool::new(false),
         }))
@@ -218,7 +218,9 @@ unsafe impl Sync for Stream {}
 
 impl fmt::Debug for Stream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Stream").field("raw", &self.raw).finish()
+        f.debug_struct("Stream")
+            .field("raw", &self.raw)
+            .finish_non_exhaustive()
     }
 }
 
@@ -229,13 +231,13 @@ impl Stream {
     /// # Errors
     ///
     /// [`CudaError::Driver`] when the context cannot be bound or the driver refuses the stream.
-    pub fn new(ctx: &Arc<Context>) -> Result<Arc<Stream>, CudaError> {
+    pub fn new(ctx: &Arc<Context>) -> Result<Arc<Self>, CudaError> {
         ctx.bind()?;
         let raw = ctx.check(
             "cuStreamCreate",
             result::stream::create(result::stream::StreamKind::NonBlocking),
         )?;
-        Ok(Arc::new(Stream {
+        Ok(Arc::new(Self {
             ctx: ctx.clone(),
             raw,
         }))
@@ -412,7 +414,7 @@ impl Stream {
         // whole span); the destination is `len` bytes of a live pinned allocation, borrowed
         // mutably by the guard until the stream was waited for; `copy` lives for the call (the
         // driver reads the description before it returns).
-        let rc = unsafe { sys::cuMemcpy2DAsync_v2(&copy, self.raw).result() };
+        let rc = unsafe { sys::cuMemcpy2DAsync_v2(&raw const copy, self.raw).result() };
         self.ctx.check("cuMemcpy2DAsync", rc)?;
         Ok(PendingCopy {
             stream: self,
@@ -529,7 +531,7 @@ impl PinnedBuf {
     /// # Errors
     ///
     /// [`CudaError::Driver`] when the context cannot be bound or the page-locked allocation fails.
-    pub fn new(ctx: &Arc<Context>, len: usize) -> Result<PinnedBuf, CudaError> {
+    pub fn new(ctx: &Arc<Context>, len: usize) -> Result<Self, CudaError> {
         ctx.bind()?;
         // SAFETY: flags 0 is a plain page-locked allocation; the pointer is owned from here on.
         let ptr = ctx.check("cuMemHostAlloc", unsafe {
@@ -539,7 +541,7 @@ impl PinnedBuf {
         // SAFETY: `ptr` is a fresh allocation of at least `len` bytes; zero-filling it makes every
         // byte initialised before any slice of it exists.
         unsafe { std::ptr::write_bytes(ptr, 0, len) };
-        Ok(PinnedBuf {
+        Ok(Self {
             ctx: ctx.clone(),
             ptr,
             len,
@@ -590,7 +592,7 @@ impl MemPool {
     /// A pool of device memory on the context's device that keeps up to `keep_bytes` of freed
     /// memory cached (`CU_MEMPOOL_ATTR_RELEASE_THRESHOLD`) instead of returning it at each
     /// synchronisation.
-    pub(crate) fn new(ctx: &Arc<Context>, keep_bytes: u64) -> Result<MemPool, CudaError> {
+    pub(crate) fn new(ctx: &Arc<Context>, keep_bytes: u64) -> Result<Self, CudaError> {
         ctx.bind()?;
         // SAFETY: all-zero is a valid `CUmemPoolProps` (every enum has a zero variant, the
         // pointer is null, the sizes are 0); the fields the pool needs are set below.
@@ -601,9 +603,9 @@ impl MemPool {
         props.location.__bindgen_anon_1.id = ctx.ordinal() as c_int;
         // SAFETY: `props` is a valid, fully initialised description.
         let raw = ctx.check("cuMemPoolCreate", unsafe {
-            result::mem_pool::create(&props)
+            result::mem_pool::create(&raw const props)
         })?;
-        let pool = MemPool {
+        let pool = Self {
             ctx: ctx.clone(),
             raw,
         };
@@ -613,7 +615,7 @@ impl MemPool {
             result::mem_pool::set_attribute(
                 pool.raw,
                 sys::CUmemPool_attribute::CU_MEMPOOL_ATTR_RELEASE_THRESHOLD,
-                (&mut keep as *mut u64).cast::<c_void>(),
+                (&raw mut keep).cast::<c_void>(),
             )
         })?;
         Ok(pool)
@@ -715,7 +717,7 @@ pub(crate) fn nvrtc_version() -> Result<(i32, i32), CudaError> {
     }
     let (mut major, mut minor) = (0 as c_int, 0 as c_int);
     // SAFETY: both out-parameters are valid for a write of their type.
-    let rc = unsafe { nvrtc_sys::nvrtcVersion(&mut major, &mut minor) };
+    let rc = unsafe { nvrtc_sys::nvrtcVersion(&raw mut major, &raw mut minor) };
     nvrtc_status("nvrtcVersion", rc, String::new())?;
     Ok((major, minor))
 }
@@ -778,7 +780,7 @@ fn compile_program(
     }
     let mut size = 0usize;
     // SAFETY: the program compiled; `size` is a valid out-parameter.
-    let rc = unsafe { nvrtc_sys::nvrtcGetCUBINSize(prog, &mut size) };
+    let rc = unsafe { nvrtc_sys::nvrtcGetCUBINSize(prog, &raw mut size) };
     nvrtc_status("nvrtcGetCUBINSize", rc, String::new())?;
     let mut cubin = vec![0u8; size];
     // SAFETY: `cubin` holds exactly the size NVRTC reported for this program's cubin.
@@ -810,7 +812,7 @@ impl LoadedModule {
         let raw = ctx.check("cuModuleLoadData", unsafe {
             result::module::load_data(cubin.as_ptr().cast::<c_void>())
         })?;
-        Ok(LoadedModule {
+        Ok(Self {
             ctx: ctx.clone(),
             raw,
         })

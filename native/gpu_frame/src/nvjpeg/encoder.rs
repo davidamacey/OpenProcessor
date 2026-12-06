@@ -44,24 +44,24 @@ impl EncodeError {
     /// Whether the photo answers `gpu_memory` (`prep_budget.is_memory_error`).
     pub fn is_out_of_memory(&self) -> bool {
         match self {
-            EncodeError::Nvjpeg(f) => f.status == NvjpegStatus::ALLOCATOR_FAILURE,
-            EncodeError::Cuda(e) => e.fault() == Fault::OutOfMemory,
-            EncodeError::Shape(_) => false,
+            Self::Nvjpeg(f) => f.status == NvjpegStatus::ALLOCATOR_FAILURE,
+            Self::Cuda(e) => e.fault() == Fault::OutOfMemory,
+            Self::Shape(_) => false,
         }
     }
 
     /// Whether the CUDA context is lost.
     pub fn is_context_lost(&self) -> bool {
-        matches!(self, EncodeError::Cuda(e) if e.fault() == Fault::ContextLost)
+        matches!(self, Self::Cuda(e) if e.fault() == Fault::ContextLost)
     }
 }
 
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EncodeError::Nvjpeg(e) => write!(f, "nvJPEG encode: {e}"),
-            EncodeError::Cuda(e) => write!(f, "nvJPEG encode: {e}"),
-            EncodeError::Shape(m) => write!(f, "nvJPEG encode: {m}"),
+            Self::Nvjpeg(e) => write!(f, "nvJPEG encode: {e}"),
+            Self::Cuda(e) => write!(f, "nvJPEG encode: {e}"),
+            Self::Shape(m) => write!(f, "nvJPEG encode: {m}"),
         }
     }
 }
@@ -81,8 +81,8 @@ impl fmt::Debug for Encoders {
 }
 
 impl Encoders {
-    pub(super) fn new(shared: Arc<Shared>) -> Encoders {
-        Encoders { shared }
+    pub(super) fn new(shared: Arc<Shared>) -> Self {
+        Self { shared }
     }
 
     /// An encoder for the calling thread, encoding on `stream` (the context must be bound).
@@ -179,13 +179,13 @@ struct Picture {
 }
 
 impl Picture {
-    fn of(rgb: &dyn DeviceRange, width: u32, height: u32) -> Result<Picture, EncodeError> {
+    fn of(rgb: &dyn DeviceRange, width: u32, height: u32) -> Result<Self, EncodeError> {
         let need = (width as usize)
             .checked_mul(height as usize)
             .and_then(|n| n.checked_mul(3));
         let side = |v: u32| c_int::try_from(v).ok().filter(|v| *v > 0);
         match (need, side(width), side(height)) {
-            (Some(need), Some(w), Some(h)) if need <= rgb.byte_len() => Ok(Picture {
+            (Some(need), Some(w), Some(h)) if need <= rgb.byte_len() => Ok(Self {
                 addr: rgb.device_addr(),
                 width: w,
                 height: h,
@@ -224,12 +224,12 @@ fn create(fns: &EncFns, handle: Handle, stream: CudaStream) -> Result<Objects, N
     let made = unsafe {
         check(
             "nvjpegEncoderStateCreate",
-            (fns.nvjpegEncoderStateCreate)(handle, &mut objects.state, stream),
+            (fns.nvjpegEncoderStateCreate)(handle, &raw mut objects.state, stream),
         )
         .and_then(|()| {
             check(
                 "nvjpegEncoderParamsCreate",
-                (fns.nvjpegEncoderParamsCreate)(handle, &mut objects.params, stream),
+                (fns.nvjpegEncoderParamsCreate)(handle, &raw mut objects.params, stream),
             )
         })
         .and_then(|()| {
@@ -316,7 +316,7 @@ fn queue(
                 handle,
                 objects.state,
                 objects.params,
-                &image,
+                &raw const image,
                 INPUT_RGBI,
                 picture.width,
                 picture.height,
@@ -329,7 +329,7 @@ fn queue(
                 handle,
                 objects.state,
                 ptr::null_mut(),
-                &mut length,
+                &raw mut length,
                 stream,
             ),
         )?;
@@ -341,7 +341,7 @@ fn queue(
             handle,
             objects.state,
             data.as_mut_ptr(),
-            &mut length,
+            &raw mut length,
             stream,
         )
     })?;

@@ -1,6 +1,7 @@
 //! A rig for the receiver's request tests: a temporary landing root, a fake sink, the route with
 //! its layers, and helpers that send a body and read the answer.
 
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,10 +91,13 @@ impl PartSink for FakeSink {
     async fn accept(&self, part: ReceivedPart) -> Result<(), SinkError> {
         self.accept_calls.fetch_add(1, Ordering::SeqCst);
         self.started.add_permits(1);
-        if *self.panic_on_accept.lock().unwrap() == Some(part.index) {
-            panic!("the fake sink panics on photo {}", part.index);
-        }
-        if let Some(refusal) = self.refuse_accept.lock().unwrap().clone() {
+        assert!(
+            *self.panic_on_accept.lock().unwrap() != Some(part.index),
+            "the fake sink panics on photo {}",
+            part.index
+        );
+        let refusal = self.refuse_accept.lock().unwrap().clone();
+        if let Some(refusal) = refusal {
             return Err(refusal);
         }
         let gate = self.gate.lock().unwrap().clone();
@@ -122,7 +126,8 @@ impl PartSink for FakeSink {
     }
 
     async fn finish(&self, end: UploadEnd) -> Result<SinkBatch, SinkError> {
-        if let Some(refusal) = self.refuse_finish.lock().unwrap().clone() {
+        let refusal = self.refuse_finish.lock().unwrap().clone();
+        if let Some(refusal) = refusal {
             return Err(refusal);
         }
         self.ends.lock().unwrap().push(end);
@@ -285,7 +290,7 @@ pub fn form(parts: &[(&str, Option<&str>, &[u8])]) -> (String, Vec<u8>) {
         out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         let mut head = format!("Content-Disposition: form-data; name=\"{name}\"");
         if let Some(f) = filename {
-            head.push_str(&format!("; filename=\"{f}\"\r\nContent-Type: image/jpeg"));
+            write!(head, "; filename=\"{f}\"\r\nContent-Type: image/jpeg").unwrap();
         }
         out.extend_from_slice(format!("{head}\r\n\r\n").as_bytes());
         out.extend_from_slice(data);

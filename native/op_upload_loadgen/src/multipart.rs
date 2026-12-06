@@ -139,7 +139,7 @@ pub struct Built {
 }
 
 /// The form-data boundary for request number `seq`: the 16 alphanumerics after
-/// `----WebKitFormBoundary` that Chromium writes, derived from `seq` (SplitMix64) so a run's
+/// `----WebKitFormBoundary` that Chromium writes, derived from `seq` (`SplitMix64`) so a run's
 /// requests are reproducible.
 pub fn boundary(seq: u64) -> String {
     const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -275,10 +275,14 @@ pub fn build(
             w.text("source", &fields.source);
             w.text("image_paths", &identifiers);
             w.text("run_id", &fields.run_id);
-            photos.iter().for_each(|p| w.file(p));
+            for p in photos {
+                w.file(p);
+            }
         }
         FieldOrder::Legacy => {
-            photos.iter().for_each(|p| w.file(p));
+            for p in photos {
+                w.file(p);
+            }
             w.text("image_paths", &identifiers);
             w.text("source", &fields.source);
         }
@@ -327,7 +331,7 @@ mod tests {
     fn body_of(b: Built) -> Vec<u8> {
         b.frames
             .flat_map(|f| match f {
-                Ok(frame) => frame.into_data().map(|d| d.to_vec()).unwrap_or_default(),
+                Ok(frame) => frame.into_data().map_or_default(|d| d.to_vec()),
                 Err(never) => match never {},
             })
             .collect()

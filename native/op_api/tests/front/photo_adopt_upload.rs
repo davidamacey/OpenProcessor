@@ -105,7 +105,7 @@ async fn a_wrong_declared_sha256_is_a_409_digest_mismatch_and_lands_nothing() {
         assert_eq!(error_code(&answer), "digest_mismatch");
         let landing = shared_folders().0.join("landing/9202");
         assert!(!landing.exists() || std::fs::read_dir(landing).unwrap().next().is_none());
-        assert!(!sha.is_empty());
+        assert_ne!(sha, "");
         internal.stop().await;
     })
     .await;

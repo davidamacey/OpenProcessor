@@ -124,15 +124,15 @@ fn do_offset(src: &[[i64; 2]], delta: f64) -> Vec<[i64; 2]> {
             // `DoRound`
             let a = sin_a.atan2(nk[0] * nj[0] + nk[1] * nj[1]);
             let n = (round(steps_per_rad * a.abs()) as i32).max(1);
-            let (mut x, mut yy) = (nk[0], nk[1]);
+            let [mut x, mut yy] = nk;
             for _ in 0..n {
                 out.push(at(src[j], [x, yy]));
                 let x2 = x;
                 x = x * cos - sin * yy;
                 yy = x2 * sin + yy * cos;
             }
-            out.push(at(src[j], nj));
         }
+        out.push(at(src[j], nj));
         k = j;
     }
     out

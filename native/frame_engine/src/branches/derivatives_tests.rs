@@ -1,5 +1,7 @@
 //! The renditions' geometry, interleave and output against the Python engine.
 
+use std::fmt::Write;
+
 use serde_json::Value;
 
 use super::*;
@@ -98,10 +100,11 @@ fn the_placeholder_is_the_reference_encoders_hash_of_the_opaque_picture() {
     assert_eq!(hash, ::thumbhash::rgba_to_thumb_hash(100, 75, &rgba));
     assert!(hash.len() <= 25, "{} bytes", hash.len());
     // pinned: the reference encoder's bytes for this picture
-    assert_eq!(
-        hash.iter().map(|b| format!("{b:02x}")).collect::<String>(),
-        PINNED_RAMP_HASH
-    );
+    let mut hex = String::new();
+    for b in &hash {
+        write!(hex, "{b:02x}").unwrap();
+    }
+    assert_eq!(hex, PINNED_RAMP_HASH);
 }
 
 #[test]

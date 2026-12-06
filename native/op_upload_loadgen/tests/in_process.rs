@@ -7,6 +7,7 @@
     reason = "the in-process sink's handlers and helpers are test code, outside #[test] functions"
 )]
 
+use std::fmt::Write;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -55,8 +56,8 @@ struct Sink {
 }
 
 impl Sink {
-    fn new(delay: Duration, status: StatusCode) -> Sink {
-        Sink {
+    fn new(delay: Duration, status: StatusCode) -> Self {
+        Self {
             seen: Arc::default(),
             inflight: Arc::default(),
             peak: Arc::default(),
@@ -198,11 +199,9 @@ async fn the_streamed_body_parses_into_the_same_fields_and_bytes() {
                 FieldOrder::Browser => vec!["source", "image_paths", "run_id"],
                 FieldOrder::Legacy => vec![],
             };
+            expected.extend(std::iter::repeat_n("images", images));
             if order == FieldOrder::Legacy {
-                expected.extend(std::iter::repeat_n("images", images));
                 expected.extend(["image_paths", "source"]);
-            } else {
-                expected.extend(std::iter::repeat_n("images", images));
             }
             assert_eq!(names, expected);
             let by_name = |n: &str| req.fields.iter().find(|f| f.name == n).map(text);
@@ -321,7 +320,7 @@ async fn a_run_writes_one_row_and_the_stamps_file() {
     for p in &list {
         let path = dir.join(&p.filename);
         std::fs::write(&path, &p.data).unwrap();
-        text.push_str(&format!("{}\n", path.display()));
+        writeln!(text, "{}", path.display()).unwrap();
     }
     std::fs::write(dir.join("list.txt"), &text).unwrap();
     let sink = Sink::new(Duration::from_millis(10), StatusCode::OK);

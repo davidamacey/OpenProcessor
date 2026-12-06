@@ -86,7 +86,7 @@ fn parse() -> Result<Args, String> {
                             .parse::<i64>()
                             .map_err(|e| format!("shape {d}: {e}"))
                     })
-                    .collect::<Result<_, _>>()?
+                    .collect::<Result<_, _>>()?;
             }
             "--output" => a.output = value()?,
             "--region-mib" => a.region_mib = number(value()?)?,
@@ -375,8 +375,7 @@ fn kernel_checks(r: &mut Report, args: &Args, ctx: &Arc<Context>, frames: &Frame
     if let Some(path) = &args.kernel {
         let name = path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         let outcome = std::fs::read_to_string(path)
             .map_err(|e| e.to_string())
             .and_then(|src| {
