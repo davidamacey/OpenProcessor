@@ -189,3 +189,134 @@ def test_crop_image_cuts_the_normalised_box(tmp_path):
     d.crop_image(src, _b(0.2, 0.6, 0.0, 1.0), dest)
     with Image.open(dest) as im:
         assert im.size == (40, 50)
+
+
+# ---- the train split (L18-R-DET) ---------------------------------------------------------------------
+
+
+def test_original_md5_is_read_for_the_wanted_images_only():
+    text = (
+        IMAGES_HEADER
+        + f'a,train,http://u/a.jpg,http://l,{CC_BY},http://p,Ann,t,1,md5a,th,\n'
+        + f'b,train,http://u/b.jpg,http://l,{CC_BY},http://p,Bob,t,1,md5b,th,\n'
+    )
+    assert d.original_md5s(rows(text), {'a'}) == {'a': 'md5a'}
+
+
+def test_a_train_image_whose_file_is_also_in_validation_or_test_is_dropped_from_train():
+    split_ids = {'train': {'t1', 't2', 't3'}, 'validation': {'v1'}, 'test': {'e1'}}
+    md5 = {
+        't1': 'same_as_val',
+        't2': 'same_as_test',
+        't3': 'own',
+        'v1': 'same_as_val',
+        'e1': 'same_as_test',
+    }
+    kept, dropped = d.drop_cross_split_duplicates(split_ids, md5)
+    assert kept['train'] == {'t3'}
+    assert dropped == {'t1', 't2'}
+    assert kept['validation'] == {'v1'}
+    assert kept['test'] == {'e1'}
+
+
+def test_validation_and_test_are_never_trimmed_even_when_they_share_a_file():
+    split_ids = {'train': set(), 'validation': {'v1'}, 'test': {'e1'}}
+    kept, dropped = d.drop_cross_split_duplicates(split_ids, {'v1': 'm', 'e1': 'm'})
+    assert kept == split_ids
+    assert dropped == set()
+
+
+def _manifest(splits, counts, ids_sha, sources):
+    return {
+        'splits': list(splits), 'complete': set(splits) == set(d.SPLITS),
+        'pending_splits': [s for s in d.SPLITS if s not in splits], 'counts': counts,
+        'ids_sha256': ids_sha, 'sources': sources,
+    }  # fmt: skip
+
+
+def _recs(split, ids):
+    return [
+        {'id': i, 'kind': 'frame', 'parent': i, 'split': split, 'boxes': [1], 'crop': None}
+        for i in ids
+    ]
+
+
+def test_adding_train_extends_an_incomplete_pin_and_keeps_validation_and_test_exactly():
+    old_recs = _recs('validation', ['v1']) + _recs('test', ['e1'])
+    old = _manifest(
+        ('validation', 'test'), d.count_records(old_recs), d.ids_digest(old_recs), {'val': 1}
+    )
+    new_recs = old_recs + _recs('train', ['t1'])
+    new = _manifest(
+        d.SPLITS, d.count_records(new_recs), d.ids_digest(new_recs), {'val': 1, 'train': 2}
+    )
+    assert d.extends_pin(old, new, new_recs)
+
+
+def test_an_extension_that_changes_validation_or_test_is_refused():
+    old_recs = _recs('validation', ['v1']) + _recs('test', ['e1'])
+    old = _manifest(
+        ('validation', 'test'), d.count_records(old_recs), d.ids_digest(old_recs), {'val': 1}
+    )
+    changed = _recs('validation', ['v1', 'v2']) + _recs('test', ['e1']) + _recs('train', ['t1'])
+    new = _manifest(d.SPLITS, d.count_records(changed), d.ids_digest(changed), {'val': 1})
+    assert not d.extends_pin(old, new, changed)
+
+
+def test_an_extension_with_changed_source_files_is_refused():
+    old_recs = _recs('validation', ['v1'])
+    old = _manifest(('validation',), d.count_records(old_recs), d.ids_digest(old_recs), {'val': 1})
+    new_recs = old_recs + _recs('train', ['t1'])
+    new = _manifest(
+        ('validation', 'train'), d.count_records(new_recs), d.ids_digest(new_recs), {'val': 2}
+    )
+    assert not d.extends_pin(old, new, new_recs)
+
+
+def test_a_complete_pin_is_never_extended():
+    recs = _recs('train', ['t1'])
+    m = _manifest(d.SPLITS, d.count_records(recs), d.ids_digest(recs), {})
+    assert not d.extends_pin(m, {**m, 'ids_sha256': 'x'}, recs)
+
+
+def test_pin_manifest_rewrites_an_incomplete_pin_but_refuses_other_drift(tmp_path):
+    path = tmp_path / 'm.json'
+    old_recs = _recs('validation', ['v1'])
+    old = _manifest(('validation',), d.count_records(old_recs), d.ids_digest(old_recs), {'a': 1})
+    d.pin_manifest(path, old, old_recs)
+    new_recs = old_recs + _recs('train', ['t1'])
+    new = _manifest(
+        ('validation', 'train'), d.count_records(new_recs), d.ids_digest(new_recs), {'a': 1}
+    )
+    d.pin_manifest(path, new, new_recs)
+    d.pin_manifest(path, new, new_recs)  # identical: fine
+    drift = {**new, 'ids_sha256': 'other'}
+    with pytest.raises(d.FetchError):
+        d.pin_manifest(path, drift, new_recs)
+
+
+def test_materialise_leaves_out_an_image_the_server_no_longer_has(tmp_path):
+    from PIL import Image
+
+    recs = d.build_records(
+        {'a': [_b(0.4, 0.5, 0.5, 0.55)], 'gone': [_b(0.4, 0.5, 0.5, 0.55)]},
+        {'a': [_b(0.3, 0.7, 0.3, 0.7)]},
+        {k: {'author': '', 'original_url': '', 'license': CC_BY} for k in ('a', 'gone')},
+        {'a': 'train', 'gone': 'train'},
+    )
+
+    def fetch(url, dest):
+        if url.endswith('/gone.jpg'):
+            raise d.MissingUpstreamError('404')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        Image.new('RGB', (100, 50), 'white').save(dest)
+
+    missing = d.materialise(recs, tmp_path / 'out', fetch=fetch)
+    assert missing == ['gone']
+    out = tmp_path / 'out'
+    assert (out / 'images/train/a.jpg').is_file()
+    assert (out / 'images/train/a_c0.jpg').is_file()
+    assert not (out / 'labels/train/gone.txt').exists()
+    attribution = (out / 'ATTRIBUTION.csv').read_text()
+    assert 'a,' in attribution
+    assert 'gone' not in attribution

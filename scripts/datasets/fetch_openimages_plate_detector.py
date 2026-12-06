@@ -20,7 +20,12 @@ Each kept image yields the whole frame and one cut per ``Car``, ``Truck``,
 ``Bus`` or ``Motorcycle`` box that contains a plate box, grown by 10% on each
 side. A cut whose edge slices a plate is dropped (a half plate labelled as
 background would teach the wrong thing). A cut and its frame share the split
-of the Open Images file the frame came from.
+of the Open Images file the frame came from. A train image whose original file (``OriginalMD5``) is also in
+validation or test is dropped from train; validation and test are never trimmed.
+
+The manifest pin may be extended: a run that adds splits to an incomplete pin is accepted only when the pinned
+splits keep their sources, counts and id digest exactly. ``--images-out`` is resumable (files already on disk are
+kept) and leaves out a frame the server no longer has, reporting it.
 
 Source files are the ones the official download page lists
 (https://storage.googleapis.com/openimages/web/download_v7.html): the boxes
@@ -33,7 +38,8 @@ Usage::
 
     python scripts/datasets/fetch_openimages_plate_detector.py \\
         --cache-dir artifacts_local/datasets/oi_plate_detector \\
-        --splits validation test --manifest scripts/datasets/manifests/oi_plates_detector.json
+        --splits train validation test --images-out artifacts_local/datasets/oi_plate_detector/set \\
+        --manifest scripts/datasets/manifests/oi_plates_detector.json
 """
 
 from __future__ import annotations
@@ -44,20 +50,28 @@ import json
 import logging
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.datasets._common import FetchError, download, sha256_file, write_csv, write_json
+from scripts.datasets._common import (
+    FetchError,
+    MissingUpstreamError,
+    download,
+    sha256_file,
+    write_csv,
+    write_json,
+)
 from scripts.datasets.fetch_openimages_plates import (
     ALLOWED_LICENSE_URL,
     CLASS_DESC_URL,
@@ -144,6 +158,27 @@ def licensed_images(
         for r in image_rows
         if r['ImageID'] in candidates and r['License'] == ALLOWED_LICENSE_URL
     }
+
+
+def original_md5s(image_rows: Iterable[Mapping[str, str]], wanted: set[str]) -> dict[str, str]:
+    """``ImageID -> OriginalMD5`` of the wanted images (the file's own hash, split-independent)."""
+    return {r['ImageID']: r['OriginalMD5'] for r in image_rows if r['ImageID'] in wanted}
+
+
+def drop_cross_split_duplicates(
+    ids_by_split: Mapping[str, set[str]], md5: Mapping[str, str]
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Drop a train image whose file also sits in validation or test under another id.
+
+    Validation and test are the pinned references and are never trimmed; only train gives way, so a held-out
+    photo is never trained on. Returns the kept ids per split and the dropped train ids.
+    """
+    held_out = {
+        md5[i] for s, ids in ids_by_split.items() if s != 'train' for i in ids if md5.get(i)
+    }
+    dropped = {i for i in ids_by_split.get('train', set()) if md5.get(i) in held_out}
+    kept = {s: (ids - dropped if s == 'train' else set(ids)) for s, ids in ids_by_split.items()}
+    return kept, dropped
 
 
 def collect_boxes(
@@ -305,20 +340,23 @@ def fetch_sources(splits: tuple[str, ...], cache_dir: Path) -> dict[str, dict[st
     return out
 
 
-def select(splits: tuple[str, ...], cache_dir: Path) -> tuple[list[dict[str, Any]], int]:
+def select(splits: tuple[str, ...], cache_dir: Path) -> tuple[list[dict[str, Any]], int, int]:
+    """Frame and cut records, the kept images that had a group plate box, the train images dropped as copies."""
     class_text = (cache_dir / CLASS_DESC_URL.rsplit('/', 1)[1]).read_text(encoding='utf-8')
     plate_mid = resolve_plate_mid(class_text)
     vehicle_mids = set(resolve_vehicle_mids(class_text).values())
     plates: dict[str, list[Box]] = {}
     vehicles: dict[str, list[Box]] = {}
     meta: dict[str, dict[str, str]] = {}
+    md5: dict[str, str] = {}
     ids_by_split: dict[str, set[str]] = {}
-    group_images = 0
+    group_ids: set[str] = set()
     for s in splits:
+        images_csv = cache_dir / IMAGES_URL[s].rsplit('/', 1)[1]
         verified = verified_image_ids(
             _stream(cache_dir / LABELS_URL[s].rsplit('/', 1)[1]), plate_mid
         )
-        licensed = licensed_images(_stream(cache_dir / IMAGES_URL[s].rsplit('/', 1)[1]), verified)
+        licensed = licensed_images(_stream(images_csv), verified)
         boxes = collect_boxes(
             _stream(cache_dir / BBOX_URL[s].rsplit('/', 1)[1]),
             set(licensed),
@@ -326,12 +364,18 @@ def select(splits: tuple[str, ...], cache_dir: Path) -> tuple[list[dict[str, Any
             vehicle_mids,
         )
         kept = set(boxes.plates)  # needs >= 1 non-group plate box
-        group_images += len(boxes.group_plate_images & kept)
+        group_ids |= boxes.group_plate_images & kept
         ids_by_split[s] = kept
         plates.update({i: boxes.plates[i] for i in kept})
         vehicles.update({i: boxes.vehicles[i] for i in kept if i in boxes.vehicles})
         meta.update({i: licensed[i] for i in kept})
-    return build_records(plates, vehicles, meta, merge_split_of(ids_by_split)), group_images
+        md5.update(original_md5s(_stream(images_csv), kept))
+    ids_by_split, dropped = drop_cross_split_duplicates(ids_by_split, md5)
+    for i in dropped:
+        plates.pop(i), vehicles.pop(i, None), meta.pop(i)
+    group_ids -= dropped
+    records = build_records(plates, vehicles, meta, merge_split_of(ids_by_split))
+    return records, len(group_ids), len(dropped)
 
 
 def build_manifest(
@@ -339,6 +383,7 @@ def build_manifest(
     sources: dict[str, Any],
     records: list[dict[str, Any]],
     group_images: int,
+    duplicate_train_images: int,
 ) -> dict[str, Any]:
     return {
         'schema': MANIFEST_SCHEMA,
@@ -351,10 +396,12 @@ def build_manifest(
             'group_of_plate_boxes': 'dropped; kept images that had one are counted',
             'cut_grow': CUT_GROW,
             'cut_vehicles': list(VEHICLE_NAMES),
+            'train_copies_of_held_out_files': 'a train image whose OriginalMD5 is in validation or test is dropped',
         },
         'sources': sources,
         'counts': count_records(records),
         'images_with_dropped_group_boxes': group_images,
+        'train_images_dropped_as_copies': duplicate_train_images,
         'ids_sha256': ids_digest(records),
     }
 
@@ -367,6 +414,35 @@ def verify_or_write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     pinned = json.loads(path.read_text(encoding='utf-8'))
     if pinned != manifest:
         raise FetchError(f'{path}: drift -- recomputed manifest differs from the pin')
+
+
+def extends_pin(
+    pinned: Mapping[str, Any], manifest: Mapping[str, Any], records: Iterable[Mapping[str, Any]]
+) -> bool:
+    """True when ``manifest`` only adds splits to an incomplete ``pinned`` one.
+
+    The pinned splits must keep their source files, their counts and their id digest exactly, so adding
+    train can never move the validation or test sets the bars are judged on.
+    """
+    old, new = set(pinned['splits']), set(manifest['splits'])
+    if pinned.get('complete') or not old < new:
+        return False
+    if any(manifest['sources'].get(k) != v for k, v in pinned['sources'].items()):
+        return False
+    kept = [r for r in records if r['split'] in old]
+    same = count_records(kept) == pinned['counts'] and ids_digest(kept) == pinned['ids_sha256']
+    return bool(same)
+
+
+def pin_manifest(path: Path, manifest: dict[str, Any], records: list[dict[str, Any]]) -> None:
+    """Write the pin, verify it, or extend an incomplete pin by new splits (see :func:`extends_pin`)."""
+    if path.is_file():
+        pinned = json.loads(path.read_text(encoding='utf-8'))
+        if pinned != manifest and extends_pin(pinned, manifest, records):
+            write_json(path, manifest)
+            logger.info('extended pinned manifest %s to splits %s', path, manifest['splits'])
+            return
+    verify_or_write_manifest(path, manifest)
 
 
 def crop_image(src: Path, crop: Box, dest: Path) -> None:
@@ -384,30 +460,56 @@ def crop_image(src: Path, crop: Box, dest: Path) -> None:
         im.crop(box).convert('RGB').save(dest, 'JPEG', quality=95)
 
 
-def materialise(records: list[dict[str, Any]], out: Path) -> None:
-    """Download frames, crop cuts, write YOLO labels and ``ATTRIBUTION.csv``."""
-    for r in (r for r in records if r['kind'] == 'frame'):
-        frame = out / 'images' / r['split'] / f'{r["id"]}.jpg'
-        download(IMAGE_DOWNLOAD_TMPL.format(split=r['split'], image_id=r['id']), frame)
-    for r in records:
-        src = out / 'images' / r['split'] / f'{r["parent"]}.jpg'
+DOWNLOAD_WORKERS = 6  # bounded: a polite number of parallel requests to the public bucket
+
+
+def materialise(
+    records: list[dict[str, Any]],
+    out: Path,
+    fetch: Callable[[str, Path], Any] = download,
+) -> list[str]:
+    """Download frames, crop cuts, write YOLO labels, ``data.yaml`` and ``ATTRIBUTION.csv``.
+
+    Resumable: a frame or cut already on disk is kept. A frame the server no longer has (HTTP 404 or 410) is
+    left out with its cuts and its label, and its id is returned so the caller can report it.
+    """
+    frames = [r for r in records if r['kind'] == 'frame']
+
+    def get(r: dict[str, Any]) -> str | None:
+        url = IMAGE_DOWNLOAD_TMPL.format(split=r['split'], image_id=r['id'])
+        try:
+            fetch(url, out / 'images' / r['split'] / f'{r["id"]}.jpg')
+        except MissingUpstreamError:
+            return str(r['id'])
+        return None
+
+    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
+        missing = sorted(i for i in pool.map(get, frames) if i is not None)
+    gone = set(missing)
+    present = [r for r in records if r['parent'] not in gone]
+    for r in present:
         if r['kind'] == 'cut':
-            crop_image(src, r['crop'], out / 'images' / r['split'] / f'{r["id"]}.jpg')
+            dest = out / 'images' / r['split'] / f'{r["id"]}.jpg'
+            if not dest.is_file():
+                crop_image(out / 'images' / r['split'] / f'{r["parent"]}.jpg', r['crop'], dest)
         label = out / 'labels' / r['split'] / f'{r["id"]}.txt'
         label.parent.mkdir(parents=True, exist_ok=True)
         label.write_text('\n'.join(yolo_label_lines(r['boxes'])) + '\n', encoding='utf-8')
+    # No ``path:`` key: Ultralytics then resolves the splits against the folder holding this file, so the
+    # set trains from any mount point.
     (out / 'data.yaml').write_text(
-        f'path: {out}\ntrain: images/train\nval: images/validation\ntest: images/test\n'
+        f'train: images/train\nval: images/validation\ntest: images/test\n'
         f'names:\n  0: {REGION_CLASS_NAME}\n',
         encoding='utf-8',
     )
     fields = ('image_id', 'original_url', 'author', 'license')
-    frames = {r['id']: r for r in records if r['kind'] == 'frame'}
+    kept = {r['id']: r for r in present if r['kind'] == 'frame'}
     write_csv(
         out / 'ATTRIBUTION.csv',
-        ({'image_id': i, **{k: r[k] for k in fields[1:]}} for i, r in sorted(frames.items())),
+        ({'image_id': i, **{k: r[k] for k in fields[1:]}} for i, r in sorted(kept.items())),
         fields,
     )
+    return missing
 
 
 # =============================================================================
@@ -434,12 +536,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     splits = tuple(args.splits)
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     sources = fetch_sources(splits, args.cache_dir)
-    records, group_images = select(splits, args.cache_dir)
-    manifest = build_manifest(splits, sources, records, group_images)
+    records, group_images, duplicates = select(splits, args.cache_dir)
+    manifest = build_manifest(splits, sources, records, group_images, duplicates)
     if args.manifest is not None:
-        verify_or_write_manifest(args.manifest, manifest)
+        pin_manifest(args.manifest, manifest, records)
     if args.images_out is not None:
-        materialise(records, args.images_out)
+        missing = materialise(records, args.images_out)
+        if missing:
+            logger.warning(
+                '%d frames are gone upstream and were left out: %s', len(missing), missing
+            )
     logger.info('counts: %s', manifest['counts'])
     return manifest
 
