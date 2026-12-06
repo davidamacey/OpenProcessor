@@ -68,6 +68,10 @@ Unknown words: 50 of 50 answered, 50 of 50 identical to the vector list, none ha
 - Limit of this test: long natural-language captions of the same photo are a poor case for exact-word search. Short
   keyword queries (a name, a place, a class word) were not measured here; any claim for them needs its own run.
 
+## Where the decision is applied
+
+Text search runs in the AND form only: `src/db/repos/library_search_reads.py` (`ranked_words_sql`) and `src/db/queries/library_filter/text.py` call `websearch_to_tsquery`, reached from `src/services/library/search.py`, where `fuse_ranked` fuses the word list with the meaning list by reciprocal rank (read to `SEARCH_DEPTH = 500`, paged by cursor). The exact filters run inside the vector search (`src/services/vector_index/search.py`, `choose_path`; `src/db/queries/library_filter/`). No OR-form text query exists in the library search code; `tests/library/test_search_text_form.py` fails if one is added with `to_tsquery` or OR-joined terms.
+
 ## Reproduce
 
 Scripts in `scripts/research/hybrid_search/` (pins in `requirements.txt`), run in this order: `queries.py` (the 500 seeded COCO val2017 caption queries and 50 unknown-word queries), `load_postgres.py embed` (vectors from a running product API), `load_postgres.py load` (the `r3` schema of the research PostgreSQL), `score.py` (recall of vector only, text only and fused; each has `--help`). Tests: `tests/research_scripts/test_hybrid_search.py`. Dataset: public COCO val2017 images and captions.
