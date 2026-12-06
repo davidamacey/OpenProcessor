@@ -418,12 +418,24 @@ def row_licence(ctx: Ctx) -> list[dict[str, Any]]:
 
 
 def row_int8(ctx: Ctx) -> list[dict[str, Any]]:
-    """The INT8 rule as a recorded row (RV6 decides, the gate confirms): ``--measurements`` ``int8``."""
+    """The INT8 rule as a recorded row (RV6 decides, the gate confirms): ``--measurements`` ``int8``.
+
+    INT8 becomes the default only if its PGIE stage is at least 1.2 times faster and its recall drops at most 0.01.
+    The recall bar is scored only once the speed-up bar passed: a slower or unmeasured stage keeps FP16, so the recall
+    is kept as a number and not judged."""
     entry = ctx.measurements.get('int8') or {}
-    return [
-        judge_threshold(INT8_RECALL_DROP, entry.get('recall_drop'), precision=ctx.precision),
-        judge_threshold(INT8_STAGE_SPEEDUP, entry.get('stage_speedup'), precision=ctx.precision),
-    ]
+    speed = judge_threshold(INT8_STAGE_SPEEDUP, entry.get('stage_speedup'), precision=ctx.precision)
+    if speed['verdict'] == 'pass':
+        recall = judge_threshold(
+            INT8_RECALL_DROP, entry.get('recall_drop'), precision=ctx.precision
+        )
+    else:
+        recall = recorded_row(
+            INT8_RECALL_DROP.name,
+            entry.get('recall_drop'),
+            note='not scored: the PGIE stage is not measured at 1.2 times faster, FP16 stays',
+        )
+    return [recall, speed]
 
 
 def row_engine(ctx: Ctx) -> list[dict[str, Any]]:

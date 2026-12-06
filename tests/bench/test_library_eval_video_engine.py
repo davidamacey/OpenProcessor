@@ -221,11 +221,34 @@ def test_the_licence_row_before_the_owner_yes_wants_no_pushed_image_and_no_licen
     ] == 'fail'
 
 
-def test_the_int8_rule_is_recorded_from_the_measurements(tmp_path: Path) -> None:
+def _int8_rows(tmp_path: Path, **entry: float) -> dict[str, dict[str, Any]]:
     ctx = _engine_ctx(tmp_path, 1.0)
-    ctx.measurements = {'int8': {'recall_drop': 0.01, 'stage_speedup': 1.19}}
-    rows = {r['bar']: r['verdict'] for r in eng.row_int8(ctx)}
-    assert rows == {bars.INT8_RECALL_DROP.name: 'pass', bars.INT8_STAGE_SPEEDUP.name: 'fail'}
+    ctx.measurements = {'int8': entry}
+    return {r['bar']: r for r in eng.row_int8(ctx)}
+
+
+def test_the_int8_rule_is_recorded_from_the_measurements(tmp_path: Path) -> None:
+    """Both halves of the rule are scored once the stage is at least 1.2 times faster."""
+    rows = _int8_rows(tmp_path, recall_drop=0.011, stage_speedup=1.2)
+    assert rows[bars.INT8_STAGE_SPEEDUP.name]['verdict'] == 'pass'
+    assert rows[bars.INT8_RECALL_DROP.name]['verdict'] == 'fail'
+    rows = _int8_rows(tmp_path, recall_drop=0.01, stage_speedup=1.2)
+    assert rows[bars.INT8_RECALL_DROP.name]['verdict'] == 'pass'
+
+
+def test_a_slower_int8_stage_keeps_fp16_and_leaves_the_recall_unscored(tmp_path: Path) -> None:
+    rows = _int8_rows(tmp_path, recall_drop=0.02, stage_speedup=1.19)
+    assert rows[bars.INT8_STAGE_SPEEDUP.name]['verdict'] == 'fail'
+    recall = rows[bars.INT8_RECALL_DROP.name]
+    assert recall['verdict'] == 'recorded'
+    assert recall['value'] == 0.02
+    assert 'FP16 stays' in recall['note']
+
+
+def test_an_unmeasured_int8_speedup_leaves_the_recall_unscored(tmp_path: Path) -> None:
+    rows = _int8_rows(tmp_path, recall_drop=0.0)
+    assert rows[bars.INT8_STAGE_SPEEDUP.name]['verdict'] == 'not_measured'
+    assert rows[bars.INT8_RECALL_DROP.name]['verdict'] == 'recorded'
 
 
 # --- the objects row -------------------------------------------------------------------------------------
