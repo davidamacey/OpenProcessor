@@ -288,7 +288,8 @@ async def rank(
     """The words list, the meaning list and, when ``stored_name`` names a thing, its stored matches
     inside the filter ``f``, fused (session inside ``project_tx``; the vector made before it). Typed words
     also read the moment arms of the videos the filter keeps (:mod:`src.services.library.video.moments`:
-    the picture in ``video_space``, words read in the picture, captions), each a list of videos in the fusion."""
+    the tracks of the class the words name, the picture in ``video_space``, words read in the picture,
+    captions), each a list of videos in the fusion."""
     built = query.build(scope, query.ListSpec(f))
     lists: list[list[int]] = []
     weights: list[float] = []

@@ -87,8 +87,13 @@ def _patch_lists(
 
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
     monkeypatch.setattr(search, 'search_space', search_space)
+
+    async def no_class(*args: Any, **kwargs: Any) -> tuple[str, ...]:
+        return ()
+
     monkeypatch.setattr(moment_reads, 'frames_matching', no_video_rows)
     monkeypatch.setattr(moment_reads, 'cues_matching', no_video_rows)
+    monkeypatch.setattr(object_reads, 'family_names_of', no_class)
     return seen
 
 
@@ -311,6 +316,49 @@ async def test_a_word_in_a_caption_outranks_videos_the_meaning_lists_lead(
         video_space=cast('Any', PE),
     )
     assert ranked.keys[0] == 99
+
+
+@pytest.mark.asyncio
+async def test_a_typed_class_name_ranks_the_videos_the_class_is_seen_in_and_opens_them_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ch14 objects row: "dog" listed the videos the pictures and the meaning lists led (a husky for
+    "horse", a dark frame for "cup") and opened each at a picture. The object arm holds the videos with a dog
+    track, weighs as an exact arm and gives each its dog moment."""
+    _patch_lists(monkeypatch, [], [Hit(10, 0.6), Hit(11, 0.5)])
+    picture = moments.Arm(
+        'picture',
+        [10, 11, 50],
+        {k: moments.Span('picture', 1.0, 0.0, 2.0, 0.4) for k in (10, 11, 50)},
+        {10: 0.4, 11: 0.3, 50: 0.2},
+    )
+    found = moments.Arm(
+        'object',
+        [50, 51],
+        {
+            50: moments.Span('object', 33.0, 30.0, 40.0, 0.9),
+            51: moments.Span('object', 4.0, 4.0, 6.0, 0.7),
+        },
+        weight=moments.EXACT_WORD_WEIGHT,
+    )
+
+    async def library_arms(*args: Any, **kwargs: Any) -> list[moments.Arm]:
+        return [found, picture]
+
+    monkeypatch.setattr(moments, 'library_arms', library_arms)
+    ranked = await rank(
+        cast('Any', None),
+        _scope(),
+        PROJECT,
+        LibraryFilterSpec(),
+        words='dog',
+        space=cast('Any', PE),
+        vector='[1]',
+        video_space=cast('Any', PE),
+    )
+    assert ranked.keys[:2] == [50, 51], 'the videos the dog is seen in come first'
+    assert (ranked.moments[50].why, ranked.moments[50].t_s) == ('object', 33.0)
+    assert ranked.moments[10].why == 'picture'
 
 
 def test_a_weight_scales_what_a_list_adds_to_a_key() -> None:

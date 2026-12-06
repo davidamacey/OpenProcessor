@@ -1,0 +1,1 @@
+tests/library/test_video_moments.py::test_the_moments_of_a_video_end_with_every_track_of_the_named_classes	gone: renamed to test_the_moments_of_a_video_start_with_every_track_of_the_named_classes in the same file (the object spans now come first, the order the search opens a video at) (lane c-vidobjects)
