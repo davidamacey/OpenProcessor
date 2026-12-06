@@ -56,7 +56,7 @@ describe('the whole filter of a list rides in the address', () => {
       size_min_bytes: null,
       size_max_bytes: null,
       colour: null,
-      media_kind: null,
+      media_kind: 'video',
       identity_text: null,
       identity_text_match: null,
       identity_text_to_check: true,
@@ -214,5 +214,10 @@ describe('viewerBackWords', () => {
     expect(words('?keyword=sea')).toBe('Keyword');
     expect(words('?place=Lisbon')).toBe('Place');
     expect(words('?event=e1')).toBe('Event');
+    expect(words('?media_kind=video')).toBe('Videos');
+  });
+
+  it('keeps a search first: videos found by words are search results', () => {
+    expect(words('?context=search&q=car&media_kind=video')).toBe('Search results');
   });
 });
