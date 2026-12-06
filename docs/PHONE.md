@@ -18,15 +18,17 @@ a problem. This page does not repeat it.
 
 ### Connect and sign in
 
-Open the library, then Phones, then "Connect a phone", and scan the QR code in the app. The app opens the
+Open the library, then Phones, then "Connect a phone" (a new, empty library offers the same button), and scan the QR code in the app. The app opens the
 server's own sign-in page in the phone's browser; it never sees your password and keeps only a key that
 belongs to this phone. "Forget" on the Phones page, or Sign out in the app, ends that key at once. The steps
 are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library).
 
 The phone reaches two ports on the server: the web app's (Cropwright's, 5184 by default) and the upload
-service's, `PHONE_UPLOAD_PORT` (4617). Allow both through the computer's firewall. The install's certificate
-must be one the phone trusts: with the installer's own certificate authority that is a one-time step per
-phone ([phone_device_testing.md](phone_device_testing.md#trust-the-installs-certificate-authority)).
+service's, `PHONE_UPLOAD_PORT` (4617); `./openprocessor network lan` publishes both on the LAN address.
+Allow both through the computer's firewall. With the installer's own certificate authority the QR code
+carries the key of the certificate and the app trusts exactly that key: nothing is installed on the phone
+([phone_device_testing.md](phone_device_testing.md#trust-the-installs-certificate-authority)). The phone's
+browser, which opens for sign-in, warns once about that certificate: continue to the page.
 
 ### Back up
 
@@ -82,7 +84,7 @@ and the last error, and "Forget" to end its key.
 
 | What you see | Do |
 |---|---|
-| The server cannot be reached | Open the web app's address in the phone's browser: if it warns about the certificate, trust it first. Check both ports are open |
+| The server cannot be reached | Check both ports are open (`./openprocessor network status`). "This server's certificate is not the one this phone was connected to": scan the code on the Phones page again |
 | Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
 | A photo shows under Failed | Its row names the reason; a very large file may exceed `OP_PHONE_UPLOAD_MAX_BYTES` |
 | The phone was forgotten | Pair it again |

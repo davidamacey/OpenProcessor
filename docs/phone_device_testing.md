@@ -12,33 +12,47 @@ These are test builds you make yourself. There is no store listing yet.
   VPN such as Tailscale. `./openprocessor network status` prints the address people open; it is
   `OP_PUBLIC_URL` in `.env`. To open the web app to your network, run `./openprocessor network lan`.
 - The same host also serves the phone upload service on `PHONE_UPLOAD_PORT` (4617). It is published
-  where the web app is, and the phone is told to upload to the host of `OP_PUBLIC_URL`. Allow both ports
-  through the computer's firewall.
+  where the web app is (`./openprocessor network lan` moves both and serves the same certificate), and the
+  phone is told to upload to the host of `OP_PUBLIC_URL`. Allow both ports through the computer's firewall.
 - An account on the install that owns a library (the web page is where you make one).
-- HTTPS that the phone trusts. With the installer's own certificate authority this is a one-time step
-  per phone (next section). With a certificate you supplied in `secrets/tls`, a public name or
-  Tailscale's, there is nothing to do.
+- HTTPS. With the installer's own certificate authority the QR code carries the key the app trusts, so
+  there is nothing to install (next section). With a certificate you supplied in `secrets/tls`, a public
+  name or Tailscale's, the phone's own trust applies.
 
 ## Trust the install's certificate authority
 
-Skip this if your certificate comes from a public authority. The installer's certificate is signed by a
-local authority; the file to give your phone is `secrets/tls-ca/ca.pem` (never `ca.key`, which stays
-on the server). Its certificates name the LAN addresses and the host name the installer found; if you
-open the install by another name, run `./openprocessor network lan --url https://NAME:PORT` so the
-certificate names it.
+The installer's certificate is signed by a local authority your phone does not know. **You do not have to
+install anything on the phone for the app.** The QR code on the Phones page carries the key of the
+certificate, and the app trusts exactly that key for that server (a pin: the base64 SHA-256 of the
+certificate's public key). Scan the code and connect; the next section is the whole path.
 
-- **iPhone.** Send `ca.pem` to the phone (AirDrop, or save it to Files) and open it; allow the profile in
-  Settings, then install it. Then turn on full trust: Settings > General > About > Certificate Trust
-  Settings > Enable full trust for root certificates. A profile installed by hand is not trusted for
-  HTTPS until you do this ([Apple: trust manually installed certificate profiles](https://support.apple.com/en-us/102390)).
-- **Android.** Copy `ca.pem` to the phone and install it as a CA certificate (Settings > Security,
-  "Install a certificate" > "CA certificate"; the menu names differ by maker). Android apps do not trust
-  certificates added this way unless they ask to. The debug build described below asks (and only a
-  debuggable build does: `debug-overrides` in its network security configuration is ignored in a release
-  build), so use the debug build with the local authority. A release build needs a certificate from a
-  public authority ([Android: network security configuration](https://developer.android.com/privacy-and-security/security-config)).
+Two things to know:
 
-Check it first: the web app's address opens in the phone's browser with no warning.
+- The phone browser that opens for sign-in does not use the pin. It warns about the certificate once: on
+  an iPhone tap "Show Details" then "visit this website"; on Android choose Advanced, then continue.
+  Sign-in then goes on as usual.
+- The pin is the key of the certificate the installer made. When `./openprocessor network lan` makes the
+  certificate again (this computer's address changed, or you gave another name), scan the code again
+  ("This server's certificate is not the one this phone was connected to" in the app says so). A
+  certificate you supplied from a public authority needs none of this: the code then carries no key and
+  the phone's own trust applies.
+
+To remove the browser warning too, trust the authority on the phone (optional; the Phones page's
+"Remove the certificate warning on the phone" shows the same steps, served by your install, with a code
+and a link to `/trust/ca.pem` on the web app: the public certificate, never the key):
+
+- **iPhone.** Open the link in Safari, tap Allow to download the profile, then Settings > Profile
+  Downloaded > Install; then turn on full trust: Settings > General > About > Certificate Trust Settings >
+  Enable full trust for root certificates. A profile installed by hand is not trusted for HTTPS until you
+  do this ([Apple: trust manually installed certificate profiles](https://support.apple.com/en-us/102390)).
+- **Android.** Download the file and install it as a CA certificate (Settings > Security, "Install a
+  certificate" > "CA certificate"; the menu names differ by maker). Android apps do not trust
+  certificates added this way unless they ask to; the browser does. The app pins the key from the code, so
+  it needs nothing ([Android: network security configuration](https://developer.android.com/privacy-and-security/security-config)).
+
+The file is also `secrets/tls-ca/ca.pem` on the server (never `ca.key`, which stays there). Its
+certificates name the LAN addresses and the host name the installer found; if you open the install by
+another name, run `./openprocessor network lan --url https://NAME:PORT` so the certificate names it.
 
 ## Android
 
@@ -100,14 +114,17 @@ repository yet: you make the App Store Connect record yourself.
 
 ## Pair the phone with the library
 
-1. In the web app open the library, then Phones, then "Connect a phone". It shows a QR code with the
-   server address and the library, and the same text to copy.
-2. In the app, on the Connect screen, tap "Scan QR code" (allow the camera), or type the server address.
-   Tap "Check server".
+1. In the web app open the library, then Phones, then "Connect a phone" (a new, empty library offers the
+   same button under "No photos yet"). It shows a QR code with the server address, the library and, for
+   an install with its own certificate authority, the key of its certificate; and the same text to copy.
+2. In the app, on the Connect screen, tap "Scan QR code" (allow the camera). The code is the whole trust
+   step: nothing is installed on the phone. Typing the server address instead uses the phone's own trust,
+   which needs a certificate from a public authority. Tap "Check server".
 3. Tap "Sign in". The phone's browser opens the server's connect page; sign in there and approve the
    phone. The browser hands you back to the app. The app never sees your password; it receives a key
    that belongs to this phone alone.
-4. Pick the library under "Back up into". The phone appears on the Phones page.
+4. The library the code names is chosen for you and the app lands on it; only a code without a library asks
+   you to pick one under "Back up into". The phone appears on the Phones page.
 
 To end it: "Forget" on the Phones page (the key stops working at once), or Sign out in the app.
 
