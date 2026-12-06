@@ -143,16 +143,21 @@ ends in `.uitests.xctrunner`). Device-only rows skip on a simulator by design.
 
 ## Pair the phone with the library
 
-1. In the web app open the library, then Phones, then "Connect a phone" (a new, empty library offers the
-   same button under "No photos yet"). It shows a QR code with the server address, the library and, for
-   an install with its own certificate authority, the key of its certificate; and the same text to copy.
+1. In the web app, signed in on the computer, open the library, then Phones, then "Connect a phone" (a new,
+   empty library offers the same button under "No photos yet"). If your sign-in is older than ten minutes it
+   asks you to confirm it is you first. It shows a QR code with the server address, the library, a one-time
+   pairing code and, for an install with its own certificate authority, the key of its certificate; and
+   the same text to copy. The code works for five minutes and one phone.
 2. In the app, on the Connect screen, tap "Scan QR code" (allow the camera). The code is the whole trust
-   step: nothing is installed on the phone. Typing the server address instead uses the phone's own trust,
-   which needs a certificate from a public authority. Tap "Check server".
-3. Tap "Sign in". The phone's browser opens the server's connect page; sign in there and approve the
-   phone. The browser hands you back to the app. The app never sees your password; it receives a key
-   that belongs to this phone alone.
-4. The library the code names is chosen for you and the app lands on it; only a code without a library asks
+   step: nothing is installed on the phone. The app asks "Join <library> as <account>?". Tap "Join".
+3. Back on the computer the dialog names the phone ("Anna's iPhone (iOS)"). Check it is yours and tap
+   "Approve" ("Deny" turns it away). The phone connects within a few seconds; it never sees your password
+   and receives a key that belongs to this phone alone.
+4. No computer at hand, or a code without a pairing (or typing the server address and tapping "Check server",
+   which uses the phone's own trust and needs a certificate from a public authority)? Tap "Sign in" (or "Sign in
+   instead" on the Join question). The phone's browser opens the server's connect page; sign in there and approve
+   the phone. The browser hands you back to the app.
+5. The library the code names is chosen for you and the app lands on it; only a code without a library asks
    you to pick one under "Back up into". The phone appears on the Phones page.
 
 To end it: "Forget" on the Phones page (the key stops working at once), or Sign out in the app.

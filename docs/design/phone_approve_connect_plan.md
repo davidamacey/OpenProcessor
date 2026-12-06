@@ -1,7 +1,7 @@
 # Connect a phone by approving it on the signed-in computer
 
-Status: 6 Dec 2026. Server built (revision `0064_phone_pairing`, service, routes, contracts); the Rust phone core,
-the apps and the web dialog follow in that order. Built differently from the first draft: pairing rows live in
+Status: 6 Dec 2026. Server built (revision `0064_phone_pairing`, service, routes, contracts), the Rust phone core and FFI,
+the web dialog and both apps built. Built differently from the first draft: pairing rows live in
 `phone_connect_codes` (see "Schema") and the computer's routes are `/curation/account/devices/pairings...`.
 
 ## Why
@@ -49,7 +49,7 @@ named device.
    (public, limited). This works once (`open` becomes `claimed`). A second claim gets the one 401.
 4. **Computer, waiting**: the dialog polls `GET /curation/account/devices/pairings/{pairing_id}` (session), for at most 5
    minutes. It waits the served `poll_after_s` between polls, the way `$lib/promoteJobController` does, and
-   follows that pattern rather than starting a second one. When the state is `claimed`, it shows "<device_name> (<platform>) is waiting" with
+   follows that pattern rather than starting a second one. When the state is `waiting`, it shows "<device_name> (<platform>) is waiting" with
    Approve and Deny. `POST /curation/account/devices/pairings/{pairing_id}/approve` or `/deny` (session, step-up; the
    ReauthDialog opens when the step-up window has passed). Each writes its audit row.
 5. **Phone, polling**: `POST /curation/auth/device/pairing/token {code, code_verifier}` every `interval` seconds
