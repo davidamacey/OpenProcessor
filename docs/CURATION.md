@@ -226,7 +226,7 @@ An edit made in another app is stacked with its original (`reason` `edited_copy`
 within two seconds with the same camera, the edit carries an editing program's software tag (EXIF
 `Software` or XMP `CreatorTool`; a camera's own firmware or OS version does not count) and the other none or
 the camera's own, and their image vectors have a cosine at or above the edited-copy cut of the library's
-encoder (0.85 on PE-Core, measured in `docs/benchmarks/edited_copy_cut.json`; MobileCLIP is not measured yet).
+encoder (0.85 on PE-Core, 0.93 on MobileCLIP, measured in `docs/benchmarks/edited_copy_cut.json`).
 Only the edit looks for an original and it joins the one taken closest to its own capture time (an editing
 program keeps the subsecond), then the one it matches best, so the edit of burst frame k never stacks with
 frame k + 1, and frames of one burst (one software tag) are never an edited copy. The
