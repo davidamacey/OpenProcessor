@@ -584,7 +584,8 @@ Configuration:
   footprint set auto|tiny|small|standard
                       Change the footprint: re-runs this install's installer, which checks the host
                       against the footprint's floors (exit 4 below them, unless --force), rewrites
-                      its values in .env and restarts the services
+                      its values in .env and restarts the services;
+                      refused while a training, probe or bake-off run holds the GPUs
 
 Testing:
   test [type]         Run tests

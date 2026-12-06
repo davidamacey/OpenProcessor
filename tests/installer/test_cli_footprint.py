@@ -23,6 +23,8 @@ STUBS = (
     '_env_value() { awk -F= -v k="$1" \'$1 == k { print substr($0, length(k) + 2) }\' "$PROJECT_DIR/.env"; }; '
     'log_error() { echo "$*" >&2; }; '
     '_run_setup() { echo "run_setup $*"; }; '
+    # `claim=1` in the environment of the call stands for a train, probe or bake-off job holding cards
+    '_vlm_in_api() { [[ "$1" == lock-check && "${claim:-0}" == 1 ]]; }; '
 )
 
 
@@ -88,6 +90,13 @@ def test_footprint_set_runs_the_installer_with_the_footprint(tmp_path: Path, nam
     done = _cli(tmp_path, HOME_ENV, f'cmd_footprint set {name} --yes')
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == f'run_setup --footprint {name} --yes'
+
+
+def test_footprint_set_is_refused_while_a_job_holds_a_gpu_claim(tmp_path: Path) -> None:
+    done = _cli(tmp_path, HOME_ENV, 'claim=1 cmd_footprint set small --yes')
+    assert done.returncode == 1
+    assert 'run_setup' not in done.stdout
+    assert 'holds the GPUs' in done.stderr
 
 
 @pytest.mark.parametrize(

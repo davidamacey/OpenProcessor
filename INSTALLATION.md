@@ -556,7 +556,7 @@ arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
 The footprint's values (worker counts, PostgreSQL and Valkey memory, Triton preload list) are written into
 `.env`; one you edited yourself is kept. `./openprocessor footprint` shows the footprint, its layout and the
 values in force, and `./openprocessor footprint set tiny|small|standard|auto` re-runs the installer with it,
-rewrites the values and restarts the services. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
+rewrites the values and restarts the services; it is refused while a training, probe or bake-off run holds the GPUs. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
 writes the same values into a new `.env`. The numbers are proposals until the measurement wave replaces them
 ([Deployment and GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)).
 
@@ -669,7 +669,7 @@ directory created. Run `./openprocessor help` for the list.
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print the `footprint:`, `storage:` and `upload:` lines, then `.env` with every token, key, secret and password redacted |
 | `footprint [show]` | the footprint of this install, its layout, the tiers that are off and the values in force |
-| `footprint set auto\|tiny\|small\|standard` | change the footprint: runs this install's installer with `--footprint` (it checks the host, rewrites the values and restarts the services) |
+| `footprint set auto\|tiny\|small\|standard` | change the footprint: runs this install's installer with `--footprint` (it checks the host, rewrites the values and restarts the services; refused while a training, probe or bake-off run holds the GPUs) |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
 | `quarantine on\|off\|status` | switch the quarantine overlay (`docker-compose.quarantine.yml`, [Quarantine](docs/CURATION.md#quarantine)): writes `OP_QUARANTINE_OVERLAY` in `.env`, runs `up -d` so only the services whose configuration changed are recreated, and prints whether `api` mounts the sources folder writable or read-only |
