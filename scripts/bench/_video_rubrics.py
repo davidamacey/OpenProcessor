@@ -63,10 +63,15 @@ def reference_frame_argv(
     """The first frame of a video at or after ``t_s``, scaled to ``width`` wide (the poster's source frame by
     default). ``t_s`` keeps microseconds: an input ``-ss`` decodes and drops every frame before it
     (https://ffmpeg.org/ffmpeg.html#Main-options, ``-ss`` and ``-accurate_seek``), so a second rounded up to the
-    millisecond lands past a frame stamped 0.041667 and returns the next one."""
+    millisecond lands past a frame stamped 0.041667 and returns the next one.
+
+    The scale keeps full chroma (``full_chroma_int``, ``accurate_rnd``,
+    https://ffmpeg.org/ffmpeg-scaler.html#Scaler-Options): without it swscale's RGB output carries chroma at half
+    the output width, so the reference blurred colour detail the poster keeps and a true poster scored below the
+    bar (gate w34d: av1/tos_08 0.948 at its own frame, 0.960 with full chroma)."""
     return [
         '-ss', f'{t_s:.6f}', '-i', str(src), '-frames:v', '1',
-        '-vf', f'scale={width}:-2', str(out),
+        '-vf', f'scale={width}:-2:flags=bicubic+accurate_rnd+full_chroma_int', str(out),
     ]  # fmt: skip
 
 

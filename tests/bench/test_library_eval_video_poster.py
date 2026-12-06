@@ -160,6 +160,32 @@ def test_the_default_check_compares_the_frame_the_engine_stamped_when_its_time_r
     assert (got.ssim or 0.0) >= 0.95
 
 
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
+def test_the_reference_frame_keeps_full_chroma_so_a_true_poster_of_fine_colour_detail_passes(
+    tmp_path: Path,
+) -> None:
+    """Red and blue stripes 16 px apart. The poster is the frame's full-chroma RGB, resized and saved at 4:4:4,
+    as the engine's rendition is. The kit's reference came from one swscale pass without ``full_chroma_int``,
+    whose RGB output keeps chroma at half the output width, so the stripes blurred out of the reference and a
+    true poster scored 0.76 (gate w34d: av1/tos_08 0.948 at its own frame, 0.960 with full chroma)."""
+    clip, poster = tmp_path / 'clip.mp4', tmp_path / 'poster.jpg'
+    stripes = "geq=r='128+100*sin(2*PI*X/16)':g='100':b='128-100*sin(2*PI*X/16)'"
+    rub.run_ffmpeg(
+        'ffmpeg',
+        ['-f', 'lavfi', '-i', 'color=size=1280x720:rate=24', '-vf', f'format=gbrp,{stripes}',
+         '-frames:v', '3', '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', str(clip)],
+    )  # fmt: skip
+    rub.run_ffmpeg(
+        'ffmpeg',
+        ['-i', str(clip), '-frames:v', '1', '-vf',
+         'scale=360:203:flags=lanczos+accurate_rnd+full_chroma_int,format=yuvj444p', '-q:v', '2',
+         str(poster)],
+    )  # fmt: skip
+    ctx = fx.make_ctx(fx.FakeApi({}), None, tmp_path)
+    got = ve_rows_intake.default_frame_checks(ctx)(clip, poster, 0.0, 1 / 24, 3 / 24)
+    assert (got.ssim or 0.0) >= 0.95
+
+
 class _Missing404Fetch(fx.FakeFetch):
     def __init__(self, texts: dict[str, str], missing: str) -> None:
         super().__init__(texts)
