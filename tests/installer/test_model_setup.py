@@ -8,6 +8,7 @@ import json
 import re
 from typing import TYPE_CHECKING
 
+from compose._helpers import default_triton_preload
 from installer_harness import REPO_ROOT
 
 
@@ -16,12 +17,9 @@ if TYPE_CHECKING:
 
 
 LIB = 'scripts/lib/model_setup.sh'
-FACE_MODELS = {
-    'scrfd_10g_bnkps',
-    'arcface_w600k_r50',
-    'scrfd_10g_bnkps_uint8',
-    'arcface_w600k_r50_uint8',
-}
+FP32_FACE_MODELS = {'scrfd_10g_bnkps', 'arcface_w600k_r50'}
+UINT8_FACE_MODELS = {'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'}
+FACE_MODELS = FP32_FACE_MODELS | UINT8_FACE_MODELS
 
 
 def _source(extra: str) -> str:
@@ -552,7 +550,8 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
     assert all(m.startswith(('yolov11', 'pe_', 'paddleocr')) for m in waited)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(waited)
     on = bash(script.replace('=false', '=true')).stdout.split()
-    assert set(on) >= FACE_MODELS
+    assert set(on) >= UINT8_FACE_MODELS
+    assert not FP32_FACE_MODELS & set(on)
 
 
 def test_the_setup_wait_follows_the_core_encoder(bash) -> None:
@@ -607,7 +606,7 @@ def test_the_faces_group_builds_stamps_and_loads_the_frame_engine_uint8_models(b
 
 def test_the_uint8_face_models_are_required_and_generate_a_config(bash) -> None:
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
-    assert {'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'} <= set(required)
+    assert set(required) >= UINT8_FACE_MODELS
     minimal = json.loads((REPO_ROOT / 'config_templates/profiles/minimal.json').read_text())
     assert {'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'} <= set(minimal['models'])
     configs = (REPO_ROOT / 'scripts/lib/config.sh').read_text()
@@ -637,3 +636,28 @@ def test_the_uint8_ocr_models_generate_a_config_and_load_with_the_server() -> No
     preload = default.group(1).split(',')
     assert 'paddleocr_det_trt_uint8' in preload
     assert 'paddleocr_rec_trt_uint8' in preload
+
+
+def test_the_fp32_face_pair_is_built_but_never_loaded_or_required(bash) -> None:
+    """Nothing calls the FP32 pair (the frame engine runs the uint8 builds), and the compose
+    default preload leaves it out, so a list that names it would hold /health red after the
+    first restart of Triton. The plans stay built for a load on demand (``make load-face-models``)."""
+    loaded = set(bash(_source('model_setup_group_models faces')).stdout.split())
+    assert loaded == UINT8_FACE_MODELS
+    required = set(bash(_source('model_setup_required_models "core"')).stdout.strip().split(','))
+    assert not FP32_FACE_MODELS & required
+    outputs = bash(_source('OP_DIR=/op; model_setup_group_outputs faces')).stdout
+    assert all(f'/op/models/{m}/1/model.plan' in outputs for m in FP32_FACE_MODELS)
+
+
+def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
+    """A model the installer loads after its build but Triton does not preload is gone after the
+    next restart; one it requires then keeps /health red."""
+    preload = set(default_triton_preload())
+    tiers = 'core curation'
+    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
+    required = set(
+        bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
+    )
+    assert loaded <= preload, sorted(loaded - preload)
+    assert required <= preload, sorted(required - preload)

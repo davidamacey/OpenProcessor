@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from src.config.settings import TritonModelConfig
 from src.services.models import idle_unload as rules
 from src.services.models.idle_unload import (
     BASE_MODELS,
@@ -232,4 +233,6 @@ def test_the_allow_list_is_the_installers_base_models() -> None:
     out = subprocess.run(
         ['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=30
     ).stdout
-    assert set(out.split()) == set(BASE_MODELS)
+    # the FP32 face pair is built but loaded only on demand (``make load-face-models``): idle unload still lets it go
+    on_demand = {TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL}
+    assert set(out.split()) | on_demand == set(BASE_MODELS)
