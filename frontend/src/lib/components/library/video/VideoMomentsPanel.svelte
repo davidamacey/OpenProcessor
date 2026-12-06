@@ -8,6 +8,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { VideoMoments } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
   import { getVideoMoments } from '$lib/api_libraryVideo';
 
   interface Props {
@@ -74,6 +75,13 @@
             data-t={m.t_s}
             onclick={() => onseek(m.t_s)}
           >
+            <img
+              src={resolveApiUrl(m.frame_url)}
+              alt=""
+              loading="lazy"
+              class="aspect-video h-10 shrink-0 rounded-chip bg-surface-2 object-cover"
+              data-testid="video-moment-still"
+            />
             <Icon name="play" size={14} class="shrink-0 text-fg-2" />
             <span class="w-14 shrink-0 text-body text-fg-1 tabular-nums">
               {m.time_words}

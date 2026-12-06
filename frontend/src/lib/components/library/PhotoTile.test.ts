@@ -153,6 +153,7 @@ describe('PhotoTile of a video', () => {
         end_s: 42,
         why: 'picture',
         why_words: 'What is in the picture matches.',
+        frame_url: '/curation/projects/p/library/videos/v1/frame?t_s=41',
       },
     };
     const el = mountTile(hit);
@@ -161,6 +162,27 @@ describe('PhotoTile of a video', () => {
     expect(band.textContent).toContain('What is in the picture matches.');
     expect(button(el).getAttribute('title')).toContain('What is in the picture matches.');
     expect(mountTile(video()).querySelector('[data-testid="tile-moment"]')).toBeNull();
+  });
+
+  it('shows the still of the matched frame in place of the poster, and the poster for a plain video', () => {
+    const frame = '/curation/projects/p/library/videos/v1/frame?t_s=41';
+    const hit = {
+      ...video(),
+      moment: {
+        t_s: 41,
+        time_words: '0:41',
+        start_s: 40,
+        end_s: 42,
+        why: 'text' as const,
+        why_words: 'Words shown match.',
+        frame_url: frame,
+      },
+    };
+    const shown = mountTile(hit).querySelector('img')!;
+    expect(shown.getAttribute('src')).toContain(frame);
+    expect(shown.getAttribute('srcset')).toBeNull();
+    const plain = mountTile(video()).querySelector('img')!;
+    expect(plain.getAttribute('src')).toContain('/t/v1');
   });
 });
 

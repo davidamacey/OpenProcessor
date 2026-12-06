@@ -3,6 +3,7 @@ import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import {
   contextOf,
   neighboursQuery,
+  openAt,
   photoHref,
   viewerBackWords,
 } from '$lib/library/viewerContext';
@@ -61,6 +62,20 @@ describe('the whole filter of a list rides in the address', () => {
   it('keeps every term, so the viewer walks the photos the grid showed', () => {
     const href = photoHref('p1', FULL, 'holiday');
     expect(contextOf(new URL(`http://x${href}`))).toEqual(FULL);
+  });
+
+  it('carries the second of a search hit so the player opens there, and never carries it onward', () => {
+    const ctx = { context: 'search', filter: NO_FILTER, q: 'beach' };
+    const at = new URL(`http://x${photoHref('v1', ctx, 'holiday', 41.5)}`);
+    expect(at.searchParams.get('t')).toBe('41.5');
+    expect(openAt(at)).toBe(41.5);
+    expect(contextOf(at)).toEqual(ctx);
+    const plain = new URL(`http://x${photoHref('v1', ctx, 'holiday')}`);
+    expect(plain.searchParams.has('t')).toBe(false);
+    expect(openAt(plain)).toBeNull();
+    for (const bad of ['-1', 'abc', '', 'Infinity']) {
+      expect(openAt(new URL(`http://x/p?t=${bad}`))).toBeNull();
+    }
   });
 
   it('carries a favorites list, a keyword list and a hidden list into the viewer', () => {

@@ -148,3 +148,59 @@ def serve_video_viewer(
         ),
     )
     return v
+
+
+HIT_T_S = 4.0
+"""The second the search hit's moment names; the moments list of the same video opens earlier, so a player
+that opens at the hit's second proves it used the hit and not the first listed moment."""
+
+
+def serve_video_search_hit(stub: Any) -> dict[str, list]:
+    """The search results are one video hit with its moment at `HIT_T_S` and the still of that frame; the
+    viewer of the video lists a first moment at 1 s. Returns the frame requests."""
+    from stub_places_search import _counted, search_tile
+
+    serve_video_viewer(stub, moments=True)
+    stub.on(
+        'GET',
+        rf'/library/videos/{VIDEO_ID}/moments$',
+        library_model(
+            'VideoMoments',
+            image_id=VIDEO_ID,
+            moments=[
+                library_model('VideoMoment', t_s=1.0, time_words='0:01', start_s=0.0, end_s=2.0)
+            ],
+            note='',
+        ),
+    )
+    asked: dict[str, list] = {'frame': []}
+
+    def frame(request: Any, _m: Any) -> tuple[int, bytes, str]:
+        asked['frame'].append(request.url)
+        return 200, TRANSPARENT_GIF, 'image/gif'
+
+    stub.on('GET', rf'/library/videos/{VIDEO_ID}/frame$', frame)
+    moment = library_model(
+        'VideoMoment',
+        t_s=HIT_T_S,
+        time_words='0:04',
+        start_s=3.0,
+        end_s=5.0,
+        why='text',
+        why_words='Words shown in the picture match.',
+        frame_url=f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}/frame?t_s={HIT_T_S}',
+    )
+    hit = {
+        **search_tile(0),
+        'image_id': VIDEO_ID,
+        'media_kind': 'video',
+        'duration_s': 6.0,
+        'duration_words': '0:06',
+        'moment': moment,
+    }
+    stub.on(
+        'GET',
+        r'/library/search$',
+        {**_counted([hit], None), 'photos': [hit], 'query_echo': 'kids'},
+    )
+    return asked
