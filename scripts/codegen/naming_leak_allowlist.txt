@@ -153,6 +153,7 @@ tests/curation/triton_promote/test_promote_rollback_lineage_and_class_remap.py #
 tests/curation/test_yolo26_triton_config.py # exercises the example profile
 tests/examples/test_bakeoff_license_plate_example.py # exercises the opt-in license_plate bake-off example under examples/bakeoff/ (loads it by path)
 scripts/datasets/fetch_openimages_plates.py # G-05 public sample fetcher: fetches Open Images V7's own "Vehicle registration plate" class by that exact public display name; same public license_plate example domain this allowlist section already covers throughout
+scripts/datasets/fetch_openimages_plate_detector.py # L18-D0 sibling of the entry above: the same public Open Images "Vehicle registration plate" class, here for the detector training set
 docker-compose.yml:license[ _-]?plate # G-08 (fresh-start gaps batch B): comment naming the public license_plate.json worked-example path that ./examples is mounted for
 tests/compose/test_mounts_and_env_wiring.py:license[ _-]?plate # G-08 (fresh-start gaps batch B): docstring naming the same public license_plate.json worked-example path the mount test is pinning
 tests/curation/test_profile_validation.py # W4: exercises the public example profile (EXAMPLE_LICENSE_PLATE_PROFILE) through validate_profile
