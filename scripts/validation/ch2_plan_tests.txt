@@ -47,3 +47,4 @@ tests/db/test_project_predicate_plans.py
 tests/db/test_pool_count_plans.py
 tests/db/test_query_audit_plans.py
 tests/db/test_relist_outcomes_plans.py
+tests/db/test_key_list_read_plans.py
