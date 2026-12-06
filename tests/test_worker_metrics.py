@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from src.tasks import worker_metrics
+from tests.compose._helpers import _load_yaml
 
 
 if TYPE_CHECKING:
@@ -41,6 +42,9 @@ WORKER_SERVICES = (
     'curation-assist-loop-worker',
     'curation-probe-worker',
 )
+# The home layout (docker-compose.home.yml) runs the same queues in two merged workers; a scrape
+# target that does not resolve on another layout is simply absent from the DNS answer.
+HOME_WORKER_SERVICES = ('worker', 'worker-fast')
 
 
 def _free_port() -> int:
@@ -55,11 +59,17 @@ def test_scrape_job_covers_every_celery_worker_by_dns() -> None:
     (dns,) = job['dns_sd_configs']
     assert dns['type'] == 'A'
     assert dns['port'] == int(worker_metrics.DEFAULT_PORT)
-    assert set(dns['names']) == set(WORKER_SERVICES)
+    assert set(dns['names']) == {*WORKER_SERVICES, *HOME_WORKER_SERVICES}
     assert any(r.get('target_label') == 'service' for r in job['relabel_configs'])
     services = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
     for service in WORKER_SERVICES:
         environment = services[service]['environment']
+        if isinstance(environment, list):
+            environment = dict(e.split('=', 1) for e in environment)
+        assert environment['PROMETHEUS_MULTIPROC_DIR'] == '/run/op-prom-worker', service
+    home = _load_yaml(REPO_ROOT / 'docker-compose.home.yml')['services']
+    for service in HOME_WORKER_SERVICES:
+        environment = home[service]['environment']
         if isinstance(environment, list):
             environment = dict(e.split('=', 1) for e in environment)
         assert environment['PROMETHEUS_MULTIPROC_DIR'] == '/run/op-prom-worker', service
