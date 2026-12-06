@@ -8,6 +8,10 @@ pass together.
 
 ``OP_TRITON_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
+
+On the home footprints the same tick first runs the home GPU sequencer
+(:mod:`src.services.periodic.home_sequencer`), which serves the GPU claims under the ``GPU_ARBITER`` lock; while a
+claim runs every base model is off the card, so the idle pass has nothing to do and is skipped.
 """
 
 from __future__ import annotations
@@ -17,11 +21,13 @@ from typing import Any
 
 from src.clients import model_residency
 from src.config.advisory_locks import MODEL_IDLE_UNLOAD
+from src.config.footprint import sequencer_enabled
 from src.core.logging import get_logger
 from src.db.repos import model_residency as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.services.models import idle_unload as rules
 from src.services.models.triton_control import TritonControlService
+from src.services.periodic import home_sequencer
 from src.services.periodic.runner import tick_lock
 
 
@@ -48,6 +54,11 @@ class _Triton:
         if not done:
             raise rules.ModelUnloadError(message)
 
+    async def load(self, name: str) -> None:
+        done, message = await self._control.load_model(name)
+        if not done:
+            raise rules.ModelLoadError(message)
+
 
 class _DatabaseMarkers:
     """The markers as the one document of their own key (an empty set is stored as ``{}``)."""
@@ -72,18 +83,28 @@ class _DatabaseMarkers:
 async def tick() -> dict[str, Any]:
     """One pass; returns what it did for the task's log line. An unload that fails raises."""
     idle_s = model_residency.idle_unload_s()
-    if not model_residency.on_demand() or idle_s == 0:
+    sequencer = sequencer_enabled()
+    if not model_residency.on_demand() or (idle_s == 0 and not sequencer):
         return {'skipped': 'idle unload is off'}
     preloaded = model_residency.preloaded_models()
     if preloaded is None:
         logger.warning('model_idle_unload_refused', reason='OP_TRITON_PRELOAD is not set')
         return {'skipped': 'OP_TRITON_PRELOAD is not set, so the resident models are not known'}
+    triton = _Triton()
+    result: dict[str, Any] = {}
+    if sequencer:
+        served = await home_sequencer.serve(triton, preloaded=preloaded)
+        result['sequencer'] = served
+        if served.get('claims') or served.get('skipped'):
+            return result  # a claim holds the card (or the lock): the idle clock waits
+    if idle_s == 0:
+        return result
     async with tick_lock(MODEL_IDLE_UNLOAD, 0) as held:
         if not held:
-            return {'skipped': 'busy'}
+            return {**result, 'skipped': 'busy'}
         report = await rules.run_pass(
-            _Triton(), _DatabaseMarkers(), preloaded=preloaded, idle_s=idle_s, now=time.time()
+            triton, _DatabaseMarkers(), preloaded=preloaded, idle_s=idle_s, now=time.time()
         )
     if report.unloaded:
         logger.info('model_idle_unload_done', unloaded=report.unloaded)
-    return report.as_dict()
+    return {**result, **report.as_dict()}

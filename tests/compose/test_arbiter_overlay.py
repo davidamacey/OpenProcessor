@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from compose._helpers import render
 from compose.test_consumers_after_b2 import consumers
+from src.config.gpu_arbiter import reject_arbiter_on_home_footprint
 from src.config.queue import TaskQueues
 
 
@@ -57,3 +60,34 @@ def test_the_arbiter_worker_is_hardened_and_has_no_published_port() -> None:
     assert worker['cap_drop'] == ['ALL']
     assert not worker.get('ports')
     assert 'container_name' not in worker
+
+
+# --- the home footprints use the sequencer, not the socket (plan section 6.4) ---------------------------
+
+
+def _worker_env(footprint: str) -> dict[str, str]:
+    env = {'OP_FOOTPRINT': footprint, 'OP_GPU_ARBITER_CONTAINERS': 'vlm'}
+    return render(env, *OVERLAY)['gpu-arbiter-worker']['environment']
+
+
+@pytest.mark.parametrize('footprint', ['tiny', 'small'])
+def test_the_arbiter_overlay_is_refused_under_a_home_footprint(
+    footprint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker gets the footprint and its service list as rendered, and refuses to start on them."""
+    for name, value in _worker_env(footprint).items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match='home GPU sequencer'):
+        reject_arbiter_on_home_footprint()
+
+
+def test_the_arbiter_overlay_starts_under_standard(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _worker_env('standard').items():
+        monkeypatch.setenv(name, value)
+    reject_arbiter_on_home_footprint()
+
+
+def test_a_home_footprint_without_arbiter_services_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
+    monkeypatch.delenv('OP_GPU_ARBITER_CONTAINERS', raising=False)
+    reject_arbiter_on_home_footprint()

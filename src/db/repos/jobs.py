@@ -378,9 +378,10 @@ _CLAIM = text(
     'lease_expires_at = now() + make_interval(secs => CAST(:ttl AS double precision)), '
     'started_at = coalesce(started_at, now()), updated_at = now() '
     "WHERE id = :id AND status = 'queued' AND cancel_requested_at IS NULL "
-    'AND retry_count < max_attempts AND (kind = ANY(:exempt) OR NOT EXISTS '
-    '(SELECT 1 FROM queue_controls q WHERE q.queue = jobs.queue '
-    'AND q.paused_at IS NOT NULL)) RETURNING *'
+    'AND retry_count < max_attempts AND (kind = ANY(:exempt) OR NOT (EXISTS '
+    '(SELECT 1 FROM queue_controls q WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) '
+    "OR EXISTS (SELECT 1 FROM deployment_settings d WHERE d.key = 'vlm_paused_for_training' "
+    "AND (d.value #> '{sequencer,held_queues}') @> to_jsonb(jobs.queue)))) RETURNING *"
 )
 
 
@@ -389,7 +390,8 @@ def claim(session: Session, job_id: uuid.UUID, owner: str, ttl_s: int) -> Claime
 
     Refuses a cancel-requested row and one whose retry budget is spent; a paused, cancelled,
     terminal, running or interrupted row is a stale or duplicate message and also matches
-    nothing. A queued row of a held queue (``queue_controls``) matches nothing either, unless its kind
+    nothing. A queued row of a held queue (a person's ``queue_controls`` row, or the home sequencer's
+    ``held_queues`` in ``deployment_settings('vlm_paused_for_training')``) matches nothing either, unless its kind
     runs the erasure runner: it stays ``queued`` with its attempt untouched. The ``job_attempts`` row is
     inserted in the same transaction.
     """
@@ -419,16 +421,18 @@ def claim(session: Session, job_id: uuid.UUID, owner: str, ttl_s: int) -> Claime
     return Claimed(claimed)
 
 
+_REFUSAL = text(
+    'SELECT status, retry_count, max_attempts, cancel_requested_at IS NOT NULL AS cancelling, '
+    'kind <> ALL(:exempt) AND (EXISTS (SELECT 1 FROM queue_controls q '
+    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) '
+    "OR EXISTS (SELECT 1 FROM deployment_settings d WHERE d.key = 'vlm_paused_for_training' "
+    "AND (d.value #> '{sequencer,held_queues}') @> to_jsonb(jobs.queue))) AS held "
+    'FROM jobs WHERE id = :id'
+)
+
+
 def _refusal(session: Session, job_id: uuid.UUID) -> ClaimRefused:
-    row = session.execute(
-        text(
-            'SELECT status, retry_count, max_attempts, cancel_requested_at IS NOT NULL AS cancelling, '
-            'kind <> ALL(:exempt) AND EXISTS (SELECT 1 FROM queue_controls q '
-            'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) AS held '
-            'FROM jobs WHERE id = :id'
-        ),
-        {'id': job_id, 'exempt': sorted(EXEMPT_KINDS)},
-    ).first()
+    row = session.execute(_REFUSAL, {'id': job_id, 'exempt': sorted(EXEMPT_KINDS)}).first()
     if row is None:
         return ClaimRefused('missing')
     if row.status == js.QUEUED and row.retry_count >= row.max_attempts:

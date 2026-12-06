@@ -5,7 +5,8 @@ dropped instead of replayed (Celery periodic tasks guide). ``src/tasks/app.py`` 
 schedule when the app's configuration loads, never at import. An interval that an operator can set
 (``OP_INGEST_DISPATCH_S`` and the like) is read when the schedule is built; ``0`` leaves the entry
 out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set, and ``model_idle_unload`` only when
-``OP_TRITON_ON_DEMAND`` is true and ``OP_TRITON_IDLE_UNLOAD_S`` is above 0.
+``OP_TRITON_ON_DEMAND`` is true and ``OP_TRITON_IDLE_UNLOAD_S`` is above 0, or the home GPU sequencer is on (a home
+footprint that loads on demand): the same tick serves the GPU claims, so it runs at the arbiter's 15 s then.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from celery.schedules import crontab
 from src.clients import model_residency
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
 from src.config.env import env_float, env_int, env_str
+from src.config.footprint import sequencer_enabled
 
 
 REAPER_DEFAULT_S = 30
@@ -37,6 +39,8 @@ MODEL_IDLE_UNLOAD_INTERVAL_S = 60
 SERVING_INVENTORY_INTERVAL_S = 60
 NEAR_DUP_FULL_BUILD_INTERVAL_S = 7 * 24 * 60 * 60
 GPU_ARBITER_INTERVAL_S = 15
+HOME_SEQUENCER_INTERVAL_S = GPU_ARBITER_INTERVAL_S
+"""A GPU job waits for the sequencer's confirmation, so the pass runs as often as the arbiter's does."""
 RESOURCE_REACHABILITY_INTERVAL_S = 30
 SUM_COMPACT_INTERVAL_S = 5
 SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
@@ -132,7 +136,11 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
     )
     schedule['reload_promoted'] = _every('op.periodic.reload_promoted', RELOAD_PROMOTED_INTERVAL_S)
-    if model_residency.on_demand() and model_residency.idle_unload_s() > 0:
+    if sequencer_enabled():
+        schedule['model_idle_unload'] = _every(
+            'op.periodic.model_idle_unload', HOME_SEQUENCER_INTERVAL_S
+        )
+    elif model_residency.on_demand() and model_residency.idle_unload_s() > 0:
         schedule['model_idle_unload'] = _every(
             'op.periodic.model_idle_unload', MODEL_IDLE_UNLOAD_INTERVAL_S
         )

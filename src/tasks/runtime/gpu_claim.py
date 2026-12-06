@@ -8,8 +8,9 @@ exponential backoff (the policy Celery documents for ``retry_backoff``,
 https://docs.celeryq.dev/en/stable/userguide/tasks.html#Task.retry_backoff) and fails closed:
 once the wait is spent it raises :class:`GpuBusyError` and the job ends ``failed`` with a
 ``gpu_busy`` message, never running next to a service it could not have stopped. A deployment
-that names no GPU-resident service (``OP_GPU_ARBITER_CONTAINERS`` empty) has no arbiter and
-nothing to wait for.
+that names no GPU-resident service (``OP_GPU_ARBITER_CONTAINERS`` empty) and is not a home footprint
+has no arbiter and nothing to wait for. On ``tiny`` and ``small`` the home GPU sequencer confirms the claim
+(:mod:`src.services.periodic.home_sequencer`) in the same record, so the wait is the same.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from src.config import get_gpu_arbiter_config
 from src.config.env import env_float
+from src.config.footprint import sequencer_enabled
 from src.db.repos import gpu_arbiter as arbiter_repo, gpu_reservations as reservations
 from src.domain import gpu_arbiter_state as state
 
@@ -36,6 +38,12 @@ WAIT_ENV = 'OP_GPU_CLAIM_WAIT_S'
 DEFAULT_WAIT_S = 300.0
 BACKOFF_START_S = 2.0
 BACKOFF_CAP_S = 15.0
+
+
+def claims_served() -> bool:
+    """Whether something confirms a GPU claim: the Docker-socket arbiter (``OP_GPU_ARBITER_CONTAINERS`` names
+    services to stop) or, on ``tiny`` and ``small``, the home GPU sequencer (``op.periodic.model_idle_unload``)."""
+    return bool(get_gpu_arbiter_config().containers) or sequencer_enabled()
 
 
 class GpuBusyError(RuntimeError):
@@ -77,7 +85,7 @@ async def wait_for_arbiter(
 
     ``sleep`` and ``clock`` are the seams the tests replace.
     """
-    if not get_gpu_arbiter_config().containers:
+    if not claims_served():
         return
     job = str(ctx.job_id)
 
@@ -106,7 +114,7 @@ async def claim_cards(
     :class:`GpuBusyError`; cards that are not recorded at all are a ``LookupError`` (the
     inventory has no row for them, so there is nothing to hold).
     """
-    if not get_gpu_arbiter_config().containers:
+    if not claims_served():
         return []
     uuids: list[str] = []
 
@@ -129,8 +137,9 @@ async def claim_cards(
 
 
 async def release_cards(ctx: JobContext) -> None:
-    """Free every card the job holds; the arbiter starts the services after the next pass."""
-    if not get_gpu_arbiter_config().containers:
+    """Free every card the job holds; the arbiter starts the services (the sequencer loads the models) after the
+    next pass."""
+    if not claims_served():
         return
     async with ctx.session() as session:
         await session.run_sync(lambda s: reservations.release(s, ctx.job_id))

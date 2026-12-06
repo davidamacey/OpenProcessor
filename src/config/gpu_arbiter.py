@@ -43,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from src.config.env import env_str
+from src.config.footprint import HOME_FOOTPRINTS, footprint
 
 
 def _parse_gpu_scope(name: str, raw_ids: str) -> frozenset[int]:
@@ -119,6 +120,23 @@ def _parse_gpu_labels(raw: str) -> dict[int, str]:
             raise ValueError(msg)
         labels[gpu_id] = label
     return labels
+
+
+def reject_arbiter_on_home_footprint() -> None:
+    """Refuse to start with the Docker-socket arbiter named on a home footprint.
+
+    ``tiny`` and ``small`` serve GPU claims with the home GPU sequencer, which needs no Docker socket; the arbiter
+    overlay would give a container root-equivalent control of the host for nothing there. The choice is made once,
+    from ``OP_FOOTPRINT`` (docs/design/deployment_profiles_plan.md section 6.4). Called at every process entry
+    point next to the retired-env guard, so the overlay's worker, the API and the beat all stop on it.
+    """
+    if footprint() in HOME_FOOTPRINTS and env_str('OP_GPU_ARBITER_CONTAINERS').strip():
+        msg = (
+            f'OP_GPU_ARBITER_CONTAINERS is set on the {footprint()} footprint: the home GPU sequencer '
+            'serves GPU claims there and the Docker-socket arbiter overlay is refused. Unset '
+            'OP_GPU_ARBITER_CONTAINERS and do not start docker-compose.gpu-arbiter.yml.'
+        )
+        raise RuntimeError(msg)
 
 
 @dataclass(frozen=True)

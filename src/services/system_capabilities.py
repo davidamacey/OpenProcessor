@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final
 from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
 from src.config.faces import faces_enabled
-from src.config.footprint import footprint, value
+from src.config.footprint import HOME_FOOTPRINTS, footprint, value
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.video_engine import VideoEngineSettings
 from src.db.repos import gpu_devices, serving_reports
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 
 # Every catalog row of the local VLM needs 15 GB or more (plan section 6.5).
 LOCAL_VLM_MIN_MEMORY_MIB: Final = 15 * 1024
-HOME_FOOTPRINTS: Final = ('tiny', 'small')
 _BUILT_STATES: Final = frozenset({'ready', 'loading', 'unloading'})
 _ON_DEMAND_BUILT_STATE: Final = 'unavailable'
 _ENABLE_EXPORT_COMMAND: Final = 'docker compose --profile export up -d model-export-worker'

@@ -9,6 +9,13 @@ change their own section and never each other's:
 ``vlm_switch``  ``{'at': <epoch seconds>}``: a model swap is in progress (``openprocessor vlm
                 use``). A crashed command must not pause the workers forever, so a section older
                 than :data:`SWITCH_TTL_S` counts for nothing.
+``sequencer``   the home GPU sequencer's record (:class:`SequencerRecord`): the queues it holds while a
+                claim runs (``held_queues``) and the Triton models it took off the card
+                (``unloaded``). On ``tiny`` and ``small`` the sequencer, not the Docker-socket arbiter,
+                serves the claims: it writes its confirmed claims into the ``arbiter`` section, so the
+                VLM pause and the claim wait read them as they read the arbiter's. Its hold is a
+                second source beside a person's queue pause (``queue_controls``): the worker's claim and
+                the reaper read both, and each side clears only its own.
 
 The VLM workers idle while any holder holds (:func:`is_paused`).
 
@@ -21,11 +28,19 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.config.queue import TaskQueues
+
 
 KEY = 'vlm_paused_for_training'
 ARBITER = 'arbiter'
 VLM_SWITCH = 'vlm_switch'
+SEQUENCER = 'sequencer'
+HELD_QUEUES = 'held_queues'
 SWITCH_TTL_S = 1800.0
+SEQUENCER_QUEUES = (TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE)
+"""The queues the sequencer holds while a claim runs: the two whose jobs call the Triton models (the library's
+photo and face work, the video analysis). ``periodic`` and ``interactive`` are never held, and the erasure kinds
+are exempt from every hold (:data:`src.domain.queue_words.EXEMPT_KINDS`)."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,60 @@ class ArbiterRecord:
             error=raw.get('error'),
             at=float(raw.get('at') or 0.0),
         )
+
+
+@dataclass(frozen=True)
+class SequencerRecord:
+    """The home sequencer's section of the document."""
+
+    held_queues: tuple[str, ...] = ()
+    unloaded: tuple[str, ...] = ()
+    at: float = field(default_factory=time.time)
+
+    @property
+    def active(self) -> bool:
+        """It holds a queue or still has models to put back."""
+        return bool(self.held_queues or self.unloaded)
+
+    def to_json(self) -> dict[str, Any]:
+        return {HELD_QUEUES: list(self.held_queues), 'unloaded': list(self.unloaded), 'at': self.at}
+
+    @classmethod
+    def from_json(cls, raw: Any) -> SequencerRecord:
+        if not isinstance(raw, dict):
+            return cls()
+        return cls(
+            held_queues=_names(raw.get(HELD_QUEUES)),
+            unloaded=_names(raw.get('unloaded')),
+            at=float(raw.get('at') or 0.0),
+        )
+
+
+def _names(raw: Any) -> tuple[str, ...]:
+    return tuple(str(n) for n in raw) if isinstance(raw, list) else ()
+
+
+def sequencer_record(value: Any) -> SequencerRecord:
+    """The sequencer section of a stored document (empty when there is none)."""
+    return SequencerRecord.from_json(value.get(SEQUENCER) if isinstance(value, dict) else None)
+
+
+def sequencer_holds(value: Any, queue: str) -> bool:
+    """Whether the sequencer holds ``queue`` in this document (the Python twin of the SQL the claim and the
+    reaper run; a person's pause is the ``queue_controls`` row and is not read here)."""
+    return queue in sequencer_record(value).held_queues
+
+
+def sequenced_record(
+    claims: tuple[str, ...], previous: ArbiterRecord, *, confirmed: bool, error: str | None
+) -> ArbiterRecord:
+    """The ``arbiter`` section the sequencer writes after a pass.
+
+    ``confirmed`` means every model the claims do not need is off the card: then every claim is acknowledged.
+    Otherwise a claim keeps the acknowledgement it had (its run started on it) and a new one waits.
+    """
+    acknowledged = claims if confirmed else tuple(a for a in previous.acknowledged if a in claims)
+    return ArbiterRecord(claims=claims, stopped=(), acknowledged=acknowledged, error=error)
 
 
 def arbiter_record(value: Any) -> ArbiterRecord:

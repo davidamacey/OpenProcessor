@@ -22,6 +22,13 @@ the last pass is kept). The marker is rewritten only when an entry is new, remov
 The Triton client and the marker store are injected, so the pass is a function of what they answer. An
 unload that fails is not hidden: the pass finishes the other models, keeps the marker of the one that failed
 and raises :class:`IdleUnloadError` with every failure.
+
+**Claim actions (the home GPU sequencer).** On ``tiny`` and ``small`` a GPU job (train, probe, bake-off, render)
+shares the one card with Triton, so while a claim runs :func:`serve_claims` takes every allow-list model off it,
+the preloaded ones too, except what the claim needs (the models of a promoted project are not on the list and are
+never touched). When the claims end it loads the preload list again; a model that was not preloaded comes back on
+the next call, as after an idle unload. The caller (``src/services/periodic/home_sequencer.py``) holds the
+queues, records the confirmation and takes the advisory lock; this module only talks to Triton.
 """
 
 from __future__ import annotations
@@ -65,6 +72,20 @@ class IdleUnloadError(RuntimeError):
 
 class ModelUnloadError(RuntimeError):
     """The model server refused or failed one unload."""
+
+
+class ModelLoadError(RuntimeError):
+    """The model server refused or failed one load."""
+
+
+class ClaimActionError(RuntimeError):
+    """One or more unloads or loads of a claim pass failed; ``failures`` maps each model to the answer."""
+
+    def __init__(self, failures: Mapping[str, str]) -> None:
+        self.failures = dict(failures)
+        super().__init__(
+            'claim pass failed for ' + '; '.join(f'{m}: {why}' for m, why in self.failures.items())
+        )
 
 
 @dataclass(frozen=True)
@@ -183,4 +204,76 @@ async def run_pass(
         await store.write(fresh)
     if failures:
         raise IdleUnloadError(failures)
+    return report
+
+
+class SequencedTriton(ResidencyTriton, Protocol):
+    async def load(self, name: str) -> None:
+        """Raises :class:`ModelLoadError` when the server does not load the model."""
+        ...
+
+
+@dataclass
+class ClaimReport:
+    """What a claim pass did. ``off`` is the models the sequencer still holds off the card (for the record)."""
+
+    unloaded: list[str] = field(default_factory=list)
+    loaded: list[str] = field(default_factory=list)
+    off: tuple[str, ...] = ()
+    failures: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def confirmed(self) -> bool:
+        """Every model the claims do not need is off the card (a failed unload leaves one on it)."""
+        return not self.failures
+
+    def as_dict(self) -> dict[str, list[str]]:
+        return {'unloaded': self.unloaded, 'loaded': self.loaded}
+
+
+async def serve_claims(
+    triton: SequencedTriton,
+    *,
+    claimed: bool,
+    preloaded: Collection[str],
+    off: Collection[str],
+    needed: Collection[str] = (),
+    allow: Collection[str] = BASE_MODELS,
+) -> ClaimReport:
+    """One claim pass: with ``claimed`` take the allow-list models the claims do not need off the card; without
+    it put back the models the sequencer took that the preload list names.
+
+    ``off`` is what the previous pass recorded. No claim kind calls a base model today, so ``needed`` is empty
+    for every caller; it is the seam for the first one that does.
+
+    Raises:
+        UpstreamError: Triton cannot be asked; nothing was done.
+    """
+    ready = await triton.ready_models()
+    report = ClaimReport()
+    still_off = set(off)
+    if claimed:
+        for name in sorted((ready & set(allow)) - set(needed)):
+            try:
+                await triton.unload(name)
+            except ModelUnloadError as exc:
+                report.failures[name] = str(exc)
+                continue
+            report.unloaded.append(name)
+            still_off.add(name)
+    else:
+        for name in sorted(still_off):
+            if name in ready:
+                still_off.discard(name)
+            elif name not in preloaded:
+                still_off.discard(name)  # not preloaded: the next call loads it
+            else:
+                try:
+                    await triton.load(name)
+                except ModelLoadError as exc:
+                    report.failures[name] = str(exc)
+                    continue
+                report.loaded.append(name)
+                still_off.discard(name)
+    report.off = tuple(sorted(still_off))
     return report

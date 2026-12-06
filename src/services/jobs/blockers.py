@@ -1,7 +1,9 @@
 """Reasons a job may not be resumed, and when the reaper may resume a system pause for it.
 
-A held queue (``queue_controls``) refuses a person's resume of a job of that queue: the claim would hold
-the job again, and the reaper puts a job the hold paused back in the queue once the queue runs (rule h). A project pause stops its jobs until the project resumes (``projects.paused_at``); a job paused
+A held queue refuses a person's resume of a job of that queue: the claim would hold the job again. A queue is
+held by a person's pause (``queue_controls``) or by the home GPU sequencer while a GPU job runs (the ``sequencer``
+section of ``deployment_settings('vlm_paused_for_training')``), and the claim and the reaper read both. The reaper
+puts a job the hold paused back in the queue once the queue runs (rule h). A project pause stops its jobs until the project resumes (``projects.paused_at``); a job paused
 because the VLM was taken for training waits until ``deployment_settings('vlm_paused_for_training')``
 holds no claim and no model swap (:mod:`src.domain.gpu_arbiter_state`) and a VLM endpoint answers its latest probe (02b section 4, rule h).
 """
@@ -64,7 +66,11 @@ async def vlm_ready() -> bool:
 
 def queue_is_held(session: Session, job: JobRow) -> bool:
     """The job's queue is held for it: a held queue stops every kind but the exempt ones."""
-    return job.kind not in EXEMPT_KINDS and queue_controls.is_paused(session, job.queue)
+    if job.kind in EXEMPT_KINDS:
+        return False
+    return queue_controls.is_paused(session, job.queue) or state.sequencer_holds(
+        arbiter_repo.read_value(session), job.queue
+    )
 
 
 def resume_blocker(session: Session, job: JobRow, *, vlm_ok: bool) -> str | None:
