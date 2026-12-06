@@ -1,7 +1,8 @@
 # Shippable plate detector (run R-DET)
 
-Decision: pending. This note is the registration, written before any training. The results, the findings and the
-decision are added after the run and never change anything registered here.
+Decision: pending (the owner decides; the numbers say both registered bars are met, see "Results"). The sections
+above "Setup" are the registration, written before any training; the results and findings were added after the run
+and change nothing registered there.
 
 Status: registered 6 December 2026 (lane L18-R-DET, chapter 18 plan, section 4). Measured at
 commit: set in "Setup" when the run starts. Hardware: one RTX A6000 (GPU 0 or 2; GPU 1 is never used).
@@ -160,7 +161,25 @@ the three source CSVs add 7.7 GB. Every frame's author and original URL are in t
 
 ## Setup
 
-Filled in when the run starts (commit, image tag, GPU, driver, load average).
+- Commit: the run's checkout was `c7fda42fa` (branch `int/consolidate`) plus the scoring fix `56e9dd34f` (see
+  Findings). Scoring and the ladder ran from that commit's scripts.
+- Training (6 December 2026, `logs/train.log`): trainer image `op-local/openprocessor-trainer:w34c-63c7f12bc`
+  (Ultralytics 8.4.220, PyTorch 2.15.0+cu132), GPU 0 (RTX A6000, 48 GB), driver 620.70.10. Early stopping ended it
+  at epoch 58, the best epoch was 38, 0.997 h (the registered stop was 6 h).
+- Scoring: the same trainer image, `docker run --gpus device=0 --cpus 12` (container `op-rdet-score`), under
+  `nice -n 19` and `flock -s ~/host-coord/heavy.lock`, GPU 0. Load average at the end of the scoring and ladder
+  session: 43.1 / 43.6 / 41.9 (1, 5 and 15 minutes; a shared host, another project's builds and tests were running).
+  Accuracy numbers do not depend on load; no timing is reported.
+- False-positive check: hosted model `claude-sonnet-5-5` (Claude Sonnet 5.5), two fresh-context passes.
+- Ladder: the live stack `op-combined` (health `ready`, version 0.6.0) at `http://127.0.0.1:5403` for PP-OCR
+  ("todays"); the plate reader `cct-s-v2-global-model` in a venv outside the repo made from
+  `scripts/research/identity_text/requirements.txt` with `onnxruntime` replaced by `onnxruntime-gpu==1.32.0` (as that
+  file says for GPU runs) plus `nvidia-cudnn-cu13` 9.29.0.40 (the host has CUDA 13 but no cuDNN), run with
+  `CUDA_VISIBLE_DEVICES=0`. The API key was passed in `OP_API_KEY` and is not recorded.
+- Raw outputs, all under `artifacts_local/research/identity_text_detector/` (git-ignored): `aggregates.json`
+  (and `aggregates_before_correct.json`), `fp_sample.json`, `fp_check/` (the 79 sheets), `fp_pass1_order.json`,
+  `fp_pass2_order.json`, `fp_pass1_answers.json`, `fp_pass2_answers.json`, `ladder/aggregates_ladder.json`,
+  `result.json`, `logs/` (`train.log`, `score.log`, `ladder.log`, `score_attempt1_oom.log`).
 
 ## Method
 
@@ -194,14 +213,113 @@ Scoring, after the run (all numbers and identifiers only; sheets show public pho
 
 ## Results
 
-Not run yet.
+Registered floor (fitted once on the 773 eligible truth boxes of the validation cuts, never refitted):
+**confidence 0.5022** (0.50218). Intervals are Wilson 95%. A bar is on the point value.
+
+| # | Bar | Point value | Wilson 95% | Verdict |
+|---|---|---|---|---|
+| 1 | Test cuts, recall of eligible boxes at least 0.90 | 0.9024 (1,950 of 2,161) | 0.8891 to 0.9142 | PASS (by 0.0024) |
+| 1 | Test cuts, precision at least 0.90, raw | 0.9611 (1,950 of 2,029) | 0.9517 to 0.9686 | PASS |
+| 1 | Test cuts, precision at least 0.90, corrected (the judged value) | 0.9788 | 0.9747 to 0.9831 | PASS |
+| 2 | OpenALPR 444 photos, recall at least 0.95 | 0.9506 (404 of 425 eligible) | 0.9256 to 0.9675 | PASS (by 0.0006) |
+
+Bar 1 is met on the cuts, as the rule says (the bar applies to the cuts; frames are reported beside them). Bar 2 is met
+by one plate: 403 of 425 would have been 0.9482 and a miss. Both lower interval bounds sit under their bars (0.8891 and
+0.9256), so the two recall passes are on the point value, as registered, with little margin. Bar rule 3 (CCPD and one
+more training run) is not triggered.
+
+Test split at the floor, cuts and frames reported separately (the same floor, not refitted):
+
+| Part | Eligible truths | TP | FN | FP | Recall | Wilson | Precision (raw) | Wilson |
+|---|---|---|---|---|---|---|---|---|
+| Cuts (2,449 images) | 2,161 | 1,950 | 211 | 79 | 0.9024 | 0.8891 to 0.9142 | 0.9611 | 0.9517 to 0.9686 |
+| Frames (2,065 images) | 2,050 | 1,862 | 188 | 74 | 0.9083 | 0.8950 to 0.9200 | 0.9618 | 0.9523 to 0.9694 |
+
+The frames are not subject to the false-positive correction (the registered check takes the cuts only). Frame recall
+is above 0.90 as well and the raw frame precision above 0.90, so the frames would pass both on the same numbers.
+
+OpenALPR (whole frames, hand box against detector box, IoU 0.5): 444 photos, **19 plates ineligible** (under 16
+seen pixels high, neither required nor penalised), 425 eligible, 404 found.
+
+mAP50 and mAP50-95 on the test split at Ultralytics' default confidence, information only, not a bar (`result.json`,
+best epoch 38): mAP50 0.8818, mAP50-95 0.5930, precision 0.9260, recall 0.8237, support 5,801 boxes (frames and cuts
+together, every box size, so recall is lower than the 16-pixel-eligible recall above).
+
+### False-positive check
+
+79 test-cut false positives at the floor, which is 200 or fewer, so all 79 were checked (no sample drawn). Each sheet
+is the cut with the predicted box drawn in red. Two passes of `claude-sonnet-5-5`, each a fresh-context agent that saw
+the 79 sheets in its own order (the sorted ids shuffled with `random.Random(pass number)`: seeds 1 and 2; the orders
+are `fp_pass1_order.json` and `fp_pass2_order.json`). Answers ("is the box on a real vehicle licence plate"):
+
+| | Pass 2 yes | Pass 2 no | Pass 2 unclear |
+|---|---|---|---|
+| Pass 1 yes | 36 | 0 | 10 |
+| Pass 1 no | 0 | 24 | 0 |
+| Pass 1 unclear | 0 | 1 | 8 |
+
+Pass 1 gave 46 yes, 24 no, 9 unclear; pass 2 gave 36 yes, 25 no, 18 unclear. A false positive is real only when both
+say yes: **36 of 79** (share 0.456); the other 43 stay false positives. Corrected precision = (1,950 + 79 x 36/79) /
+(1,950 + 79) = 1,986 / 2,029 = **0.9788** (interval 0.9747 to 0.9831, the Wilson interval of the share carried
+through); raw precision 0.9611.
+
+### Readable height and the vehicle floor
+
+Run on the 444 OpenALPR hand boxes, readers read through `read_plates.make_reader`: PP-OCR through the stack ("todays")
+and the plate reader `cct-s-v2-global-model`. Exact match on `text_norm`, Wilson 95% beside each rate. N is the number
+of plates tall enough at that level (a plate whose native height is below the level is left out).
+
+| Level (px) | N | Plate reader exact | Wilson | PP-OCR exact | Wilson |
+|---|---|---|---|---|---|
+| 8 | 444 | 0.0450 (20) | 0.0293 to 0.0685 | 0.0203 (9) | 0.0107 to 0.0381 |
+| 10 | 444 | 0.2185 (97) | 0.1825 to 0.2592 | 0.1847 (82) | 0.1513 to 0.2234 |
+| 12 | 444 | 0.3784 (168) | 0.3345 to 0.4244 | 0.3288 (146) | 0.2868 to 0.3738 |
+| 14 | 444 | 0.4730 (210) | 0.4270 to 0.5194 | 0.4324 (192) | 0.3871 to 0.4789 |
+| 16 | 444 | 0.6532 (290) | 0.6077 to 0.6959 | 0.5608 (249) | 0.5143 to 0.6063 |
+| 20 | 436 | 0.8303 (362) | 0.7922 to 0.8626 | 0.7202 (314) | 0.6763 to 0.7603 |
+| 24 | 411 | 0.8929 (367) | 0.8593 to 0.9193 | 0.7835 (322) | 0.7411 to 0.8206 |
+| 32 | 326 | 0.9233 (301) | 0.8892 to 0.9475 | 0.7975 (260) | 0.7506 to 0.8376 |
+| 48 | 197 | 0.9594 (189) | 0.9219 to 0.9793 | 0.8426 (166) | 0.7853 to 0.8869 |
+
+Bars of the fit: plate reader 0.8941 (397 of 444), PP-OCR 0.7432 (330 of 444). The plate reader first reaches its bar at
+**32 px** (24 px gives 0.8929, 367 of 411: 0.0012 under the bar, one or two plates). PP-OCR reaches its bar at
+**24 px** (0.7835) and keeps it at 32 and 48. `h_fit` is the larger, 32. Fitted constants:
+
+- `IDENTITY_TEXT_READ_MIN_PX` = **32**
+- `IDENTITY_TEXT_VEHICLE_MIN_PX` = ceil(32 / 0.06) = **534**
+
+Both readers fitted a level, so the starting values 16 and 280 are not used. The pair's chosen-text row is not produced
+(see Open issues).
 
 ## Findings
 
-Not run yet.
+- **Both registered bars are met on the point value, and the detector is a ship candidate on the registered
+  evidence.** Raw precision (0.961) already clears 0.90, so the verdict on bar 1 does not depend on the hosted-model
+  false-positive check; only the corrected figure does. Recall is the tight side: 0.9024 on the cuts and 0.9506 on
+  OpenALPR, each within 0.003 of its bar with a lower interval bound below the bar. A reader should treat "met" as "met
+  with little margin", not as comfortably above.
+- The false-positive check shows the Open Images labels are not exhaustive: 36 of 79 false positives (46%) were judged
+  real plates by both passes. A further 10 got one yes and one unclear. Taking those as real as well would raise the
+  corrected precision, never lower it, so the registered rule (both must say yes) is the conservative one.
+- The fitted readable height is 32 px for a plate, and 534 px for a vehicle (a plate is about 6% of a car's width). The
+  plate reader's 24 px rate (0.8929) misses its bar by 0.0012, so the fitted height sits right at a step; it is a
+  starting value for lane L18-M1 (see Open issues on downscaled close-ups).
+- Scoring script bug found and fixed by this run (commit `56e9dd34f`): the first scoring attempt died with a CUDA
+  out-of-memory error on the test cuts (`logs/score_attempt1_oom.log`). Ultralytics predicts a list source as one batch
+  (the `batch` argument is not applied to a list), so 2,449 images needed about 40 GB at once; the 841 validation cuts
+  fitted by luck (about 19 GB). The predictor now runs chunks of 16 images (a test fails against the old code). The
+  validation fit and every number above come from the repaired run; no number from the failed attempt is used. Single
+  image and 16-image predictions of the same images gave the same box counts.
+- No bar rule 3 action is needed. No second training run was started.
 
 ## Open issues
 
+- Both recall bars are met by a hair on the point value (0.9024 against 0.90 and 0.9506 against 0.95) with the lower
+  interval bound under the bar; a different seed, a longer run or a repeat of the whole recipe could land on either
+  side. One training run was done, so training-to-training spread is unmeasured.
+- The scoring and the ladder needed local fixes to run (the chunked predictor, a venv with `onnxruntime-gpu` and cuDNN
+  because the host has no cuDNN and a CPU-only PyTorch). The run recipe in "Reproduce" records them; `Method` still
+  shows the plain commands of the registration.
 - Open Images boxes are not exhaustive; the false-positive check is the registered correction, and its hosted-model
   judgement is itself an approximation (a "yes" from both passes is required).
 - The OpenALPR ladder simulates small plates by downscaling close-ups, which is cleaner than a real far-away plate
@@ -218,5 +336,26 @@ Not run yet.
 1. `scripts/datasets/fetch_openimages_plate_detector.py --cache-dir $ART/datasets/oi_plate_detector --splits train validation test --images-out $ART/datasets/oi_plate_detector/set --manifest scripts/datasets/manifests/oi_plates_detector.json`
    (resumable; the run verifies the pin and refuses drift in validation or test). OpenALPR: `scripts/datasets/fetch_openalpr_endtoend.py`.
 2. The training command under "Method".
-3. The scoring commands under "Method". Tests of the helpers: `tests/research_scripts/test_plate_detector.py`;
-   of the set builder: `tests/datasets/test_fetch_openimages_plate_detector.py`.
+3. Scoring, as run (the host `.venv` has a CPU-only PyTorch, so the GPU run is inside the trainer image; `$WT` and
+   `$ART` as under "Method"; the container user is the image's own `appuser`, uid 1000):
+   ```
+   timeout 1800 nice -n 19 docker run --rm --name op-rdet-score --user 1000:1000 --gpus device=0 --cpus 12 --shm-size 8g \
+     --entrypoint python -w /work -e PYTHONPATH=/app -v $WT/scripts:/work/scripts:ro \
+     -v $ART/datasets/oi_plate_detector/set:/data/set:ro -v $ART/datasets/openalpr_endtoend:/data/openalpr:ro \
+     -v $ART/research/identity_text_detector:/out $IMG /work/scripts/research/identity_text/score_plate_detector.py score \
+     --weights /out/runs/identity_text_detector/weights/best.pt --dataset /data/set --openalpr /data/openalpr --out /out --device 0
+   ```
+4. The false-positive check: two fresh-context passes over the sheets in `fp_check/`, each in its own seeded order,
+   then `score_plate_detector.py correct $ART/research/identity_text_detector/aggregates.json --checked 79 --confirmed 36`
+   (run with the host `.venv/bin/python -I`; the tally of the two answer files is "both said yes").
+5. The ladder, as run: a venv outside the repo (`python3.12 -m venv <venv>`; `pip install -r
+   scripts/research/identity_text/requirements.txt`; replace `onnxruntime` by `onnxruntime-gpu==1.32.0`; add
+   `nvidia-cudnn-cu13`, link `libcudnn.so` to `libcudnn.so.9` in its `nvidia/cudnn/lib` and put that folder on
+   `LD_LIBRARY_PATH`), with the live stack up (`OP_API_KEY` in the environment, never on the command line):
+   ```
+   CUDA_VISIBLE_DEVICES=0 OP_API_KEY=... <venv>/bin/python -I scripts/research/identity_text/height_ladder.py \
+     $ART/datasets/openalpr_endtoend $ART/research/identity_text_detector/ladder \
+     --readers todays,cct-s-v2-global-model --stack http://127.0.0.1:5403 --device cuda
+   ```
+   Tests of the helpers: `tests/research_scripts/test_plate_detector.py`; of the set builder:
+   `tests/datasets/test_fetch_openimages_plate_detector.py`.
