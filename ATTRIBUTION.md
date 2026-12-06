@@ -695,6 +695,35 @@ beside them).
   `data/samples/oi_plates/ATTRIBUTION.csv` (ImageID, OriginalURL,
   Author, License).
 - **Used for:** the "Vehicle registration plate" region sample set (`make sample-plates`).
+- **Also used for:** training the plate detector (`identity_text_detector`, see "Plate detector" below).
+  `scripts/datasets/fetch_openimages_plate_detector.py` keeps the images listed CC BY 2.0 whose class a person
+  verified, and writes an `ATTRIBUTION.csv` (author and original URL per image) that is released beside the
+  weights.
+
+---
+
+## Plate detector (`identity_text_detector`, OpenProcessor's own model)
+
+### Repository Information
+
+- **Model:** YOLO26n with one class, trained by this project (`docs/research/identity_text_detector_eval.md`).
+  Base weights `yolo26n.pt` from the Ultralytics assets release `v8.4.0` (AGPL-3.0); trained with Ultralytics
+  8.4.220 (AGPL-3.0).
+- **Training data:** Open Images V7, class "Vehicle registration plate": annotations CC BY 4.0 (Google LLC), images
+  listed CC BY 2.0 and kept only when their own `License` column says so (section "Open Images V7" above). No
+  other dataset was used.
+- **License of the weights:** AGPL-3.0, with the attribution file of the training images released beside them
+  (`scripts/release/publish_onnx_assets.py` writes the set: the ONNX, the licence text, the model card and
+  `ATTRIBUTION.csv`). Anyone wanting closed use of the weights needs Ultralytics' Enterprise licence. This file
+  asserts nothing more about whether trained weights are an adaptation of their training images; the law
+  differs by country.
+- **Intended use:** reading plates in your own photos. Not for surveillance and not for finding the owner of a
+  vehicle.
+
+### Usage in This Project
+
+- `export/export_identity_text_detector.py` fetches the released ONNX (pinned by SHA-256) and builds the engine;
+  install group `identity_text_detector`, in the default install.
 
 ---
 
@@ -851,6 +880,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |
 | PP-OCRv6 det/rec (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
+| Plate detector (`identity_text_detector`, default install group `identity_text_detector`) | Trained by this project on Open Images V7 (images CC BY 2.0, annotations CC BY 4.0); base `yolo26n.pt` | AGPL-3.0, with the training images' `ATTRIBUTION.csv` and a model card released beside the weights | Yes, under AGPL, as a release asset (the ONNX) |
 | Text reader for marked objects (`identity_text_reader`, opt-in install group `identity_text`) | `cct-s-v2-global-model` of fast-plate-ocr 1.1.0 (https://github.com/ankandrew/fast-plate-ocr); weights from the release `arg-plates` of https://github.com/ankandrew/cnn-ocr-lp | Code MIT; the weights' licence and training data are not stated by the publisher (the release page credits a contributed dataset without terms) | No — user installs it with `./openprocessor models install --only identity_text`; the owner has not cleared the weights' terms |
 | SAM 3 (segmenter) | `facebook/sam3` (HF, gated, needs `HF_TOKEN`) | SAM License | Yes, with the SAM License attached, but gated |
 | VLM (labeling assist, BYO -- see `OP_VLM_URL`/`OP_VLM_MODEL`) | Whatever OpenAI-compatible model you configure | Depends on your chosen model/quant | Verify the model card you deploy |

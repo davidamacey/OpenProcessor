@@ -320,7 +320,7 @@ unreadable reading is junk a person must delete. So the floor is a **long-side w
 at which the readers' exact rate on OpenALPR hand boxes stays above their G-1 bars, divided by 0.06, rounded
 up. Crops are **not upscaled**: an upscaled 12 px plate adds no information, and the region branch already
 letterboxes a vehicle box to the detector's 640 input for finding. A plate box under
-`IDENTITY_TEXT_READ_MIN_PX` (16 until fitted) is kept as a box and not read.
+`IDENTITY_TEXT_READ_MIN_PX` (fitted by run R-DET: **32**) is kept as a box and not read. The vehicle floor `IDENTITY_TEXT_VEHICLE_MIN_PX` is fitted at **534** (`ceil(32 / 0.06)`), not 280.
 
 ### 2.3 Two readers on one cut (lane L18-P1, before the library and workspace lanes)
 
@@ -706,8 +706,8 @@ line of 5.4), and committed before any training. The bars below are fixed there.
      second miss ships nothing; the feature stays unavailable and the owner decides.
 - **Readable height and the vehicle floor** (the same note, using the PT-E kit): exact rate of each reader
   and of the pair by plate-height band on the OpenALPR hand boxes; from it the lane sets
-  `IDENTITY_TEXT_READ_MIN_PX` (16 until fitted) and `IDENTITY_TEXT_VEHICLE_MIN_PX` (the plate height at which
-  the readers' exact rate stays above their G-1 bars, divided by 0.06, rounded up; 280 until fitted).
+  `IDENTITY_TEXT_READ_MIN_PX` (fitted by R-DET: 32) and `IDENTITY_TEXT_VEHICLE_MIN_PX` (the plate height at which
+  the readers' exact rate stays above their G-1 bars, divided by 0.06, rounded up; fitted by R-DET: 534).
 - Report mAP50 and mAP50-95 as information, not as bars. Report the private set's numbers never.
 
 ### 4.4 Export, ship and install (lane L18-M1)
