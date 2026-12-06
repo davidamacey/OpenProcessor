@@ -4,7 +4,9 @@
 #   docker_down         present -> every call fails like an unreachable daemon
 #   ps_fail             present -> `docker ps` fails
 #   containers.tsv      project|working_dir|name|ports (| keeps empty fields)
+#   containers_stopped.tsv  same columns: containers `docker ps -a` lists besides the running ones
 #   volumes.txt         `docker volume ls` output
+#   volume_device/<vol> the `device` option of a bind volume (`docker volume inspect`); no file: no options
 #   config.json         overrides the generated `compose config --format json`
 #   allow_mutations     present -> up/down/pull/run/... succeed (fake);
 #                       absent  -> they fail with SHIM REFUSED (rc 97)
@@ -95,9 +97,12 @@ record_image() {
 containers() { cat "${state}/containers.tsv" 2> /dev/null || true; }
 
 cmd_ps() {
-    local filter_project="" filter_name="" filter_ancestor="" fmt=""
+    local filter_project="" filter_name="" filter_ancestor="" fmt="" all=0
     while (($# > 0)); do
         case "$1" in
+            -a | --all)
+                all=1; shift
+                ;;
             --filter)
                 case "$2" in
                     label=com.docker.compose.project=*) filter_project="${2#label=com.docker.compose.project=}" ;;
@@ -134,7 +139,10 @@ cmd_ps() {
             *Ports*) echo "$ports" ;;
             *) echo "$name" ;;
         esac
-    done < <(containers)
+    done < <(
+        containers
+        ((all)) && cat "${state}/containers_stopped.tsv" 2> /dev/null || true
+    )
 }
 
 env_val() {
@@ -503,6 +511,19 @@ case "${1:-}" in
         refuse build
         ;;
     volume)
+        if [[ "${2:-}" == inspect ]]; then
+            # `docker volume inspect --format '{{index .Options "device"}}' NAME`
+            f="${state}/volume_device/${!#}"
+            [[ -f "$f" ]] || {
+                echo "Error: No such volume: ${!#}" >&2; exit 1
+            }
+            cat "$f"
+            exit 0
+        fi
+        if [[ "${2:-}" == rm ]]; then
+            refuse volume rm
+            exit 0
+        fi
         if [[ "$*" == *"compose.volume=openprocessor-pg"* ]]; then
             [[ -e "${state}/postgres_volume" ]] && echo "${SHIM_PROJECT:-openprocessor}_openprocessor-pg"
             exit 0

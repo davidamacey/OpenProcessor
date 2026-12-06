@@ -188,12 +188,14 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/retired_env.sh"',
         'source "${OP_DIR}/scripts/lib/cropwright_access.sh"',
         'source "${OP_DIR}/scripts/lib/data_dir.sh"',
+        'source "${OP_DIR}/scripts/lib/backup_nas.sh"',
         'source "${OP_DIR}/scripts/lib/bind_dirs.sh"',
         'source "${OP_DIR}/scripts/lib/install_summary.sh"',
         'source "${OP_DIR}/scripts/lib/api_ready.sh"',
         'source "${OP_DIR}/scripts/lib/source_roots.sh"',
         'source "${OP_DIR}/scripts/lib/setup_access.sh"',
         'source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"',
+        'source "${OP_DIR}/scripts/lib/transcribe.sh"',
         # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR
         'source "${dir}/scripts/lib/compose_files.sh"',
     }

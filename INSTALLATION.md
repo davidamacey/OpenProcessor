@@ -197,6 +197,7 @@ Every flag also has an environment variable (the flag wins).
 | Flag | Env var | Meaning |
 |---|---|---|
 | `--dir PATH` | `OP_INSTALL_DIR` | install directory (default `./openprocessor`) |
+| `--adopt-moved-install` | | take over a moved install directory ([Moving an install directory](#moving-an-install-directory)) |
 | `--project NAME` | `OP_PROJECT` | compose project name and container prefix (`[a-z0-9][a-z0-9_-]*`, default `openprocessor`) |
 | `--version vX.Y.Z` | `OP_VERSION` | pinned release (default: latest published release) |
 | `--branch REF` | `OP_BRANCH` | testing install from a branch head: not checksum-verified, not reproducible. Images run by the tag `sha-<first 12 hex of the commit>`; CI does not publish those tags, so tag a local build with it or pass `--image-tag` |
@@ -492,6 +493,12 @@ retention and what is included; the server's terminal does what the page cannot 
 ./openprocessor backup recovery-sheet
 ./openprocessor backup maintenance status|resume
 ```
+
+A second place on a NAS: mount the share on the server, set `OP_BACKUP_NAS_DIR=<its absolute folder>` in `.env` (it
+adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
+`./openprocessor backup target add nas --repository /backup/nas/repository --create`. The installer, `start` and
+`backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
+not mounted never gets a repository written into its empty folder.
 
 `--offline` is for a stopped stack and is refused while the API answers (one runner only). A restore builds the
 chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
@@ -1009,6 +1016,29 @@ build, the summary ends with `STALE model groups` and the command `./openprocess
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the
 [table above](#installer-flags).
+
+### Moving an install directory
+
+An install remembers the directory it was made in (`.install/state.json`), and the installer and the CLI refuse a
+directory that records another one. After you move it (`mv`, `rsync`, a new disk), stop the stack where it ran,
+move the install directory (and the `OP_DATA_DIR` folder with it when it lives inside), then adopt it at the new place:
+
+```bash
+./openprocessor stop                                    # before the move, from the old place
+./setup-openprocessor.sh --dir /new/place --adopt-moved-install --dry-run   # the plan; changes nothing
+./setup-openprocessor.sh --dir /new/place --adopt-moved-install
+cd /new/place && ./openprocessor start
+```
+
+Adopting checks everything before it changes anything, and stops with "nothing was changed" when anything is
+unclear: the old directory must no longer hold an install (a copy is refused), no container of the project may run
+or belong to a third directory, every line of `.env`, `.install/managed.env` and the generated overlays that names the
+old path must name it at a path boundary (`/old/data` is rewritten, `/old2/data` is refused by key), your own
+`docker-compose.local.yml` must not name it (you edit it), and, with `OP_DATA_DIR`, the data folder must exist at
+the new place. It then saves the originals under `.install/moved-from-<time>/`, removes the project's stopped
+containers (they carry the old working directory; no data is in them), re-creates the bind store volume whose folder
+moved (Docker keeps the folder a bind volume was made with; the data is the folder and is not touched), rewrites the
+files and writes the new directory into `state.json` last, so an interrupted adopt can simply be run again.
 
 ### From a checkout
 

@@ -123,3 +123,13 @@ echo "OP_DATA_DIR=$D" >> .env
 
 Check `./openprocessor status` and the project item counts before you rely on
 it. The old volumes are kept; remove them (`docker volume rm`) only after you are satisfied.
+
+## Moving the whole install directory
+
+Move the install directory (with the `OP_DATA_DIR` folder when it is inside), then run
+`./setup-openprocessor.sh --dir NEW --adopt-moved-install` (add `--dry-run` first). It checks that the old place
+holds no install, that no container of the project runs, and that every path in `.env` and the generated
+overlays can be rewritten without doubt; then it saves the originals, rewrites the old path, re-creates the bind
+store volume that pointed at the old data folder (the data stays in the folder) and updates `state.json` last.
+It refuses, changing nothing, on a copy, a running stack, an ambiguous path or a data folder that did not move.
+Details: [Moving an install directory](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#moving-an-install-directory).

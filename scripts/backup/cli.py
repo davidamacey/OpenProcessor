@@ -45,6 +45,9 @@ if TYPE_CHECKING:
 DEFAULT_TARGET: Final = 'local'
 DEFAULT_REPOSITORY: Final = '/backup/local/repository'
 LOCAL_ROOT: Final = '/backup/local'
+NAS_ROOT: Final = '/backup/nas'
+"""Where docker-compose.backup-nas.yml mounts the NAS folder (OP_BACKUP_NAS_DIR) into the worker."""
+LOCAL_ROOTS: Final = (LOCAL_ROOT, NAS_ROOT)
 SECRETS_FOLDER: Final = 'secrets/backup'
 """Where the secrets are on the server, below the install folder (the worker sees them at ``BACKUP_SECRETS_DIR``)."""
 KEEP_ALSO: Final = ('secrets/', '.env')
@@ -71,7 +74,8 @@ def say(text: str = '') -> None:
 
 
 def kind_of(repository: str) -> str:
-    """``s3:`` and ``rest:`` repositories are those kinds; a folder below the mounted ``/backup/local`` is local.
+    """``s3:`` and ``rest:`` repositories are those kinds; a folder below the mounted ``/backup/local`` (or
+    ``/backup/nas``, the NAS folder) is local.
 
     Raises:
         CliError: any other repository (the worker can reach no other folder).
@@ -79,11 +83,12 @@ def kind_of(repository: str) -> str:
     scheme = repository.partition(':')[0]
     if scheme in _KINDS and ':' in repository:
         return _KINDS[scheme]
-    if repository == LOCAL_ROOT or repository.startswith(f'{LOCAL_ROOT}/'):
+    if any(repository == root or repository.startswith(f'{root}/') for root in LOCAL_ROOTS):
         return 'local'
     raise CliError(
-        f'The repository {repository!r} is not one this server can reach: use s3:..., rest:... or a '
-        f'folder below {LOCAL_ROOT} (the folder OP_BACKUP_DIR points at).'
+        f'The repository {repository!r} is not one this server can reach: use s3:..., rest:..., a '
+        f'folder below {LOCAL_ROOT} (the folder OP_BACKUP_DIR points at) or one below {NAS_ROOT} '
+        f'(the NAS folder OP_BACKUP_NAS_DIR points at).'
     )
 
 

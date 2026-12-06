@@ -22,6 +22,25 @@ On the server, once:
 
 A target's password and keys are typed on the server terminal only; the web page never takes a secret.
 
+### A second place on a NAS
+
+The default place sits on the server's own disk. To keep a copy on a NAS, mount the share on the server
+first (fstab or a systemd automount), then name its folder in `.env` and add the place:
+
+```bash
+# .env
+OP_BACKUP_NAS_DIR=/srv/backup-share/openprocessor
+./openprocessor start                          # mounts it for the backup worker at /backup/nas
+./openprocessor backup target add nas --repository /backup/nas/repository --create
+```
+
+The share must be mounted, and on a mount of its own. A share that is not mounted leaves an empty folder on
+the server's disk, and a repository made there would fill that disk and protect nothing. So `start`, the
+installer and `backup target add` all stop with "not mounted" while the folder is on the same disk as the
+install (or `findmnt` cannot say which mount it is on), and nothing is started or created. A scheduled backup
+that finds the share gone fails with "the backup place is missing" instead of writing elsewhere. Keep the
+`local` place or remove it with `backup target remove local`; the repository and its password file stay.
+
 ## The Backup page
 
 The library's **Backup** page lists each target with a plain status (ok, never run, failing, target

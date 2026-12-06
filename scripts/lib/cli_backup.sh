@@ -110,6 +110,17 @@ _backup_init() {
     _backup_py init
 }
 
+# The NAS place needs OP_BACKUP_NAS_DIR in .env and the share mounted; else nothing is made.
+_backup_nas_ready() {
+    local nas
+    nas="$(backup_nas_value "${PROJECT_DIR}/.env")"
+    if [[ -z "$nas" ]]; then
+        log_error "a place below /backup/nas needs OP_BACKUP_NAS_DIR in .env (the absolute folder of the mounted NAS share); then run ./openprocessor start"
+        return 1
+    fi
+    backup_nas_require_mounted "$nas" "$PROJECT_DIR"
+}
+
 _backup_target_add() {
     local name="${1:-}" repo="" create=0 kind dir pw pw2 value
     shift || true
@@ -141,6 +152,10 @@ _backup_target_add() {
     if [[ "$repo" == *://*@* ]]; then
         log_error "the repository URL must not carry a user name or password; they are asked for here and kept in files"
         return 2
+    fi
+    # A folder of the NAS share is made only while the share is proven mounted (scripts/lib/backup_nas.sh).
+    if [[ "$repo" == /backup/nas || "$repo" == /backup/nas/* ]]; then
+        _backup_nas_ready || return 2
     fi
     _backup_need_tty "password" || return 2
     dir="${PROJECT_DIR}/secrets/backup/${name}"

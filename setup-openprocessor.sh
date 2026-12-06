@@ -3094,7 +3094,7 @@ sys.exit(1)
         sd="$(state_get install_dir || true)"
         envp="$(read_env_var "$ENV_FILE" COMPOSE_PROJECT_NAME || true)"
         [[ -n "$sp" && "$sd" == "$OP_REAL_DIR" ]] \
-            || die "${OP_REAL_DIR}/.install/state.json records another install (${sd:-no dir}); nothing was changed" "$EXIT_COLLISION"
+            || die "${OP_REAL_DIR}/.install/state.json records another install (${sd:-no dir}); nothing was changed$(moved_state_says_moved "$sd" && echo ". $(moved_hint "$sd" "$OP_REAL_DIR")")" "$EXIT_COLLISION"
         [[ -z "$envp" || "$envp" == "$sp" ]] \
             || die "project mismatch: .env says '${envp}', .install/state.json says '${sp}'; nothing was changed" "$EXIT_COLLISION"
         if [[ -n "$_OP_PROJECT_FLAG" && "$_OP_PROJECT_FLAG" != "$sp" ]]; then
@@ -3341,6 +3341,9 @@ Usage: setup-openprocessor.sh [options]
                           HSTS on). Without them one is made, signed by a local authority you trust once
   --yes                   confirm destructive steps (uninstall, rollback, upgrade) without a prompt
   --cpu
+  --adopt-moved-install   take over an install directory that was moved (mv, rsync): checks everything first,
+                          rewrites the old path in .env and the generated overlays, then state.json; changes
+                          nothing when anything is unclear
   --repair | --rollback | --uninstall [--purge-volumes] [--purge-data] [--remove-images]
                           (--rollback restores the newest backup of a different version)
   --reset-hf-token        ask for a new HuggingFace token
@@ -3612,6 +3615,9 @@ EOF
                 --uninstall)
                     OP_ACTION="uninstall"; shift
                     ;;
+                --adopt-moved-install)
+                    OP_ACTION="adopt"; shift
+                    ;;
                 --purge-volumes)
                     OP_PURGE_VOLUMES=1; shift
                     ;;
@@ -3727,6 +3733,201 @@ EOF
         fi
     }
 
+    # --- Adopt a moved install (--adopt-moved-install) ---
+    # state.json pins the directory an install was made in; every command refuses a directory whose state
+    # names another one. After a move (mv, rsync) the install is adopted here: verify everything, change
+    # nothing when anything is unclear, then rewrite the old directory to the new one. The logic lives in
+    # this file on purpose: it must work from a fresh installer on an install of an older release, whose
+    # scripts/lib/ does not have it.
+
+    # moved_hint OLD NEW -> the sentence that names the move and the way out
+    moved_hint() {
+        echo "${2} was moved from ${1} (that directory no longer holds an install). Adopt it: ./setup-openprocessor.sh --dir ${2} --adopt-moved-install"
+    }
+
+    # moved_state_says_moved RECORDED_DIR -> 0 when the recorded directory holds no install any more
+    moved_state_says_moved() {
+        [[ -n "$1" && "$1" == /* && ! -e "${1}/.install/state.json" ]]
+    }
+
+    # moved_rewrite_value OLD NEW TEXT -> TEXT with every OLD replaced by NEW. OLD must stand at a path
+    # boundary (start, or after = , : space or a quote; end, or before / , : space or a quote). Any other
+    # occurrence (OLD2/x, a longer word) is ambiguous: nothing is printed and the status is 1.
+    moved_rewrite_value() {
+        local old="$1" new="$2" rest="$3" out="" pre post before after
+        while [[ "$rest" == *"$old"* ]]; do
+            pre="${rest%%"$old"*}"
+            post="${rest#*"$old"}"
+            before="${out}${pre}"
+            before="${before: -1}"
+            after="${post:0:1}"
+            case "$before" in '' | = | , | : | ' ' | '"' | "'") ;; *) return 1 ;; esac
+            case "$after" in '' | / | , | : | ' ' | '"' | "'") ;; *) return 1 ;; esac
+            out+="${pre}${new}"
+            rest="$post"
+        done
+        printf '%s' "${out}${rest}"
+    }
+
+    # moved_rewrite_file FILE OLD NEW OUT -> writes OUT with FILE's lines rewritten. 0: changed, 3: no line
+    # names OLD (OUT not written), 1: a line is ambiguous (its key, or its number, is printed to stderr).
+    moved_rewrite_file() {
+        local file="$1" old="$2" new="$3" out="$4" line fixed n=0 changed=0 key
+        : > "$out"
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            n=$((n + 1))
+            if [[ "$line" == *"$old"* ]]; then
+                if ! fixed="$(moved_rewrite_value "$old" "$new" "$line")"; then
+                    key="${line%%=*}"
+                    [[ "$line" == *=* && "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || key="line ${n}"
+                    echo "${file}: ${key}" >&2
+                    return 1
+                fi
+                line="$fixed"
+                changed=1
+            fi
+            printf '%s\n' "$line" >> "$out"
+        done < "$file"
+        ((changed)) || return 3
+    }
+
+    # moved_check_containers PROJECT OLD NEW -> sets MOVED_STOPPED to the stopped containers of the project
+    # that were made from OLD or NEW; dies on a running one, one of a third directory, or one that cannot be
+    # attributed.
+    moved_check_containers() {
+        local project="$1" old="$2" new="$3" running all row name wd
+        running="$(docker ps --filter "label=com.docker.compose.project=${project}" --format '{{.Names}}' 2>&1)" \
+            || die "cannot query Docker (${running}); nothing was changed" "$EXIT_DOCKER"
+        all="$(docker ps -a --filter "label=com.docker.compose.project=${project}" \
+            --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' 2>&1)" \
+            || die "cannot query Docker (${all}); nothing was changed" "$EXIT_DOCKER"
+        MOVED_STOPPED=()
+        while IFS= read -r row; do
+            [[ -n "$row" ]] || continue
+            name="${row%%|*}"
+            wd="${row#*|}"
+            if grep -Fxq -- "$name" <<< "$running"; then
+                die "container ${name} of project ${project} is running: stop the stack first (./openprocessor stop, from where it was started). Nothing was changed." "$EXIT_COLLISION"
+            fi
+            if [[ -z "$wd" || ("$wd" != "$old" && "$wd" != "$new") ]]; then
+                die "container ${name} of project ${project} belongs to ${wd:-an unknown directory}, not ${old} or ${new}: not adopting. Nothing was changed." "$EXIT_COLLISION"
+            fi
+            MOVED_STOPPED+=("$name")
+        done <<< "$all"
+    }
+
+    # moved_check_store_volume PROJECT EXPECTED_DEVICE OLD_DEVICE -> sets MOVED_VOLUME to the bind store
+    # volume to re-create (else empty). A bind volume keeps the folder it was made with; Compose refuses a
+    # volume whose options differ from the file's. Removing it loses nothing: the data is the folder.
+    moved_check_store_volume() {
+        local project="$1" expected="$2" olddev="$3" volume dev
+        volume="${project}_openprocessor-store"
+        MOVED_VOLUME=""
+        docker volume ls -q 2> /dev/null | grep -Fxq -- "$volume" || return 0
+        dev="$(docker volume inspect --format '{{index .Options "device"}}' "$volume" 2> /dev/null || true)"
+        [[ "$dev" == '<no value>' ]] && dev=""
+        [[ -n "$dev" && "$dev" != "$expected" ]] || return 0
+        if [[ -n "$expected" && "$dev" == "$olddev" ]]; then
+            [[ -d "$expected" ]] || die "the data folder ${expected} is missing: move the data folder with the install (it was ${olddev}), then adopt again. Nothing was changed." "$EXIT_COLLISION"
+            MOVED_VOLUME="$volume"
+            return 0
+        fi
+        die "volume ${volume} points at ${dev}, which is neither this install's data folder (${expected:-OP_DATA_DIR unset}) nor the one it had before the move (${olddev:-none}): not adopting. Nothing was changed." "$EXIT_COLLISION"
+    }
+
+    do_adopt() {
+        local old sp envp
+        old="$(state_get install_dir || true)"
+        sp="$(state_get project || true)"
+        envp="$(read_env_var "$ENV_FILE" COMPOSE_PROJECT_NAME || true)"
+        [[ -n "$sp" && -n "$old" ]] || die "${STATE_FILE} records no project or directory; nothing was changed" "$EXIT_COLLISION"
+        if [[ "$old" == "$OP_REAL_DIR" ]]; then
+            log_info "nothing to adopt: ${OP_REAL_DIR} is where this install was made"
+            return 0
+        fi
+        [[ "$old" == /* && "$old" != / ]] || die "${STATE_FILE} records '${old}', not an absolute directory; nothing was changed" "$EXIT_COLLISION"
+        [[ -n "$envp" && "$envp" == "$sp" ]] \
+            || die "project mismatch: .env says '${envp:-none}', .install/state.json says '${sp}'; nothing was changed" "$EXIT_COLLISION"
+        [[ ! -e "${old}/.install/state.json" ]] \
+            || die "${old} still holds an install (this looks like a copy, not a move): two directories must not share project ${sp}. Remove or move that one first. Nothing was changed." "$EXIT_COLLISION"
+        require_docker
+        moved_check_containers "$sp" "$old" "$OP_REAL_DIR"
+
+        log_step "Adopt ${OP_REAL_DIR} (moved from ${old}, project ${sp})"
+        local scratch rel f rc data_old data_new
+        _OP_SCRATCH="$(mktemp -d)"
+        scratch="$_OP_SCRATCH"
+        local -a files=() changed=()
+        for rel in .env .install/managed.env docker-compose.source-roots.yml docker-compose.triton-cards.yml; do
+            [[ -f "${OP_REAL_DIR}/${rel}" ]] || continue
+            rc=0
+            moved_rewrite_file "${OP_REAL_DIR}/${rel}" "$old" "$OP_REAL_DIR" "${scratch}/${rel//\//_}" || rc=$?
+            case "$rc" in
+                0)
+                    files+=("$rel")
+                    changed+=("$rel")
+                    ;;
+                3) ;;
+                *) die "${rel} names ${old} in a way that cannot be rewritten without doubt (above); fix it by hand and adopt again. Nothing was changed." "$EXIT_COLLISION" ;;
+            esac
+        done
+        if [[ -f "${OP_REAL_DIR}/docker-compose.local.yml" ]] && grep -Fq -- "$old" "${OP_REAL_DIR}/docker-compose.local.yml"; then
+            die "docker-compose.local.yml is your own file and names ${old}: change it to ${OP_REAL_DIR}, then adopt again. Nothing was changed." "$EXIT_COLLISION"
+        fi
+        data_old="$(read_env_var "$ENV_FILE" OP_DATA_DIR || true)"
+        data_new="$data_old"
+        [[ ! -f "${scratch}/.env" ]] || data_new="$(read_env_var "${scratch}/.env" OP_DATA_DIR || true)"
+        moved_check_store_volume "$sp" "${data_new:+${data_new}/store}" "${data_old:+${data_old}/store}"
+
+        local f_changed
+        for f_changed in "${changed[@]:-}"; do
+            [[ -n "$f_changed" ]] || continue
+            echo "rewrites ${f_changed}: every ${old} becomes ${OP_REAL_DIR}, in $(diff --unchanged-line-format= --old-line-format= --new-line-format='%L' \
+                "${OP_REAL_DIR}/${f_changed}" "${scratch}/${f_changed//\//_}" | cut -d= -f1 | tr '\n' ' ')"
+        done
+        echo "state.json: install_dir ${old} -> ${OP_REAL_DIR}"
+        ((${#MOVED_STOPPED[@]})) && echo "removes the stopped containers: ${MOVED_STOPPED[*]}"
+        [[ -z "$MOVED_VOLUME" ]] || echo "re-creates the bind volume ${MOVED_VOLUME} (its folder ${data_new}/store keeps the data)"
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            echo "DRY: the files above are saved under .install/moved-from-<time>/, then rewritten; state.json last"
+            return 0
+        fi
+        if ((${#MOVED_STOPPED[@]})) || [[ -n "$MOVED_VOLUME" ]]; then
+            require_destructive_consent "Remove the stopped containers of ${sp}$([[ -n "$MOVED_VOLUME" ]] && echo " and re-create ${MOVED_VOLUME}")"
+        fi
+
+        local saved
+        saved="${OP_REAL_DIR}/.install/moved-from-$(date -u +%Y%m%dT%H%M%SZ)"
+        mkdir -p "$saved"
+        chmod 700 "$saved"
+        for rel in "${files[@]}" .install/state.json; do
+            [[ "$rel" == .install/state.json ]] && cp -p "$STATE_FILE" "${saved}/state.json" && continue
+            cp -p "${OP_REAL_DIR}/${rel}" "${saved}/$(basename "$rel")"
+        done
+        ((${#MOVED_STOPPED[@]})) && { docker rm "${MOVED_STOPPED[@]}" > /dev/null || die "could not remove the stopped containers; the files are unchanged (saved copies in ${saved})" "$EXIT_DOCKER"; }
+        [[ -z "$MOVED_VOLUME" ]] || docker volume rm "$MOVED_VOLUME" > /dev/null \
+            || die "could not remove volume ${MOVED_VOLUME}; the files are unchanged (saved copies in ${saved})" "$EXIT_DOCKER"
+        for rel in "${files[@]}"; do
+            f="${OP_REAL_DIR}/${rel}"
+            chmod --reference="$f" "${scratch}/${rel//\//_}"
+            mv -f "${scratch}/${rel//\//_}" "$f"
+        done
+        # state.json last: until it names this directory a repeated adopt redoes the idempotent steps above
+        local tmp
+        tmp="$(mktemp "${OP_REAL_DIR}/.install/state.XXXXXX")"
+        chmod 600 "$tmp"
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" =~ ^\ \ \"install_dir\":\  ]]; then
+                printf '  "install_dir": %s,\n' "$(_json_str "$OP_REAL_DIR")"
+            else
+                printf '%s\n' "$line"
+            fi
+        done < "$STATE_FILE" > "$tmp"
+        mv -f "$tmp" "$STATE_FILE"
+        log_success "adopted ${OP_REAL_DIR}; the originals are in ${saved}"
+        log_info "start it with: ./openprocessor start"
+    }
+
     # --- Install / repair ---
     # classify_install_dir -> DIR_STATE = fresh | owned | forced
     # owned: .install/state.json written by this installer for this very dir.
@@ -3742,7 +3943,7 @@ EOF
         if [[ -f "$STATE_FILE" ]]; then
             sd="$(state_get install_dir || true)"
             [[ "$sd" == "$OP_REAL_DIR" ]] \
-                || die "${OP_REAL_DIR}/.install/state.json records another install (${sd:-no dir}); refusing" "$EXIT_COLLISION"
+                || die "${OP_REAL_DIR}/.install/state.json records another install (${sd:-no dir}); refusing$(moved_state_says_moved "$sd" && echo ". $(moved_hint "$sd" "$OP_REAL_DIR")")" "$EXIT_COLLISION"
             DIR_STATE=owned
             return 0
         fi
@@ -4179,6 +4380,8 @@ EOF
         source "${OP_DIR}/scripts/lib/cropwright_access.sh"
         # shellcheck source=scripts/lib/data_dir.sh
         source "${OP_DIR}/scripts/lib/data_dir.sh"
+        # shellcheck source=scripts/lib/backup_nas.sh
+        source "${OP_DIR}/scripts/lib/backup_nas.sh"
         # shellcheck source=scripts/lib/bind_dirs.sh
         source "${OP_DIR}/scripts/lib/bind_dirs.sh"
         load_compose_files_lib "$OP_DIR"
@@ -4550,6 +4753,17 @@ EOF
             fi
         fi
 
+        # --- OP_BACKUP_NAS_DIR: the NAS share must be mounted before anything starts over it.
+        local nas_dir
+        nas_dir="$(backup_nas_value "$ENV_FILE")"
+        if [[ -n "$nas_dir" ]]; then
+            if [[ "$OP_DRY_RUN" == 1 ]]; then
+                echo "DRY: check that ${nas_dir} is a mounted share of its own (OP_BACKUP_NAS_DIR)"
+            else
+                backup_nas_require_mounted "$nas_dir" "$OP_DIR" || die "OP_BACKUP_NAS_DIR=${nas_dir} is not ready"
+            fi
+        fi
+
         # Commit: every check that can refuse has passed. From here the new configuration stays whatever
         # happens next (model setup and the start have their own repair path: --repair).
         _OP_UNDO_DIR=""
@@ -4708,11 +4922,14 @@ EOF
         GPU_PLAN_SUMMARY=""
         DIR_STATE=""
 
-        if [[ "$OP_ACTION" == uninstall || "$OP_ACTION" == rollback ]]; then
+        if [[ "$OP_ACTION" == uninstall || "$OP_ACTION" == rollback || "$OP_ACTION" == adopt ]]; then
             [[ -d "$OP_REAL_DIR" ]] || die "no install at ${OP_REAL_DIR}"
             OP_DIR="$OP_REAL_DIR"
             ENV_FILE="${OP_DIR}/.env"
             STATE_FILE="${OP_DIR}/.install/state.json"
+            if [[ "$OP_ACTION" == adopt && ! -f "$STATE_FILE" ]]; then
+                die "${OP_REAL_DIR} has no .install/state.json: not an installer-managed directory; nothing was changed" "$EXIT_COLLISION"
+            fi
         else
             # Decide ownership before anything is created or written.
             STATE_FILE="${OP_REAL_DIR}/.install/state.json"
@@ -4757,6 +4974,7 @@ EOF
             install | repair) do_install "$OP_ACTION" ;;
             uninstall) do_uninstall ;;
             rollback) do_rollback ;;
+            adopt) do_adopt ;;
         esac
     }
 

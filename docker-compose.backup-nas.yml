@@ -1,0 +1,25 @@
+# Opt-in overlay: a second backup place on a NAS (or any other disk) next to the default `local` one.
+# OP_BACKUP_NAS_DIR in .env is the absolute host folder of the NAS share, already mounted on this server
+# (fstab, systemd automount). `backup-worker`, the only runner of backups, sees it at /backup/nas; the CLI
+# and the installer add this file by themselves while OP_BACKUP_NAS_DIR is set
+# (scripts/lib/compose_files.sh), and refuse to start while the folder is not a mounted share of its own
+# (scripts/lib/backup_nas.sh), so a backup is never written into the empty folder of an unmounted share on
+# the install's own disk. Set it up with:
+#   ./openprocessor backup target add nas --repository /backup/nas/repository --create
+#
+# Long syntax with create_host_path: false: a missing folder is an error, never an empty folder made as root.
+# propagation: rslave: a share mounted on the host after this container started becomes visible in it.
+# Service volumes merge by container path. The home layout's merged `worker` has its own file
+# (docker-compose.home-backup-nas.yml).
+# https://docs.docker.com/reference/compose-file/services/#volumes
+# https://docs.docker.com/engine/storage/bind-mounts/#configure-bind-propagation
+
+services:
+  backup-worker:
+    volumes:
+      - type: bind
+        source: ${OP_BACKUP_NAS_DIR:?set OP_BACKUP_NAS_DIR to the absolute host path of the mounted NAS folder}
+        target: /backup/nas
+        bind:
+          create_host_path: false
+          propagation: rslave
