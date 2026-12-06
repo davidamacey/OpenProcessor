@@ -18,6 +18,10 @@
 # on a host you trust the application image's dependency stack on, and scope
 # OP_GPU_ARBITER_CONTAINERS to the smallest service list a deployment needs coordinated.
 #
+# Not for the home footprints: with OP_FOOTPRINT=tiny or small the home GPU sequencer (the model_idle_unload tick,
+# docs/design/deployment_profiles_plan.md section 6.4) serves GPU claims through service APIs and this worker, the API
+# and the beat refuse to start with OP_GPU_ARBITER_CONTAINERS set.
+#
 # Set OP_DOCKER_GID in .env (default 999): stat -c %g /var/run/docker.sock
 #
 # Usage:
@@ -61,6 +65,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The worker refuses to start on a home footprint (tiny, small): the home GPU sequencer serves claims there.
+      - OP_FOOTPRINT=${OP_FOOTPRINT:-standard}
       - OP_GPU_ARBITER_CONTAINERS=${OP_GPU_ARBITER_CONTAINERS:-}
       - OP_BAKEOFF_HOST_GPUS=${OP_BAKEOFF_HOST_GPUS:-}
     tmpfs:

@@ -33,9 +33,11 @@ logger = get_logger(__name__)
 def _preflight() -> None:
     """Refuse to start on a misconfiguration that would otherwise serve a broken store."""
     # Fail loudly on any retired env-var name before anything else initializes.
+    from src.config.gpu_arbiter import reject_arbiter_on_home_footprint
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    reject_arbiter_on_home_footprint()
 
     # Ingest, combine and project delete call the front and read the kept photos: both settings
     # are needed from the first request on, not from the first photo.

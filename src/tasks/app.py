@@ -10,6 +10,7 @@ from typing import Any
 
 from celery.signals import beat_init, setup_logging, worker_init, worker_process_shutdown
 
+from src.config.gpu_arbiter import reject_arbiter_on_home_footprint
 from src.config.queue import TaskQueues
 from src.config.retired_env import reject_retired_env
 from src.tasks import beat_lock, queue_hooks, queue_liveness, worker_metrics
@@ -130,6 +131,7 @@ def _require_front_settings() -> None:
 @worker_init.connect(weak=False)
 def _on_worker_init(**_: Any) -> None:
     reject_retired_env()
+    reject_arbiter_on_home_footprint()
     _require_current_schema(finishes_swap=not SWAP_QUEUES.isdisjoint(_consumed_queues()))
     _require_front_settings()
 
@@ -137,6 +139,7 @@ def _on_worker_init(**_: Any) -> None:
 @beat_init.connect(weak=False)
 def _on_beat_init(**_: Any) -> None:
     reject_retired_env()
+    reject_arbiter_on_home_footprint()
     _require_current_schema(finishes_swap=True)
 
 
