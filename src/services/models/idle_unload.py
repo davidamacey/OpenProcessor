@@ -52,9 +52,6 @@ BASE_MODELS: frozenset[str] = frozenset(
     }
 )
 
-#: The section of ``deployment_settings('vlm_paused_for_training')`` that holds the markers.
-MARKER_SECTION = 'model_residency'
-
 
 class IdleUnloadError(RuntimeError):
     """One or more unloads failed; ``failures`` maps each model to the server's answer."""
@@ -91,11 +88,11 @@ class Marker:
 
 
 def markers_from_json(raw: Any) -> dict[str, Marker]:
-    """The markers of a stored document section; an entry that does not parse is dropped, so the model
-    starts a new idle period (a wrong marker could only unload a model early, never keep one for ever)."""
-    section = raw.get(MARKER_SECTION) if isinstance(raw, dict) else None
+    """The markers of the stored document (``deployment_settings('triton_model_residency')``); an entry that
+    does not parse is dropped, so the model starts a new idle period (a wrong marker could only unload a model
+    early, never keep one for ever)."""
     markers: dict[str, Marker] = {}
-    for name, entry in section.items() if isinstance(section, dict) else ():
+    for name, entry in raw.items() if isinstance(raw, dict) else ():
         try:
             markers[str(name)] = Marker(float(entry['since']), int(entry['count']))
         except (KeyError, TypeError, ValueError):

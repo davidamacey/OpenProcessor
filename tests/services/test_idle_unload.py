@@ -216,7 +216,7 @@ def test_statistics_are_summed_over_versions_and_read_as_numbers_or_strings() ->
 
 
 def test_a_marker_that_does_not_parse_is_dropped_not_trusted() -> None:
-    raw = {rules.MARKER_SECTION: {'a': {'since': 5.0, 'count': 1}, 'b': {'since': 'x'}, 'c': 3}}
+    raw = {'a': {'since': 5.0, 'count': 1}, 'b': {'since': 'x'}, 'c': 3}
     assert rules.markers_from_json(raw) == {'a': Marker(5.0, 1)}
     assert rules.markers_from_json(None) == {}
 

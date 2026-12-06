@@ -2,9 +2,9 @@
 
 Scheduled every 60 s only under ``OP_TRITON_ON_DEMAND=true`` with ``OP_TRITON_IDLE_UNLOAD_S`` above 0
 (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
-them to Triton's HTTP API and to the marker, a section of ``deployment_settings('vlm_paused_for_training')``
-(the one GPU document, a section per writer: ``src/domain/gpu_arbiter_state.py``), under the
-``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a pass together.
+them to Triton's HTTP API and to the marker, ``deployment_settings('triton_model_residency')``
+(``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
+pass together.
 
 ``OP_TRITON_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
@@ -18,7 +18,7 @@ from typing import Any
 from src.clients import model_residency
 from src.config.advisory_locks import MODEL_IDLE_UNLOAD
 from src.core.logging import get_logger
-from src.db.repos import gpu_arbiter as repo
+from src.db.repos import model_residency as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.services.models import idle_unload as rules
 from src.services.models.triton_control import TritonControlService
@@ -50,7 +50,7 @@ class _Triton:
 
 
 class _DatabaseMarkers:
-    """The markers as a section of the GPU document; an empty set removes the section."""
+    """The markers as the one document of their own key (an empty set is stored as ``{}``)."""
 
     async def read(self) -> dict[str, rules.Marker]:
         async with (
@@ -65,11 +65,8 @@ class _DatabaseMarkers:
             async_session_factory()() as session,
             deployment_tx(session, 'model idle unload write'),
         ):
-            if markers:
-                body = {name: m.to_json() for name, m in markers.items()}
-                await session.run_sync(lambda s: repo.set_section(s, rules.MARKER_SECTION, body))
-            else:
-                await session.run_sync(lambda s: repo.drop_section(s, rules.MARKER_SECTION))
+            body = {name: m.to_json() for name, m in markers.items()}
+            await session.run_sync(lambda s: repo.write_value(s, body))
 
 
 async def tick() -> dict[str, Any]:

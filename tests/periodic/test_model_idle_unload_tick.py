@@ -1,7 +1,7 @@
 """``op.periodic.model_idle_unload``: the tick on a real database, with a fake Triton.
 
-The marker is a section of ``deployment_settings('vlm_paused_for_training')``; the arbiter's own section
-of that document is never touched. Pending wave run (needs the database fixture).
+The marker is ``deployment_settings('triton_model_residency')``; the GPU arbiter's document is never touched.
+Pending wave run (needs the database fixture).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fixtures.job_rows import sql
 
+from src.db.repos import model_residency as repo
 from src.domain import gpu_arbiter_state as state
 from src.services.models import idle_unload as rules
 from src.services.periodic import model_idle_unload
@@ -43,7 +44,7 @@ class FakeTriton:
 
 @pytest.fixture
 def world(pg, monkeypatch: pytest.MonkeyPatch):
-    sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', state.KEY)
+    sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', repo.KEY)
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_TRITON_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '300')
@@ -54,8 +55,8 @@ def world(pg, monkeypatch: pytest.MonkeyPatch):
     return pg, clock
 
 
-def document(pg) -> dict[str, Any] | None:
-    rows = sql(pg, 'SELECT value FROM deployment_settings WHERE key = %s', state.KEY)
+def document(pg, key: str = repo.KEY) -> dict[str, Any] | None:
+    rows = sql(pg, 'SELECT value FROM deployment_settings WHERE key = %s', key)
     return rows[0][0] if rows else None
 
 
@@ -73,7 +74,7 @@ def test_the_first_pass_records_when_the_model_was_first_seen_and_unloads_nothin
     assert result == {'unloaded': [], 'kept': [OCR]}
     stored = document(pg)
     assert stored is not None
-    assert stored[rules.MARKER_SECTION][OCR]['since'] == NOW
+    assert stored[OCR]['since'] == NOW
 
 
 def test_a_model_idle_past_the_limit_is_unloaded_and_its_marker_removed(world) -> None:
@@ -85,7 +86,7 @@ def test_a_model_idle_past_the_limit_is_unloaded_and_its_marker_removed(world) -
 
     assert result['unloaded'] == [OCR]
     assert FakeTriton.unloaded == [OCR]
-    assert rules.MARKER_SECTION not in (document(pg) or {})
+    assert document(pg) == {}
 
 
 def test_the_arbiters_own_section_is_left_alone(world) -> None:
@@ -101,7 +102,7 @@ def test_the_arbiters_own_section_is_left_alone(world) -> None:
     clock[0] = NOW + 301
     tick()
 
-    assert document(pg) == {'arbiter': {'claims': ['j1']}}
+    assert document(pg, state.KEY) == {'arbiter': {'claims': ['j1']}}
 
 
 def test_an_unload_that_fails_fails_the_tick(world) -> None:

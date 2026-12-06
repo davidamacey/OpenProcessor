@@ -107,6 +107,17 @@ the moment its model is unloaded, so a call that fails because of it is run once
 again (a second failure fails the call). `/ready` stays green across an unload, because an unloaded model counts as
 loadable.
 
+Why the retry is keyed on a loaded model and not on a status code: Triton answers an inference request for a model
+with no READY version with `NOT_FOUND` ("has no available versions", `model_lifecycle.cc` in Triton's core
+repository), and the frame engine reports a `NOT_FOUND` from the model server as a failed branch of its answer, not as
+the gRPC `UNAVAILABLE` it keeps for an unreachable server. So the call site cannot tell an unload from any other branch
+failure by the status. It retries only when the call failed and the plan's models are checked and one of them was not
+READY and has just been loaded; a photo that fails for any other reason fails once, as before.
+
+The load marker (when a pass first saw each model loaded, and its count at the last pass) is the one document
+`deployment_settings('triton_model_residency')`, written by the tick only when an entry is new, removed or its count
+changed. A Triton restart or a model unloaded by hand drops the model from the READY list, and its entry with it.
+
 An unload that Triton refuses is not hidden: the tick fails, with the model named in the task's error. With
 `OP_TRITON_ON_DEMAND=true` and no `OP_TRITON_PRELOAD`, the tick does nothing and logs
 `model_idle_unload_refused`: without the list it cannot tell the models you want resident from the ones a footprint
