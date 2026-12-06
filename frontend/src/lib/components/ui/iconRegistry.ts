@@ -41,6 +41,7 @@ import Layers2 from '@lucide/svelte/icons/layers-2';
 import ListRestart from '@lucide/svelte/icons/list-restart';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 import Lock from '@lucide/svelte/icons/lock';
+import LogOut from '@lucide/svelte/icons/log-out';
 import LockOpen from '@lucide/svelte/icons/lock-open';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import Maximize from '@lucide/svelte/icons/maximize';
@@ -173,6 +174,7 @@ export const ICONS = {
   'list-restart': ListRestart,
   'loader-circle': LoaderCircle,
   lock: Lock,
+  'log-out': LogOut,
   unlock: LockOpen,
   audit: ScrollText,
   users: UserCog,

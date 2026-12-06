@@ -16,7 +16,6 @@
   import IngestPolicyPreviewPanel from '$lib/components/detector/IngestPolicyPreviewPanel.svelte';
   import { IngestProfilePicker as ProfilePickerCtl } from '$lib/detector/ingestProfilePickerController.svelte';
   import { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
-  import { backTo } from '$lib/projectPaths';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -56,7 +55,6 @@
   <PageHeader
     title="Ingest policy"
     description="Which detections an ingest keeps, and which of those get a vector. The policy changes only future ingests; embed detections already stored from the dashboard."
-    back={backTo('/settings')}
   />
 
   {#if editor.loadError}

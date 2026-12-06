@@ -16,7 +16,7 @@ vi.mock('$app/state', () => ({
   updated: { current: false },
   navigating: { to: null },
 }));
-vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock('$lib/sse', () => ({
   subscribeGlobalEvents: vi.fn(() => ({ close: vi.fn() })),
 }));

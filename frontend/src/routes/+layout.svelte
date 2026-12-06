@@ -10,7 +10,7 @@
   import '@fontsource-variable/inter';
   import '@fontsource-variable/jetbrains-mono';
   import '../app.css';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { updated } from '$app/state';
   import { onMount, type Snippet } from 'svelte';
@@ -22,6 +22,7 @@
   import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
   import { noteNavigation } from '$lib/navigation/historyBack';
   import { screenTitle } from '$lib/navigation/screenTitle';
+  import { noteHubNavigation, settleHubOrigin } from '$lib/settings/hubOrigin';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
   import { maintenance } from '$stores/maintenance.svelte';
@@ -37,7 +38,11 @@
   }
   let { children, data }: Props = $props();
 
-  afterNavigate(({ from }) => noteNavigation(from));
+  afterNavigate(({ from, to }) => {
+    noteNavigation(from);
+    settleHubOrigin(to?.url ?? null);
+  });
+  beforeNavigate(({ from, to }) => noteHubNavigation(from?.url ?? null, to?.url ?? null));
 
   // The page shell in app.html says "Loading" until the first load answers; the app takes over.
   onMount(() => document.getElementById('boot-splash')?.remove());

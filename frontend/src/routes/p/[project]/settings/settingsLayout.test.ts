@@ -18,6 +18,7 @@ vi.mock('$lib/projectPaths', async () => {
 });
 
 const { default: Layout } = await import('./+layout.svelte');
+const { projectsStore } = await import('$stores/projects.svelte');
 const { packsAvailability } = await import('$lib/packs/packsAvailability.svelte');
 const { profilesAvailability } =
   await import('$lib/profiles/profilesAvailability.svelte');
@@ -57,8 +58,10 @@ const names = (el: HTMLElement) =>
 
 beforeEach(() => {
   state.page.url = new URL('http://x/p/demo/settings');
+  projectsStore.current = { slug: 'demo', kind: 'workspace' } as never;
 });
 afterEach(() => {
+  projectsStore.reset();
   vi.unstubAllGlobals();
   for (const s of stores) s.reset();
 });
