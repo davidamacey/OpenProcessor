@@ -1135,6 +1135,15 @@ def test_segmenter_ships_the_sam_license_text() -> None:
     ), 'the segmenter stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
 
 
+def test_api_ships_the_license_and_notices_the_about_routes_serve() -> None:
+    # GET /curation/about/license and /about/notices read LICENSE and ATTRIBUTION.md (src/services/about.py);
+    # AGPL section 13 offers the source to network users, so the running API must carry both files.
+    copies = [rest for kind, rest in _named_stages()['api'] if kind == 'COPY']
+    assert any('LICENSE' in c.split() and 'ATTRIBUTION.md' in c.split() for c in copies), (
+        'the api stage must copy LICENSE and ATTRIBUTION.md next to VERSION'
+    )
+
+
 def test_segmenter_keeps_a_c_compiler_for_torch_compile() -> None:
     # SEGMENTER_COMPILE=1: inductor builds C extensions on the first call.
     assert {'gcc', 'g++'} <= _apt_packages('segmenter')

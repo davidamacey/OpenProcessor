@@ -772,7 +772,8 @@ COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/api_auth_httpx.
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/footprint.sh scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
      scripts/lib/trt_engine_batch.tsv scripts/lib/ffmpeg_run.py ./scripts/lib/
-COPY --chown=appuser:appuser VERSION ./VERSION
+# GET /curation/about/license and /about/notices serve these two files (src/services/about.py).
+COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # docker-compose.yml is deploy-safe (no bind mount of ./examples), so the examples are baked in
 # or every OP_REGION_PROFILE_PATH example under /app/examples 404s in an installed
