@@ -71,8 +71,15 @@ def ssim_argv(a: Path, b: Path, stats_file: Path) -> list[str]:
     """SSIM of two pictures, both scaled to one fixed box so the sizes agree. ``scale=W:-2`` is not enough: it
     rounds each height from its own aspect, so a 360x203 poster and a 360x202 frame came out 360x204 and
     360x202 and the ``ssim`` filter refused them (ffmpeg exit 234, build w26). Both get the same stretch, so
-    the score still compares like with like."""
-    box = f'scale={POSTER_WIDTH_PX}:{POSTER_WIDTH_PX}'
+    the score still compares like with like.
+
+    Both are also converted to limited-range ``yuv444p`` (``scale`` ``out_range=tv``,
+    https://ffmpeg.org/ffmpeg-filters.html#scale-1): the ``ssim`` filter
+    (https://ffmpeg.org/ffmpeg-filters.html#ssim) compares raw samples and a poster (full-range JPEG) and a
+    frame (RGB PNG) otherwise reach it in whatever range each side was negotiated to. In full range a dark
+    picture sits at the bottom of the scale and its small differences weigh most: the same pixels scored
+    0.93 against themselves, and real posters whose frames matched 0.84 (build w32)."""
+    box = f'scale={POSTER_WIDTH_PX}:{POSTER_WIDTH_PX}:out_range=tv,format=yuv444p'
     graph = f'[0:v]{box}[a];[1:v]{box}[b];[a][b]ssim=stats_file={stats_file}'
     return ['-i', str(a), '-i', str(b), '-lavfi', graph, '-f', 'null', '-']
 
