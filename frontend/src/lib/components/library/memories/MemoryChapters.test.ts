@@ -57,7 +57,15 @@ describe('MemoryChapters', () => {
       end_s: 79,
       why: 'highlight' as const,
       why_words: 'The best part of the video.',
-      frame_url: '/curation/projects/holiday/library/videos/v1/frame?t_s=71.0',
+      frame: {
+        sheet_url: '/curation/projects/holiday/library/videos/v1/storyboard/0.jpg',
+        x: 0,
+        y: 0,
+        w: 160,
+        h: 90,
+        sheet_w: 1600,
+        sheet_h: 900,
+      },
     };
     const el = mountUi(MemoryChapters, {
       memory: {
@@ -85,9 +93,10 @@ describe('MemoryChapters', () => {
     expect(new URL(video!.getAttribute('href')!, 'http://x').searchParams.get('t')).toBe(
       '71',
     );
-    expect(video!.querySelector('img')!.getAttribute('src')).toContain(
-      '/videos/v1/frame?t_s=71.0',
-    );
+    expect(video!.querySelector('img')).toBeNull();
+    expect(
+      video!.querySelector('[data-testid="frame-tile"] > span')!.getAttribute('style'),
+    ).toContain('/videos/v1/storyboard/0.jpg');
     expect(video!.querySelector('[data-testid="tile-moment"]')!.textContent).toContain(
       '1:11',
     );

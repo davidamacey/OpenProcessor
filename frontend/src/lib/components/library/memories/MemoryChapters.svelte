@@ -4,6 +4,7 @@
    * in the viewer; a video opens at its highlight, with that frame and its time shown) and the cover marked, as the server serves them.
    */
   import { resolve } from '$app/paths';
+  import FrameTileView from '$components/library/FrameTileView.svelte';
   import MomentBadge from '$components/library/MomentBadge.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -44,12 +45,19 @@
               data-testid="chapter-photo"
               data-image-id={photo.image_id}
             >
-              <img
-                src={resolveApiUrl(photo.moment?.frame_url ?? photo.thumbnail_url)}
-                alt={photo.alt}
-                loading="lazy"
-                class="aspect-square w-full bg-surface-2 object-cover"
-              />
+              {#if photo.moment?.frame}
+                <FrameTileView
+                  frame={photo.moment.frame}
+                  class="aspect-square w-full bg-surface-2"
+                />
+              {:else}
+                <img
+                  src={resolveApiUrl(photo.thumbnail_url)}
+                  alt={photo.alt}
+                  loading="lazy"
+                  class="aspect-square w-full bg-surface-2 object-cover"
+                />
+              {/if}
               {#if photo.moment}<MomentBadge moment={photo.moment} />{/if}
             </a>
             {#if photo.role === 'cover'}

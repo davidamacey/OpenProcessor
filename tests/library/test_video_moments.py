@@ -21,7 +21,7 @@ from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.domain.video_words import MOMENT_WHY_WORDS
 from src.domain.wire_ids import to_wire
 from src.services.library import search
-from src.services.library.video import moments, objects
+from src.services.library.video import moments, objects, storyboard_files
 from src.services.library.video.moments import Arm, Span
 
 
@@ -195,9 +195,46 @@ def test_a_moment_is_served_with_its_words_and_clock() -> None:
     )
 
 
-def test_a_moment_serves_the_frame_of_its_second() -> None:
-    wire = moments.wire(Span('text', 61.2, 60.0, 64.0, 1.0), 'abc')
-    assert wire.frame_url == f'{project_api_base()}/library/videos/abc/frame?t_s=61.2'
+def test_a_moment_serves_the_storyboard_tile_of_its_second() -> None:
+    grid = storyboard_files.Layout(2.0, 160, 90, 123)
+    wire = moments.wire(moments.framed(Span('text', 61.2, 60.0, 64.0, 1.0), grid), 'abc')
+    assert wire.frame is not None
+    assert wire.frame.sheet_url == f'{project_api_base()}/library/videos/abc/storyboard/0.jpg'
+    # tile 30 of sheet 0: column 0 of row 3
+    assert (wire.frame.x, wire.frame.y, wire.frame.w, wire.frame.h) == (0, 270, 160, 90)
+    assert (wire.frame.sheet_w, wire.frame.sheet_h) == (1600, 900)
+
+
+def test_a_moment_of_a_video_with_no_storyboard_carries_no_tile() -> None:
+    span = Span('text', 61.2, 60.0, 64.0, 1.0)
+    assert moments.framed(span, None) is span
+    assert moments.wire(span, 'abc').frame is None
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_spans_is_framed_by_one_read_of_the_recorded_storyboards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[Any] = []
+
+    async def stored(_session: Any, _project: Any, keys: Any) -> dict[int, Any]:
+        asked.append(list(keys))
+        return {
+            7: {
+                'interval_s': 2.0,
+                'tile_w': 160,
+                'tile_h': 90,
+                'tiles': 123,
+                'sheets': ['a', 'b'],
+            }
+        }
+
+    monkeypatch.setattr(moments.library_video_reads, 'storyboards_by_photo_keys', stored)
+    spans = {7: Span('text', 205.0, 204.0, 206.0, 1.0), 8: Span('text', 5.0, 4.0, 6.0, 1.0)}
+    framed = await moments.framed_by_key(SESSION, uuid.uuid4(), spans)
+    assert asked == [[7, 8]]
+    assert framed[7].tile == storyboard_files.Tile(1, 320, 0, 160, 90, 1600, 900)
+    assert framed[8].tile is None
 
 
 @pytest.mark.asyncio
@@ -390,9 +427,7 @@ async def test_the_moments_route_service_answers_the_spans_of_a_visible_video(
     assert found is not None
     assert found.image_id == to_wire(image_id)
     assert [(m.why, m.t_s) for m in found.moments] == [('text', 10.0)]
-    assert found.moments[0].frame_url.startswith(
-        f'{project_api_base()}/library/videos/{to_wire(image_id)}/frame'
-    )
+    assert found.moments[0].frame is None, 'a video with no storyboard shows its poster'
     assert found.note == ''
 
 

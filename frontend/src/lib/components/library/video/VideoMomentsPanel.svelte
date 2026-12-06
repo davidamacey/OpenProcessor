@@ -4,11 +4,11 @@
    * reason (what is in the picture, text shown, words in the captions) of each. Pressing one moves
    * the player there. The first moment is handed to the caller, so the player can open at it.
    */
+  import FrameTileView from '$components/library/FrameTileView.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { VideoMoments } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
   import { getVideoMoments } from '$lib/api_libraryVideo';
 
   interface Props {
@@ -75,13 +75,12 @@
             data-t={m.t_s}
             onclick={() => onseek(m.t_s)}
           >
-            <img
-              src={resolveApiUrl(m.frame_url)}
-              alt=""
-              loading="lazy"
-              class="aspect-video h-10 shrink-0 rounded-chip bg-surface-2 object-cover"
+            <span
+              class="aspect-video h-10 shrink-0 overflow-hidden rounded-chip bg-surface-2"
               data-testid="video-moment-still"
-            />
+            >
+              {#if m.frame}<FrameTileView frame={m.frame} class="size-full" />{/if}
+            </span>
             <Icon name="play" size={14} class="shrink-0 text-fg-2" />
             <span class="w-14 shrink-0 text-body text-fg-1 tabular-nums">
               {m.time_words}

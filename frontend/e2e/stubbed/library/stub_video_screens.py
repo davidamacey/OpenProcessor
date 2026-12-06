@@ -156,8 +156,8 @@ that opens at the hit's second proves it used the hit and not the first listed m
 
 
 def serve_video_search_hit(stub: Any) -> dict[str, list]:
-    """The search results are one video hit with its moment at `HIT_T_S` and the still of that frame; the
-    viewer of the video lists a first moment at 1 s. Returns the frame requests."""
+    """The search results are one video hit with its moment at `HIT_T_S` and the storyboard tile of that frame; the
+    viewer of the video lists a first moment at 1 s. Returns the sheet requests."""
     from stub_places_search import _counted, search_tile
 
     serve_video_viewer(stub, moments=True)
@@ -173,13 +173,13 @@ def serve_video_search_hit(stub: Any) -> dict[str, list]:
             note='',
         ),
     )
-    asked: dict[str, list] = {'frame': []}
+    asked: dict[str, list] = {'sheet': []}
 
-    def frame(request: Any, _m: Any) -> tuple[int, bytes, str]:
-        asked['frame'].append(request.url)
+    def sheet(request: Any, _m: Any) -> tuple[int, bytes, str]:
+        asked['sheet'].append(request.url)
         return 200, TRANSPARENT_GIF, 'image/gif'
 
-    stub.on('GET', rf'/library/videos/{VIDEO_ID}/frame$', frame)
+    stub.on('GET', rf'/library/videos/{VIDEO_ID}/storyboard/0\.jpg$', sheet)
     moment = library_model(
         'VideoMoment',
         t_s=HIT_T_S,
@@ -188,7 +188,16 @@ def serve_video_search_hit(stub: Any) -> dict[str, list]:
         end_s=5.0,
         why='text',
         why_words='Words shown in the picture match.',
-        frame_url=f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}/frame?t_s={HIT_T_S}',
+        frame=library_model(
+            'FrameTile',
+            sheet_url=f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}/storyboard/0.jpg',
+            x=160,
+            y=0,
+            w=160,
+            h=90,
+            sheet_w=1600,
+            sheet_h=900,
+        ),
     )
     hit = {
         **search_tile(0),

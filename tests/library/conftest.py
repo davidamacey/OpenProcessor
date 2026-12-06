@@ -11,6 +11,7 @@ from _exclusion_worlds import make_world
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, new_project_record
+from src.db.repos import library_video_reads
 
 
 if TYPE_CHECKING:
@@ -25,6 +26,17 @@ if TYPE_CHECKING:
 def _no_real_broker(broker: FakeProducer) -> None:
     """A photo erase ends by starting ``library_render_sweep``; the recording fake takes that
     message so no test of this directory reaches a broker."""
+
+
+@pytest.fixture(autouse=True)
+def _no_storyboards(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A moment is framed from the storyboards of its videos; the offline tests hold none unless one
+    replaces this read."""
+
+    async def none(*_a: Any, **_k: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(library_video_reads, 'storyboards_by_photo_keys', none)
 
 
 @pytest.fixture

@@ -14,23 +14,18 @@ built from what is on disk, never from what the job meant to write.
 
 from __future__ import annotations
 
-import asyncio
-import io
 import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from PIL import Image
-
-from src.clients.storage.roots import build_rooted_store
-from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads
 from src.db.session import project_tx
 from src.domain.video_analysis import (
     STORYBOARD_EVERY_S,
     STORYBOARD_MAX_TILES,
     STORYBOARD_SHEET_COLUMNS,
+    STORYBOARD_SHEET_ROWS,
     STORYBOARD_SHEET_TILES,
     STORYBOARD_TILE_WIDTH_PX,
 )
@@ -41,7 +36,6 @@ from src.services.library.video.prepared_files import file_answer
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
-    from typing import BinaryIO
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -185,35 +179,30 @@ async def sheet(found: Storyboard, name: str) -> PreparedFile | None:
     return None if key is None else await file_answer(key)
 
 
-FRAME_MIME: Final = 'image/jpeg'
-FRAME_QUALITY: Final = 85
+@dataclass(frozen=True)
+class Tile:
+    """Where the still of one second is: its sheet's number, its rectangle on the sheet and the sheet's
+    size (the job packs ``STORYBOARD_SHEET_COLUMNS`` by ``STORYBOARD_SHEET_ROWS`` tiles, padded when the last
+    sheet holds fewer), so a client shows the still by placing the sheet behind a window the size of a tile."""
+
+    sheet: int
+    x: int
+    y: int
+    w: int
+    h: int
+    sheet_w: int
+    sheet_h: int
 
 
-def cut_tile(sheet_file: BinaryIO, box: tuple[int, int, int, int]) -> bytes:
-    """The rectangle ``box`` of the JPEG sheet in ``sheet_file`` as a JPEG of its own."""
-    with Image.open(sheet_file) as image:
-        out = io.BytesIO()
-        image.convert('RGB').crop(box).save(out, 'JPEG', quality=FRAME_QUALITY)
-    return out.getvalue()
-
-
-async def cut_from_store(key: str, box: tuple[int, int, int, int]) -> bytes:
-    """:func:`cut_tile` of the sheet stored under ``key`` (read and decoded off the event loop)."""
-
-    def work() -> bytes:
-        with build_rooted_store(storage_root_paths()).open_read(key) as sheet_file:
-            return cut_tile(sheet_file, box)
-
-    return await asyncio.to_thread(work)
-
-
-async def frame(found: Storyboard, t_s: float) -> bytes | None:
-    """The still of second ``t_s``: the storyboard tile that covers it as a JPEG, or ``None`` when the video
-    has no storyboard (yet) or its sheet is gone (the route then serves the poster)."""
-    if found.grid is None:
-        return None
-    number, box = tile_at(found.grid, t_s)
-    where = await sheet(found, f'{number}.jpg')
-    if where is None or where.key is None:
-        return None
-    return await cut_from_store(where.key, box)
+def tile_of(grid: Layout, t_s: float) -> Tile:
+    """The :class:`Tile` that covers second ``t_s``."""
+    number, (left, top, right, bottom) = tile_at(grid, t_s)
+    return Tile(
+        number,
+        left,
+        top,
+        right - left,
+        bottom - top,
+        STORYBOARD_SHEET_COLUMNS * grid.tile_w,
+        STORYBOARD_SHEET_ROWS * grid.tile_h,
+    )

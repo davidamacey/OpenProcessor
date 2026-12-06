@@ -1561,6 +1561,16 @@ export interface ForgetResponse {
   job_id: string | null;
 }
 
+export interface FrameTile {
+  sheet_url: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  sheet_w: number;
+  sheet_h: number;
+}
+
 export interface GeoBox {
   west: number;
   south: number;
@@ -5429,7 +5439,7 @@ export interface VideoMoment {
   end_s: number;
   why: string;
   why_words: string;
-  frame_url: string;
+  frame: FrameTile | null;
 }
 
 export interface VideoMoments {

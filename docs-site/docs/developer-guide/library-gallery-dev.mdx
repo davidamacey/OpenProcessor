@@ -24,8 +24,8 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
 |---|---|
 | Photos | `GET {L}` (list), `GET {L}/photos/{image_id}`, `GET {L}/photos/{image_id}/preview`, `GET {L}/photos/{image_id}/files/{role}`, `GET {L}/photos/{image_id}/neighbours`, `GET {L}/photos/by_content/{image_id}` |
 | Timeline | `GET {L}/timeline/buckets`, `GET {L}/timeline/photos`, `GET {L}/timeline/locate` |
-| Search | `GET {L}/search`, `GET {L}/search/suggest`, `GET {L}/facets`. A video hit carries `moment` (`t_s`, `time_words`, `why_words`, `frame_url`): the viewer opens at `?t=<t_s>` |
-| Video moments | `GET {L}/videos/{image_id}/moments?q=` (every matching span); `GET {L}/videos/{image_id}/frame?t_s=` (the scrubbing tile that covers the second as a JPEG; a 307 to the poster while the video has no previews). A video is addressed by its 32-digit `image_id` |
+| Search | `GET {L}/search`, `GET {L}/search/suggest`, `GET {L}/facets`. A video hit carries `moment` (`t_s`, `time_words`, `why_words`, `frame`): the viewer opens at `?t=<t_s>`; `frame` is the storyboard tile of that second (`sheet_url`, the rectangle `x`, `y`, `w`, `h` and the sheet's size `sheet_w`, `sheet_h`, in pixels), null while the video has no previews |
+| Video moments | `GET {L}/videos/{image_id}/moments?q=` (every matching span). A video is addressed by its 32-digit `image_id` |
 | Albums | `GET`/`POST {L}/albums`; `GET`/`PATCH`/`DELETE {L}/albums/{album_id}`; `GET`/`POST {L}/albums/{album_id}/photos`; `POST {L}/albums/{album_id}/photos/remove`; `POST {L}/albums/{album_id}/photos/reorder` |
 | Smart albums | `GET`/`POST {L}/smart_albums`; `POST {L}/smart_albums/preview`; `GET`/`PUT`/`DELETE {L}/smart_albums/{smart_album_id}`; `GET {L}/smart_albums/{smart_album_id}/photos`; the rule grammar: `GET {L}/rules/schema` |
 | Places | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`, `GET {L}/map/routes` (tracks as lines, videos as markers); GPX tracks under `{L}/tracks` |

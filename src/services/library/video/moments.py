@@ -22,18 +22,23 @@ smart album gives none. A video that no arm placed gets its object span after th
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.queries.library_filter.objects import LibraryScope
-from src.db.repos import video_moment_reads as reads, video_object_reads as object_reads
+from src.db.repos import (
+    library_video_reads,
+    video_moment_reads as reads,
+    video_object_reads as object_reads,
+)
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S, shown_span
 from src.domain.video_words import MOMENT_WHY_WORDS, format_duration
+from src.schemas.curation.library_moment import FrameTile
 from src.schemas.curation.library_video_analysis import MAX_SPANS_PER_VIDEO, VideoMoment
-from src.services.library.video import objects
+from src.services.library.video import objects, storyboard_files
 from src.services.vector_index.search import search_space
 
 
@@ -67,13 +72,15 @@ sample leaves."""
 @dataclass(frozen=True)
 class Span:
     """One stretch of a video that matched: where the player opens, its bounds, why, and a strength for
-    ordering within the arm (the cosine, the number of frames, or the rank of the words)."""
+    ordering within the arm (the cosine, the number of frames, or the rank of the words), and the storyboard
+    tile that shows its second (``None`` until :func:`framed`, or for a video with no storyboard yet)."""
 
     why: str
     t_s: float
     start_s: float
     end_s: float
     strength: float
+    tile: storyboard_files.Tile | None = None
 
 
 @dataclass
@@ -271,13 +278,38 @@ def pick(arms: Sequence[Arm]) -> dict[int, Span]:
     return {key: found[3] for key, found in chosen.items()}
 
 
-def frame_url(image_id: str, t_s: float) -> str:
-    """Where the still of the frame at ``t_s`` of the video ``image_id`` is served."""
-    return f'{project_api_base()}/library/videos/{image_id}/frame?t_s={t_s}'
+async def storyboards(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, storyboard_files.Layout]:
+    """The tile grid of each video of ``photo_keys`` that has a recorded storyboard. One read."""
+    stored = await library_video_reads.storyboards_by_photo_keys(session, project_id, photo_keys)
+    found = ((key, storyboard_files.recorded(value)) for key, value in stored.items())
+    return {key: grid[0] for key, grid in found if grid is not None}
+
+
+def framed(span: Span, grid: storyboard_files.Layout | None) -> Span:
+    """``span`` with the storyboard tile of its second (as is for a video with no storyboard)."""
+    return span if grid is None else replace(span, tile=storyboard_files.tile_of(grid, span.t_s))
+
+
+async def framed_by_key(
+    session: AsyncSession, project_id: uuid.UUID, spans: Mapping[int, Span]
+) -> dict[int, Span]:
+    """The spans of a page of videos (by photo key) with their tiles: one read for the page."""
+    if not spans:
+        return {}
+    grids = await storyboards(session, project_id, list(spans))
+    return {key: framed(span, grids.get(key)) for key, span in spans.items()}
+
+
+def sheet_url(image_id: str, sheet: int) -> str:
+    """Where sheet ``sheet`` of the storyboard of the video ``image_id`` is served."""
+    return f'{project_api_base()}/library/videos/{image_id}/storyboard/{sheet}.jpg'
 
 
 def wire(span: Span, image_id: str) -> VideoMoment:
     """A span of the video ``image_id`` as the wire serves it."""
+    tile = span.tile
     return VideoMoment(
         t_s=span.t_s,
         time_words=format_duration(span.t_s),
@@ -285,7 +317,17 @@ def wire(span: Span, image_id: str) -> VideoMoment:
         end_s=span.end_s,
         why=span.why,
         why_words=MOMENT_WHY_WORDS[span.why],
-        frame_url=frame_url(image_id, span.t_s),
+        frame=None
+        if tile is None
+        else FrameTile(
+            sheet_url=sheet_url(image_id, tile.sheet),
+            x=tile.x,
+            y=tile.y,
+            w=tile.w,
+            h=tile.h,
+            sheet_w=tile.sheet_w,
+            sheet_h=tile.sheet_h,
+        ),
     )
 
 

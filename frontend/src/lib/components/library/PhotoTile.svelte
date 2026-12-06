@@ -19,6 +19,7 @@
    * its poster exists the tile shows a video mark in place of a broken picture.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
+  import FrameTileView from '$components/library/FrameTileView.svelte';
   import MomentBadge from '$components/library/MomentBadge.svelte';
   import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
   import type { PlaybackController } from '$components/library/video/playbackController.svelte';
@@ -59,12 +60,8 @@
   $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const moment = $derived(photo.moment ?? null);
-  // A search hit shows the still of the frame it matched (served); every other tile its picture set.
-  const picture = $derived(
-    moment
-      ? { src: resolveApiUrl(moment.frame_url), srcset: undefined, sizes: undefined }
-      : pictureSet(photo.thumbnail_url, photo.aspect, box.width),
-  );
+  // A video found at a moment shows the storyboard tile of that second over its poster.
+  const picture = $derived(pictureSet(photo.thumbnail_url, photo.aspect, box.width));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
   const isVideo = $derived(photo.media_kind === 'video');
@@ -139,6 +136,9 @@
       }}
       onerror={() => (pending = isVideo)}
     />
+    {#if moment?.frame}
+      <FrameTileView frame={moment.frame} class="absolute inset-0" />
+    {/if}
     {#if pending}
       <span
         class="pointer-events-none absolute inset-0 flex items-center justify-center text-fg-3"

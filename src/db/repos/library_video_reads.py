@@ -97,6 +97,23 @@ async def facts_by_photo_keys(
     return {row.photo_key: facts_of_row(row._mapping) for row in rows}
 
 
+async def storyboards_by_photo_keys(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, Any]:
+    """The recorded storyboard of each video among ``photo_keys`` that has one, by photo key (a video the job
+    has not reached has no entry)."""
+    rows = (
+        await session.execute(
+            text(
+                'SELECT v.photo_key, v.storyboard FROM library_videos v '
+                'WHERE v.project_id = :project AND v.photo_key = ANY(:keys) AND v.storyboard IS NOT NULL'
+            ),
+            {'project': project_id, 'keys': list(photo_keys)},
+        )
+    ).all()
+    return {row.photo_key: row.storyboard for row in rows}
+
+
 async def embedded_tracks(
     session: AsyncSession, project_id: uuid.UUID, video_key: int
 ) -> list[dict[str, Any]]:
