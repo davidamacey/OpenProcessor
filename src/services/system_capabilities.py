@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
-from src.config.faces import faces_enabled
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import HOME_FOOTPRINTS, footprint, value
 from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
@@ -219,11 +219,10 @@ def _faces(facts: Facts) -> CapabilityFeature:
             'footprint_off',
             'Faces are switched off for this deployment (OP_FACES_ENABLED=false).',
         )
-    models = get_settings().models
     return _needs_models(
         facts,
         name,
-        [models.FACE_DETECT_MODEL, models.ARCFACE_MODEL],
+        [FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER],
         'Face recognition',
         'Faces are found and grouped by person.',
     )

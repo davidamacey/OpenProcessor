@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.app.startup_gate import startup_probes
 from src.clients.triton_client_manager import get_async_triton_client, get_client_pool_stats
 from src.config import get_settings
-from src.config.faces import faces_enabled
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.core import disk_space
 from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
@@ -347,8 +347,8 @@ def root() -> dict[str, Any]:
         },
         'models': {
             'detection': settings.models.YOLO_MODEL,
-            'face_detection': settings.models.FACE_DETECT_MODEL if faces_on else None,
-            'face_embedding': settings.models.ARCFACE_MODEL if faces_on else None,
+            'face_detection': FRAME_ENGINE_FACE_DETECTOR if faces_on else None,
+            'face_embedding': FRAME_ENGINE_FACE_RECOGNISER if faces_on else None,
             'core_encoder': core.key,
             'core_image_encoder': core.frame.model,
             'core_text_encoder': core.text_model,

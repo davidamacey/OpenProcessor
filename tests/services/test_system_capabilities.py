@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from src.config import get_settings
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.schemas.curation.system_capabilities import CapabilityFeature, CapabilityGpu
 from src.services.core_encoder import core_encoder
@@ -25,8 +26,8 @@ def _all_models() -> frozenset[str]:
     core = core_encoder()
     return frozenset(
         {
-            models.FACE_DETECT_MODEL,
-            models.ARCFACE_MODEL,
+            FRAME_ENGINE_FACE_DETECTOR,
+            FRAME_ENGINE_FACE_RECOGNISER,
             models.OCR_DET_MODEL,
             models.OCR_REC_MODEL,
             TEXT_DETECTOR_MODEL,
@@ -200,3 +201,12 @@ def test_without_the_plate_reader_pp_ocr_reads_alone_and_the_words_say_so() -> N
     assert (status.available, status.reader) == (True, 'ocr_only')
     assert 'PP-OCR alone' in status.words
     assert _row(_facts(built_models=built), 'identity_text').available
+
+
+def test_faces_need_the_face_builds_the_frame_engine_runs_not_the_fp32_pair() -> None:
+    models = get_settings().models
+    assert not {models.FACE_DETECT_MODEL, models.ARCFACE_MODEL} & _all_models()
+    assert _row(_facts(), 'faces').available
+    missing = _row(_facts(built_models=_all_models() - {FRAME_ENGINE_FACE_DETECTOR}), 'faces')
+    assert (missing.available, missing.reason) == (False, 'model_not_built')
+    assert FRAME_ENGINE_FACE_DETECTOR in (missing.words or '')
