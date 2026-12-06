@@ -534,7 +534,10 @@ def unsubscribe_check(run: Run, to: str, invite: list[dict[str, Any]]) -> list[j
     """One-click unsubscribe (RFC 8058: a POST of ``List-Unsubscribe=One-Click`` to the https URI, no cookie, no redirect)."""
     if not invite:
         return []
-    uri = judge.URI.findall(' '.join(invite[0]['headers'].get('List-Unsubscribe', [])))[0]
+    found = judge.URI.findall(' '.join(invite[0]['headers'].get('List-Unsubscribe', [])))
+    if not found:  # a header written as encoded words has no literal <https://...>: the row fails, it does not crash
+        return [judge.Check('one_click_unsubscribe', 'the one-click POST answers 200 without a redirect and stops that kind', 'no literal List-Unsubscribe address', False)]  # fmt: skip
+    uri = found[0]
     path = '/' + uri.split('/', 3)[3]
     a = run.anonymous().send('POST', path, data={'List-Unsubscribe': 'One-Click'})
     mail(run)('DELETE', '/api/v1/messages')
