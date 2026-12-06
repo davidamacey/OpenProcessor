@@ -40,6 +40,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.backup*',  # the backup targets and runs are deployment-wide tables
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
     'src.services.accounts.device_connect',  # the device token route finds a connect code by its hash before it knows the person (chapter 16)
+    'src.services.accounts.device_pairing',  # the phone's preview, claim and key collection find a pairing by its code hash before the person is known (chapter 16)
     'src.services.accounts.credentials',  # a session, key or sign-in lookup, and the audit row of a refusal, run before any project is known
     'src.services.accounts.deletion',  # removing a person's data after the grace spans every project
     'src.services.accounts.admin',  # the admin lists read every person
@@ -62,6 +63,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.core.auth',  # a service key (the detection worker's event publish) acts as the system: no person owns it
     'src.services.accounts.credentials',  # a session or key lookup runs before the person is known
     'src.services.accounts.device_connect',  # the phone has no session: its one-time code is found and spent before the person is known (chapter 16)
+    'src.services.accounts.device_pairing',  # the phone has no session: its pairing is found by the code's hash before the person is known (chapter 16)
     'src.services.accounts.deletion',  # removing a person's data after the grace runs for no person
     'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission
     'src.services.accounts.source_roots',  # the admin reads and sets other people's source folders; the route class is the permission

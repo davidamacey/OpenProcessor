@@ -132,6 +132,15 @@ GLOBAL_ROUTES = frozenset(
         # the phone's connect code, asked by the signed-in web page; its token exchange has no session yet
         ('POST', f'{API}/account/devices/connect'),
         ('POST', f'{API}/auth/device/token'),
+        # approving a phone on the signed-in computer (RFC 8628 shape): the computer makes, reads and decides a
+        # pairing for the person's own library; the phone has no session yet, so it previews, claims and collects
+        ('POST', f'{API}/account/devices/pairings'),
+        ('GET', f'{API}/account/devices/pairings/{{pairing_id}}'),
+        ('POST', f'{API}/account/devices/pairings/{{pairing_id}}/approve'),
+        ('POST', f'{API}/account/devices/pairings/{{pairing_id}}/deny'),
+        ('POST', f'{API}/auth/device/pairing/preview'),
+        ('POST', f'{API}/auth/device/pairing/claim'),
+        ('POST', f'{API}/auth/device/pairing/token'),
         # the install's remote-access checks (chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)")
         ('GET', f'{API}/server/remote_access'),
         # chapter 15 INTERFACE (``mount_sharing``): a share is found by its own id and binds its project itself
