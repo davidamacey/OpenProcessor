@@ -24,6 +24,7 @@ DEFAULT_ASSETS = {
     'pe_crop_encoder',
     'pe_text_encoder',
     'yolov11_small_end2end',
+    'yolo26_small_end2end',
     'ppocrv6_det_medium',
     'ppocrv6_rec_medium',
     'scrfd_10g_bnkps',
@@ -117,6 +118,7 @@ def test_licence_families_are_the_decided_ones(pub, source: Path, tmp_path: Path
     assert by_name['pe_image_encoder'] == 'Apache-2.0'
     assert by_name['ppocrv6_rec_medium'] == 'Apache-2.0'
     assert by_name['yolov11_small_end2end'] == 'AGPL-3.0'
+    assert by_name['yolo26_small_end2end'] == 'AGPL-3.0'
     assert by_name['identity_text_detector'] == 'AGPL-3.0'
     assert by_name['scrfd_10g_bnkps'] == 'InsightFace-weights'
     notice = (out / 'arcface_w600k_r50.LICENSE.txt').read_text()
@@ -198,3 +200,39 @@ def test_verify_on_the_command_line_fails_for_a_partial_set(
     assert pub.main(['--verify', str(out)]) == 1
     assert 'pe_image_encoder' in capsys.readouterr().err
     assert pub.main(['--verify', str(out), '--only', 'identity_text_detector']) == 0
+
+
+def test_yolo26_ships_its_labels_beside_the_graph(pub, source: Path, tmp_path: Path) -> None:
+    """The video group writes the graph and its class list together; one without the other is no model."""
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['yolo26_small_end2end'])
+    assert {p.name for p in out.iterdir()} >= {
+        'yolo26_small_end2end.onnx',
+        'yolo26_small_end2end.labels.txt',
+        'yolo26_small_end2end.LICENSE.txt',
+        'yolo26_small_end2end.NOTICE.txt',
+    }
+    notice = (out / 'yolo26_small_end2end.NOTICE.txt').read_text()
+    assert 'YOLO26' in notice
+    assert 'AGPL-3.0' in notice
+
+
+def test_every_row_has_its_own_name_file_and_a_known_licence(pub) -> None:
+    names = [a.name for a in pub.ASSETS]
+    assert len(names) == len(set(names))
+    assert len({a.onnx for a in pub.ASSETS}) == len(pub.ASSETS)
+    assert {a.license_id for a in pub.ASSETS} <= set(pub.LICENSES)
+    for licence_id, (_, text) in pub.LICENSES.items():
+        assert (ROOT / text).stat().st_size > 100, licence_id
+
+
+def test_the_table_names_the_yolo_and_face_files_of_the_export_steps(pub) -> None:
+    """The names of the table are the Triton model names ``export/`` and ``models/`` use, so a mirror of
+    the set can be matched to a model without a lookup file."""
+    published = {a.onnx for a in pub.ASSETS}
+    assert 'models/yolov11_small_end2end/1/model.onnx' in published
+    assert 'pytorch_models/video/yolo26_small/model.fp32.onnx' in published
+    assert {
+        'pytorch_models/scrfd_10g_bnkps.onnx',
+        'pytorch_models/arcface_w600k_r50.onnx',
+    } <= published
