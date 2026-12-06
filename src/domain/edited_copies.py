@@ -13,7 +13,8 @@ edit of burst frame k never stacks with frame k + 1.
 The cut is measured per encoder on the kit's ``edited`` set (``scripts/bench/_eval_sets_edited.py``): the
 measurement, its method and its curve against distinct public photos are ``docs/benchmarks/edited_copy_cut.json``,
 and ``tests/domain/test_edited_copy_rule.py`` keeps this table equal to it. A library whose encoder has no entry
-in :data:`EDITED_COPY_CUT_BY_ENCODER` is not scanned: the pass refuses instead of guessing a cut.
+in :data:`EDITED_COPY_CUT_BY_ENCODER` (a new encoder, before it is measured) is not scanned: the pass refuses
+instead of guessing a cut.
 Nothing here reads the database.
 """
 
@@ -31,10 +32,15 @@ NEAR_COPY: Final = 'near_copy'
 EDITED_COPY: Final = 'edited_copy'
 WINDOW_SECONDS: Final = 2
 
-EDITED_COPY_CUT_BY_ENCODER: Final[Mapping[str, float]] = MappingProxyType({'pe': 0.85})
+EDITED_COPY_CUT_BY_ENCODER: Final[Mapping[str, float]] = MappingProxyType(
+    {'pe': 0.85, 'mobileclip': 0.93}
+)
 """The image-vector cosine at or above which an edit and its original are one stack, per encoder name
 (``pe``, ``mobileclip``; ``src/services/core_encoder.py``), from ``docs/benchmarks/edited_copy_cut.json``.
-MobileCLIP has no entry until it is measured on a stack that serves it, so its libraries refuse the pass."""
+MobileCLIP's 0.93 is the small-scale measurement of ``artifacts_local/reports/ch9/mc_edited_copies_cut.md``
+(150 edited copies and 48 burst-frame edits all at or above it, no distinct public photo pair at or above
+it). Every encoder ``core_encoder.CoreKey`` names has an entry, which ``tests/domain/test_edited_copy_rule.py``
+keeps true."""
 
 _VERSION_ONLY: Final = re.compile(r'^\d+(\.\d+)*$')
 _VERSION_WORD: Final = re.compile(r'^(ver(sion)?\.?\s*|v)\s*\d', re.IGNORECASE)

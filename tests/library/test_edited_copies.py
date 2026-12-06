@@ -137,6 +137,21 @@ async def test_an_encoder_without_a_cut_refuses_before_any_read() -> None:
         await service.stack_edited_copies(env, uuid.uuid4(), None)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('space_key', ['pe_core_l14_336_v1', 'mobileclip2_s2_v2'])
+async def test_each_core_encoder_has_a_cut_so_its_pass_runs(
+    space_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_pages(*_a: Any) -> AsyncIterator[list[int]]:
+        empty: list[list[int]] = []
+        for page in empty:
+            yield page
+
+    monkeypatch.setattr(service, '_page_keys', no_pages)
+    env: Any = SimpleNamespace(plan=SimpleNamespace(space_key=space_key))
+    assert await service.stack_edited_copies(env, uuid.uuid4(), None) == service.Outcome()
+
+
 T1 = dt.datetime.fromisoformat('2024-05-01T10:00:00')
 T2 = dt.datetime.fromisoformat('2024-05-01T11:30:00')
 

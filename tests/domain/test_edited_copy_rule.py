@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
 from src.domain import edited_copies as rule
+from src.services.core_encoder import CoreKey
 
 
 CUTS = {'pe': 0.90, 'mobileclip': 0.88}
@@ -52,7 +54,11 @@ def test_the_cut_is_per_encoder_and_a_missing_one_refuses() -> None:
 
 
 def test_the_shipped_table_names_only_known_encoders() -> None:
-    assert set(rule.EDITED_COPY_CUT_BY_ENCODER) <= {'pe', 'mobileclip'}
+    assert set(rule.EDITED_COPY_CUT_BY_ENCODER) <= set(get_args(CoreKey))
+
+
+def test_the_shipped_table_has_a_cut_for_every_encoder_the_product_serves() -> None:
+    assert set(rule.EDITED_COPY_CUT_BY_ENCODER) == set(get_args(CoreKey))
 
 
 def test_an_edit_joins_its_best_candidate_at_or_above_the_cut() -> None:
@@ -90,11 +96,11 @@ MEASUREMENT = Path(__file__).resolve().parents[2] / 'docs' / 'benchmarks' / 'edi
 def test_every_measured_encoder_ships_its_cut_and_only_those() -> None:
     encoders = json.loads(MEASUREMENT.read_text())['encoders']
     measured = {name: rec['cut'] for name, rec in encoders.items() if rec['cut'] is not None}
-    assert 'pe' in measured
+    assert {'pe', 'mobileclip'} <= set(measured)
     assert dict(rule.EDITED_COPY_CUT_BY_ENCODER) == measured
 
 
-@pytest.mark.parametrize('encoder', ['pe'])
+@pytest.mark.parametrize('encoder', ['pe', 'mobileclip'])
 def test_the_shipped_cut_keeps_the_measured_pairs_over_the_bar(encoder: str) -> None:
     record = json.loads(MEASUREMENT.read_text())
     measured = record['encoders'][encoder]
