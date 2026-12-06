@@ -21,7 +21,7 @@ from compose.test_store_volume import env
 
 SCRATCH = 'OP_STORAGE_SCRATCH_ROOT'
 STORE_URL = 'OP_STORAGE_URL'
-API_IMAGES = ('OP_API_IMAGE', 'OP_MEDIA_IMAGE', 'OP_ML_IMAGE', 'OP_TRAINER_IMAGE')
+API_IMAGES = ('OP_API_IMAGE', 'OP_ML_IMAGE', 'OP_TRAINER_IMAGE')
 # The application image, the store URL arrives from ``.env`` (env_file), and no code path of the
 # service builds a project record or touches the store: they only publish tasks or serve Celery's UI.
 NO_STORE_USE = {

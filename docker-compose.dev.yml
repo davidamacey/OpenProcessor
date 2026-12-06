@@ -133,21 +133,16 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
-  # The media workers run from the openprocessor-media image; src is mounted for hot reload as in the
-  # other workers (ffmpeg stays the image's pinned build).
+  # The media workers run from the api image (ffmpeg is the image's pinned build); src is mounted for hot
+  # reload as in the other workers.
   media-remux-worker:
-    build: &media-build
-      context: .
-      dockerfile: Dockerfile
-      target: media
-      args:
-        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+    build: *root-build
     volumes:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
   media-transcode-worker:
-    build: *media-build
+    build: *root-build
     volumes:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro

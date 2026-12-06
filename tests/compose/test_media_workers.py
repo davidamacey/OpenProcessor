@@ -1,5 +1,5 @@
 """The two media workers (video remux and the storyboard's NVDEC key frames, GPU transcode): one consumer per
-queue, the media image, the media card on both workers (``MEDIA_GPU_ID``), no profile, no env_file, the store read-write and every
+queue, the api image, the media card on both workers (``MEDIA_GPU_ID``), no profile, no env_file, the store read-write and every
 source read-only (INTERFACE.md section 15.4).
 
 Docs: https://docs.docker.com/compose/how-tos/gpu-support/ (device reservations),
@@ -72,12 +72,18 @@ def test_the_concurrency_of_each_worker_is_its_own_setting() -> None:
 
 
 @pytest.mark.parametrize('name', sorted(WORKERS))
-def test_both_workers_use_the_media_image_and_the_dev_overlay_builds_its_target(name: str) -> None:
+def test_both_workers_use_the_api_image_and_the_dev_overlay_builds_the_same_target(
+    name: str,
+) -> None:
+    """ffmpeg lives in the api image (the `media` target is folded into it), so a media worker is
+    one more service of the one worker image."""
     image = _services()[name]['image']
-    assert image.startswith('${OP_MEDIA_IMAGE:-')
-    assert '/openprocessor-media:' in image
+    assert image == _services()['jobs-worker']['image']
+    assert image.startswith('${OP_API_IMAGE:-')
+    assert '/openprocessor:' in image
+    assert 'openprocessor-media' not in image
     build = _load_yaml(DEV)['services'][name]['build']
-    assert build['target'] == 'media'
+    assert build['target'] == 'api'
 
 
 @pytest.mark.parametrize('name', sorted(WORKERS))

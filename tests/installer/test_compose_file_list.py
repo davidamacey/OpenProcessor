@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 inst = test_cli_project.inst
 
 OVERLAYS = (
+    'home',
+    'home-data-dir',
     'data-dir',
     'triton-cards',
     'source-roots',
@@ -45,6 +47,22 @@ CASES = {
     'quarantine-off': (['OP_QUARANTINE_OVERLAY=false'], ('quarantine',), []),
     'quarantine-unset': ([], ('quarantine',), []),
     'quarantine-on-without-file': (['OP_QUARANTINE_OVERLAY=true'], (), []),
+    # the home layout follows the footprint, never the file alone; its data-dir pair needs both
+    'home-tiny': (['OP_FOOTPRINT=tiny'], ('home',), ['home']),
+    'home-small': (['OP_FOOTPRINT=small'], ('home',), ['home']),
+    'home-standard': (['OP_FOOTPRINT=standard'], ('home',), []),
+    'home-unset': ([], ('home',), []),
+    'home-without-file': (['OP_FOOTPRINT=tiny'], (), []),
+    'home-data-dir': (
+        ['OP_FOOTPRINT=tiny', 'OP_DATA_DIR=/srv/opdata'],
+        ('home', 'home-data-dir', 'data-dir'),
+        ['home', 'data-dir', 'home-data-dir'],
+    ),
+    'home-data-dir-standard': (
+        ['OP_FOOTPRINT=standard', 'OP_DATA_DIR=/srv/opdata'],
+        ('home', 'home-data-dir', 'data-dir'),
+        ['data-dir'],
+    ),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],
         ('data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'),
@@ -110,3 +128,43 @@ def test_the_installer_and_the_cli_pass_the_same_files_for_the_same_env(
         f'{inst}/docker-compose.yml',
         *(f'{inst}/docker-compose.{n}.yml' for n in expected),
     ]
+
+
+def _file_args_env(tmp_path: Path, env_lines: list[str], shell: str = '') -> str:
+    """What ``compose_file_args`` leaves exported for an install with these ``.env`` lines."""
+    (tmp_path / '.env').write_text('\n'.join(env_lines) + '\n')
+    (tmp_path / 'docker-compose.yml').write_text('services: {}\n')
+    (tmp_path / 'docker-compose.home.yml').write_text('services: {}\n')
+    lib = SCRIPT.parent / 'scripts' / 'lib' / 'compose_files.sh'
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'{shell} source "{lib}"; compose_file_args "{tmp_path}"; echo "q=${{OP_HOME_CURATION_QUEUES:-}}"',
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={'PATH': '/usr/bin:/bin'},
+        timeout=60,
+    )
+    return done.stdout.strip()
+
+
+def test_the_curation_tier_adds_its_three_queues_to_the_home_bulk_worker(tmp_path: Path) -> None:
+    lines = ['OP_FOOTPRINT=tiny', 'COMPOSE_PROFILES=curation,cropwright']
+    assert _file_args_env(tmp_path, lines) == 'q=cluster,autolabel,assist_loop'
+
+
+def test_without_the_curation_tier_the_home_worker_reads_the_core_queues_only(
+    tmp_path: Path,
+) -> None:
+    assert _file_args_env(tmp_path, ['OP_FOOTPRINT=small', 'COMPOSE_PROFILES=cropwright']) == 'q='
+
+
+def test_a_value_the_user_set_is_kept_and_a_standard_footprint_derives_nothing(
+    tmp_path: Path,
+) -> None:
+    lines = ['OP_FOOTPRINT=tiny', 'COMPOSE_PROFILES=curation']
+    assert _file_args_env(tmp_path, lines, 'export OP_HOME_CURATION_QUEUES=cluster;') == 'q=cluster'
+    assert _file_args_env(tmp_path, ['OP_FOOTPRINT=standard', 'COMPOSE_PROFILES=curation']) == 'q='

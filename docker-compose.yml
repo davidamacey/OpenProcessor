@@ -84,7 +84,7 @@ x-media-env: &media-env
   OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
 
 x-media-worker: &media-worker
-  image: ${OP_MEDIA_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-media:${OP_IMAGE_TAG:-0.6.0}}
+  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
   logging: *default-logging
   security_opt:
     - no-new-privileges:true
@@ -1720,7 +1720,7 @@ services:
 
   # The `media_remux` queue's consumer (a browser-incompatible container or audio is remuxed to MP4,
   # the video stream copied; the storyboard job decodes a video's key frames on NVDEC), from the
-  # openprocessor-media image (jellyfin-ffmpeg runs as a child process). Every video decode is NVDEC
+  # openprocessor image (jellyfin-ffmpeg runs as a child process). Every video decode is NVDEC
   # and every encode NVENC, so this worker holds the media card (MEDIA_GPU_ID) like the transcode
   # worker; its start-up self-test says whether NVDEC works, and a storyboard that cannot use it
   # decodes in software and records why (`src/services/library/video/gpu_media.py`). A remux never
@@ -1793,7 +1793,7 @@ services:
       CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
       CUDA_CACHE_MAXSIZE: "1073741824"
     # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
-    # The media image creates the path owned by appuser, so the new volume inherits that ownership
+    # The openprocessor image creates the path owned by appuser, so the new volume inherits that ownership
     # (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container); only
     # the two media workers mount it, both from this image, so no volumes-init step is needed.
     volumes:
@@ -1824,7 +1824,7 @@ services:
   # `Analyse` call to a video engine (the engine owns the GPU and the decode) and sending each still it
   # keeps to the photo engine, so this worker has no GPU. Shaped on library-worker, not on the media
   # workers: it needs the frame-engine, encoder and Triton settings (`process`, the library's encoders)
-  # that the media image's anchor leaves out, and the store read-write for the stills it keeps.
+  # that the media workers' anchor leaves out, and the store read-write for the stills it keeps.
   media-analyse-worker:
     init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}

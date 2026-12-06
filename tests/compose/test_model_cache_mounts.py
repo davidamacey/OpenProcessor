@@ -8,9 +8,8 @@ folder stay beside the install. A folder with no setting renders exactly the pat
 from __future__ import annotations
 
 import pytest
-import yaml
 
-from compose._helpers import REPO_ROOT, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services
 from compose.test_vlm_service_command import _interpolate
 
 
@@ -77,7 +76,7 @@ def test_engines_and_data_stay_beside_the_install(service: str, target: str, hos
 
 @pytest.mark.parametrize('name', COMPOSE_FILES)
 def test_no_compose_file_names_a_cache_folder_without_the_setting(name: str) -> None:
-    doc = yaml.safe_load((REPO_ROOT / name).read_text())
+    doc = _load_yaml(REPO_ROOT / name)
     for service, body in (doc.get('services') or {}).items():
         for item in (body or {}).get('volumes') or []:
             host = item.split(':')[0] if isinstance(item, str) else ''

@@ -44,6 +44,8 @@ examples/vlm/catalog.tsv
 export/build_pe_trt.sh	exec
 monitoring/**	optional
 docker-compose.data-dir.yml	optional
+docker-compose.home.yml	optional
+docker-compose.home-data-dir.yml	optional
 docker-compose.quarantine.yml	optional
 scripts/lib/data_dir.sh
 scripts/lib/compose_files.sh

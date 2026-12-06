@@ -3,7 +3,7 @@
 Needs both S3 overlays (``docker/test/README.md``, "The S3 overlay"): the throwaway server and the bucket
 store; skipped, with that reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names both. The prepared version
 needs FFmpeg, which the media workers have on the built images (``compose.built.yml`` runs them from the
-media image).
+api image).
 
 The product makes its videos from a library's folder sources, read in place: a photo run of the source
 starts the media pass (``library_metadata_scan``), which stores the video's row. With the store on a

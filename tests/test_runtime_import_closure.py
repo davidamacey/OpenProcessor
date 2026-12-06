@@ -1,4 +1,4 @@
-"""The slim API and media images are enough for every service that runs on them.
+"""The slim API image is enough for every service that runs on them.
 
 The API image carries the runtime set only (requirements.txt): no PyTorch, Ultralytics, ONNX
 Runtime, CuPy, OpenCLIP, timm, OpenCV, pandas, seaborn, Matplotlib or hdbscan. Two checks prove
@@ -8,7 +8,7 @@ the code asks for none of them where it runs on that image:
    ``ImportError`` and ``importlib.util.find_spec(name)`` return ``None``, as in an image without
    the package; a ``sys.meta_path`` finder that raises would break libraries such as Transformers
    that probe with ``find_spec``) and imports the app, every Celery task module, the worker entry
-   points and every module a compose service of the API or media image names in its command.
+   points and every module a compose service of the API image names in its command.
 2. A static scan: no file the API image ships imports a blocked name unless it is on the written
    list below, each entry with the queue or image that runs it. The list is checked in both
    directions, so an entry for code that no longer imports a blocked name fails.
@@ -59,8 +59,8 @@ _ENTRY_MODULES = (
     'scripts.db.migrate',
 )
 
-# Services on these two images are covered by the closure (compose `image:` starts with it).
-_COVERED_IMAGES = ('${OP_API_IMAGE', '${OP_MEDIA_IMAGE')
+# Services on this image are covered by the closure (compose `image:` starts with it).
+_COVERED_IMAGES = ('${OP_API_IMAGE',)
 
 # Files of the API image that import a blocked name lazily, and what runs them. A prefix ending in
 # `/` names a package; `_EXCEPT` carves out what the API reaches inside it.

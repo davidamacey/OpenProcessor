@@ -14,6 +14,9 @@
 #   API_WORKERS_CAP                 uvicorn workers are min(nproc, cap)   (the one source of API_WORKERS)
 #   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB, OP_STOP_GRACE_HOME
 #                                   the two merged Celery workers of the home layout
+#   OP_HOME_BULK_MEM_LIMIT, OP_HOME_FAST_MEM_LIMIT, OP_HOME_API_MEM_LIMIT, OP_HOME_TRITON_MEM_RESERVATION
+#                                   memory limits of the two workers and api-py, Triton's host-memory reservation
+#                                   (docker-compose.home.yml; plan section 5.5)
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
 #   OP_TRITON_ON_DEMAND, OP_TRITON_IDLE_UNLOAD_S, OP_STAGED_INGEST
@@ -38,6 +41,10 @@ _footprint_row() {
         OP_HOME_FAST_CONCURRENCY) echo '3|3|' ;;
         OP_HOME_MAX_MEMORY_PER_CHILD_KB) echo '1200000|1000000|' ;;
         OP_STOP_GRACE_HOME) echo '210|210|' ;;
+        OP_HOME_BULK_MEM_LIMIT) echo '1536m|3g|' ;;
+        OP_HOME_FAST_MEM_LIMIT) echo '1g|1g|' ;;
+        OP_HOME_API_MEM_LIMIT) echo '1g|1536m|' ;;
+        OP_HOME_TRITON_MEM_RESERVATION) echo '1g|1536m|' ;;
         OP_PG_SHARED_BUFFERS) echo '256MB|512MB|1GB' ;;
         OP_PG_MAX_CONNECTIONS) echo '60|100|400' ;;
         OP_PG_MEM_LIMIT) echo '1g|2g|4g' ;;

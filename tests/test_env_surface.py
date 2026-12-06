@@ -126,7 +126,6 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_SERVER_IMAGE',
     'OP_TRITON_IMAGE',
     'OP_ML_IMAGE',
-    'OP_MEDIA_IMAGE',
     'OP_MEDIA_REMUX_CONCURRENCY',
     'OP_MEDIA_TRANSCODE_CONCURRENCY',
     # The video engine and its media-analyse worker (docker-compose.yml's own ${VAR:-default} interpolation

@@ -24,7 +24,6 @@ LOCAL_IMAGES = (
     'openprocessor-export',
     'openprocessor-triton',
     'openprocessor-frame-engine',
-    'openprocessor-media',
 )
 
 # `docker build ...`, `docker buildx build`, `docker compose build`, `docker compose up --build`

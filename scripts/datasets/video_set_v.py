@@ -18,7 +18,7 @@ planned total and refuses a plan above ``--max-bytes`` before it downloads anyth
 too full; no host path is written in the tree);
 ``--sample-to`` copies a small decode-timing sample of at most ``--sample-max-bytes`` (default 5 GB, a fixed
 list of the manifest) to a local disk for timing runs. Derives use the
-jellyfin-ffmpeg of the product (``/opt/ffmpeg/ffmpeg`` in the media image), whose ``-version`` line is
+jellyfin-ffmpeg of the product (``/opt/ffmpeg/ffmpeg`` in the api image), whose ``-version`` line is
 recorded in the manifest.
 
 Documentation read for this script:
