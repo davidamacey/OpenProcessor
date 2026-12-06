@@ -86,7 +86,8 @@ FACE_CASES: tuple[tuple[str, str, tuple[str, ...], Any], ...] = (
     ),
     (
         'face search exact',
-        'ix_face_state_project_id',
+        # op_app: the pk_face_state probe takes 1.06x/1.30x the hash at 100k/1M faces, 0.19x at 20k
+        'ix_face_state_project_id|pk_face_state',
         ('face_state', 'faces', 'photo_state'),
         lambda table: (
             lambda s, p: vector_search.search_exact(
