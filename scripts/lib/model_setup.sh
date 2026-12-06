@@ -465,6 +465,10 @@ _ms_run_group_steps() {
             "$runner" identity_text_reader _ms_export python /app/export/export_identity_text_reader.py || return 1
             "$runner" identity_text_stamp _ms_record_group_stamps identity_text || return 1
             ;;
+        identity_text_detector)
+            "$runner" identity_text_detector_export _ms_export python /app/export/export_identity_text_detector.py || return 1
+            "$runner" identity_text_detector_stamp _ms_record_group_stamps identity_text_detector || return 1
+            ;;
         video)
             # FP32 ONNX that the engine's nvinfer builds as FP16 (the engine's default precision), so no
             # calibration photos are needed; INT8 is `make export-video-models` in a checkout.

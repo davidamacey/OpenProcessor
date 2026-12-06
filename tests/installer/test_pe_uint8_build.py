@@ -229,6 +229,7 @@ UINT8_BUILDERS = {
     'pe_crop_encoder': ['export/build_pe_trt.sh'],  # built with PE_ROLE=crop
     'yolov11_small_trt_end2end': ['export/yolo_trt_build.py'],
     'yolo26_small_trt': ['export/yolo_trt_build.py'],
+    'identity_text_detector': ['export/yolo_trt_build.py'],
     'mobileclip2_s2_image_encoder': ['export/export_mobileclip_image_encoder.py'],
     'scrfd_10g_bnkps_uint8': ['export/scrfd_triton.py'],
     'arcface_w600k_r50_uint8': ['export/export_face_recognition.py'],

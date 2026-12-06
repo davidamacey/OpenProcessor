@@ -352,6 +352,10 @@ A 20 MP photo is read at 1920 x 1280 by default. On synthetic labels pasted onto
 (recall 0.98); text 12 pixels high is found 79% of the time at 1920 and 100% of the time with tiles of 1920 pixels at native resolution (about 9 detector calls per photo);
 today's 960 size finds 10% of the 12-pixel text and 44% of the 16-pixel text. Tiling is not part of the branch.
 
+## The plate detector
+
+`identity_text_detector` finds licence plates on a photo or on the cut of one vehicle; the readers below read the characters inside the box it finds. It is OpenProcessor's own YOLO26n, trained on public Open Images photos (AGPL-3.0, training images credited in an attribution file released with the weights, model card included). It is in the default install (`./openprocessor models install --only identity_text_detector` builds it alone); its ONNX is fetched from the release assets, see [Plate model groups](../INSTALLATION.md#plate-model-groups). Measured results and the fitted readable floors (a plate 32 px high, a vehicle 534 px wide) are in [the research note](research/identity_text_detector_eval.md). Intended use: reading plates in your own photos; not surveillance and not owner lookup.
+
 ## The opt-in line reader
 
 A region profile can read each region cut with one dedicated model instead of the detector and the recogniser above. The model reads the whole cut as one line of at most 10 characters (`identity_text_reader`: `cct-s-v2-global-model` of `fast-plate-ocr` 1.1.0, whose code is MIT; its weights' training data are not stated by the publisher, see [ATTRIBUTION.md](../ATTRIBUTION.md)). It is off by default and installed on request:
@@ -487,7 +491,8 @@ models/
 ├── paddleocr_rec_trt_uint8/      # the engine's recogniser
 │   ├── config.pbtxt, built plan
 │   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
-└── identity_text_reader/         # the opt-in line reader (config.pbtxt, built plan)
+├── identity_text_reader/         # the opt-in line reader (config.pbtxt, built plan)
+└── identity_text_detector/       # the plate detector of the default install (config.pbtxt, labels.txt, built plan)
 ```
 
 ### Source Files

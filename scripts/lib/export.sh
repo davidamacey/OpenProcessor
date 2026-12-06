@@ -45,6 +45,7 @@ declare -gA EXPORT_TIMES=(
     ["paddleocr_det_trt_uint8"]="10"
     ["paddleocr_rec_trt_uint8"]="15"
     ["identity_text_reader"]="3"
+    ["identity_text_detector"]="3"
     # G-07: pe_image_encoder is now in docker-compose.yml's default
     # OP_TRITON_PRELOAD list (required, not curation-only -- see
     # docs/CURATION.md "Models you must supply"), so it must be built

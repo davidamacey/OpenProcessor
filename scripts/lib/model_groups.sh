@@ -8,7 +8,7 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr pe video)
+MODEL_SETUP_ALL_GROUPS=(preflight base yolo mobileclip faces ocr identity_text_detector pe video)
 
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
@@ -17,6 +17,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 # `./openprocessor models install --only GROUP` builds it. identity_text: the line reader a region
 # profile picks with text_recognizer = line_reader (ATTRIBUTION.md: the weights' training data are
 # not stated, so it is never installed by default).
+# identity_text_detector is in the default list: the plate detector, our own model, whose ONNX is a release
+# asset (scripts/release/publish_onnx_assets.py) that export/export_identity_text_detector.py fetches.
 
 # model_setup_faces_enabled -> 0 faces on, 1 faces off (OP_FACES_ENABLED), 2 not a boolean.
 # The same vocabulary as src/config/env.py: a malformed value is an error, never a guess.
@@ -83,6 +85,7 @@ model_setup_group_models() {
         faces) echo "scrfd_10g_bnkps arcface_w600k_r50 scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         identity_text) echo "identity_text_reader" ;;
+        identity_text_detector) echo "identity_text_detector" ;;
         pe) echo "pe_image_encoder pe_crop_encoder pe_text_encoder" ;;
         *) echo "" ;;
     esac
@@ -98,6 +101,7 @@ model_setup_group_outputs() {
             "$m/scrfd_10g_bnkps_uint8/1/model.plan $m/arcface_w600k_r50_uint8/1/model.plan" ;;
         ocr) echo "$m/paddleocr_det_trt_uint8/1/model.plan $m/paddleocr_rec_trt_uint8/1/model.plan" ;;
         identity_text) echo "$m/identity_text_reader/1/model.plan" ;;
+        identity_text_detector) echo "$m/identity_text_detector/1/model.plan" ;;
         pe) echo "$m/pe_image_encoder/1/model.plan $m/pe_crop_encoder/1/model.plan" \
             "$m/pe_text_encoder/1/model.plan" ;;
         video) echo "$(model_cache_weights_dir "$OP_DIR")/video/manifest.json" ;;
@@ -131,6 +135,9 @@ model_setup_group_engines() {
         identity_text)
             echo "identity_text_reader${t}pytorch_models/identity_text/cct_s_v2_global.onnx${t}fp32"
             ;;
+        identity_text_detector)
+            echo "identity_text_detector${t}pytorch_models/identity_text_detector/identity_text_detector.onnx${t}fp16"
+            ;;
         pe)
             echo "pe_image_encoder${t}pytorch_models/pe_image_encoder.onnx${t}fp16"
             echo "pe_crop_encoder${t}pytorch_models/pe_crop_encoder.onnx${t}fp16"
@@ -148,13 +155,14 @@ model_setup_all_models() {
 }
 
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
-# models the API's /health waits on. OCR is installed on every profile but does not gate readiness, and
-# the PE text tower stays optional (the ONNX Runtime fallback build exists).
+# models the API's /health waits on. OCR and the plate detector are installed on every profile but do not gate
+# readiness (an opt-in feature never turns /ready red), and the PE text tower stays optional (the ONNX Runtime
+# fallback build exists).
 model_setup_required_models() {
     local g m out=() groups
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
     for g in $groups; do
-        [[ "$g" == ocr ]] && continue
+        [[ "$g" == ocr || "$g" == identity_text_detector ]] && continue
         for m in $(model_setup_group_models "$g"); do
             [[ "$m" == pe_text_encoder ]] || out+=("$m")
         done
