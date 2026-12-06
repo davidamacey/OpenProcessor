@@ -111,17 +111,17 @@
             "type": "array"
           },
           "license_id": {
-            "description": "The SPDX identifier of the licence.",
+            "description": "The SPDX identifier of the license.",
             "title": "License Id",
             "type": "string"
           },
           "license_name": {
-            "description": "The licence in words.",
+            "description": "The license in words.",
             "title": "License Name",
             "type": "string"
           },
           "license_path": {
-            "description": "Path of the full licence text on this server (plain text).",
+            "description": "Path of the full license text on this server (plain text).",
             "title": "License Path",
             "type": "string"
           },

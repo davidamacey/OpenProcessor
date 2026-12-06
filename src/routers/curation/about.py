@@ -30,13 +30,13 @@ def _text_response(kind: Literal['license', 'notices']) -> FileResponse:
 
 @global_router.get('/about', response_model=AboutInfo, tags=['about'])
 async def about() -> AboutInfo:
-    """The running release, commit, API version, licence, copyright and the source offer."""
+    """The running release, commit, API version, license, copyright and the source offer."""
     return about_info(base_curation_config().api_prefix)
 
 
 @global_router.get('/about/license', response_class=FileResponse, tags=['about'])
 async def about_license() -> FileResponse:
-    """The full licence text (plain text)."""
+    """The full license text (plain text)."""
     return _text_response('license')
 
 

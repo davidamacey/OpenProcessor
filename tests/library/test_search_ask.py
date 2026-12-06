@@ -51,7 +51,7 @@ async def test_a_question_becomes_the_chips_and_the_filter_of_the_search(
     library: dict[str, Any],
 ) -> None:
     question = (
-        'can you show me my favourite pictures of snow in Florence with the text "open" on them'
+        'can you show me my favorite pictures of snow in Florence with the text "open" on them'
     )
     got = await answer_of(question)
 
@@ -300,7 +300,7 @@ async def test_a_question_is_read_against_a_real_library_through_its_job_row(
         async with bound(world), async_session_factory()() as session:
             return await ask.ask_answer(session, project, ref.id)
 
-    question = 'can you show me my favourite photos of Ana from June 2019'
+    question = 'can you show me my favorite photos of Ana from June 2019'
     off = await run(question)
     assert (off.state, off.understood) == ('off', None)  # the default setting reads nothing
 

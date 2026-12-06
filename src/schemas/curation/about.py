@@ -48,15 +48,15 @@ class AboutInfo(LibraryResponse):
         description='When the image was built (RFC 3339); null when the build did not record it.'
     )
     api_version: str = Field(description='The wire version of the API, for example `v1`.')
-    license_id: str = Field(description='The SPDX identifier of the licence.')
-    license_name: str = Field(description='The licence in words.')
+    license_id: str = Field(description='The SPDX identifier of the license.')
+    license_name: str = Field(description='The license in words.')
     copyright: str = Field(description='The copyright line.')
     source_url: str = Field(
         description='Where the source code of the running version is offered (AGPL section 13).'
     )
     docs_url: str = Field(description='The documentation site.')
     license_path: str = Field(
-        description='Path of the full licence text on this server (plain text).'
+        description='Path of the full license text on this server (plain text).'
     )
     notices_path: str = Field(
         description='Path of the third-party notices on this server (plain text).'

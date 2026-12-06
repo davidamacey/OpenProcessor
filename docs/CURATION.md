@@ -2080,7 +2080,7 @@ as `q` and that `filter`.
 ## Questions in your own words
 
 With the library setting `questions` on (`local` or `hosted_text_only`), the search box offers "Ask in your own
-words". A question ("show me my favourite pictures of snow in Florence with the text "open" on them") is read by
+words". A question ("show me my favorite pictures of snow in Florence with the text "open" on them") is read by
 rules against what the library already holds, never by a model: no request leaves the server, whichever of the two
 values is set, and no model has to run.
 
@@ -2090,7 +2090,7 @@ values is set, and no model has to run.
   `state` (`running`, `done`, `off` or `failed`), `understood` when done, a served `note` and `model_label`, which
   is always null. With `questions` set to `off` the state is `off` and nothing is read.
 - **What is read first.** The question's own words, from `examples/understand/question_words/en.json`: a favorite
-  word ("favourite", "favorite", "starred", "loved") is one `favourite` chip; a phrase in quotes is a `text` chip
+  word ("favorite" in either spelling, "starred", "loved") is one `favourite` chip; a phrase in quotes is a `text` chip
   whose filter is that exact phrase read in the photo (`filter.text`), with its cue words ("the text", "written on
   it"); "videos" is a `media` chip (`media_kind` `video`), but "only videos or only screenshots" is no chip (no filter
   holds an any-of of a kind of file and something else) and its words stay words; a color right before "photos",
