@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import anyio
 import pytest
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, extract_parameters
 
 from src.config.accounts import account_settings
 from src.services.accounts import AccountRefusalError, hash_limiter, passwords
@@ -147,23 +147,34 @@ async def test_the_dummy_password_does_not_sign_anyone_in() -> None:
 
 
 @pytest.mark.asyncio
-async def test_every_failure_costs_the_same_within_a_fifth() -> None:
+async def test_every_failure_verifies_one_hash_made_with_the_same_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cost of a failed sign-in is the cost of one Argon2id verification at the parameters the stored
+    hashes carry, whichever way it fails (an unknown email, an account with no password, a wrong password).
+    The work is counted, not timed: a wall-clock bound fails on a loaded host and passes on a quiet one for
+    the wrong reasons; the measured timing is the chapter 13 timing row's."""
     stored = await passwords.hash_password(GOOD)
-    await passwords.verify_password(None, GOOD)  # the dummy hash is made once
+    real = passwords._hasher()
+    verified: list[str] = []
 
-    async def timed(hash_: str | None, password: str) -> float:
-        samples = []
-        for _ in range(9):
-            start = time.perf_counter()
-            await passwords.verify_password(hash_, password)
-            samples.append(time.perf_counter() - start)
-        return min(samples)  # the least disturbed run: a shared host adds noise, never time off
+    class Spy:
+        def verify(self, hashed: str, password: str) -> bool:
+            verified.append(hashed)
+            return real.verify(hashed, password)
 
-    unknown = await timed(None, GOOD)
-    wrong = await timed(stored, 'a wrong long phrase here')
-    no_password = await timed('', GOOD)
-    slowest, fastest = max(unknown, wrong, no_password), min(unknown, wrong, no_password)
-    assert (slowest - fastest) / slowest < 0.2, (unknown, wrong, no_password)
+        def hash(self, password: str) -> str:
+            return real.hash(password)
+
+    monkeypatch.setattr(passwords, '_hasher', lambda: Spy())
+    passwords._dummy_hash_for.cache_clear()
+    costs = []
+    for hash_, password in ((None, GOOD), ('', GOOD), (stored, 'a wrong long phrase here')):
+        verified.clear()
+        assert await passwords.verify_password(hash_, password) == (False, None)
+        assert len(verified) == 1, f'{hash_!r}: {len(verified)} verifications'
+        costs.append(extract_parameters(verified[0]))
+    assert costs[0] == costs[1] == costs[2] == extract_parameters(stored)
 
 
 class _Gauge:
