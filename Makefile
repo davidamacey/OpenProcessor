@@ -143,11 +143,11 @@ up-monitoring: ensure-host-bind-mount-dirs ## Start the core stack PLUS monitori
 	@echo "Grafana dashboard: http://localhost:$(GRAFANA_PORT) (admin/admin)"
 
 .PHONY: dev-up
-dev-up: ensure-host-bind-mount-dirs ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
+dev-up: ensure-host-bind-mount-dirs ffmpeg-base ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
 	$(DEV_COMPOSE) up -d --build --remove-orphans
 
 .PHONY: dev-monitoring-up
-dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
+dev-monitoring-up: ensure-host-bind-mount-dirs ffmpeg-base ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
 	$(DEV_COMPOSE) --profile monitoring up -d --build --remove-orphans
 
 .PHONY: dev-down
@@ -193,8 +193,12 @@ restart-api: ## Restart only API service
 	@echo "Restarting API service..."
 	$(COMPOSE) restart $(API_SERVICE)
 
+.PHONY: ffmpeg-base
+ffmpeg-base: ## Build the local ffmpeg image (no libfdk-aac) the main image takes ffmpeg from; once, about 2 h; skipped when present
+	scripts/release/build_ffmpeg_base.sh
+
 .PHONY: build
-build: ## Build all containers
+build: ffmpeg-base ## Build all containers
 	@echo "Building containers..."
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
 

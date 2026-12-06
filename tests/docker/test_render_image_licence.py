@@ -1,4 +1,4 @@
-"""The render image: FFmpeg is the one pinned GPL build of the ffmpeg-fetch stage and never a nonfree build, the
+"""The render image: FFmpeg is the one pinned GPL build of the ffmpeg-base stage and never a nonfree build, the
 extra packages are exact pins that repeat nothing the parent pins, and the Dockerfile fetches the
 Beat This! checkpoint against a hash.
 
@@ -143,17 +143,14 @@ def test_the_render_target_descends_from_the_ml_layer_and_installs_only_the_extr
 
 def test_the_render_target_takes_the_one_pinned_jellyfin_ffmpeg_and_ships_its_gpl_text() -> None:
     render = _stage('render')
-    assert 'COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg' in render
-    assert (
-        'COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3' in render
-    )
+    assert 'COPY --from=ffmpeg-base /ffmpeg /opt/ffmpeg/ffmpeg' in render
+    assert 'COPY --from=ffmpeg-base /COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3' in render
     assert not re.search(r'^\s+ffmpeg \\$', render, re.M), 'no second, distribution ffmpeg'
     assert '/usr/bin/ffmpeg' not in render
-    fetch = _stage('ffmpeg-fetch')
-    assert fetch.count('ADD --checksum=sha256:') == 2, (
-        'the build and its license text are hash-checked'
+    assert re.search(r'^FROM \$\{FFMPEG_BASE_IMAGE\} AS ffmpeg-base$', DOCKERFILE.read_text(), re.M)
+    assert re.search(r'^ARG FFMPEG_BASE_IMAGE=\S*nofdk\S*$', DOCKERFILE.read_text(), re.M), (
+        'the default ffmpeg image is the one built without libfdk-aac'
     )
-    assert 'jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz' in fetch
     code = [
         ln
         for ln in DOCKERFILE.read_text(encoding='utf-8').splitlines()

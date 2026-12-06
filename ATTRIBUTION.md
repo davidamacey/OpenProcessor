@@ -429,9 +429,9 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Repository Information
 
-- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the api image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
+- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build rebuilt from jellyfin's own builder with `builder/scripts.d/50-fdk-aac-stripped.sh` removed (no libfdk-aac), the same pinned image (`FFMPEG_BASE_IMAGE`) as the api image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 (the build differs by that one removed script); https://ffmpeg.org/
 - **License:** GPL-3.0-or-later, built with `--enable-gpl --enable-version3` and never `--enable-nonfree` (https://ffmpeg.org/legal.html). The licence text is shipped at `/usr/share/doc/media/COPYING.GPLv3`. `tests/docker/test_render_image_licence.py` fails when the built image
-  reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
+  reports `--enable-nonfree` or links `libfdk-aac` (incompatible with the GPL, https://ffmpeg.org/general.html), and records `--enable-gpl` and the linked libraries.
 
 ### Usage in This Project
 
