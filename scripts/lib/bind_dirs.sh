@@ -71,7 +71,8 @@ ensure_bind_mount_dirs() {
         mkdir -p "$root/secrets/vlm"
     )
     ensure_control_plane_secrets "$root" || return 1
-    mkdir -p "$root/data/source" "$root/library-backup"
+    # onnx_assets: the release bundle's ONNX asset set, mounted read-only into the export container.
+    mkdir -p "$root/data/source" "$root/library-backup" "$root/onnx_assets"
     model_cache_make_dirs "$root" || return 1
     # test_images is only mounted by the checkout (dev) overlay.
     if [[ -f "$root/src/main.py" ]]; then

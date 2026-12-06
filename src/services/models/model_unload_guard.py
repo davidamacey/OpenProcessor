@@ -55,6 +55,11 @@ class UnloadRefusedError(Exception):
         self.detail = detail
 
 
+def region_detector_models(regions: Iterable[DetectionProfile | None]) -> frozenset[str]:
+    """The detector model each of ``regions`` runs on its objects (a profile with none names no model)."""
+    return frozenset(r.detector_model for r in regions if r is not None and r.detector_model)
+
+
 def region_protected_models(
     regions: Iterable[DetectionProfile | None] | None = None,
 ) -> frozenset[str]:
@@ -64,15 +69,14 @@ def region_protected_models(
     secondary = ingest_secondary_profile()
     if regions is None:
         regions = [get_active_region_profile()]
-    region_models = [
-        m for r in regions if r is not None for m in (r.detector_model, r.ocr_rec_model)
-    ]
+    regions = list(regions)
     return frozenset(
         name
         for name in (
             primary.detector_model,
             secondary.detector_model if secondary is not None else None,
-            *region_models,
+            *region_detector_models(regions),
+            *(r.ocr_rec_model for r in regions if r is not None),
             TritonModelConfig.OCR_DET_MODEL,
             TritonModelConfig.OCR_REC_MODEL,
         )
@@ -198,5 +202,6 @@ __all__ = [
     'external_service_model_names',
     'is_region_protected_model',
     'models_run_by_other_projects',
+    'region_detector_models',
     'region_protected_models',
 ]

@@ -222,7 +222,7 @@ def test_step_logs_never_default_to_the_working_directory(tmp_path: Path, bash) 
 
 def test_groups_follow_the_tiers(bash) -> None:
     core = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert core == ['preflight', 'base', 'yolo', 'faces', 'ocr', 'pe']
+    assert core == ['preflight', 'base', 'yolo', 'faces', 'ocr', 'identity_text_detector', 'pe']
     cur = bash(_source('model_setup_groups_for_tiers "core curation"')).stdout.split()
     assert cur == core
     only = bash(_source('model_setup_groups_for_tiers "curation"')).stdout.split()
@@ -233,7 +233,15 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
     chosen = bash(
         _source('OP_CORE_ENCODER=mobileclip model_setup_groups_for_tiers "core"')
     ).stdout.split()
-    assert chosen == ['preflight', 'base', 'yolo', 'mobileclip', 'faces', 'ocr']
+    assert chosen == [
+        'preflight',
+        'base',
+        'yolo',
+        'mobileclip',
+        'faces',
+        'ocr',
+        'identity_text_detector',
+    ]
     explicit = bash(
         _source('OP_CORE_ENCODER=pe model_setup_groups_for_tiers "core"')
     ).stdout.split()
@@ -523,7 +531,7 @@ def _faces_off(extra: str) -> str:
 
 def test_faces_off_skips_the_faces_group(bash) -> None:
     got = bash(_faces_off('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert got == ['preflight', 'base', 'yolo', 'ocr', 'pe']
+    assert got == ['preflight', 'base', 'yolo', 'ocr', 'identity_text_detector', 'pe']
 
 
 def test_faces_off_leaves_the_face_models_out_of_the_required_list(bash) -> None:

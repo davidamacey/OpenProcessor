@@ -40,10 +40,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-#: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr and pe; the
-#: opt-in ``identity_text`` group is not a base model). A test keeps the two lists equal.
+#: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr, pe and the two
+#: plate groups, ``identity_text_detector`` and ``identity_text``). A test keeps the two lists equal. The plate
+#: detector is a region detector too: a model that an active region profile names is not unloaded
+#: (``run_pass(protected=...)``).
 BASE_MODELS: frozenset[str] = frozenset(
     {
+        'identity_text_detector',
+        'identity_text_reader',
         'yolov11_small_trt_end2end',
         'mobileclip2_s2_image_encoder',
         'mobileclip2_s2_text_encoder',
@@ -167,15 +171,16 @@ async def run_pass(
     idle_s: float,
     now: float,
     allow: Collection[str] = BASE_MODELS,
+    protected: Collection[str] = (),
 ) -> PassReport:
-    """One idle-unload pass: unload the allow-list models that are READY, not preloaded, idle past
-    ``idle_s`` and quiet since the last pass.
+    """One idle-unload pass: unload the allow-list models that are READY, not preloaded, not protected, idle
+    past ``idle_s`` and quiet since the last pass. ``protected`` is what an active region profile names.
 
     Raises:
         IdleUnloadError: an unload failed (the others were done and the markers are stored).
         UpstreamError: Triton cannot be asked; nothing was unloaded and nothing stored.
     """
-    held = set(preloaded)
+    held = set(preloaded) | set(protected)
     candidates = sorted((await triton.ready_models() & set(allow)) - held)
     marks = await store.read()
     fresh: dict[str, Marker] = {}

@@ -8,7 +8,7 @@
 # Kept out of the installer to hold that file to its size baseline.
 
 print_summary() {
-    local h="$1" api tri seg vlmp ml failed degraded stale
+    local h="$1" api tri seg vlmp ml failed degraded stale unavailable
     api="$(read_env_var "$ENV_FILE" API_PORT || true)"
     tri="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT || true)"
     log_step "Summary"
@@ -78,11 +78,18 @@ print_summary() {
     else
         echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     fi
-    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
+    failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" && $2 != "unavailable" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$failed" ]]; then
         echo ""
         echo "  Failed model groups: ${failed}"
         for g in $failed; do echo "    re-run: ./openprocessor models install --only ${g}"; done
+    fi
+    unavailable="$(awk -F'\t' '$2 == "unavailable" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
+    if [[ -n "$unavailable" ]]; then
+        echo ""
+        echo "  UNAVAILABLE model groups (this install has no ONNX asset set to build them from; nothing failed): ${unavailable}"
+        echo "    set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of the asset set, then:"
+        for g in $unavailable; do echo "    ./openprocessor models install --only ${g}"; done
     fi
     degraded="$(awk -F'\t' '$2 == "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$degraded" ]]; then

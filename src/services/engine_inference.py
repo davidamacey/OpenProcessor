@@ -289,6 +289,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.embed.model)
     if plan.crop_embed is not None:
         names.append(plan.crop_embed.model)
+    if plan.region_detector is not None:
+        names.append(plan.region_detector.model)
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.ocr is not None:

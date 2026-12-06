@@ -53,3 +53,4 @@ scripts/lib/source_roots.sh
 docker/video-engine/Dockerfile
 docker/video-engine/entrypoint.sh
 native/video_engine/**
+onnx_assets/**	optional

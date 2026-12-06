@@ -437,3 +437,6 @@ images.lock.sha256
 
 # The phone app's generated core bindings and xcframework (phone/ios/scripts/build_core.sh)
 phone/ios/Generated/
+
+# The ONNX asset set an installed bundle carries (scripts/release/build_deploy_bundle.sh).
+/onnx_assets/

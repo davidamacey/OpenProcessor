@@ -220,3 +220,4 @@ scripts/datasets/manifests/utility_kinds_openimages.json:Joe Morgan Honda Servic
 scripts/datasets/manifests/commons_events.json:Plate_with_the_Alexander_III_monogram # public Wikimedia Commons file name (a plate with a monogram); not private vocabulary
 scripts/datasets/manifests/commons_events.json:Harley_Davidson_Bike_an_der_Strandprommenade # public Wikimedia Commons file name and URL of a motorcycle photo; not private vocabulary
 scripts/datasets/manifests/commons_events.json:Harley Davidson Bike an der Strandprommenade # public Wikimedia Commons photo title of a motorcycle photo; not private vocabulary
+models/identity_text_detector/labels.txt:license_plate # the plate detector's one class name, written into the ONNX by its training run (names metadata); export_identity_text_detector.py refuses an ONNX whose class differs from this file
