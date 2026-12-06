@@ -493,6 +493,12 @@ retention and what is included; the server's terminal does what the page cannot 
 ./openprocessor backup maintenance status|resume
 ```
 
+A second place on a NAS: mount the share on the server, set `OP_BACKUP_NAS_DIR=<its absolute folder>` in `.env` (it
+adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
+`./openprocessor backup target add nas --repository /backup/nas/repository --create`. The installer, `start` and
+`backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
+not mounted never gets a repository written into its empty folder.
+
 `--offline` is for a stopped stack and is refused while the API answers (one runner only). A restore builds the
 chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
 restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery

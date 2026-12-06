@@ -66,6 +66,7 @@ start_services_step() {
 
     data_dir_prepare "$PROJECT_DIR" "${compose_project:-$(basename "$PROJECT_DIR")}" || return 1
     storage_check_data_location "$PROJECT_DIR"
+    backup_nas_prepare "$PROJECT_DIR" || return 1
 
     # Start all services (now that model.plan files exist, triton-server will load them)
     log_info "Starting all services..."

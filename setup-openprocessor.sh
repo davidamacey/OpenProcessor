@@ -4179,6 +4179,8 @@ EOF
         source "${OP_DIR}/scripts/lib/cropwright_access.sh"
         # shellcheck source=scripts/lib/data_dir.sh
         source "${OP_DIR}/scripts/lib/data_dir.sh"
+        # shellcheck source=scripts/lib/backup_nas.sh
+        source "${OP_DIR}/scripts/lib/backup_nas.sh"
         # shellcheck source=scripts/lib/bind_dirs.sh
         source "${OP_DIR}/scripts/lib/bind_dirs.sh"
         load_compose_files_lib "$OP_DIR"
@@ -4547,6 +4549,17 @@ EOF
                         || die "could not hand ${data_dir}/store to the container user (uid 1000)"
                 fi
                 data_dir_prepare "$OP_DIR" "$OP_PROJECT" || die "OP_DATA_DIR=${data_dir} is not ready"
+            fi
+        fi
+
+        # --- OP_BACKUP_NAS_DIR: the NAS share must be mounted before anything starts over it.
+        local nas_dir
+        nas_dir="$(backup_nas_value "$ENV_FILE")"
+        if [[ -n "$nas_dir" ]]; then
+            if [[ "$OP_DRY_RUN" == 1 ]]; then
+                echo "DRY: check that ${nas_dir} is a mounted share of its own (OP_BACKUP_NAS_DIR)"
+            else
+                backup_nas_require_mounted "$nas_dir" "$OP_DIR" || die "OP_BACKUP_NAS_DIR=${nas_dir} is not ready"
             fi
         fi
 

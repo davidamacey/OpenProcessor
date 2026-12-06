@@ -29,6 +29,8 @@ OVERLAYS = (
     'home',
     'home-data-dir',
     'data-dir',
+    'backup-nas',
+    'home-backup-nas',
     'triton-cards',
     'source-roots',
     'quarantine',
@@ -62,6 +64,20 @@ CASES = {
         ['OP_FOOTPRINT=standard', 'OP_DATA_DIR=/srv/opdata'],
         ('home', 'home-data-dir', 'data-dir'),
         ['data-dir'],
+    ),
+    # the NAS backup place is mounted only while OP_BACKUP_NAS_DIR names a folder; the home layout's merged
+    # `worker` carries its own file
+    'backup-nas': (
+        ['OP_BACKUP_NAS_DIR=/srv/backup-share/op'],
+        ('backup-nas', 'home-backup-nas'),
+        ['backup-nas'],
+    ),
+    'backup-nas-unset': ([], ('backup-nas', 'home-backup-nas'), []),
+    'backup-nas-without-file': (['OP_BACKUP_NAS_DIR=/srv/backup-share/op'], (), []),
+    'home-backup-nas': (
+        ['OP_FOOTPRINT=tiny', 'OP_BACKUP_NAS_DIR=/srv/backup-share/op'],
+        ('home', 'backup-nas', 'home-backup-nas'),
+        ['home', 'backup-nas', 'home-backup-nas'],
     ),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],

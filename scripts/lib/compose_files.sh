@@ -116,6 +116,14 @@ compose_file_args() {
     if compose_home_footprint "$dir" && [[ -f "$dir/docker-compose.home-data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-data-dir.yml")
     fi
+    # The NAS backup place: backup-worker (and the home layout's merged `worker`) mount OP_BACKUP_NAS_DIR at
+    # /backup/nas. The start checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
+    if [[ -f "$dir/docker-compose.backup-nas.yml" && -n "$(compose_env_value "$env_file" OP_BACKUP_NAS_DIR)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.backup-nas.yml")
+        if compose_home_footprint "$dir" && [[ -f "$dir/docker-compose.home-backup-nas.yml" ]]; then
+            COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-backup-nas.yml")
+        fi
+    fi
     # One Triton server per card, written by the installer for a TRITON_GPU_ID that lists several.
     if [[ -f "$dir/docker-compose.triton-cards.yml" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.triton-cards.yml")

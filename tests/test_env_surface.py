@@ -113,6 +113,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # compose-only var: `backup-worker`'s ${OP_BACKUP_DIR:-./library-backup} mount is the reader (the folder of
     # the default backup target); `./openprocessor backup init` creates it in shell.
     'OP_BACKUP_DIR',
+    # shell/compose-only var: docker-compose.backup-nas.yml's ${OP_BACKUP_NAS_DIR} and scripts/lib/backup_nas.sh
+    # (the start check) are the readers, not Python code.
+    'OP_BACKUP_NAS_DIR',
     # compose-only vars -- docker-compose.yml's own
     # ${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}
     # interpolation is the reader, not Python code (see fresh-start E2E

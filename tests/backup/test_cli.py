@@ -32,13 +32,17 @@ def _point(run_id: str) -> gateway.Point:
         ('rest:https://host:8000/repo', 'rest'),
         ('/backup/local/repository', 'local'),
         ('/backup/local', 'local'),
+        ('/backup/nas/repository', 'local'),
+        ('/backup/nas', 'local'),
     ],
 )
 def test_the_kind_comes_from_the_repository(repository: str, kind: str) -> None:
     assert cli.kind_of(repository) == kind
 
 
-@pytest.mark.parametrize('repository', ['/etc/passwd', '/backup/localx/repo', 'sftp:host:/x', 's3'])
+@pytest.mark.parametrize(
+    'repository', ['/etc/passwd', '/backup/localx/repo', '/backup/nasx/repo', 'sftp:host:/x', 's3']
+)
 def test_a_repository_the_worker_cannot_reach_is_refused(repository: str) -> None:
     with pytest.raises(cli.CliError):
         cli.kind_of(repository)

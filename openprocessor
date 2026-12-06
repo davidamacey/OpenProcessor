@@ -28,6 +28,7 @@ source "${SCRIPT_DIR}/lib/gpu.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/bind_dirs.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/backup_nas.sh"
 source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/source_roots.sh"
 source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
@@ -242,6 +243,7 @@ cmd_start() {
     ensure_bind_mount_dirs "$PROJECT_DIR"
     resolve_project
     data_dir_prepare "$PROJECT_DIR" "$OP_PROJECT" || exit 1
+    backup_nas_prepare "$PROJECT_DIR" || exit 1
     # Every service that reads sources gets the roots of OP_SOURCE_EXTRA_ROOTS: a root added to .env
     # since the last start reaches all of them at this start.
     if [[ -n "$(_env_value OP_SOURCE_EXTRA_ROOTS)" || -f "$PROJECT_DIR/$SOURCE_ROOTS_OVERLAY" ]]; then

@@ -50,7 +50,10 @@ docker-compose.data-dir.yml	optional
 docker-compose.home.yml	optional
 docker-compose.home-data-dir.yml	optional
 docker-compose.quarantine.yml	optional
+docker-compose.backup-nas.yml	optional
+docker-compose.home-backup-nas.yml	optional
 scripts/lib/data_dir.sh
+scripts/lib/backup_nas.sh
 scripts/lib/compose_files.sh
 scripts/lib/source_roots.sh
 docker/video-engine/Dockerfile
