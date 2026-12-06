@@ -25,9 +25,17 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-PEOPLE_VISIBLE: Final = 'f.video_frame_key IS NULL OR EXISTS (SELECT 1 FROM face_state pv WHERE pv.face_key = f.face_key)'
-"""SQL over a ``faces`` row aliased ``f``: a still's face, or a video face that has a ``face_state`` row, which
-only the exemplar of a track gets (the primary key of ``face_state``)."""
+PEOPLE_VISIBLE: Final = (
+    'f.video_frame_key IS NULL OR EXISTS ('
+    'SELECT 1 FROM face_state pv WHERE pv.face_key = f.face_key AND pv.project_id = :p)'
+)
+"""SQL over a ``faces`` row aliased ``f`` of project ``:p``: a still's face, or a video face that has a
+``face_state`` row, which only the exemplar of a track gets (the primary key of ``face_state``). The ``EXISTS``
+names the project: PostgreSQL turns an ``EXISTS`` under an ``OR`` into a hashed subplan that is built once, when
+the first video face is met, and without the project it reads every row of ``face_state`` of every project (a
+sequential scan); with it the subplan is ``ix_face_state_project_id``, this project's rows only, and a library
+with no video face never builds it. Measured against a ``UNION ALL`` of stills and video faces, and a left join:
+the same speed as the unbound form where there are no video faces, where they were slower."""
 
 UNHELD_FACES: Final = (
     'faces f LEFT JOIN face_state fs ON fs.face_key = f.face_key '
@@ -35,9 +43,9 @@ UNHELD_FACES: Final = (
     'AND (f.video_frame_key IS NULL OR fs.face_key IS NOT NULL)'
 )
 """``FROM ... WHERE`` of "the faces the people service sees that no person holds" (``:states`` the owning states):
-the same set as :data:`PEOPLE_VISIBLE` with ``NOT EXISTS`` of an owning ``face_state`` row, but both tests read the
-one ``face_state`` row by its primary key. Under an ``OR`` PostgreSQL turns :data:`PEOPLE_VISIBLE`'s ``EXISTS`` into
-a hashed subplan, which reads every row of ``face_state`` once, whatever the ``LIMIT`` of the count."""
+the same set as :data:`PEOPLE_VISIBLE` with ``NOT EXISTS`` of an owning ``face_state`` row, as one left join: both
+tests read the one ``face_state`` row by its primary key, with no subplan (measured as fast as the bound
+:data:`PEOPLE_VISIBLE` in a library with no video face and with them)."""
 
 # The faces of a video with their frame's time and segment; ``held`` is a face_state row (an earlier run chose
 # the face as exemplar), ``confirmed`` a person's yes (ix_faces_photo_key, vf and fs by primary key).
