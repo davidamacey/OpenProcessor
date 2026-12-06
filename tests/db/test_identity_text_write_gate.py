@@ -1,8 +1,9 @@
-"""In ``off`` no text column is written; in ``raw`` it is (sinks S1 to S4; pending the wave run).
+"""In ``off`` no text column is written; in ``raw`` or with no row it is (sinks S1 to S4; pending the wave run).
 
-A worker's write through ``apply`` for a profile that marks its regions as text on an object: with no
-policy row (reads as ``off``) the reading reaches neither ``box_texts``, ``box_state`` nor the
-fragment copy; after the policy is set to ``raw`` the same write stores it everywhere. Synthetic marks.
+A worker's write through ``apply`` for a profile that marks its regions as text on an object: with the
+policy row ``off`` the reading reaches neither ``box_texts``, ``box_state`` nor the fragment copy; with
+no row (reads as ``raw``, the default) or the row ``raw`` the same write stores it everywhere.
+Synthetic marks.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ async def holders(project: uuid.UUID) -> dict[str, int]:
 
 def test_in_off_no_text_column_is_written(seeded: Any) -> None:
     project, item_key, det, reader = seeded
+    asyncio.run(set_mode(project, 'off'))
     asyncio.run(write_reading(project, item_key, det, reader))
     assert asyncio.run(holders(project)) == {'box_texts': 0, 'box_state': 0, 'search_copy': 0}
 
@@ -79,3 +81,10 @@ def test_in_raw_the_same_write_is_stored_in_every_text_column(seeded: Any) -> No
     assert stored['box_texts'] == 1
     assert stored['box_state'] == 1
     assert stored['search_copy'] == 1
+
+
+def test_with_no_policy_row_the_reading_is_stored_by_default(seeded: Any) -> None:
+    project, item_key, det, reader = seeded
+    asyncio.run(write_reading(project, item_key, det, reader))
+    stored = asyncio.run(holders(project))
+    assert (stored['box_texts'], stored['box_state'], stored['search_copy']) == (1, 1, 1)

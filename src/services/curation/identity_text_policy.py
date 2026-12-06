@@ -1,7 +1,7 @@
 """The policy of text on an object: read it, create it, change its mode.
 
-A project with no row reads as ``off``; the first ``PUT`` (``expected_revision`` 0) creates the row and
-later ones carry the revision they read. The mode a project asks for may not be above the
+A project with no row reads as ``raw`` (text on an object is read by default); the first ``PUT``
+(``expected_revision`` 0) creates the row and later ones carry the revision they read. The mode a project asks for may not be above the
 deployment ceiling (``OP_IDENTITY_TEXT_MAX_MODE``); the mode it gets is the lower of the two
 (:func:`src.config.identity_text.effective_mode`). Going from ``raw`` to ``off`` keeps what is stored
 until a purge (``./openprocessor identity-text purge``): this module deletes nothing.
@@ -45,7 +45,7 @@ class PolicyRefusedError(ValueError):
 
 def _wire(row: PolicyRow | None) -> IdentityTextPolicy:
     ceiling = identity_text_ceiling()
-    mode = 'off' if row is None else row.mode
+    mode = 'raw' if row is None else row.mode
     return IdentityTextPolicy(
         mode=mode,
         ceiling=ceiling,
@@ -64,7 +64,7 @@ async def get_policy(session: AsyncSession, project_id: uuid.UUID) -> IdentityTe
 async def clone_policy(session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> bool:
     """Copy the source's mode and retention to the target (sink S12 of text on an object: the mode
     is copied, no reading is). A source with no row leaves the target with none, which reads as
-    ``off``. Returns whether a row was written."""
+    ``raw``. Returns whether a row was written."""
     async with project_tx(session, source_id):
         source = await read_policy(session, source_id)
     if source is None:

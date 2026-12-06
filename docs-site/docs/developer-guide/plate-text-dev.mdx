@@ -31,13 +31,19 @@ behavior in
 
 ## Privacy rules a change must keep
 
-- Mode `off` or `raw` per project from the `identity_text_policies` row; the first `PUT` sends
+- Mode `off` or `raw` per project from the `identity_text_policies` row; no row reads as `raw`
+  (`effective_mode` in `src/config/identity_text.py`, the one rule: owner decision of 6 Dec 2026, text
+  on an object is ordinary photo data read by default); the first `PUT` sends
   `expected_revision` 0 and creates it; a stale one is 409 `revision_conflict`; a mode above the
   ceiling `OP_IDENTITY_TEXT_MAX_MODE` is 422 `identity_text_mode_above_ceiling`; a typed reading under
   `off` is 400 `identity_text_off`.
-- While the effective mode is `off`, a reading is not stored (readings, box state, search copy);
-  a photo's text lines at least half inside a marked box are dropped; the crops list refuses
-  `region_text` and `same_text_as`.
+- While the effective mode is `off`, a reading is not stored (readings, box state, search copy); the
+  crops list refuses `region_text` and `same_text_as`. In a workspace whose profile marks identity
+  text, a photo's text lines at least half inside a marked box are also dropped
+  (`lines_hidden` in `identity_text_mode.py`); a library never hides or scrubs its copy text.
+- In a library the folded text of a photo's boxes is part of the word-search document
+  (`photo_search.doc`, `src/db/repos/search_copy.py`): `apply` rebuilds the document of a photo whose
+  box text can change, and the purge rebuilds it after removing the readings.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
 - Purge is a command-line job only: `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]`

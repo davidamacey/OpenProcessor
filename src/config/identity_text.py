@@ -2,7 +2,9 @@
 
 A project asks for a mode through its policy row; the mode it gets is the lower of that and this
 ceiling. ``off`` reads, stores, shows, searches and exports no text on an object; ``raw`` stores the
-reading as text. Read live on every call, like ``OP_FACES_ENABLED``: a malformed value raises
+reading as text. A project with no policy row asks for ``raw``: text on an object is ordinary photo
+data and is read by default (owner decision, 6 December 2026). The ceiling ``off`` forces ``off``
+everywhere. Read live on every call, like ``OP_FACES_ENABLED``: a malformed value raises
 ``EnvError`` rather than guessing a privacy setting, and startup refuses it.
 """
 
@@ -30,10 +32,11 @@ def lower_mode(a: IdentityTextMode, b: IdentityTextMode) -> IdentityTextMode:
     return min(a, b, key=MODES.index)
 
 
-def effective_mode(project_mode: str | None) -> IdentityTextMode:
+def effective_mode(row_mode: str | None) -> IdentityTextMode:
     """The mode a project gets: the lower of its policy row and the ceiling. ``None`` is a project
-    with no policy row, which reads as ``off``."""
-    row: IdentityTextMode = 'off' if project_mode is None else _known(project_mode)
+    with no policy row, which reads as ``raw`` (text on an object is read by default; the ceiling
+    ``off`` or a row ``off`` turns it off). The one rule every reader of the mode goes through."""
+    row: IdentityTextMode = 'raw' if row_mode is None else _known(row_mode)
     return lower_mode(row, identity_text_ceiling())
 
 

@@ -2,8 +2,8 @@
 
 Ingest stores a photo's whole-photo lines before the region stage makes any box, so the lines cannot be
 held back when they are written. While the project's mode is ``off`` and its regions are identity text
-(a library always, a workspace whose active profile marks them:
-:func:`~src.services.curation.identity_text_mode.region_text_marked`), the end of the region write
+(a workspace whose active profile marks them; never a library, see
+:func:`~src.services.curation.identity_text_mode.lines_hidden`), the end of the region write
 calls :func:`scrub_marked_lines`: the lines that lie
 at least half inside a box of the written items are deleted and the photo's search document is rebuilt
 from what is left. The purge calls :func:`remove_lines_on_boxes`, the same without the mode check, for the items of each chunk.
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from src.db.repos.identity_text_purge import drop_overlapping_lines
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.domain.claim_kinds import ClaimKind
-from src.services.curation.identity_text_gate import texts_admitted
+from src.services.curation.identity_text_mode import lines_hidden
 
 
 if TYPE_CHECKING:
@@ -53,10 +53,10 @@ async def remove_lines_on_boxes(
 async def scrub_marked_lines(
     session: AsyncSession, project: uuid.UUID, item_keys: Iterable[int]
 ) -> int:
-    """:func:`remove_lines_on_boxes` when the project's mode is ``off`` and its regions are marked
-    (:func:`~src.services.curation.identity_text_gate.texts_admitted`), else nothing; the number of
+    """:func:`remove_lines_on_boxes` when the lines on boxes are held back
+    (:func:`~src.services.curation.identity_text_mode.lines_hidden`), else nothing; the number of
     lines removed."""
     keys = sorted(set(item_keys))
-    if not keys or await texts_admitted(session, project):
+    if not keys or not await lines_hidden(session, project):
         return 0
     return await remove_lines_on_boxes(session, project, keys)

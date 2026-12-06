@@ -99,10 +99,10 @@ def _fake(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]], *, admitt
     fake = _Reads(rows)
     monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
 
-    async def texts_admitted(*_a: Any) -> bool:
-        return admitted
+    async def lines_hidden(*_a: Any) -> bool:
+        return not admitted
 
-    monkeypatch.setattr(photo_text, 'texts_admitted', texts_admitted)
+    monkeypatch.setattr(photo_text, 'lines_hidden', lines_hidden)
     return fake
 
 
@@ -127,17 +127,19 @@ async def test_while_text_on_objects_is_off_the_read_hides_lines_on_a_marked_box
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_no_policy_row_hides_lines_on_a_box_with_no_profile_marking_it(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize('row', [None, 'raw', 'off'])
+async def test_a_library_never_hides_lines_whatever_its_row_or_ceiling(
+    monkeypatch: pytest.MonkeyPatch, row: str | None
 ) -> None:
     fake = _Reads([])
     monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
     library = uuid.uuid4()
     with bound_library(monkeypatch, library) as state:
+        state['row'] = row
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
-        state['row'] = 'raw'
+        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
-    assert fake.asked == [(11, True), (12, False)]
+    assert fake.asked == [(11, False), (12, False)]
     assert state['profile_reads'] == 0
 
 

@@ -592,7 +592,7 @@ class RenderMember(Base):
 
 
 class IdentityTextPolicy(Base):
-    """The privacy mode of text on an object, one row per project (no row reads as ``off``)."""
+    """The privacy mode of text on an object, one row per project (no row reads as ``raw``)."""
 
     __tablename__ = 'identity_text_policies'
     __table_args__ = (

@@ -47,7 +47,7 @@ def test_the_lower_of_two_modes_wins() -> None:
 @pytest.mark.parametrize(
     ('row', 'ceiling', 'expected'),
     [
-        (None, 'raw', 'off'),
+        (None, 'raw', 'raw'),
         (None, 'off', 'off'),
         ('off', 'raw', 'off'),
         ('raw', 'raw', 'raw'),

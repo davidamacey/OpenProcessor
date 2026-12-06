@@ -256,19 +256,24 @@ person ids and names on the person items.
 
 ## Privacy: text on objects
 
-A reading of text on an object (a registration plate, a serial number) can identify a person. A
-region profile with `identity_text` set marks its regions as such text, and each library then has a
-mode: `off` reads, stores, shows, searches and exports no text, and `raw` stores it as text. A
-library gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`, and a
-library with no mode of its own gets `off`. There is no mode that hides a stored reading behind a
-key: a reading is plain text or it is not stored.
+A reading of text on an object (a registration plate, a serial number) can identify a person, and it
+is also plain data in the person's own photos. A project reads it by default: a region profile with
+`identity_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
+reading as text, and `off` reads, stores, shows and searches no text. A project gets the lower of its
+own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
+everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
+people the project already serves see and search the text; what leaves the owner's hands is a choice:
+no share, link, guest answer or share zip carries it today (a per-share "include plate text"
+switch, off for a new share, is planned), and an export carries it only with the explicit include
+option. There is no mode that
+hides a stored reading behind a key: a reading is plain text or it is not stored.
 
 - **Where a reading lives in `raw`.** The readings of the region stage (`box_texts`), the folded text
   of each box (`box_state`) and its fragment search copy, the claims that hold a typed reading or the
   text of a box a person drew, and whole-photo text lines and their search document where they lie on
   such a box. Any member of the project can read and search them.
 - **Where it never lives.** Logs, job rows, job events, operations, the run records of the region
-  text jobs, exports (no mode puts a reading in an export), a cloned project (a clone copies the
+  text jobs, exports (unless the include option is set), a cloned project (a clone copies the
   settings, mode included, never a reading), a combined project (a combine copies readings only into a
   project whose mode is not `off`) and a photo sent to another project. For logs and job rows this
   holds on three paths: every database engine hides statement parameters, so a failed write does not
@@ -282,8 +287,9 @@ key: a reading is plain text or it is not stored.
   reading. An export made with a filter on text records that a text filter was used, never its value.
   VLM requests carry crop pixels, as before.
 - **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
-  `off`, a box a worker finds is stored with no text, a typed reading is refused, and a photo's
-  text lines on a box are removed when the box is written.
+  `off`, a box a worker finds is stored with no text and a typed reading is refused; in a workspace
+  whose profile marks identity text, a photo's text lines on a box are also removed when the box is
+  written. A library never hides or removes its copy text; the purge is the way to remove readings.
 - **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
   every place that holds a reading; `--yes` removes them for the objects the active region profile
   marks as identity text (its `parent_classes`; every item when it names none, an item counting by its
@@ -303,8 +309,8 @@ key: a reading is plain text or it is not stored.
   the export manifest dropped its text field (they hold the text per box), the readings a combine
   copied into another project while that project's mode allowed it (purge that project too), and
   copies a client already downloaded. A whole-photo text line is stored at ingest, before any box
-  exists, so a plate is word-searchable in `off` until the region stage writes a box over it; the
-  purge removes such a line only where a box of its scope lies on it.
+  exists, so a plate is word-searchable as copy text in any mode; the purge removes such a line only
+  where a box of its scope lies on it.
 
 ## External model endpoints and the research judge
 

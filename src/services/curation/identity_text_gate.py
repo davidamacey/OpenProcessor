@@ -55,6 +55,26 @@ def holds_reading(results: Sequence[ResultWrite], claims: Sequence[ClaimDraft]) 
     )
 
 
+#: Claims that can change what a photo's boxes read as text: a box drawn, rejected or deleted, or typed.
+SEARCH_CLAIMS = frozenset(
+    {
+        ClaimKind.BOX_CREATED,
+        ClaimKind.BOX_STATE_SET,
+        ClaimKind.BOX_TEXT_SET,
+        ClaimKind.BOX_DELETED,
+    }
+)
+SEARCH_RESULTS = frozenset({BOX_TEXTS, 'region_boxes'})
+
+
+def changes_box_text(results: Sequence[ResultWrite], claims: Sequence[ClaimDraft]) -> bool:
+    """Whether the batch can change the text read on a photo's boxes, so the photo's word-search copy
+    (:mod:`src.db.repos.search_copy`) is rebuilt after the fold. Asked of the batch the gate let through."""
+    return any(r.table in SEARCH_RESULTS and r.rows for r in results) or any(
+        c.kind in SEARCH_CLAIMS for c in claims
+    )
+
+
 def _strip(claim: ClaimDraft) -> ClaimDraft:
     if claim.kind is ClaimKind.BOX_TEXT_SET:
         raise IdentityTextOffError

@@ -67,7 +67,7 @@ class IdentityTextPolicy(LibraryResponse):
     )
 
     mode: IdentityTextMode = Field(
-        description='What the project asked for; `off` while the project has no policy row.'
+        description='What the project asked for; `raw` while the project has no policy row (read by default).'
     )
     ceiling: IdentityTextMode = Field(
         description='The deployment ceiling (`OP_IDENTITY_TEXT_MAX_MODE`); no project goes above it.'

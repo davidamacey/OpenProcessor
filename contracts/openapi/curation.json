@@ -28329,7 +28329,7 @@
             "type": "string"
           },
           "mode": {
-            "description": "What the project asked for; `off` while the project has no policy row.",
+            "description": "What the project asked for; `raw` while the project has no policy row (read by default).",
             "enum": [
               "off",
               "raw"
@@ -105876,7 +105876,7 @@
     },
     "/curation/projects/{project}/identity_text/policy": {
       "get": {
-        "description": "The project's mode for text on an object, the deployment ceiling and the lower of the two.\nA project with no policy yet reads as `off`, revision 0. A library is refused (409\n`project_is_library`): the readings belong to workspace projects.",
+        "description": "The project's mode for text on an object, the deployment ceiling and the lower of the two.\nA project with no policy yet reads as `raw`, revision 0: text on an object is read by default.",
         "operationId": "get_identity_text_policy_curation_projects__project__identity_text_policy_get",
         "parameters": [
           {
