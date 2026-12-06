@@ -1,7 +1,8 @@
 # Memories knowledge graph: plan
 
-Status: plan of lane c-graphplan, 4 December 2026. Nothing here is built yet. A fresh implementation agent
-can carry it out from this file alone. Order of work: section 13 (lanes), then section 14 (measurement),
+Status: plan of lane c-graphplan, 4 December 2026. Waves 1 to 4 are built and merged; the section 14 measurement
+and the section 16 owner questions are still open. A fresh implementation agent
+can carry out what is left from this file alone. Order of work: section 13 (lanes), then section 14 (measurement),
 then section 16 (owner questions, which can be answered while wave 1 is being coded).
 
 Primary source: the private Apple Photos schema and graph study (section 3 maps every concept in it to

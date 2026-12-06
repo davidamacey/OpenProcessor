@@ -1,7 +1,7 @@
 # A file edited in place stays the same photo
 
 Plan, 3 Dec 2026, revised after an independent review the same day (answers in section 12). Branch base:
-`int/consolidate`. Nothing here is built yet. A lane executes this file on its own; it needs no other
+`int/consolidate`. Built and merged except lane H (health, repair, docs), which is not verified; the repair `--apply` on the owner's library waits for his word. A lane executes this file on its own; it needs no other
 conversation. Coordinator decision: the photo keeps its `image_id`.
 
 ## 1. The user's job and the defect

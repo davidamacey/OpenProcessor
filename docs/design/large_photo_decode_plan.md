@@ -1,6 +1,6 @@
 # Large photo decode plan: every valid photo above 100 MP imports
 
-Status: plan, not built. Revised 2026-12-04 after an independent review (answers in section 18), against
+Status: built and merged (lanes L1 and L2); the owed `large_photo` engine test and the section 14 stack check wait for a wave. Revised 2026-12-04 after an independent review (answers in section 18), against
 `int/consolidate` at `f5725c081`. Planner: read only, no code changed. Owner decisions needed: **none**.
 The defaults below follow the documented library limits and are named so they can be changed later.
 

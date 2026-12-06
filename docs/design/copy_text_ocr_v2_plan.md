@@ -1,6 +1,6 @@
 # Copy text (OCR) v2: plan
 
-Status: plan, written 2026-12-03, not started. The code is on `int/consolidate`, read at `5901b9631`
+Status: built and merged on `int/consolidate` (PP-OCRv6 copy text); written 2026-12-03. The code is on `int/consolidate`, read at `5901b9631`
 (worktree `.claude/worktrees/consolidate`). The OCR code there is unchanged from the w11 build (`936b9d86f`).
 This file was saved in the main checkout. Commit it on the integration branch together with the first lane.
 

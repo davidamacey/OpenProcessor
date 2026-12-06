@@ -1,6 +1,6 @@
 # Code cleanup plan (consolidation audit, 5 Dec 2026)
 
-Status: plan only. Read-only audit of `int/consolidate`; no code was changed while writing it.
+Status: partly done: L1 (dead code), L2, L3 and L4 are merged; L5 to L10 are open or wait for the owner. Written as a read-only audit of `int/consolidate`; no code was changed while writing it.
 Audited tree: `int/consolidate` at `9054c52f0` (the audit started at `a92491001`; later commits only
 touched docs and merged lanes).
 
