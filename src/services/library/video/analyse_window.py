@@ -7,6 +7,11 @@ motion of each frame (``still_shapes``), the track of each face (``join_faces``)
 which poster candidate falls. A still is kept when it holds a face or is the best-quality still so far in the
 first third of the video (the poster candidate) or the best-quality still anywhere (the fallback, for a video
 without a usable still early); every other still never reaches the store.
+
+A poster candidate is never next to a scene cut: a cut lies between two sampled stills (a new segment starts at
+the second), and the two stills on either side of it can show a dissolve, a fade or half of a flash. The candidate
+is held as ``pending`` until the next still shows whether a cut follows it. When every candidate is next to a cut
+the fallback is the poster.
 """
 
 from __future__ import annotations
@@ -86,18 +91,48 @@ class Pick:
 @dataclass
 class Carry:
     """What one window passes to the next: the last vector (for motion) and segment of the run, the poster
-    candidate (the best still of the first third), the fallback (the best still anywhere, kept for a video
-    whose first third had no usable still) and how many stills had no analysis."""
+    candidate (the best still of the first third that has no cut next to it), the still that waits for the next
+    still to say whether a cut follows it, the fallback (the best still anywhere, kept for a video whose first
+    third had no usable still) and how many stills had no analysis."""
 
     last_vector: Sequence[float] | None = None
     segment_no: int = 0
+    prev_segment: int | None = None
+    """The segment of the last analysed still (``None`` before the first); a different one on the next still is a cut."""
     poster: Pick = field(default_factory=Pick)
+    pending: Pick = field(default_factory=Pick)
+    """A would-be poster candidate whose next still has not arrived: kept on disk until it is known to have no cut after it."""
     fallback: Pick = field(default_factory=Pick)
     failed_stills: int = 0
 
     def poster_pick(self) -> Pick:
-        """The poster: the best usable still of the first third, else the best still anywhere."""
+        """The poster: the best usable still of the first third with no cut next to it, else the best still
+        anywhere. Call :meth:`settle` first at the end of the video."""
         return self.poster if self.poster.key is not None else self.fallback
+
+    def deletable(self, gone: Pick) -> list[str]:
+        """The key of a pick that lost its place, unless a face keeps it or another pick still holds it."""
+        held = {self.poster.key, self.fallback.key, self.pending.key}
+        if gone.key is None or gone.face or gone.key in held:
+            return []
+        return [gone.key]
+
+    def resolve_pending(self, *, cut_follows: bool) -> list[str]:
+        """The next still has arrived: the pending still is a poster candidate when no cut follows it, else it is
+        dropped. Returns the keys of the stills that lost their place (to delete after the commit)."""
+        waiting = self.pending
+        if waiting.t_s is None or waiting.key is None:
+            return []
+        self.pending = Pick()
+        if cut_follows or not self.poster.beats(waiting.quality):
+            return self.deletable(waiting)
+        replaced = Pick(self.poster.t_s, self.poster.quality, self.poster.key, self.poster.face)
+        self.poster.take(waiting.t_s, waiting.quality, waiting.key, face=waiting.face)
+        return self.deletable(replaced)
+
+    def settle(self) -> list[str]:
+        """The video has ended: nothing follows the pending still, so no cut does."""
+        return self.resolve_pending(cut_follows=False)
 
 
 @dataclass(frozen=True)
@@ -153,10 +188,14 @@ def assemble_window(
             frames.append(FrameWrite(still.t_s, carry.segment_no, None, None, None, None, [], []))
             continue
         shape = next(shapes)
-        carry.segment_no = shape.segment_no
+        cut_before = carry.prev_segment is not None and shape.segment_no != carry.prev_segment
+        to_delete.extend(
+            k for k in carry.resolve_pending(cut_follows=cut_before) if k not in to_delete
+        )
+        carry.segment_no = carry.prev_segment = shape.segment_no
         carry.last_vector = analysis.vector
         faces = _faces_with_tracks(still, base)
-        key = _keep(still, analysis, faces, carry, duration_s, still_key, to_delete)
+        key = _keep(still, analysis, faces, cut_before, carry, duration_s, still_key, to_delete)
         if key is not None:
             to_write[key] = still.jpeg
         frames.append(
@@ -185,6 +224,7 @@ def _keep(
     still: EngineStill,
     analysis: StillAnalysis,
     faces: Sequence[FaceWrite],
+    cut_before: bool,
     carry: Carry,
     duration_s: float,
     still_key: Callable[[float], str],
@@ -192,15 +232,17 @@ def _keep(
 ) -> str | None:
     """The key to keep this still under, or ``None``.
 
-    A still is kept for a face, as the best usable still of the first third so far (the poster candidate), or
-    as the best still so far anywhere (the fallback: a dark or near-uniform still has a quality of zero or
-    less, so it is only ever the fallback). A pick it replaces is deleted after the commit unless it was
-    kept for a face too or is still the other pick.
+    A still is kept for a face, as the best usable still of the first third so far with no cut before it (the
+    poster candidate, held as ``pending`` until the next still shows that no cut follows), or as the best still
+    so far anywhere (the fallback: a dark or near-uniform still has a quality of zero or less, so it is only ever
+    the fallback). A pick it replaces is deleted after the commit unless it was kept for a face too or another
+    pick still holds it.
     """
     quality = analysis.quality
     candidate = (
         quality is not None
         and quality > 0.0
+        and not cut_before
         and still.t_s <= duration_s * FIRST_THIRD
         and carry.poster.beats(quality)
     )
@@ -209,12 +251,12 @@ def _keep(
         return None
     key = still_key(still.t_s)
     if quality is not None:
-        superseded: list[Pick] = []
-        for taken, pick in ((candidate, carry.poster), (fallback, carry.fallback)):
-            if taken:
-                superseded.append(Pick(pick.t_s, pick.quality, pick.key, pick.face))
-                pick.take(still.t_s, quality, key, face=bool(faces))
-        held = {carry.poster.key, carry.fallback.key}
-        gone = {old.key for old in superseded if not old.face} - held - {None}
-        to_delete.extend(sorted(k for k in gone if k is not None and k not in to_delete))
+        replaced = Pick(
+            carry.fallback.t_s, carry.fallback.quality, carry.fallback.key, carry.fallback.face
+        )
+        if candidate:
+            carry.pending.take(still.t_s, quality, key, face=bool(faces))
+        if fallback:
+            carry.fallback.take(still.t_s, quality, key, face=bool(faces))
+            to_delete.extend(k for k in carry.deletable(replaced) if k not in to_delete)
     return key

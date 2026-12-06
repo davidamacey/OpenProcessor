@@ -5,7 +5,8 @@ For each still the engine sends, the photo engine runs the library's plan (``ana
 end the stills, the faces joined to the engine's tracks, the ended object tracks and the resume point are
 written in one transaction (``video_frames.store_window``). A pause, a restart or the end of the 30 minute slice
 stops at a window boundary and the next delivery resumes at ``library_videos.analysed_to_s``. After the last
-window the poster is cut from the best still of the first third and the video becomes eligible.
+window the poster is cut from the best still of the first third that has no scene cut next to it (else the best
+still anywhere) and the video becomes eligible.
 
 No database session is held across a call to an engine: each write opens its own short transaction through the
 :class:`Ports`. Failures: a refusal of the engine is final (the ledger row is ``failed`` with the code as its
@@ -178,6 +179,8 @@ class State:
             'transient_failures': self.transient_failures,
             'route': self.route,
             'poster': self.carry.poster.wire(),
+            'pending': self.carry.pending.wire(),
+            'prev_segment': self.carry.prev_segment,
             'fallback': self.carry.fallback.wire(),
             'failed_stills': self.carry.failed_stills,
         }
@@ -187,6 +190,8 @@ class State:
         saved = saved or {}
         carry = Carry(
             poster=Pick.load(saved.get('poster')),
+            pending=Pick.load(saved.get('pending')),
+            prev_segment=saved.get('prev_segment'),
             fallback=Pick.load(saved.get('fallback')),
             failed_stills=int(saved.get('failed_stills', 0)),
         )
@@ -445,6 +450,9 @@ async def _backoff(
 async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult:
     """After the last window: the poster through the photo engine, the video's own vector, signals and
     ledger, then the jobs that follow an analysed video."""
+    for key in state.carry.settle():
+        with contextlib.suppress(OSError):
+            await asyncio.to_thread(ports.blobs.delete, key)
     pick = state.carry.poster_pick()
     result: PosterResult | None = None
     if pick.key is not None:
