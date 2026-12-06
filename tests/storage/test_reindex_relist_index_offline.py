@@ -13,7 +13,6 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.models.embeddings import EmbeddingReindexRun
-from src.db.schema_check import code_head
 
 
 if TYPE_CHECKING:
@@ -34,12 +33,13 @@ def _render(name: str) -> str:
     return buffer.getvalue()
 
 
-def test_the_revision_follows_the_video_start_offset_and_is_the_head() -> None:
+def test_the_revision_follows_the_video_start_offset_and_the_chain_floor_follows_it() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0062_reindex_relist_index'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0061_video_start_offset'
-    assert code_head() == '0062_reindex_relist_index'
+    following = importlib.import_module('src.db.migrations.versions.0063_phone_chain_floor')
+    assert following.down_revision == module.revision
 
 
 def test_the_index_matches_the_relist_read_where_and_order() -> None:

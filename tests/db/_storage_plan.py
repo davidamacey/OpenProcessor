@@ -19,6 +19,7 @@ import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _motion_plan as motion
 import _phone2_plan as phone2
+import _phone_chain_floor_plan as phone_chain_floor
 import _phone_plan as phone
 import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
@@ -436,7 +437,9 @@ COLUMNS_NOW = {
     **{t: _after_0041(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
     **video14.COLUMNS,
     **motion.COLUMNS,
-    **phone.COLUMNS,  # 0039
+    **{
+        t: (*c, *phone_chain_floor.ADDED_COLUMNS.get(t, ())) for t, c in phone.COLUMNS.items()
+    },  # 0039, 0063
     **colour.COLUMNS,  # 0047
     **phone2.COLUMNS,  # 0048
     **graph.COLUMNS,  # 0051

@@ -126,6 +126,8 @@ class PhoneSyncCheckpoint(Base):
     ack_key1: Mapped[int] = mapped_column(BigInteger)
     ack_key2: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    chain_floor: Mapped[int] = mapped_column(Xid8(), server_default=text("'0'::xid8"))
+    """The library's floor (``phone_sync_floors``) when this chain of acks began; see ``S5_UPSERT``."""
 
 
 class PhoneSyncMark(Base):

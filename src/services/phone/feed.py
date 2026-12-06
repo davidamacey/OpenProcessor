@@ -121,13 +121,14 @@ def reset_reason(
 ) -> ResetReason | None:
     """Why the device must clear its store and start again, or ``None``: the app asked; a checkpoint
     names a transaction this cluster has not assigned (a restore into another cluster); a checkpoint is
-    below the floor (tombstones it had not read may be pruned, or a restore settled the library); a
-    checkpoint is of a kind no longer served."""
+    below the floor and its chain began under a lower one (tombstones it had not read may be pruned, or a
+    restore settled the library; a device that started over at the floor missed none); a checkpoint is of a
+    kind no longer served."""
     if requested:
         return 'requested'
     if any(c.position[0] >= horizon.xmax for c in stored):
         return 'ahead'
-    if any(c.position[0] < floor for c in stored):
+    if any(c.position[0] < floor and c.chain_floor < floor for c in stored):
         return 'pruned'
     if any(c.kind not in acks.NAMES for c in stored):
         return 'kind_changed'

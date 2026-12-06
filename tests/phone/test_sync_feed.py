@@ -254,6 +254,60 @@ def test_a_caught_up_device_is_not_reset_by_a_later_prune_and_a_stale_one_is(pg:
     assert (reset.type, reset.data.reason) == ('sync.reset.v1', 'pruned')
 
 
+def _raise_floor(pg: Any, project: uuid.UUID) -> None:
+    """The library's floor at the settled horizon of now, as a prune that deleted something leaves it: above
+    every transaction that wrote a mark before."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('SELECT pg_current_xact_id()')
+        conn.execute(
+            'INSERT INTO phone_sync_floors (project_id, pruned_below) '
+            'SELECT %s, pg_snapshot_xmin(pg_current_snapshot()) '
+            'ON CONFLICT (project_id) DO UPDATE SET pruned_below = EXCLUDED.pruned_below',
+            (project,),
+        )
+
+
+def test_a_device_that_starts_over_under_a_floor_is_not_reset_again_when_it_acks_rows_older_than_it(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a reset the device reads from nothing; its first page acks a row whose transaction is older than
+    the floor, and that checkpoint must still move up to the horizon (row ``feed_pruned_checkpoint_reset_once``)."""
+    monkeypatch.setenv('OP_PHONE_SYNC_PAGE', '2')
+    helpers = _helpers()
+    project = helpers._library(pg)
+    photos = helpers._photos(project, 5)
+    _raise_floor(pg, project)
+    device_id = _device(pg, project)
+    first = stream(project, device_id, stop_after=2)
+    ack(project, device_id, first[-1].ack)
+    rest = stream(project, device_id)
+    assert rest[0].type != 'sync.reset.v1'
+    assert set(_seen(first + rest)) == {_image(pg, p) for p in photos}
+    ack_complete(project, device_id, rest)
+    (done,) = stream(project, device_id)
+    assert done.type == 'sync.complete.v1'
+
+
+def test_a_device_whose_stream_began_before_the_floor_rose_stays_below_it_and_is_reset(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stream already running when a prune batch commits may have missed a tombstone it was about to read:
+    its completion ack must not hide that, so the next stream is a reset."""
+    monkeypatch.setenv('OP_PHONE_SYNC_PAGE', '2')
+    helpers = _helpers()
+    project = helpers._library(pg)
+    helpers._photos(project, 5)
+    _raise_floor(pg, project)
+    device_id = _device(pg, project)
+    first = stream(project, device_id, stop_after=2)
+    ack(project, device_id, first[-1].ack)
+    rest = stream(project, device_id)
+    _raise_floor(pg, project)
+    ack_complete(project, device_id, rest)
+    (reset,) = stream(project, device_id)
+    assert (reset.type, reset.data.reason) == ('sync.reset.v1', 'pruned')
+
+
 # --- the restore settle --------------------------------------------------------------------------------------
 
 
