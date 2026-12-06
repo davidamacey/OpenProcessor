@@ -17,7 +17,7 @@ from sqlalchemy import ARRAY, BigInteger, Integer, Text, bindparam, text
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models.gallery import EntityEdge
 from src.db.repos.upserts import upsert_distinct
-from src.db.repos.video_face_tracks import UNHELD_FACES, VISIBLE_FACES
+from src.db.repos.video_face_tracks import PEOPLE_VISIBLE, UNHELD_FACES
 from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_wire
 
@@ -83,17 +83,19 @@ class EdgeWrite:
 # The faces the people service sees: a still's faces and the exemplars of video tracks, which alone have a
 # face_state row (ix_faces_project_key, its leading project column; face_state by primary key).
 _FACES = text(
-    f'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM {VISIBLE_FACES}'  # nosec B608  constant fragment
+    'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM faces f '  # nosec B608  constant fragment
+    f'WHERE f.project_id = :p AND ({PEOPLE_VISIBLE})'
 )
 # How many faces the project holds, counted up to :cap (ix_faces_project_key, project first): a
 # library past the bound is refused without reading all of its rows.
 _COUNT_FACES = text(
-    f'SELECT count(*) FROM (SELECT 1 FROM {VISIBLE_FACES} LIMIT :cap) AS bounded'  # nosec B608  constant fragment
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p '  # nosec B608  constant fragment
+    f'AND ({PEOPLE_VISIBLE}) LIMIT :cap) AS bounded'
 )
 # The faces of some photos (ix_faces_photo_key).
 _FACES_OF_PHOTOS = text(
-    f'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM {VISIBLE_FACES} '  # nosec B608  constant fragment
-    'AND f.photo_key = ANY(:photos)'
+    'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM faces f '  # nosec B608  constant fragment
+    f'WHERE f.project_id = :p AND f.photo_key = ANY(:photos) AND ({PEOPLE_VISIBLE})'
 ).bindparams(bindparam('photos', type_=_KEYS))
 # Some faces by key (pk_faces).
 _FACES_BY_KEY = text(

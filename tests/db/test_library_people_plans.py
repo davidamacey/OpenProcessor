@@ -192,14 +192,14 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
     ),
     (
         'every face the people service sees',
-        'ix_faces_project_key|pk_face_state',
+        'ix_face_state_project_id',
         ('face_state', 'faces'),
         _psycopg(person_faces._FACES),
         {},
     ),
     (
         'faces the people service sees, counted to the cap',
-        'ix_faces_project_key|pk_face_state',
+        'ix_face_state_project_id',
         ('face_state', 'faces'),
         _psycopg(person_faces._COUNT_FACES),
         {},
