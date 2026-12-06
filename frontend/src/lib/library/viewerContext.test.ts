@@ -57,6 +57,8 @@ describe('the whole filter of a list rides in the address', () => {
       size_max_bytes: null,
       colour: null,
       media_kind: null,
+      identity_text: null,
+      identity_text_match: null,
     },
   };
 

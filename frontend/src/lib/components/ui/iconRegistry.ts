@@ -10,6 +10,7 @@ import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 import ArrowRight from '@lucide/svelte/icons/arrow-right';
 import ArrowUp from '@lucide/svelte/icons/arrow-up';
 import Ban from '@lucide/svelte/icons/ban';
+import Car from '@lucide/svelte/icons/car';
 import CaseSensitive from '@lucide/svelte/icons/case-sensitive';
 import Check from '@lucide/svelte/icons/check';
 import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -241,6 +242,8 @@ export const ICONS = {
   follow: LocateFixed,
   // The things a photo was recognised as (pets, places, scenes).
   things: Shapes,
+  // Vehicles, found by their plate text.
+  car: Car,
   // Create: a calendar and the link to one that is connected or let go.
   calendar: Calendar,
   link: Link,

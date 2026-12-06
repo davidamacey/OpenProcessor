@@ -22,6 +22,7 @@
   import VideoPane from '$components/library/video/VideoPane.svelte';
   import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
   import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
+  import PlateBoxes from '$components/library/plates/PlateBoxes.svelte';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
@@ -40,6 +41,8 @@
   import { preloadPictures } from '$lib/library/preloadPictures';
   import { isVideoDetail } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
+  import { hasReadings } from '$lib/library/plateView';
+  import { plateReadings } from '$lib/library/plateReadings.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
   import { contextOf, openAt, viewerBackWords } from '$lib/library/viewerContext';
@@ -67,6 +70,7 @@
   let zoom = $state(1);
   let showFaces = $state(false);
   let showText = $state(false);
+  let showPlates = $state(false);
   // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
   let drawing = $state(false);
   let drawn = $state<Box | null>(null);
@@ -154,6 +158,8 @@
     zoom = 1;
     showFaces = false;
     showText = false;
+    // A list narrowed by a plate text opens each photo at its plates.
+    showPlates = platesInContext;
     drawing = false;
     drawn = null;
     lookingUp = false;
@@ -188,6 +194,12 @@
   const annotations = $derived(detail?.annotations);
   const faceCount = $derived(detail?.faces.length ?? 0);
   const hasText = $derived(detail?.has_text_lines ?? false);
+  // The plates toggle is offered only for a photo the plate pass read plates in.
+  const hasPlates = $derived(!!detail && hasReadings(detail.identity_text));
+  const platesInContext = $derived(!!contextOf(page.url).filter.identity_text);
+  $effect(() => {
+    if (showPlates && hasPlates && openedId) void plateReadings.ensure(openedId);
+  });
   const glyph = (id: string) => keymapStore.glyph(id);
 
   const more = $derived<MenuItem[]>([
@@ -439,6 +451,18 @@
         onclick={() => (drawing = !drawing)}
       />
     {/if}
+    {#if hasPlates && flat}
+      <Button
+        variant="ghost"
+        icon="car"
+        aria-label={showPlates ? 'Hide plates' : 'Show plates'}
+        aria-pressed={showPlates}
+        title={showPlates ? 'Hide plates' : 'Show the plates read in this photo'}
+        class="{BAR} {showPlates ? 'text-info-text' : ''}"
+        data-testid="viewer-plates"
+        onclick={() => (showPlates = !showPlates)}
+      />
+    {/if}
     {#if hasText && flat}
       <Button
         variant="ghost"
@@ -588,6 +612,9 @@
               {/if}
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
+              {/if}
+              {#if showPlates && hasPlates && plateReadings.imageId === openedId}
+                <PlateBoxes readings={plateReadings.readings} />
               {/if}
             </div>
           </div>
