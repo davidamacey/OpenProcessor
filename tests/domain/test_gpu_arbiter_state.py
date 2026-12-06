@@ -44,3 +44,29 @@ def test_the_arbiter_record_round_trips() -> None:
         claims=('a', 'b'), stopped=('vlm',), acknowledged=('a',), error='stop vlm: refused', at=5.0
     )
     assert state.arbiter_record({state.ARBITER: record.to_json()}) == record
+
+
+def test_the_sequencer_record_round_trips_and_is_active_while_it_holds_or_has_unloaded() -> None:
+    record = state.SequencerRecord(held_queues=('library',), unloaded=('pe_image_encoder',), at=7.0)
+    assert state.sequencer_record({state.SEQUENCER: record.to_json()}) == record
+    assert record.active
+    assert state.SequencerRecord(unloaded=('pe_image_encoder',)).active
+    assert not state.SequencerRecord().active
+
+
+def test_a_missing_or_malformed_sequencer_section_holds_nothing() -> None:
+    for value in (None, True, {}, {state.SEQUENCER: 'x'}, {state.SEQUENCER: {'held_queues': 3}}):
+        assert not state.sequencer_record(value).active
+        assert not state.sequencer_holds(value, 'library')
+
+
+def test_the_sequencer_holds_exactly_the_queues_it_names() -> None:
+    value = {state.SEQUENCER: state.SequencerRecord(held_queues=('library',)).to_json()}
+    assert state.sequencer_holds(value, 'library')
+    assert not state.sequencer_holds(value, 'media_analyse')
+
+
+def test_the_sequencer_section_is_the_one_the_sql_reads() -> None:
+    """The two hold statements spell the path ``{sequencer,held_queues}`` as text."""
+    assert f'{{{state.SEQUENCER},{state.HELD_QUEUES}}}' == '{sequencer,held_queues}'
+    assert state.KEY == 'vlm_paused_for_training'

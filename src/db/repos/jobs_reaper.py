@@ -150,8 +150,10 @@ def requeue(session: Session, job_id: uuid.UUID, from_status: str) -> JobRow | N
 _SELECT_UNDISPATCHED = text(
     "SELECT * FROM jobs WHERE status = 'queued' AND (last_dispatched_at IS NULL "
     'OR last_dispatched_at < now() - make_interval(secs => :after)) '
-    'AND (kind = ANY(:exempt) OR NOT EXISTS (SELECT 1 FROM queue_controls q '
-    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL)) '
+    'AND (kind = ANY(:exempt) OR NOT (EXISTS (SELECT 1 FROM queue_controls q '
+    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) '
+    "OR EXISTS (SELECT 1 FROM deployment_settings d WHERE d.key = 'vlm_paused_for_training' "
+    "AND (d.value #> '{sequencer,held_queues}') @> to_jsonb(jobs.queue)))) "
     'ORDER BY queued_at LIMIT :batch FOR UPDATE SKIP LOCKED'
 )
 
@@ -168,8 +170,10 @@ def select_undispatched(session: Session, batch: int = BATCH) -> list[JobRow]:
 _FAIL_QUEUE_WAIT = text(
     "WITH late AS (SELECT id FROM jobs WHERE status = 'queued' "
     'AND queued_at + max_queue_wait < now() '
-    'AND (kind = ANY(:exempt) OR NOT EXISTS (SELECT 1 FROM queue_controls q '
-    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL)) '
+    'AND (kind = ANY(:exempt) OR NOT (EXISTS (SELECT 1 FROM queue_controls q '
+    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) '
+    "OR EXISTS (SELECT 1 FROM deployment_settings d WHERE d.key = 'vlm_paused_for_training' "
+    "AND (d.value #> '{sequencer,held_queues}') @> to_jsonb(jobs.queue)))) "
     'ORDER BY queued_at LIMIT :batch FOR UPDATE SKIP LOCKED) '
     "UPDATE jobs j SET status = 'failed', error_code = 'queue_wait_exceeded', "
     "error_message = 'the job waited in the queue longer than its limit', "
