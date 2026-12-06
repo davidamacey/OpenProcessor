@@ -27,7 +27,7 @@ import io.github.davidamacey.cropwright.backup.folderChoices
 import io.github.davidamacey.cropwright.core.CoreInterface
 
 /** The screens the Backup tab leads to. */
-enum class BackupPage { Main, FreeUp, Deleting }
+enum class BackupPage { Main, FreeUp, Deleting, Left }
 
 /**
  * Attaches this screen's launcher for the system's question to the bridge. The launcher is registered under a key that

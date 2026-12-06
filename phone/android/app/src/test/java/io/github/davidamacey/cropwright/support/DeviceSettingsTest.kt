@@ -94,6 +94,19 @@ class DeviceSettingsTest {
     }
 
   @Test
+  fun pausedIsOffByDefaultKeptUnderItsStableNameAndNotReported() =
+    runBlocking {
+      val settings = open()
+      assertEquals(false, settings.current().backupPaused)
+      settings.update { it.copy(backupPaused = true) }
+      assertEquals(true, settings.current().backupPaused)
+      assertEquals("backup_paused", DeviceSettings.BACKUP_PAUSED)
+      assertEquals(false, settings.current().reported().containsKey("backup_paused"))
+      settings.forget()
+      assertEquals(false, settings.current().backupPaused)
+    }
+
+  @Test
   fun freeingUpOffersEveryChoiceTheIPhoneDoesDownToZeroDays() {
     assertEquals(listOf(0, 7, 30, 60, 90, 180), DeviceSettings.FREE_UP_CHOICES)
   }

@@ -167,6 +167,7 @@ class BackupControllerTest {
   private var access = ALL_ACCESS
   private var network: NetworkFacts? = WIFI
   private var rule = UploadNetwork(cellular = false)
+  private var settings = DeviceSettingsValues()
 
   private fun controller(
     scope: TestScope,
@@ -186,7 +187,7 @@ class BackupControllerTest {
       clock = { 1_700_000_000L },
       io = io,
       device = DeviceFacts("Pixel", "16", "0.1.0"),
-      settings = { DeviceSettingsValues() },
+      settings = { settings },
     )
   }
 
@@ -222,6 +223,20 @@ class BackupControllerTest {
 
       assertEquals(260, report.hashed)
       assertEquals(260, report.uploaded)
+    }
+
+  @Test
+  fun aPausedBackupStartsNothingAndSaysSo() =
+    runTest {
+      addPhotos(1)
+      settings = DeviceSettingsValues(backupPaused = true)
+
+      val report = controller(this).run()
+
+      assertTrue(report.paused)
+      assertEquals(0, report.uploaded)
+      verify(exactly = 0) { planner.core.list(any()) }
+      coVerify(exactly = 0) { planner.core.tusUpload(any(), any(), any(), any(), any()) }
     }
 
   @Test

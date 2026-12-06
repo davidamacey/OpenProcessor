@@ -59,12 +59,16 @@ fun BackupTab(
   val core = model.core
   val library = appState.librarySlug
   if (core == null || library == null) return
+  val scope = rememberCoroutineScope()
+  val backup = remember(core, library) { BackupServices.model(context, app.live.environment, core, library, scope) }
+  if (page == BackupPage.Left) {
+    LeftToBackUpScreen(backup, onBack = { page = BackupPage.Main }, modifier = modifier)
+    return
+  }
   if (page != BackupPage.Main) {
     SpacePage(page, core, library, onBack = { page = BackupPage.Main }, modifier = modifier)
     return
   }
-  val scope = rememberCoroutineScope()
-  val backup = remember(core, library) { BackupServices.model(context, app.live.environment, core, library, scope) }
   val state by backup.state.collectAsStateWithLifecycle()
   // The grant can change in the phone's settings while the app is away: read it again on every resume.
   LifecycleResumeEffect(backup) {
@@ -99,6 +103,11 @@ fun BackupTab(
           if (asked) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else backup.backUpNow()
         },
         onChooseFolders = { picking = true },
+        onPause = backup::pause,
+        onResume = backup::resume,
+        onConfirmBackUpNow = backup::confirmBackUpNow,
+        onDismissBackUpNow = backup::dismissBackUpNow,
+        onLeft = { page = BackupPage.Left },
         onFreeUp = { page = BackupPage.FreeUp },
         onDeleting = { page = BackupPage.Deleting },
       ),

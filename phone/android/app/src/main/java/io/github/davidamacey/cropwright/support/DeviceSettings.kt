@@ -23,6 +23,8 @@ data class DeviceSettingsValues(
   val freeUpDays: Int = 30,
   val deleteSyncUp: Boolean = false,
   val deleteSyncDown: Boolean = false,
+  /** Pause backup: the person's switch, kept across launches. Not a reported setting. */
+  val backupPaused: Boolean = false,
 ) {
   val capBytes: ULong get() = cacheGb.toULong() * BYTES_PER_GB
 
@@ -58,6 +60,7 @@ class DeviceSettings(
       prefs[freeUpDays] = next.freeUpDays
       prefs[deleteSyncUp] = next.deleteSyncUp
       prefs[deleteSyncDown] = next.deleteSyncDown
+      prefs[backupPaused] = next.backupPaused
     }
   }
 
@@ -75,6 +78,7 @@ class DeviceSettings(
       freeUpDays = prefs[freeUpDays] ?: defaults.freeUpDays,
       deleteSyncUp = prefs[deleteSyncUp] ?: defaults.deleteSyncUp,
       deleteSyncDown = prefs[deleteSyncDown] ?: defaults.deleteSyncDown,
+      backupPaused = prefs[backupPaused] ?: defaults.backupPaused,
     )
   }
 
@@ -85,6 +89,7 @@ class DeviceSettings(
     const val FREE_UP_DAYS = "free_up_days"
     const val DELETE_SYNC_UP = "delete_sync_up"
     const val DELETE_SYNC_DOWN = "delete_sync_down"
+    const val BACKUP_PAUSED = "backup_paused"
 
     /** The choices the screen offers, in the iPhone app's order. */
     val CACHE_CHOICES = listOf(1, 2, 5, 10)
@@ -96,5 +101,6 @@ class DeviceSettings(
     private val freeUpDays = intPreferencesKey(FREE_UP_DAYS)
     private val deleteSyncUp = booleanPreferencesKey(DELETE_SYNC_UP)
     private val deleteSyncDown = booleanPreferencesKey(DELETE_SYNC_DOWN)
+    private val backupPaused = booleanPreferencesKey(BACKUP_PAUSED)
   }
 }

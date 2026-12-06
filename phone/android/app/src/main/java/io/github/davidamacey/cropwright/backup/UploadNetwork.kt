@@ -2,8 +2,12 @@ package io.github.davidamacey.cropwright.backup
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /** What the active network is, as far as the person's two switches care. */
 data class NetworkFacts(
@@ -38,6 +42,35 @@ class ConnectivityProbe(
   context: Context,
 ) : NetworkProbe {
   private val manager = context.getSystemService(ConnectivityManager::class.java)
+
+  /**
+   * The network now and each time the default network or its capabilities change, so the status card can say why
+   * nothing is sent while the phone is offline.
+   * https://developer.android.com/reference/android/net/ConnectivityManager#registerDefaultNetworkCallback(android.net.ConnectivityManager.NetworkCallback)
+   */
+  val changes: Flow<NetworkFacts?> =
+    callbackFlow {
+      val callback =
+        object : ConnectivityManager.NetworkCallback() {
+          override fun onAvailable(network: Network) {
+            trySend(current())
+          }
+
+          override fun onCapabilitiesChanged(
+            network: Network,
+            capabilities: NetworkCapabilities,
+          ) {
+            trySend(current())
+          }
+
+          override fun onLost(network: Network) {
+            trySend(null)
+          }
+        }
+      trySend(current())
+      manager.registerDefaultNetworkCallback(callback)
+      awaitClose { manager.unregisterNetworkCallback(callback) }
+    }
 
   override fun current(): NetworkFacts? {
     val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return null

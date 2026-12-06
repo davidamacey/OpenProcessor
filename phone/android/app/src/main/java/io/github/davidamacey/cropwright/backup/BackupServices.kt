@@ -108,10 +108,36 @@ object BackupServices {
     access = { access(context) },
     running = BackupNow.running(context),
     start = { BackupNow.start(context, UploadNetwork.of(env.settings.current())) },
+    resolve = { refs ->
+      ResourceReader(
+        MediaStoreLibrary(context),
+        MediaStoreOpener(context.contentResolver),
+        File(env.paths.cache(library), "exports"),
+        env.io,
+      ).resolve(refs)
+    },
+    pause = WorkPauseControl(context, env.settings),
+    networkChanges = ConnectivityProbe(context).changes,
+    settings = { env.settings.current() },
     scope = scope,
     io = env.io,
     extras = { StatusServices.card(context) },
   )
+
+  /** Pause backup from Settings: the same switch and work as the Backup tab's button; Resume starts a run. */
+  suspend fun setPaused(
+    context: Context,
+    paused: Boolean,
+  ) {
+    val env = (context.applicationContext as CropwrightApp).live.environment
+    val control = WorkPauseControl(context, env.settings)
+    if (paused) {
+      control.pause()
+    } else {
+      control.resume()
+      BackupNow.start(context, UploadNetwork.of(env.settings.current()))
+    }
+  }
 
   /** The access, asked of the system now (never kept). */
   fun access(context: Context): BackupAccess =
@@ -139,6 +165,8 @@ object BackupRuns {
   ): RunReport? {
     val session = BackupServices.session(app) ?: return null
     val report = session.controller.run(onProgress)
+    // A paused app did not run: it is neither a run of the log nor a "last backup".
+    if (report.paused) return report
     session.log.record(trigger, session.access(), report, Instant.now().toString())
     return report
   }
