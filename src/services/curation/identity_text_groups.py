@@ -26,7 +26,7 @@ from src.schemas.curation.library_identity_text import (
     IdentityTextGroups,
     RepresentativeBox,
 )
-from src.services.curation.identity_text_mode import project_mode, text_admitted
+from src.services.curation.identity_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.curation.image_facts import region_thumbnail_url
 from src.services.curation.list_cursor import (
     CursorError,
@@ -90,7 +90,7 @@ async def list_groups(
     after = _after(cursor)
     async with project_tx(session, project):
         mode = await project_mode(session, project)
-        if not text_admitted(mode, marked=True):
+        if not text_admitted(mode, marked=await region_text_marked(session, project)):
             return IdentityTextGroups(next_cursor=None, total=0, effective_mode=mode, groups=[])
         rows = await group_rows(session, project, after, limit + 1)
         page = rows[:limit]

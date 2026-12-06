@@ -47,13 +47,13 @@ def plan(method: str = 'aligned_vote', basis: str = 'capture_window') -> vote.Vo
 
 
 def test_the_default_profile_asks_for_no_vote() -> None:
-    assert vote.plan_of(DetectionProfile(name='p'), 'raw') is None
-    assert vote.plan_of(None, 'raw') is None
+    assert vote.plan_of(DetectionProfile(name='p'), 'raw', marked=False) is None
+    assert vote.plan_of(None, 'raw', marked=False) is None
 
 
 def test_a_profile_with_a_method_asks_for_a_pass() -> None:
     profile = dataclasses.replace(DetectionProfile(name='p'), text_vote_method='best_frame')
-    asked = vote.plan_of(profile, 'raw')
+    asked = vote.plan_of(profile, 'raw', marked=False)
     assert asked is not None
     assert (asked.method, asked.basis, asked.window_s, asked.min_frames) == (
         'best_frame',
@@ -67,10 +67,10 @@ def test_identity_text_under_the_mode_off_writes_no_vote() -> None:
     profile = dataclasses.replace(
         DetectionProfile(name='p'), text_vote_method='aligned_vote', identity_text=True
     )
-    assert vote.plan_of(profile, 'off') is None
-    assert vote.plan_of(profile, 'raw') is not None
+    assert vote.plan_of(profile, 'off', marked=True) is None
+    assert vote.plan_of(profile, 'raw', marked=True) is not None
     plain = dataclasses.replace(profile, identity_text=False)
-    assert vote.plan_of(plain, 'off') is not None
+    assert vote.plan_of(plain, 'off', marked=False) is not None
 
 
 # ---- the frames -------------------------------------------------------------------------------------

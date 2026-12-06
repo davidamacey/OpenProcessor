@@ -19,6 +19,7 @@ from scripts.curation.worker import bulk_writer, cascade
 from src.config import RegionStatus
 from src.db.repos.region_results import PendingRegionItem, RegionPrepared, _writes, plan_box_ids
 from src.domain.region_boxes import RegionBox, read_boxes
+from src.services.curation.identity_text_mode import marks_identity_text
 
 
 if TYPE_CHECKING:
@@ -277,6 +278,9 @@ class RecordStandIn:
         async def mode(*_a: Any) -> str:
             return self.text_mode
 
+        async def marked(*_a: Any) -> bool:
+            return marks_identity_text(self.profile)
+
         async def record_pass(_project: Any, _profile: Any, counts: Any) -> uuid.UUID:
             self.passes.append(dict(counts))
             return self.pass_id
@@ -313,6 +317,7 @@ class RecordStandIn:
                 'current_project_id': lambda: PROJECT,
                 'async_session_factory': lambda: lambda: session(),
                 'project_mode': mode,
+                'region_text_marked': marked,
                 '_record_pass': record_pass,
                 'get_active_region_profile': lambda: self.profile,
             },

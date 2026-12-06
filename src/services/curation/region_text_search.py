@@ -22,8 +22,8 @@ from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
 from src.domain.wire_ids import parse_wire
 from src.services.curation.identity_text_mode import (
-    marks_identity_text,
     project_mode,
+    region_text_marked,
     require_text_admitted,
 )
 from src.services.detection.profile_registry import region_profile_or_neutral
@@ -121,11 +121,13 @@ async def resolve_box_text(
     and not only in one route (the region lists, review tabs, cohorts and POST-body filters too).
 
     Raises:
-        IdentityTextOffError: the mode is ``off`` for a profile that marks identity text.
+        IdentityTextOffError: the mode is ``off`` for regions that are identity text (a library's
+            always, a workspace's when its profile marks them).
         TextTooShortError, FuzzyNotSupportedError, ValueError: as ``box_text_query``.
     """
     require_text_admitted(
-        await project_mode(session, project_id), marked=marks_identity_text(profile)
+        await project_mode(session, project_id),
+        marked=await region_text_marked(session, project_id),
     )
     q = box_text_query(text, match, profile.text_confusables, profile.text_charset)
     return await read_candidates(session, project_id, q)

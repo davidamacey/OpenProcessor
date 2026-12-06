@@ -33,11 +33,7 @@ from src.domain.region_text import (
     vote_id_of,
 )
 from src.domain.region_text_watermark import with_mark
-from src.services.curation.identity_text_mode import (
-    marks_identity_text,
-    project_mode,
-    text_admitted,
-)
+from src.services.curation.identity_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.jobs.bound import bound_job_project
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
@@ -95,12 +91,14 @@ class Frame:
     vote_id: uuid.UUID | None
 
 
-def plan_of(profile: DetectionProfile | None, mode: IdentityTextMode) -> VotePlan | None:
+def plan_of(
+    profile: DetectionProfile | None, mode: IdentityTextMode, *, marked: bool
+) -> VotePlan | None:
     """The pass the profile asks for, or ``None`` when nothing may be written: no profile, the
-    method ``off``, or identity text under a mode ``off``."""
+    method ``off``, or identity text (``marked``, :func:`region_text_marked`) under a mode ``off``."""
     if profile is None or profile.text_vote_method == 'off':
         return None
-    if not text_admitted(mode, marked=marks_identity_text(profile)):
+    if not text_admitted(mode, marked=marked):
         return None
     return VotePlan(
         profile.text_vote_method,
@@ -116,7 +114,9 @@ async def _plan_now(session: AsyncSession, project: uuid.UUID) -> VotePlan | Non
     database: the job asks again before every page, so a library set to ``off`` while a vote runs
     gets no further vote row."""
     return plan_of(
-        await active_region_profile(session, project), await project_mode(session, project)
+        await active_region_profile(session, project),
+        await project_mode(session, project),
+        marked=await region_text_marked(session, project),
     )
 
 

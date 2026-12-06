@@ -112,20 +112,27 @@ def require_text_admitted(
 
 
 async def require_search_allowed(session: AsyncSession, project_id: uuid.UUID) -> None:
-    """Refuse a search of text on an object while the mode is ``off`` for the active profile.
+    """Refuse a search of text on an object while the mode is ``off`` for the project's regions
+    (:func:`region_text_marked`).
 
     Raises:
         IdentityTextOffError: the mode is ``off`` for identity text.
     """
     async with project_tx(session, project_id):
         mode = await project_mode(session, project_id)
-    require_text_admitted(mode, marked=active_profile_marks_identity_text())
+        marked = await region_text_marked(session, project_id)
+    require_text_admitted(mode, marked=marked)
 
 
 def active_profile_marks_identity_text() -> bool:
-    """:func:`marks_identity_text` of the bound project's active region profile."""
+    """:func:`region_text_marked` for the bound project, with no session: always for a library,
+    else :func:`marks_identity_text` of its active region profile. For the wire of a record, which has
+    no session to read the project with."""
     from src.services.detection.profile_registry import get_active_region_profile
 
+    bound = try_current_project()
+    if bound is not None and bound.record.kind == 'library':
+        return True
     return marks_identity_text(get_active_region_profile())
 
 
