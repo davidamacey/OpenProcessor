@@ -35,6 +35,9 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="shared_albums_header">Shared with you</string>
+    <string name="shared_by">Shared by %1$s</string>
+    <string name="shared_album_empty_help">Photos shared in this album appear here.</string>
     <string name="album_empty_title">No photos in this album</string>
     <string name="album_empty_help">Photos added to this album on your server appear here.</string>
 

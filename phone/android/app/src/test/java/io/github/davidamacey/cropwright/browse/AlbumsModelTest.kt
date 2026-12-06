@@ -4,6 +4,8 @@ import io.github.davidamacey.cropwright.core.AlbumPage
 import io.github.davidamacey.cropwright.core.BrowseInterface
 import io.github.davidamacey.cropwright.core.CacheInterface
 import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.SharedAlbumPage
+import io.github.davidamacey.cropwright.core.SharedAlbumsInterface
 import io.github.davidamacey.cropwright.core.SyncEngineInterface
 import io.mockk.every
 import io.mockk.just
@@ -20,6 +22,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlbumsModelTest {
   private val browse = mockk<BrowseInterface>()
+  private val shared =
+    mockk<SharedAlbumsInterface> { every { albumsPage(null, any()) } returns SharedAlbumPage(emptyList(), null) }
 
   private fun TestScope.model(): AlbumsModel {
     every { browse.version() } returns 0uL
@@ -32,7 +36,7 @@ class AlbumsModelTest {
         newCancel = { mockk<CancelToken>(relaxed = true) },
         io = StandardTestDispatcher(testScheduler),
       )
-    return AlbumsModel(hub, backgroundScope)
+    return AlbumsModel(hub, shared, backgroundScope)
   }
 
   @Test

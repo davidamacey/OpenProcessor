@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.davidamacey.cropwright.core.CoreInterface
+import io.github.davidamacey.cropwright.core.SharedAlbumsInterface
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ class BrowseEnvironment(
   val loader: PictureLoader,
   private val connectivity: Connectivity,
   private val scope: CoroutineScope,
+  private val shared: SharedAlbumsInterface,
 ) : AutoCloseable {
   private val browse get() = hub.browse
 
@@ -46,7 +48,25 @@ class BrowseEnvironment(
     }.also { it.start() }
   }
 
-  val albums: AlbumsModel by lazy { AlbumsModel(hub, scope).also { it.start() } }
+  private val shareLoaders = mutableMapOf<String, PictureLoader>()
+
+  /** The picture loader of one share: made when the share is first shown, kept while the library is open. */
+  fun sharedPictures(shareId: String): PictureLoader =
+    synchronized(shareLoaders) {
+      shareLoaders.getOrPut(shareId) { ImageLoader.forShare(hub, shared, shareId, loader::placeholderFor) }
+    }
+
+  val albums: AlbumsModel by lazy { AlbumsModel(hub, shared, scope).also { it.start() } }
+
+  /**
+   * One shared album's photos, or `null` when the phone's copy no longer holds the album (its owner stopped
+   * sharing it); the caller starts the model and owns [owner].
+   */
+  fun sharedAlbum(
+    shareId: String,
+    albumId: String,
+    owner: CoroutineScope,
+  ): SharedAlbumModel? = shared.album(shareId, albumId)?.let { SharedAlbumModel(hub, shared, it, owner) }
 
   /** An album's photos in its served order; the caller starts it and owns [owner]. */
   fun albumGrid(
@@ -71,11 +91,14 @@ class BrowseEnvironment(
       context: Context,
     ): BrowseEnvironment {
       val hub = BrowseHub(core.browse(), core.cache(), core.syncEngine())
+      val loader = ImageLoader.forAndroid(hub)
+      val shared = core.sharedAlbums()
       return BrowseEnvironment(
         hub = hub,
-        loader = ImageLoader.forAndroid(hub),
+        loader = loader,
         connectivity = AndroidConnectivity(context),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        shared = shared,
       )
     }
   }
