@@ -29,13 +29,13 @@
   import { embeddingStateChips } from '$components/embedding/embeddingCopy';
   import { createDatasetStatsFeed } from '$lib/datasetStatsFeed.svelte';
   import {
-    fmt,
     fmtRelative,
     formatRate,
     slotRowsOf,
     summarizeStatsError,
   } from '$lib/datasetStats';
   import LabeledBySourceCard from '$components/dashboard/LabeledBySourceCard.svelte';
+  import { formatCount } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
 
   // The slot whose `stats` capability titles this panel (its stats key,
@@ -117,16 +117,16 @@
       <div class="surface p-4 lg:col-span-1">
         <div class="text-meta text-fg-2 font-semibold">Total crops</div>
         <div class="mt-2 text-kpi font-semibold text-fg-1 tabular-nums">
-          {fmt(stats.total_crops)}
+          {formatCount(stats.total_crops)}
         </div>
         <dl class="mt-4 space-y-1.5 text-meta">
           <div class="flex justify-between">
             <dt class="text-fg-2">Validated (ground truth)</dt>
-            <dd class="text-success-text tabular-nums">{fmt(stats.validated)}</dd>
+            <dd class="text-success-text tabular-nums">{formatCount(stats.validated)}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Test holdout</dt>
-            <dd class="tabular-nums">{fmt(stats.test_holdout)}</dd>
+            <dd class="tabular-nums">{formatCount(stats.test_holdout)}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Distinct sources</dt>
@@ -146,11 +146,11 @@
           <dl class="space-y-1.5 text-meta">
             <div class="flex justify-between">
               <dt class="text-fg-2">Embedded</dt>
-              <dd class="tabular-nums">{fmt(stats.embedding.embedded)}</dd>
+              <dd class="tabular-nums">{formatCount(stats.embedding.embedded)}</dd>
             </div>
             <div class="flex justify-between">
               <dt class="text-fg-2">Not embedded</dt>
-              <dd class="tabular-nums">{fmt(stats.embedding.not_embedded)}</dd>
+              <dd class="tabular-nums">{formatCount(stats.embedding.not_embedded)}</dd>
             </div>
           </dl>
           {#if stateChips.length > 0}
@@ -158,7 +158,7 @@
               {#each stateChips as chip (chip.state)}
                 <span class="chip text-caption" title={chip.title}>
                   {chip.label}
-                  {fmt(chip.count)}
+                  {formatCount(chip.count)}
                 </span>
               {/each}
             </div>
@@ -179,7 +179,7 @@
           <div class="flex justify-between">
             <dt class="text-fg-2">Clusters (total now)</dt>
             <dd class="tabular-nums" data-testid="dataset-cluster-count">
-              {fmt(stats.clusters.cluster_count)}
+              {formatCount(stats.clusters.cluster_count)}
             </dd>
           </div>
           {#if stats.clusters.last_run_cluster_count != null}
@@ -190,16 +190,18 @@
               >
                 Made by last run
               </dt>
-              <dd class="tabular-nums">{fmt(stats.clusters.last_run_cluster_count)}</dd>
+              <dd class="tabular-nums">
+                {formatCount(stats.clusters.last_run_cluster_count)}
+              </dd>
             </div>
           {/if}
           <div class="flex justify-between">
             <dt class="text-fg-2">Residual</dt>
-            <dd class="tabular-nums">{fmt(stats.clusters.residual_count)}</dd>
+            <dd class="tabular-nums">{formatCount(stats.clusters.residual_count)}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Noise (cid&lt;0)</dt>
-            <dd class="tabular-nums">{fmt(stats.clusters.noise_count)}</dd>
+            <dd class="tabular-nums">{formatCount(stats.clusters.noise_count)}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Method</dt>
@@ -229,9 +231,9 @@
           <header class="mb-3 flex items-center justify-between">
             <h3 class="text-body font-semibold text-fg-2">{statsSpec.panelTitle}</h3>
             <span class="text-meta text-fg-3">
-              {fmt(p?.boxed ?? 0)} with a box ·
+              {formatCount(p?.boxed ?? 0)} with a box ·
               <span title="Accepted by the automatic verifier; not a human review">
-                {fmt(p?.confirmed ?? 0)} verifier-confirmed
+                {formatCount(p?.confirmed ?? 0)} verifier-confirmed
               </span>
             </span>
           </header>
@@ -250,7 +252,7 @@
                     ></div>
                   </div>
                   <span class="w-20 shrink-0 text-right text-fg-2 tabular-nums">
-                    {fmt(row.count)}
+                    {formatCount(row.count)}
                   </span>
                   <span class="w-12 shrink-0 text-right text-fg-3 tabular-nums">
                     {row.pct.toFixed(1)}%
@@ -285,12 +287,13 @@
                attempt on this deployment — not a confident inclusion
                claim. -->
           <p class="mt-2 text-meta text-fg-3">
-            {fmt(p?.boxed ?? 0)} crops carry a box ({fmt(p?.confirmed ?? 0)} verifier-confirmed,
-            not human-reviewed). The remaining
-            {fmt(stats.total_crops - (p?.boxed ?? 0))} either had no visible detection (the
-            visibility pre-filter said no), were rejected after detection, or the detectors
+            {formatCount(p?.boxed ?? 0)} crops carry a box ({formatCount(
+              p?.confirmed ?? 0,
+            )} verifier-confirmed, not human-reviewed). The remaining
+            {formatCount(stats.total_crops - (p?.boxed ?? 0))} either had no visible detection
+            (the visibility pre-filter said no), were rejected after detection, or the detectors
             haven't reached them yet.
-            {fmt(p?.total_detected ?? 0)} crops carry detector credit (<code>
+            {formatCount(p?.total_detected ?? 0)} crops carry detector credit (<code>
               regions.total_detected
             </code>) — this may not cover every rejected or box-less attempt.
           </p>
@@ -310,26 +313,26 @@
                serves no combined total, so the header shows its own
                class-less count and the rows below say what each is. -->
           <span class="text-meta text-fg-3" data-testid="unlabeled-header-count">
-            {fmt(stats.unlabeled.no_label_source)} without a class
+            {formatCount(stats.unlabeled.no_label_source)} without a class
           </span>
         </header>
         <dl class="space-y-1.5 text-body">
           <div class="flex justify-between">
             <dt class="text-fg-2">Pending detection</dt>
             <dd class="text-warn-text tabular-nums">
-              {fmt(stats.unlabeled.pending_detection)}
+              {formatCount(stats.unlabeled.pending_detection)}
             </dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Pending verification</dt>
             <dd class="text-warn-text tabular-nums">
-              {fmt(stats.unlabeled.pending_verification)}
+              {formatCount(stats.unlabeled.pending_verification)}
             </dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">No label source (class_id missing)</dt>
             <dd class="text-danger-text tabular-nums">
-              {fmt(stats.unlabeled.no_label_source)}
+              {formatCount(stats.unlabeled.no_label_source)}
             </dd>
           </div>
           <!-- #36 item 2: D1 fix — labeled.* now only counts docs with a
@@ -343,7 +346,7 @@
               VLM, no class
             </dt>
             <dd class="text-danger-text tabular-nums">
-              {fmt(stats.unlabeled.vlm_no_class)}
+              {formatCount(stats.unlabeled.vlm_no_class)}
             </dd>
           </div>
           <!-- Detector-proposed crops nothing has classified yet,
@@ -357,7 +360,7 @@
               Detector proposal, no class
             </dt>
             <dd class="text-danger-text tabular-nums">
-              {fmt(stats.unlabeled.by_proposal)}
+              {formatCount(stats.unlabeled.by_proposal)}
             </dd>
           </div>
         </dl>
@@ -372,7 +375,7 @@
         <h3 class="mb-3 text-body font-semibold text-fg-2">In-flight pipeline</h3>
         <div class="flex items-baseline gap-3">
           <span class="text-kpi text-fg-1 tabular-nums">
-            {fmt(stats.in_progress.region_drain_total_unfinished)}
+            {formatCount(stats.in_progress.region_drain_total_unfinished)}
           </span>
           <span class="text-body text-fg-2">crops awaiting detection / verification</span>
         </div>

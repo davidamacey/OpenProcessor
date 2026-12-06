@@ -40,7 +40,6 @@ src/services/training/preflight_scan.py (module container)	1	per-process scan ca
 src/tasks/queue_liveness.py (module lock)	1	the worker process own liveness thread stop flag
 src/tasks/runtime/event_wakeup.py (module container)	1	per-process Valkey client handles keyed by pid; a client must not cross a fork
 src/tasks/worker_metrics.py (module lock)	1	one-shot flag that the worker metrics server is started in this process
-src/utils/cache.py (module lock)	1	guards lazy creation of the per-process tokenizer
 src/utils/class_names.py (module container)	1	per-process class-name cache validated by the registry revision; the lock guards this process cache only
 src/utils/class_names.py (module lock)	1	per-process class-name cache validated by the registry revision; the lock guards this process cache only
 src/utils/cpu_pool.py (module container)	1	per-process CPU thread pool and in-flight gate; pools are sized per process from totals (src/config/api_pools.py)

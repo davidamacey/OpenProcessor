@@ -164,13 +164,13 @@ def finish_table(finishes: Mapping[str, Mapping[str, Any]]) -> list[str]:
         built = ', '.join(f'{j["kind"]} {_fmt(j["seconds"], 0)} s' for j in jobs) or 'not recorded'
         out.append(
             f'| {TITLES.get(label, label)} | {fin.get("photos") or "-"} '
-            f'| {_fmt_bytes(fin.get("data_dir_bytes_per_photo"))} '
-            f'| {_fmt_bytes(fin.get("database_bytes_per_photo"))} | {built} |'
+            f'| {_fmt_megabytes(fin.get("data_dir_bytes_per_photo"))} '
+            f'| {_fmt_megabytes(fin.get("database_bytes_per_photo"))} | {built} |'
         )
     return out
 
 
-def _fmt_bytes(value: float | None) -> str:
+def _fmt_megabytes(value: float | None) -> str:
     return '-' if value is None else f'{value / 1e6:,.2f} MB'
 
 

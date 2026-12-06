@@ -33,6 +33,7 @@ from src.services import core_erase
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library.exclusion_filters import view_filter
+from src.utils.byte_format import format_bytes
 
 
 if TYPE_CHECKING:
@@ -48,16 +49,6 @@ GLOBAL, VEHICLES, PEOPLE, FACES, OCR = (
     'visual_search_faces',
     'visual_search_ocr',
 )
-
-
-def format_bytes(size_bytes: int) -> str:
-    """Convert bytes to human-readable format."""
-    size: float = float(size_bytes)
-    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-        if abs(size) < 1024.0:
-            return f'{size:.1f} {unit}'
-        size /= 1024.0
-    return f'{size:.1f} PB'
 
 
 def _category_counts(classes: list[str | None]) -> tuple[int, int]:

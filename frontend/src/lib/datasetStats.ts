@@ -181,10 +181,6 @@ export function formatRate(rate: number): string {
   return `${(rate * 60).toFixed(1)} crops/min`;
 }
 
-export function fmt(n: number | undefined | null): string {
-  return (n ?? 0).toLocaleString();
-}
-
 export function fmtRelative(ms: number | null, now: number = Date.now()): string {
   if (ms == null) return '—';
   const secs = Math.max(0, Math.round((now - ms) / 1000));

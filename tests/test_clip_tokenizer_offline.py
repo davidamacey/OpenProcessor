@@ -12,18 +12,21 @@ from src.utils import cache
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
 @pytest.fixture
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     def _refuse(*_a: object, **_kw: object) -> None:
         raise OSError('network disabled for this test')
 
     monkeypatch.setattr(socket, 'getaddrinfo', _refuse)
     monkeypatch.setattr(socket.socket, 'connect', _refuse)
     monkeypatch.setenv('HF_HUB_OFFLINE', '0')
-    monkeypatch.setattr(cache, '_clip_tokenizer', None)
+    cache.get_clip_tokenizer.cache_clear()
+    yield
+    cache.get_clip_tokenizer.cache_clear()
 
 
 def _write_tiny_tokenizer(path: Path) -> None:
