@@ -138,6 +138,7 @@ import UserPlus from '@lucide/svelte/icons/user-plus';
 import Mail from '@lucide/svelte/icons/mail';
 import QrCode from '@lucide/svelte/icons/qr-code';
 import Smartphone from '@lucide/svelte/icons/smartphone';
+import ShieldCheck from '@lucide/svelte/icons/shield-check';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -293,6 +294,7 @@ export const ICONS = {
   mail: Mail,
   'message-circle': MessageCircle,
   smartphone: Smartphone,
+  'shield-check': ShieldCheck,
   'qr-code': QrCode,
 } satisfies Record<string, LucideIcon>;
 

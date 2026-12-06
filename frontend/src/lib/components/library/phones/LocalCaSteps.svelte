@@ -50,16 +50,16 @@
       Download the certificate
     </a>
   </div>
-  <h5 class="mb-1 flex items-center gap-1 text-meta font-semibold text-fg-2">
+  <h4 class="mb-1 flex items-center gap-1 text-meta font-semibold text-fg-2">
     <Icon name="smartphone" size={14} class="text-fg-3" />
     iPhone
-  </h5>
+  </h4>
   <ol class="mb-3 list-decimal pl-5 text-body text-fg-2" data-testid="local-ca-ios">
     {#each help.ios_steps as step (step)}
       <li>{step}</li>
     {/each}
   </ol>
-  <h5 class="mb-1 text-meta font-semibold text-fg-2">Android</h5>
+  <h4 class="mb-1 text-meta font-semibold text-fg-2">Android</h4>
   <ol class="list-decimal pl-5 text-body text-fg-2" data-testid="local-ca-android">
     {#each help.android_steps as step (step)}
       <li>{step}</li>

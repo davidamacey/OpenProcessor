@@ -18,17 +18,20 @@ a problem. This page does not repeat it.
 
 ### Connect and sign in
 
-Open the library, then Phones, then "Connect a phone" (a new, empty library offers the same button), and scan the QR code in the app. The app opens the
-server's own sign-in page in the phone's browser; it never sees your password and keeps only a key that
-belongs to this phone. "Forget" on the Phones page, or Sign out in the app, ends that key at once. The steps
-are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library).
+Open the library on a computer where you are signed in, then Phones, then "Connect a phone" (a new, empty library offers the same button), and scan the QR code in the app. If your sign-in is older than ten minutes the computer asks you to confirm it is you first.
+
+1. The app shows "Join <library> as <your name>?". Choose Join.
+2. The Connect a phone dialog on the computer shows the phone's name and platform. Check the name is your phone and choose Approve (or Deny).
+3. The phone connects and keeps only a key that belongs to this phone. It never sees your password.
+
+The code expires after five minutes and works for one phone. "Show a new code" makes another. If no computer is at hand, or you choose "Sign in instead" in the app, the app opens the server's own sign-in page in the phone's browser and you sign in there. "Forget" on the Phones page, or Sign out in the app, ends the phone's key at once. The steps are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library). The design is in [phone_approve_connect_plan.md](design/phone_approve_connect_plan.md).
 
 The phone reaches two ports on the server: the web app's (Cropwright's, 5184 by default) and the upload
 service's, `PHONE_UPLOAD_PORT` (4617); `./openprocessor network lan` publishes both on the LAN address.
 Allow both through the computer's firewall. With the installer's own certificate authority the QR code
 carries the key of the certificate and the app trusts exactly that key: nothing is installed on the phone
 ([phone_device_testing.md](phone_device_testing.md#trust-the-installs-certificate-authority)). The phone's
-browser, which opens for sign-in, warns once about that certificate: continue to the page.
+browser, which opens only when you sign in on the phone instead of approving it on the computer, warns once about that certificate: continue to the page.
 
 ### Back up
 
