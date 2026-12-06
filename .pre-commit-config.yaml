@@ -69,6 +69,14 @@ repos:
         types_or: [c++, c, proto]
         files: ^native/video_engine/.*\.(cpp|hpp|h|proto)$
 
+  # YAML style and structure (compose files, workflows, monitoring, configs), with the rules of
+  # .yamllint.yaml. check-yaml above only proves the file parses. https://yamllint.readthedocs.io/
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict, -c, .yamllint.yaml]
+
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
     rev: v2.15.1
