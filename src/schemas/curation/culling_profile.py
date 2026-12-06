@@ -12,10 +12,10 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain.quality_signals import DEFAULT_BLUR_MAX
 from src.domain.stack_pick import DEFAULT_WEIGHT, TIER_HELP
 
 
-DEFAULT_BLUR_MAX: Final = 30.0
 DEFAULT_EXPOSURE_MAX: Final = 0.25
 
 

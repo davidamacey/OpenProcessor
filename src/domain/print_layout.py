@@ -98,7 +98,9 @@ animal goes on past it: a close-up's trunk or tusk, its detector box a clipped o
 box again shows more of the cut, so it may leave out only this sliver. The w14 elephant close-up lost a 5.7%
 strip with a tusk tip to a slot a little wider than the photo."""
 NEUTRAL_SHARPNESS: Final = UNMEASURED
-"""What a photo never measured has: it is neither blamed nor praised."""
+"""What a photo never measured has: it is neither blamed nor praised. On the default blur limit it is a
+sharpness of 120 (``0.5 x SHARP_SPAN x blur limit``), below which 3 in 100 real photos fall, as 60 did on the
+2048 px scale (``docs/research/sharpness_thresholds.md``)."""
 SOFT_COST: Final = 6.0
 """Per share of the page a photo below ``NEUTRAL_SHARPNESS`` fills, times how far below it is, doubled: a
 fully blurred photo on a whole page costs this much. A guess from the layout tests: at 3 a photo of stored
