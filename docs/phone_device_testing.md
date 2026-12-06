@@ -1,0 +1,151 @@
+# Testing the Cropwright phone apps on a real phone
+
+The Cropwright apps for Android and iPhone back up a phone's photos and videos to your OpenProcessor
+library and let you browse that library. This page takes you from a running install to the first backup
+on your own phone, and says what to try and how to report what breaks.
+
+These are test builds you make yourself. There is no store listing yet.
+
+## What you need
+
+- An install with the web app (the `cropwright` tier) that your phone can reach: same Wi-Fi, or a
+  VPN such as Tailscale. `./openprocessor network status` prints the address people open; it is
+  `OP_PUBLIC_URL` in `.env`. To open the web app to your network, run `./openprocessor network lan`.
+- The same host also serves the phone upload service on `PHONE_UPLOAD_PORT` (4617). It is published
+  where the web app is, and the phone is told to upload to the host of `OP_PUBLIC_URL`. Allow both ports
+  through the computer's firewall.
+- An account on the install that owns a library (the web page is where you make one).
+- HTTPS that the phone trusts. With the installer's own certificate authority this is a one-time step
+  per phone (next section). With a certificate you supplied in `secrets/tls`, a public name or
+  Tailscale's, there is nothing to do.
+
+## Trust the install's certificate authority
+
+Skip this if your certificate comes from a public authority. The installer's certificate is signed by a
+local authority; the file to give your phone is `secrets/tls-ca/ca.pem` (never `ca.key`, which stays
+on the server). Its certificates name the LAN addresses and the host name the installer found; if you
+open the install by another name, run `./openprocessor network lan --url https://NAME:PORT` so the
+certificate names it.
+
+- **iPhone.** Send `ca.pem` to the phone (AirDrop, or save it to Files) and open it; allow the profile in
+  Settings, then install it. Then turn on full trust: Settings > General > About > Certificate Trust
+  Settings > Enable full trust for root certificates. A profile installed by hand is not trusted for
+  HTTPS until you do this ([Apple: trust manually installed certificate profiles](https://support.apple.com/en-us/102390)).
+- **Android.** Copy `ca.pem` to the phone and install it as a CA certificate (Settings > Security,
+  "Install a certificate" > "CA certificate"; the menu names differ by maker). Android apps do not trust
+  certificates added this way unless they ask to. The debug build described below asks (and only a
+  debuggable build does: `debug-overrides` in its network security configuration is ignored in a release
+  build), so use the debug build with the local authority. A release build needs a certificate from a
+  public authority ([Android: network security configuration](https://developer.android.com/privacy-and-security/security-config)).
+
+Check it first: the web app's address opens in the phone's browser with no warning.
+
+## Android
+
+Build the app on a computer with a JDK 21, the Android SDK and NDK 28, Rust, `cargo-ndk` and the Rust
+targets `aarch64-linux-android` and `x86_64-linux-android`; `phone/android/scripts/build_core.sh` names
+what is missing. From the repository root:
+
+```bash
+phone/android/scripts/build_apk.sh
+# the file: phone/android/.results/cropwright-debug.apk
+```
+
+It is a debug build: the Android Gradle plugin signs it with the debug key, which is all a sideloaded
+test build needs ([Android: sign your app, debug mode](https://developer.android.com/studio/publish/app-signing#debug-mode)).
+`phone/android/scripts/test.sh --apk-only` runs the same script where a harness allows one command only.
+
+Install it, either way:
+
+- With a cable: on the phone turn on Developer options and USB debugging
+  ([Android: run apps on a hardware device](https://developer.android.com/studio/run/device)), then
+  `adb install -r cropwright-debug.apk` ([adb](https://developer.android.com/tools/adb)).
+- Without one: copy the file to the phone, open it from the Files app and allow "Install unknown apps"
+  for that app when Android asks.
+
+Updating is the same command; the data stays.
+
+## iPhone
+
+You need a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and the Rust targets
+`aarch64-apple-ios` and `aarch64-apple-ios-sim`, the phone on a cable, and an Apple Account.
+
+```bash
+cd phone/ios
+scripts/build_core.sh                 # the Rust core as OPPhoneCore.xcframework
+cp Local.xcconfig.example Local.xcconfig   # then put your team id in it
+xcodegen generate
+open Cropwright.xcodeproj
+```
+
+In Xcode choose your phone as the run destination and press Run. The first time:
+
+1. On the phone turn on Developer Mode (Settings > Privacy & Security > Developer Mode; it restarts the
+   phone) ([Apple: enabling Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)).
+2. After the first install, trust yourself: Settings > General > VPN & Device Management > your Apple
+   Account > Trust.
+3. If Xcode says the bundle identifier is not available, change
+   `CROPWRIGHT_BUNDLE_ID` in `project.yml` to your own reverse-domain name and run `xcodegen generate` again.
+
+**A free Apple Account** (Personal Team) is enough to test: the app, its App IDs and its provisioning
+profile expire after 7 days, and you have to build and install again; at most 3 apps per phone and 3
+phones ([Apple: compare memberships](https://developer.apple.com/support/compare-memberships/)). The
+data on the phone and the library stay; only the app needs a new install.
+
+**TestFlight** needs the paid Apple Developer Program. Archive in Xcode, upload to App Store Connect,
+and invite yourself as an internal tester (up to 100; a build is testable for 90 days, with no
+review for internal testers) ([Apple: TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview)).
+It saves the weekly reinstall and installs on a phone you do not plug in. It is not set up in this
+repository yet: you make the App Store Connect record yourself.
+
+## Pair the phone with the library
+
+1. In the web app open the library, then Phones, then "Connect a phone". It shows a QR code with the
+   server address and the library, and the same text to copy.
+2. In the app, on the Connect screen, tap "Scan QR code" (allow the camera), or type the server address.
+   Tap "Check server".
+3. Tap "Sign in". The phone's browser opens the server's connect page; sign in there and approve the
+   phone. The browser hands you back to the app. The app never sees your password; it receives a key
+   that belongs to this phone alone.
+4. Pick the library under "Back up into". The phone appears on the Phones page.
+
+To end it: "Forget" on the Phones page (the key stops working at once), or Sign out in the app.
+
+## What to try
+
+In this build:
+
+- **Backup.** Backup tab: allow access to all photos and videos, and to photo locations (without that
+  Android removes the place from every photo it hands over, so the copy would not be your original).
+  Tap "Back up now". Watch Backed up, Waiting and Failed. In the web app the photos arrive in the library,
+  the phone's Phones row shows the last backup, and a photo opens to its original unchanged. Kill the
+  app or switch the phone to airplane mode in the middle and start it again: it goes on from where it
+  stopped and never stores a photo twice. Try "Wi-Fi only" and "Allow cellular data" in Settings. On
+  Android the system decides when background backup runs (about every 6 hours at best); on iPhone the
+  system decides when background tasks run too. Back up now is the sure way.
+- **Browse.** Photos (the timeline), Albums, Favourites, the viewer, the info sheet, "Show original".
+  Compare a few photos with the web app: same favourites, same albums. Hide a photo or a person in
+  the web app (an exclusion), then use "Check again": it must disappear from the phone.
+- **Offline.** Open the app in airplane mode and note what shows and what the app says about it; it
+  must say so in words, never a blank screen.
+- **Connect and forget.** Pair, press Forget on the Phones page, and note what the app says next.
+
+Not in this build, so there is nothing to test yet: freeing up space on the phone, deletes that follow
+between phone and library (the Settings switches are saved but do nothing), shared albums, the phone's own
+text hints and draft memory titles on screen, HDR display on iPhone, and an upload that continues while
+the iPhone app is closed. The Settings switches for freeing space and for deleting stay off; leave them off.
+
+## Report a problem
+
+Open an issue at <https://github.com/davidamacey/OpenProcessor/issues> with:
+
+- the platform and version of the phone and OS (Settings > About), the app version (the app's
+  Settings > About > Version), the install's version (`./openprocessor version`);
+- what you did, what you expected, what happened, and the time it happened;
+- the words of any error on the screen, and the Phones page row of that phone (its last error);
+- the server logs of that time: `./openprocessor logs api` and `./openprocessor logs phone-upload`;
+- on Android, `adb logcat -d` right after it happened; on iPhone, the console of the phone in Xcode
+  (Window > Devices and Simulators > Open Console).
+
+Leave out photos, passwords and keys. If a file will not back up, name its kind (photo, video, Live
+Photo, motion photo, format) and size, which the Failed list shows.

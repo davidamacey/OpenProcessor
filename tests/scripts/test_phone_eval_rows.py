@@ -75,6 +75,12 @@ def test_every_bar_a_row_scores_is_registered_and_every_registered_bar_is_scored
     assert set(phone_eval.ROW_BARS) == set(phone_eval.ROWS) == set(phone_eval.ROW_FUNCS)
 
 
+def test_the_store_comparison_is_judged_on_a_public_set_that_stored_a_file_fewer() -> None:
+    """The 2,000-file public set stored 1,999 photos on the gate library (w20): too_few for a bar of 2,000."""
+    bar = {b.name: b for b in phone_eval.ROW_BARS['feed']}['feed_store_differences']
+    assert bar.min_photos <= phone_eval.PUBLIC_SET_STORED_MIN <= 1_999
+
+
 def test_a_row_with_no_bar_raises_and_a_bar_is_never_invented() -> None:
     with pytest.raises(kit_mod.UnregisteredBarError):
         phone_eval.BARS.named('not_a_row')
@@ -185,6 +191,28 @@ def test_the_floor_case_resets_once_and_fails_when_the_prune_sets_no_floor(tmp_p
     assert got['feed_pruned_checkpoint_reset_once'] == 'fail'
 
 
+def test_the_floor_case_ages_the_scripted_phones_before_the_prune_when_it_has_a_psql(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The prune holds its cutoff back to the lowest ack seen within the retention, so the scripted phone that
+    acked a moment ago keeps the tombstones above its ack: the row ages the checkpoints of its own phones first."""
+    order: list[str] = []
+
+    def fake_psql(command: str, sql: str) -> list[list[str]]:
+        order.append(f'sql {command}: {sql}')
+        return [['2']]
+
+    monkeypatch.setattr(sync_rows, 'psql', fake_psql)
+    monkeypatch.setattr(sync_rows.subprocess, 'run', lambda argv, **kw: order.append(f'run {argv}'))
+    kit = make_kit(library(), tmp_path, prune_cmd='prune now', psql_cmd='psql -h db')
+    got = sync_rows.feed_floor(kit, relaxed('feed'))
+    assert [o.split(':')[0] for o in order] == ['sql psql -h db', "run ['prune', 'now']"]
+    sql = order[0]
+    assert 'UPDATE phone_sync_checkpoints' in sql
+    assert f"'{kit_mod.SCRIPTED_PHONE_NAME}'" in sql
+    assert got['aged_checkpoints'] == 2
+
+
 def test_a_red_store_comparison_names_the_photo_and_the_column_that_differ(tmp_path: Path) -> None:
     server = library()
     server.photos['img001'] = {
@@ -228,6 +256,22 @@ def test_the_exclusion_row_passes_when_every_covered_photo_is_withheld_and_comes
         held['n'] == 6 + 5 + 10 + 10
     )  # the person's photos, 5 newly assigned, 10 hidden, 10 trashed
     assert next(v for v in verdicts if v['bar'] == 'exclusion_stayed_out')['n'] == 20
+
+
+def test_a_red_exclusion_view_comparison_names_the_photos_that_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sync_rows.compare_store
+
+    def one_extra(http: Any, store: Any) -> Any:
+        found = real(http, store)
+        return replace(found, photos=found.photos._replace(extra=['img_planted_extra']))
+
+    monkeypatch.setattr(sync_rows, 'compare_store', one_extra)
+    verdicts = sync_rows.row_exclusion(make_kit(library(), tmp_path), relaxed('exclusion'))
+    row = next(v for v in verdicts if v['bar'] == 'exclusion_view_differences')
+    assert row['verdict'] == 'fail'
+    assert row['photos_extra'] == ['img_planted_extra']
 
 
 def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(

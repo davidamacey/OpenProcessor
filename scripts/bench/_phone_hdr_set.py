@@ -1,6 +1,10 @@
 """The public HDR samples of the chapter 17 ``hdr`` row, each with its checksum and the ``hdr_kind`` it must read as (lane EK17).
 
-Every file is public and is fetched by the kit into its own work folder, never committed. A file's SHA-256 is checked
+Every file is public and is fetched by the kit into its own work folder, never committed. The fetch names the project
+and its address in the User-Agent (``src.utils.http_download.USER_AGENT``), which Wikimedia's policy asks of automated
+clients (https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy): a client without a
+contact was answered 429 on the Commons files. ``--hdr-dir`` keeps the folder between runs, and a file already there
+with the pinned bytes is never fetched again. A file's SHA-256 is checked
 before it is written and again before the row uploads it, so a changed or swapped download is refused, never scored.
 The expected kind of each file follows the reader's rule of chapter 17 INTERFACE section 6 and the change note of
 1 December (RN17's note, part B section 14, ``docs/research/phone_stack_note.md``): ``gain_map`` first (an Ultra HDR,
@@ -26,6 +30,8 @@ from typing import TYPE_CHECKING, Final
 
 import httpx
 
+from src.utils.http_download import USER_AGENT
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -45,7 +51,6 @@ LICENCE_UHDR_DATA: Final = 'CC-BY-4.0'
 LICENCE_UHDR_HEIC: Final = 'Apache-2.0 OR MIT (synthetic)'
 HDR_KINDS: Final = ('gain_map', 'pq', 'hlg')
 SDR_KIND: Final = 'none'
-USER_AGENT: Final = 'openprocessor-phone-kit/1.0 (public test sample fetch)'
 FETCH_TIMEOUT_SECONDS: Final = 120.0
 MAX_REDIRECTS: Final = 5
 FETCH_TRIES: Final = 6

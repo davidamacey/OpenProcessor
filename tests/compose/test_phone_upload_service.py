@@ -23,6 +23,7 @@ from compose._helpers import _services
 TUSD_DIGEST = 'sha256:ec682f1113ec5a2855fd537a8c8316a6cef6060c945272396e5199a231693027'
 HOOK_URL = 'http://api-py:4613/internal/phone/v1/upload_hooks'
 UPLOAD_DIR = '/data/store/phone-uploads'
+PUBLISH = '${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}'
 _GO_DURATION = re.compile(r'^(\d+)(s|m)$')
 
 
@@ -67,7 +68,11 @@ def test_it_starts_with_the_stack_and_restarts(svc: dict[str, Any]) -> None:
 
 
 def test_the_port_is_published_under_the_bind_address(svc: dict[str, Any]) -> None:
-    assert svc['ports'] == ['${OP_BIND_ADDRESS:-127.0.0.1}:${PHONE_UPLOAD_PORT:-4617}:4617']
+    """Published where the web app is: the installer's LAN default moves only Cropwright
+    (OP_CROPWRIGHT_BIND_ADDRESS, ``openprocessor network lan``), and the phone signs in there and is told to
+    upload to the same host, so the upload port follows the web app."""
+    assert svc['ports'] == [f'{PUBLISH}:${{PHONE_UPLOAD_PORT:-4617}}:4617']
+    assert _services()['cropwright']['ports'][0].startswith(f'{PUBLISH}:')
     assert _flags(svc)['port'] == '4617'
 
 
@@ -142,7 +147,7 @@ def test_without_tls_files_it_refuses_a_non_loopback_publish_address(
     svc: dict[str, Any],
 ) -> None:
     script = svc['entrypoint'][2]
-    assert svc['environment']['OP_PHONE_UPLOAD_PUBLISH_ADDRESS'] == '${OP_BIND_ADDRESS:-127.0.0.1}'
+    assert svc['environment']['OP_PHONE_UPLOAD_PUBLISH_ADDRESS'] == PUBLISH
     assert '127.*|localhost|::1' in script
     assert 'exit 1' in script
 

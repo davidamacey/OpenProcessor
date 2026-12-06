@@ -27,6 +27,7 @@ from scripts.bench import (
     _phone_upload as up,
     phone_eval,
 )
+from src.utils import http_download
 from tests.scripts._phone_fakes import FakePhoneServer
 from tests.scripts._phone_fakes_library import FakeLibrary
 
@@ -71,6 +72,27 @@ def test_a_download_with_other_bytes_is_refused_and_leaves_no_file(tmp_path: Pat
     with pytest.raises(hdr_set.SampleError):
         hdr_set.fetch_samples(tmp_path, [sample], get=lambda url: b'not the pinned bytes')
     assert not (tmp_path / sample.name).exists()
+
+
+def test_the_fetch_names_the_project_the_way_wikimedia_asks() -> None:
+    """Commons answered 429 to a client with no contact in its User-Agent; the repo's one identified string is
+    https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy's shape."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers['user-agent'])
+        return httpx.Response(200, content=b'x')
+
+    real = httpx.Client
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            hdr_set.httpx,
+            'Client',
+            lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+        )
+        assert hdr_set.download('https://upload.wikimedia.org/x.jpg') == b'x'
+    assert seen == [http_download.USER_AGENT]
+    assert 'https://' in seen[0]
 
 
 def test_a_good_download_is_written_once_and_a_kept_file_is_not_fetched_again(
