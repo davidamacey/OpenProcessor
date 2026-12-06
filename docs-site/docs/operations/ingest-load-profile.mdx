@@ -27,8 +27,8 @@ Measured on an RTX A6000 (GPU memory after loading each model on top of the inge
 The OCR models (`paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`, used by `/ocr/*`, `/search/ocr`, `/analyze` and curation text reading) are not in this measurement.
 
 The detector, `pe_image_encoder`, `pe_crop_encoder` and `pe_text_encoder` (curation ingest, search and clustering)
-are the same in both profiles, and the frame engine runs in both. Face and OCR models are loaded on the first
-call under the ingest profile, so those calls pay a few seconds once.
+are the same on both lists, and the frame engine runs on both. Face and OCR models are loaded on the first
+call when the list leaves them out and `OP_TRITON_ON_DEMAND=true`, so those calls pay a few seconds once.
 
 ## What happens when the card is short of memory
 
@@ -43,24 +43,39 @@ attempt. A photo larger than the whole budget fails `decode_failed` (`over_budge
 counter `op_frame_engine_stage_seconds_total{stage="budget"}` is the time spent waiting, and
 `op_frame_engine_overloads_total` counts the overload answers.
 
-A rising overload count means the card is too full: use the profile below or unload models you
+A rising overload count means the card is too full: use the shorter list below or unload models you
 do not use. More in [The frame engine](./frame-engine.mdx).
 
-## The opt-in profile
+## Preloading fewer models
+
+Two settings in `.env` decide which models sit on the card:
 
 ```bash
-# in .env
-OP_LOAD_PROFILE=ingest
+# the models Triton loads at start (what ingest calls)
+OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder
+# load every other model the first time a call needs it
+OP_TRITON_ON_DEMAND=true
 ./openprocessor restart
 ```
 
-The CLI then adds `docker-compose.ingest-focus.yml`, which preloads only the detector and the
-PE models. With plain Compose add `-f docker-compose.ingest-focus.yml` yourself. The default
-(`OP_LOAD_PROFILE=full`) is unchanged.
+`OP_TRITON_PRELOAD` is a comma list of model names. A start script in the Triton image
+(`docker/triton/start.sh`) turns it into `--load-model` flags: in explicit model control Triton
+loads only those models at start ([Triton model management](https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md)).
+Unset, it is every model the API can call. With faces off (`OP_FACES_ENABLED=false`) the CLI leaves
+the face models out of the default for you.
 
-Every other endpoint still answers. The first call that needs a model Triton does not hold
-(`/faces`, `/embed`, `/search`, `/ocr`, `/analyze`, the core `/ingest`, and curation text reading)
-makes the API ask Triton to load it, which takes a few seconds once; the model then stays
-resident. If the card cannot hold it the call fails with Triton's error. Loading a model back
-into a card that ingest filled can fail: keep the default if you use those endpoints
-regularly.
+With `OP_TRITON_ON_DEMAND=true`, every other endpoint still answers. The first call that needs a
+model Triton does not hold (`/faces`, `/embed`, `/search`, `/ocr`, `/analyze`, the core `/ingest`,
+and curation text reading) makes the API ask Triton to load it, which takes a few seconds once; the
+model then stays resident. If the card cannot hold it the call fails with Triton's error. Loading a
+model back into a card that ingest filled can fail: keep the full list if you use those endpoints
+regularly. Without the switch, a model that is not in the list stays unloaded and a call that needs
+it fails.
+
+`/ready` follows the same split: a model in `OP_TRITON_PRELOAD` must be READY, and any other
+required model only has to be in Triton's repository and loadable (loaded, or unloaded). A model
+that is missing from the repository, or failed to load, still keeps `/ready` red. The body of
+`/ready` lists the loadable models as `services.models.loadable`, and `./openprocessor start` does
+not wait for them.
+
+The old `OP_LOAD_PROFILE` setting is refused at start: replace it with the two settings above.

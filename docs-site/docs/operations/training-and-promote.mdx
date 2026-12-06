@@ -233,7 +233,7 @@ the manifest's lineage, then the weights directory) before writing
 `labels.txt`, so a subset model never serves the full registry's names.
 
 Triton runs in explicit model-control mode, so a restart forgets promoted
-models that aren't in its `--load-model` list. `POST /train/reload_promoted`
+models that aren't in its `OP_TRITON_PRELOAD` list. `POST /train/reload_promoted`
 (or `make reload-promoted`, which `make restart-triton` runs for you) loads
 them again.
 

@@ -239,7 +239,7 @@ person ids and names on the person items.
   install) stops all face detection and embedding: the `/faces`, `/persons` and `/search/face`
   routes answer `400` with `error: faces_disabled`, ingest and
   analyze skip faces and report `faces_enabled: false`, Triton does not preload SCRFD and
-  ArcFace (the CLI adds `docker-compose.faces-off.yml`), and `/health` stops requiring them.
+  ArcFace (the CLI and the Makefile leave them out of `OP_TRITON_PRELOAD`), and `/health` stops requiring them.
   A malformed value refuses startup.
 - **See what is still stored.** Switching off does not delete anything. While face data is
   stored, the API logs `faces_disabled_with_stored_data` at startup and `/health`

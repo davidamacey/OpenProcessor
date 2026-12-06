@@ -85,7 +85,7 @@ the card through a 48 MiB table per profile, built when the first such photo arr
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
 **Measured on an RTX A6000, Triton holds 36.5 GB with the default load list, not 17.4 GB**; set
-`OP_LOAD_PROFILE=ingest` to preload only what ingest calls and free 27.7 GB
+`OP_TRITON_PRELOAD` to the models ingest calls (and `OP_TRITON_ON_DEMAND=true`) to preload only those and free 27.7 GB
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
 
@@ -144,8 +144,8 @@ What a profile changes, and what it does not:
   in `git status`. The PE encoders are not touched. Triton reads them when it starts.
 - **It writes `GPU_PROFILE` and the frame engine's sizes to `.env`**: the installer and
   `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup,.
-- **It does not change the model list.** The Triton load list is fixed in
-  `docker-compose.yml` (the opt-in `OP_LOAD_PROFILE=ingest` replaces it, see above). A model that was never exported stays unloaded and the server
+- **It does not change the model list.** The Triton load list is the default of `OP_TRITON_PRELOAD` in
+  `docker-compose.yml`; setting `OP_TRITON_PRELOAD` in `.env` replaces it, see above. A model that was never exported stays unloaded and the server
   keeps running (`--exit-on-error=false`). `scripts/setup.sh --profile=minimal` exports the
   essential models only, with no OCR.
 - **It does not set the API worker count or `shm_size`.** The API runs 32 uvicorn workers and

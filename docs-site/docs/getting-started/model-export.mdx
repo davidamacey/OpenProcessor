@@ -24,8 +24,8 @@ Weights you download land in `pytorch_models/`, which both the export and the AP
 
 `triton-server` runs in explicit model-control mode with
 `--exit-on-error=false`, so a missing engine leaves that one model
-unloaded instead of stopping the server. The default `--load-model` list
-in `docker-compose.yml`:
+unloaded instead of stopping the server. The default `OP_TRITON_PRELOAD` list
+in `docker-compose.yml` (the models loaded at start; see [Ingest load profile](../operations/ingest-load-profile.mdx)):
 
 | Model | Purpose |
 |---|---|
@@ -88,7 +88,7 @@ are `pe_image_encoder` (TensorRT, input `images [B,3,336,336]`,
 output `image_embeddings [B,1024]`, the vector of a whole frame), `pe_crop_encoder` (the same weights at
 `images [B,3,224,224]` by default or `[B,3,336,336]` with `PE_CROP_SIZE=336`, the vector of each object crop; `PE_CROP_MODEL` and `PE_CROP_SIZE`) and `pe_text_encoder` (a TensorRT
 FP16 plan, one GPU instance, about 0.7 GB of GPU memory). Both are already in Triton's
-`--load-model` list in `docker-compose.yml`.
+default `OP_TRITON_PRELOAD` list in `docker-compose.yml`.
 
 ```bash
 make export-pe

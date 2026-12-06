@@ -3345,7 +3345,7 @@ Instance count (#268, one RTX A6000, 3,275 photos of about 18 MP, three runs eac
 `gpu_image_prep` instance 31.8 images/s, two 48.0 (+51 percent; GPU utilization 70-75 to 78-87
 percent, Triton CPU 610 to 865 percent), three adds 0.6 percent over two for another 6 to 7 GB. The
 single instance is one Python process: its worker threads share one GIL. `gpu_image_prep_instances`
-in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with `OP_LOAD_PROFILE=ingest`), the
+in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with the ingest preload list: `OP_TRITON_PRELOAD` of the detector and the PE models and `OP_TRITON_ON_DEMAND=true`), the
 installer writes it into `models/gpu_image_prep/config.pbtxt`, and `openprocessor gpu plan` sizes the
 GPU decode as count times 8,704 MiB. The committed config carries 1, the `full` value. Two instances fit a 48 GB card only with the ingest load profile (set the count by hand in `models/gpu_image_prep/config.pbtxt`).
 
@@ -3942,7 +3942,7 @@ session age. Two ways out, both measured on one RTX A6000 with a private set of 
 |---|---|---|---|---|
 | Default load list | 2 | 35.9 img/s, GPU 72 % | 23.5 img/s (older config) | 0.6 to 23 % |
 | Default load list | 1 | 38.9 img/s, GPU 83 % | 38.6 img/s | 0 |
-| Ingest load profile (`OP_LOAD_PROFILE=ingest`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
+| Ingest load profile (`OP_TRITON_PRELOAD` of the detector and the PE models, `OP_TRITON_ON_DEMAND=true`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
 | Ingest load profile, card limited to 24 GiB | 1 | 38.1 img/s, GPU 84 % | | 0 |
 
 The profile preloads only the detector and the PE encoders and frees 27.7 GB; the other models load on their first call. Per-model memory and
