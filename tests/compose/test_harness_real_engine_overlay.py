@@ -1,0 +1,105 @@
+"""The live harness can run the real Triton and frame engine, and the pieces a real engine needs are in files, not in a
+private overlay (gate op-gate34, harness findings). Offline: the compose files are read, nothing starts."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tests.compose._helpers import REPO_ROOT, _load_yaml
+
+
+HARNESS = REPO_ROOT / 'docker' / 'test'
+SECONDARY = 'OP_INGEST_SECONDARY_DETECTOR_MODEL'
+
+
+def _services(name: str) -> dict[str, dict[str, Any]]:
+    return _load_yaml(HARNESS / name)['services']
+
+
+def _env(service: dict[str, Any]) -> dict[str, Any]:
+    env = service.get('environment') or {}
+    if isinstance(env, list):
+        return dict(e.split('=', 1) for e in env)
+    return env
+
+
+def test_the_fake_triton_stack_names_the_seeded_classifier_and_every_carrier_is_cleared_by_the_real_engine() -> (
+    None
+):
+    """``seeded_classifier`` exists only in the fake Triton: a real Triton answers every ingest 503 ``engine_unavailable``."""
+    carriers = {n for n, s in _services('compose.yml').items() if SECONDARY in _env(s)}
+    assert {'api', 'jobs-worker', 'detection-worker'} <= carriers
+    assert {_env(s)[SECONDARY] for n, s in _services('compose.yml').items() if n in carriers} == {
+        'seeded_classifier'
+    }
+    cleared = {n for n, s in _services('compose.real-engine.yml').items() if SECONDARY in _env(s)}
+    assert cleared == carriers
+    assert {
+        _env(s)[SECONDARY]
+        for s in _services('compose.real-engine.yml').values()
+        if SECONDARY in _env(s)
+    } == {''}
+
+
+def test_no_other_overlay_sets_the_seeded_classifier() -> None:
+    others = [p for p in HARNESS.glob('compose.*.yml') if p.name != 'compose.yml']
+    for path in others:
+        for name, service in _services(path.name).items():
+            value = _env(service).get(SECONDARY)
+            assert value in (None, ''), f'{path.name} {name}'
+
+
+def test_the_real_engine_overlay_runs_the_products_triton_and_the_gpu_pipeline_on_one_gpu() -> None:
+    services = _services('compose.real-engine.yml')
+    triton, engine = services['fake-triton'], services['frame-engine']
+    assert triton['image'].startswith('op-local/openprocessor-triton:')
+    assert '--model-control-mode=explicit' in triton['command']
+    assert triton['volumes'] == ['${OP_TEST_TRITON_MODELS:?set OP_TEST_TRITON_MODELS}:/models:ro']
+    assert engine['command'] == ['--pipeline', 'gpu']
+    for service in (triton, engine):
+        (device,) = service['deploy']['resources']['reservations']['devices']
+        assert device['driver'] == 'nvidia'
+        assert device['device_ids'] == ['${OP_TEST_GPU_ID:-0}']
+    assert engine['depends_on']['fake-triton']['condition'] == 'service_healthy'
+
+
+def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call() -> None:
+    preload = _env(_services('compose.real-engine.yml')['fake-triton'])['OP_TRITON_PRELOAD'].split(
+        ','
+    )
+    assert {
+        'yolov11_small_trt_end2end',
+        'scrfd_10g_bnkps',
+        'arcface_w600k_r50',
+        'pe_image_encoder',
+    } <= set(preload)
+    api = _env(_services('compose.yml')['api'])
+    assert api['OP_INGEST_PRIMARY_DETECTOR_MODEL'] in preload
+
+
+@pytest.mark.parametrize(
+    ('overlay', 'names'),
+    [
+        ('compose.edge.yml', ['probe-client']),
+        ('compose.gateway-upstreams.yml', ['grafana', 'prometheus', 'curation-mlflow']),
+    ],
+)
+def test_a_stand_in_on_the_api_image_does_not_inherit_the_api_healthcheck(
+    overlay: str, names: list[str]
+) -> None:
+    """The API image's HEALTHCHECK probes the API port; a container that serves nothing there is never healthy and
+    ``up --wait`` fails (https://docs.docker.com/reference/compose-file/services/#healthcheck, ``disable: true``)."""
+    services = _services(overlay)
+    for name in names:
+        assert services[name]['healthcheck'] == {'disable': True}, name
+
+
+def test_the_harness_gives_the_install_owner_an_email_after_the_migrations() -> None:
+    service = _services('compose.yml')['harness-owner-email']
+    assert service['depends_on']['db-migrate']['condition'] == 'service_completed_successfully'
+    script = ' '.join(service['entrypoint'])
+    assert 'WHERE is_owner AND email IS NULL' in script
+    assert _env(service)['OWNER_EMAIL'] == '${OP_TEST_OWNER_EMAIL:-owner@harness.test}'
+    assert '@' in _env(service)['OWNER_EMAIL'].rsplit(':-', 1)[1]

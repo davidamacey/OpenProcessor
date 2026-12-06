@@ -16,6 +16,10 @@ x-fake-upstream: &fake-upstream
   volumes:
     - ./fake_upstream.py:/opt/fake_upstream.py:ro
   command: ["python3", "-u", "/opt/fake_upstream.py"]
+  # the API image's HEALTHCHECK probes the API port, which nothing here serves: without this `up --wait` never ends
+  # (https://docs.docker.com/reference/compose-file/services/#healthcheck, `disable: true`)
+  healthcheck:
+    disable: true
   networks:
     - verify_net
 

@@ -245,7 +245,8 @@ of the checkout that holds the kit, with the repo venv's binaries called directl
 
 | File | Gives the stack |
 |---|---|
-| `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey. Add the real engine and Triton overlay of your stack here for the `jobs` row |
+| `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey, the fake Triton and the stub engine. `harness-owner-email` gives the install owner `OP_TEST_OWNER_EMAIL` (default `owner@harness.test`; pass the same address as `--owner-email`) once the migrations ran |
+| `compose.real-engine.yml` | the real Triton (`op-local/openprocessor-triton:$OP_TEST_IMAGE_TAG`, the models of `OP_TEST_TRITON_MODELS` read-only) and the real frame engine (`--pipeline gpu`) on `OP_TEST_GPU_ID` (default 0), in place of the stand-ins; needs the NVIDIA runtime and the built images, and goes last. It empties `OP_INGEST_SECONDARY_DETECTOR_MODEL`, which `compose.yml` sets to `seeded_classifier`, a model only the fake Triton serves (a real Triton answers every ingest 503 `engine_unavailable`) |
 | `compose.scale.yml` | two API processes (`sessions` needs them: a revoke on process 1 is refused on process 2) |
 | `compose.mailpit.yml` | Mailpit, the mail server of the sharing email row |
 | `compose.edge.yml` | the Cropwright nginx on HTTPS under `OP_GATE_HOSTNAME` with HSTS and the gateway sub-paths, the front behind it, a second Docker network (`edge_clients`) with `probe-client`, and `OP_PUBLIC_URL` on the hostname |
@@ -277,6 +278,8 @@ pass `--ca-file <ca.pem>` and `--no-hsts`, and the headers row is then not the Q
 
 ```bash
 F="-f docker/test/compose.yml -f docker/test/compose.scale.yml -f docker/test/compose.mailpit.yml -f docker/test/compose.edge.yml"
+# real inference (bootstrap, ingest, analysis rows): also export OP_TEST_IMAGE_TAG and OP_TEST_TRITON_MODELS, and add
+# -f docker/test/compose.real-engine.yml to F as its LAST file
 UP="docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc.yml"
 set -a; . $W/dex.env; set +a; export OP_TEST_DEX_DIR=$PWD/$W/dex
 $UP up -d --wait
@@ -310,7 +313,7 @@ $A --row passkeys             # Chromium on the host, https origin, a virtual au
 $A --row oidc                 # Dex; the row rewrites $W/dex/config.yaml and restarts dex; no waits needed (sqlite storage keeps the keys)
 $A --row timing               # only when `uptime` shows a load average of 8 or less: the bar is a latency
 $A --row jobs --walk-cmd "<the label-and-train walk command>"   # needs the real engine and Triton, GPU 0 or 2
-$A --row zap --zap-target https://$OP_GATE_HOSTNAME:8080 --zap-exceptions <json>   # 8080: the edge's port inside the network ZAP joins
+$A --row zap --zap-target https://$OP_GATE_HOSTNAME:8080 --zap-exceptions <json>   # 8080: the edge's port inside the network ZAP joins; the json adds to the standing exception (10055, `scripts/bench/_accounts_judge_ops.py`), and the scan never touches `dex:5556`
 # swap the provider, then the claims row:
 docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc-claims.yml up -d --wait api fake-oidc
 $A --row oidc_claims
