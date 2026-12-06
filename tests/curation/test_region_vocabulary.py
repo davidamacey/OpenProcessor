@@ -9,6 +9,7 @@ instead.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +22,11 @@ from fastapi.testclient import TestClient
 
 from src.config.region_source import CANDIDATE_SOURCES
 from src.services.curation.review_tabs import QUEUES
+
+
+VEHICLE_WHEEL_PROFILE_PATH = str(
+    Path(EXAMPLE_LICENSE_PLATE_PROFILE_PATH).with_name('vehicle_wheel.json')
+)
 
 
 @pytest.fixture
@@ -371,7 +377,8 @@ def test_regions_vocabulary_segmenter_only_profile_lists_no_detector(
 ) -> None:
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
+    # The plate example now ships a detector; the wheel example is the segmenter-only one.
+    monkeypatch.setenv('OP_REGION_PROFILE_PATH', VEHICLE_WHEEL_PROFILE_PATH)
     profile_registry._reset_registry_for_tests()
     try:
         body = client.get('/curation/projects/default/regions/vocabulary').json()

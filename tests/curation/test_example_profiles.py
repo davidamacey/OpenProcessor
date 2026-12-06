@@ -93,7 +93,7 @@ class TestExampleRegionProfiles:
             str(_EXAMPLES / 'region_profiles' / 'license_plate.json')
         )
         assert profile.reads_text is True
-        assert profile.detector_model == ''
+        assert profile.detector_model == 'identity_text_detector'
         assert profile.text_hint_enabled is True
         assert profile.text_hint_require_letters_and_digits is True
 
