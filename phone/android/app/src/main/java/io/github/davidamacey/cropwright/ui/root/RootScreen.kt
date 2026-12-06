@@ -97,6 +97,9 @@ private fun ConnectScreen(
       onCheck = model::checkServer,
       onSignIn = model::signIn,
       onCancelSignIn = model::cancelSignIn,
+      onJoin = model::joinPairing,
+      onSignInInstead = model::signInInstead,
+      onCancelPairing = model::cancelPairing,
     )
   }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -34,7 +35,10 @@ import androidx.compose.ui.unit.dp
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.ui.root.ConnectState
 
-/** Server address (typed or scanned), then the server's own sign-in page in the system browser. */
+/**
+ * Server address (typed or scanned), then the server's own sign-in page in the system browser, or, for a code made on
+ * a signed-in computer, a confirm step and the wait for that computer's approval.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectContent(
@@ -45,6 +49,9 @@ fun ConnectContent(
   onCheck: () -> Unit,
   onSignIn: () -> Unit,
   onCancelSignIn: () -> Unit,
+  onJoin: () -> Unit,
+  onSignInInstead: () -> Unit,
+  onCancelPairing: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Scaffold(
@@ -89,7 +96,7 @@ fun ConnectContent(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      StatusRows(connect, onCheck, onSignIn, onCancelSignIn)
+      StatusRows(connect, ConnectActions(onCheck, onSignIn, onCancelSignIn, onJoin, onSignInInstead, onCancelPairing))
       // a failure has its own "Try again"; the check button is for the first time
       if (connect is ConnectState.Empty) {
         Button(onClick = onCheck, modifier = Modifier.testTag("connect.check")) {
@@ -101,12 +108,20 @@ fun ConnectContent(
   }
 }
 
+/** What the person can do on the connect screen, by state. */
+private class ConnectActions(
+  val onRetry: () -> Unit,
+  val onSignIn: () -> Unit,
+  val onCancelSignIn: () -> Unit,
+  val onJoin: () -> Unit,
+  val onSignInInstead: () -> Unit,
+  val onCancelPairing: () -> Unit,
+)
+
 @Composable
 private fun StatusRows(
   connect: ConnectState,
-  onRetry: () -> Unit,
-  onSignIn: () -> Unit,
-  onCancel: () -> Unit,
+  actions: ConnectActions,
 ) {
   val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
   when (connect) {
@@ -119,7 +134,7 @@ private fun StatusRows(
     }
 
     is ConnectState.Failed -> {
-      FailureBlock(connect.sentence.resolve(), "connect.error", onRetry, "connect.retry", live)
+      FailureBlock(connect.sentence.resolve(), "connect.error", actions.onRetry, "connect.retry", live)
     }
 
     is ConnectState.Offered -> {
@@ -133,7 +148,7 @@ private fun StatusRows(
           )
         }
       }
-      Button(onClick = onSignIn, modifier = Modifier.testTag("connect.signin")) {
+      Button(onClick = actions.onSignIn, modifier = Modifier.testTag("connect.signin")) {
         ButtonIcon(R.drawable.ic_key)
         Text(stringResource(R.string.connect_sign_in))
       }
@@ -143,10 +158,57 @@ private fun StatusRows(
       WorkingRow(R.string.connect_signing_in, "connect.signingin", live)
       // a browser tab that is closed sends nothing back, so the way out is here
       Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onCancel, modifier = Modifier.testTag("connect.cancel")) {
+        TextButton(onClick = actions.onCancelSignIn, modifier = Modifier.testTag("connect.cancel")) {
           Text(stringResource(R.string.cancel))
         }
       }
     }
+
+    is ConnectState.Confirm -> {
+      ConfirmRows(connect, actions, live)
+    }
+
+    is ConnectState.AwaitingApproval -> {
+      WorkingRow(R.string.connect_awaiting, "connect.awaiting", live)
+      Text(
+        stringResource(R.string.connect_awaiting_body, connect.library),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      TextButton(onClick = actions.onCancelPairing, modifier = Modifier.testTag("connect.awaiting.cancel")) {
+        Text(stringResource(R.string.cancel))
+      }
+    }
+  }
+}
+
+@Composable
+private fun ConfirmRows(
+  confirm: ConnectState.Confirm,
+  actions: ConnectActions,
+  modifier: Modifier,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
+    Text(
+      stringResource(R.string.connect_confirm_title, confirm.library, confirm.account),
+      style = MaterialTheme.typography.titleMedium,
+      modifier = Modifier.testTag("connect.confirm").semantics { heading() },
+    )
+    Text(
+      stringResource(R.string.connect_confirm_body),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+  Button(onClick = actions.onJoin, modifier = Modifier.testTag("connect.join")) {
+    ButtonIcon(R.drawable.ic_check_circle)
+    Text(stringResource(R.string.connect_join))
+  }
+  OutlinedButton(onClick = actions.onSignInInstead, modifier = Modifier.testTag("connect.signin.instead")) {
+    ButtonIcon(R.drawable.ic_key)
+    Text(stringResource(R.string.connect_sign_in_instead))
+  }
+  TextButton(onClick = actions.onCancelPairing, modifier = Modifier.testTag("connect.cancel")) {
+    Text(stringResource(R.string.cancel))
   }
 }

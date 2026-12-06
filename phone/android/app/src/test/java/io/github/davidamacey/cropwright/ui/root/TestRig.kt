@@ -11,8 +11,10 @@ import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.CoreConfig
 import io.github.davidamacey.cropwright.core.CoreInterface
 import io.github.davidamacey.cropwright.core.DeviceInfo
+import io.github.davidamacey.cropwright.core.DevicePlatform
 import io.github.davidamacey.cropwright.core.DeviceStatus
 import io.github.davidamacey.cropwright.core.DirectoryInterface
+import io.github.davidamacey.cropwright.core.PairingPreview
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ServerConfig
 import io.github.davidamacey.cropwright.core.ServerLibrary
@@ -94,6 +96,45 @@ class FakeDirectory : DirectoryInterface {
   var forget: Result<DeviceStatus> = Result.success(DEVICE_STATUS)
   val forgotten = mutableListOf<Pair<String, String>>()
   var heldCredential: String? = null
+  var preview: Result<PairingPreview> = Result.success(PAIRING_PREVIEW)
+  var claim: Result<Unit> = Result.success(Unit)
+
+  /** What each poll answers, in order; the last one repeats. */
+  var tokens: List<Result<String>> = listOf(Result.success("op_paired_key"))
+  val claims = mutableListOf<PairingClaim>()
+  val polls = mutableListOf<Pair<String, String>>()
+
+  data class PairingClaim(
+    val code: String,
+    val deviceName: String,
+    val platform: DevicePlatform,
+    val challenge: String,
+  )
+
+  override suspend fun pairingPreview(
+    code: String,
+    cancel: CancelToken,
+  ) = preview.getOrThrow()
+
+  override suspend fun pairingClaim(
+    code: String,
+    deviceName: String,
+    platform: DevicePlatform,
+    challenge: String,
+    cancel: CancelToken,
+  ) {
+    claims += PairingClaim(code, deviceName, platform, challenge)
+    claim.getOrThrow()
+  }
+
+  override suspend fun pairingToken(
+    code: String,
+    codeVerifier: String,
+    cancel: CancelToken,
+  ): String {
+    polls += code to codeVerifier
+    return tokens[minOf(polls.size - 1, tokens.size - 1)].getOrThrow()
+  }
 
   override suspend fun authStatus(cancel: CancelToken) = status.getOrThrow()
 
@@ -114,6 +155,7 @@ class FakeDirectory : DirectoryInterface {
 
   companion object {
     val FAMILY = ServerLibrary(slug = "family", displayName = "Family photos")
+    val PAIRING_PREVIEW = PairingPreview(account = "Anna", library = "Family photos", project = "family")
     val DEVICE_STATUS =
       DeviceStatus(state = "waiting", stateLabel = "waiting", backedUp = 0u, waiting = 0u, failed = 0u)
 
@@ -135,6 +177,7 @@ fun refused(
 class ModelRig(
   scheduler: TestCoroutineScheduler,
   private val folder: File,
+  private val pairing: PairingTiming = PairingTiming(intervalMs = 1_000, windowMs = 60_000),
 ) {
   val secrets = FakeSecrets()
   val plain = FakePlain()
@@ -200,5 +243,6 @@ class ModelRig(
           browser(request)
         },
       io = dispatcher,
+      pairing = pairing,
     )
 }
