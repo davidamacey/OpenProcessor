@@ -26,8 +26,8 @@ from pathlib import Path
 
 from onnx_assets import AssetError, AssetUnavailableError, fetch
 
-from src.services.training.onnx_head import nms_free_head_problem
-from src.services.training.yolo_triton_config import DEFAULT_MAX_BATCH
+from src.domain.fused_detector_config import DEFAULT_MAX_BATCH
+from src.domain.onnx_head import nms_free_head_problem
 
 
 MODEL_NAME = 'identity_text_detector'

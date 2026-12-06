@@ -332,18 +332,46 @@ def _local_import_closure(entry: str) -> tuple[set[str], set[str]]:
     return seen, src_modules
 
 
-@pytest.mark.parametrize('entry', ['yolo_trt_build', 'build_pe_engine'])
-def test_engine_builder_copies_the_src_modules_the_plan_builders_import(entry: str) -> None:
-    _, src_modules = _local_import_closure(entry)
-    copied = {
-        Path(w).stem
+# The scripts the engine-builder runs on the released ONNX: the plan builders, and the export scripts whose
+# ONNX step is replaced by the asset (SCRFD, ArcFace and PP-OCR run with their download skipped, the plate
+# detector fetches the asset itself).
+ENGINE_BUILDER_ENTRIES = [
+    'yolo_trt_build',
+    'build_pe_engine',
+    'export_identity_text_detector',
+    'export_scrfd',
+    'export_face_recognition',
+    'export_paddleocr_det',
+    'export_paddleocr_rec',
+]
+
+
+def _engine_builder_copied_src_files() -> set[str]:
+    return {
+        w
         for r in (r for k, r in _named_stages()['engine-builder'] if k == 'COPY')
         for w in r.split()
-        if w.startswith('src/utils/') and w.endswith('.py')
+        if w.startswith('src/') and w.endswith('.py')
     }
-    needed = {m.rsplit('.', 1)[-1] for m in src_modules}
-    assert needed <= copied, (
-        f'{entry} imports src modules the engine-builder does not copy: {needed - copied}'
+
+
+@pytest.mark.parametrize('entry', ENGINE_BUILDER_ENTRIES)
+def test_engine_builder_copies_the_src_modules_the_plan_builders_import(entry: str) -> None:
+    """Each module a builder imports from ``src`` is copied, with the ``__init__.py`` of every package
+    above it; copying the services package would pull the whole application in (its ``__init__``
+    imports the embedding, inference and Triton services)."""
+    _, src_modules = _local_import_closure(entry)
+    needed = set()
+    for module in src_modules:
+        parts = module.split('.')
+        needed.add('/'.join(parts) + '.py')
+        needed.update('/'.join(parts[:i]) + '/__init__.py' for i in range(2, len(parts)))
+    missing = needed - _engine_builder_copied_src_files()
+    assert not missing, (
+        f'{entry} imports src files the engine-builder does not copy: {sorted(missing)}'
+    )
+    assert not [f for f in _engine_builder_copied_src_files() if f.startswith('src/services/')], (
+        'the engine-builder must not copy src/services (its __init__ imports the application)'
     )
 
 

@@ -2,7 +2,7 @@
 for any other.
 
 On Ultralytics 8.4.x a bare ``export(format='onnx')`` of a YOLO26 checkpoint writes the raw
-one-to-many head, which promote refuses (``src/services/training/onnx_head.py``); the head the
+one-to-many head, which promote refuses (``src/domain/onnx_head.py``); the head the
 engine serves has to be asked for with ``nms=False``
 (https://docs.ultralytics.com/modes/export/).
 """

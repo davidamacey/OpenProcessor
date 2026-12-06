@@ -3,7 +3,7 @@
 One graph, built with ``onnx.helper`` (https://onnx.ai/onnx/api/helper.html): a float32 NCHW
 ``images`` input with a dynamic batch, a mean over the pixels, and a multiply by a constant
 ``[1, 300, 6]`` tensor, giving the single ``[N, 300, 6]`` ``output0`` the NMS-free YOLO26 head has
-(``src/services/training/onnx_head.py`` checks exactly that, and ``src/utils/uint8_input.py`` needs
+(``src/domain/onnx_head.py`` checks exactly that, and ``src/utils/uint8_input.py`` needs
 the one float32 input). Opset 13 keeps ``ReduceMean`` on its ``axes`` attribute.
 """
 

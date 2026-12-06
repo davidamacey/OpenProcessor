@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from src.services.training.onnx_head import nms_free_head_problem
+from src.domain.onnx_head import nms_free_head_problem
 from src.utils.uint8_input import add_uint8_input
 
 
