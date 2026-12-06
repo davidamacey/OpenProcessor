@@ -53,7 +53,7 @@ MEDIA_ROUTES = ('thumbnail', 'preview', 'original')
 WITHHELD = 410
 WITHHELD_CODE = 'photo_withheld'
 PERSON_PHOTO_PAGE = 200
-RETURN_WAIT_S = 60.0  # the longest the row waits for a deleted rule's photos to come back
+RETURN_WAIT_S = 300.0  # the longest the row waits for a deleted rule's photos to come back (a loaded host takes minutes)
 RETURN_POLL_S = 2.0
 DETAIL_SCAN_LIMIT = 400  # photo details read while looking for photos that hold an unassigned face
 UNKNOWN_KIND = 'photo.v99'
@@ -364,12 +364,19 @@ def _exclusion_bars(
     ]
     http.send('DELETE', f'/exclusions/{rule["rule"]["rule_id"]}').raise_for_status()
     back = (ruled | set(faces)) - set(hidden) - set(trashed)
-    after = read_until_back(http, store, device, back)
+    # a rule sweeps more photos than the person's own list, and every one returns through the same marking job
+    after = read_until_back(http, store, device, set(before) - set(hidden) - set(trashed))
     others = [i for i in before if i not in targets]
-    changed = sum(1 for i in others if after.get(i) != before[i])
+    changes = changed_columns(before, after, others)
     out += [
         score(bars, 'exclusion_not_returned', len(back - set(after)), len(back)),
-        score(bars, 'exclusion_others_changed', changed, len(others)),
+        score(
+            bars,
+            'exclusion_others_changed',
+            len(changes),
+            len(others),
+            changed=dict(list(changes.items())[:NAMED_DIFFERENCES]),
+        ),
         score(
             bars,
             'exclusion_stayed_out',
@@ -378,6 +385,26 @@ def _exclusion_bars(
         ),
     ]
     return out
+
+
+def changed_columns(
+    before: Mapping[str, Mapping[str, Any]],
+    after: Mapping[str, Mapping[str, Any]],
+    image_ids: Sequence[str],
+) -> dict[str, list[str]]:
+    """The photos of ``image_ids`` the phone holds differently after than before, each with the columns that differ
+    (``['<gone>']`` for one the phone no longer holds), so a red names its cause."""
+    changes: dict[str, list[str]] = {}
+    for image_id in image_ids:
+        held = after.get(image_id)
+        if held == before[image_id]:
+            continue
+        if held is None:
+            changes[image_id] = ['<gone>']
+            continue
+        columns = before[image_id].keys() | held.keys()
+        changes[image_id] = sorted(c for c in columns if before[image_id].get(c) != held.get(c))
+    return changes
 
 
 def read_until_back(

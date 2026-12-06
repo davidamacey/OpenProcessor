@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -24,6 +25,7 @@ from scripts.bench import (
     _phone_rows_hdr as hdr_rows,
     _phone_rows_hints as hints_rows,
     _phone_rows_shared as shared_rows,
+    _phone_rows_upload as upload_rows,
     _phone_upload as up,
     phone_eval,
 )
@@ -338,10 +340,8 @@ def test_the_hdr_row_reads_the_upload_address_the_config_model_names(tmp_path: P
     server = HdrServer({})
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
     kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
-    assert hdr_rows.served_upload_url(kit) == 'http://t/uploads/'
-    assert (
-        hdr_rows.served_upload_url(replace(kit, options={'upload_url': 'http://x/'})) == 'http://x/'
-    )
+    assert upload_rows.upload_base(kit) == 'http://t/uploads/'
+    assert upload_rows.upload_base(replace(kit, options={'upload_url': 'http://x/'})) == 'http://x/'
 
 
 def test_the_cli_lists_the_hdr_row_with_its_bars() -> None:
@@ -816,6 +816,29 @@ def test_the_shared_row_names_what_it_waits_for_and_every_withdrawal_of_the_gate
     bars = {b.name for b in phone_eval.ROW_BARS['shared']}
     assert 'shared_withdrawal_missed' in bars
     assert 'shared_limited_key_accepted' in bars
+
+
+def test_the_group_of_the_group_case_has_a_name_of_its_own_on_every_run() -> None:
+    names: list[str] = []
+
+    class Owner:
+        def front(self, method: str, path: str, **kw: Any) -> httpx.Response:
+            if method == 'POST' and path.endswith('/account/groups'):
+                names.append(kw['json']['name'])
+                return httpx.Response(201, json={'group_id': 'g'})
+            return httpx.Response(200)
+
+        library = front
+
+    for _ in range(2):
+        shared_rows.group_case(
+            Owner(),  # type: ignore[arg-type]
+            SimpleNamespace(user_id='u2'),  # type: ignore[arg-type]
+            'al',
+            'gr',
+            lambda: 0,
+        )
+    assert len(set(names)) == 2
 
 
 # ------------------------------------------------------------------ compare --platform android
