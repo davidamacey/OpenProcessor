@@ -14,6 +14,8 @@ struct DeviceSettings {
     static let freeUpDays = "free_up_days"
     static let deleteSyncUp = "delete_sync_up"
     static let deleteSyncDown = "delete_sync_down"
+    /// Not a reported setting: pausing is the person's state of the backup, kept across launches.
+    static let backupPaused = "backup_paused"
   }
 
   enum Default {
@@ -24,6 +26,7 @@ struct DeviceSettings {
     static let freeUpDays = 30
     static let deleteSyncUp = false
     static let deleteSyncDown = false
+    static let backupPaused = false
   }
 
   static let cacheChoices = [1, 2, 5, 10]
@@ -38,6 +41,7 @@ struct DeviceSettings {
   var freeUpDays: Int { number(Key.freeUpDays, Default.freeUpDays) }
   var deleteSyncUp: Bool { flag(Key.deleteSyncUp, Default.deleteSyncUp) }
   var deleteSyncDown: Bool { flag(Key.deleteSyncDown, Default.deleteSyncDown) }
+  var backupPaused: Bool { flag(Key.backupPaused, Default.backupPaused) }
 
   var capBytes: UInt64 { UInt64(cacheGB) * 1_000_000_000 }
 
@@ -54,10 +58,14 @@ struct DeviceSettings {
     ]
   }
 
+  func setBackupPaused(_ paused: Bool) {
+    defaults.set(paused, forKey: Key.backupPaused)
+  }
+
   func forget() {
     for key in [
       Key.wifiOnly, Key.cellular, Key.icloudOriginals, Key.cacheGB, Key.freeUpDays, Key.deleteSyncUp,
-      Key.deleteSyncDown,
+      Key.deleteSyncDown, Key.backupPaused,
     ] {
       defaults.removeObject(forKey: key)
     }

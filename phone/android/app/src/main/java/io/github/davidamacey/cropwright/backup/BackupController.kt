@@ -53,6 +53,8 @@ data class RunReport(
   /** The network or the person's switches did not allow uploads, or the connection was lost during the run. */
   val offline: Boolean = false,
   val lastError: String? = null,
+  /** Pause backup is on: the run started nothing. */
+  val paused: Boolean = false,
 )
 
 /**
@@ -105,6 +107,7 @@ class BackupController(
     private val describe = LinkedHashMap<String, MediaItem>()
 
     suspend fun execute(): RunReport {
+      if (settings().backupPaused) return RunReport(paused = true)
       val state = access()
       if (!state.canBackUp) {
         return RunReport(blocked = if (state.media == MediaAccess.Denied) Blocked.NoAccess else Blocked.NoPlaceTags)

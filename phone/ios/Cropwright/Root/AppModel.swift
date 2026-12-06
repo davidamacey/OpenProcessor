@@ -43,6 +43,7 @@ final class AppModel {
   private(set) var registration: RegistrationState = .working
   private(set) var libraryName: String?
   var signOutIssue: String?
+  var changeLibraryIssue: String?
   private(set) var cacheIssue: String?
   private(set) var core: Core?
 
@@ -277,6 +278,37 @@ final class AppModel {
     connect = .empty
     signOutIssue = nil
     phase = .connect
+  }
+
+  /// Settings, Change library: one library at a time, because the core is bound to one. The sign-in and this
+  /// iPhone's pairing stay; the old library forgets this iPhone, its queue and files here are cleared (what
+  /// it already holds stays there), and the person picks another. A server that cannot be reached leaves
+  /// everything as it was and says why, so the old library does not keep listing an iPhone that left.
+  func changeLibrary() async {
+    guard let server, let slug = librarySlug, let secret = environment.secrets.read(SecretAccount.deviceKey) else {
+      return
+    }
+    do {
+      try await environment.directory.forgetDevice(server: server, secret: secret, library: slug, deviceID: deviceID)
+    } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
+      // The server already forgot this device: nothing left to forget there.
+    } catch {
+      changeLibraryIssue = Self.sentence(for: error)
+      return
+    }
+    changeLibraryIssue = nil
+    core = nil
+    attachBackup()
+    try? FileManager.default.removeItem(at: environment.paths.data(for: slug))
+    try? FileManager.default.removeItem(at: environment.paths.cache(for: slug))
+    environment.defaults.removeObject(forKey: Stored.library)
+    environment.defaults.removeObject(forKey: Stored.libraryName)
+    librarySlug = nil
+    libraryName = nil
+    libraryHint = nil
+    phase = .chooseLibrary
+    libraries = .loading
+    await loadLibraries()
   }
 
   // MARK: Helpers

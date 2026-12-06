@@ -592,6 +592,46 @@ async fn the_export_failures_are_listed_and_counted_over_the_stub() {
     assert_eq!(failure.retry_at, retry_at);
 }
 
+#[test]
+fn what_is_left_to_back_up_is_read_from_the_local_queue_with_no_server() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Refusing, &dir);
+    let backup = core.backup();
+    backup
+        .list(vec![
+            LocalResource {
+                local_ref: "W1".into(),
+                kind: ResourceKind::Photo,
+                modified_ms: 1,
+                size: Some(1_500),
+                created_ms: 10,
+            },
+            LocalResource {
+                local_ref: "W2".into(),
+                kind: ResourceKind::Video,
+                modified_ms: 1,
+                size: None,
+                created_ms: 20,
+            },
+        ])
+        .unwrap();
+    let totals = backup.waiting_totals().unwrap();
+    assert_eq!(
+        (totals.count, totals.bytes, totals.unsized_count),
+        (2, 1_500, 1)
+    );
+    assert_eq!(totals.count, backup.status().unwrap().waiting);
+    let page = backup.waiting(None, 10).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|item| (item.local_ref.as_str(), item.created_ms, item.size))
+            .collect::<Vec<_>>(),
+        [("W1", 10, Some(1_500)), ("W2", 20, None)]
+    );
+}
+
 #[tokio::test]
 async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash_and_restore() {
     let dir = TempDir::new().unwrap();

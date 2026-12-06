@@ -2,44 +2,6 @@ import Foundation
 @preconcurrency import OPPhoneCore
 import Observation
 
-/// What starts a backup pass.
-enum BackupTrigger: Equatable, Sendable {
-  /// The app came to the foreground.
-  case appOpen
-  /// The person pressed Back up now.
-  case now
-  /// The system's app-refresh task: read the change history and hand over the uploads.
-  case refresh
-  /// The system's processing task (on power, with a network): a full scan of the scope.
-  case fullScan
-
-  /// Started by the system rather than by the person: in Low Power Mode it uploads nothing.
-  var isAutomatic: Bool { self == .refresh || self == .fullScan }
-}
-
-/// What the device report says about this iPhone besides the core's counts.
-struct DeviceFacts: Sendable {
-  let name: String
-  let osVersion: String
-  let appVersion: String
-}
-
-/// The parts a pass uses, so a test or stub mode swaps one of them.
-struct BackupParts {
-  let backup: Backup
-  let scanner: LibraryScanner
-  let history: ChangeHistory
-  let exporter: ResourceExporter
-  let network: any NetworkWatch
-  let settings: DeviceSettings
-  let uploader: any Uploader
-  let describeQueue: DescribeQueue
-  let scopeStore: ScopeStore
-  let device: DeviceFacts
-  var clock: @Sendable () -> Date = { Date() }
-  var lowPower: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
-}
-
 /// One backup pass: list the library into the core, export and hash what the core asks for, let the
 /// core check and plan, upload, describe and report. The core decides at every step; this class moves
 /// files and calls PhotoKit and the system.
@@ -57,7 +19,14 @@ final class BackupController {
 
   private(set) var access: LibraryAccess
   private(set) var phase: Phase = .idle
+  /// Pause backup: no pass starts, from any trigger, until Resume. Kept in the device settings, so it
+  /// outlives the app.
+  private(set) var isPaused: Bool
+  /// The network path now; the status card says why nothing is sent from it.
+  private(set) var path: PathSnapshot
   private(set) var status: BackupStatus?
+  /// What is left to back up and its size, from the local queue (the same offline).
+  private(set) var left: WaitingTotals?
   private(set) var lastFinished: Date?
   /// What the status card shows, kept across launches.
   let tracker: StatusTracker
@@ -74,13 +43,20 @@ final class BackupController {
   private var changedThisPass: Set<String> = []
   private var progress: ((Int64) -> Void)?
   private var reported: Int64 = 0
+  /// The running pass's token, so a pause stops it between steps.
+  private var running: CancelToken?
 
   init(parts: BackupParts) {
     self.parts = parts
+    isPaused = parts.settings.backupPaused
+    path = parts.network.current
     access = parts.scanner.reader.access()
     scope = parts.scopeStore.load()
     tracker = StatusTracker(defaults: parts.settings.defaults)
     lastFinished = tracker.lastBackup
+    parts.network.onChange { [weak self] in
+      Task { @MainActor in self?.path = parts.network.current }
+    }
   }
 
   /// The person chose what to back up; the next pass lists the whole new scope.
@@ -101,17 +77,37 @@ final class BackupController {
     access = await parts.scanner.reader.requestAccess()
   }
 
+  /// Pause backup: no pass starts until `resume`; the pass under way stops between steps, the session's
+  /// upload tasks are cancelled, and what the core held as in flight goes back to its queue (due at once,
+  /// no failure) so Resume continues from where it was.
+  func pause() async {
+    parts.settings.setBackupPaused(true)
+    isPaused = true
+    running?.cancel()
+    await parts.uploader.cancelInFlight()
+    _ = try? parts.backup.resetStaleUploads(live: [])
+    refreshStatus()
+  }
+
+  /// Lets passes start again; the caller starts one.
+  func resume() {
+    parts.settings.setBackupPaused(false)
+    isPaused = false
+  }
+
   /// One pass. A pass that is already running is not started twice; `cancel` stops it between steps
   /// and ends the core's calls, and whatever the core recorded stays for the next pass. `progress` hears
   /// the pass's share done, 0 to 100, never going back.
   func run(_ trigger: BackupTrigger, cancel: CancelToken = CancelToken(), progress: ((Int64) -> Void)? = nil) async {
-    guard phase != .running else { return }
+    guard phase != .running, !isPaused else { return }
     access = parts.scanner.reader.access()
     guard access.canRead else {
       phase = .idle
       return
     }
     phase = .running
+    running = cancel
+    defer { running = nil }
     identifiers = [:]
     wholeLibraryRead = false
     changedThisPass = []
@@ -156,7 +152,9 @@ final class BackupController {
 
   /// Reads the core's counts and the first page of failures.
   func refreshStatus() {
+    path = parts.network.current
     status = try? parts.backup.status()
+    left = try? parts.backup.waitingTotals()
     let page = try? parts.backup.failures(after: nil, limit: Self.failurePage)
     failures = page?.items ?? []
     moreFailures = page?.next

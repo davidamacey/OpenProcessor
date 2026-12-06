@@ -24,6 +24,7 @@ use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
 use crate::store::failures::{Failure, failures};
 use crate::store::uploads::DueUpload;
+use crate::store::waiting::{WaitingItem, WaitingTotals, waiting, waiting_totals};
 use crate::store::{Store, StoreError};
 use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
 use crate::wire::{
@@ -670,6 +671,29 @@ impl Backup {
     /// [`BackupError::Store`].
     pub fn failures(&self, after: Option<&str>, limit: u32) -> Result<Page<Failure>, BackupError> {
         Ok(failures(self.store().conn(), after, limit)?)
+    }
+
+    /// How many resources are left to back up and their size, from the local queue alone (no
+    /// server, so it reads the same offline).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn waiting_totals(&self) -> Result<WaitingTotals, BackupError> {
+        Ok(waiting_totals(self.store().conn())?)
+    }
+
+    /// The resources left to back up, by reference, a page at a time.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn waiting(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Page<WaitingItem>, BackupError> {
+        Ok(waiting(self.store().conn(), after, limit)?)
     }
 
     /// The counts of a device report.

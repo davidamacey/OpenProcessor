@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
  */
 object BackupNow {
   const val JOB_ID = 1701
-  private const val WORK_NAME = "backup-now"
+  const val WORK_NAME = "backup-now"
   private const val POLL_MS = 3000L
   private const val UNKNOWN_BYTES = JobInfo.NETWORK_BYTES_UNKNOWN.toLong()
 

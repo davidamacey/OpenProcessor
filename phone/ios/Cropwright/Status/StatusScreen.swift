@@ -9,6 +9,10 @@ struct StatusCard: View {
 
   var body: some View {
     Section {
+      if let reason = controller.reason {
+        Label(reason.words, systemImage: reason.symbol)
+          .accessibilityIdentifier(reason == .paused ? "backup.paused" : "status.reason")
+      }
       LabeledContent("Last backup", value: lastBackupWords)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("status.last")

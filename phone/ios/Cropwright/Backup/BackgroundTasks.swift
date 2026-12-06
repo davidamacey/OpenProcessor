@@ -67,7 +67,9 @@ enum BackgroundScheduler {
 
   private static func run(_ task: SystemTask, _ trigger: BackupTrigger) {
     schedule()
-    guard let controller = BackupCenter.shared.controller else { return task.complete(success: true) }
+    guard let controller = BackupCenter.shared.controller, !controller.isPaused else {
+      return task.complete(success: true)
+    }
     let cancel = CancelToken()
     task.onExpiration { cancel.cancel() }
     Task {

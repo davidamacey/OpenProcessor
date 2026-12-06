@@ -21,6 +21,7 @@ pub mod schema;
 pub mod shared;
 pub mod space;
 pub mod uploads;
+pub mod waiting;
 
 /// Why a store call failed.
 #[derive(Debug, thiserror::Error)]

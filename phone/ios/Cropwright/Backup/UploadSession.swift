@@ -16,6 +16,12 @@ struct PathSnapshot: Equatable, Sendable {
 /// The current path: `NWPathMonitor` in the app, a fixed one in the tests and stub mode.
 protocol NetworkWatch: Sendable {
   var current: PathSnapshot { get }
+  /// Calls `handler` (on any queue) each time the path changes; a fixed path never does.
+  func onChange(_ handler: @escaping @Sendable () -> Void)
+}
+
+extension NetworkWatch {
+  func onChange(_ handler: @escaping @Sendable () -> Void) {}
 }
 
 /// What the person's switches allow on a path. Wi-Fi only (the default) keeps everything off
@@ -43,13 +49,26 @@ struct NetworkPolicy: Equatable, Sendable {
   }
 }
 
-/// `NWPathMonitor` started once for the app's life.
+/// `NWPathMonitor` started once for the app's life; its path decides what the status card says about
+/// the network.
 /// https://developer.apple.com/documentation/network/nwpathmonitor
+/// https://developer.apple.com/documentation/network/nwpathmonitor/pathupdatehandler
 final class PathWatch: NetworkWatch {
   private let monitor = NWPathMonitor()
+  private let changed = Changed()
+
+  /// The handler of `onChange`, shared with the monitor's callback (a `Mutex` cannot be captured).
+  private final class Changed: Sendable {
+    let handler = Mutex<(@Sendable () -> Void)?>(nil)
+  }
 
   init() {
+    monitor.pathUpdateHandler = { [changed] _ in changed.handler.withLock { $0 }?() }
     monitor.start(queue: DispatchQueue(label: "cropwright.backup.path"))
+  }
+
+  func onChange(_ handler: @escaping @Sendable () -> Void) {
+    changed.handler.withLock { $0 = handler }
   }
 
   deinit {
@@ -99,6 +118,8 @@ protocol Uploader: Sendable {
   func inFlight() async -> Set<ResourceKey>
   /// Starts the upload of a file the exporter holds, with the request the core built.
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws
+  /// Cancels the uploads under way (Pause backup). Their files stay for the resume.
+  func cancelInFlight() async
 }
 
 /// The one background `URLSession` of the app. Each upload is a file (a background session uploads
@@ -172,6 +193,17 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     guard let session = session.withLock({ $0 }) else { return [] }
     let tasks = await session.allTasks
     return Set(tasks.compactMap { Self.key(of: $0.taskDescription) })
+  }
+
+  /// Pause backup: every task of the session is cancelled. `URLSessionTask.cancel()` ends a task with
+  /// `URLError.cancelled`, which `finished` does not count as a failure. The core puts what it holds as in
+  /// flight back in the queue (`Backup.resetStaleUploads`).
+  /// https://developer.apple.com/documentation/foundation/urlsessiontask/cancel()
+  /// https://developer.apple.com/documentation/foundation/urlsession/alltasks
+  func cancelInFlight() async {
+    connect()
+    guard let session = session.withLock({ $0 }) else { return }
+    for task in await session.allTasks { task.cancel() }
   }
 
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
@@ -249,10 +281,12 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   }
 
   /// One upload ended: an answer is handed to the core as it came, then its file is removed; a broken
-  /// connection is recorded as a failure and keeps the file (and its resume data) for the retry.
+  /// connection is recorded as a failure and keeps the file (and its resume data) for the retry. A task
+  /// the app cancelled (pause, sign-out) is no failure: its file stays and the core returns it to the queue.
   func finished(task: Int, description: String?, response: HTTPURLResponse?, error: (any Error)?) {
     let body = bodies.withLock { $0.removeValue(forKey: task) } ?? Data()
     guard let key = Self.key(of: description) else { return }
+    if (error as? URLError)?.code == .cancelled { return }
     let now = Int64(clock().timeIntervalSince1970)
     if error == nil, let response {
       let headers = response.allHeaderFields.map { HttpHeader(name: "\($0.key)", value: "\($0.value)") }
@@ -277,6 +311,8 @@ struct StubUploader: Uploader {
   let onAccepted: @Sendable (ResourceKey) -> Void
 
   func inFlight() async -> Set<ResourceKey> { [] }
+
+  func cancelInFlight() async {}
 
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
     try ledger.started(key)

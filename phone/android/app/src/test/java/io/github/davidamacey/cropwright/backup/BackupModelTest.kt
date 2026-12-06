@@ -9,9 +9,14 @@ import io.github.davidamacey.cropwright.core.FailurePage
 import io.github.davidamacey.cropwright.core.FailureStage
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ResourceKind
+import io.github.davidamacey.cropwright.core.WaitingItem
+import io.github.davidamacey.cropwright.core.WaitingPage
+import io.github.davidamacey.cropwright.core.WaitingTotals
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,6 +46,14 @@ class BackupModelTest {
   private val running = MutableStateFlow(false)
   private var access = BackupAccess(MediaAccess.Full, originals = true)
   private var accepted = true
+  private var started = 0
+  private var resolved = emptyMap<String, MediaItem>()
+  private val pause = FakePause()
+  private val network =
+    MutableStateFlow<NetworkFacts?>(
+      NetworkFacts(validated = true, metered = false, roaming = false),
+    )
+  private var settings = DeviceSettingsValues()
 
   @After
   fun tearDown() {
@@ -59,6 +72,7 @@ class BackupModelTest {
     failed: ULong = 0UL,
   ) {
     every { core.status() } returns BackupStatus(backedUp, waiting, failed)
+    every { core.waitingTotals() } returns WaitingTotals(waiting, waiting * 1_000UL, 0UL)
   }
 
   // The preferences file is read and written on the test's scheduler too, so the test can drive all of the work.
@@ -76,7 +90,14 @@ class BackupModelTest {
       runLog = RunLog(File(tmp.root, "run_log.json")),
       access = { access },
       running = running,
-      start = { accepted },
+      start = {
+        started++
+        accepted
+      },
+      resolve = { resolved },
+      pause = pause,
+      networkChanges = network,
+      settings = { settings },
       scope = scope.backgroundScope,
       io = StandardTestDispatcher(scope.testScheduler),
     )
@@ -212,6 +233,7 @@ class BackupModelTest {
   @Test
   fun aBackUpNowTheSystemDidNotTakeIsSaidInPlainWords() =
     runTest {
+      status(backedUp = 0UL, waiting = 0UL)
       accepted = false
       val model = model(this)
 
@@ -224,6 +246,7 @@ class BackupModelTest {
   @Test
   fun aBackUpNowTheSystemTookLeavesNoIssue() =
     runTest {
+      status(backedUp = 0UL, waiting = 0UL)
       val model = model(this)
 
       model.backUpNow()
@@ -231,4 +254,182 @@ class BackupModelTest {
 
       assertNull(model.state.value.issue)
     }
+
+  private fun photos(count: Int) {
+    library.volumes["external_primary"] =
+      FakeLibrary.Volume("v1", 5, (1..count).map { FakeRow(photo(it.toLong()), it.toLong()) }.toMutableList())
+  }
+
+  @Test
+  fun pausingStopsTheWorkPutsInFlightUploadsBackInTheQueueAndShowsPaused() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+
+      model.pause()
+      runCurrent()
+
+      assertEquals(1, pause.pauses)
+      verify { core.resetStaleUploads(emptyList()) }
+      assertTrue(model.state.value.paused)
+      assertEquals(BackupReason.Paused, model.state.value.reason)
+    }
+
+  @Test
+  fun resumingStartsARunFromTheQueue() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      pause.paused = true
+      val model = model(this)
+
+      model.resume()
+      runCurrent()
+
+      assertEquals(1, pause.resumes)
+      assertEquals(1, started)
+      assertFalse(model.state.value.paused)
+    }
+
+  @Test
+  fun aPausedBackUpNowStartsNothing() =
+    runTest {
+      pause.paused = true
+      val model = model(this)
+
+      model.backUpNow()
+      runCurrent()
+
+      assertEquals(0, started)
+    }
+
+  @Test
+  fun aSmallBackUpNowStartsAtOnce() =
+    runTest {
+      status(backedUp = 0UL, waiting = 0UL)
+      photos(5)
+      val model = model(this)
+
+      model.backUpNow()
+      runCurrent()
+
+      assertEquals(1, started)
+      assertNull(model.state.value.confirm)
+    }
+
+  @Test
+  fun aLargeBackUpNowAsksFirstWithTheCountAndStartsOnlyWhenConfirmed() =
+    runTest {
+      status(backedUp = 0UL, waiting = 0UL)
+      photos(150)
+      val model = model(this)
+
+      model.backUpNow()
+      runCurrent()
+
+      assertEquals(0, started)
+      val confirm = model.state.value.confirm
+      assertEquals(150, confirm?.count)
+      assertEquals(150 * 2_000_000L + (1..150).sum(), confirm?.bytes)
+
+      model.confirmBackUpNow()
+      runCurrent()
+      assertEquals(1, started)
+      assertNull(model.state.value.confirm)
+    }
+
+  @Test
+  fun decliningTheQuestionStartsNothing() =
+    runTest {
+      status(backedUp = 0UL, waiting = 0UL)
+      photos(150)
+      val model = model(this)
+      model.backUpNow()
+      runCurrent()
+
+      model.dismissBackUpNow()
+      runCurrent()
+
+      assertEquals(0, started)
+      assertNull(model.state.value.confirm)
+    }
+
+  @Test
+  fun whatIsLeftAndItsSizeComeFromTheLocalQueueWithNoServer() =
+    runTest {
+      every { core.status() } returns BackupStatus(5UL, 40UL, 1UL)
+      every { core.waitingTotals() } returns WaitingTotals(40UL, 18_400_000_000UL, 3UL)
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+
+      model.refresh()
+      runCurrent()
+
+      assertEquals(LeftToBackUp(count = 40, bytes = 18_400_000_000, unsized = 3), model.state.value.left)
+    }
+
+  @Test
+  fun theFilesLeftArePagedWithTheirDateSizeAndPhoto() =
+    runTest {
+      val item = photo(7)
+      resolved = mapOf("ref-7" to item)
+      every { core.waiting(null, any()) } returns
+        WaitingPage(listOf(WaitingItem("ref-7", ResourceKind.PHOTO, 1_700_000_000_000L, 2_000UL)), "cursor")
+      every { core.waiting("cursor", any()) } returns WaitingPage(emptyList(), null)
+      val model = model(this)
+
+      val first = model.leftPage(null)
+      val second = model.leftPage(first.next)
+
+      assertEquals("cursor", first.next)
+      assertEquals(listOf(LeftRow("ref-7", ResourceKind.PHOTO, 1_700_000_000_000L, 2_000L, item)), first.rows)
+      assertEquals(emptyList<LeftRow>(), second.rows)
+      assertNull(second.next)
+    }
+
+  @Test
+  fun theEstimateCountsWhatWaitsAndWhatIsNotListedYet() {
+    assertEquals(200L, BackupEstimate.pending(assets = 300, backedUp = 90UL, waiting = 40UL, failed = 10UL))
+    assertEquals(40L, BackupEstimate.pending(assets = 100, backedUp = 90UL, waiting = 40UL, failed = 10UL))
+    assertTrue(BackupEstimate.needsConfirmation(BackupEstimate.CONFIRM_ABOVE.toLong()))
+    assertFalse(BackupEstimate.needsConfirmation(BackupEstimate.CONFIRM_ABOVE - 1L))
+  }
+
+  @Test
+  fun theReasonFollowsTheNetworkAndTheSwitchesAndWorksOffline() =
+    runTest {
+      status(waiting = 5UL)
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+      model.refresh()
+      runCurrent()
+      assertEquals(BackupReason.WaitingForSystem, model.state.value.reason)
+
+      network.value = NetworkFacts(validated = true, metered = true, roaming = false)
+      runCurrent()
+      assertEquals(BackupReason.WaitingForWifi, model.state.value.reason)
+
+      network.value = null
+      runCurrent()
+      assertEquals(BackupReason.NoNetwork, model.state.value.reason)
+    }
+}
+
+class FakePause : PauseControl {
+  var paused = false
+  var pauses = 0
+  var resumes = 0
+
+  override suspend fun isPaused() = paused
+
+  override suspend fun pause() {
+    paused = true
+    pauses++
+  }
+
+  override suspend fun resume() {
+    paused = false
+    resumes++
+  }
 }

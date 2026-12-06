@@ -20,7 +20,10 @@ fun KeepBackupScheduled(model: AppModel) {
   val context = LocalContext.current
   val settings by model.settings.collectAsStateWithLifecycle(initialValue = DeviceSettingsValues())
   val network = UploadNetwork.of(settings)
-  LaunchedEffect(network) { BackupSchedule.ensure(context, network) }
+  // A paused backup schedules nothing; Resume schedules it again (the setting changes and this runs).
+  LaunchedEffect(network, settings.backupPaused) {
+    if (settings.backupPaused) BackupSchedule.cancel(context) else BackupSchedule.ensure(context, network)
+  }
 }
 
 /** A phone that is signed out backs up nothing and keeps no folder choice. */
