@@ -44,3 +44,5 @@ tests/db/test_item_vector_states_plans.py
 tests/db/test_card_counts_plans.py
 tests/db/test_review_region_status_plans.py
 tests/db/test_project_predicate_plans.py
+tests/db/test_pool_count_plans.py
+tests/db/test_query_audit_plans.py
