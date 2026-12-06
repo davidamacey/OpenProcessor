@@ -17,12 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A folder of the phone that holds photos or videos. */
-data class FolderChoice(
-  val path: String,
-  val count: Int,
-)
-
 /** One resource that keeps failing, with the words to show. */
 data class FailureRow(
   val kind: ResourceKind,
@@ -117,22 +111,7 @@ class BackupModel(
   }
 
   /** The folders to offer: every folder of every volume that holds a photo or a video, with how many. */
-  suspend fun folderChoices(): List<FolderChoice> =
-    withContext(io) {
-      val counts = HashMap<String, Int>()
-      for (volume in library.volumes()) {
-        for (kind in MediaKind.entries) {
-          library.items(volume, kind, null).use { rows ->
-            while (true) {
-              val chunk = rows.next(CHUNK)
-              if (chunk.isEmpty()) break
-              chunk.forEach { counts.merge(it.relativePath, 1, Int::plus) }
-            }
-          }
-        }
-      }
-      counts.map { FolderChoice(it.key, it.value) }.sortedBy { it.path.lowercase() }
-    }
+  suspend fun folderChoices(): List<FolderChoice> = library.folderChoices(io)
 
   fun chooseFolders(paths: Set<String>) {
     scope.launch {
@@ -146,7 +125,6 @@ class BackupModel(
 
   companion object {
     private const val FAILURES_SHOWN = 50
-    private const val CHUNK = 1000
 
     /** The core's served sentence when it has one, else the app's words for the code. */
     fun sentence(failure: BackupFailure): UiText =
@@ -164,7 +142,8 @@ class BackupModel(
           },
         )
 
-    private fun failureWords(error: PhoneException): UiText =
+    /** The words for a failed call of the core. */
+    fun failureWords(error: PhoneException): UiText =
       when (error) {
         is PhoneException.Offline -> UiText.Served(error.detail)
         is PhoneException.Refused -> UiText.Served(error.detail)

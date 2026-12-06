@@ -22,6 +22,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.davidamacey.cropwright.CropwrightApp
+import io.github.davidamacey.cropwright.space.BackupPage
+import io.github.davidamacey.cropwright.space.SpacePage
+import io.github.davidamacey.cropwright.space.StubSpaceScreen
+import io.github.davidamacey.cropwright.space.stubSpacePage
 import io.github.davidamacey.cropwright.ui.root.AppModel
 
 /**
@@ -35,6 +39,17 @@ fun BackupTab(
 ) {
   val context = LocalContext.current
   val stubbed = remember { stubBackupState(context) }
+  val stubbedPage = remember { stubSpacePage(context) }
+  var page by rememberSaveable { mutableStateOf(BackupPage.Main) }
+  if (stubbedPage != null) {
+    var open by rememberSaveable { mutableStateOf(true) }
+    if (open) {
+      StubSpaceScreen(stubbedPage, onBack = { open = false }, modifier = modifier)
+    } else {
+      BackupContent(stubBackup("idle") ?: BackupUiState(), BackupActions({}, {}, {}, {}), modifier)
+    }
+    return
+  }
   if (stubbed != null) {
     BackupContent(stubbed, BackupActions({}, {}, {}, {}), modifier)
     return
@@ -44,6 +59,10 @@ fun BackupTab(
   val core = model.core
   val library = appState.librarySlug
   if (core == null || library == null) return
+  if (page != BackupPage.Main) {
+    SpacePage(page, core, library, onBack = { page = BackupPage.Main }, modifier = modifier)
+    return
+  }
   val scope = rememberCoroutineScope()
   val backup = remember(core, library) { BackupServices.model(context, app.live.environment, core, library, scope) }
   val state by backup.state.collectAsStateWithLifecycle()
@@ -80,6 +99,8 @@ fun BackupTab(
           if (asked) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else backup.backUpNow()
         },
         onChooseFolders = { picking = true },
+        onFreeUp = { page = BackupPage.FreeUp },
+        onDeleting = { page = BackupPage.Deleting },
       ),
     modifier = modifier,
   )

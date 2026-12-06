@@ -43,7 +43,7 @@ class DeviceSettingsTest {
           wifiOnly = true,
           cellular = false,
           cacheGb = 2,
-          freeUpDays = 90,
+          freeUpDays = 30,
           deleteSyncUp = false,
           deleteSyncDown = false,
         ),
@@ -85,13 +85,18 @@ class DeviceSettingsTest {
           "wifi_only" to SettingValue.Flag(false),
           "cellular" to SettingValue.Flag(false),
           "cache_gb" to SettingValue.Number(5),
-          "free_up_days" to SettingValue.Number(90),
+          "free_up_days" to SettingValue.Number(30),
           "delete_sync_up" to SettingValue.Flag(false),
           "delete_sync_down" to SettingValue.Flag(false),
         ),
         settings.current().reported(),
       )
     }
+
+  @Test
+  fun freeingUpOffersEveryChoiceTheIPhoneDoesDownToZeroDays() {
+    assertEquals(listOf(0, 7, 30, 60, 90, 180), DeviceSettings.FREE_UP_CHOICES)
+  }
 
   @Test
   fun theCacheCapIsInDecimalGigabytes() {

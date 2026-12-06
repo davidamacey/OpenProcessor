@@ -20,7 +20,7 @@ data class DeviceSettingsValues(
   val wifiOnly: Boolean = true,
   val cellular: Boolean = false,
   val cacheGb: Int = 2,
-  val freeUpDays: Int = 90,
+  val freeUpDays: Int = 30,
   val deleteSyncUp: Boolean = false,
   val deleteSyncDown: Boolean = false,
 ) {
@@ -88,7 +88,7 @@ class DeviceSettings(
 
     /** The choices the screen offers, in the iPhone app's order. */
     val CACHE_CHOICES = listOf(1, 2, 5, 10)
-    val FREE_UP_CHOICES = listOf(30, 60, 90, 180)
+    val FREE_UP_CHOICES = listOf(0, 7, 30, 60, 90, 180)
 
     private val wifiOnly = booleanPreferencesKey(WIFI_ONLY)
     private val cellular = booleanPreferencesKey(CELLULAR)

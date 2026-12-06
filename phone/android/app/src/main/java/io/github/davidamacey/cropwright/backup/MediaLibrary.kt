@@ -1,6 +1,8 @@
 package io.github.davidamacey.cropwright.backup
 
 import java.io.Closeable
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 enum class MediaKind { Image, Video }
 
@@ -45,3 +47,29 @@ interface MediaLibrary {
     fromGeneration: Long?,
   ): MediaCursor
 }
+
+/** A folder of the phone that holds photos or videos. */
+data class FolderChoice(
+  val path: String,
+  val count: Int,
+)
+
+/** Every folder of every volume that holds a photo or a video, with how many, by name. */
+suspend fun MediaLibrary.folderChoices(io: CoroutineDispatcher): List<FolderChoice> =
+  withContext(io) {
+    val counts = HashMap<String, Int>()
+    for (volume in volumes()) {
+      for (kind in MediaKind.entries) {
+        items(volume, kind, null).use { rows ->
+          while (true) {
+            val chunk = rows.next(FOLDER_CHUNK)
+            if (chunk.isEmpty()) break
+            chunk.forEach { counts.merge(it.relativePath, 1, Int::plus) }
+          }
+        }
+      }
+    }
+    counts.map { FolderChoice(it.key, it.value) }.sortedBy { it.path.lowercase() }
+  }
+
+private const val FOLDER_CHUNK = 1000

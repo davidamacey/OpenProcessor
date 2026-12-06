@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.ResourceKind
+import io.github.davidamacey.cropwright.space.SpaceLinks
 import io.github.davidamacey.cropwright.ui.connect.ButtonIcon
 import java.time.Instant
 
@@ -39,6 +40,8 @@ data class BackupActions(
   val onOpenSettings: () -> Unit,
   val onBackUpNow: () -> Unit,
   val onChooseFolders: () -> Unit,
+  val onFreeUp: () -> Unit = {},
+  val onDeleting: () -> Unit = {},
 )
 
 /** The Backup tab: the counts, why backup cannot run, the folders, "Back up now" and what failed. */
@@ -67,6 +70,8 @@ fun BackupContent(
       BackUpNow(state, actions)
       HorizontalDivider()
       FoldersRow(state.scope, actions.onChooseFolders)
+      HorizontalDivider()
+      SpaceLinks(actions.onFreeUp, actions.onDeleting)
       HorizontalDivider()
       Failures(state)
       Text(

@@ -1,5 +1,6 @@
 package io.github.davidamacey.cropwright.backup
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,15 +37,17 @@ fun FolderPicker(
   chosen: Set<String>,
   onDone: (Set<String>) -> Unit,
   onDismiss: () -> Unit,
+  @StringRes title: Int = R.string.backup_folders_title,
+  @StringRes help: Int = R.string.backup_folders_help,
 ) {
   var selection by rememberSaveable { mutableStateOf(chosen.toList()) }
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.backup_folders_title)) },
+    title = { Text(stringResource(title)) },
     text = {
       Column {
         Text(
-          stringResource(R.string.backup_folders_help),
+          stringResource(help),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -1,0 +1,206 @@
+package io.github.davidamacey.cropwright.space
+
+import io.github.davidamacey.cropwright.backup.BackupAccess
+import io.github.davidamacey.cropwright.backup.BackupModel
+import io.github.davidamacey.cropwright.backup.MediaAccess
+import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
+import io.github.davidamacey.cropwright.support.UiText
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What the screen says about an offer of space: counts and sizes come from the core's proof. */
+data class SpaceOffer(
+  /** The assets that may go, by reference, oldest first. */
+  val refs: List<String>,
+  /** Bytes on the phone, by reference. */
+  val sizes: Map<String, Long>,
+  /** Assets kept back because they are in a keep-on-phone folder. */
+  val keptByFolder: Int,
+  /** Assets the server could not prove (queued again or declined). */
+  val notProven: Int,
+) {
+  val bytes: Long get() = sizes.values.sum()
+}
+
+/** Where freeing up space is: checking, nothing to free, ready, deleting, done, failed. */
+sealed interface SpacePhase {
+  data object Idle : SpacePhase
+
+  /** Asking the server; `checked` photos so far. */
+  data class Checking(
+    val checked: Int,
+  ) : SpacePhase
+
+  /** Freeing up reads and deletes the whole library, which needs access to all of it. */
+  data object NeedsAccess : SpacePhase
+
+  data class NothingToFree(
+    val notProven: Int,
+  ) : SpacePhase
+
+  data class Ready(
+    val offer: SpaceOffer,
+  ) : SpacePhase
+
+  data object Deleting : SpacePhase
+
+  data class Done(
+    val deleted: Int,
+    val bytes: Long,
+    val declined: Boolean,
+  ) : SpacePhase
+
+  data class Failed(
+    val sentence: UiText,
+  ) : SpacePhase
+}
+
+data class SpaceUiState(
+  val phase: SpacePhase = SpacePhase.Idle,
+  /** The age the setting asks for. */
+  val days: Int = DeviceSettingsValues().freeUpDays,
+  /** The folders kept on this phone. */
+  val keep: Set<String> = emptySet(),
+)
+
+/**
+ * Free up space: the backed-up photos older than the setting and outside the keep folders, each proved by the server
+ * byte for byte right before it is offered, trashed from the phone in batches the person confirmed. The core decides
+ * what may be offered (`freeUpCandidates`, `verifyForDeletion`); this class pages through its answers, asks the media
+ * store to trash and tells the core what went.
+ */
+class SpaceModel(
+  private val core: BackupInterface,
+  private val assets: PhoneAssets,
+  private val phone: PhoneDeleter,
+  private val store: SpaceStore,
+  private val settings: suspend () -> DeviceSettingsValues,
+  private val access: () -> BackupAccess,
+  private val newCancel: () -> CancelToken,
+  private val clock: () -> Long,
+  private val scope: CoroutineScope,
+  private val io: CoroutineDispatcher,
+) {
+  private val mutable = MutableStateFlow(SpaceUiState())
+  val state: StateFlow<SpaceUiState> = mutable
+  private var cancel: CancelToken? = null
+  private var job: Job? = null
+
+  /** Reads the settings and the keep folders. */
+  fun load() {
+    scope.launch {
+      val days = settings().freeUpDays
+      val keep = store.keep()
+      mutable.update { it.copy(days = days, keep = keep) }
+    }
+  }
+
+  fun chooseKept(folders: Set<String>) {
+    scope.launch {
+      store.chooseKept(folders)
+      mutable.update { it.copy(keep = folders, phase = SpacePhase.Idle) }
+    }
+  }
+
+  fun stop() {
+    cancel?.cancel()
+    job?.cancel()
+  }
+
+  /** Counts what can go; nothing is deleted here. */
+  fun check() {
+    if (mutable.value.phase == SpacePhase.Deleting) return
+    job = scope.launch { checkNow() }
+  }
+
+  private suspend fun checkNow() {
+    if (access().media != MediaAccess.Full) {
+      mutable.update { it.copy(phase = SpacePhase.NeedsAccess) }
+      return
+    }
+    val token = newCancel()
+    cancel = token
+    mutable.update { it.copy(phase = SpacePhase.Checking(0)) }
+    try {
+      val days = settings().freeUpDays
+      val keep = store.keep()
+      mutable.update { it.copy(days = days, keep = keep) }
+      val keptRefs = if (keep.isEmpty()) emptySet() else assets.refsIn(keep)
+      val cutoff = clock() - days * MS_PER_DAY
+      val found = collect(cutoff, keptRefs, token)
+      mutable.update { it.copy(phase = found) }
+    } catch (_: PhoneException.Cancelled) {
+      mutable.update { it.copy(phase = SpacePhase.Idle) }
+    } catch (error: PhoneException) {
+      mutable.update { it.copy(phase = SpacePhase.Failed(BackupModel.failureWords(error))) }
+    }
+  }
+
+  private suspend fun collect(
+    cutoff: Long,
+    keptRefs: Set<String>,
+    token: CancelToken,
+  ): SpacePhase {
+    val refs = ArrayList<String>()
+    val sizes = LinkedHashMap<String, Long>()
+    var keptByFolder = 0
+    var notProven = 0
+    var checked = 0
+    var after: String? = null
+    do {
+      val page = withContext(io) { core.freeUpCandidates(cutoff, after, PhoneDeleter.BATCH.toUInt()) }
+      val wanted = page.items.filter { it.localRef !in keptRefs }
+      keptByFolder += page.items.size - wanted.size
+      if (wanted.isNotEmpty()) {
+        val verdict = core.verifyForDeletion(wanted.map { it.localRef }, token)
+        verdict.offered.forEach {
+          refs += it.localRef
+          sizes[it.localRef] = it.sizeBytes.toLong()
+        }
+        notProven += verdict.refused.toInt()
+      }
+      checked += page.items.size
+      mutable.update { it.copy(phase = SpacePhase.Checking(checked)) }
+      after = page.next
+    } while (after != null)
+    return if (refs.isEmpty()) {
+      SpacePhase.NothingToFree(
+        notProven,
+      )
+    } else {
+      SpacePhase.Ready(SpaceOffer(refs, sizes, keptByFolder, notProven))
+    }
+  }
+
+  /** Trashes the offer from the phone, one system call per batch of 500; the system asks the person each time. */
+  fun deleteOffered() {
+    val found = (mutable.value.phase as? SpacePhase.Ready)?.offer ?: return
+    mutable.update { it.copy(phase = SpacePhase.Deleting) }
+    job =
+      scope.launch {
+        try {
+          val result = phone.delete(found.refs)
+          val gone = result.deleted + result.missing
+          if (gone.isNotEmpty()) withContext(io) { core.forget(gone) }
+          val bytes = result.deleted.sumOf { found.sizes[it] ?: 0L }
+          if (result.deleted.isNotEmpty()) store.record(result.deleted.size, bytes, clock())
+          mutable.update { it.copy(phase = SpacePhase.Done(result.deleted.size, bytes, result.declined)) }
+        } catch (error: PhoneException) {
+          mutable.update { it.copy(phase = SpacePhase.Failed(BackupModel.failureWords(error))) }
+        }
+      }
+  }
+
+  private companion object {
+    const val MS_PER_DAY = 86_400_000L
+  }
+}
