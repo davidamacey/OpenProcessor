@@ -79,6 +79,7 @@ _gpu_plan_placement() {
     profile="$(_env_value GPU_PROFILE)"
     profile="${profile:-standard}"
     case "$profile" in
+        micro) primary_mib=3072 ;;
         minimal) primary_mib=8192 ;;
         small) primary_mib=10240 ;;
         full) primary_mib=17408 ;;
