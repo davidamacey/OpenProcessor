@@ -213,6 +213,7 @@ def test_a_box_that_is_still_what_was_read_is_kept_and_a_typed_one_is_dropped(li
 
 def test_in_off_a_reading_is_stored_nowhere(pg_env: Any, world: uuid.UUID) -> None:
     project, item_key, det, reader, _photo = seed_item(pg_env, world)
+    asyncio.run(set_mode(project, 'off'))
 
     async def go() -> list[Any]:
         async with async_session_factory()() as session, project_tx(session, project):

@@ -3,7 +3,7 @@
 A photo's whole-photo lines are stored at ingest, before any box exists. In ``off`` the region write that
 makes a box on a profile marking text on an object deletes the lines that lie at least half inside the
 box and rebuilds the photo's search document; a line elsewhere on the photo stays, in ``raw`` nothing is
-deleted, and a second write changes nothing. Synthetic marks.
+deleted, and a second write changes nothing. Synthetic marks. A project with no policy row reads as ``raw`` (6 Dec), so the ``off`` tests set the row.
 """
 
 from __future__ import annotations
@@ -79,6 +79,7 @@ async def left(project: uuid.UUID) -> tuple[set[str], set[str]]:
 
 def test_in_off_the_lines_on_the_box_go_and_the_search_document_is_rebuilt(seeded: Any) -> None:
     project, item_key, det = seeded
+    asyncio.run(set_mode(project, 'off'))
     asyncio.run(draw_box(project, item_key, det))
     lines, words = asyncio.run(left(project))
     assert lines == {NEAR_MISS, ELSEWHERE}
@@ -87,10 +88,19 @@ def test_in_off_the_lines_on_the_box_go_and_the_search_document_is_rebuilt(seede
 
 def test_a_second_write_changes_nothing(seeded: Any) -> None:
     project, item_key, det = seeded
+    asyncio.run(set_mode(project, 'off'))
     asyncio.run(draw_box(project, item_key, det))
     first = asyncio.run(left(project))
     asyncio.run(draw_box(project, item_key, det))
     assert asyncio.run(left(project)) == first
+
+
+def test_with_no_policy_row_the_default_is_raw_and_no_line_is_deleted(seeded: Any) -> None:
+    project, item_key, det = seeded
+    asyncio.run(draw_box(project, item_key, det))
+    lines, words = asyncio.run(left(project))
+    assert lines == {MARK, NEAR_MISS, ELSEWHERE}
+    assert words == {MARK, NEAR_MISS, ELSEWHERE}
 
 
 def test_in_raw_no_line_is_deleted(seeded: Any) -> None:
