@@ -49,7 +49,7 @@ def test_the_key_frames_are_read_before_the_input_and_tiled_ten_by_ten() -> None
     facts = facts_of()
     grid = layout(facts)
     assert grid is not None
-    argv = job.storyboard_argv(facts, grid, SRC, OUT)
+    argv = job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False)
     assert argv.index('-skip_frame') < argv.index('-i')
     assert value(argv, '-skip_frame') == 'nokey'
     assert value(argv, '-vf') == (
@@ -62,6 +62,56 @@ def test_the_key_frames_are_read_before_the_input_and_tiled_ten_by_ten() -> None
     assert argv[argv.index('-start_number') - 2 : argv.index('-start_number')] == ['-f', 'image2']
     assert argv[-1] == f'{OUT}/%d.jpg.part'
     assert '-an' in argv
+    assert '-hwaccel' not in argv
+
+
+def _gpu_argv(**over: Any) -> list[str]:
+    facts = facts_of(**over)
+    grid = layout(facts)
+    assert grid is not None
+    return job.storyboard_argv(facts, grid, SRC, OUT, nvdec=True)
+
+
+def test_the_key_frames_of_a_stream_the_card_takes_are_decoded_on_nvdec_and_scaled_on_the_card() -> (
+    None
+):
+    argv = _gpu_argv()
+    assert argv[argv.index('-hwaccel') : argv.index('-hwaccel') + 4] == [
+        '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
+    ]  # fmt: skip
+    assert argv.index('-hwaccel') < argv.index('-skip_frame') < argv.index('-i')
+    chain = value(argv, '-vf').split(',')
+    names = [f.split('=')[0] for f in chain]
+    assert chain[names.index('scale_cuda')] == 'scale_cuda=w=160:h=90:format=yuv420p'
+    assert names.index('scale_cuda') < names.index('hwdownload') < names.index('fps')
+    assert names.index('fps') < names.index('tile')
+    assert 'scale' not in names  # no CPU scale
+    assert value(argv, '-c:v') == 'mjpeg'  # ffmpeg has no JPEG encoder on the card
+    assert '-noautoscale' in argv
+
+
+def test_an_hdr_sheet_decoded_on_the_card_is_tone_mapped_there_before_the_copy_back() -> None:
+    chain = value(_gpu_argv(transfer='hlg', bit_depth=10), '-vf').split(',')
+    names = [f.split('=')[0] for f in chain]
+    assert names.index('tonemap_cuda') < names.index('scale_cuda') < names.index('hwdownload')
+    assert 'tonemapx' not in names
+
+
+def test_a_quarter_turn_is_applied_on_the_card_for_the_gpu_chain() -> None:
+    argv = _gpu_argv(rotation_deg=90)
+    assert 'transpose_cuda=dir=clock' in value(argv, '-vf')
+    assert '-noautorotate' in argv
+    assert 'scale_cuda=w=160:h=284:format=yuv420p' in value(argv, '-vf')
+
+
+@pytest.mark.parametrize(
+    'over',
+    [{'codec': 'apch', 'codec_string': 'apch'}, {'codec': 'avc1', 'codec_string': 'avc1.7A001F'}],
+)
+def test_a_stream_the_card_cannot_decode_takes_the_software_chain(over: dict[str, str]) -> None:
+    argv = _gpu_argv(**over)
+    assert '-hwaccel' not in argv
+    assert 'scale_cuda' not in value(argv, '-vf')
 
 
 @pytest.mark.parametrize(
@@ -77,7 +127,7 @@ def test_an_hdr_sheet_is_tagged_then_tone_mapped_on_the_cpu_after_the_scale(
     facts = facts_of(transfer=transfer, bit_depth=10)
     grid = layout(facts)
     assert grid is not None
-    chain = value(job.storyboard_argv(facts, grid, SRC, OUT), '-vf').split(',')
+    chain = value(job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False), '-vf').split(',')
     assert chain[0] == f'setparams={tag}'
     names = [f.split('=')[0] for f in chain]
     assert (
@@ -95,7 +145,7 @@ def test_a_long_video_widens_the_interval_in_the_fps_filter() -> None:
     grid = layout(facts)
     assert grid is not None
     assert f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass' in value(
-        job.storyboard_argv(facts, grid, SRC, OUT), '-vf'
+        job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False), '-vf'
     )
     assert grid.interval_s == 3 * 3600.0 / 200
 
@@ -104,7 +154,7 @@ def test_a_portrait_video_gets_portrait_tiles() -> None:
     facts = facts_of(rotation_deg=90)
     grid = layout(facts)
     assert grid is not None
-    assert 'scale=160:284' in value(job.storyboard_argv(facts, grid, SRC, OUT), '-vf')
+    assert 'scale=160:284' in value(job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False), '-vf')
 
 
 def test_a_file_the_scan_named_no_container_for_is_refused() -> None:
@@ -112,7 +162,7 @@ def test_a_file_the_scan_named_no_container_for_is_refused() -> None:
     grid = layout(facts)
     assert grid is not None
     with pytest.raises(ffmpeg.InputRefusedError):
-        job.storyboard_argv(facts, grid, SRC, OUT)
+        job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False)
 
 
 def test_the_recorded_value_reads_back_as_the_grid_and_the_keys_that_were_written() -> None:
@@ -138,6 +188,7 @@ class World:
         self.written: list[tuple[int, dict[str, Any]]] = []
         self.argv: list[str] = []
         self.sheets_written = 2
+        self.nvdec = True
         self.result = RunResult(0, '', False, False)
         project = uuid.uuid4()
 
@@ -158,6 +209,11 @@ class World:
         monkeypatch.setattr(job, 'bound_job_project', bound)
         monkeypatch.setattr(job.reads, 'video_by_image_id', by_image_id)
         monkeypatch.setattr(job, 'set_storyboard', set_storyboard)
+
+        async def nvdec_proven(_ctx: Any) -> bool:
+            return self.nvdec
+
+        monkeypatch.setattr(job.transcode, 'nvdec_proven', nvdec_proven)
         monkeypatch.setattr(job, 'build_rooted_store', lambda _roots: self.store)
         monkeypatch.setattr(job, 'storage_root_paths', lambda: None)
         monkeypatch.setattr(job, 'current_project_key', lambda: PROJECT_KEY)
@@ -190,7 +246,14 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 async def test_the_job_commits_every_sheet_and_records_the_grid_and_the_keys(world: World) -> None:
     got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
 
-    assert got == {'sheets': 2, 'tiles': 123}
+    assert got == {
+        'sheets': 2,
+        'tiles': 123,
+        'encoder': None,
+        'decoder': 'hardware',
+        'encoder_fallback': None,
+        'decoder_fallback': None,
+    }
     assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg', '1.jpg']
     ((video_key, stored),) = world.written
     assert video_key == 1
@@ -199,6 +262,16 @@ async def test_the_job_commits_every_sheet_and_records_the_grid_and_the_keys(wor
         grid,
         [video_keys.storyboard_file(PROJECT_KEY, IMAGE_ID, n) for n in range(2)],
     )
+
+
+@pytest.mark.asyncio
+async def test_a_worker_with_no_nvdec_decodes_in_software_and_the_result_says_why(
+    world: World,
+) -> None:
+    world.nvdec = False
+    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    assert '-hwaccel' not in world.argv
+    assert (got['decoder'], got['decoder_fallback']) == ('cpu', 'no_nvdec')
 
 
 @pytest.mark.asyncio
@@ -248,7 +321,7 @@ async def test_a_video_with_no_duration_has_no_grid_and_fails(world: World) -> N
 
 def test_the_storyboard_kind_runs_on_the_media_queue_one_at_a_time_per_video() -> None:
     kind = KINDS[job.KIND]
-    assert kind.queue == TaskQueues.MEDIA_REMUX
+    assert kind.queue == TaskQueues.MEDIA_TRANSCODE
     assert (kind.project_scope, kind.exclusive_group, kind.exclusive_scope) == (
         'project',
         job.KIND,
