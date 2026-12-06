@@ -76,3 +76,15 @@ entry; `nvv4l2decoder` then outputs 864 columns. The cut uses the same rule as F
 poster match the playback copy. The JPEG comes from the object encoder (`nvds_obj_enc_process`, whole
 frame) at quality 95, the top of libjpeg's recommended range. On a discrete GPU its libjpeg encode is
 always 4:2:0. The photo engine re-encodes the poster renditions from the still.
+
+## Times
+
+Every time the engine sends (a still's `t_s`, a window's and a track's start and end, the time to resume at)
+and the request's `start_s` are seconds from the file's presentation start: the start FFmpeg gives the file,
+the earliest start of its audio and video streams (libavformat `update_stream_timings`). FFmpeg's `-ss` counts
+from it, and every copy FFmpeg writes (the HLS and remuxed versions, the analysis copy) starts at it, so a time
+means the same frame in a still, a storyboard tile, a clip and the player. Each slot reads the start from the
+demuxer's own pads, the sound's too; a buffer's PTS goes through its stream's `SEGMENT`
+(`gst_segment_to_stream_time_full`) and the start is taken off. A video-only MP4 that opens with an empty edit
+(set V's `netflix_meridian`, 16 ms) therefore shows its first frame at 0; a picture that starts after its sound
+(an iPhone Live clip, 2.4 s) keeps that delay.

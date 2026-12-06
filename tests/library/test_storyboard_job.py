@@ -9,6 +9,8 @@ Sources: ffmpeg-filters "fps", "scale" and "tile" (<https://ffmpeg.org/ffmpeg-fi
 from __future__ import annotations
 
 import contextlib
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,7 +55,7 @@ def test_the_key_frames_are_read_before_the_input_and_tiled_ten_by_ten() -> None
     assert argv.index('-skip_frame') < argv.index('-i')
     assert value(argv, '-skip_frame') == 'nokey'
     assert value(argv, '-vf') == (
-        'tpad=stop_mode=clone:stop_duration=120,fps=fps=1/2.000000:eof_action=pass,'
+        'tpad=stop_mode=clone:stop_duration=120,fps=fps=1/2.000000:start_time=0:eof_action=pass,'
         'scale=160:90,setsar=1,tile=10x10'
     )
     assert value(argv, '-frames:v') == str(grid.sheets) == '2'
@@ -140,11 +142,66 @@ def test_an_hdr_sheet_is_tagged_then_tone_mapped_on_the_cpu_after_the_scale(
     assert 'tonemap_cuda' not in ','.join(chain)
 
 
+def _ffmpeg(*argv: str) -> bytes:
+    """Runs the host's ffmpeg quietly and returns its stdout."""
+    done = subprocess.run(
+        ['ffmpeg', '-v', 'error', '-y', *argv], capture_output=True, check=True, timeout=60
+    )
+    return done.stdout
+
+
+def _tile_luma(sheet: Path, index: int, grid: Any) -> int:
+    """The mean luma of tile ``index`` of the first sheet row, read by ffmpeg's crop and scale to one pixel."""
+    crop = f'crop={grid.tile_w}:{grid.tile_h}:{index * grid.tile_w}:0,scale=1:1,format=gray'
+    return _ffmpeg('-i', str(sheet), '-vf', crop, '-f', 'rawvideo', '-')[0]
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
+def test_a_tile_shows_the_frame_at_its_cue_when_the_picture_starts_after_the_sound(
+    tmp_path: Path,
+) -> None:
+    """The cues of the storyboard count from the file's start, as the player and ``ffmpeg -ss`` do (the file's
+    start_time is the sound's 0 here). The picture starts at 4 s, dark until 6 s and bright after: tile 1, the cue
+    [2 s, 4 s), shows the first frame (the player holds it until the picture starts), and tile 3, [6 s, 8 s), the
+    bright one. Without ``start_time=0`` the ``fps`` filter starts its slots at the first frame, 4 s late."""
+    raw = tmp_path / 'picture.mp4'
+    src = tmp_path / 'late.mp4'
+    dark_then_bright = (
+        'color=c=0x202020:s=320x180:r=10:d=2[a];color=c=0xe0e0e0:s=320x180:r=10:d=2[b];'
+        '[a][b]concat=n=2:v=1'
+    )
+    _ffmpeg(
+        '-f',
+        'lavfi',
+        '-i',
+        dark_then_bright,
+        '-c:v',
+        'libx264',
+        '-g',
+        '1',
+        '-pix_fmt',
+        'yuv420p',
+        str(raw),
+    )
+    _ffmpeg(
+        '-itsoffset', '4', '-i', str(raw), '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono',
+        '-map', '0:v', '-map', '1:a', '-t', '8', '-c:v', 'copy', '-c:a', 'aac', str(src),
+    )  # fmt: skip
+    facts = facts_of(container='mp4', duration_s=8.0, width=320, height=180, codec='avc1')
+    grid = layout(facts)
+    assert grid is not None
+    assert grid.interval_s == 2.0
+    _ffmpeg(*job.storyboard_argv(facts, grid, src, tmp_path, nvdec=False))
+    sheet = tmp_path / '0.jpg.part'
+    assert _tile_luma(sheet, 1, grid) < 64
+    assert _tile_luma(sheet, 3, grid) > 192
+
+
 def test_a_long_video_widens_the_interval_in_the_fps_filter() -> None:
     facts = facts_of(duration_s=3 * 3600.0)
     grid = layout(facts)
     assert grid is not None
-    assert f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass' in value(
+    assert f'fps=fps=1/{grid.interval_s:.6f}:start_time=0:eof_action=pass' in value(
         job.storyboard_argv(facts, grid, SRC, OUT, nvdec=False), '-vf'
     )
     assert grid.interval_s == 3 * 3600.0 / 200

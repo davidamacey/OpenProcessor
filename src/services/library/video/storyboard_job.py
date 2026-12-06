@@ -3,7 +3,8 @@
 
 One ffmpeg child reads the video's key frames only and tiles them: ``-skip_frame nokey`` before the input makes the
 decoder discard every frame but the key frames (ffmpeg-codecs, "skip_frame"), ``fps=1/<interval>`` then keeps one
-frame per tile slot, duplicating the key frame before a slot when key frames are further apart than the interval
+frame per tile slot from the file's start (``start_time=0``, so tile ``n`` matches cue ``n`` even when the picture
+starts after the sound), duplicating the key frame before a slot when key frames are further apart than the interval
 (ffmpeg-filters, "fps"; ``eof_action=pass`` keeps the last key frame, which ``fps`` alone drops when a short video has
 one), ``tpad=stop_mode=clone`` after the last key frame so the slots up to the video's end are filled (ffmpeg-filters,
 "tpad"; the key frame before the end is up to a GOP earlier), ``scale`` makes a tile, and ``tile=10x10`` packs 100 tiles into one sheet (ffmpeg-filters,
@@ -68,10 +69,12 @@ _PART: Final = '.part'
 
 
 def _slots(grid: Layout) -> str:
-    """One frame per tile slot, the last key frame held to the video's end."""
+    """One frame per tile slot, the last key frame held to the video's end. The slots count from the file's start
+    (``start_time=0``: ffmpeg's input timestamps start at the file's start time, and a picture that starts after its
+    sound starts later), so tile ``n`` is the frame the player shows at cue ``n``, the first frame before it starts."""
     return (
         f'tpad=stop_mode=clone:stop_duration={TAIL_HOLD_S},'
-        f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass'
+        f'fps=fps=1/{grid.interval_s:.6f}:start_time=0:eof_action=pass'
     )
 
 

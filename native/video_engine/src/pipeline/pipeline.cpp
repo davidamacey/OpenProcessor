@@ -469,7 +469,7 @@ void DeepStreamPipeline::on_batch(GstBuffer* buffer) {
   }
   // slots_ is built once and never resized, and each clock locks itself: no mu_ needed here.
   BatchRead read = read_batch(meta, surface, [this](std::uint32_t slot, std::uint64_t pts_ns) {
-    return slot < slots_.size() ? slots_[slot]->clock.stream_time_s(pts_ns)
+    return slot < slots_.size() ? slots_[slot]->clock.presentation_time_s(pts_ns)
                                 : static_cast<double>(pts_ns) / 1e9;
   });
 

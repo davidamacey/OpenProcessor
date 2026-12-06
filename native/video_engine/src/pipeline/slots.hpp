@@ -20,7 +20,8 @@
 //   picked (anything but NVDEC is refused before a frame is batched); for a resume, drops data,
 //   sends a flushing key-unit seek snapping before start_s to the slot's nvurisrcbin, and keeps
 //   that seek's flush events inside the bin until its new segment arrives; hands every SEGMENT
-//   event to the slot's StreamClock, which turns buffer PTS into stream time;
+//   event to the slot's StreamClock, which turns buffer PTS into seconds from the presentation
+//   start (the demuxer's pads, the sound's too, tell it where that start is);
 // - the container size, on the sink pad of the video parser decodebin plugs: the width and height
 //   of the demuxer's caps (an MP4 sample entry, a Matroska PixelWidth). At the decoder's CAPS event
 //   the gate cuts the decoded frame to that size when fit_to_container says the rest is coding
