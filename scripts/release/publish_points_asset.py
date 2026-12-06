@@ -37,6 +37,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.domain import points_of_interest as poi
+from src.utils.checksum_list import staging, sums_problems, write_sums
 from src.utils.http_download import sha256_file
 
 
@@ -84,19 +85,12 @@ def publish(source: Path, out: Path) -> Path:
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise PublishError(f'{out} is not empty')
     manifest = _checked_manifest(source)
-    created = not out.exists()
-    out.mkdir(parents=True, exist_ok=True)
-    try:
+    with staging(out):
         for name in (manifest.data_file, manifest.notice_file):
             shutil.copyfile(source / name, out / name)
         shutil.copyfile(source / SOURCE_MANIFEST, out / f'points-{manifest.release}.manifest.json')
         shutil.copyfile(NOTE_FILE, out / NOTE_NAME)
-        sums = [f'{sha256_file(p)}  {p.name}' for p in sorted(out.iterdir())]
-        (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
-    except BaseException:
-        if created:
-            shutil.rmtree(out, ignore_errors=True)
-        raise
+        write_sums(out)
     return out
 
 
@@ -107,22 +101,7 @@ def verify(folder: Path) -> list[str]:
     manifests = sorted(folder.glob('points-*.manifest.json'))
     if not sums_file.is_file() or len(manifests) != 1:
         return [f'{folder}: no SHA256SUMS or not exactly one points-<release>.manifest.json']
-    problems: list[str] = []
-    recorded: dict[str, str] = {}
-    for line in sums_file.read_text(encoding='utf-8').splitlines():
-        digest, _, name = line.partition('  ')
-        recorded[name] = digest
-    for name, digest in recorded.items():
-        path = folder / name
-        if not path.is_file():
-            problems.append(f'{name}: listed in SHA256SUMS but missing')
-        elif sha256_file(path) != digest:
-            problems.append(f'{name}: SHA-256 differs from SHA256SUMS')
-    problems += [
-        f'{p.name}: not listed in SHA256SUMS'
-        for p in sorted(folder.iterdir())
-        if p.name != 'SHA256SUMS' and p.name not in recorded
-    ]
+    recorded, problems = sums_problems(folder)
     if NOTE_NAME not in recorded:
         problems.append(f'{NOTE_NAME}: the licence note is missing')
     try:

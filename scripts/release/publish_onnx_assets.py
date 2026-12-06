@@ -32,10 +32,15 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils.checksum_list import staging, sums_problems, write_sums
 from src.utils.http_download import sha256_file
 
 
-ROOT = Path(__file__).resolve().parents[2]
 LICENSE_DIR = Path('scripts/release/onnx_asset_licenses')
 CARD_DIR = Path('scripts/release/onnx_asset_cards')
 SCHEMA = 1
@@ -209,20 +214,13 @@ def publish(source: Path, out: Path, *, release: str, only: list[str] | None = N
         raise PublishError(f'{out} is not empty')
     chosen = _select(only)
     plan = [(asset, _inputs(asset, source)) for asset in chosen]
-    created = not out.exists()
-    out.mkdir(parents=True, exist_ok=True)
-    try:
+    with staging(out):
         models = [_write_asset(asset, files, out) for asset, files in plan]
         (out / 'manifest.json').write_text(
             json.dumps({'schema': SCHEMA, 'release': release, 'models': models}, indent=2) + '\n',
             encoding='utf-8',
         )
-        sums = [f'{sha256_file(p)}  {p.name}' for p in sorted(out.iterdir())]
-        (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
-    except BaseException:
-        if created:
-            shutil.rmtree(out, ignore_errors=True)
-        raise
+        write_sums(out)
     return out
 
 
@@ -263,22 +261,7 @@ def verify(folder: Path, only: list[str] | None = None) -> list[str]:
     manifest_file = folder / 'manifest.json'
     if not sums_file.is_file() or not manifest_file.is_file():
         return [f'{folder}: no SHA256SUMS or manifest.json']
-    problems: list[str] = []
-    recorded: dict[str, str] = {}
-    for line in sums_file.read_text(encoding='utf-8').splitlines():
-        digest, _, name = line.partition('  ')
-        recorded[name] = digest
-    for name, digest in recorded.items():
-        path = folder / name
-        if not path.is_file():
-            problems.append(f'{name}: listed in SHA256SUMS but missing')
-        elif sha256_file(path) != digest:
-            problems.append(f'{name}: SHA-256 differs from SHA256SUMS')
-    problems += [
-        f'{p.name}: not listed in SHA256SUMS'
-        for p in sorted(folder.iterdir())
-        if p.name != 'SHA256SUMS' and p.name not in recorded
-    ]
+    _, problems = sums_problems(folder)
     manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
     problems += [
         f'{m["file"]}: manifest SHA-256 differs from the file'
