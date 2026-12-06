@@ -7,6 +7,7 @@ from typing import Any, Final
 from src.clients.video_engine import VideoEngineClient
 from src.config.video_engine import VideoEngineSettings
 from src.services.library.video import analyse_run
+from src.services.models.job_pool import TRITON_CLIENT, open_triton_pool
 from src.tasks.runtime.register import register_job
 
 
@@ -26,6 +27,7 @@ async def _photo_engine() -> Any:
 CLIENT_FACTORIES: Final = {
     analyse_run.ENGINE_CLIENT: _video_engine,
     analyse_run.PHOTO_ENGINE_CLIENT: _photo_engine,
+    TRITON_CLIENT: open_triton_pool,
 }
 
 register_job('library_video_analyse', analyse_run.run_job, client_factories=CLIENT_FACTORIES)

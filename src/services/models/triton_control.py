@@ -138,6 +138,22 @@ class TritonControlService:
             raise UpstreamError('triton', 'triton_unavailable') from e
         return typed
 
+    async def get_model_statistics(self, model_name: str) -> dict[str, Any]:
+        """The statistics extension's answer for ``model_name`` (``GET /v2/models/<name>/stats``).
+
+        Raises:
+            UpstreamError: Triton cannot answer (unreachable, a non-2xx reply or an unreadable body).
+        """
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(f'{self.http_url}/v2/models/{model_name}/stats')
+                response.raise_for_status()
+                typed: dict[str, Any] = response.json()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.warning(f'Failed to get statistics of {model_name}: {e}')
+            raise UpstreamError('triton', 'triton_unavailable') from e
+        return typed
+
     async def get_model_config(self, model_name: str) -> dict[str, Any] | None:
         """Get model configuration from Triton."""
         try:

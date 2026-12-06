@@ -35,6 +35,7 @@ from src.services.periodic import (
     library_statistics,
     library_trash,
     library_zip_expire,
+    model_idle_unload,
     near_dup_ticks,
     open_vocab_sweep,
     phone_upload_sweep,
@@ -128,6 +129,12 @@ def serving_inventory_tick() -> None:
 def reload_promoted_tick() -> None:
     """Re-load promoted models that Triton lost in a restart."""
     run_periodic('reload_promoted', reload_promoted.tick())
+
+
+@app.task(name='op.periodic.model_idle_unload', **_TICK)
+def model_idle_unload_tick() -> None:
+    """Unload the base models of Triton that have been idle past the limit."""
+    run_periodic('model_idle_unload', model_idle_unload.tick())
 
 
 @app.task(name='op.periodic.resource_reachability', **_TICK)

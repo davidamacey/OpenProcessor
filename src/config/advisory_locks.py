@@ -132,6 +132,10 @@ EMBEDDING_BACKFILL = 107
 # whose effective mode is off while it still holds a reading (the job itself is one at a time per project by its
 # exclusive group).
 IDENTITY_TEXT_PURGE_SWEEP = 108
+# pg_try_advisory_xact_lock(109, 0): the one-minute tick that unloads the base models of Triton that have been idle
+# past OP_TRITON_IDLE_UNLOAD_S; one pass at a time on the whole deployment. 108 is the identity-text
+# purge sweep's and 110 the restore swap's.
+MODEL_IDLE_UNLOAD = 109
 # pg_try_advisory_xact_lock(111, <project lock_key>): the ten-minute tick that starts the follow-up of a staged ingest (the
 # faces and ocr scopes of the reprocess) in a library that still holds pending face or text analysis; at most a few projects
 # per tick (the job itself is one at a time per project by the reprocess exclusive group).

@@ -46,8 +46,8 @@ def test_the_revision_follows_the_vchord_indexes_and_is_the_head() -> None:
     assert module.revision == '0055_query_indexes'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0054_vchord_indexes'
-    # 0056_playable_attempts follows it (0059_identity_text_count is the head)
-    assert code_head() == '0059_identity_text_count'
+    # 0056_playable_attempts follows it (0060_triton_model_residency is the head)
+    assert code_head() == '0060_triton_model_residency'
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
         .get_revision('0056_playable_attempts')

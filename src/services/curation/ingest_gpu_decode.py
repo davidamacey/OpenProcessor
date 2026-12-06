@@ -78,6 +78,7 @@ from src.services.engine_inference import (
     fit_batches,
     frame_embed_spec,
     ocr_spec,
+    process_reloading,
 )
 from src.services.library.people.face_switch import faces_on
 from src.services.models import model_wait
@@ -431,9 +432,7 @@ async def call_engine(
         logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
         return EngineFailure(CALL_FAILED, str(exc))
     try:
-        answer = await frame_engine.process(
-            pool, photo, plan, boxes, derived, deadline_s=deadline_s
-        )
+        answer = await process_reloading(pool, photo, plan, boxes, derived, deadline_s=deadline_s)
     except frame_engine.EngineCallError as exc:
         return _call_failure(exc, caller)
     if answer.status != wire.STATUS_OK:

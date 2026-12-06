@@ -15,6 +15,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.phone_upload_sweep': TaskQueues.PERIODIC,
     'op.periodic.job_stats': TaskQueues.PERIODIC,
     'op.periodic.reload_promoted': TaskQueues.PERIODIC,
+    'op.periodic.model_idle_unload': TaskQueues.PERIODIC,
     'op.periodic.serving_inventory': TaskQueues.PERIODIC,
     'op.periodic.resource_reachability': TaskQueues.PERIODIC,
     'op.periodic.cluster_refresh': TaskQueues.PERIODIC,

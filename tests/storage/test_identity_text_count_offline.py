@@ -34,7 +34,9 @@ def test_the_revision_follows_the_identity_text_library_and_is_the_head() -> Non
     assert module.revision == '0059_identity_text_count'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0058_identity_text_library'
-    assert code_head() == module.revision
+    following = importlib.import_module('src.db.migrations.versions.0060_triton_model_residency')
+    assert following.down_revision == module.revision
+    assert code_head() == following.revision
 
 
 def test_the_upgrade_makes_the_function_as_the_owner_of_the_copies_and_revokes_public() -> None:

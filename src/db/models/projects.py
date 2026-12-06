@@ -32,6 +32,7 @@ DEPLOYMENT_SETTING_KEYS = (
     'vlm_paused_for_training',
     'active_serving_profile',
     'upgrade_state',
+    'triton_model_residency',
 )
 
 

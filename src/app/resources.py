@@ -78,3 +78,20 @@ def job_frame_engine_pool(pool: AsyncTritonPool) -> Iterator[None]:
         yield
     finally:
         AppResources.frame_engine_pool = None
+
+
+@contextmanager
+def job_triton_pool(pool: AsyncTritonPool | None) -> Iterator[None]:
+    """Make ``pool`` (the job's own pool on the Triton server, opened for its event loop) the app's Triton pool
+    for the body of the job, where the engine calls load and reload a plan's models (``OP_TRITON_ON_DEMAND``).
+    ``None`` leaves things as they are: a job that needs no model loading holds no pool. A job process runs one
+    job at a time (a library worker is ``-c 1 --max-tasks-per-child=1``)."""
+    if pool is None:
+        yield
+        return
+    previous = AppResources.async_triton_pool
+    AppResources.async_triton_pool = pool
+    try:
+        yield
+    finally:
+        AppResources.async_triton_pool = previous
