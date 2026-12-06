@@ -34,7 +34,9 @@ def sql_of(statement: Any) -> str:
     return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
-def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
+def _seeded_plan(
+    planner: Any, statement: Any, extra: dict[str, Any], *, analysed: bool = False
+) -> str:
     conn, base = planner
     project = base['p']
     with conn.transaction(force_rollback=True):
@@ -57,7 +59,14 @@ def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
                 'FROM library_videos WHERE project_id = %s',
                 (project,),
             )
-        conn.execute('ANALYZE featured_log, video_highlights, photo_state, photos')
+            if analysed:
+                # the nightly library: every video analysed, the storyboard of the current method on all but a fiftieth
+                conn.execute(
+                    'UPDATE library_videos SET analysed_at = now(), storyboard = CASE WHEN photo_key %% 50 = 0 '
+                    "THEN NULL ELSE jsonb_build_object('version', %s::text) END WHERE project_id = %s",
+                    (STORYBOARD_VERSION, project),
+                )
+        conn.execute('ANALYZE featured_log, video_highlights, photo_state, photos, library_videos')
         rows = app_explain(
             conn,
             'EXPLAIN ' + sql_of(statement),
@@ -134,7 +143,7 @@ def test_the_analysed_videos_with_no_storyboard_are_read_by_their_unique_photo_k
 ) -> None:
     """The nightly check's list (no storyboard or one of another version, a filter on the row read): the project's videos by ``uq_library_videos_photo`` after the last page, each photo
     and state by its primary key, at most ``n`` rows, never a scan of the videos or a sort."""
-    plan = _seeded_plan(planner, reads.OUTDATED_STORYBOARD_SQL, {'after': 0})
+    plan = _seeded_plan(planner, reads.OUTDATED_STORYBOARD_SQL, {'after': 0}, analysed=True)
     assert 'uq_library_videos_photo' in plan, plan
     assert 'pk_photos' in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
