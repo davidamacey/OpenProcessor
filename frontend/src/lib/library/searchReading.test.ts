@@ -21,6 +21,7 @@ const understood = (over: Partial<Understood>): Understood => ({
   filter: { place: ['country:IT'] } as unknown as LibraryFilter,
   unsure: false,
   note: null,
+  language: 'en',
   ...over,
 });
 
@@ -30,6 +31,13 @@ describe('effectiveSearch', () => {
     expect(got?.q).toBe('cats on the beach');
     expect(got?.filter.place).toEqual(['country:IT']);
     expect(got?.filter.person).toEqual(['a']);
+  });
+  it('carries the language the sentence was read in to the search of its words', () => {
+    const got = effectiveSearch(
+      search,
+      reading({ understood: understood({ query: 'playa', language: 'es' }) }),
+    );
+    expect(got).toMatchObject({ q: 'playa', language: 'es' });
   });
   it('searches no words when nothing is left of the sentence', () => {
     const got = effectiveSearch(

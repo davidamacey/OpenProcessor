@@ -12,6 +12,8 @@ import type { ViewerContext } from '$lib/library/viewerContext';
 interface SearchState {
   q: string;
   filter: LibraryFilter;
+  /** The language the words were read in, when the sentence they came from was understood. */
+  language?: string;
 }
 
 /** One page of results, whichever route read it. */
@@ -68,7 +70,13 @@ export async function fetchSearchPage(
     };
   }
   const res = await getSearch(
-    { ...state.filter, q: state.q || null, cursor, limit },
+    {
+      ...state.filter,
+      q: state.q || null,
+      language: state.q ? (state.language ?? null) : null,
+      cursor,
+      limit,
+    },
     signal,
   );
   return {
@@ -90,5 +98,10 @@ export function viewerContextFor(state: SearchState): ViewerContext {
   if (colour !== null) {
     return { context: `colour:${colour}`, filter: { ...state.filter, colour: null } };
   }
-  return { context: 'search', filter: state.filter, ...(state.q ? { q: state.q } : {}) };
+  return {
+    context: 'search',
+    filter: state.filter,
+    ...(state.q ? { q: state.q } : {}),
+    ...(state.q && state.language ? { language: state.language } : {}),
+  };
 }

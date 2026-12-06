@@ -65,7 +65,12 @@ export function getTrack(
 }
 /** `GET {L}/search`: photos matching the words (and the filter), best match first. */
 export function getSearch(
-  query: LibraryFilter & { q: string | null; cursor: string | null; limit: number },
+  query: LibraryFilter & {
+    q: string | null;
+    language?: string | null;
+    cursor: string | null;
+    limit: number;
+  },
   signal?: AbortSignal,
 ): Promise<LibrarySearch> {
   return apiFetch<LibrarySearch>(

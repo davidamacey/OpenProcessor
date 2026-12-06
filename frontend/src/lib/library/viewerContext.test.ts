@@ -151,6 +151,22 @@ describe('the order and the words of a list ride in the address', () => {
     expect(contextOf(new URL(`http://x${href}`))).toEqual(search);
   });
 
+  it('keeps the language of the sentence beside the words, and asks the neighbours in it', () => {
+    const search = {
+      context: 'search',
+      q: 'playa',
+      language: 'es',
+      filter: NO_FILTER,
+    };
+    const href = photoHref('p1', search, 'holiday');
+    expect(new URL(`http://x${href}`).searchParams.get('language')).toBe('es');
+    expect(contextOf(new URL(`http://x${href}`))).toEqual(search);
+    expect(neighboursQuery(search, 5)).toMatchObject({ q: 'playa', language: 'es' });
+    expect(
+      neighboursQuery({ context: 'search', filter: NO_FILTER }, 5).language,
+    ).toBeNull();
+  });
+
   it('keeps a track as the context', () => {
     const track = { context: 'track:t1', filter: NO_FILTER };
     expect(contextOf(new URL(`http://x${photoHref('p1', track, 'holiday')}`))).toEqual(
@@ -166,6 +182,7 @@ describe('neighboursQuery', () => {
       context: 'timeline',
       order: 'taken',
       q: null,
+      language: null,
       example_image_id: null,
       reach: 3,
     });
