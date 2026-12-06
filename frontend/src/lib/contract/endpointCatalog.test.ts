@@ -105,6 +105,9 @@ const SCANNED_FILES = [
   'lib/api_libraryLocked.ts',
   'lib/api_libraryPhones.ts',
   'lib/api_libraryBrowse.ts',
+  'lib/api_libraryPlates.ts',
+  'lib/api_libraryPlateAdmin.ts',
+  'lib/api_libraryVehicles.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
 
@@ -130,6 +133,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_libraryPhones.ts',
   'lib/components/sharing/link/linkUpload.ts',
   'lib/api_about.ts',
+  'lib/api_capabilities.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -182,6 +186,9 @@ const LIBRARY_FILTER_KEYS = [
   'size_max_bytes',
   'colour',
   'media_kind',
+  'identity_text',
+  'identity_text_match',
+  'identity_text_to_check',
 ];
 
 /** The query keys `getPlayback` and `getMotionPlayback` send: the generated `PlaybackQuery`, repeated keys (`supported`,
@@ -191,7 +198,7 @@ const PLAYBACK_KEYS = ['supported', 'failed'];
 /** The query keys `getSearch` sends: the library filter and the search terms; the generated
  *  `SearchQuery` also holds `example_image_id`, which the screens do not send. A test pins this
  *  list to the generated type. */
-const LIBRARY_SEARCH_KEYS = [...LIBRARY_FILTER_KEYS, 'q', 'cursor', 'limit'];
+const LIBRARY_SEARCH_KEYS = [...LIBRARY_FILTER_KEYS, 'q', 'language', 'cursor', 'limit'];
 
 /**
  * A handful of call sites compose the path from a runtime object
@@ -320,7 +327,14 @@ const MANUAL_OVERRIDES: Array<{
   {
     file: 'lib/api_libraryMetadata.ts',
     marker: 'export function getPhotoNeighbours(',
-    queryParams: [...LIBRARY_FILTER_KEYS, 'context', 'order', 'q', 'example_image_id'],
+    queryParams: [
+      ...LIBRARY_FILTER_KEYS,
+      'context',
+      'order',
+      'q',
+      'example_image_id',
+      'language',
+    ],
   },
   {
     file: 'lib/api_libraryPlaces.ts',
@@ -820,6 +834,7 @@ describe('endpoint catalog: the library filter keys', () => {
         'order',
         'q',
         'example_image_id',
+        'language',
         'reach',
       ].sort(),
     );

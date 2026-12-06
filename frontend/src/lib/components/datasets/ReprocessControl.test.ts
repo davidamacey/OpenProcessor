@@ -118,6 +118,8 @@ describe('ReprocessControl', () => {
       'Region stage',
       'Vision model',
       'Compute vectors',
+      'Faces',
+      'Text',
     ]);
     expect(document.querySelector('[data-testid="reprocess-lock-rule"]')).toBeNull();
     expect(document.querySelector('select')).toBeNull();
@@ -140,7 +142,15 @@ describe('ReprocessControl', () => {
     const labels = [...document.querySelectorAll('fieldset label')].map((l) =>
       l.textContent?.trim(),
     );
-    expect(labels).toEqual(['detect', 'open_vocab', 'region', 'vlm', 'embed']);
+    expect(labels).toEqual([
+      'detect',
+      'open_vocab',
+      'region',
+      'vlm',
+      'embed',
+      'faces',
+      'ocr',
+    ]);
   });
 
   it('one crop: apply with dry_run false and adopt the served crop', async () => {

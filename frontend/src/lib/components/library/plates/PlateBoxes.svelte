@@ -29,11 +29,11 @@
       data-testid="plate-box"
       data-box-id={r.box_id}
     >
-      <span
-        class="absolute top-full left-0 mt-0.5 max-w-40 truncate rounded-chip bg-surface-3 px-1.5 py-0.5 font-mono text-caption text-fg-1"
+      <code
+        class="absolute top-full left-0 mt-0.5 max-w-40 truncate rounded-chip bg-surface-3 px-1.5 py-0.5 text-caption text-fg-1"
       >
         {r.text}
-      </span>
+      </code>
     </div>
   {/each}
 </div>
