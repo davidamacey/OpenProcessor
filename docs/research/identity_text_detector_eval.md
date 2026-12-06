@@ -35,13 +35,14 @@ Open Images V7, class "Vehicle registration plate" (`/m/01jfm_`). The set builde
 
 | Split | Frames | Frame boxes | Cuts | Cut boxes | Role |
 |---|---|---|---|---|---|
-| train | filled in below (section "Train counts") | | | | trains the model |
+| train | 5,368 | 7,849 | 5,855 | 6,864 | trains the model (counted 6 December 2026, see "Train counts") |
 | validation | 724 | 985 | 841 | 1,034 | picks the best epoch (Ultralytics) and fits the confidence floor |
 | test | 2,065 | 2,835 | 2,449 | 2,966 | the bars; never trained on, never used to choose anything |
 
 The validation and test numbers are pinned in the manifest of lane L18-D0 and are re-checked by the fetch run that
-adds the train split (the run refuses if they drift). Train counts do not enter any bar; they are written below
-before the training starts.
+adds the train split (the run refuses if they drift). Train counts do not enter any bar; they were counted and written
+below before the training starts (the registration of the bars above was committed before the train split was
+fetched).
 
 - Supplement: CCPD (MIT, [detectRecog/CCPD](https://github.com/detectRecog/CCPD)) enters training only under bar
   rule 3 below, and never in validation or test.
@@ -137,13 +138,59 @@ Run on the OpenALPR hand boxes with the readers of run R7 through the product pa
   AGPL-3.0-or-later. Anyone wanting closed use of the weights needs Ultralytics' Enterprise licence; the model
   card (lane L18-M1) says so, with the Open Images attribution.
 
+## Train counts
+
+Fetched 6 December 2026 by `scripts/datasets/fetch_openimages_plate_detector.py` (lane L18-R-DET), after the
+registration commit and before any training. Source files are the V7 download page's files; train adds three
+(SHA-256 in the manifest, `scripts/datasets/manifests/oi_plates_detector.json`):
+
+| Source file | Bytes | SHA-256 |
+|---|---|---|
+| `oidv6-train-annotations-bbox.csv` | 2,258,447,590 | `dfc9637907a6b105f87e435bac91a5ee9b29af3ff8391168f86c1d63879786b6` |
+| `oidv7-train-annotations-human-imagelabels.csv` | 2,735,816,020 | `0237e1e4080291b959ceb99484a8f2d723aeeb7d15b2adf60337f2c027174116` |
+| `oidv6-train-images-with-labels-with-rotation.csv` | 2,684,720,962 | `5758734fae55dddf7ed6e4505e25a19c45ea5f6cff7f524eae1721b841b98a79` |
+
+After the verified-label, CC BY 2.0 and group-box filters: train 5,368 frames with 7,849 plate boxes and 5,855
+vehicle cuts with 6,864 boxes. Train images dropped because the same file is in validation or test: 0. Kept images
+that also had a dropped group plate box: 11 (all three splits; 8 in validation and test before train was added).
+The validation and test counts and their id digest are unchanged from the pin of lane L18-D0 (the extension check
+of the builder passed). Pinned id digest of the whole set: `d69015bff6b5838eac57814cad772e53445b15d131606f35d5e21f44bca4fbf1`.
+On disk (git-ignored): 11,223 train, 1,565 validation and 4,514 test image files, 3.5 GB, none missing upstream;
+the three source CSVs add 7.7 GB. Every frame's author and original URL are in the set's `ATTRIBUTION.csv`.
+
 ## Setup
 
 Filled in when the run starts (commit, image tag, GPU, driver, load average).
 
 ## Method
 
-Filled in with the run (the commands are under "Reproduce").
+Training: one command in the trainer image (the coordinator starts it in a GPU window on GPU 0 or 2, never GPU 1).
+`$WT` is the checkout holding this lane's merge, `$ART` its `artifacts_local` (the main checkout's, where the set and the weights sit):
+
+```
+WT=$(git rev-parse --show-toplevel) ; ART=$WT/artifacts_local
+IMG=op-local/openprocessor-trainer:w34c-63c7f12bc    # any trainer image of the current checkout
+timeout 21600 docker run --rm --gpus device=0 --shm-size 8g --entrypoint python -w /app -e PYTHONPATH=/app \
+  -v $ART/datasets/oi_plate_detector/set:/data/set \
+  -v $ART/research/identity_text_detector:/out \
+  -v $WT/scripts/research/identity_text/train_plate_detector.py:/work/train_plate_detector.py:ro \
+  $IMG /work/train_plate_detector.py --dataset /data/set --out /out --gpu 0
+```
+
+`/out` already holds the pinned `yolo26n.pt`; the script checks its SHA-256 and refuses another file, refuses GPU 1,
+and refuses a folder that is not the fetched public set. For GPU 2 use `--gpus device=2` and `--gpu 2` together. The
+run writes `runs/`, `mlruns/` (a local MLflow file store; no server) and `result.json` (state, test-split
+evaluation, checkpoint path) under `/out`. The 6 hour `timeout` is the registered stop at twice the estimate.
+
+Scoring, after the run (all numbers and identifiers only; sheets show public photos):
+
+```
+.venv/bin/python scripts/research/identity_text/score_plate_detector.py score --weights <best.pt> \
+  --dataset $ART/datasets/oi_plate_detector/set --openalpr <openalpr root> --out $ART/research/identity_text_detector --device 0
+# two hosted-model passes over fp_check/ sheets listed in fp_sample.json, then:
+.venv/bin/python scripts/research/identity_text/score_plate_detector.py correct $ART/research/identity_text_detector/aggregates.json --checked N --confirmed K
+.venv/bin/python scripts/research/identity_text/height_ladder.py <openalpr root> $ART/research/identity_text_detector --stack http://localhost:4603 --device cuda
+```
 
 ## Results
 
@@ -159,9 +206,17 @@ Not run yet.
   judgement is itself an approximation (a "yes" from both passes is required).
 - The OpenALPR ladder simulates small plates by downscaling close-ups, which is cleaner than a real far-away plate
   (no motion blur, no sensor noise); the fitted heights are therefore optimistic by an unknown amount, and the
-  vehicle floor is a starting value for lane L18-M1, not a guarantee.
+  vehicle floor is a starting value for lane L18-M1, not a guarantee. The readers upscale a crop under their own
+  minimum height (the plate profile's `text_crop_min_height`), so a very small plate is read from an upscaled crop,
+  as in the product.
+- The ladder script reports the two readers; the pair's chosen-text row of the registration is not produced by it
+  (the pair rule lives in `src/domain/text_consensus.py` and needs the product's reading objects). The bar of the
+  fit is the plate reader's own rate either way.
 
 ## Reproduce
 
-Written with the run. The train set fetch and the training command are recorded in "Train counts" and
-"Training command" below as they happen.
+1. `scripts/datasets/fetch_openimages_plate_detector.py --cache-dir $ART/datasets/oi_plate_detector --splits train validation test --images-out $ART/datasets/oi_plate_detector/set --manifest scripts/datasets/manifests/oi_plates_detector.json`
+   (resumable; the run verifies the pin and refuses drift in validation or test). OpenALPR: `scripts/datasets/fetch_openalpr_endtoend.py`.
+2. The training command under "Method".
+3. The scoring commands under "Method". Tests of the helpers: `tests/research_scripts/test_plate_detector.py`;
+   of the set builder: `tests/datasets/test_fetch_openimages_plate_detector.py`.
