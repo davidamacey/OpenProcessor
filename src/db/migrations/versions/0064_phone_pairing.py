@@ -44,13 +44,20 @@ depends_on = None
 _AUDIT = ('audit_events', 'kind', 'kind')
 
 UP: tuple[str, ...] = (
+    # Re-runnable over a finished revision (the migration tests set the version back and run the chain again).
     (
         'ALTER TABLE phone_connect_codes '
-        'ADD COLUMN pairing_id uuid NULL, '
-        'ADD COLUMN claimed_at timestamptz NULL, '
-        'ADD COLUMN approved_at timestamptz NULL, '
-        'ADD COLUMN denied_at timestamptz NULL, '
-        'ADD COLUMN polled_at timestamptz NULL, '
+        'DROP CONSTRAINT IF EXISTS ck_phone_connect_codes_verdict, '
+        'DROP CONSTRAINT IF EXISTS ck_phone_connect_codes_kind, '
+        'DROP CONSTRAINT IF EXISTS uq_phone_connect_codes_pairing_id'
+    ),
+    (
+        'ALTER TABLE phone_connect_codes '
+        'ADD COLUMN IF NOT EXISTS pairing_id uuid NULL, '
+        'ADD COLUMN IF NOT EXISTS claimed_at timestamptz NULL, '
+        'ADD COLUMN IF NOT EXISTS approved_at timestamptz NULL, '
+        'ADD COLUMN IF NOT EXISTS denied_at timestamptz NULL, '
+        'ADD COLUMN IF NOT EXISTS polled_at timestamptz NULL, '
         'ALTER COLUMN device_name DROP NOT NULL, '
         'ALTER COLUMN platform DROP NOT NULL, '
         'ALTER COLUMN challenge DROP NOT NULL, '

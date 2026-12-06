@@ -34,7 +34,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute(
-        "ALTER TABLE phone_sync_checkpoints ADD COLUMN chain_floor xid8 NOT NULL DEFAULT '0'::xid8"
+        "ALTER TABLE phone_sync_checkpoints ADD COLUMN IF NOT EXISTS chain_floor xid8 NOT NULL DEFAULT '0'::xid8"
     )
 
 

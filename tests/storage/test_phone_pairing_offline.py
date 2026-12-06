@@ -45,7 +45,7 @@ def test_the_upgrade_adds_the_pairing_columns_and_frees_the_device_columns() -> 
     sql = _render('upgrade')
     for column in plan.ADDED_COLUMNS['phone_connect_codes']:
         kind = 'uuid' if column == 'pairing_id' else 'timestamptz'
-        assert f'ADD COLUMN {column} {kind} NULL' in sql, column
+        assert f'ADD COLUMN IF NOT EXISTS {column} {kind} NULL' in sql, column
     for column in plan.NOW_NULLABLE['phone_connect_codes']:
         assert f'ALTER COLUMN {column} DROP NOT NULL' in sql, column
     assert 'ADD CONSTRAINT uq_phone_connect_codes_pairing_id UNIQUE (pairing_id)' in sql
