@@ -1067,6 +1067,38 @@ def test_a_pdf_with_fewer_pictures_than_slots_is_not_measured_and_says_why(tmp_p
     assert '23 pictures' in row['reason']
 
 
+@needs_font
+def test_the_crops_row_scores_every_placed_picture_without_a_judge(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    row = _by(vision.row_crops(k))['vision_ssim_below_95']
+    assert (row['k'], row['n'], row['verdict']) == (0, 24, 'pass')
+    assert not (tmp_path / 'vision').exists()  # nothing rendered, no judgements.json
+
+
+@needs_font
+def test_the_crops_row_fails_a_slot_that_draws_another_photo(tmp_path: Path) -> None:
+    k, _api = _kit(
+        tmp_path, picture=_other, crops={f'img{i}': [0.0, 0.0, 0.6, 1.0] for i in range(300)}
+    )
+    rows_book.row_book(k)
+    row = _by(vision.row_crops(k))['vision_ssim_below_95']
+    assert (row['k'], row['n'], row['verdict']) == (24, 24, 'fail')
+
+
+@needs_font
+def test_the_crops_row_says_why_when_pictures_and_slots_do_not_pair(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path, drop_picture=True)
+    rows_book.row_book(k)
+    row = _by(vision.row_crops(k))['vision_ssim_below_95']
+    assert row['verdict'] == 'not_measured'
+    assert '23 pictures' in row['reason']
+
+
+def test_the_crops_row_is_part_of_all_and_listed_in_the_kit() -> None:
+    assert 'crops' in kit.build_parser().format_help()
+
+
 def test_the_kit_no_longer_reads_crop_files() -> None:
     assert '--crops' not in kit.build_parser().format_help()
 
