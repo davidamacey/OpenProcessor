@@ -1,4 +1,4 @@
-"""Run the image-unit scopes (``detect``, ``embed``) over a list of images.
+"""Run the image-unit scopes (``detect``, ``open_vocab``, ``embed``, ``faces``, ``ocr``) over a list of images.
 
 Shared by the in-request path and the queued job, so both execute the
 same code on the same inputs: the stored photos and the items on them are read
@@ -20,6 +20,8 @@ from src.core.logging import get_logger
 from src.db.queries.rerun_locks import count_locked_on_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
+from src.domain.staged_analysis import ANALYSIS_SCOPES
+from src.services.curation.reprocess_analysis import analyse_chunk
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
@@ -47,7 +49,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 """Chunks of a pure ``embed`` pass embedded at once: the next chunk starts on its images while the
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
-IMAGE_SCOPES: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'embed')
+IMAGE_SCOPES: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'embed', 'faces', 'ocr')
 
 
 def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:
@@ -274,6 +276,9 @@ async def process_images(
                     cancelled |= await ov_pass.run_images(
                         service, photos, should_cancel=should_cancel, on_image=_image_done
                     )
+                for analysis in ANALYSIS_SCOPES:
+                    if analysis in scopes:
+                        await analyse_chunk(service, analysis, photos, results[analysis])
                 if gpu is not None and photos:
                     embedding = embed_image_chunk(
                         gpu,

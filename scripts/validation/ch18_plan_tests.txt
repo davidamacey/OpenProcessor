@@ -5,3 +5,4 @@ tests/db/test_graph_trips_plans.py
 tests/db/test_graph_fact_plans.py
 tests/db/test_graph_trigger_plans.py
 tests/db/test_graph_stale_stats_plans.py
+tests/db/test_staged_analysis_plans.py

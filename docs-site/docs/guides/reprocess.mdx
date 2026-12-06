@@ -22,18 +22,24 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   | `region` | item | Machine region boxes |
   | `vlm` | item | The VLM's class answer: the VLM worker selects the item again |
   | `embed` | image | The PE vectors: item crop, whole frame, one per accepted or false-positive region box |
+  | `faces` | image | The faces of the photos of a library whose face analysis is still waiting (a staged ingest on the `tiny` footprint leaves it so) |
+  | `ocr` | image | The whole-photo text of the photos of a library whose text analysis is still waiting |
 
 - **Lock rule.** Only machine output is regenerated. Human and imported labels and boxes are
   never written; a locked item with nothing to regenerate is `locked_skipped`. `detect`
   never writes, replaces or deletes a locked item, and a validated region set (including a
   human "no region visible") is not redone by `region`. `embed` covers locked items too,
   because vectors are derived.
+- **`faces` and `ocr`.** They read only the photos whose analysis is still `pending`, so a photo that already has
+  its faces or text is left alone (counted `already_done`). They run in a library, and `faces` only while face
+  recognition is on. The engine decodes the photo; a photo that already holds faces of the machine keeps them
+  (`faces_kept`).
 - **Region mode.** `redetect` (default) removes unlocked machine boxes, keeps locked ones and
   queues the item as `pending_detection`. `reverify` turns unlocked `rejected` boxes back into
   `proposed` and queues `pending_verification`; a `detected` set cannot be re-verified.
 - **Targets.** Exactly one of `crop_ids`, `image_ids` or `filter`, up to 5000 ids. An empty
   filter is refused.
-- **Sync or job.** `region` and `vlm` run inside the call. `detect` and `embed` run inside the
+- **Sync or job.** `region` and `vlm` run inside the call. `detect`, `embed`, `faces` and `ocr` run inside the
   call for up to `OP_REPROCESS_SYNC_MAX` images (default 20) and as a background job above
   that (202 with `job`). One live job per project; the job is a PostgreSQL row, visible to
   every worker.
@@ -63,6 +69,7 @@ At least one field must be set.
 | `source`, `class_id`, `dataset_split` | Narrow by source, class or split |
 | `all_images` | Every stored image, including those with no item yet (image scopes only) |
 | `open_vocab_status` | Images whose open-vocabulary state is `pending`, `done`, `skipped_gate` or `failed` (same restrictions as `all_images`) |
+| `analysis_pending` | Images whose `faces` or `ocr` analysis is `pending` (same restrictions as `all_images`; `targets.limit` takes the first photos of a backlog) |
 
 The `region` scope needs `region_status`, `missing_status` or a profile selector. A profile
 selector alone selects `detection_failed`, `verify_rejected`, `no_region_box` and

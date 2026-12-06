@@ -65286,6 +65286,17 @@
             "title": "All Images",
             "type": "boolean"
           },
+          "analysis_pending": {
+            "items": {
+              "enum": [
+                "faces",
+                "ocr"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Pending",
+            "type": "array"
+          },
           "audit_outcome": {
             "items": {
               "enum": [
@@ -65981,7 +65992,9 @@
                 "open_vocab",
                 "region",
                 "vlm",
-                "embed"
+                "embed",
+                "faces",
+                "ocr"
               ],
               "type": "string"
             },
@@ -66047,7 +66060,9 @@
                 "open_vocab",
                 "region",
                 "vlm",
-                "embed"
+                "embed",
+                "faces",
+                "ocr"
               ],
               "type": "string"
             },
@@ -66089,7 +66104,9 @@
                 "open_vocab",
                 "region",
                 "vlm",
-                "embed"
+                "embed",
+                "faces",
+                "ocr"
               ],
               "type": "string"
             },
@@ -66164,7 +66181,9 @@
               "open_vocab",
               "region",
               "vlm",
-              "embed"
+              "embed",
+              "faces",
+              "ocr"
             ],
             "title": "Scope",
             "type": "string"

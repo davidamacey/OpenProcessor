@@ -1,0 +1,40 @@
+"""The two analyses a staged ingest leaves for later, and the ledger rows that say so.
+
+A library on the ``tiny`` footprint ingests staged (``OP_STAGED_INGEST``): the engine plan of an ingest holds the
+detector and the library encoder, and the faces and the whole-photo text are not read. The photo's ``face_detector``
+and ``text_reader`` ledger rows are written ``pending`` with the reason :data:`STAGED_REASON`; the ``faces`` and ``ocr``
+scopes of the reprocess read the photos with such a row and write the rows ``done``, ``failed`` or ``skipped`` the way
+an ingest does (``docs/design/deployment_profiles_plan.md`` section 6.3).
+"""
+
+from __future__ import annotations
+
+from typing import Final, Literal, TypeGuard, get_args
+
+
+AnalysisScope = Literal['faces', 'ocr']
+ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
+
+LEDGER_KIND: Final[dict[AnalysisScope, str]] = {'faces': 'face_detector', 'ocr': 'text_reader'}
+"""The analysis-ledger kind of each scope."""
+
+STAGED_REASON: Final = 'staged'
+"""The reason of a ``pending`` row a staged ingest wrote."""
+
+FACES_KEPT_REASON: Final = 'faces_kept'
+"""The reason of a ``skipped`` face row: the photo already holds faces of the machine (a staged refresh keeps the
+old faces), which the face rule of a refresh owns, so the faces scope leaves them as they are."""
+
+
+def is_analysis_scope(name: str) -> TypeGuard[AnalysisScope]:
+    return name in ANALYSIS_SCOPES
+
+
+__all__ = [
+    'ANALYSIS_SCOPES',
+    'FACES_KEPT_REASON',
+    'LEDGER_KIND',
+    'STAGED_REASON',
+    'AnalysisScope',
+    'is_analysis_scope',
+]

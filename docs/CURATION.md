@@ -838,7 +838,7 @@ The layouts the importer detects, how each maps to boxes and the issue codes are
 
 ## Reprocess
 
-Re-run `detect`, `open_vocab`, `region`, `vlm` or `embed` over images, items or a
+Re-run `detect`, `open_vocab`, `region`, `vlm`, `embed`, `faces` or `ocr` over images, items or a
 filter. Dry run by default, and it reports what the lock rule skips.
 [Reprocess](../docs-site/docs/guides/reprocess.mdx).
 

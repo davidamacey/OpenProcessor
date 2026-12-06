@@ -266,14 +266,23 @@ def _text_entry(photo: LibraryPhoto, analyser: int) -> LedgerEntry:
     return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'skipped', 'text_disabled')
 
 
-def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) -> LibraryRows:
+def library_rows(
+    photos: Sequence[LibraryPhoto],
+    analysers: LibraryAnalysers,
+    *,
+    faces_part: bool = True,
+    text_part: bool = True,
+) -> LibraryRows:
     """The rows of the new photos of a library group: one face row and vector per face, the
     whole-photo text lines, and three ledger entries per photo: ``face_detector`` (``done``,
     ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
     ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
     when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
     text reading off): the state the ``text_read`` trigger of a rule waits for, and what tells "no
-    text found" from "text not read" to the meanings' keep-out band."""
+    text found" from "text not read" to the meanings' keep-out band.
+
+    ``faces_part`` and ``text_part`` name the parts this write covers: the reprocess of one of them
+    leaves the other's rows and ledger entries as they are."""
     faces: list[dict[str, Any]] = []
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}
@@ -281,10 +290,11 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
     signals: list[dict[str, Any]] = []
     colours: dict[int, tuple[ColourHit, ...]] = {}
     for photo in photos:
-        rows, vecs = _face_rows(photo, analysers.face)
-        faces += rows
-        vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
-        if photo.answer.text is not None:
+        if faces_part:
+            rows, vecs = _face_rows(photo, analysers.face)
+            faces += rows
+            vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
+        if text_part and photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
         values = photo.answer.signals
         if values is not None or photo.answer.signals_failed:
@@ -300,13 +310,19 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
                 }
             )
             colours[photo.photo_key] = () if values is None else values.colours or ()
-        status = photo.answer.faces_status
-        reason = photo.answer.faces_reason if status == 'failed' else None
-        if status == 'skipped':
-            reason = 'faces_disabled'
-        ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
-        ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
-        ledger.append(_text_entry(photo, analysers.text))
+        if faces_part:
+            status = photo.answer.faces_status
+            reason = photo.answer.faces_reason if status == 'failed' else None
+            if status == 'skipped':
+                reason = 'faces_disabled'
+            ledger.append(
+                LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason)
+            )
+            ledger.append(
+                LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending')
+            )
+        if text_part:
+            ledger.append(_text_entry(photo, analysers.text))
     return LibraryRows(faces, vectors, text, signals, colours, ledger)
 
 
@@ -336,42 +352,14 @@ async def pending_face_work(
     return entries
 
 
-async def store_library(
+async def _store_face_vectors(
     session: AsyncSession,
     project: uuid.UUID,
     lock_key: int,
     face_space: SpaceRow,
-    photos: Sequence[LibraryPhoto],
-    *,
-    replacing: bool = False,
-) -> list[LedgerEntry]:
-    """Write the faces (with their sharpness), face vectors and states, the photos' sharpness and
-    exposure, whole-photo text and search rows of the group's new library photos, in the caller's transaction; the ledger entries for the caller to record.
-
-    The faces of a new photo are new in this transaction, so nothing else holds them; their lock (rank 7, the last) is
-    taken before their state is folded, as :func:`store_face_states` requires. With ``replacing`` (a group holding a
-    refreshed photo) a face the rule matched to an old one keeps its row, state and claims through the upsert and its
-    vector is replaced, not inserted; those faces, and the ones the rule deletes, were locked together in key order
-    before the first write (:func:`~src.services.curation.ingest_refresh.forget_old_faces`), and the lock here only
-    adds the new rows.
-    """
-    if not photos:
-        return []
-    analysers = LibraryAnalysers(
-        await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
-        await photo_text_analyser(session, ocr_spec()),
-        await face_grouping_analyser(session),
-        await signals_analyser(session)
-        if any(p.answer.signals or p.answer.signals_failed for p in photos)
-        else None,
-    )
-    rows = library_rows(photos, analysers)
-    await upsert_results(
-        session,
-        project,
-        [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
-    )
-    await replace_colours(session, project, rows.colours)
+    rows: LibraryRows,
+    replacing: bool,
+) -> None:
     keys = await face_keys_by_id(session, project, [to_wire(face_id) for face_id in rows.vectors])
     write_face_vectors = replace_vectors if replacing else insert_vectors
     await write_face_vectors(
@@ -384,6 +372,49 @@ async def store_library(
     face_keys = sorted(keys.values())
     await lock_faces(session, face_keys)
     await store_face_states(session, project, face_keys)
+
+
+async def store_library(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    face_space: SpaceRow,
+    photos: Sequence[LibraryPhoto],
+    *,
+    replacing: bool = False,
+    faces_part: bool = True,
+    text_part: bool = True,
+) -> list[LedgerEntry]:
+    """Write the faces (with their sharpness), face vectors and states, the photos' sharpness and
+    exposure, whole-photo text and search rows of the group's new library photos, in the caller's transaction; the ledger entries for the caller to record.
+
+    The faces of a new photo are new in this transaction, so nothing else holds them; their lock (rank 7, the last) is
+    taken before their state is folded, as :func:`store_face_states` requires. With ``replacing`` (a group holding a
+    refreshed photo) a face the rule matched to an old one keeps its row, state and claims through the upsert and its
+    vector is replaced, not inserted; those faces, and the ones the rule deletes, were locked together in key order
+    before the first write (:func:`~src.services.curation.ingest_refresh.forget_old_faces`), and the lock here only
+    adds the new rows. With ``faces_part`` or ``text_part`` false the write leaves that part's rows and ledger
+    entries alone (the ``faces`` and ``ocr`` scopes of the reprocess each write their own part).
+    """
+    if not photos:
+        return []
+    analysers = LibraryAnalysers(
+        await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
+        await photo_text_analyser(session, ocr_spec()),
+        await face_grouping_analyser(session),
+        await signals_analyser(session)
+        if any(p.answer.signals or p.answer.signals_failed for p in photos)
+        else None,
+    )
+    rows = library_rows(photos, analysers, faces_part=faces_part, text_part=text_part)
+    await upsert_results(
+        session,
+        project,
+        [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
+    )
+    await replace_colours(session, project, rows.colours)
+    if faces_part:
+        await _store_face_vectors(session, project, lock_key, face_space, rows, replacing)
     if rows.text:
         await put_photo_text(session, project, analysers.text, rows.text)
     await refresh_search_copy(session, [p.photo_key for p in photos])
