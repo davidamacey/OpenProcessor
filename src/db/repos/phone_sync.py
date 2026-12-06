@@ -65,6 +65,10 @@ class Horizon:
 class Checkpoint:
     kind: int
     position: tuple[int, int, int]
+    chain_floor: int
+    """The library's floor when the device's chain of acks for this kind began (0 before any prune). A chain
+    that began at the current floor read from nothing after the prune, so it missed no pruned tombstone even when
+    its rows are older than the floor."""
 
 
 @dataclass(frozen=True)
@@ -143,21 +147,26 @@ async def floor(session: AsyncSession, project: uuid.UUID) -> int:
 # --- S5: a device's checkpoints ----------------------------------------------------------------------
 
 S5_READ: Final = (
-    'SELECT kind, ack_xid::text AS ack_xid, ack_key1, ack_key2 FROM phone_sync_checkpoints '
+    'SELECT kind, ack_xid::text AS ack_xid, ack_key1, ack_key2, chain_floor::text AS chain_floor '
+    'FROM phone_sync_checkpoints '
     'WHERE device_key = :device ORDER BY kind'
 )
 S5_UPSERT: Final = (
-    'INSERT INTO phone_sync_checkpoints AS c (device_key, project_id, kind, ack_xid, ack_key1, ack_key2) '
-    'VALUES (:device, :project, :kind, CAST(:xid AS xid8), :key1, :key2) '
+    'INSERT INTO phone_sync_checkpoints AS c '
+    '(device_key, project_id, kind, ack_xid, ack_key1, ack_key2, chain_floor) '
+    'VALUES (:device, :project, :kind, CAST(:xid AS xid8), :key1, :key2, '
+    "COALESCE((SELECT f.pruned_below FROM phone_sync_floors f WHERE f.project_id = :project), '0'::xid8)) "
     'ON CONFLICT (device_key, kind) DO UPDATE SET ack_xid = EXCLUDED.ack_xid, '
     'ack_key1 = EXCLUDED.ack_key1, ack_key2 = EXCLUDED.ack_key2, updated_at = now() '
     'WHERE (c.ack_xid, c.ack_key1, c.ack_key2) < (EXCLUDED.ack_xid, EXCLUDED.ack_key1, EXCLUDED.ack_key2) '
-    'AND c.ack_xid >= COALESCE((SELECT f.pruned_below FROM phone_sync_floors f '
-    "WHERE f.project_id = :project), '0'::xid8)"
+    'AND (c.ack_xid >= EXCLUDED.chain_floor OR c.chain_floor >= EXCLUDED.chain_floor)'
 )
-"""Forward only: a smaller or equal ack changes nothing (a replay is a no-op), and a checkpoint below the
-library's floor is never moved, so the next stream still resets a device that may have missed a pruned
-tombstone. A new checkpoint is stored as given: one below the floor resets the next stream."""
+"""Forward only: a smaller or equal ack changes nothing (a replay is a no-op). A new checkpoint is stored as
+given and remembers the floor it began under (``EXCLUDED.chain_floor`` is the floor this statement read). A
+checkpoint below the library's floor moves only when its chain began at that floor: the device read from
+nothing after the prune, and the rows it acks are older than the floor without it having missed a tombstone.
+A chain that began under a lower floor is never moved, so the next stream still resets a device that may have
+missed a pruned tombstone, and a stream that was already running when the batch committed cannot hide the gap."""
 S5_DROP: Final = (
     'DELETE FROM phone_sync_checkpoints WHERE device_key = :device AND kind = ANY(:kinds)'
 )
@@ -167,7 +176,12 @@ S5_DROP_ALL: Final = 'DELETE FROM phone_sync_checkpoints WHERE device_key = :dev
 async def checkpoints(session: AsyncSession, device_key: int) -> list[Checkpoint]:
     rows = await session.execute(text(S5_READ), {'device': device_key})
     return [
-        Checkpoint(int(r.kind), (int(r.ack_xid), int(r.ack_key1), int(r.ack_key2))) for r in rows
+        Checkpoint(
+            int(r.kind),
+            (int(r.ack_xid), int(r.ack_key1), int(r.ack_key2)),
+            int(r.chain_floor),
+        )
+        for r in rows
     ]
 
 
@@ -555,10 +569,8 @@ SETTLE_MARKS: Final = (
     'UPDATE phone_sync_marks SET sync_xid = CAST(:settled AS xid8) '
     'WHERE sync_xid >= CAST(:settled AS xid8)'
 )
-SETTLE_CHECKPOINTS: Final = (
-    "UPDATE phone_sync_checkpoints SET ack_xid = '0'::xid8, ack_key1 = 0, ack_key2 = 0"
-)
-"""Every checkpoint goes below every floor: the restored library is not the one any phone acked."""
+SETTLE_CHECKPOINTS: Final = "UPDATE phone_sync_checkpoints SET ack_xid = '0'::xid8, ack_key1 = 0, ack_key2 = 0, chain_floor = '0'::xid8"
+"""Every checkpoint goes below every floor, its chain too: the restored library is not the one any phone acked."""
 SETTLE_FLOORS: Final = (
     'INSERT INTO phone_sync_floors AS f (project_id, pruned_below) '  # nosec B608  constant fragments; values are bound
     f"SELECT id, CAST(:settled AS xid8) FROM projects WHERE kind = '{LIBRARY}' "

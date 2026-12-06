@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0062_reindex_relist_index'
+HEAD = '0063_phone_chain_floor'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.

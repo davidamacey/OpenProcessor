@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import _phone_chain_floor_plan as chain_floor
 import pytest
 from _phone_plan import COLUMNS
 from _storage_render import _render, create_table_columns, create_tables, statements
@@ -75,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_read_against_and_is_the_one_head
     }
     assert module.down_revision == BASE_HEAD
     assert module.down_revision in named
-    assert code_head() == '0062_reindex_relist_index'  # the catch-up of installs follows it
+    assert code_head() == '0063_phone_chain_floor'  # the catch-up of installs follows it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -89,7 +90,8 @@ def test_the_five_tables_are_created_in_order_with_the_planned_columns_and_keys(
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        later = chain_floor.ADDED_COLUMNS.get(table, ())  # revision 0063 appends to the checkpoints
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
 
 
 def test_a_device_is_one_per_library_and_device_id_and_names_a_closed_platform() -> None:

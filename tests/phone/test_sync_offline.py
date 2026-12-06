@@ -287,10 +287,10 @@ def test_an_album_a_hide_rule_names_or_that_is_hidden_is_a_delete_line() -> None
 # --- resets and the completion ack (INTERFACE section 5 items 2 and 4; fact 4) -----------------------
 
 
-def _checkpoint(kind: int, xid: int) -> Any:
+def _checkpoint(kind: int, xid: int, chain_floor: int = 0) -> Any:
     from src.db.repos.phone_sync import Checkpoint
 
-    return Checkpoint(kind, (xid, 0, 0))
+    return Checkpoint(kind, (xid, 0, 0), chain_floor)
 
 
 def test_the_reset_cases_and_a_caught_up_device_that_is_not_one() -> None:
@@ -305,6 +305,21 @@ def test_the_reset_cases_and_a_caught_up_device_that_is_not_one() -> None:
     # a device that completed a stream acked that stream's horizon; a later floor is at most a horizon
     assert feed.reset_reason(False, [_checkpoint(1, 400)], horizon, 400) is None
     assert feed.reset_reason(False, [], horizon, 400) is None
+
+
+def test_a_checkpoint_of_a_device_that_started_over_under_the_floor_is_not_below_it() -> None:
+    """A device that began from nothing after the prune acks rows whose transactions are older than the floor;
+    those tombstones were gone before it began, so it missed none. Only a chain that began under a lower floor can
+    have missed a pruned tombstone."""
+    from src.db.repos.phone_sync import Horizon
+    from src.services.phone import feed
+
+    horizon = Horizon(500, 520)
+    assert feed.reset_reason(False, [_checkpoint(1, 99, chain_floor=100)], horizon, 100) is None
+    assert feed.reset_reason(False, [_checkpoint(1, 99, chain_floor=60)], horizon, 100) == 'pruned'
+    assert feed.reset_reason(False, [_checkpoint(1, 99, chain_floor=0)], horizon, 100) == 'pruned'
+    both = [_checkpoint(1, 99, chain_floor=100), _checkpoint(2, 99, chain_floor=60)]
+    assert feed.reset_reason(False, both, horizon, 100) == 'pruned'
 
 
 def test_the_complete_line_acks_every_kind_at_the_horizon() -> None:
