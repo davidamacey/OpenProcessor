@@ -21,6 +21,8 @@ merged its ``public_origin`` replaces :func:`_public_origin` (one reader of that
 
 from __future__ import annotations
 
+import base64
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
@@ -47,6 +49,7 @@ UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 HINTS_VAR: Final = 'OP_PHONE_HINTS'
 TITLE_DRAFTS_VAR: Final = 'OP_PHONE_TITLE_DRAFTS'
 LOCAL_CA_VAR: Final = 'OP_TLS_LOCAL_CA'
+LOCAL_CA_PIN_VAR: Final = 'OP_TLS_PIN_SHA256'
 LOCAL_CA_PATH: Final = '/trust/ca.pem'
 """Where the web app's nginx serves the public certificate of the install's own authority."""
 DEFAULT_UPLOAD_EXPIRE_HOURS: Final = 72
@@ -74,6 +77,20 @@ def hints_enabled() -> bool:
 def title_drafts_enabled() -> bool:
     """Whether the server takes title drafts from phones (default off)."""
     return env_bool(TITLE_DRAFTS_VAR, False)
+
+
+def local_ca_pin() -> str | None:
+    """``OP_TLS_PIN_SHA256``: the base64 of a 32-byte SHA-256, or ``None`` when unset or empty."""
+    raw = env_optional_str(LOCAL_CA_PIN_VAR)
+    if raw is None:
+        return None
+    try:
+        digest = base64.b64decode(raw, validate=True)
+    except ValueError as exc:
+        raise EnvError(LOCAL_CA_PIN_VAR, raw, 'expected the base64 of a SHA-256') from exc
+    if len(digest) != hashlib.sha256().digest_size:
+        raise EnvError(LOCAL_CA_PIN_VAR, raw, 'expected the base64 of a 32-byte SHA-256')
+    return raw
 
 
 def upload_max_bytes() -> int:
@@ -143,6 +160,9 @@ class PhoneSettings:
     local_ca: bool
     """Whether the certificate is signed by the install's own authority (``OP_TLS_LOCAL_CA``, written by the
     installer): a phone must then trust that authority once."""
+    pin: str | None
+    """The base64 SHA-256 of the served certificate's public key (``OP_TLS_PIN_SHA256``, written with
+    ``OP_TLS_LOCAL_CA``): the code carries it so a phone trusts this server with nothing installed."""
 
     @classmethod
     def from_env(cls) -> Self:
@@ -151,6 +171,7 @@ class PhoneSettings:
         ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL``, ``PHONE_UPLOAD_PORT``,
         ``OP_PHONE_HINTS``, ``OP_PHONE_TITLE_DRAFTS`` and ``OP_TLS_LOCAL_CA``."""
         public = _public_origin()
+        local_ca = env_bool(LOCAL_CA_VAR, False)
         server = (
             f'http://{LOOPBACK}:{cropwright_port()}'
             if public is None
@@ -166,7 +187,8 @@ class PhoneSettings:
             upload_base_url=_upload_origin(public) + UPLOAD_PATH,
             hints=hints_enabled(),
             title_drafts=title_drafts_enabled(),
-            local_ca=env_bool(LOCAL_CA_VAR, False),
+            local_ca=local_ca,
+            pin=local_ca_pin() if local_ca else None,
         )
 
 

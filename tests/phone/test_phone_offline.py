@@ -8,6 +8,7 @@ carries the real router, the project bound by a dependency and the credential by
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import uuid
 from collections.abc import Sequence
@@ -773,6 +774,9 @@ def test_no_range_header_sends_the_whole_file(client: TestClient) -> None:
     assert answered.headers['accept-ranges'] == 'bytes'
 
 
+PIN = base64.b64encode(bytes(range(32))).decode()
+
+
 # --- the phone's configuration, the connect code and the import kind ---------------------------------------
 
 
@@ -840,6 +844,7 @@ def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(
         'server_url': 'https://photos.example.org:8443',
         'library': 'holiday',
         'local_ca': None,
+        'pin': None,
     }
 
 
@@ -848,8 +853,10 @@ def test_a_local_ca_install_serves_the_certificate_address_and_the_steps_of_each
 ) -> None:
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://192.0.2.20:5185')
     monkeypatch.setenv('OP_TLS_LOCAL_CA', 'true')
+    monkeypatch.setenv('OP_TLS_PIN_SHA256', PIN)
     body = served.get('/library/phone/connect', headers={'Host': 'proxy.internal'}).json()
     assert body['server_url'] == 'https://192.0.2.20:5185'
+    assert body['pin'] == PIN
     assert body['local_ca'] == {
         'ca_url': 'https://192.0.2.20:5185/trust/ca.pem',
         'title': words.LOCAL_CA_TITLE,
@@ -857,6 +864,30 @@ def test_a_local_ca_install_serves_the_certificate_address_and_the_steps_of_each
         'ios_steps': list(words.LOCAL_CA_IOS_STEPS),
         'android_steps': list(words.LOCAL_CA_ANDROID_STEPS),
     }
+
+
+def test_a_pin_is_served_only_while_the_install_uses_its_own_authority(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://192.0.2.20:5185')
+    monkeypatch.setenv('OP_TLS_PIN_SHA256', PIN)
+    monkeypatch.delenv('OP_TLS_LOCAL_CA', raising=False)
+    assert (
+        served.get('/library/phone/connect').json()['pin'] is None
+    )  # a system-trusted certificate needs none
+    monkeypatch.setenv('OP_TLS_LOCAL_CA', 'true')
+    monkeypatch.setenv('OP_TLS_PIN_SHA256', '')
+    assert served.get('/library/phone/connect').json()['pin'] is None
+
+
+@pytest.mark.parametrize('bad', ['not base64!', 'AAAA', base64.b64encode(b'x' * 31).decode()])
+def test_a_pin_that_is_not_a_sha256_is_refused_at_the_setting(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    monkeypatch.setenv('OP_TLS_LOCAL_CA', 'true')
+    monkeypatch.setenv('OP_TLS_PIN_SHA256', bad)
+    with pytest.raises(EnvError):
+        PhoneSettings.from_env()
 
 
 def test_the_local_ca_steps_name_the_menus_apple_documents() -> None:

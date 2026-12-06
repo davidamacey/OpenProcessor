@@ -491,10 +491,10 @@ class LocalCaHelp(LibraryResponse):
 
 class PhoneConnect(LibraryResponse):
     """``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it. The code
-    carries ``server_url`` and ``library`` only; ``local_ca`` is for the page."""
+    carries ``server_url``, ``library`` and, when set, ``pin``; ``local_ca`` is for the page."""
 
     model_config = example(
-        server_url='https://photos.example.org', library='holiday', local_ca=None
+        server_url='https://photos.example.org', library='holiday', local_ca=None, pin=None
     )
 
     server_url: str
@@ -502,6 +502,12 @@ class PhoneConnect(LibraryResponse):
     local_ca: LocalCaHelp | None = Field(
         description="Set when the install's certificate is signed by its own authority, which a phone "
         'must trust once (`OP_TLS_LOCAL_CA`); null otherwise.'
+    )
+    pin: str | None = Field(
+        description='The base64 SHA-256 of the public key of the certificate the web app serves '
+        '(`OP_TLS_PIN_SHA256`), set while the install uses its own authority: the app that scans the '
+        "code trusts exactly this key for this server. Null when the phone's system trusts the "
+        'certificate.'
     )
 
 

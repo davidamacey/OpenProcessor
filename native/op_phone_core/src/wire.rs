@@ -511,6 +511,9 @@ pub struct PhoneConnect {
     pub server_url: String,
     /// The library slug.
     pub library: String,
+    /// The base64 SHA-256 of the public key of the certificate the web app serves; present while the
+    /// install uses its own certificate authority, so the app trusts exactly this key for this server.
+    pub pin: Option<String>,
 }
 
 /// The answer of the web page's device-connect call: where the page sends the person.

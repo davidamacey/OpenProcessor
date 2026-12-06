@@ -2996,6 +2996,7 @@ export interface PhoneConnect {
   server_url: string;
   library: string;
   local_ca: LocalCaHelp | null;
+  pin: string | null;
 }
 
 export interface PhoneDevice {

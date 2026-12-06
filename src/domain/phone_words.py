@@ -58,11 +58,11 @@ FORGET_BODY: Final = (
 )
 CONNECT_HELP: Final = 'Open the Cropwright app on your iPhone and scan this code'
 CONNECT_COPY_HELP: Final = 'Or type the address and library in the app'
-LOCAL_CA_TITLE: Final = 'Trust this server on the phone first'
+LOCAL_CA_TITLE: Final = 'Remove the certificate warning on the phone (optional)'
 LOCAL_CA_INTRO: Final = (
-    'This server has its own certificate authority, which a phone does not know yet, so the app '
-    'cannot connect until you trust it once. Scan this code with the phone camera or open the '
-    'link in the phone browser.'
+    'Scanning the connect code is all the app needs. The phone browser that opens for sign-in does not '
+    "know this server's certificate and warns once: choose to continue to the page. To stop the "
+    'warning, trust the certificate on the phone: scan this code with the phone camera or open the link.'
 )
 # iPhone: the profile download and the separate full-trust switch of Apple's "Trust manually installed
 # certificate profiles" (https://support.apple.com/en-us/102390).

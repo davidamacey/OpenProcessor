@@ -56,4 +56,6 @@ def phone_connect(settings: PhoneSettings, library: str) -> PhoneConnect:
         if settings.local_ca
         else None
     )
-    return PhoneConnect(server_url=settings.server_url, library=library, local_ca=help_)
+    return PhoneConnect(
+        server_url=settings.server_url, library=library, local_ca=help_, pin=settings.pin
+    )
