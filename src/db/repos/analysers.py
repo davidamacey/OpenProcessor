@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from cachetools import LRUCache
 from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -45,6 +46,36 @@ def config_sha256(params: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode('ascii')).hexdigest()
 
 
+_ANALYSER_IDS: LRUCache[tuple[str, str, str, str, str], int] = LRUCache(maxsize=4096)
+"""Process cache of committed analyser ids by (database, kind, name, version, ``config_sha256``).
+
+Rows are immutable and never deleted, so a committed id stays right for the life of the database; the
+cache is a memo of that fact, not a second source of truth, and every process fills its own. An id a
+transaction created itself is not cached until a later transaction reads it back committed."""
+
+_CREATED_HERE = 'analysers_created_here'
+"""``Session.info`` key of the identities this transaction inserted: uncommitted, so a rollback would
+leave a cached id naming no row."""
+
+
+def _database_of(session: AsyncSession) -> str:
+    return session.get_bind().engine.url.render_as_string(hide_password=True)
+
+
+async def _analyser_id(session: AsyncSession, identity: Mapping[str, Any]) -> int | None:
+    found = (
+        await session.execute(
+            select(Analyser.analyser_id).where(
+                Analyser.kind == identity['kind'],
+                Analyser.name == identity['name'],
+                Analyser.version == identity['version'],
+                Analyser.config_sha256 == identity['config_sha256'],
+            )
+        )
+    ).scalar_one_or_none()
+    return None if found is None else int(found)
+
+
 async def get_or_create_analyser(
     session: AsyncSession,
     *,
@@ -56,40 +87,42 @@ async def get_or_create_analyser(
 ) -> int:
     """The ``analyser_id`` of (kind, name, version, configuration), created when absent.
 
-    ``ON CONFLICT DO NOTHING`` waits for a concurrent transaction that inserted the same identity
-    to commit or abort, so the select that follows sees its row
+    A process that has read the id committed answers from memory. Otherwise one ``SELECT`` finds it;
+    only a miss inserts, so a hit burns no identity value (an ``INSERT ... ON CONFLICT DO NOTHING``
+    takes one even when it conflicts). That insert still waits for a concurrent transaction that
+    inserted the same identity to commit or abort, so the select that follows sees its row
     (https://www.postgresql.org/docs/18/sql-insert.html, "ON CONFLICT Clause"; READ COMMITTED takes
     a new snapshot per statement).
     """
     digest = config_sha256(params)
-    values = {
-        'kind': kind,
-        'name': name,
-        'version': version,
-        'config_sha256': digest,
-        'config_ref': dict(config_ref or {}),
-    }
-    inserted = await session.execute(
-        pg_insert(Analyser)
-        .values(values)
-        .on_conflict_do_nothing(constraint='uq_analysers_identity')
-        .returning(Analyser.analyser_id)
+    identity = {'kind': kind, 'name': name, 'version': version, 'config_sha256': digest}
+    key = (_database_of(session), kind, name, version, digest)
+    known = _ANALYSER_IDS.get(key)
+    if known is not None:
+        return known
+    created: set[tuple[str, str, str, str, str]] = session.sync_session.info.setdefault(
+        _CREATED_HERE, set()
     )
-    found = inserted.scalar_one_or_none()
-    if found is not None:
-        return int(found)
-    return int(
-        (
+    found = await _analyser_id(session, identity)
+    if found is None:
+        inserted = (
             await session.execute(
-                select(Analyser.analyser_id).where(
-                    Analyser.kind == kind,
-                    Analyser.name == name,
-                    Analyser.version == version,
-                    Analyser.config_sha256 == digest,
-                )
+                pg_insert(Analyser)
+                .values({**identity, 'config_ref': dict(config_ref or {})})
+                .on_conflict_do_nothing(constraint='uq_analysers_identity')
+                .returning(Analyser.analyser_id)
             )
-        ).scalar_one()
-    )
+        ).scalar_one_or_none()
+        if inserted is not None:
+            created.add(key)
+            return int(inserted)
+        found = await _analyser_id(session, identity)
+    if found is None:
+        msg = f'analyser {kind}/{name}/{version} conflicted on insert but is not readable'
+        raise RuntimeError(msg)
+    if key not in created:
+        _ANALYSER_IDS[key] = found
+    return found
 
 
 _DETECTOR_IDS = text(

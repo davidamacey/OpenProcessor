@@ -111,3 +111,26 @@ def test_the_town_and_shape_rows_the_loader_reads_are_the_columns_the_repository
     assert shapes_bound['ids'] == [PORTUGAL]
     assert shapes_bound['codes'] == ['PT']
     assert shapes_bound['versions'] == [towns[0].version]
+
+
+def test_the_town_upsert_writes_a_row_only_when_a_column_differs() -> None:
+    """A reload of the same data set must not rewrite 227k unchanged towns (1.36M updates and 826 MB of
+    WAL over two days, audit 2026-12-05): the ``DO UPDATE`` carries a ``WHERE ... IS DISTINCT FROM`` over
+    every column it sets, so a row that is already equal is neither updated nor logged."""
+    import re
+
+    from src.db.models.library import GeoPlace
+
+    sql = re.sub(r'\s+', ' ', repo._UPSERT_GEO.text)
+    set_part, _, guard = sql.partition(' WHERE ')
+    assert guard, 'the DO UPDATE has no WHERE guard'
+    columns = [c.name for c in GeoPlace.__table__.columns if c.name != 'geonames_id']
+    assert sorted(re.findall(r'(\w+) = excluded\.\1', set_part)) == sorted(columns)
+    match = re.fullmatch(r'\(([^)]*)\) IS DISTINCT FROM \(([^)]*)\)', guard.strip())
+    assert match, guard
+    assert sorted(
+        c.strip().removeprefix('geo_places.') for c in match.group(1).split(',')
+    ) == sorted(columns)
+    assert sorted(c.strip().removeprefix('excluded.') for c in match.group(2).split(',')) == sorted(
+        columns
+    )

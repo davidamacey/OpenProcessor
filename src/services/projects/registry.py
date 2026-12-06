@@ -4,6 +4,13 @@ The source of truth is Postgres (``projects``, ``project_slugs``). A poll reads
 one integer, ``deployment_counters('projects_revision')``, and loads every project only when it
 moved; a status that ends on its own (``building``, ``deleting``) is re-read by slug before a caller
 acts on it. The polls use the one-connection poll engine, so they never queue behind requests.
+
+The process registry (:func:`get_project_registry`) reads the revision at most once per
+:data:`FRESH_WINDOW_SECONDS`, however many requests or worker cycles ask: a bind is never more than that
+stale (the bound the config store already keeps, ``ConfigStore.ensure_fresh``). An unknown slug, a
+transitional status and :meth:`refresh_strict` skip the window, so a project another process just created
+is found at once and a project being deleted is confirmed against its row. A registry built with no window
+(the default) reads on every call.
 """
 
 from __future__ import annotations
@@ -73,6 +80,11 @@ _REFRESH_FAILURE_BACKOFF_SECONDS = 5.0
 
 # What an unreachable database raises: a refused or dropped connection, a timeout, an exhausted pool.
 # Anything else (``actor_not_set`` from ``op_bind_scope``, a bad row, a bug) is not an outage and raises.
+FRESH_WINDOW_SECONDS = 1.0
+"""How old the last successful revision read may be before :meth:`ProjectRegistry.ensure_fresh` reads again
+in the process registry. Idle worker loops asked every 50 ms (24M revision reads in 2.3 days, audit
+2026-12-05); the window caps each process at one read a second."""
+
 _UNREACHABLE = (OperationalError, InterfaceError, PoolTimeoutError, OSError)
 
 # Statuses that end on their own; a snapshot saying one is re-read by slug.
@@ -87,8 +99,10 @@ class ProjectRegistry:
     A registry that was never read knows no project at all, so every bind 404s rather than
     guessing."""
 
-    def __init__(self, source: ProjectSource | None = None) -> None:
+    def __init__(self, source: ProjectSource | None = None, *, fresh_window_s: float = 0.0) -> None:
         self._source: ProjectSource = source if source is not None else PostgresProjectSource()
+        self._fresh_window_s = fresh_window_s
+        self._read_at = float('-inf')
         self._by_slug: dict[str, ProjectRecord] = {}
         self._retired: frozenset[str] = frozenset()
         self._revision: int = -1
@@ -130,8 +144,14 @@ class ProjectRegistry:
     async def ensure_fresh(self) -> None:
         """Poll the revision; reload every project only when it moved.
 
-        An unreachable database keeps the last snapshot (logged, retried after a short backoff);
-        an unknown slug still 404s, so nothing fails open. Any other error raises."""
+        A registry with a freshness window skips the poll while the last successful one is younger
+        than the window. An unreachable database keeps the last snapshot (logged, retried after a
+        short backoff); an unknown slug still 404s, so nothing fails open. Any other error raises."""
+        if self._failed_at is None and time.monotonic() - self._read_at < self._fresh_window_s:
+            return
+        await self._poll()
+
+    async def _poll(self) -> None:
         if (
             self._failed_at is not None
             and time.monotonic() - self._failed_at < _REFRESH_FAILURE_BACKOFF_SECONDS
@@ -145,6 +165,7 @@ class ProjectRegistry:
                         await self._refresh(current_revision)
             self._failed_at = None
             self._refreshed = True
+            self._read_at = time.monotonic()
         except _UNREACHABLE as exc:
             self._failed_at = time.monotonic()
             logger.warning('project_registry_refresh_failed', error=str(exc))
@@ -153,8 +174,13 @@ class ProjectRegistry:
         """The one status read for a slug: every route guard and ``GET /projects/{slug}`` call
         this, so they cannot disagree. A transitional status is confirmed against the row before
         a caller acts on it."""
+        read_at = self._read_at
         await self.ensure_fresh()
         record = self._by_slug.get(slug)
+        if record is None and self._read_at == read_at and self._fresh_window_s > 0:
+            # a project another process created inside the window: read the revision now
+            await self._poll()
+            record = self._by_slug.get(slug)
         if record is None or record.status not in _TRANSITIONAL_STATUSES:
             return record
         try:
@@ -175,6 +201,7 @@ class ProjectRegistry:
             await self._refresh(await asyncio.to_thread(self._source.read_revision))
         self._failed_at = None
         self._refreshed = True
+        self._read_at = time.monotonic()
 
     async def _refresh(self, current_revision: int) -> None:
         records, retired = await asyncio.to_thread(self._source.read_all)
@@ -197,7 +224,7 @@ def get_project_registry() -> ProjectRegistry:
     """Process-wide registry singleton, built on first use so tests can swap it first."""
     global _REGISTRY  # noqa: PLW0603 - lazily-built module singleton
     if _REGISTRY is None:
-        _REGISTRY = ProjectRegistry()
+        _REGISTRY = ProjectRegistry(fresh_window_s=FRESH_WINDOW_SECONDS)
     return _REGISTRY
 
 

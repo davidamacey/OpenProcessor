@@ -109,9 +109,10 @@ def test_lock_original_hashes_is_one_sorted_statement_of_class_33() -> None:
 
 
 def test_renditions_analyser_names_the_engine_table_of_renditions() -> None:
-    session = FakeSession(FakeResult([7]))
+    analysers._ANALYSER_IDS.clear()
+    session = FakeSession(FakeResult(), FakeResult([7]))  # the select misses, the insert returns 7
     assert asyncio.run(analysers.renditions_analyser(session)) == 7
-    values = session.calls[0][0].compile().params
+    values = session.calls[1][0].compile().params
     assert values['kind'] == 'renditions'
     assert values['name'] == 'frame_engine_renditions'
     assert values['version'] == str(PROTOCOL_VERSION)

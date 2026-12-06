@@ -582,15 +582,29 @@ def test_a_configuration_hashes_the_same_in_any_key_order() -> None:
 
 
 def test_an_existing_analyser_is_found_not_duplicated() -> None:
-    session = FakeSession(FakeResult([]), FakeResult([7]))
+    analysers._ANALYSER_IDS.clear()
+    session = FakeSession(FakeResult([7]))
     got = run(
         analysers.get_or_create_analyser(
             session, kind='vlm', name='m@1', version='1', params={'a': 1}
         )
     )
     assert got == 7
-    assert 'ON CONFLICT ON CONSTRAINT uq_analysers_identity DO NOTHING' in session.sql(0)
-    assert 'WHERE analysers.kind' in session.sql(1)
+    assert len(session.calls) == 1
+    assert 'WHERE analysers.kind' in session.sql(0)
+
+
+def test_an_analyser_a_concurrent_transaction_inserted_is_read_after_the_conflict() -> None:
+    analysers._ANALYSER_IDS.clear()
+    session = FakeSession(FakeResult([]), FakeResult([]), FakeResult([7]))
+    got = run(
+        analysers.get_or_create_analyser(
+            session, kind='vlm', name='m@2', version='1', params={'a': 1}
+        )
+    )
+    assert got == 7
+    assert 'ON CONFLICT ON CONSTRAINT uq_analysers_identity DO NOTHING' in session.sql(1)
+    assert 'WHERE analysers.kind' in session.sql(2)
 
 
 def test_the_work_list_is_an_equality_on_the_current_analyser() -> None:

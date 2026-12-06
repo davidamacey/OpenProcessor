@@ -267,9 +267,10 @@ def test_a_failed_signals_branch_keeps_the_faces_and_the_text() -> None:
 
 
 def test_the_signals_analyser_is_the_engine_protocol_with_r5s_constants() -> None:
-    session = FakeSession(FakeResult([9]))
+    analysers._ANALYSER_IDS.clear()
+    session = FakeSession(FakeResult(), FakeResult([9]))  # the select misses, the insert returns 9
     assert asyncio.run(analysers.signals_analyser(session))  # type: ignore[arg-type]  # a recording session == 9
-    values = session.calls[0][0].compile().params
+    values = session.calls[1][0].compile().params
     assert (values['kind'], values['name']) == ('signals', 'frame_engine_signals')
     assert values['version'] == str(PROTOCOL_VERSION)
     assert values['config_sha256'] == analysers.config_sha256(
