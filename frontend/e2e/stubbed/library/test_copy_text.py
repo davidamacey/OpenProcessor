@@ -130,13 +130,14 @@ def test_while_the_lines_load_the_layer_says_so(stub, page, app_url):
     stub.assert_fail_closed()
 
 
-def test_on_a_phone_the_menu_holds_select_text(stub, page, app_url):
+def test_on_a_phone_select_text_is_in_the_bar_not_only_in_a_menu(stub, page, app_url):
     _open(stub, page, app_url, viewport=NARROW)
-    expect(page.get_by_test_id('viewer-text')).to_be_hidden()
-    page.get_by_test_id('viewer-more').click()
-    page.get_by_role('menuitem', name='Select text').click()
+    button = page.get_by_test_id('viewer-text')
+    expect(button).to_be_visible()
+    expect(page.get_by_role('menuitem', name='Select text')).to_have_count(0)
+    button.click()
     expect(page.get_by_test_id('text-line').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    page.get_by_test_id('viewer-more').click()
-    expect(page.get_by_role('menuitem', name='Stop selecting text')).to_be_visible()
+    expect(button).to_have_attribute('aria-pressed', 'true')
+    expect(button).to_have_accessible_name('Stop selecting text')
     stub.assert_fail_closed()

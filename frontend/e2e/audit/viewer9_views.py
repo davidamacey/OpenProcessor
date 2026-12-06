@@ -88,7 +88,7 @@ def build() -> list[Any]:
 
     def text_on(shows: str = 'text-layer') -> Callable[[Any], None]:
         def run(page: Any) -> None:
-            toolbar_act(page, 'viewer-text', 'Select text')
+            page.get_by_test_id('viewer-text').click()
             page.locator(f'[data-testid={shows}]').first.wait_for(state='visible', timeout=timeout)
 
         return run
