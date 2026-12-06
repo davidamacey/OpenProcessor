@@ -163,6 +163,7 @@ def test_each_job_state_reads_as_its_answer_state() -> None:
         'filter': {},
         'unsure': True,
         'note': None,
+        'language': 'en',
     }
     assert ask._state_of(row(job_states.QUEUED))[0] == 'running'
     assert ask._state_of(row(job_states.RUNNING))[0] == 'running'
