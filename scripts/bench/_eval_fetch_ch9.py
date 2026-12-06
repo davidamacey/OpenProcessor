@@ -355,7 +355,13 @@ def commons_category(fet: Fetcher, category: str) -> dict[str, Any]:
 
 def commons_download(fet: Fetcher, f: CommonsFile, folder: str) -> dict[str, Any]:
     name = re.sub(r'[^\w.\-]+', '_', f.title.removeprefix('File:'))
-    got = fet.download(f.url, folder, name)
+    have = fet.tree.under(folder, name)
+    # Commons answers 429 to a long run: a file already whole (the size the listing gives) is kept, so
+    # the rerun fetches only what the last one did not get.
+    if have.is_file() and have.stat().st_size == f.size:
+        got = Downloaded(have, hashlib.sha256(have.read_bytes()).hexdigest(), f.size)
+    else:
+        got = fet.download(f.url, folder, name)
     return row_source(Source(f'commons-{name}', f.page, f.licence, f'author: {f.author}'), got)
 
 
