@@ -2,8 +2,8 @@
 
 Pages read: ffmpeg "-ss position (input/output)" (before ``-i`` the input is seeked and, when transcoding, the
 extra stretch up to the position is decoded and discarded, so the cut is frame-accurate), "-t" (on the output it
-stops after the duration), the mov muxer's ``+faststart``; the encoders are the render's (``HARDWARE_ARGS``,
-``CPU_ARGS``). The jobs table read and the plan of its statement are the wave run.
+stops after the duration), the mov muxer's ``+faststart``; the encoders are the render's
+(``gpu_media.render_args``). The jobs table read and the plan of its statement are the wave run.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from src.core.exceptions import RequestRejectedError
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts
 from src.schemas.curation.library_video_analysis import VideoClipRequest
-from src.services.library.render.ffmpeg_graph import CPU_ARGS, HARDWARE_ARGS
 from src.services.library.video import clip_job, ffmpeg
+from src.services.library.video.gpu_media import render_args
 
 
 if TYPE_CHECKING:
@@ -69,8 +69,8 @@ def test_the_hardware_copy_seeks_the_input_and_cuts_a_length_after_it() -> None:
 
 def test_the_hardware_copy_is_h264_from_nvenc_and_aac_with_the_index_first() -> None:
     argv = argv_of(facts())
-    codec = argv[argv.index('-c:v') : argv.index('-c:v') + len(HARDWARE_ARGS)]
-    assert codec == list(HARDWARE_ARGS)
+    codec = argv[argv.index('-c:v') : argv.index('-c:v') + len(render_args('hardware'))]
+    assert codec == render_args('hardware')
     assert value(argv, '-c:v') == 'h264_nvenc'
     assert value(argv, '-c:a') == 'aac'
     assert value(argv, '-movflags') == '+faststart'
@@ -93,8 +93,15 @@ def test_the_hardware_copy_decodes_on_nvdec_only_what_it_can() -> None:
 def test_the_fallback_copy_is_h264_from_libx264_on_the_cpu() -> None:
     argv = argv_of(facts(), encoder='cpu')
     assert value(argv, '-c:v') == 'libx264'
-    assert argv[argv.index('-c:v') : argv.index('-c:v') + len(CPU_ARGS)] == list(CPU_ARGS)
-    assert '-hwaccel' not in argv
+    assert argv[argv.index('-c:v') : argv.index('-c:v') + len(render_args('cpu'))] == render_args(
+        'cpu'
+    )
+    assert '-hwaccel' in argv, (
+        'the CPU encoder is still fed by NVDEC where the card takes the stream'
+    )
+    assert '-hwaccel_output_format' not in argv, 'a CPU filter chain gets its frames copied back'
+    assert '-hwaccel' not in argv_of(facts(), encoder='cpu', nvdec=False)
+    assert '-hwaccel' not in argv_of(facts(codec='apch', codec_string='apch'), encoder='cpu')
     assert value(argv, '-vf') == 'format=yuv420p'
     assert argv.index('-ss') < argv.index('-i') < argv.index('-t')
     assert value(argv, '-movflags') == '+faststart'
@@ -243,7 +250,14 @@ async def test_the_copy_is_cut_into_the_exports_kind_and_the_original_is_untouch
     before = world.sha()
     done = await _execute(world)
     final = clip_job.clip_key(PROJECT_KEY, IMAGE_ID, 'trim', 12.5, 20.0)
-    assert done == {'key': final, 'encoder': 'hardware', 'duration_s': 7.5}
+    assert done == {
+        'key': final,
+        'duration_s': 7.5,
+        'encoder': 'hardware',
+        'decoder': 'hardware',
+        'encoder_fallback': None,
+        'decoder_fallback': None,
+    }
     assert world.store.exists(final)
     assert not world.store.exists(final + '.part')
     assert 'exports' in final
@@ -256,6 +270,7 @@ async def test_nvenc_that_cannot_open_a_session_is_tried_again_on_libx264(world:
     world.results = [ffmpeg.RunResult(1, 'OpenEncodeSessionEx failed: out of memory', False, False)]
     done = await _execute(world)
     assert done['encoder'] == 'cpu'
+    assert done['encoder_fallback'] == 'nvenc_open_failed'
     assert [value(a, '-c:v') for a in world.argvs] == ['h264_nvenc', 'libx264']
 
 
@@ -264,6 +279,9 @@ async def test_a_worker_that_proved_no_encoder_goes_straight_to_the_cpu(world: W
     world.encoder = ('cpu', False)
     done = await _execute(world)
     assert done['encoder'] == 'cpu'
+    assert done['encoder_fallback'] == 'no_nvenc'
+    assert done['decoder'] == 'cpu'
+    assert done['decoder_fallback'] == 'no_nvdec'
     assert [value(a, '-c:v') for a in world.argvs] == ['libx264']
 
 

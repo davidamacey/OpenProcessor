@@ -2,7 +2,7 @@
 
 ``ffmpeg -encoders`` lists what was compiled in, not whether the driver and the card can open an
 encoder session, so the check runs both: three frames of a generated 1080p picture through
-``h264_nvenc`` with the render's own arguments (``HARDWARE_ARGS``) into a temporary MP4, then that file decoded
+``h264_nvenc`` with the render's own arguments (``gpu_media.render_args``) into a temporary MP4, then that file decoded
 with ``-hwaccel cuda``. The result is stored in ``worker_capabilities.capabilities`` by the queue liveness thread
 (``src/tasks/queue_liveness.py``), and the playback plan offers a transcode only while a fresh row
 says ``nvenc`` is true. The generated input is the only argv of the product not built through
@@ -12,14 +12,15 @@ the CUDA filter chain (see :func:`_warm_filters`) that never changes the result.
 
 from __future__ import annotations
 
+import dataclasses
 import tempfile
 from pathlib import Path
 from typing import Final
 
 from src.core.logging import get_logger
 from src.domain.video_codec import VideoFacts
-from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS, PRESET_SIZE
-from src.services.library.video import ffmpeg, transcode
+from src.services.library.render.ffmpeg_graph import PRESET_SIZE
+from src.services.library.video import ffmpeg, gpu_media, transcode
 
 
 logger = get_logger(__name__)
@@ -43,7 +44,7 @@ _ENCODE: Final = (
     f'testsrc2=size={_width}x{_height}:rate={_PROBE_FPS}',
     '-frames:v',
     '3',
-    *HARDWARE_ARGS,
+    *gpu_media.render_args('hardware'),
     '-pix_fmt',
     'yuv420p',
     '-r',
@@ -70,6 +71,12 @@ def _warm_facts(*, transfer: str | None, bit_depth: int, rotation_deg: int | Non
     )
 
 
+#: What the probe file is as the product's rules see it: H.264 High, 8-bit (``h264_nvenc`` wrote it).
+_PROBE_FACTS: Final = dataclasses.replace(
+    _warm_facts(transfer=None, bit_depth=8, rotation_deg=None),
+    codec='avc1',
+    codec_string='avc1.640028',
+)
 #: Streams whose real chains (from ``transcode.video_filter``) load every CUDA filter kernel the
 #: transcode uses: 10-bit HLG with a rotation (``p010le`` upload, ``transpose_cuda``,
 #: ``tonemap_cuda``, ``scale_cuda``) and 8-bit SDR (``nv12`` upload, ``scale_cuda``).
@@ -94,7 +101,7 @@ def _warm_filters() -> None:
     leaves the capability as proven: the transcode still works, only the first one is slower.
     """
     for facts in _WARM_STREAMS:
-        argv = [*_warm_argv(facts), '-c:v', 'h264_nvenc', '-f', 'null', '-']
+        argv = [*_warm_argv(facts), *gpu_media.render_args('hardware'), '-f', 'null', '-']
         _logged('warm', ffmpeg.run(argv, timeout_s=WARM_TIMEOUT_S))
 
 
@@ -126,7 +133,17 @@ def self_test() -> dict[str, bool | str]:
             encoded = ffmpeg.run([*_ENCODE, str(probe)], timeout_s=STEP_TIMEOUT_S)
             found['nvenc'] = _logged('encode', encoded) and probe.is_file()
             if found['nvenc']:
-                decode = ['-hwaccel', 'cuda', *ffmpeg.input_args('mov', probe), '-f', 'null', '-']
+                # the transcode's own decode: NVDEC with the frames kept on the card, through a CUDA filter
+                options = gpu_media.plan_decode(_PROBE_FACTS, True).options
+                decode = [
+                    *options,
+                    *ffmpeg.input_args('mov', probe),
+                    '-vf',
+                    'scale_cuda=format=yuv420p',
+                    '-f',
+                    'null',
+                    '-',
+                ]
                 found['nvdec'] = _logged('decode', ffmpeg.run(decode, timeout_s=STEP_TIMEOUT_S))
                 _warm_filters()
     except ffmpeg.FfmpegUnavailableError as exc:

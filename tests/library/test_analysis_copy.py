@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import analysis_copy, ffmpeg
@@ -131,3 +132,32 @@ async def test_a_copy_that_is_made_starts_the_analysis_with_no_failure_mark(
     started = _run_with(monkeypatch, {'bytes': 10, 'ready_s': 2.0})
     await analysis_copy.run(_ctx())
     assert 'analysis_copy' not in started[0]['params']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('nvdec', 'codec', 'reason'),
+    [(True, ('apch', 'apch'), 'codec_not_decodable'), (False, ('avc1', 'avc1.640028'), 'no_nvdec')],
+)
+async def test_the_result_records_the_software_decode_and_why(
+    monkeypatch: pytest.MonkeyPatch, nvdec: bool, codec: tuple[str, str], reason: str
+) -> None:
+    async def proven(_ctx: object) -> bool:
+        return nvdec
+
+    async def write_mp4(*_a: object, **_kw: object) -> int:
+        return 77
+
+    monkeypatch.setattr(analysis_copy.transcode, 'nvdec_proven', proven)
+    monkeypatch.setattr(analysis_copy.mp4_copy, 'write_mp4', write_mp4)
+    playable = SimpleNamespace(facts=facts(codec=codec[0], codec_string=codec[1], bit_depth=8))
+    folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'analysis', 4)
+    got = await analysis_copy._convert(object(), playable, folder, object(), ffmpeg.run)  # type: ignore[arg-type]
+    assert got == {
+        'bytes': 77,
+        'ready_s': 60.0,
+        'encoder': 'hardware',
+        'decoder': 'cpu',
+        'encoder_fallback': None,
+        'decoder_fallback': reason,
+    }

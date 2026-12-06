@@ -23,7 +23,7 @@ from src.config.queue import TaskQueues
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts, probe_specs
-from src.services.library.video import ffmpeg, job_common, transcode
+from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -167,13 +167,13 @@ def test_software_decode_of_an_8_bit_clip_uploads_nv12() -> None:
 
 
 def test_a_stream_nvdec_cannot_decode_is_never_given_hardware_decode() -> None:
-    assert transcode.hardware_decodable(facts())
-    assert not transcode.hardware_decodable(facts(codec_string=None))
-    assert not transcode.hardware_decodable(facts(bit_depth=10, codec_string='avc1.6E001F'))
-    assert transcode.hardware_decodable(facts(**HLG))
-    assert not transcode.hardware_decodable(facts(codec='hvc1', codec_string='hvc1.4.10.L93'))
-    assert not transcode.hardware_decodable(facts(codec='vp09', codec_string='vp09.01.10.08'))
-    assert transcode.hardware_decodable(facts(codec='av01', codec_string='av01.0.08M.10'))
+    assert gpu_media.hardware_decodable(facts())
+    assert not gpu_media.hardware_decodable(facts(codec_string=None))
+    assert not gpu_media.hardware_decodable(facts(bit_depth=10, codec_string='avc1.6E001F'))
+    assert gpu_media.hardware_decodable(facts(**HLG))
+    assert not gpu_media.hardware_decodable(facts(codec='hvc1', codec_string='hvc1.4.10.L93'))
+    assert not gpu_media.hardware_decodable(facts(codec='vp09', codec_string='vp09.01.10.08'))
+    assert gpu_media.hardware_decodable(facts(codec='av01', codec_string='av01.0.08M.10'))
 
 
 def test_keyframes_are_forced_idr_on_a_constant_rate_and_there_is_no_gop_size() -> None:
@@ -459,6 +459,12 @@ def test_a_transcode_writes_the_vod_playlist_first_then_replaces_it_and_the_row_
     )
     assert outcome['ready_s'] == pytest.approx(18.0)
     assert outcome['bytes'] == sum(p.stat().st_size for p in folder.iterdir())
+    # the fixture's worker proved no NVDEC: a recorded software decode, with NVENC encoding
+    assert (outcome['encoder'], outcome['decoder'], outcome['decoder_fallback']) == (
+        'hardware',
+        'cpu',
+        'no_nvdec',
+    )
     row = playable_row(pg, playable)
     assert (row['state'], row['failure'], row['ready_s']) == ('ready', None, pytest.approx(18.0))
     assert row['bytes'] == outcome['bytes']
@@ -505,6 +511,7 @@ def test_a_decode_failure_before_the_first_segment_is_retried_once_in_software(
     assert len(runner.calls) == 2
     assert '-hwaccel' in runner.calls[0]['argv']
     assert '-hwaccel' not in runner.calls[1]['argv']
+    assert (outcome['decoder'], outcome['decoder_fallback']) == ('cpu', 'nvdec_failed')
     assert 'hwupload_cuda' in value(runner.calls[1]['argv'], '-vf')
     assert outcome['ready_s'] == pytest.approx(18.0)
     assert playable_row(pg, playable)['state'] == 'ready'

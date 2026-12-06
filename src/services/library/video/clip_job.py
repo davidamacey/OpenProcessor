@@ -6,8 +6,8 @@ the span's start (``-ss`` before ``-i``, which with a re-encode is frame-accurat
 output)" page) and stops after the span's length, writes H.264 and AAC with the index first (``+faststart``). The
 card's NVENC encoder is tried first when this worker proved one; NVENC that cannot open a session, or a worker
 that proved none, falls back to ``libx264`` on the CPU, the way the memory render does
-(:data:`~src.services.library.render.ffmpeg_graph.HARDWARE_ARGS`, ``CPU_ARGS``). HDR is tone-mapped to SDR like every
-transcode (D9).
+(:mod:`~src.services.library.video.gpu_media`, which also decodes on NVDEC where the card takes the stream); the result
+records the encoder, the decoder and the reason of each CPU fallback. HDR is tone-mapped to SDR like every transcode (D9).
 
 The file's key names the source and the span (``exports/video-clips/<video id>/<source>/<start ms>-<end ms>.mp4``),
 so its existence is the proof the copy of that span was made: nothing else is stored. The state of a video's copy is
@@ -22,7 +22,7 @@ import datetime as dt
 import errno
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
@@ -47,8 +47,8 @@ from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import query
 from src.services.library.job_scratch import STORE_ERRORS
-from src.services.library.render.ffmpeg_graph import AUDIO_BITRATE, CPU_ARGS, HARDWARE_ARGS
-from src.services.library.video import ffmpeg, highlights, job_common, transcode
+from src.services.library.render.ffmpeg_graph import AUDIO_BITRATE
+from src.services.library.video import ffmpeg, gpu_media, highlights, job_common, transcode
 from src.services.library.video.trims import range_refused
 
 
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    from src.services.library.video.gpu_media import Encoder
     from src.tasks.runtime.context import JobContext
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,6 @@ _PART: Final = '.part'
 _WAITING: Final = frozenset({job_states.QUEUED, job_states.PAUSED, job_states.INTERRUPTED})
 _RUNNING: Final = frozenset({job_states.RUNNING, job_states.CANCELLING})
 _DONE_NOTHING: Final = frozenset({job_states.COMPLETED, job_states.COMPLETED_WITH_ERRORS})
-Encoder = Literal['hardware', 'cpu']
 
 
 class ClipStore(job_common.Store, Protocol):
@@ -127,19 +127,21 @@ def clip_argv(
     """The ffmpeg argv that writes ``end_s - start_s`` seconds from ``start_s`` to ``dst`` as H.264 and AAC.
 
     ``encoder`` ``hardware`` runs the card's chain of the transcode (decode on NVDEC where it can, rotation and tone
-    map on the card, the source's size kept) and ``h264_nvenc``; ``cpu`` runs ``libx264``.
+    map on the card, the source's size kept) and ``h264_nvenc``; ``cpu`` runs ``libx264`` on a CPU filter chain, its
+    frames still decoded by NVDEC where the card takes the stream (:func:`gpu_media.plan_decode`).
 
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
     if encoder == 'hardware':
-        hardware, source = transcode.source_options(facts, nvdec)
-        video = transcode.video_filter(facts, hardware_decode=hardware, size_of=lambda _f: None)
-        codec = [*HARDWARE_ARGS]
+        decode, source = transcode.source_options(facts, nvdec)
+        video = transcode.video_filter(
+            facts, hardware_decode=decode.hardware, size_of=lambda _f: None
+        )
     else:
-        hardware, source = False, []
+        decode = gpu_media.plan_decode(facts, nvdec, frames='system')
+        source = [*decode.options]
         video = _cpu_filter(facts)
-        codec = [*CPU_ARGS]
     return [
         '-y',
         *source,
@@ -147,9 +149,9 @@ def clip_argv(
         *ffmpeg.input_args(facts.container, src),
         '-t', f'{end_s - start_s:.3f}',
         '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
-        *(['-noautoscale'] if hardware else []),
+        *(['-noautoscale'] if encoder == 'hardware' and decode.hardware else []),
         '-vf', video,
-        *codec,
+        *gpu_media.render_args(encoder),
         '-c:a', 'aac', '-b:a', AUDIO_BITRATE,
         '-movflags', '+faststart', '-f', 'mp4', str(dst),
     ]  # fmt: skip
@@ -174,9 +176,9 @@ async def _cut(
     final_key: str,
     span: tuple[float, float],
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
-) -> str:
-    """Run ffmpeg into ``<final>.part`` and commit it; NVENC that cannot start is tried once on the CPU. The
-    encoder that wrote the copy."""
+) -> dict[str, str | None]:
+    """Run ffmpeg into ``<final>.part`` and commit it; NVENC that cannot start is tried once on the CPU. What
+    wrote the copy (:func:`gpu_media.record`)."""
     encoder, nvdec = await _encoder_for(ctx)
     attempts: list[Encoder] = ['cpu'] if encoder == 'cpu' else ['hardware', 'cpu']
     part_key = final_key + _PART
@@ -194,7 +196,11 @@ async def _cut(
                 )
                 if result.ok:
                     await asyncio.to_thread(store.commit, part_key, final_key)
-                    return kind
+                    return gpu_media.record(
+                        'clip',
+                        encoder=gpu_media.encoder_used(encoder, kind),
+                        decode=gpu_media.plan_decode(facts, nvdec),
+                    )
                 logger.warning(
                     'video_clip_failed job_id=%s encoder=%s returncode=%s stderr=%s',
                     ctx.job_id,
@@ -253,7 +259,7 @@ async def execute(
     if await asyncio.to_thread(store.exists, final):
         return {'skipped': 'the copy is already saved', 'key': final}
     try:
-        encoder = await _cut(
+        media = await _cut(
             ctx, store, video, facts_of_row(video), final, (start_s, end_s), run_ffmpeg
         )
         await asyncio.to_thread(
@@ -269,7 +275,7 @@ async def execute(
     except STORE_ERRORS as exc:
         logger.warning('video_store_unavailable job_id=%s error=%s', ctx.job_id, type(exc).__name__)
         raise job_common.failure('store_unavailable') from None
-    return {'key': final, 'encoder': encoder, 'duration_s': end_s - start_s}
+    return {'key': final, 'duration_s': end_s - start_s, **media}
 
 
 async def run(ctx: JobContext) -> dict[str, Any]:

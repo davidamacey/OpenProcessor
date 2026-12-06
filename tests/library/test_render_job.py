@@ -28,6 +28,7 @@ from src.db.repos import music_tracks, renders
 from src.db.repos.photos import PhotoRow
 from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import EndCard, Motion, Shot, ShotClip, Timeline, TitleCard
+from src.domain.video_codec import VideoFacts
 from src.services.curation.derived_files import DerivedBusyError
 from src.services.library.memories.eligibility import Eligibility, EligibilityError
 from src.services.library.render import render_job
@@ -122,6 +123,8 @@ class World:
         self.busy = False
         self.cut: list[int] = []
         self.videos: set[str] = set()
+        self.nvdec = False
+        self.codec = ('avc1', 'avc1.640028')
         self.runs: list[list[str]] = []
         self.run_results: list[ffmpeg.RunResult] = []
         self.real_ffmpeg = True
@@ -133,6 +136,14 @@ class World:
                 (1440, 810),
                 {'a': (200, 60, 60), 'b': (60, 200, 60), 'c': (60, 60, 200)}[name],
             ).save(self.pictures / f'{name}.png')
+
+
+def _facts(codec: tuple[str, str]) -> VideoFacts:
+    return VideoFacts(
+        container='mov', codec=codec[0], codec_string=codec[1], audio_codec='aac', bit_depth=8,
+        transfer=None, width=640, height=360, rotation_deg=0, frame_rate=25.0, size_bytes=1000,
+        duration_s=4.0,
+    )  # fmt: skip
 
 
 def _photo(image_id: str, *, video: bool = False) -> PhotoRow:
@@ -200,6 +211,10 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
     async def load_photos(_s: Any, _p: Any, keys: Any) -> list[PhotoRow]:
         return [_photo(i, video=i in state.videos) for i, k in PHOTO_KEYS.items() if k in set(keys)]
 
+    async def clip_facts(_s: Any, _p: Any, keys: Any) -> dict[int, VideoFacts]:
+        found = {PHOTO_KEYS[i] for i in state.videos}
+        return {k: _facts(state.codec) for k in keys if k in found}
+
     async def shot_files(wants: list[Any], _preset: str, _fetch: Any = None) -> list[Path]:
         if state.busy:
             raise DerivedBusyError('busy')
@@ -224,6 +239,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
     monkeypatch.setattr(render_job, 'build_rooted_store', lambda _paths: state.store)
     monkeypatch.setattr(render_job, 'storage_root_paths', lambda: None)
     monkeypatch.setattr(render_job, 'process_encoder', lambda: 'cpu')
+    monkeypatch.setattr(render_job, 'process_nvdec', lambda: state.nvdec)
+    monkeypatch.setattr(render_job.video_reads, 'facts_by_photo_keys', clip_facts)
     monkeypatch.setattr(ffmpeg, 'run', lambda argv, **kw: _run_ffmpeg(state, argv))
     return state
 
@@ -400,6 +417,7 @@ def test_nvenc_that_cannot_open_a_session_is_retried_once_on_the_cpu(
     ]
     result = _run_job(world)
     assert result['encoder'] == 'cpu'
+    assert result['encoder_fallback'] == 'nvenc_open_failed'
     assert 'h264_nvenc' in world.runs[0]
     assert 'libx264' in world.runs[1]
 
@@ -462,6 +480,56 @@ def test_a_clip_shot_reads_its_video_and_the_engine_cuts_only_the_stills(world: 
     assert world.members == [11, 12, 13]  # the video's photo is the clip's member row
     assert result['shots'] == 3
     assert not world.failed
+
+
+def _decoded_run(
+    world: World, *, nvdec: bool, codec: tuple[str, str] | None = None
+) -> dict[str, Any]:
+    _with_a_clip(world)
+    world.nvdec = nvdec
+    if codec is not None:
+        world.codec = codec
+    world.run_results = [ffmpeg.RunResult(0, '', False, False)]
+    return _run_job(world)
+
+
+def test_a_clip_the_card_takes_is_decoded_on_nvdec_and_the_result_says_so(world: World) -> None:
+    result = _decoded_run(world, nvdec=True)
+    [argv] = world.runs
+    clip_input = argv.index('-hwaccel')
+    assert argv[clip_input : clip_input + 2] == ['-hwaccel', 'cuda']
+    assert '-hwaccel_output_format' not in argv  # the render's filter graph runs on the CPU
+    assert clip_input < argv.index('-ss')
+    assert argv.count('-hwaccel') == 1  # the stills are pictures, not video
+    assert result['decoder'] == 'hardware'
+    assert result['decoder_fallback'] is None
+
+
+@pytest.mark.parametrize(
+    ('nvdec', 'codec', 'reason'),
+    [
+        (False, None, 'no_nvdec'),
+        (True, ('apch', 'apch'), 'codec_not_decodable'),
+        (True, ('avc1', 'avc1.7A001F'), 'codec_not_decodable'),
+    ],
+)
+def test_a_clip_the_card_cannot_decode_is_decoded_in_software_with_the_reason_recorded(
+    world: World, nvdec: bool, codec: tuple[str, str] | None, reason: str
+) -> None:
+    result = _decoded_run(world, nvdec=nvdec, codec=codec)
+    assert '-hwaccel' not in world.runs[0]
+    assert result['decoder'] == 'cpu'
+    assert result['decoder_fallback'] == reason
+    done = [c for _, stage, c in world.progress if stage == 'done']
+    assert done[0]['decoder_fallback'] == reason
+
+
+def test_a_render_with_no_clip_has_no_decoder_to_record(world: World) -> None:
+    world.run_results = [ffmpeg.RunResult(0, '', False, False)]
+    result = _run_job(world)
+    assert result['decoder'] is None
+    assert result['decoder_fallback'] is None
+    assert result['encoder_fallback'] == 'no_nvenc'
 
 
 def test_a_clip_that_names_another_video_than_its_shot_fails_the_render(world: World) -> None:

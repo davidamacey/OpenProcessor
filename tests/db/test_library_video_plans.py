@@ -88,6 +88,9 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
             captured.append((label['name'], statement, parameters))
 
     covered_low, covered_high = gpx_point_range(w.covered_start, w.covered_end)
+    photo_key = conn.execute(
+        'SELECT photo_key FROM library_videos WHERE video_key = %s', (w.embedded_video_key,)
+    ).fetchone()[0]
     event.listen(Engine, 'before_cursor_execute', capture)
     try:
         async with async_session_factory()() as session, project_tx(session, w.project):
@@ -96,6 +99,11 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
                     'video by image id',
                     {'uq_photos_image_id'},
                     reads.video_by_image_id(session, w.project, w.embedded_video_id),
+                ),
+                (
+                    'stream facts of the clips of a render',
+                    {'uq_library_videos_photo'},
+                    reads.facts_by_photo_keys(session, w.project, [photo_key]),
                 ),
                 (
                     'embedded tracks',

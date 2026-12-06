@@ -26,10 +26,10 @@ class FakeRunner:
         step = (
             'version'
             if argv == ['-version']
-            else 'warm'
-            if '-vf' in argv
             else 'decode'
             if '-hwaccel' in argv
+            else 'warm'
+            if '-vf' in argv
             else 'encode'
         )
         if step == 'encode' and step not in self.failing:
@@ -97,7 +97,7 @@ def test_each_step_is_bounded_and_the_decode_goes_through_input_args(runner: Fak
 
 
 def _warm_calls(runner: FakeRunner) -> list[tuple[list[str], float]]:
-    return [call for call in runner.calls if '-vf' in call[0]]
+    return [call for call in runner.calls if '-vf' in call[0] and '-hwaccel' not in call[0]]
 
 
 def test_the_warm_up_runs_the_products_own_filter_chain(
@@ -142,7 +142,7 @@ def test_a_failed_warm_up_keeps_the_capability(
     else:
 
         def slow(argv: list[str], *, timeout_s: float, **kw: object) -> ffmpeg.RunResult:
-            if '-vf' in argv:
+            if '-vf' in argv and '-hwaccel' not in argv:
                 return ffmpeg.RunResult(-9, 'killed', True, False, '')
             return runner(argv, timeout_s=timeout_s, **kw)
 
@@ -171,12 +171,22 @@ def test_a_missing_ffmpeg_gives_all_false(monkeypatch: pytest.MonkeyPatch) -> No
 def test_the_encode_probe_uses_the_renders_real_encoder_arguments_at_1080p(
     runner: FakeRunner,
 ) -> None:
-    from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS, PRESET_SIZE
+    from src.services.library.render.ffmpeg_graph import PRESET_SIZE
+    from src.services.library.video.gpu_media import render_args
 
     encoder_check.self_test()
     encode = next(argv for argv, _ in runner.calls if 'h264_nvenc' in argv and '-vf' not in argv)
     start = encode.index('-c:v')
-    assert encode[start : start + len(HARDWARE_ARGS)] == list(HARDWARE_ARGS)
+    assert encode[start : start + len(render_args('hardware'))] == render_args('hardware')
     assert encode[encode.index('-pix_fmt') + 1] == 'yuv420p'
     width, height = PRESET_SIZE['landscape_1080p']
     assert f'size={width}x{height}' in encode[encode.index('-i') + 1]
+
+
+def test_the_decode_probe_is_the_transcodes_own_nvdec_decode_through_a_cuda_filter(
+    runner: FakeRunner,
+) -> None:
+    encoder_check.self_test()
+    decode = next(argv for argv, _ in runner.calls if '-hwaccel' in argv)
+    assert decode[:4] == ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']
+    assert decode[decode.index('-vf') + 1] == 'scale_cuda=format=yuv420p'
