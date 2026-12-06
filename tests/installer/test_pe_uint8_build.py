@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 NORMALIZE = '--mean 0.5 0.5 0.5 --std 0.5 0.5 0.5'
-FLAGS_OK = 'min1/opt8/max32 336x336 target=default workspace=8G strongly-typed input=uint8'
+FLAGS_OK = 'min1/opt8/max32 336x336 target=default workspace=8G batch=32 strongly-typed input=uint8'
 # what a build writes: the same flags and the ONNX the engine was built from
 FLAGS_BUILT = f'{FLAGS_OK} onnx=pytorch_models/pe_image_encoder.onnx'
 
