@@ -574,9 +574,9 @@ Place names (the library's places and map):
 Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
   identity-text purge --project SLUG [--dry-run | --yes]
                       Report (default, or --dry-run) or remove (--yes) every stored reading of
-                      text on objects of one project; --yes needs that project's mode off and
-                      an active region profile that marks identity text (the library workers
-                      must be running; other projects keep their own mode)
+                      text on objects of one project; --yes needs that project's mode off and,
+                      in a workspace, an active region profile that marks identity text (the
+                      library workers must be running; other projects keep their own mode)
 
 People and sign-in (run on the server's terminal; the stack must be up):
   user list [--state STATE]

@@ -7,7 +7,9 @@ calls, the runner and the context are replaced by recorders. Synthetic marks onl
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
+from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -15,6 +17,9 @@ from typing import Any
 import pytest
 from jobs_fakes import FakeJobContext
 
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import ProjectKind, new_project_record
 from src.db.repos import erasure as erasure_repo, identity_text_claims as claims
 from src.services.curation import identity_text_purge as purge
 
@@ -175,8 +180,14 @@ def _returning(value: Any) -> Any:
     return call
 
 
+def _record(kind: ProjectKind) -> Any:
+    return dataclasses.replace(
+        new_project_record('purged', base_curation_config()), kind=kind, id=PROJECT
+    )
+
+
 @pytest.fixture
-def job(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     state: dict[str, Any] = {
         'mode': 'off',
         'profile': SimpleNamespace(identity_text=True, parent_classes=frozenset({'Car', 'truck'})),
@@ -252,7 +263,8 @@ def job(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(purge.repo, 'finish_chunk', store)
     monkeypatch.setattr(purge.runner, 'finish', finish)
     monkeypatch.setattr(purge.runner, 'fail', fail)
-    return state
+    with bind_project(_record('workspace')):
+        yield state
 
 
 @pytest.mark.asyncio
@@ -275,6 +287,31 @@ async def test_the_job_refuses_when_no_profile_marks_identity_text(
     with pytest.raises(purge.IdentityTextNotMarkedError) as refused:
         await purge.run_purge_job(FakeJobContext())
     assert refused.value.code == 'identity_text_not_marked'
+    assert (job['guards'], job['after'], job['pauses']) == (0, [], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'profile', [None, SimpleNamespace(identity_text=True, parent_classes=frozenset({'car'}))]
+)
+async def test_a_library_is_purged_without_a_marking_profile_over_every_item(
+    job: dict[str, Any], profile: Any
+) -> None:
+    job['profile'] = profile
+    with bind_project(_record('library')):
+        totals = await purge.run_purge_job(FakeJobContext())
+        assert await purge.purge_scope(None, PROJECT) == ()  # type: ignore[arg-type]
+    assert job['scopes'] == [(), ()]
+    assert job['finished'] == [('identity_text', purge.NAMES)]
+    assert totals['before_box_texts'] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_library_still_refuses_unless_the_mode_is_off(job: dict[str, Any]) -> None:
+    job['mode'] = 'raw'
+    job['profile'] = None
+    with bind_project(_record('library')), pytest.raises(purge.IdentityTextPurgeRefusedError):
+        await purge.run_purge_job(FakeJobContext())
     assert (job['guards'], job['after'], job['pauses']) == (0, [], [])
 
 

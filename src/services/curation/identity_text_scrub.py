@@ -1,8 +1,10 @@
 """Sink S5 of text on an object: whole-photo OCR lines that sit on a marked box.
 
 Ingest stores a photo's whole-photo lines before the region stage makes any box, so the lines cannot be
-held back when they are written. While the library's mode is ``off`` and its active profile marks its
-regions as identity text, the end of the region write calls :func:`scrub_marked_lines`: the lines that lie
+held back when they are written. While the project's mode is ``off`` and its regions are identity text
+(a library always, a workspace whose active profile marks them:
+:func:`~src.services.curation.identity_text_mode.region_text_marked`), the end of the region write
+calls :func:`scrub_marked_lines`: the lines that lie
 at least half inside a box of the written items are deleted and the photo's search document is rebuilt
 from what is left. The purge calls :func:`remove_lines_on_boxes`, the same without the mode check, for the items of each chunk.
 """
@@ -51,8 +53,9 @@ async def remove_lines_on_boxes(
 async def scrub_marked_lines(
     session: AsyncSession, project: uuid.UUID, item_keys: Iterable[int]
 ) -> int:
-    """:func:`remove_lines_on_boxes` when the project's mode is ``off`` for its marked regions, else
-    nothing; the number of lines removed."""
+    """:func:`remove_lines_on_boxes` when the project's mode is ``off`` and its regions are marked
+    (:func:`~src.services.curation.identity_text_gate.texts_admitted`), else nothing; the number of
+    lines removed."""
     keys = sorted(set(item_keys))
     if not keys or await texts_admitted(session, project):
         return 0

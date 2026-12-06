@@ -1,0 +1,82 @@
+"""Text on objects in a library against PostgreSQL (pending the wave run).
+
+A library is marked as identity text by its kind, with no region profile at all. With no policy row
+(mode ``off``) a worker's reading is never stored. In ``raw`` it holds a marker in every sink (the
+world of ``_identity_text_world``); the mode goes to ``off``, the purge's scope is every item of the
+library, and one chunk leaves sinks S1 to S5 at zero: ``box_texts``, the text columns of
+``box_state``, the claims' text, the fragment copy, the whole-photo line on a box and
+``photo_search``. Synthetic marks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+from _identity_text_world import MACHINE, SINKS, holders, marks, planted, seed_item
+
+from src.config.project_context import current_project
+from src.db.repos.erasure import set_guard
+from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
+from src.db.session import async_session_factory, project_tx
+from src.services.curation import identity_text_purge as purge
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
+
+
+pytest_plugins = ['_records_world']
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'library')]
+__all__ = ['planted']
+
+
+@pytest.fixture
+def library(pg_env: Any, world: uuid.UUID, monkeypatch: pytest.MonkeyPatch) -> uuid.UUID:
+    """The world's project made a library, in its row and in the bound record; no region profile."""
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (world,))
+    monkeypatch.setattr(current_project().record, 'kind', 'library', raising=False)
+    return world
+
+
+async def scoped_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> dict[str, int]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        classes = await purge.purge_scope(session, project)
+        assert classes == ()
+        await set_guard(session, row)
+        return await purge.purge_chunk(session, project, [photo_key], classes)
+
+
+async def store_a_reading(project: uuid.UUID, item_key: int, det: int, reader: int) -> None:
+    texts = [{'reader': 'ocr', 'analyser_id': reader, 'text': marks(project).read}]
+    async with async_session_factory()() as session, project_tx(session, project):
+        prepared = await prepare_region_write(
+            session, [RegionItemResult(item_key, det, [NewBox(MACHINE, 'accepted', texts=texts)])]
+        )
+        await apply(
+            session,
+            project,
+            results=prepared.writes,
+            item_keys=prepared.item_keys,
+            context=await fold_context(session, project),
+        )
+
+
+def test_a_library_with_no_policy_row_stores_no_reading(pg_env: Any, library: uuid.UUID) -> None:
+    project, item_key, det, reader, _photo = seed_item(pg_env, library)
+    asyncio.run(store_a_reading(project, item_key, det, reader))
+    held = asyncio.run(holders(project))
+    assert (held['box_texts'], held['box_state'], held['search_copy']) == (0, 0, 0)
+
+
+def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any) -> None:
+    project, photo_key, row = planted
+    before = asyncio.run(holders(project))
+    assert all(before[sink] >= 1 for sink in SINKS), before
+    done = asyncio.run(scoped_chunk(project, photo_key, row))
+    assert asyncio.run(holders(project)) == dict.fromkeys(SINKS, 0)
+    assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
+    assert done['before_box_texts'] == 1
+    assert done['before_lines'] == 1

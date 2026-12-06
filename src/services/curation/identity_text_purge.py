@@ -1,11 +1,14 @@
 """The purge of text on an object: job kind ``identity_text_purge`` (sinks S1 to S5 of chapter 5).
 
-It removes every reading of the identity-text objects of a library whose effective mode is ``off``, so
+It removes every reading of the identity-text objects of a project whose effective mode is ``off``, so
 what ``raw`` left behind (a mode change from ``raw`` to ``off`` keeps stored data until this runs) is
-gone for good. The scope is the items the active region profile marks as identity text
-(``DetectionProfile.identity_text``; its ``parent_classes``, empty meaning every item): readings of
-other objects stay, and a library whose profile marks nothing refuses. An item is in scope by its
-current class or proposal or by any class a claim ever gave it, so a relabel does not hide a reading. While the job runs the project's
+gone for good. The scope follows the marking rule
+(:func:`~src.services.curation.identity_text_mode.region_text_marked`): in a library every item, since
+each of its readings is identity text by construction; in a workspace the items the active region
+profile marks as identity text (``DetectionProfile.identity_text``; its ``parent_classes``, empty
+meaning every item), so readings of other objects stay, and a workspace whose profile marks nothing
+refuses. A workspace item is in scope by its current class or proposal or by any class a claim ever
+gave it, so a relabel does not hide a reading. While the job runs the project's
 region stage is paused (:func:`~src.services.curation.region_stage_control.region_stage_held`) and
 resumed after, also on a failure. Per chunk of at most :data:`CHUNK` photos, in one transaction under
 the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``erasure.set_guard``):
@@ -43,7 +46,11 @@ from src.db.repos import (
 )
 from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.photo_locks import lock_photos
-from src.services.curation.identity_text_mode import marks_identity_text, project_mode
+from src.services.curation.identity_text_mode import (
+    marks_identity_text,
+    project_is_library,
+    project_mode,
+)
 from src.services.curation.identity_text_scrub import remove_lines_on_boxes
 from src.services.curation.region_stage_control import region_stage_held
 from src.services.erasure import runner
@@ -89,24 +96,30 @@ class IdentityTextPurgeRefusedError(RuntimeError):
 
 
 class IdentityTextNotMarkedError(RuntimeError):
-    """No active region profile marks its regions as identity text: there is nothing to scope the
-    purge to, and the write gate holds nothing back."""
+    """A workspace whose active region profile does not mark its regions as identity text: there is
+    nothing to scope the purge to, and the write gate holds nothing back."""
 
     code = 'identity_text_not_marked'
 
     def __init__(self) -> None:
         super().__init__(
             'the purge of text on objects needs an active region profile that marks its regions as '
-            'identity text (identity_text): without one the library stores readings in off as well'
+            'identity text (identity_text): without one the workspace stores readings in off as well'
         )
 
 
 async def purge_scope(session: AsyncSession, project: uuid.UUID) -> tuple[str, ...]:
-    """The lower-case item classes whose boxes are identity text (empty: every item).
+    """The lower-case item classes whose boxes are identity text (empty: every item): every item
+    of a library, the marking profile's ``parent_classes`` in a workspace. The rule of
+    :func:`~src.services.curation.identity_text_mode.region_text_marked`, with the workspace's
+    profile kept for its classes.
 
     Raises:
-        IdentityTextNotMarkedError: no active region profile marks identity text.
+        IdentityTextNotMarkedError: a workspace whose active region profile does not mark identity
+            text.
     """
+    if await project_is_library(session, project):
+        return ()
     profile = await active_region_profile(session, project)
     if profile is None or not marks_identity_text(profile):
         raise IdentityTextNotMarkedError
@@ -174,8 +187,8 @@ async def _walk(
 ) -> tuple[repo.JobRow, bool]:
     """The chunks, in photo key order, each its own transaction; the row with its counts and whether
     every photo was reached (a cancel stops at a chunk boundary and says no). The scope is read
-    again in every chunk, so a profile changed during a long run is followed, and one that no longer
-    marks identity text stops the run."""
+    again in every chunk, so a workspace profile changed during a long run is followed, and one that
+    no longer marks identity text stops the run."""
     finished = False
     while not finished and not ctx.cancelled():
         async with ctx.session() as session:

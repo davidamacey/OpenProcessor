@@ -3,9 +3,10 @@
 The lines are the whole-photo OCR rows (``text_lines`` with no item), each with the box the engine read
 it in. The engine turns the pixels by the EXIF orientation before it reads (``photos.frame`` is the turn
 it applied), so a stored box is already in the oriented photo the viewer shows, the frame of the faces'
-boxes too: it is served as stored, never turned a second time. While text on objects is off for the
-library's marked regions, a line that lies on a region box is left out (the rule of
-:mod:`src.services.curation.identity_text_scrub`, applied as a read).
+boxes too: it is served as stored, never turned a second time. While text on objects is off and the
+project's regions are marked as such text (a library always, by its kind:
+:func:`~src.services.curation.identity_text_mode.region_text_marked`), a line that lies on a region
+box is left out (the rule of :mod:`src.services.curation.identity_text_scrub`, applied as a read).
 """
 
 from __future__ import annotations

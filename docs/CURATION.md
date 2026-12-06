@@ -602,12 +602,12 @@ inside such a box are removed when the box is written, and the photo's search do
 To remove what `raw` stored, set the project to `off` and run
 `./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
 reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: for the
-objects the active region profile marks as identity text (its `parent_classes`, every item when empty)
-it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
+objects the active region profile marks as identity text (its `parent_classes`, every item when empty;
+in a library every item, since a library's region text is always identity text) it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
 claim keeps its id, so the box keeps its place, state and lock and the undo history reads as before),
 the crop text lines and the photo lines on a box, refolds the boxes, and counts every place before and
-after. It refuses unless that project's own mode is `off` and an active region profile marks identity
-text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
+after. It refuses unless that project's own mode is `off` and, in a workspace, an active region
+profile marks identity text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
 pauses the project's region stage while it runs and resumes it after, and it excludes a re-read and a
 vote; there is no route for it. An object is in the purge's scope by its current class or proposal or
 by any class a claim ever gave it, so a relabel does not hide its reading, and the claims of a photo
