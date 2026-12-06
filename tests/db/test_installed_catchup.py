@@ -108,6 +108,9 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        # 0056 follows 0055: its own downgrade (0054 and 0055 are idempotent: their upgrades run again over what
+        # they made and change nothing)
+        op.execute('ALTER TABLE video_playables DROP COLUMN facts_digest, DROP COLUMN attempts')
         autovacuum_tuning.downgrade_all()  # 0053 follows 0052
         # 0052 follows 0051: its own downgrade (the check, then the column)
         op.execute('ALTER TABLE users DROP CONSTRAINT ck_users_ui_preferences')
