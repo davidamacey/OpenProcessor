@@ -1,8 +1,9 @@
-Public test files of libultrahdr (https://github.com/google/libultrahdr, tests/data, pinned at
-c6fd15cdb2d05d3aaed84b817e4c4a274a4ce600), used unchanged as test input only; the same files and checksums as
-scripts/bench/_phone_hdr_set.py.
+Public test files, used unchanged as test input only; the same files and checksums as
+scripts/bench/_phone_hdr_set.py. jpeg_image.jpg is from libultrahdr (https://github.com/google/libultrahdr, tests/data,
+pinned at c6fd15cdb2d05d3aaed84b817e4c4a274a4ce600); apple_gainmap_v1.jpg is from libavif (tests/data, pinned at
+117993187dd24c6ba9cc59c95d1a0467ca0611ae).
 
-gainmap_hevc_16x16.heic  synthetic, Apache-2.0 OR MIT   an HDR image: ISO 21496-1 gain map in HEIF
+apple_gainmap_v1.jpg     BSD-2-Clause (libavif)        an HDR image: Apple JPEG gain map (read as HDR by UIImageReader on an iPhone 14 Pro, iOS 27.2)
 jpeg_image.jpg           CC-BY-4.0                      a standard range control
 
 text_sample.png          made for this project, no third-party content   three lines of large text on a plain page (Live Text check)

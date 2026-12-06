@@ -32,7 +32,7 @@ final class HdrUITests: CropwrightUITestCase {
   }
 
   func testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange() throws {
-    let app = try openViewer(sample: "gainmap_hevc_16x16", type: "heic", kind: "gain_map")
+    let app = try openViewer(sample: "apple_gainmap_v1", type: "jpg", kind: "gain_map")
     waitUntilGone(app.buttons["viewer.original"], timeout: 30)
     try expectHdrBadge(app, "the HDR badge")
   }
@@ -47,7 +47,7 @@ final class HdrUITests: CropwrightUITestCase {
   }
 
   func testAnHdrSampleOnAMeteredNetworkWaitsForTheAsk() throws {
-    let app = try openViewer(sample: "gainmap_hevc_16x16", type: "heic", kind: "gain_map", cellular: true)
+    let app = try openViewer(sample: "apple_gainmap_v1", type: "jpg", kind: "gain_map", cellular: true)
     let ask = app.buttons["viewer.original"]
     XCTAssertTrue(ask.waitForExistence(timeout: 15), "the original is offered")
     XCTAssertTrue(ask.label.hasPrefix("Show HDR original"), "the button names HDR: \(ask.label)")
@@ -58,7 +58,7 @@ final class HdrUITests: CropwrightUITestCase {
   }
 
   func testThePhonesOwnCopyShowsWithoutAskingEvenOnAMeteredNetwork() throws {
-    let sample = try Self.sample("gainmap_hevc_16x16", "heic")
+    let sample = try Self.sample("apple_gainmap_v1", "jpg")
     let app = launch(
       stubTabs(
         "full", ["-stub-hdr-sample", sample, "-stub-hdr-kind", "gain_map", "-stub-cellular", "-stub-own-copy"]))
