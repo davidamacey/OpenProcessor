@@ -2676,7 +2676,18 @@ must be on this server or the person's own network; it follows no redirect and s
 then does with the sound follows its own settings (its "Processing pipeline" page says whether it uses a cloud speech provider; on
 local models nothing leaves the network).
 
-To connect it:
+To connect it, with the installer's own commands (no editing of `.env`):
+
+```bash
+./setup-openprocessor.sh --transcribe-url http://opentranscribe.example:5174 --transcribe-token-file ./ot.token
+# or on an installed system, which recreates the services that read it:
+./openprocessor transcribe connect --url http://opentranscribe.example:5174 --token-file ./ot.token
+./openprocessor transcribe status     # the address and whether a token file is present; never the token
+```
+
+The address is checked (the server's own address, no `/api`, no user name); the token file is copied to
+`secrets/transcribe/token` with mode 600 and is never printed or logged; a re-run keeps both. The steps below say
+what these commands do, and cover the user-and-password way, which still goes in `.env`.
 
 1. In OpenTranscribe, give OpenProcessor a way in. With OpenTranscribe 0.8.0 or later, issue a service token with the scopes
    `media:submit` and `media:read` and save it as `secrets/transcribe/token` (the installer makes the folder). With an older

@@ -47,6 +47,8 @@
 #   OP_VLM_URL / --vlm-remote, OP_VLM_MODEL / --vlm-model,
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
+#   --transcribe-url URL / --transcribe-token-file PATH   connect your OpenTranscribe server: the address goes
+#                                    to .env (OP_TRANSCRIBE_URL), the token file is copied to secrets/transcribe/token
 #   OP_BIND_ADDRESS / --bind         publish address (default 127.0.0.1)
 #   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+14
 #   OP_DATA_DIR / --data-dir DIR     keep the database, queue and upload-store data under DIR (absolute;
@@ -3292,6 +3294,9 @@ Usage: setup-openprocessor.sh [options]
                           Changing the serving encoder of an installed library is a re-embed
   --vlm-remote URL --vlm-model NAME [--vlm-key-file PATH]
   --vlm-model-id ID       choose a VLM catalog entry explicitly
+  --transcribe-url URL [--transcribe-token-file PATH]
+                          connect your OpenTranscribe server (its own address, no /api); the token file is
+                          copied to secrets/transcribe/token, mode 600, and never printed. A re-run keeps both
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
                           address also narrows Cropwright to that interface
   --port-base N           shift the 46xx port block to N..N+14
@@ -3382,6 +3387,8 @@ EOF
         OP_VLM_MODEL="${OP_VLM_MODEL:-}"
         OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
         OP_VLM_CATALOG_ID="${OP_VLM_CATALOG_ID:-}"
+        TRANSCRIBE_URL_FLAG=""
+        TRANSCRIBE_TOKEN_SRC=""
         OP_PORT_BASE="${OP_PORT_BASE:-}"
         OP_DATA_DIR="${OP_DATA_DIR:-}"
         OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
@@ -3501,6 +3508,14 @@ EOF
                 --vlm-model-id)
                     need_arg "$@"
                     OP_VLM_CATALOG_ID="$2"; shift 2
+                    ;;
+                --transcribe-url)
+                    need_arg "$@"
+                    TRANSCRIBE_URL_FLAG="$2"; shift 2
+                    ;;
+                --transcribe-token-file)
+                    need_arg "$@"
+                    TRANSCRIBE_TOKEN_SRC="$2"; shift 2
                     ;;
                 --bind)
                     need_arg "$@"
@@ -4175,6 +4190,11 @@ EOF
         source "${OP_DIR}/scripts/lib/source_roots.sh"
         # shellcheck source=scripts/lib/setup_access.sh
         source "${OP_DIR}/scripts/lib/setup_access.sh"
+        # shellcheck source=scripts/lib/transcribe.sh
+        source "${OP_DIR}/scripts/lib/transcribe.sh"
+        if [[ -n "$TRANSCRIBE_URL_FLAG" ]]; then
+            TRANSCRIBE_URL_FLAG="$(transcribe_normalize_url "$TRANSCRIBE_URL_FLAG")" || exit "$EXIT_USAGE"
+        fi
         refuse_retired_env "$ENV_FILE"
 
         _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
@@ -4384,6 +4404,15 @@ EOF
                 chmod 600 "${OP_DIR}/secrets/vlm/env"
                 log_info "remote VLM key stored in secrets/vlm/env (mode 600)"
             fi
+        fi
+
+        if [[ -n "$TRANSCRIBE_URL_FLAG" ]]; then
+            env_set OP_TRANSCRIBE_URL "$TRANSCRIBE_URL_FLAG"
+        fi
+        if [[ -n "$TRANSCRIBE_TOKEN_SRC" ]]; then
+            transcribe_store_token "$TRANSCRIBE_TOKEN_SRC" "$OP_DIR" || exit "$EXIT_USAGE"
+            env_set OP_TRANSCRIBE_TOKEN_FILE "$TRANSCRIBE_TOKEN_FILE_IN_CONTAINER"
+            log_info "OpenTranscribe token stored in secrets/transcribe/token (mode 600)"
         fi
 
         # --- .env: profiles, worker count, sources ----------------------------------------
