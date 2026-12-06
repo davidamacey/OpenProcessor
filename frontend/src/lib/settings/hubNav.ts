@@ -65,10 +65,12 @@ export function hubGroups({ admin, slug, sections, query }: HubNavInput): Sideba
         matches(`${i.label} ${i.keywords} administration`, terms),
       ).map(({ id, label, href }) => ({ id, label, href }))
     : [];
+  const [preferences, ...rest] = project;
   return [
     { heading: 'Account', items: account },
-    ...project,
+    preferences!,
     { heading: 'Administration', items: administration },
+    ...rest,
   ].filter((g) => g.items.length > 0);
 }
 

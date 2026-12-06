@@ -101,20 +101,16 @@
 <svelte:window onkeydown={focusSearch} />
 
 <PageShell>
-  <div class="mb-4 flex" data-testid="settings-close">
+  <div class="mb-4 flex flex-wrap gap-2" data-testid="settings-close">
     <BackButton exact label={closeLabel} href={closeHref} data-testid="settings-back" />
+    {#if showDetail && wide?.current === false}
+      <BackButton exact label="Settings" href={listHref} data-testid="settings-to-list" />
+    {/if}
   </div>
 
   <div class="md:flex md:gap-8">
     <aside class="mb-4 shrink-0 md:mb-0 md:w-60" data-testid="settings-sidebar">
-      {#if showDetail && wide?.current === false}
-        <BackButton
-          exact
-          label="Settings"
-          href={listHref}
-          data-testid="settings-to-list"
-        />
-      {:else}
+      {#if showList || wide?.current !== false}
         <label class="relative mb-3 block">
           <span class="sr-only">Search settings</span>
           <input

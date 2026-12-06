@@ -18,11 +18,11 @@ describe('hubGroups', () => {
     );
   });
 
-  it('an administrator also has Users and Audit log, last', () => {
+  it('an administrator also has Users and Audit log, above the long project list', () => {
     const g = hubGroups({ admin: true, slug: 'lib', sections: library, query: '' });
-    const last = g[g.length - 1]!;
-    expect(last.heading).toBe('Administration');
-    expect(last.items.map((i) => [i.label, i.href])).toEqual([
+    expect(titles(g).slice(0, 3)).toEqual(['Account', 'Preferences', 'Administration']);
+    const admin = g.find((x) => x.heading === 'Administration')!;
+    expect(admin.items.map((i) => [i.label, i.href])).toEqual([
       ['Users', '/admin/users'],
       ['Audit log', '/admin/audit'],
     ]);
