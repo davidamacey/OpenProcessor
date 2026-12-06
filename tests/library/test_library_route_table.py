@@ -14,6 +14,7 @@ import inspect
 import sys
 import typing
 import uuid
+from collections.abc import Iterator, Mapping
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -34,6 +35,20 @@ PROJECT = uuid.uuid4()
 
 class BuildCalled(BaseException):
     """Raised by the probe in place of ``query.build``."""
+
+
+class EveryPerson(Mapping[str, int | None]):
+    """The people of a scope when the route's random person id must resolve (the person's photos route
+    answers 404 for an unknown person before it builds the list)."""
+
+    def __getitem__(self, key: str) -> int | None:
+        return 1
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
 
 
 def _argument(name: str, annotation: Any, session: Any) -> Any:
@@ -108,7 +123,9 @@ async def test_every_library_list_route_builds_through_query_build(
     monkeypatch.setattr(
         query,
         'library_scope',
-        AsyncMock(return_value=LibraryScope(project_id=PROJECT, blur_max=0.0)),
+        AsyncMock(
+            return_value=LibraryScope(project_id=PROJECT, blur_max=0.0, person_keys=EveryPerson())
+        ),
     )
     # the event's photos route answers 404 for an unknown event before it builds the list
     monkeypatch.setattr(
