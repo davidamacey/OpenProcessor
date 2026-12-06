@@ -17,7 +17,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,6 +25,9 @@ import psycopg
 import pytest
 
 from src.clients.photo_path_errors import PhotoPathError
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import new_project_record
 from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
@@ -404,9 +407,15 @@ async def _apply(world: World, session: Any, moves: list[Move], front: _Front | 
 
 
 async def _scan(world: World, front: _Front, root: Path, **kw: Any) -> dict[str, Any]:
-    result = await source_scan.scan_sources(
-        cast('Any', _Ctx(world.project, **kw)), cast('Any', front), world.project, [_source(root)]
-    )
+    # a job runs with its project bound, record id included: the edit queue of a source is named by it
+    record = replace(new_project_record('source-scan', base_curation_config()), id=world.project)
+    with bind_project(record):
+        result = await source_scan.scan_sources(
+            cast('Any', _Ctx(world.project, **kw)),
+            cast('Any', front),
+            world.project,
+            [_source(root)],
+        )
     return dict(result.result or {})
 
 
