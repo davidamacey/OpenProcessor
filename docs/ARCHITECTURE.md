@@ -493,7 +493,11 @@ tables record as `embedding_field`.
 - **Index.** Each space's table has one VectorChord `vchordrq` index (`halfvec_cosine_ops`, the quantized
   codes in the index and the vectors reranked from the table), built concurrently by the space's build job
   beside the live index and renamed into place. Its lists follow the row count (Immich's rule,
-  `src/domain/vector_index.py`); the embedding-backfill beat starts a `relist` run when a space outgrows them.
+  `src/domain/vector_index.py`). Ingest fills a primary space and never builds its index: the embedding-backfill
+  beat (every ten minutes, one catalogue read per project) starts a `relist` run for a ready space whose table has
+  no valid index once it holds more than 20,000 rows (a search reads fewer rows exactly, so a smaller table would
+  never read its index), whose index is invalid, or whose lists no longer fit its rows. It starts at most 8 such
+  runs per project and tick, the biggest tables first.
   A search counts what its filter keeps and reads exactly (up to 20,000 rows), by the index with the
   filter evaluated inside the scan (`vchordrq.prefilter`, up to 200,000), or by a plain index scan; the
   probes are a share of the lists (`OP_VECTOR_PROBES_PERCENT`), set for the transaction
