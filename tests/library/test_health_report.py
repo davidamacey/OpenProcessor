@@ -224,7 +224,7 @@ class Recorder:
 
         monkeypatch.setattr(hr, 'requeue_refusable', requeue)
         monkeypatch.setattr(hr, 'requeue_outdated', outdated)
-        monkeypatch.setattr(hr, 'start_missing_storyboards', storyboards)
+        monkeypatch.setattr(hr, 'start_outdated_storyboards', storyboards)
         monkeypatch.setattr(hr, 'start_motion_read', motion)
 
 

@@ -34,10 +34,12 @@ STORYBOARD_SHEET_COLUMNS: Final = 10
 STORYBOARD_SHEET_ROWS: Final = 10
 STORYBOARD_SHEET_TILES: Final = STORYBOARD_SHEET_COLUMNS * STORYBOARD_SHEET_ROWS
 #: The version of the storyboard job's method: part of a storyboard attempt's identity (``prepare_retry.storyboard_digest``),
-#: so a failure the job filed as final under an older method is tried again after an upgrade. Raised when the job
-#: changes how it writes a storyboard.
+#: so a failure the job filed as final under an older method is tried again after an upgrade, and recorded in the stored
+#: storyboard (``library_videos.storyboard``), so the nightly check makes again every storyboard built under an older
+#: method. Raised when the job changes how it writes a storyboard.
 #: ``2``: key frames decoded on NVDEC on the remux worker (``unsupported_input`` of the first method was not final).
-STORYBOARD_VERSION: Final = '2'
+#: ``3``: the tile slots count from the file's start (``start_time=0``), so tile ``n`` is the frame at cue ``n``.
+STORYBOARD_VERSION: Final = '3'
 
 #: A window: at most this much media time and this many sampled frames per engine call (section 6).
 WINDOW_MAX_S: Final = 60.0

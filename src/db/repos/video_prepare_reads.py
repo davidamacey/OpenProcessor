@@ -2,7 +2,7 @@
 
 Every function takes a session inside ``project_tx``. A video in the locked folder or the trash is never listed
 (``NOT s.locked``, ``s.trashed_at IS NULL``: chapter 13). Each row carries the stream facts the codec rules read,
-the modes that have a row (ready, preparing or failed) and whether the storyboard exists, so the job decides in memory what is
+the modes that have a row (ready, preparing or failed) and whether the storyboard was made by the current method, so the job decides in memory what is
 missing and no statement runs per video. Statements and the index each uses (plan tests:
 ``tests/db/test_video_prepare_plans.py``):
 
@@ -13,7 +13,7 @@ missing and no statement runs per video. Statements and the index each uses (pla
 * ``todays_live_clips``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
   its primary key, its ``motion_clips`` row by its primary key and its state by ``pk_photo_state`` (``media_kind =
   'photo'``: a Live still, never a video);
-* ``without_storyboard``: the analysed videos with no storyboard, for the nightly check (not a source of the job): the
+* ``outdated_storyboard``: the analysed videos with no storyboard or one of another method's version, for the nightly check (not a source of the job): the
   project's videos by their unique ``photo_key`` (``uq_library_videos_photo``) after the last page, each photo and
   state by its primary key;
 * ``storyboard_attempts``: the storyboard attempts of a source's videos by their idempotency keys, ``uq_jobs_idempotency``
@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Literal
 from sqlalchemy import text
 
 from src.domain.prepare_retry import Attempt
+from src.domain.video_analysis import STORYBOARD_VERSION
 from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
 
 
@@ -53,13 +54,13 @@ class FailedMode:
 @dataclass(frozen=True)
 class Candidate:
     """A video, or a Live still's clip, to prepare for, with what is already made. A clip has no storyboard and no
-    preview: ``has_storyboard`` is true so nothing is queued, and the pass makes only its universal version."""
+    preview: ``storyboard_current`` is true so nothing is queued, and the pass makes only its universal version."""
 
     photo_key: int
     image_id: uuid.UUID
     facts: VideoFacts
     made: frozenset[str]
-    has_storyboard: bool
+    storyboard_current: bool
     kind: Literal['video', 'motion']
     failed: dict[str, FailedMode] = field(default_factory=dict)
 
@@ -72,7 +73,8 @@ _MADE = (
 )
 _COLUMNS = (
     f'ph.photo_key, ph.image_id, {", ".join(f"v.{name}" for name in FACT_COLUMNS)}, '
-    f'v.storyboard IS NOT NULL AS has_storyboard, {_MADE}'
+    "COALESCE(v.storyboard->>'version' = :version, false) AS storyboard_current, "
+    f'{_MADE}'
 )
 _LIVE = 's.project_id = :project AND s.trashed_at IS NULL AND NOT s.locked'
 TODAYS_PICK_SQL = text(
@@ -84,7 +86,7 @@ TODAYS_PICK_SQL = text(
 )
 TODAYS_LIVE_SQL = text(
     f'SELECT ph.photo_key, ph.image_id, {", ".join(f"mc.{name}" for name in FACT_COLUMNS)}, '  # nosec B608  fixed names
-    f'false AS has_storyboard, {_MADE}'
+    f'false AS storyboard_current, {_MADE}'
     'FROM featured_log f JOIN photo_state s ON s.photo_key = f.photo_key '
     'JOIN photos ph ON ph.photo_key = f.photo_key JOIN motion_clips mc ON mc.photo_key = f.photo_key '
     f"WHERE f.project_id = :project AND f.featured_on = :day AND s.media_kind = 'photo' AND {_LIVE} "
@@ -117,7 +119,7 @@ def _candidate(row: object, kind: Literal['video', 'motion'] = 'video') -> Candi
         r['image_id'],
         facts_of_row(r),
         frozenset(m['mode'] for m in made),
-        r['has_storyboard'],
+        r['storyboard_current'],
         kind,
         failed,
     )
@@ -127,7 +129,9 @@ async def todays_pick(
     session: AsyncSession, project: uuid.UUID, day: dt.date, limit: int
 ) -> list[Candidate]:
     """The videos among the photos featured on ``day``, by photo key."""
-    rows = await session.execute(TODAYS_PICK_SQL, {'project': project, 'day': day, 'n': limit})
+    rows = await session.execute(
+        TODAYS_PICK_SQL, {'project': project, 'day': day, 'n': limit, 'version': STORYBOARD_VERSION}
+    )
     return [_candidate(r) for r in rows]
 
 
@@ -141,26 +145,30 @@ async def todays_live_clips(
 
 async def best_highlights(session: AsyncSession, project: uuid.UUID, limit: int) -> list[Candidate]:
     """The videos whose highlight scored best, best first."""
-    rows = await session.execute(BEST_HIGHLIGHTS_SQL, {'project': project, 'n': limit})
+    rows = await session.execute(
+        BEST_HIGHLIGHTS_SQL, {'project': project, 'n': limit, 'version': STORYBOARD_VERSION}
+    )
     return [_candidate(r) for r in rows]
 
 
-NO_STORYBOARD_SQL = text(
+OUTDATED_STORYBOARD_SQL = text(
     f'SELECT {_COLUMNS}'  # nosec B608  constant fragments; values are bound
     'FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
     'JOIN photo_state s ON s.photo_key = v.photo_key '
     'WHERE v.project_id = :project AND v.photo_key > :after AND v.analysed_at IS NOT NULL '
-    f'AND v.storyboard IS NULL AND {_LIVE} ORDER BY v.photo_key LIMIT :n'
+    "AND v.storyboard->>'version' IS DISTINCT FROM :version "
+    f'AND {_LIVE} ORDER BY v.photo_key LIMIT :n'
 )
 
 
-async def without_storyboard(
+async def outdated_storyboard(
     session: AsyncSession, project: uuid.UUID, after: int, limit: int
 ) -> list[Candidate]:
     """Up to ``limit`` analysed videos, not locked and not in the trash, after ``after`` (``photo_key``), that have
-    no storyboard. A video waiting for its analysis has no ``analysed_at``: its analysis starts the storyboard."""
+    no storyboard or one made under another ``STORYBOARD_VERSION``. A video waiting for its analysis has no ``analysed_at``: its analysis starts the storyboard."""
     rows = await session.execute(
-        NO_STORYBOARD_SQL, {'project': project, 'after': after, 'n': limit}
+        OUTDATED_STORYBOARD_SQL,
+        {'project': project, 'after': after, 'n': limit, 'version': STORYBOARD_VERSION},
     )
     return [_candidate(r) for r in rows]
 

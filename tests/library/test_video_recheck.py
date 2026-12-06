@@ -18,6 +18,7 @@ from src.domain.video_analysis import (
     ANALYSIS_VERSION,
     MAX_DURATION_S,
     MAX_FRAME_SIDE_PX,
+    STORYBOARD_VERSION,
     refusal_from_facts,
 )
 from src.domain.video_codec import facts_of_row
@@ -240,11 +241,11 @@ async def test_the_check_starts_the_storyboard_an_analysed_video_lacks_by_the_re
         started.append((found.photo_key, key))
         return True
 
-    monkeypatch.setattr(recheck, 'without_storyboard', page)
+    monkeypatch.setattr(recheck, 'outdated_storyboard', page)
     monkeypatch.setattr(recheck.prepare_ahead, 'storyboard_attempts_of', attempts)
     monkeypatch.setattr(recheck.prepare_ahead, 'start_storyboard', start)
     ctx = FakeJobContext()
-    got = await recheck.start_missing_storyboards(
+    got = await recheck.start_outdated_storyboards(
         ctx, ctx.project_id, should_stop=lambda: False, clock=lambda: 10.0**6
     )
     assert got == 2
@@ -269,22 +270,39 @@ async def test_a_night_starts_no_more_storyboards_than_its_share(
         started.append(found.photo_key)
         return True
 
-    monkeypatch.setattr(recheck, 'without_storyboard', page)
+    monkeypatch.setattr(recheck, 'outdated_storyboard', page)
     monkeypatch.setattr(recheck.prepare_ahead, 'storyboard_attempts_of', attempts)
     monkeypatch.setattr(recheck.prepare_ahead, 'start_storyboard', start)
     ctx = FakeJobContext()
     assert (
-        await recheck.start_missing_storyboards(ctx, ctx.project_id, should_stop=lambda: False) == 2
+        await recheck.start_outdated_storyboards(ctx, ctx.project_id, should_stop=lambda: False)
+        == 2
     )
     assert started == [1, 2]
-    stopped = await recheck.start_missing_storyboards(ctx, ctx.project_id, should_stop=lambda: True)
+    stopped = await recheck.start_outdated_storyboards(
+        ctx, ctx.project_id, should_stop=lambda: True
+    )
     assert stopped == 0
 
 
 def test_the_storyboard_statement_lists_analysed_live_videos_with_none_by_key() -> None:
-    sql = ' '.join(prepare_reads.NO_STORYBOARD_SQL.text.split())
+    sql = ' '.join(prepare_reads.OUTDATED_STORYBOARD_SQL.text.split())
     assert 'v.analysed_at IS NOT NULL' in sql
-    assert 'v.storyboard IS NULL' in sql
+    assert "v.storyboard->>'version' IS DISTINCT FROM :version" in sql
     assert 'v.photo_key > :after' in sql
     assert 's.trashed_at IS NULL AND NOT s.locked' in sql
     assert 'ORDER BY v.photo_key LIMIT :n' in sql
+
+
+@pytest.mark.asyncio
+async def test_the_outdated_storyboard_read_binds_the_current_version() -> None:
+    bound: dict[str, Any] = {}
+
+    class Session:
+        async def execute(self, statement: Any, params: dict[str, Any]) -> list[Any]:
+            bound.update(statement=statement, **params)
+            return []
+
+    assert await prepare_reads.outdated_storyboard(Session(), uuid.uuid4(), 7, 3) == []  # type: ignore[arg-type]
+    assert bound['statement'] is prepare_reads.OUTDATED_STORYBOARD_SQL
+    assert (bound['after'], bound['n'], bound['version']) == (7, 3, STORYBOARD_VERSION)

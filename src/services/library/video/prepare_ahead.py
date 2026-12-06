@@ -192,7 +192,7 @@ async def _prepare_candidate(
         if view.state == 'preparing' and not view.refused:
             budget.take(expected)
             started += 1
-    if candidate.kind == 'video' and not candidate.has_storyboard and budget.starts > 0:
+    if candidate.kind == 'video' and not candidate.storyboard_current and budget.starts > 0:
         key = retry.next_attempt(
             candidate.photo_key, retry.storyboard_digest(candidate.facts), attempts, clock
         )
@@ -209,7 +209,7 @@ async def storyboard_attempts_of(
     keys = [
         key
         for c in found
-        if c.kind == 'video' and not c.has_storyboard
+        if c.kind == 'video' and not c.storyboard_current
         for key in retry.attempt_keys(c.photo_key, retry.storyboard_digest(c.facts))
     ]
     if not keys:

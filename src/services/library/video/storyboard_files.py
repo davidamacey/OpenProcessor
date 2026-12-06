@@ -28,6 +28,7 @@ from src.domain.video_analysis import (
     STORYBOARD_SHEET_ROWS,
     STORYBOARD_SHEET_TILES,
     STORYBOARD_TILE_WIDTH_PX,
+    STORYBOARD_VERSION,
 )
 from src.domain.video_codec import VideoFacts, display_size
 from src.services.library.video.prepared_files import file_answer
@@ -130,6 +131,12 @@ def recorded(stored: Any) -> tuple[Layout, list[str]] | None:
     except (KeyError, TypeError, ValueError):
         return None
     return (grid, keys) if len(keys) == grid.sheets and grid.tiles > 0 else None
+
+
+def is_current(stored: Any) -> bool:
+    """Whether a ``library_videos.storyboard`` value was made under the current :data:`STORYBOARD_VERSION`
+    (the SQL twin is ``video_prepare_reads.NO_STORYBOARD_SQL``)."""
+    return isinstance(stored, dict) and stored.get('version') == STORYBOARD_VERSION
 
 
 def sheet_key(keys: Sequence[str], name: str) -> str | None:

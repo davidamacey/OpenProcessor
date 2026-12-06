@@ -243,7 +243,7 @@ _put(
     'storyboard, join library_videos, so a photo is never listed',
     'TODAYS_PICK_SQL',
     'BEST_HIGHLIGHTS_SQL',
-    'NO_STORYBOARD_SQL',
+    'OUTDATED_STORYBOARD_SQL',
 )
 _put(
     _repo('video_prepare_reads'),
