@@ -115,6 +115,40 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Every test starts with a fresh process snapshot of the revision counters and empty revision-keyed caches.
+
+    A test with no database gets a watch whose read fails, so the caches under it serve nothing (the
+    production behaviour while the counters cannot be read) and no test dials a database it has not got; a
+    ``db`` test reads the counters of its own database."""
+    import sys
+
+    from fixtures.counters import install_watch
+
+    from src.services.projects.counter_watch import CounterWatch
+
+    def _clear() -> None:
+        credentials = sys.modules.get('src.services.accounts.credentials')
+        if credentials is not None:
+            credentials._KEY_CACHE.clear()
+        library_settings = sys.modules.get('src.services.library.settings')
+        if library_settings is not None:
+            library_settings._VALUES_CACHE.clear()
+
+    def _no_database(_names: object) -> dict[str, int]:
+        msg = 'no database in an offline test'
+        raise OSError(msg)
+
+    install_watch(
+        None if request.node.get_closest_marker('db') is not None else CounterWatch(_no_database)
+    )
+    _clear()
+    yield
+    install_watch(None)
+    _clear()
+
+
+@pytest.fixture(autouse=True)
 def _structlog_config_restored() -> Iterator[None]:
     """A test that reconfigures structlog leaves it as it found it, down to the same processors list.
 

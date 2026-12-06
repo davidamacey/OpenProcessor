@@ -63,12 +63,21 @@ async def test_create_then_get_and_list_return_the_project(repo_env: None) -> No
     assert await read(repo.get_by_slug, 'nope') is None
 
 
+async def _projects_revision() -> int:
+    from src.db.repos.deployment_counters import read_counters_sync
+
+    counters = await read_sync(
+        lambda session: read_counters_sync(session, [repo.PROJECTS_REVISION])
+    )
+    return counters.get(repo.PROJECTS_REVISION, 0)
+
+
 async def test_create_writes_the_satellite_rows_and_bumps_the_counter(
     repo_env: None,
 ) -> None:
-    before = await read_sync(repo.read_projects_revision_sync)
+    before = await _projects_revision()
     created = await create('satellites')
-    assert await read_sync(repo.read_projects_revision_sync) == before + 1
+    assert await _projects_revision() == before + 1
     async with async_session_factory()() as session, deployment_tx(session, 'test'):
         counts = (
             await session.execute(

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _route_helpers import api_routes
+from fixtures import counters
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_people_reads as reads
@@ -312,6 +313,7 @@ def test_the_purge_removes_the_faces_of_this_library_only(
         '{"faces_enabled": false}',
     )
     assert switched == [(mine.project,)]
+    counters.settings_written(pg, mine.project)
     before, others = count(mine.project), count(other.project)
     dry = run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
     assert dry.n_faces == before[0] > 0

@@ -17,10 +17,13 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
+from cachetools import TTLCache
+
 from src.config.faces import faces_enabled
 from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
 from src.db.repos import (
+    deployment_counters as counters,
     erasure_purges,
     graph_entities,
     library_calendar as calendar_repo,
@@ -47,6 +50,7 @@ from src.schemas.curation.library_create import (
 from src.schemas.curation.library_organise import PlaceRef
 from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
 from src.services.library.memories.labeler import active_labeler
+from src.services.projects.counter_watch import get_counter_watch
 from src.services.rejections import rejection
 
 
@@ -203,11 +207,34 @@ def patched(stored: Mapping[str, Any], body: LibrarySettingsPatch) -> dict[str, 
     return out
 
 
+VALUES_CACHE_TTL_S = 300.0
+"""The longest a read stays in the process cache; the settings revision decides in practice (see
+:func:`read_values`)."""
+_VALUES_CACHE: TTLCache[tuple[uuid.UUID, int], LibraryValues] = TTLCache(
+    maxsize=512, ttl=VALUES_CACHE_TTL_S
+)
+
+
 async def read_values(session: AsyncSession, project_id: uuid.UUID) -> LibraryValues:
     """The library settings of the project, in the caller's project transaction. The reader every
-    lane uses."""
+    lane uses.
+
+    A read is kept per process under the project's settings revision (``deployment_counters``,
+    ``project_settings:<id>``): every write of the settings bumps it in its own transaction, and the process
+    reads the counter at most once a second, so another process's change shows within about a second. A
+    transaction that wrote the settings itself reads the row (its write is not committed), and a revision
+    that cannot be read serves nothing from the cache."""
+    wrote = project_id in session.sync_session.info.get(counters.SETTINGS_WRITTEN_INFO_KEY, ())
+    revision = (
+        None if wrote else await get_counter_watch().revision(counters.settings_counter(project_id))
+    )
+    if revision is not None and (kept := _VALUES_CACHE.get((project_id, revision))) is not None:
+        return kept
     row = await repo.get_settings(session, project_id)
-    return LibraryValues() if row is None else values_of(row.library, row.revision)
+    values = LibraryValues() if row is None else values_of(row.library, row.revision)
+    if revision is not None:
+        _VALUES_CACHE[(project_id, revision)] = values
+    return values
 
 
 @dataclass(frozen=True)

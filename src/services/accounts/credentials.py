@@ -8,18 +8,22 @@ request runs as the system. Every function takes the reason its transaction name
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from cachetools import TTLCache
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.db.repos import accounts
+from src.db.repos.deployment_counters import ACCOUNTS_COUNTER
 from src.db.session import async_session_factory, bind_user_actor, deployment_tx, system_actor
 from src.domain.access import LAST_SEEN_WRITE_EVERY
 from src.domain.api_key_secrets import secret_digest
 from src.services.accounts import AccountRefusalError, sessions
+from src.services.projects.counter_watch import get_counter_watch
 
 
 if TYPE_CHECKING:
@@ -77,10 +81,31 @@ async def lookup_session(token: str) -> SessionRecord | None:
         return await accounts.session_by_token(session, sessions.token_digest(token))
 
 
+KEY_CACHE_TTL_S: Final = 300.0
+"""The longest a found key stays in the process cache. The revision decides in practice (see
+:func:`lookup_key`); this bounds an entry whose change somehow skipped the bump."""
+
+_KEY_CACHE: TTLCache[tuple[bytes, int], KeyRecord] = TTLCache(maxsize=2048, ttl=KEY_CACHE_TTL_S)
+
+
 async def lookup_key(secret: str) -> KeyRecord | None:
-    """The key of a secret (statement A2) with its person, if it has one."""
+    """The key of a secret (statement A2) with its person, if it has one.
+
+    A key found is kept per process under the ``accounts`` revision (``deployment_counters``): every write
+    that revokes a key or changes its person's state or role bumps that counter in its own transaction, and
+    the process reads the counter at most once a second, so a revoked key stops working everywhere within
+    about a second (:mod:`src.services.projects.counter_watch`). A key that is not found is never kept (a
+    new key works at once), and a revision that cannot be read (the database is unreachable) serves nothing
+    from the cache: the lookup goes to the database, and fails with it."""
+    digest = secret_digest(secret)
+    revision = await get_counter_watch().revision(ACCOUNTS_COUNTER)
+    if revision is not None and (kept := _KEY_CACHE.get((digest, revision))) is not None:
+        return kept
     async with credential_tx('key lookup') as session:
-        return await accounts.key_by_secret(session, secret_digest(secret))
+        record = await accounts.key_by_secret(session, digest)
+    if record is not None and revision is not None:
+        _KEY_CACHE[(digest, revision)] = record
+    return record
 
 
 async def owner_is_pending() -> bool:
@@ -130,3 +155,12 @@ async def touch_key(record: KeyRecord, now: dt.datetime) -> None:
             )
     except _BEST_EFFORT_ERRORS as exc:
         logger.warning('key_touch_failed error=%s', type(exc).__name__)
+    _remember_touch(record.key_key, now)
+
+
+def _remember_touch(key_key: int, now: dt.datetime) -> None:
+    """Carry ``last_used_at`` into the cached records of the key, so the throttle above holds for a cached
+    record and a request does not ask the database to touch the key again."""
+    for cache_key, kept in list(_KEY_CACHE.items()):
+        if kept.key_key == key_key:
+            _KEY_CACHE[cache_key] = dataclasses.replace(kept, last_used_at=now)

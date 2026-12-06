@@ -88,7 +88,11 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
 OTHER_HOLDERS = {'postgres'}
 
 READERS: dict[str, set[str]] = {
-    'vector': {'src/db/engine.py'},
+    'vector': {
+        'src/db/engine.py',
+        # 0054 builds each space's vchordrq index as op_vector (the owner may not index the vec tables)
+        'src/db/migrations/schema_0054/apply.py',
+    },
     'owner': {
         'src/db/roles.py',
         'src/db/schema_upgrade.py',

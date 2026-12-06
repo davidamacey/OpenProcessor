@@ -219,3 +219,59 @@ async def test_the_prune_deletes_job_keys_that_expired_long_ago_and_nothing_else
         )  # this test's person: other tests on the same database make keys of their own
     assert kinds == ['job', 'person']
     assert person_key.key.id is not None
+
+
+def _accounts_revision(pg) -> int:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT value FROM deployment_counters WHERE name = 'accounts'"
+        ).fetchone()
+    return 0 if row is None else int(row[0])
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_key_is_refused_at_once_by_the_process_that_revoked_it(pg, people) -> None:
+    """The lookup is kept under the ``accounts`` revision; the revoke bumps it in its own transaction and the
+    commit expires this process's snapshot, so the very next lookup misses the cache and reads the row."""
+    alice, _ = people
+    made = await _make(alice)
+    secret = parse_api_key(made.secret) or ''
+    live = await lookup_key(secret)
+    assert live is not None
+    assert live.revoked_at is None
+    assert await lookup_key(secret) == live  # served from the cache
+    before = _accounts_revision(pg)
+    await service.revoke_key(alice, made.key.id, CONTEXT)
+    assert _accounts_revision(pg) == before + 1
+    gone = await lookup_key(secret)
+    assert gone is not None
+    assert gone.revoked_at is not None
+
+
+def test_ending_a_jobs_keys_and_replacing_a_service_key_bump_the_revision(pg, people) -> None:
+    from fixtures.job_rows import make_project
+
+    alice, _ = people
+    project = make_project(pg)
+    job = uuid.uuid4()
+    fresh = new_secret()
+    with Session(get_sync_engine()) as session, sync_deployment_tx(session, 'test'):
+        repo.insert_job_key(
+            session,
+            user_key=alice,
+            job_id=job,
+            project_id=project,
+            name='job',
+            prefix=fresh.prefix,
+            secret_sha256=fresh.digest,
+            scopes=['curation.write'],
+            created_at=NOW,
+            expires_at=NOW + dt.timedelta(hours=1),
+        )
+    before = _accounts_revision(pg)
+    with Session(get_sync_engine()) as session, sync_deployment_tx(session, 'test'):
+        assert repo.revoke_job_keys(session, [job], NOW) == 1
+    assert _accounts_revision(pg) == before + 1
+    with Session(get_sync_engine()) as session, sync_deployment_tx(session, 'test'):
+        assert repo.revoke_job_keys(session, [job], NOW) == 0
+    assert _accounts_revision(pg) == before + 1, 'a revoke that ended nothing bumps nothing'
