@@ -486,6 +486,17 @@
         }
       }
     },
+    "HDR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDR"
+          }
+        }
+      }
+    },
     "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.": {
       "extractionState": "manual",
       "localizations": {
@@ -669,6 +680,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "Show HDR original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show HDR original"
+          }
+        }
+      }
+    },
+    "Show HDR original (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show HDR original (%@)"
           }
         }
       }
@@ -944,6 +977,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This photo is no longer in this iPhone's copy of the library."
+          }
+        }
+      }
+    },
+    "This photo is shown in high dynamic range": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo is shown in high dynamic range"
           }
         }
       }
