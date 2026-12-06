@@ -1038,7 +1038,7 @@ answers the WebVTT track the player reads, one cue per tile, each naming its rec
 `GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
 answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
 The sheets are made when a video's analysis finishes (and again by the ten-minute catch-up below, for a video that has
-none, and by the nightly health check for every analysed video that has none or one made by an older method, at most 200 a night), and an HDR video's
+none, and by the nightly health check for every analyzed video that has none or one made by an older method, at most 200 a night), and an HDR video's
 tiles are tone-mapped to SDR so they look like the picture. A storyboard recorded for other facts than the video has
 now (another duration, so another tile count) is made again rather than kept. Each stored storyboard records the
 method's version (`STORYBOARD_VERSION`); when an upgrade changes how tiles are cut, the nightly check rebuilds every
@@ -1135,7 +1135,7 @@ the network), keeps the landmark classes and the confidence floor of `src/domain
 `points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
 Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
 carries a license outside the three permissive ones. Publishing the three files as the assets of the GitHub release
-`points-<release>` is done at the project's release, with the manifest's checksums and the Overture licence texts; the install job downloads from that release (`src/services/points_fetch.py`, `BASE_URL`). Until it is published, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
+`points-<release>` is done at the project's release, with the manifest's checksums and the Overture license texts; the install job downloads from that release (`src/services/points_fetch.py`, `BASE_URL`). Until it is published, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
 
 The place job names the nearest landmark within 100 meters, only under the location policy `store` (`store_coarse` and
 `drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`

@@ -59,7 +59,7 @@ describe('LookUpPanel', () => {
     expect(esc.defaultPrevented).toBe(true);
   });
 
-  it('as a drawer it is the labelled dialog', async () => {
+  it('as a drawer it is the labeled dialog', async () => {
     api.getLookUp.mockResolvedValueOnce(answer());
     mount();
     await settle();

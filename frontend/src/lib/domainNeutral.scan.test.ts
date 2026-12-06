@@ -112,7 +112,7 @@ const PLATE_FEATURE_FILES: readonly string[] = [
   'routes/p/[project]/library/search/+page.svelte',
 ];
 const PLATE_FEATURE_REASON =
-  "first-class library feature (owner decision of 6 December 2026): licence plate text and the vehicles found by it are product words of this file's screens";
+  "first-class library feature (owner decision of 6 December 2026): license plate text and the vehicles found by it are product words of this file's screens";
 
 /** `src/`-relative path -> why it may still match. */
 const ALLOWED: Record<string, string> = {
