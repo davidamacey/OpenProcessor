@@ -1,0 +1,18 @@
+InsightFace pretrained weights: SCRFD-10G (scrfd_10g_bnkps) and ArcFace w600k_r50
+
+These ONNX files come from the `buffalo_l` pack of the InsightFace model zoo
+(https://github.com/deepinsight/insightface).
+
+1. The InsightFace CODE (the SCRFD and ArcFace architectures and the `insightface` Python package) is
+   published under the MIT License.
+
+2. The pretrained WEIGHTS of the model zoo, which is what these files are, are published by the InsightFace
+   project under a separate, more restrictive term: NON-COMMERCIAL RESEARCH USE ONLY, as the model zoo's own
+   licence statement in the upstream repository says.
+
+OpenProcessor does not vendor the upstream licence text. Read the current wording at
+https://github.com/deepinsight/insightface before any commercial use of these weights, and replace them with
+weights you are licensed to use if that applies to you.
+
+OpenProcessor is free and open-source software and publishes these files with this notice so that people can
+read the terms and decide for themselves.

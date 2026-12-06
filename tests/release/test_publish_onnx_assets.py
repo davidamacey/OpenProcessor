@@ -1,0 +1,181 @@
+"""scripts/release/publish_onnx_assets.py: the ONNX release-asset set of the default models, built locally.
+
+No network and no GPU: a fake source tree holds small files at the paths the installer's export steps
+write, and the publisher copies them with a manifest, SHA256SUMS and each model's licence text beside them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE_PATH = ROOT / 'scripts' / 'release' / 'publish_onnx_assets.py'
+
+DEFAULT_ASSETS = {
+    'pe_image_encoder',
+    'pe_crop_encoder',
+    'pe_text_encoder',
+    'yolov11_small_end2end',
+    'ppocrv6_det_medium',
+    'ppocrv6_rec_medium',
+    'scrfd_10g_bnkps',
+    'arcface_w600k_r50',
+    'identity_text_detector',
+}
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location('publish_onnx_assets', MODULE_PATH)
+    assert spec
+    assert spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules['publish_onnx_assets'] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def pub():
+    return _load()
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def source(pub, tmp_path: Path) -> Path:
+    """Every file the table reads, as a few bytes of its own."""
+    root = tmp_path / 'src'
+    for asset in pub.ASSETS:
+        for rel in (asset.onnx, *(e.source for e in asset.extras if e.source)):
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(f'fake {rel}'.encode())
+    return root
+
+
+def test_the_table_is_the_default_models_and_the_plate_detector(pub) -> None:
+    assert {a.name for a in pub.ASSETS} == DEFAULT_ASSETS
+
+
+def test_a_run_writes_every_model_with_checksums_and_licence_texts(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9')
+
+    manifest = json.loads((out / 'manifest.json').read_text())
+    assert manifest['release'] == '9.9.9'
+    assert {m['name'] for m in manifest['models']} == DEFAULT_ASSETS
+    for model in manifest['models']:
+        onnx = out / model['file']
+        assert model['sha256'] == sha256(onnx)
+        assert model['bytes'] == onnx.stat().st_size
+        licence = out / model['license']['text_file']
+        assert licence.stat().st_size > 100
+        assert (out / model['license']['notice_file']).read_text().strip()
+        assert model['license']['id']
+
+    sums: dict[str, str] = {}
+    for line in (out / 'SHA256SUMS').read_text().splitlines():
+        digest, name = line.split('  ', 1)
+        sums[name] = digest
+    assert set(sums) == {p.name for p in out.iterdir()} - {'SHA256SUMS'}
+    assert all(sha256(out / name) == digest for name, digest in sums.items())
+
+
+def test_the_detector_ships_its_model_card_and_the_training_attribution(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9')
+    files = {p.name for p in out.iterdir()}
+    assert {
+        'identity_text_detector.MODEL_CARD.md',
+        'identity_text_detector.ATTRIBUTION.csv',
+    } <= files
+    card = (out / 'identity_text_detector.MODEL_CARD.md').read_text()
+    assert 'not** for surveillance' in card
+
+
+def test_licence_families_are_the_decided_ones(pub, source: Path, tmp_path: Path) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9')
+    by_name = {
+        m['name']: m['license']['id']
+        for m in json.loads((out / 'manifest.json').read_text())['models']
+    }
+    assert by_name['pe_image_encoder'] == 'Apache-2.0'
+    assert by_name['ppocrv6_rec_medium'] == 'Apache-2.0'
+    assert by_name['yolov11_small_end2end'] == 'AGPL-3.0'
+    assert by_name['identity_text_detector'] == 'AGPL-3.0'
+    assert by_name['scrfd_10g_bnkps'] == 'InsightFace-weights'
+    notice = (out / 'arcface_w600k_r50.LICENSE.txt').read_text()
+    assert 'NON-COMMERCIAL RESEARCH USE ONLY' in notice
+
+
+def test_a_missing_source_file_is_refused_and_nothing_is_written(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    (source / 'pytorch_models' / 'scrfd_10g_bnkps.onnx').unlink()
+    out = tmp_path / 'out'
+    with pytest.raises(pub.PublishError, match=r'scrfd_10g_bnkps\.onnx'):
+        pub.publish(source, out, release='9.9.9')
+    assert not out.exists()
+
+
+def test_a_non_empty_output_folder_is_refused(pub, source: Path, tmp_path: Path) -> None:
+    out = tmp_path / 'out'
+    out.mkdir()
+    (out / 'stale.onnx').write_bytes(b'x')
+    with pytest.raises(pub.PublishError, match='not empty'):
+        pub.publish(source, out, release='9.9.9')
+    assert [p.name for p in out.iterdir()] == ['stale.onnx']
+
+
+def test_only_publishes_a_subset_and_refuses_an_unknown_name(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['identity_text_detector'])
+    names = [m['name'] for m in json.loads((out / 'manifest.json').read_text())['models']]
+    assert names == ['identity_text_detector']
+    with pytest.raises(pub.PublishError, match='no_such_model'):
+        pub.publish(source, tmp_path / 'out2', release='9.9.9', only=['no_such_model'])
+
+
+def test_verify_accepts_a_good_set_and_names_a_tampered_file(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9')
+    assert pub.verify(out) == []
+    (out / 'pe_image_encoder.onnx').write_bytes(b'tampered')
+    problems = pub.verify(out)
+    assert any('pe_image_encoder.onnx' in p for p in problems)
+
+
+def test_the_table_covers_every_onnx_of_the_default_install_groups(pub) -> None:
+    """``scripts/lib/model_groups.sh`` names the ONNX each default group builds its engines from; the
+    publisher must carry each one, or a first boot would have to export it."""
+    script = (
+        'source scripts/lib/model_groups.sh; '
+        'for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do model_setup_group_engines "$g"; done'
+    )
+    out = subprocess.run(
+        ['bash', '-c', script], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30
+    ).stdout
+    wanted = {line.split('\t')[1] for line in out.splitlines() if line}
+    # The MobileCLIP encoders are an opt-in encoder under a research-only licence: never an asset.
+    wanted = {p for p in wanted if 'mobileclip' not in p}
+    published = {a.onnx for a in pub.ASSETS}
+    assert wanted <= published, sorted(wanted - published)
