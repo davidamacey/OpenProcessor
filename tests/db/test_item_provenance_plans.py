@@ -33,6 +33,8 @@ IMPORTS = 5_000
 CLUSTERS = 20_000
 """Clusters of the served partition: a library of 100,000 items groups into thousands, and a page
 reads the cluster number of 50 of them by key, never by hashing the whole partition."""
+EARLIER = 4
+"""Refreshes before the served partition: each kept, each holding the clusters it carried over."""
 LARGE = ('claims', 'items', 'item_state', 'cluster_memberships', 'photos')
 
 
@@ -68,19 +70,18 @@ def planner(pg):
 
 
 def _serve(conn: Any, project: uuid.UUID) -> None:
-    """Every item of the project placed in one of ``CLUSTERS`` clusters of a served partition."""
-    partition = make_partition(conn, project)
+    """Every item of the project placed in one of ``CLUSTERS`` clusters of a served partition. The identities
+    were carried over from ``EARLIER`` refreshes (partitions are kept), so a cluster id alone names a row of
+    each partition and only the partition and the cluster together name one."""
     conn.execute(
         'INSERT INTO cluster_identities (project_id, target, level) '
         "SELECT %s, 'item', 'class' FROM generate_series(1, %s)",
         (project, CLUSTERS),
     )
-    conn.execute(
-        'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
-        "transition, size) SELECT %s, cluster_uid, %s, row_number() OVER (), 'new', 1 "
-        "FROM cluster_identities WHERE project_id = %s AND target = 'item'",
-        (partition, project, project),
-    )
+    for _ in range(EARLIER):
+        _clusters_of(conn, project, make_partition(conn, project, status='ready'))
+    partition = make_partition(conn, project)
+    _clusters_of(conn, project, partition)
     conn.execute(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
         "state, score, margin) SELECT %s, %s, i.item_key, c.cluster_uid, 'assigned', 0.5, 0.1 "
@@ -93,6 +94,15 @@ def _serve(conn: Any, project: uuid.UUID) -> None:
         'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
         "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', %s, %s, 'test')",
         (project, primary_field(conn, project), partition),
+    )
+
+
+def _clusters_of(conn: Any, project: uuid.UUID, partition: uuid.UUID) -> None:
+    conn.execute(
+        'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
+        "transition, size) SELECT %s, cluster_uid, %s, row_number() OVER (), 'new', 1 "
+        "FROM cluster_identities WHERE project_id = %s AND target = 'item'",
+        (partition, project, project),
     )
 
 
