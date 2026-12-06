@@ -5,9 +5,10 @@
 //! thread that encodes owns one [`Encoder`] made by [`Encoders::create`] on that thread, with the
 //! thread's own CUDA stream; the library handle is the decode lanes' (thread safe, 2.2.13).
 //!
-//! Every setting is the Python engine's: baseline DCT (`0xC0`), 4:2:0 chroma, optimized Huffman
-//! off (one pass), the quality set before every encode, `NVJPEG_INPUT_RGBI` with `width x 3` bytes
-//! per row. The bitstream is fetched as `nvjpeg_encode.py` fetches it: the length query, the data,
+//! Every setting is the Python engine's: baseline DCT (`0xC0`), optimized Huffman off (one pass),
+//! the quality and the chroma subsampling set before every encode (4:2:0, or 4:4:4 where a caller
+//! asks for it: `nvjpegEncoderParamsSetSamplingFactors`, `nvjpegChromaSubsampling_t`),
+//! `NVJPEG_INPUT_RGBI` with `width x 3` bytes per row. The bitstream is fetched as `nvjpeg_encode.py` fetches it: the length query, the data,
 //! then one wait for the stream; after a failed call the stream is waited for before the error
 //! returns, since the caller frees the pixels next. Documentation:
 //! <https://docs.nvidia.com/cuda/nvjpeg/index.html> (2.3.5 "JPEG Encoding": the encoder state and
@@ -24,8 +25,25 @@ use crate::cuda::{CudaError, DeviceRange, Fault, Stream};
 
 /// `NVJPEG_ENCODING_BASELINE_DCT`.
 const ENCODING_BASELINE_DCT: c_int = 0xC0;
-/// `NVJPEG_CSS_420`.
-const CSS_420: c_int = 2;
+/// The chroma subsampling of an encoded picture (`nvjpegChromaSubsampling_t`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Chroma {
+    /// `NVJPEG_CSS_420`: chroma at half the width and height, the setting of every photo.
+    #[default]
+    Yuv420,
+    /// `NVJPEG_CSS_444`: chroma at full resolution.
+    Yuv444,
+}
+
+impl Chroma {
+    /// The `nvjpegChromaSubsampling_t` value.
+    const fn css(self) -> c_int {
+        match self {
+            Self::Yuv444 => 0,
+            Self::Yuv420 => 2,
+        }
+    }
+}
 /// `NVJPEG_INPUT_RGBI`.
 const INPUT_RGBI: c_int = 5;
 
@@ -124,8 +142,9 @@ impl Encoder {
         &self.stream
     }
 
-    /// The baseline 4:2:0 JPEG of `rgb`, interleaved RGB of `width x height` pixels on the card
-    /// (`width x 3` bytes per row), at `quality` 1 to 100. Returns after the stream was waited for.
+    /// The baseline JPEG of `rgb`, interleaved RGB of `width x height` pixels on the card
+    /// (`width x 3` bytes per row), at `quality` 1 to 100 and the `chroma` subsampling. Returns
+    /// after the stream was waited for.
     ///
     /// # Errors
     ///
@@ -136,6 +155,7 @@ impl Encoder {
         rgb: &dyn DeviceRange,
         (width, height): (u32, u32),
         quality: u32,
+        chroma: Chroma,
     ) -> Result<Vec<u8>, EncodeError> {
         let picture = Picture::of(rgb, width, height)?;
         let quality = c_int::try_from(quality)
@@ -147,7 +167,7 @@ impl Encoder {
             handle,
             self.objects,
             &picture,
-            quality,
+            Settings { quality, chroma },
             stream.raw().cast(),
             &mut || stream.synchronize(),
         )
@@ -168,6 +188,13 @@ impl Drop for Encoder {
 struct Objects {
     state: EncoderState,
     params: EncoderParams,
+}
+
+/// The settings that change from one encode to the next.
+#[derive(Debug, Clone, Copy)]
+struct Settings {
+    quality: c_int,
+    chroma: Chroma,
 }
 
 /// The source of one encode: device address and size in pixels.
@@ -240,12 +267,6 @@ fn create(fns: &EncFns, handle: Handle, stream: CudaStream) -> Result<Objects, N
         })
         .and_then(|()| {
             check(
-                "nvjpegEncoderParamsSetSamplingFactors",
-                (fns.nvjpegEncoderParamsSetSamplingFactors)(objects.params, CSS_420, stream),
-            )
-        })
-        .and_then(|()| {
-            check(
                 "nvjpegEncoderParamsSetOptimizedHuffman",
                 (fns.nvjpegEncoderParamsSetOptimizedHuffman)(objects.params, 0, stream),
             )
@@ -260,18 +281,18 @@ fn create(fns: &EncFns, handle: Handle, stream: CudaStream) -> Result<Objects, N
     }
 }
 
-/// One encode on `stream`: the quality, the encode, the length, the data, then `sync`. After a
+/// One encode on `stream`: the quality and the subsampling, the encode, the length, the data, then `sync`. After a
 /// failed call `sync` runs before the error returns; a lost context it reports wins.
 fn encode(
     fns: &EncFns,
     handle: Handle,
     objects: Objects,
     picture: &Picture,
-    quality: c_int,
+    settings: Settings,
     stream: CudaStream,
     sync: &mut dyn FnMut() -> Result<(), CudaError>,
 ) -> Result<Vec<u8>, EncodeError> {
-    match queue(fns, handle, objects, picture, quality, stream) {
+    match queue(fns, handle, objects, picture, settings, stream) {
         Ok(jpeg) => {
             sync().map_err(EncodeError::Cuda)?;
             Ok(jpeg)
@@ -289,7 +310,7 @@ fn queue(
     handle: Handle,
     objects: Objects,
     picture: &Picture,
-    quality: c_int,
+    settings: Settings,
     stream: CudaStream,
 ) -> Result<Vec<u8>, NvjpegFailure> {
     let image = NvjpegImage {
@@ -308,7 +329,15 @@ fn queue(
     unsafe {
         check(
             "nvjpegEncoderParamsSetQuality",
-            (fns.nvjpegEncoderParamsSetQuality)(objects.params, quality, stream),
+            (fns.nvjpegEncoderParamsSetQuality)(objects.params, settings.quality, stream),
+        )?;
+        check(
+            "nvjpegEncoderParamsSetSamplingFactors",
+            (fns.nvjpegEncoderParamsSetSamplingFactors)(
+                objects.params,
+                settings.chroma.css(),
+                stream,
+            ),
         )?;
         check(
             "nvjpegEncodeImage",

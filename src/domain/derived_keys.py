@@ -60,6 +60,33 @@ RENDITIONS: tuple[Rendition, ...] = (
 )
 
 
+class JpegClass(NamedTuple):
+    """The JPEG settings of a request's thumbnails: ``quality`` replaces each rendition's own when it is
+    set, and ``chroma`` is the subsampling (``420`` or ``444``)."""
+
+    name: str
+    quality: int | None
+    chroma: str
+
+
+#: What the engine's ``derived.jpeg_class`` names (``JpegClass`` in
+#: ``native/frame_engine/src/photo/derived_files.rs``). A photo's thumbnails keep their table's quality
+#: and 4:2:0 chroma; a video's poster, which is the picture its colour is judged by, is q90 4:4:4.
+JPEG_CLASSES: tuple[JpegClass, ...] = (
+    JpegClass('photo', None, '420'),
+    JpegClass('poster', 90, '444'),
+)
+PHOTO_JPEG = JPEG_CLASSES[0].name
+POSTER_JPEG = JPEG_CLASSES[1].name
+
+
+def check_jpeg_class(name: str) -> str:
+    """``name`` itself, or ``ValueError`` when it is not one of :data:`JPEG_CLASSES`."""
+    if name not in {c.name for c in JPEG_CLASSES}:
+        raise ValueError(f'unknown JPEG class {name!r}')
+    return name
+
+
 def check_image_id(image_id: str) -> str:
     """The wire id itself, or ``ValueError`` when it is not 32 lowercase hexadecimal characters."""
     if not isinstance(image_id, str) or not IMAGE_ID.fullmatch(image_id):

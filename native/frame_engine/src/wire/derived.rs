@@ -1,7 +1,8 @@
 //! The `derived` input: one JSON object that asks the engine to write the derived files of the
 //! photo (`derived_faults` in `contracts/json/frame_engine_v1.json`),
 //! `{"crops": true, "cuts": [{"box": [x1, y1, x2, y2], "max_side": M, "min_side": N, "pad": P}],
-//! "dir": "projects/12/derived", "image_id": "<32 hex>", "renditions": ["grid_360"]}`. Every
+//! "dir": "projects/12/derived", "image_id": "<32 hex>", "renditions": ["grid_360"], "jpeg_class": "photo"}`, the last member
+//! optional (`photo` when it is absent, else `poster` for a video's poster). Every
 //! refusal is `INVALID_ARGUMENT` with `<fault>: <repr of the subject>` as its details, the first
 //! fault in the contract's order winning: the text is no JSON object (`bad_derived_json`), a field
 //! is unknown, missing or out of its range (`bad_derived_field`, the field named), the `dir` or the
@@ -13,11 +14,15 @@ use op_storage::keys::{ImageId, ProjectId};
 use super::json::{self, Json};
 use super::request::RequestError;
 use crate::photo::derived_files::{
-    Cut, DerivedRequest, MAX_CUT_MAX_SIDE, MAX_CUT_MIN_SIDE, MAX_PAD, RENDITIONS, Rendition,
+    Cut, DerivedRequest, JpegClass, MAX_CUT_MAX_SIDE, MAX_CUT_MIN_SIDE, MAX_PAD, RENDITIONS,
+    Rendition,
 };
 
 /// The only fields a derived document has.
 const FIELDS: [&str; 5] = ["crops", "cuts", "dir", "image_id", "renditions"];
+/// The one field a derived document may leave out: the class of the thumbnails' JPEG settings,
+/// `photo` when absent.
+const JPEG_CLASS: &str = "jpeg_class";
 /// The only fields of a cut.
 const CUT_FIELDS: [&str; 4] = ["box", "max_side", "min_side", "pad"];
 /// The most cuts one request asks for.
@@ -37,8 +42,14 @@ fn get<'a>(fields: Fields<'a>, name: &str) -> &'a Json {
         .map_or(&Json::Null, |(_, v)| v)
 }
 
-/// The members of `value` as an object with exactly the `names`, or the fault for `subject`.
-fn object<'a>(value: &'a Json, names: &[&str], subject: &str) -> Result<Fields<'a>, RequestError> {
+/// The members of `value` as an object with every one of the `names` and no member besides them
+/// and the `optional` ones, or the fault for `subject`.
+fn object<'a>(
+    value: &'a Json,
+    names: &[&str],
+    optional: &[&str],
+    subject: &str,
+) -> Result<Fields<'a>, RequestError> {
     let Json::Object(fields) = value else {
         return Err(bad_field(subject));
     };
@@ -49,7 +60,8 @@ fn object<'a>(value: &'a Json, names: &[&str], subject: &str) -> Result<Fields<'
             format!("{subject}.{name}")
         }
     };
-    if let Some((unknown, _)) = fields.iter().find(|(n, _)| !names.contains(&n.as_str())) {
+    let known = |n: &str| names.contains(&n) || optional.contains(&n);
+    if let Some((unknown, _)) = fields.iter().find(|(n, _)| !known(n)) {
         return Err(bad_field(&at(unknown)));
     }
     if let Some(missing) = names.iter().find(|n| !fields.iter().any(|(f, _)| f == *n)) {
@@ -67,7 +79,7 @@ fn side(fields: Fields<'_>, name: &str, subject: &str, bound: u32) -> Result<u32
 
 fn cut(value: &Json, index: usize) -> Result<Cut, RequestError> {
     let subject = format!("cuts[{index}]");
-    let fields = object(value, &CUT_FIELDS, &subject)?;
+    let fields = object(value, &CUT_FIELDS, &[], &subject)?;
     let box_subject = format!("{subject}.box");
     let Json::List(items) = get(fields, "box") else {
         return Err(bad_field(&box_subject));
@@ -117,6 +129,14 @@ fn renditions(value: &Json) -> Result<Vec<Rendition>, RequestError> {
         .collect()
 }
 
+fn jpeg_class(fields: Fields<'_>) -> Result<JpegClass, RequestError> {
+    match fields.iter().find(|(n, _)| n == JPEG_CLASS) {
+        None => Ok(JpegClass::default()),
+        Some((_, Json::Str(name))) => JpegClass::parse(name).ok_or_else(|| bad_field(JPEG_CLASS)),
+        Some(_) => Err(bad_field(JPEG_CLASS)),
+    }
+}
+
 /// `projects/<project key>/derived`, the key a positive integer without a leading zero.
 fn project_of(dir: &str) -> Option<ProjectId> {
     let digits = dir.strip_prefix("projects/")?.strip_suffix("/derived")?;
@@ -139,7 +159,7 @@ pub fn parse_derived(raw: &[u8]) -> Result<DerivedRequest, RequestError> {
             "bad_derived_json: the derived input must be a JSON object".into(),
         ));
     }
-    let fields = object(&document, &FIELDS, "")?;
+    let fields = object(&document, &FIELDS, &[JPEG_CLASS], "")?;
     let Json::Bool(crops) = get(fields, "crops") else {
         return Err(bad_field("crops"));
     };
@@ -161,6 +181,7 @@ pub fn parse_derived(raw: &[u8]) -> Result<DerivedRequest, RequestError> {
     let Json::Str(image_id) = get(fields, "image_id") else {
         return Err(bad_field("image_id"));
     };
+    let jpeg = jpeg_class(fields)?;
     let project = project_of(dir).ok_or_else(|| RequestError::fault("bad_key", dir))?;
     let image = ImageId::parse(image_id).map_err(|_| RequestError::fault("bad_key", image_id))?;
     Ok(DerivedRequest {
@@ -169,6 +190,7 @@ pub fn parse_derived(raw: &[u8]) -> Result<DerivedRequest, RequestError> {
         crops: *crops,
         cuts,
         renditions,
+        jpeg,
     })
 }
 
@@ -265,7 +287,7 @@ mod tests {
 
     #[test]
     fn a_field_that_is_unknown_missing_or_wrong_is_bad_derived_field_naming_it() {
-        let cases: [(Patch, &str); 21] = [
+        let cases: [(Patch, &str); 23] = [
             (Box::new(|v| v["extra"] = 1.into()), "extra"),
             (
                 Box::new(|v| drop(v.as_object_mut().unwrap().remove("crops"))),
@@ -335,6 +357,8 @@ mod tests {
                 "renditions",
             ),
             (Box::new(|v| v["image_id"] = 7.into()), "image_id"),
+            (Box::new(|v| v["jpeg_class"] = "video".into()), "jpeg_class"),
+            (Box::new(|v| v["jpeg_class"] = 1.into()), "jpeg_class"),
         ];
         for (patch, subject) in cases {
             assert_eq!(
@@ -343,6 +367,32 @@ mod tests {
                 "{subject}"
             );
         }
+    }
+
+    #[test]
+    fn the_jpeg_class_is_optional_and_photo_without_it() {
+        let class = |patch: &dyn Fn(&mut serde_json::Value)| {
+            parse_derived(&doc(patch)).expect("accepted").jpeg
+        };
+        assert_eq!(class(&|_| ()), JpegClass::Photo);
+        assert_eq!(
+            class(&|v| v["jpeg_class"] = "photo".into()),
+            JpegClass::Photo
+        );
+        assert_eq!(
+            class(&|v| v["jpeg_class"] = "poster".into()),
+            JpegClass::Poster
+        );
+    }
+
+    #[test]
+    fn a_poster_is_q90_444_and_a_photo_keeps_each_renditions_own_quality_at_420() {
+        use gpu_frame::Chroma;
+        assert_eq!(JpegClass::Poster.chroma(), Chroma::Yuv444);
+        assert_eq!(JpegClass::Photo.chroma(), Chroma::Yuv420);
+        let qualities = |class: JpegClass| RENDITIONS.map(|r| class.quality(&r));
+        assert_eq!(qualities(JpegClass::Photo), [80, 85, 85]);
+        assert_eq!(qualities(JpegClass::Poster), [90, 90, 90]);
     }
 
     #[test]

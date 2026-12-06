@@ -94,7 +94,7 @@ impl Card {
             quality: 0,
             format: "jpeg".into(),
         };
-        let planned = derivatives::plan(size.0, size.1, &[spec])
+        let planned = derivatives::plan(size.0, size.1, &[spec], gpu_frame::Chroma::default())
             .expect("a plan")
             .pop()
             .expect("one");

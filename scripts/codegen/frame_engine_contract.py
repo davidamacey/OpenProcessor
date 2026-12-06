@@ -229,7 +229,7 @@ def _tensors(datatypes: Mapping[str, str]) -> list[dict[str, Any]]:
 
 def render_protocol() -> dict[str, Any]:
     from src.clients import frame_engine as client
-    from src.domain import decode_route, frame_engine_wire as wire
+    from src.domain import decode_route, derived_keys, frame_engine_wire as wire
     from src.domain.image_geometry import CROP_FILL
     from src.domain.processing_plan import CONDITIONAL
 
@@ -274,6 +274,12 @@ def render_protocol() -> dict[str, Any]:
         ],
         # the faults of the optional ``derived`` input, in the order the engine checks them
         'derived_faults': list(wire.DERIVED_FAULTS),
+        # the optional member of the ``derived`` input that picks the thumbnails' JPEG settings
+        'derived_jpeg_class': {
+            'field': 'jpeg_class',
+            'default': derived_keys.PHOTO_JPEG,
+            'classes': [c._asdict() for c in derived_keys.JPEG_CLASSES],
+        },
         'decode_routes': [
             wire.DECODED_GPU,
             *(f'cpu_{reason}' for reason in decode_route.CPU_REASONS),

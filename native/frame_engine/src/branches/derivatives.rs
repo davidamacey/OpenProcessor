@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use gpu_frame::{
-    DeviceBuf, DeviceRange, EncodeError, Encoder, FramePool, Kernel, KernelArg, Kernels,
+    Chroma, DeviceBuf, DeviceRange, EncodeError, Encoder, FramePool, Kernel, KernelArg, Kernels,
     LaunchConfig, Stream,
 };
 
@@ -55,6 +55,8 @@ pub struct Rendition {
     pub resample: Option<Resample>,
     /// JPEG quality, 1 to 100.
     pub quality: u32,
+    /// The chroma subsampling of the JPEG.
+    pub chroma: Chroma,
 }
 
 /// Interleaved RGB read back from the card: `size.0 * size.1 * 3` bytes.
@@ -70,7 +72,12 @@ pub struct Pixels {
 ///
 /// # Errors
 /// A size past the kernels' range.
-pub fn plan(w: u32, h: u32, specs: &[RenditionSpec]) -> Result<Vec<Rendition>, String> {
+pub fn plan(
+    w: u32,
+    h: u32,
+    specs: &[RenditionSpec],
+    chroma: Chroma,
+) -> Result<Vec<Rendition>, String> {
     specs
         .iter()
         .map(|spec| {
@@ -92,6 +99,7 @@ pub fn plan(w: u32, h: u32, specs: &[RenditionSpec]) -> Result<Vec<Rendition>, S
                 size,
                 resample,
                 quality: spec.quality,
+                chroma,
             })
         })
         .collect()
@@ -112,7 +120,7 @@ pub fn plan_placeholder(w: u32, h: u32) -> Result<Option<Rendition>, String> {
         quality: 0,
         format: "jpeg".to_owned(),
     };
-    Ok(plan(w, h, &[spec])?.pop())
+    Ok(plan(w, h, &[spec], Chroma::default())?.pop())
 }
 
 /// The ThumbHash of `pixels` (Evan Wallace's reference encoder, opaque alpha): at most 25 bytes.
@@ -443,7 +451,7 @@ pub fn render(
         };
         let jpeg = clock
             .time(DERIVATIVE_JPEG, || {
-                t.encoder.encode(source, r.size, r.quality)
+                t.encoder.encode(source, r.size, r.quality, r.chroma)
             })
             .map_err(|e| encode_fault(&e))?;
         jpegs.push(Bytes::from(jpeg));

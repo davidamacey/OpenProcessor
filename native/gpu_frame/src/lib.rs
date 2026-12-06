@@ -38,7 +38,7 @@ pub use kernels::{Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module}
 pub use model_calls::{CallError, InferCall, InputTensor, ModelCalls, OutputTensor};
 pub use model_server::{InputMode, ModelServer, ModelServerConfig};
 pub use nvjpeg::{
-    Backend, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
+    Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
 };
 pub use pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
 pub use region::{Region, Slice};

@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use gpu_frame::Chroma;
 use op_config::Env;
 use op_storage::derived::Derived;
 use op_storage::durable::{Durable, STORAGE_URL_KEY};
@@ -57,6 +58,50 @@ pub const RENDITIONS: [Rendition; 3] = [
         quality: 85,
     },
 ];
+
+/// The JPEG settings of the thumbnails of one request (`derived.jpeg_class`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum JpegClass {
+    /// A photo's thumbnails: each rendition's own quality, 4:2:0 chroma.
+    #[default]
+    Photo,
+    /// A video's poster: [`POSTER_QUALITY`] and 4:4:4 chroma, so the poster keeps the colour of the
+    /// frame it was cut from.
+    Poster,
+}
+
+/// The JPEG quality of a [`JpegClass::Poster`] rendition.
+pub const POSTER_QUALITY: u8 = 90;
+
+impl JpegClass {
+    /// The class called `name` on the wire (`photo`, `poster`).
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "photo" => Some(Self::Photo),
+            "poster" => Some(Self::Poster),
+            _ => None,
+        }
+    }
+
+    /// The JPEG quality of `rendition` in this class.
+    #[must_use]
+    pub const fn quality(self, rendition: &Rendition) -> u8 {
+        match self {
+            Self::Photo => rendition.quality,
+            Self::Poster => POSTER_QUALITY,
+        }
+    }
+
+    /// The chroma subsampling of this class.
+    #[must_use]
+    pub const fn chroma(self) -> Chroma {
+        match self {
+            Self::Photo => Chroma::Yuv420,
+            Self::Poster => Chroma::Yuv444,
+        }
+    }
+}
 
 /// The store the engine writes derived files to: the durable store and the derived-file view of
 /// it. The engine only writes, so the view has no read cache.
@@ -192,6 +237,8 @@ pub struct DerivedRequest {
     pub cuts: Vec<Cut>,
     /// Thumbnails to write.
     pub renditions: Vec<Rendition>,
+    /// The JPEG settings of the thumbnails.
+    pub jpeg: JpegClass,
 }
 
 impl DerivedRequest {

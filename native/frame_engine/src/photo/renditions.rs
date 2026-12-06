@@ -5,9 +5,10 @@
 
 use std::sync::Arc;
 
-use gpu_frame::JobHandle;
+use gpu_frame::{Chroma, JobHandle};
 
 use super::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER};
+use super::derived_flow::DerivedWork;
 use super::device::Device;
 use super::rounds::Work;
 use super::{Stop, engine, job_failed};
@@ -31,7 +32,11 @@ impl<D: Device> Work<'_, D> {
             return Ok(None);
         }
         let (w, h) = self.size;
-        let renditions = derivatives::plan(w, h, specs).map_err(engine)?;
+        let chroma = self
+            .derived
+            .as_ref()
+            .map_or_else(Chroma::default, DerivedWork::chroma);
+        let renditions = derivatives::plan(w, h, specs, chroma).map_err(engine)?;
         let placeholder = if wants_placeholder {
             derivatives::plan_placeholder(w, h).map_err(engine)?
         } else {

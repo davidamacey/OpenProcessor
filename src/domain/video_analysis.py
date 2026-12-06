@@ -64,7 +64,8 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: ``3``: nor a mostly black one (the black colour share), and a re-picked poster replaces the stored one.
 #: ``4``: every time the engine stamps (frames, tracks, windows, stills, the poster) is stream time, not the raw
 #: buffer time that ran late by the stream's reorder delay on a video with B-frames.
-ANALYSIS_VERSION: Final = '4'
+#: ``5``: the poster renditions are q90 4:4:4 (``derived_keys.POSTER_JPEG``), not the photos' q80 4:2:0.
+ANALYSIS_VERSION: Final = '5'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value

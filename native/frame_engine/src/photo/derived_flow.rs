@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use gpu_frame::JobHandle;
+use gpu_frame::{Chroma, JobHandle};
 use op_storage::keys::DerivedKind;
 
 use super::clock::{CROP_COPY, CROP_JPEG, DERIVATIVE_RENDER};
@@ -63,6 +63,11 @@ impl DerivedWork {
         }
     }
 
+    /// The chroma subsampling of the request's thumbnails.
+    pub(super) fn chroma(&self) -> Chroma {
+        self.request.jpeg.chroma()
+    }
+
     /// Write one file; a store failure is the photo's `derived_failed`.
     async fn write(&self, kind: DerivedKind, name: &str, bytes: Bytes) -> Result<(), Stop> {
         match self.store.write(&self.request, kind, name, bytes).await {
@@ -97,7 +102,7 @@ pub(super) fn rendition_specs(photo: &Photo) -> Vec<RenditionSpec> {
             .map(|r| RenditionSpec {
                 name: r.name.to_owned(),
                 side: r.long_side,
-                quality: u32::from(r.quality),
+                quality: u32::from(d.jpeg.quality(r)),
                 format: "jpeg".to_owned(),
             })
             .collect(),

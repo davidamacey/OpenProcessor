@@ -22,7 +22,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
 from src.domain import colours, frame_engine_wire as wire
-from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.domain.derived_keys import POSTER_JPEG, RENDITIONS, rendition_file_name
 from src.domain.wire_ids import to_wire
 from src.services import engine_inference
 from src.services.curation.ingest_gpu_decode import GRID_RENDITION, EngineFailure, call_engine
@@ -218,6 +218,7 @@ async def poster(
         project_key=project_key,
         image_id=to_wire(image_id),
         renditions=tuple(r.name for r in RENDITIONS),
+        jpeg_class=POSTER_JPEG,
     )
     plan = engine_inference.engine_plan(['embed_frame', 'signals'])
     await get_photo_path_client().forget_derived(project_key, [to_wire(image_id)])

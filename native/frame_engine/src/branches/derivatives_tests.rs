@@ -49,7 +49,13 @@ fn every_pixel_has_a_thread() {
 
 #[test]
 fn a_rendition_is_a_whole_frame_lanczos_resample_or_the_frame_itself() {
-    let r = plan(4000, 3000, &[spec(256, 80), spec(8000, 90)]).expect("a plan");
+    let r = plan(
+        4000,
+        3000,
+        &[spec(256, 80), spec(8000, 90)],
+        Chroma::default(),
+    )
+    .expect("a plan");
     assert_eq!(r[0].size, (256, 192));
     assert_eq!(r[0].quality, 80);
     assert_eq!(

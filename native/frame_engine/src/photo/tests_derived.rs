@@ -197,7 +197,7 @@ async fn a_photo_with_derived_writes_its_files_and_answers_their_names_not_their
     let first = std::fs::read(file_of(&store, 7, "crops", &want[0])).expect("the first crop");
     assert_eq!(first, b"jpeg [158, 84, 470, 502]");
     let thumb = std::fs::read(file_of(&store, 7, "thumbs", "grid_360.jpg")).expect("the thumbnail");
-    assert_eq!(thumb, b"jpeg (360, 270) q80");
+    assert_eq!(thumb, b"jpeg (360, 270) q80 Yuv420");
     assert_released(&b).await;
 }
 
@@ -234,7 +234,7 @@ async fn with_a_bucket_store_the_files_are_in_the_bucket_under_their_names_and_t
     let thumb = bucket.memory.get(&key("thumbs", "grid_360.jpg")).await;
     assert_eq!(
         thumb.expect("the thumbnail").bytes().await.expect("bytes"),
-        b"jpeg (360, 270) q80".as_slice()
+        b"jpeg (360, 270) q80 Yuv420".as_slice()
     );
 }
 
@@ -257,9 +257,9 @@ async fn each_rendition_is_made_at_its_long_side_and_quality() {
     );
     // the frame is 1000 x 750: the long side is fitted, never enlarged
     for (name, content) in [
-        ("grid_360.jpg", "jpeg (360, 270) q80"),
-        ("mid_720.jpg", "jpeg (720, 540) q85"),
-        ("preview_1600.jpg", "jpeg (1000, 750) q85"),
+        ("grid_360.jpg", "jpeg (360, 270) q80 Yuv420"),
+        ("mid_720.jpg", "jpeg (720, 540) q85 Yuv420"),
+        ("preview_1600.jpg", "jpeg (1000, 750) q85 Yuv420"),
     ] {
         let got = std::fs::read(file_of(&store, 7, "thumbs", name)).expect(name);
         assert_eq!(got, content.as_bytes(), "{name}");
@@ -268,6 +268,41 @@ async fn each_rendition_is_made_at_its_long_side_and_quality() {
         b.fake.calls().is_empty(),
         "a plan with no branch makes no model call"
     );
+}
+
+#[tokio::test]
+async fn a_poster_class_request_encodes_every_rendition_at_q90_in_444_and_a_photo_stays_q80_420() {
+    let poster_store = test_store();
+    let derived = derived_json(
+        7,
+        r#""crops": false, "cuts": [], "renditions": ["grid_360", "mid_720", "preview_1600"], "jpeg_class": "poster""#,
+    );
+    bed_over(&poster_store)
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    for (name, content) in [
+        ("grid_360.jpg", "jpeg (360, 270) q90 Yuv444"),
+        ("mid_720.jpg", "jpeg (720, 540) q90 Yuv444"),
+        ("preview_1600.jpg", "jpeg (1000, 750) q90 Yuv444"),
+    ] {
+        let got = std::fs::read(file_of(&poster_store, 7, "thumbs", name)).expect(name);
+        assert_eq!(got, content.as_bytes(), "{name}");
+    }
+
+    let photo_store = test_store();
+    let derived = derived_json(
+        7,
+        r#""crops": false, "cuts": [], "renditions": ["grid_360"], "jpeg_class": "photo""#,
+    );
+    bed_over(&photo_store)
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    let got = std::fs::read(file_of(&photo_store, 7, "thumbs", "grid_360.jpg")).expect("thumb");
+    assert_eq!(got, b"jpeg (360, 270) q80 Yuv420");
 }
 
 #[tokio::test]
