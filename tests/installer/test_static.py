@@ -109,6 +109,11 @@ def test_bash_dash_n_passes() -> None:
         assert result.returncode == 0, f'{rel}: bash -n failed: {result.stderr}'
 
 
+def _squeezed(line: str) -> str:
+    """A line as shfmt lays it out: a space after a redirect operator does not change it."""
+    return re.sub(r'([<>])\s+(?=/dev/)', r'\1', line.strip())
+
+
 def test_xtrace_is_never_enabled() -> None:
     for rel in ALL_SCRIPTS:
         for line in (REPO_ROOT / rel).read_text().splitlines():
@@ -121,8 +126,8 @@ def test_xtrace_is_never_enabled() -> None:
 
 def test_installer_main_disables_xtrace_before_anything_else() -> None:
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
-    body = text[text.index('\nmain() {') :]
-    first = [ln.strip() for ln in body.splitlines()[2:8] if not ln.strip().startswith('#')]
+    body = text[text.index('\n    main() {') :]
+    first = [_squeezed(ln) for ln in body.splitlines()[2:8] if not ln.strip().startswith('#')]
     assert first[:3] == ['{ set +x; } 2>/dev/null', 'set -euo pipefail', 'shopt -s inherit_errexit']
 
 
@@ -158,7 +163,8 @@ def test_secret_reads_are_silent_and_from_the_terminal() -> None:
                 )
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
     prompt_secret = text[text.index('prompt_secret() {') : text.index('confirm_yes() {')]
-    assert 'IFS= read -rs __reply </dev/tty' in prompt_secret
+    reads = [_squeezed(ln) for ln in prompt_secret.splitlines() if 'read -rs __reply' in ln]
+    assert reads == ['IFS= read -rs __reply </dev/tty || __reply=""']
     assert silent >= 2
 
 
@@ -198,7 +204,7 @@ def test_installer_sources_only_verified_install_files() -> None:
             assert m.group(1) in manifest, (
                 f'{m.group(1)} is sourced but not in release-manifest.txt'
             )
-    body = text[text.index('\ndo_install() {') :]
+    body = text[text.index('\n    do_install() {') :]
     assert body.index('install_staged "${OP_DIR}/.install/staging"') < body.index(
         'source "${OP_DIR}/scripts/lib/vlm_catalog.sh"'
     )
@@ -212,9 +218,11 @@ def test_script_is_one_function_plus_a_single_call_line() -> None:
     lines = (REPO_ROOT / 'setup-openprocessor.sh').read_text().rstrip('\n').splitlines()
     code = [ln for ln in lines if ln.strip() and not ln.startswith('#')]
     assert code[0] == '__op_define() {'
-    assert code[-2] == '}'
-    assert code[-1].startswith('__op_define && {')
-    assert code[-1].endswith('main "$@"; }')
+    assert code[-5] == '}'
+    assert code[-4] == '__op_define && {'
+    assert code[-3].strip().startswith('_OP_SELF_PATH=')
+    assert code[-2].strip().endswith('|| main "$@"')
+    assert code[-1] == '}'
 
 
 def _compose_services() -> dict:
