@@ -14,11 +14,12 @@ only.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
 from typing import Final
+
+from src.utils.http_download import sha256_file
 
 
 BENCH: Final = Path(__file__).resolve().parents[1]
@@ -37,13 +38,9 @@ def first_names(annotations: Path, count: int = COUNT) -> list[str]:
     return names[:count]
 
 
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def write(names: list[str], list_path: Path = LIST, sums_path: Path = SUMS) -> str:
     list_path.write_text(''.join(f'{n}\n' for n in names), encoding='utf-8')
-    digest = sha256_of(list_path)
+    digest = sha256_file(list_path)
     sums_path.write_text(f'{digest}  {list_path.name}\n', encoding='utf-8')
     return digest
 
@@ -51,7 +48,7 @@ def write(names: list[str], list_path: Path = LIST, sums_path: Path = SUMS) -> s
 def verify(list_path: Path = LIST, sums_path: Path = SUMS, count: int = COUNT) -> None:
     """Raise ``ValueError`` when the list is not the committed one: wrong digest, count or order."""
     want, _, name = sums_path.read_text().strip().partition('  ')
-    if name != list_path.name or sha256_of(list_path) != want:
+    if name != list_path.name or sha256_file(list_path) != want:
         msg = f'{list_path.name} does not match {sums_path.name}'
         raise ValueError(msg)
     names = list_path.read_text().splitlines()

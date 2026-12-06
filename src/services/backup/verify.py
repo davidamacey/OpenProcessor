@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
-import hashlib
 import re
 import uuid
 from dataclasses import dataclass
@@ -60,6 +59,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, targets
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -90,7 +90,6 @@ SCRATCH_DB_PREFIX: Final = 'openprocessor_verify_'
 BUCKET_PAGE: Final = 500
 type Presence = Callable[[int, Sequence[str]], Awaitable[Sequence[bool | PhotoPathError]]]
 """Whether each original key of one project is in the store, in input order."""
-HASH_CHUNK: Final = 1 << 20
 _PLAIN_PATH: Final = re.compile(r'[A-Za-z0-9_./-]+')
 """A path restic reads as a pattern literally: none of its glob characters."""
 _PROJECT_OF_KEY: Final = re.compile(r'store/projects/(\d+)/originals/')
@@ -184,14 +183,6 @@ def expected_sha256(key: str, content_sha256: bytes | None) -> str:
     return content_sha256.hex() if content_sha256 else key.rsplit('/', 1)[-1]
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        while chunk := handle.read(HASH_CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def store_path(store_dir: Path, key: str) -> Path:
     """The file an original's storage key names inside the store folder (``store/`` is the store's own name)."""
     return store_dir / key.removeprefix('store/')
@@ -220,7 +211,7 @@ def hash_sample(
         restored = restored_root / str(original).lstrip('/')
         if not restored.is_file():
             missing.append(key)
-        elif sha256_of(restored) == expected_sha256(key, content):
+        elif sha256_file(restored) == expected_sha256(key, content):
             matched += 1
         else:
             changed.append(key)
