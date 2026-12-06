@@ -1029,6 +1029,12 @@ _put(
     'PLACE_IN_VIEW',
 )
 _put(_repo('library_track_reads'), 'both', _LIBRARY_LIST, 'photos_along')
+_put(
+    _repo('library_vehicle_reads'),
+    'both',
+    'the vehicles of the library group the boxes of photo items: a video has no item, so it is no row',
+    'vehicles_sql',
+)
 _put(_repo('library_vocabulary_reads'), 'both', _LIBRARY_LIST, '_CAMERAS_IN_VIEW')
 _put(
     _repo('meaning_reads'),

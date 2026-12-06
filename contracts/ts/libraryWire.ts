@@ -5393,6 +5393,45 @@ export interface UserSelf {
   require_passkey: boolean;
 }
 
+export interface Vehicle {
+  vehicle_id: string;
+  text: string;
+  photo_count: number;
+  first_seen: string | null;
+  last_seen: string | null;
+  cover_image_id: string;
+  cover_thumbnail_url: string;
+}
+
+export interface VehiclePage {
+  vehicles: Vehicle[];
+  next_cursor: string | null;
+}
+
+export interface VehiclePhoto {
+  tile: PhotoTile;
+  readings: IdentityTextReading[];
+}
+
+export interface VehiclePhotos {
+  vehicle_id: string;
+  photos: VehiclePhoto[];
+  next_cursor: string | null;
+}
+
+export interface VehiclePhotosQuery {
+  cursor: string | null;
+  limit: number;
+}
+
+export interface VehiclesQuery {
+  q: string | null;
+  match: string;
+  sort: string;
+  cursor: string | null;
+  limit: number;
+}
+
 export interface VerifyAnswer {
   items: VerifyOutcome[];
 }

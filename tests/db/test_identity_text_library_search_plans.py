@@ -13,6 +13,7 @@ another project's rows beside them):
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import uuid
 from typing import Any
@@ -26,7 +27,13 @@ from _research_seed import make_project
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import identity_text
-from src.db.repos import library_identity_text_reads as reads, library_search_reads, text_search
+from src.db.repos import (
+    library_identity_text_reads as reads,
+    library_search_reads,
+    library_vehicle_reads,
+    text_search,
+)
+from src.db.repos.library_vehicle_reads import vehicles_sql
 from src.domain.region_text import BoxTextQuery
 
 
@@ -231,3 +238,78 @@ def test_the_filter_keeps_the_photos_of_live_boxes_and_leaves_a_rejected_one(see
     assert expected
     assert found == expected
     assert not found & rejected
+
+
+def _vehicle_statement(
+    project: Any, sort: str = 'count', *, after: bool = False
+) -> tuple[str, dict]:
+    binder = Binder()
+    where = [f's.project_id = {binder.bind(project, cast="uuid")}']
+    sql = vehicles_sql(where, None, sort, after=after)  # type: ignore[arg-type]
+    params = {**binder.params, 'lim': 51}
+    if after:
+        params.update(
+            after_value=1 if sort == 'count' else dt.datetime.fromisoformat('2030-01-01'),
+            after_vehicle='',
+        )
+    return sql, params
+
+
+@pytest.mark.parametrize('sort', ['count', 'last_seen'])
+def test_the_vehicle_page_probes_the_photos_and_items_by_key(seeded: Any, sort: str) -> None:
+    conn, project = seeded
+    sql, params = _vehicle_statement(project, sort, after=True)
+    plan = _plan(conn, project, sql, params)
+    _no_scan(plan, ('photo_state', 'items', 'photos'))
+    assert 'box_state' in plan, plan
+
+
+def test_the_readings_of_a_vehicle_in_a_page_are_read_by_the_photos_items_and_boxes(
+    seeded: Any,
+) -> None:
+    conn, project = seeded
+    keys = [_any_photo(seeded)]
+    plan = _plan(
+        conn,
+        project,
+        library_vehicle_reads.READINGS_OF_VEHICLE_SQL,
+        {'keys': keys, 'project': project, 'vehicle': PLATE},
+    )
+    assert 'ix_items_photo_key' in plan, plan
+    assert 'uq_box_state_item_box' in plan, plan
+    _no_scan(plan)
+
+
+def _page(
+    conn: Any, project: Any, sort: str, after: tuple[Any, str] | None, limit: int
+) -> list[dict]:
+    sql, params = _vehicle_statement(project, sort, after=after is not None)
+    params['lim'] = limit
+    if after is not None:
+        params.update(after_value=after[0], after_vehicle=after[1])
+    with as_app(conn, project) as app:
+        app.row_factory = psycopg.rows.dict_row
+        return list(app.execute(_psycopg(sql), params).fetchall())
+
+
+def test_a_vehicle_counts_each_photo_once_and_leaves_out_a_rejected_box(seeded: Any) -> None:
+    conn, project = seeded
+    rows = {r['vehicle']: r for r in _page(conn, project, 'count', None, 100)}
+    expected = conn.execute(
+        'SELECT count(DISTINCT i.photo_key) FROM items i JOIN box_state b ON b.item_key = i.item_key '
+        "WHERE b.project_id = %s AND b.text_fold = %s AND b.state <> 'rejected'",
+        (project, PLATE),
+    ).fetchone()[0]
+    assert set(rows) == {PLATE, ONE_OFF, TWO_OFF, SWAPPED, THREE_OFF}
+    assert rows[PLATE]['n'] == expected
+
+
+def test_the_pages_of_either_order_do_not_overlap_and_end(seeded: Any) -> None:
+    conn, project = seeded
+    for sort, key in (('count', 'n'), ('last_seen', 'last_key')):
+        first = _page(conn, project, sort, None, 2)
+        assert len(first) == 2
+        last = first[-1]
+        rest = _page(conn, project, sort, (last[key], last['vehicle']), 10)
+        seen = [r['vehicle'] for r in first] + [r['vehicle'] for r in rest]
+        assert len(seen) == len(set(seen)) == 5

@@ -522,6 +522,12 @@ Wire changes (one serializer; `make contracts`; commit `contracts/` in the same 
 - `/identity_text/policy` is the one `/identity_text` route open to a library; the capability document gains the
   feature `identity_text` (detector and PP-OCR built; the plate reader only chooses `pair` or `ocr_only`).
 
+**Addition, 6 Dec 2026 (owner, lane L18-L2a): vehicles.** Plate reading is used like People. `GET {L}/vehicles` lists one
+vehicle per folded plate text (count, first and last seen, cover photo, `q` and `match`, order by count or last seen,
+keyset paged), `GET {L}/vehicles/{vehicle_id}` is one vehicle and `.../photos` its photos in timeline order with each
+reading's box. One grouping statement (`src/db/repos/library_vehicle_reads.py`), a plan test as `op_app`. It groups text
+in the person's own photos: no lookup outside the library, none of make or model, and no share route serves it.
+
 ### 2.7 Privacy closure (lane L18-L2b; each item is a test that fails first)
 
 1. Shares. Add `identity_text` and the new wire field names to the `forbidden` set of

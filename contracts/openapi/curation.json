@@ -84557,6 +84557,273 @@
         "title": "VectorRefresh",
         "type": "object"
       },
+      "Vehicle": {
+        "additionalProperties": false,
+        "description": "One vehicle: a plate text and the photos it is read in.",
+        "examples": [
+          {
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+            "first_seen": "2019-06-14T18:22:05",
+            "last_seen": "2024-03-02T09:10:00",
+            "photo_count": 14,
+            "text": "AB-123-CD",
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "cover_image_id": {
+            "description": "The photo with the clearest reading: a person typed it, else both readers agree, else the readers' own tier; ties go to the newest photo.",
+            "title": "Cover Image Id",
+            "type": "string"
+          },
+          "cover_thumbnail_url": {
+            "title": "Cover Thumbnail Url",
+            "type": "string"
+          },
+          "first_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the earliest dated photo; null when none is dated.",
+            "title": "First Seen"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the latest dated photo; null when none is dated.",
+            "title": "Last Seen"
+          },
+          "photo_count": {
+            "description": "Photos of the library that hold the plate.",
+            "minimum": 1.0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The clearest reading of it as read or typed: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "description": "The plate text folded as the search folds it (upper case letters and digits): the id of the detail routes.",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "text",
+          "photo_count",
+          "first_seen",
+          "last_seen",
+          "cover_image_id",
+          "cover_thumbnail_url"
+        ],
+        "title": "Vehicle",
+        "type": "object"
+      },
+      "VehiclePage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles``: one page of vehicles in the asked order, ties by plate text.",
+        "examples": [
+          {
+            "vehicles": [
+              {
+                "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+                "first_seen": "2019-06-14T18:22:05",
+                "last_seen": "2024-03-02T09:10:00",
+                "photo_count": 14,
+                "text": "AB-123-CD",
+                "vehicle_id": "AB123CD"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vehicles",
+          "next_cursor"
+        ],
+        "title": "VehiclePage",
+        "type": "object"
+      },
+      "VehiclePhoto": {
+        "additionalProperties": false,
+        "description": "One photo of a vehicle with the reading of the plate in it.",
+        "examples": [
+          {
+            "readings": [
+              {
+                "agreement": "disagree",
+                "bbox_norm": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "box_id": "b1",
+                "reader": "line_reader",
+                "source": "machine",
+                "text": "AB-123-CD",
+                "texts": {
+                  "line_reader": "AB-123-CD",
+                  "ocr": "A8-123-CD"
+                },
+                "tier": "partial",
+                "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+              }
+            ],
+            "tile": {
+              "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+              "aspect": 1.5,
+              "badges": [
+                "location",
+                "raw"
+              ],
+              "favourite": false,
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+              "media_kind": "photo",
+              "pick": "none",
+              "taken_local": "2019-06-14T18:22:05",
+              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+              "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+            }
+          }
+        ],
+        "properties": {
+          "readings": {
+            "description": "The vehicle's readings in this photo (one per plate box, usually one), each with its box in the photo.",
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "tile": {
+            "$ref": "#/components/schemas/PhotoTile"
+          }
+        },
+        "required": [
+          "tile",
+          "readings"
+        ],
+        "title": "VehiclePhoto",
+        "type": "object"
+      },
+      "VehiclePhotos": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles/{vehicle_id}/photos``: the photos holding the plate, newest first, paged.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "readings": [
+                  {
+                    "agreement": "disagree",
+                    "bbox_norm": [
+                      0.42,
+                      0.55,
+                      0.61,
+                      0.63
+                    ],
+                    "box_id": "b1",
+                    "reader": "line_reader",
+                    "source": "machine",
+                    "text": "AB-123-CD",
+                    "texts": {
+                      "line_reader": "AB-123-CD",
+                      "ocr": "A8-123-CD"
+                    },
+                    "tier": "partial",
+                    "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+                  }
+                ],
+                "tile": {
+                  "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                  "aspect": 1.5,
+                  "badges": [
+                    "location",
+                    "raw"
+                  ],
+                  "favourite": false,
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                  "media_kind": "photo",
+                  "pick": "none",
+                  "taken_local": "2019-06-14T18:22:05",
+                  "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+                }
+              }
+            ],
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/VehiclePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "VehiclePhotos",
+        "type": "object"
+      },
       "VerifyAnswer": {
         "additionalProperties": false,
         "examples": [
@@ -138787,6 +139054,279 @@
         "summary": "Empty Trash",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/vehicles": {
+      "get": {
+        "description": "The vehicles of the library, one per plate text as the search folds it (`ABC-123` is `ABC123`): the\nphoto count, the first and last time seen and the cover photo with the clearest reading. `q` finds plate\ntexts exactly, by a fragment, or with up to two wrong characters. 400 `identity_text_off` while plate\nreading is off, `text_too_short` or `fuzzy_not_supported` for a `q` the search cannot take.",
+        "operationId": "get_vehicles_curation_projects__project__library_vehicles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A plate text to find, matched as `match` says; `ABC-123` and `ABC123` are one. Under 3 letters or digits a fragment is refused (400 `text_too_short`).",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A plate text to find, matched as `match` says; `ABC-123` and `ABC123` are one. Under 3 letters or digits a fragment is refused (400 `text_too_short`).",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "`exact`, `fragment` (3 characters or more) or `fuzzy` (up to 2 wrong characters, 3 to 12 characters).",
+            "in": "query",
+            "name": "match",
+            "required": false,
+            "schema": {
+              "default": "exact",
+              "description": "`exact`, `fragment` (3 characters or more) or `fuzzy` (up to 2 wrong characters, 3 to 12 characters).",
+              "enum": [
+                "exact",
+                "fragment",
+                "fuzzy"
+              ],
+              "title": "Match",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`count`: most photos first. `last_seen`: seen most recently first.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "count",
+              "description": "`count`: most photos first. `last_seen`: seen most recently first.",
+              "enum": [
+                "count",
+                "last_seen"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vehicles",
+        "tags": [
+          "Curation",
+          "Library vehicles"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/vehicles/{vehicle_id}": {
+      "get": {
+        "description": "One vehicle. 400 `identity_text_off` while plate reading is off; 404 `vehicle_not_found` when no\nvisible photo holds the plate.",
+        "operationId": "get_vehicle_curation_projects__project__library_vehicles__vehicle_id__get",
+        "parameters": [
+          {
+            "description": "The vehicle's id: its plate text folded to letters and digits, upper case.",
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "description": "The vehicle's id: its plate text folded to letters and digits, upper case.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[^\\W_]+$",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vehicle",
+        "tags": [
+          "Curation",
+          "Library vehicles"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/vehicles/{vehicle_id}/photos": {
+      "get": {
+        "description": "The photos holding the plate in the library's timeline order (newest first, keyset paged), each with\nits tile and the reading of the plate in it with its box in the photo. 400 `identity_text_off`.",
+        "operationId": "get_vehicle_photos_curation_projects__project__library_vehicles__vehicle_id__photos_get",
+        "parameters": [
+          {
+            "description": "The vehicle's id: its plate text folded to letters and digits, upper case.",
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "description": "The vehicle's id: its plate text folded to letters and digits, upper case.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[^\\W_]+$",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vehicle Photos",
+        "tags": [
+          "Curation",
+          "Library vehicles"
         ]
       }
     },

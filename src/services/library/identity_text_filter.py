@@ -64,6 +64,17 @@ async def fold_profile(session: AsyncSession, project: uuid.UUID) -> DetectionPr
     return await active_region_profile(session, project) or DetectionProfile(name='region')
 
 
+async def require_reading_on(session: AsyncSession, project: uuid.UUID) -> None:
+    """Refuse a read of the library's plate readings while its effective mode is ``off``. Inside ``project_tx``.
+
+    Raises:
+        RequestRejectedError: 400 ``identity_text_off``.
+    """
+    if await project_mode(session, project) == 'off':
+        exc = IdentityTextOffError('shown')
+        raise _refused(exc.code, str(exc))
+
+
 async def resolve(
     session: AsyncSession, project: uuid.UUID, text: str, match: TextMatch
 ) -> ResolvedBoxText:
