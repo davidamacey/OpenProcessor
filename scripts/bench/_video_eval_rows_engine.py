@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from prometheus_client.openmetrics.parser import text_string_to_metric_families
+from prometheus_client.parser import text_string_to_metric_families
 
 from scripts.bench._eval_api import post_when_free, refuse
 from scripts.bench._video_eval_bars import (
@@ -125,7 +125,10 @@ class Counters:
 
 
 def read_counters(text: str) -> Counters:
-    """The engine series of one OpenMetrics text (``ENGINE_SERIES``); a series never counted is 0."""
+    """The engine series of one metrics page (``ENGINE_SERIES``); a series never counted is 0.
+
+    The engine's exposer serves the Prometheus text format, so the Prometheus parser reads it: the OpenMetrics
+    parser refuses a counter typed under its ``_total`` name."""
     totals: dict[str, float] = {}
     for family in text_string_to_metric_families(text):
         for sample in family.samples:
