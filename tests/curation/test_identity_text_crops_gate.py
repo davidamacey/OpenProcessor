@@ -52,7 +52,11 @@ def _mode(monkeypatch: pytest.MonkeyPatch, spy: _Spy, mode: str, *, marked: bool
         return mode
 
     monkeypatch.setattr(identity_text_mode, 'project_mode', project_mode)
-    monkeypatch.setattr(identity_text_mode, 'active_profile_marks_identity_text', lambda: marked)
+
+    async def region_text_marked(_session: Any, _project: Any) -> bool:
+        return marked
+
+    monkeypatch.setattr(identity_text_mode, 'region_text_marked', region_text_marked)
 
 
 @pytest.mark.asyncio

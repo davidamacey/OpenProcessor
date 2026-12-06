@@ -204,6 +204,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         w.cut_asked.extend(c.box for c in cuts)
         return [f'k{i}' for i in range(len(cuts))]
 
+    async def marked(*_a: object) -> bool:
+        return True
+
     for name, fake in {
         'bound_job_project': bound,
         'active_region_profile': profile,
@@ -221,7 +224,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     }.items():
         monkeypatch.setattr(job, name, fake)
     monkeypatch.setattr(job, 'text_admitted', lambda *_a, **_k: True)
-    monkeypatch.setattr(job, 'marks_identity_text', lambda _p: True)
+    monkeypatch.setattr(job, 'region_text_marked', marked)
     monkeypatch.setattr(job, 'region_text_rules', lambda _p: _NoRules())
     monkeypatch.setattr(item_cuts, 'crop_store_keys', keys)
     monkeypatch.setattr(item_cuts, 'derived_bytes', lambda _key: b'jpeg')

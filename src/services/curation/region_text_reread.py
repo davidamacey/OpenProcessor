@@ -50,11 +50,7 @@ from src.db.repos.region_text_reread import (
 from src.db.repos.results import ResultWrite
 from src.domain.item_filter import ItemFilter
 from src.services.curation.derived_files import DerivedPhoto
-from src.services.curation.identity_text_mode import (
-    marks_identity_text,
-    project_mode,
-    text_admitted,
-)
+from src.services.curation.identity_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.curation.item_cuts import ItemCuts
 from src.services.curation.item_selection import filter_where
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
@@ -144,7 +140,7 @@ async def _plan_of(ctx: JobContext, project: uuid.UUID, item_filter: ItemFilter)
         mode = await project_mode(session, project)
         if profile is None or not profile.reads_text:
             return None
-        if not text_admitted(mode, marked=marks_identity_text(profile)):
+        if not text_admitted(mode, marked=await region_text_marked(session, project)):
             return None
         where = await filter_where(session, project, item_filter)
     reader = ocr_reader(profile)

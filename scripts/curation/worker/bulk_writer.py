@@ -46,8 +46,8 @@ from src.domain.text_consensus import TEXT_SOURCE_LINE_READER, TEXT_SOURCE_OCR, 
 from src.services.accounts import service_keys
 from src.services.curation.identity_text_mode import (
     admitted_readings,
-    marks_identity_text,
     project_mode,
+    region_text_marked,
     text_admitted,
 )
 from src.services.curation.vlm_rows import assist_analyser_key, vlm_analyser_key
@@ -283,7 +283,9 @@ async def _text_gate(
     session: AsyncSession, project: uuid.UUID, boxes: Sequence[RegionBox]
 ) -> _TextGate:
     profile = get_active_region_profile()
-    gate = _TextGate(await project_mode(session, project), marks_identity_text(profile))
+    gate = _TextGate(
+        await project_mode(session, project), await region_text_marked(session, project)
+    )
     counts = _pass_counts(boxes)
     admitted = text_admitted(gate.mode, marked=gate.marked)
     if profile is None or not counts['boxes_read'] or not admitted:
