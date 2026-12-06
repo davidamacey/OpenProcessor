@@ -1,0 +1,43 @@
+---
+sidebar_position: 7
+title: A GPU server in the cloud
+---
+
+# A GPU server in the cloud
+
+OpenProcessor runs on any cloud GPU server. A cloud-init document (`deploy/cloud/user-data.yaml`) installs everything on the first boot: Docker and the NVIDIA Container Toolkit if the image lacks them, then the installer with the footprint that fits the server's RAM and GPU memory, with Cropwright on. You paste it into the provider's *user data* field; no account of ours is involved and nothing is downloaded from us except the release you pin.
+
+:::note Status
+The document is tested with fake commands (the install flow, the banner, the licence screen). It has not been run on a real cloud yet, and the `--footprint` flag it passes arrives with the installer change that adds it. No listing exists on any marketplace.
+:::
+
+## Before you start
+
+- A GPU plan with at least 4 GB of GPU memory (6 GB or more recommended) and an image that already has the **NVIDIA driver**: first boot does not install the driver. Without a GPU the box installs nothing and its login banner says why.
+- About 100 GB of disk: the first boot pulls about 25 GB of images and builds the model engines for this GPU, which takes tens of minutes.
+- Open one port to the world: **5184** (Cropwright, HTTPS), plus 22 from your own address. Never open the API, database, queue or Triton ports.
+
+## Launch
+
+| Provider | How |
+|---|---|
+| AWS | EC2, a `g4dn`, `g5`, `g6` or `g6e` size, an AWS Deep Learning Base GPU AMI for Ubuntu 24.04. *Advanced details*, *User data*: paste the file. Require IMDSv2. First check that the account's quota for "Running On-Demand G and VT instances" is above 0, which is often 0 on a new account |
+| DigitalOcean | A GPU Droplet with a GPU-ready image. *User data*: paste the file. Destroy the Droplet when you are done: a powered-off GPU Droplet still bills |
+| Vultr | A Cloud GPU plan with a driver-ready image. *User data* (or vendor data): paste `deploy/cloud/vultr/vendor-data.yaml`, the same document |
+| Other clouds | Anything that runs cloud-init on Ubuntu 24.04 and offers a GPU: paste the same file |
+
+To pin another release or choose a footprint, encoder or bucket, edit the `cloud.env` block at the top of the document before pasting (`OP_VERSION`, `OP_FOOTPRINT`, `OP_ENCODER`, `OP_STORAGE_URL`, `OP_PUBLIC_HOST`); the file's comments name each. It is generated: change the sources in `deploy/cloud/` and run `scripts/release/render_cloud_init.py`.
+
+## First login
+
+1. Open an SSH or console session. The login banner shows the progress, then the address and the owner's **one-time setup link**. The link is shown only there (never in a log or in the stack outputs), valid for 72 hours, and only while nobody has set up. Another one: `cd /opt/openprocessor && ./openprocessor user setup-link`.
+2. Open the address. The browser warns once: the certificate is made by the box, so passkeys do not work until you put a trusted certificate in `secrets/tls` or place a proxy with your own domain in front.
+3. Claim the box soon: until someone sets up the owner account, the server answers sign-in routes only.
+
+## Model licences
+
+The banner points to `/usr/share/doc/openprocessor/model-licences.txt`: every model with its licence and a link. InsightFace's face weights are for non-commercial research use, and MobileCLIP (only if you choose it) is research only; check them before any commercial use. The source offer for the AGPL parts is in `/usr/share/doc/openprocessor/SOURCE-OFFER.txt`.
+
+## Cost and cleanup
+
+A GPU server bills by the hour while it exists. **Terminate it** (not only stop it) to stop all charges, including its disks. Photos kept in a bucket (`OP_STORAGE_URL=s3://...`) stay and bill separately.

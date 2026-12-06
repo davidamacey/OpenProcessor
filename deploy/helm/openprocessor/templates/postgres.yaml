@@ -1,0 +1,124 @@
+{{- if eq .Values.postgresql.mode "internal" }}
+{{- $pg := .Values.postgresql }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "op.fullname" . }}-postgres
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "postgres") | nindent 4 }}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "op.fullname" . }}-postgres
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "op.fullname" . }}-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "postgres") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      serviceAccountName: {{ default (include "op.fullname" .) .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $pg.runAsUser }}
+        runAsGroup: {{ $pg.runAsUser }}
+        fsGroup: {{ $pg.runAsUser }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.postgres) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          # vchord must be preloaded; the other settings are the compose file's.
+          args:
+            - postgres
+            - -c
+            - max_connections={{ $pg.maxConnections }}
+            - -c
+            - shared_buffers={{ $pg.sharedBuffers }}
+            - -c
+            - effective_cache_size={{ $pg.effectiveCacheSize }}
+            - -c
+            - work_mem={{ $pg.workMem }}
+            - -c
+            - maintenance_work_mem={{ $pg.maintenanceWorkMem }}
+            - -c
+            - password_encryption=scram-sha-256
+            - -c
+            - random_page_cost=1.1
+            - -c
+            - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
+            - -c
+            - track_io_timing=on
+          env:
+            - {name: POSTGRES_USER, value: op_super}
+            - {name: POSTGRES_DB, value: {{ $pg.database | quote }}}
+            - {name: POSTGRES_PASSWORD_FILE, value: /run/secrets/op_pg/super_password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, op_super, -d, {{ $pg.database | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, op_super, -d, {{ $pg.database | quote }}]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          startupProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, op_super, -d, {{ $pg.database | quote }}]
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: secrets, mountPath: /run/secrets/op_pg, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ include "op.secretName" . }}
+            defaultMode: 0440
+            items:
+              - {key: super_password, path: super_password}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if $pg.persistence.storageClass }}
+        storageClassName: {{ $pg.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.persistence.size }}
+{{- end }}

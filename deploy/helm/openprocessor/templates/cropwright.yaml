@@ -1,0 +1,74 @@
+{{- if .Values.cropwright.enabled }}
+{{- $fn := include "op.fullname" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-cropwright
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "cropwright") | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-cropwright
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.cropwright.replicas }}
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "cropwright") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: cropwright
+    spec:
+      serviceAccountName: {{ default $fn .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cropwright
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.cropwright) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          env:
+            - {name: PUBLIC_API_PREFIX, value: /curation}
+            - {name: API_UPSTREAM, value: "http://{{ $fn }}-front:8000"}
+            # TLS ends at the ingress; the pod serves plain http.
+            - {name: OP_TLS_HSTS, value: {{ if .Values.ingress.tlsSecretName }}"true"{{ else }}"false"{{ end }}}
+          ports:
+            - {name: http, containerPort: 8080}
+          livenessProbe:
+            httpGet: {path: /nginx-health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /nginx-health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.cropwright.resources | nindent 12 }}
+          volumeMounts:
+            - {name: store, mountPath: /data/store, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: store
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "store") }}
+            readOnly: true
+        - name: tmp
+          emptyDir: {}
+{{- end }}

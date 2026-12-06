@@ -1,0 +1,400 @@
+# OpenProcessor scale-out chart. Every key is read by a template; the keys are documented in
+# deploy/helm/README.md. Defaults describe a small cluster with one GPU node.
+
+image:
+  # The registry and namespace; each component below adds its own name. Use your mirror here.
+  repository: davidamacey
+  # Empty means the chart's appVersion (the release the chart was cut with).
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Image names under image.repository.
+images:
+  api: openprocessor
+  front: openprocessor-server
+  triton: openprocessor-triton
+  frameEngine: openprocessor-frame-engine
+  postgres: openprocessor-postgres
+  cropwright: cropwright
+  ml: openprocessor-ml
+  export: openprocessor-export
+  render: openprocessor-library-render
+
+# uid 1000 is the unprivileged user of every image of ours (appuser, engine, opserver).
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+config:
+  # OP_CORE_ENCODER: pe | mobileclip | both ("" keeps the installer's default, pe).
+  coreEncoder: ""
+
+# Extra environment for the API and every worker (name: value). The retired variables are refused at startup.
+extraEnv: {}
+
+# Where photos and the product's own files are kept. file:///data/store uses the `store` volume
+# (needs a ReadWriteMany class). An s3:// URL keeps them in a bucket; the pods still mount `store`
+# for the landing folder.
+storage:
+  url: file:///data/store
+  s3:
+    endpoint: ""
+    allowHttp: false
+    region: us-east-1
+    # A Secret with access_key_id and secret_access_key. Leave empty for the node or pod role (IRSA, Workload Identity).
+    existingSecret: ""
+
+# Volumes. state, store and models are shared by many pods, so they need ReadWriteMany
+# (a file service such as EFS, Filestore, Azure Files, CephFS or an NFS class).
+persistence:
+  state:
+    existingClaim: ""
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+  store:
+    existingClaim: ""
+    size: 200Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+  # TensorRT engines and Triton's model repository. Build them once (./openprocessor models install, or
+  # the export image) and copy the models/ folder here; Triton mounts it read-only.
+  models:
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+  # Your photo folder, mounted read-only at /data/source. An empty claim name mounts an empty volume.
+  source:
+    existingClaim: ""
+    create: false
+    size: 1Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+
+# Passwords. By default the chart makes them once (kept across upgrades through `lookup`).
+# For GitOps (Argo CD, `helm template`) create the Secret yourself and name it here: keys
+# super_password, owner_password, app_password, vector_password, valkey_password, library_token_key.
+secrets:
+  existingSecret: ""
+
+postgresql:
+  # internal: a StatefulSet of our vchord image. external: a database you run (CloudNativePG on our
+  # image, or any PostgreSQL 18 with vchord preloaded and a superuser for CREATE EXTENSION).
+  mode: internal
+  database: openprocessor
+  external:
+    host: ""
+    port: 5432
+  persistence:
+    size: 100Gi
+    storageClass: ""
+  # Postgres runs as the image's postgres user (uid 999), not 1000.
+  runAsUser: 999
+  maxConnections: 400
+  sharedBuffers: 1GB
+  effectiveCacheSize: 3GB
+  workMem: 16MB
+  maintenanceWorkMem: 256MB
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 4Gi}
+
+valkey:
+  mode: internal
+  database: 0
+  external:
+    host: ""
+    port: 6379
+    tls: false
+  image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+  maxmemory: 1gb
+  persistence:
+    size: 8Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 2Gi}
+
+# The Rust front: the public API on 8000, the internal listener on 8001 (never routed outside the release).
+front:
+  replicas: 2
+  resources:
+    requests: {cpu: 250m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+# The Python API. One uvicorn process per pod (WEB_CONCURRENCY=1); the HPA adds pods.
+apiPy:
+  replicas: 2
+  workers: 1
+  # The compose file reserves a GPU for this service. 0 here until a wave run shows which code paths need CUDA
+  # in-process; set 1 to match compose.
+  gpu: 0
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    # Also OP_API_REPLICAS: the database pool shares divide by this ceiling, so no live count can exceed the totals.
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  terminationGracePeriodSeconds: 35
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {memory: 8Gi}
+
+# GPU nodes: the extended resource the NVIDIA device plugin advertises, where GPU pods may run.
+# https://github.com/NVIDIA/k8s-device-plugin (one `nvidia.com/gpu` is one whole card unless time-slicing
+# or MIG is set up; time-slicing gives no memory isolation, so keep Triton's node to Triton).
+gpu:
+  resource: nvidia.com/gpu
+  nodeSelector: {}
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+
+# Triton plus the frame engine in one pod: CUDA IPC needs both on the same GPU. One pod per GPU node.
+triton:
+  replicas: 1
+  gpuCount: 1
+  # OP_TRITON_PRELOAD: the models loaded at start. Empty keeps the image's default list.
+  preload: ""
+  resources:
+    requests: {cpu: "2", memory: 4Gi}
+    limits: {memory: 16Gi}
+  frameEngine:
+    resources:
+      requests: {cpu: "1", memory: 2Gi}
+      limits: {memory: 8Gi}
+
+migrate:
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+cropwright:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+# Allow traffic inside the release, plus the ingress to Cropwright. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+
+# Scale on queue length with KEDA (https://keda.sh/docs/2.21/scalers/redis-lists/). KEDA must be installed first.
+keda:
+  enabled: true
+  pollingInterval: 15
+  # Seconds the scaler waits before going to zero, for the kinds whose minReplicas is 0.
+  cooldownPeriod: 600
+  # HPA scale-down: one pod per period after the stabilisation window, so a drain is slow and safe.
+  scaleDown:
+    stabilizationWindowSeconds: 300
+    periodSeconds: 120
+
+# NVDEC, NVENC and the CUDA filters of the two media workers; the PTX cache is on a scratch volume.
+mediaEnv: &mediaEnv
+  NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+  CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+  CUDA_CACHE_MAXSIZE: "1073741824"
+
+# One Deployment per Celery queue group. queue is the Celery queue (and the Valkey list KEDA reads);
+# listLength is the queue length one replica is sized for; graceSeconds is both the pod's
+# terminationGracePeriodSeconds and the worker's soft-shutdown window (REMAP_SIGTERM=SIGQUIT lets running
+# tasks finish). A kind whose tasks outlive any sensible grace period keeps minReplicas 1: the list
+# length counts only waiting messages, so KEDA cannot see a running task.
+workers:
+  jobs:
+    enabled: true
+    queue: jobs
+    concurrency: 4
+    maxTasksPerChild: 50
+    maxMemoryPerChildKb: 8000000
+    graceSeconds: 60
+    minReplicas: 1
+    maxReplicas: 8
+    listLength: 20
+    resources:
+      requests: {cpu: "1", memory: 2Gi}
+      limits: {memory: 24Gi}
+  interactive:
+    enabled: true
+    queue: interactive
+    concurrency: 2
+    maxTasksPerChild: 200
+    graceSeconds: 60
+    minReplicas: 1
+    maxReplicas: 4
+    listLength: 4
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 4Gi}
+  open_vocab:
+    enabled: true
+    queue: open_vocab
+    concurrency: 1
+    maxTasksPerChild: 50
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 2
+    listLength: 2
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 8Gi}
+  library:
+    enabled: true
+    queue: library
+    concurrency: 1
+    maxTasksPerChild: 1
+    graceSeconds: 60
+    minReplicas: 1
+    maxReplicas: 4
+    listLength: 4
+    resources:
+      requests: {cpu: "1", memory: 2Gi}
+      limits: {memory: 16Gi}
+  library_scan:
+    enabled: true
+    queue: library_scan
+    concurrency: 1
+    maxTasksPerChild: 1
+    graceSeconds: 60
+    minReplicas: 1
+    maxReplicas: 2
+    listLength: 2
+    resources:
+      requests: {cpu: "1", memory: 1Gi}
+      limits: {memory: 8Gi}
+  media_remux:
+    enabled: true
+    gpu: 1
+    env: *mediaEnv
+    queue: media_remux
+    concurrency: 2
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 4
+    listLength: 4
+    resources:
+      requests: {cpu: "1", memory: 1Gi}
+      limits: {memory: 8Gi}
+  media_transcode:
+    enabled: true
+    gpu: 1
+    env: *mediaEnv
+    queue: media_transcode
+    concurrency: 1
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 4
+    listLength: 2
+    resources:
+      requests: {cpu: "2", memory: 2Gi}
+      limits: {memory: 8Gi}
+  media_analyse:
+    enabled: true
+    queue: media_analyse
+    concurrency: 8
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 4
+    listLength: 16
+    resources:
+      requests: {cpu: "2", memory: 2Gi}
+      limits: {memory: 12Gi}
+  # The curation tier (labelling loops and clustering). Off by default; turn on with the curation tier.
+  cluster:
+    enabled: false
+    queue: cluster
+    concurrency: 1
+    maxTasksPerChild: 1
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 2
+    listLength: 1
+    resources:
+      requests: {cpu: "1", memory: 2Gi}
+      limits: {memory: 16Gi}
+  autolabel:
+    enabled: false
+    queue: autolabel
+    concurrency: 1
+    maxTasksPerChild: 20
+    graceSeconds: 210
+    minReplicas: 1
+    maxReplicas: 2
+    listLength: 1
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 4Gi}
+  assist_loop:
+    enabled: false
+    queue: assist_loop
+    concurrency: 1
+    maxTasksPerChild: 20
+    graceSeconds: 210
+    minReplicas: 1
+    maxReplicas: 2
+    listLength: 1
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 4Gi}
+  # Workers on a GPU node, other images. Off by default.
+  gpu_probe:
+    enabled: false
+    image: ml
+    gpu: 1
+    queue: gpu_probe
+    concurrency: 1
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 2
+    listLength: 1
+    resources:
+      requests: {cpu: "1", memory: 4Gi}
+      limits: {memory: 16Gi}
+  media_render:
+    enabled: false
+    image: render
+    gpu: 1
+    queue: media_render
+    concurrency: 1
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 0
+    maxReplicas: 2
+    listLength: 1
+    resources:
+      requests: {cpu: "2", memory: 4Gi}
+      limits: {memory: 16Gi}
+
+# The periodic worker and the beat scheduler: exactly one of each, never scaled.
+periodic:
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 4Gi}
+beat:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
