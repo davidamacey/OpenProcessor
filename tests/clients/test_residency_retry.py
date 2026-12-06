@@ -259,3 +259,25 @@ async def test_run_loads_the_models_of_a_plan_through_triton_not_through_the_eng
 
     assert sorted(triton.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
     assert engine_pool.asked == 0
+
+
+@pytest.mark.asyncio
+async def test_the_engine_is_called_as_it_was_before_the_retry_existed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``derived`` is passed only when there is one: callers and fakes of ``frame_engine.process`` take the
+    short form (pool, photo, plan, boxes) with the deadline as a keyword."""
+    seen: list[tuple[Any, ...]] = []
+
+    async def process(
+        pool: Any, photo: Any, plan: Any, boxes: Any = None, *, deadline_s: Any = None
+    ) -> Any:
+        seen.append((pool, photo, plan, boxes, deadline_s))
+        return _Answer({'faces': ('ok', '')})
+
+    monkeypatch.setattr(frame_engine, 'process', process)
+    plan = _plan()
+
+    await engine_inference.process_reloading('pool', b'jpeg', plan, None, deadline_s=5.0)  # type: ignore[arg-type]
+
+    assert seen == [('pool', b'jpeg', plan, None, 5.0)]

@@ -433,10 +433,11 @@ async def process_reloading(
     branch). The plan's models are then checked, the missing one is loaded, and the call runs once
     more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.
     """
+    extra = () if derived is None else (derived,)
     return await call_reloading(
         triton_pool,
         plan_models(plan),
-        lambda: frame_engine.process(pool, photo, plan, boxes, derived, deadline_s=deadline_s),
+        lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
         errors=(frame_engine.EngineCallError,),
         failed=_call_failed,
     )
