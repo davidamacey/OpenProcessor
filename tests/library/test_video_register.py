@@ -43,7 +43,7 @@ def _row(key: str = KEY, **kw: Any) -> NewVideo:
         'width': 1920, 'height': 1080, 'capture': None, 'has_track': False, 'start_utc': None,
         'end_utc': None, 'container': 'mov', 'codec_string': 'avc1.640028', 'audio_codec': None,
         'bit_depth': 8, 'transfer': None, 'frame_rate': 30.0, 'rotation_deg': 0,
-        'tracks_reader': 'v1',
+        'start_offset_s': None, 'tracks_reader': 'v1',
     }  # fmt: skip
     return NewVideo(**{**base, **kw})
 

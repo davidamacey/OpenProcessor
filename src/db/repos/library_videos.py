@@ -61,13 +61,14 @@ class NewVideo:
     transfer: str | None
     frame_rate: float | None
     rotation_deg: int | None
+    start_offset_s: float | None
     tracks_reader: str
 
 
 _REPLACED = (
     'path', 'size_bytes', 'duration_s', 'codec', 'width', 'height', 'capture', 'has_track',
     'start_utc', 'end_utc', 'container', 'codec_string', 'audio_codec', 'bit_depth', 'transfer',
-    'frame_rate', 'rotation_deg', 'tracks_reader',
+    'frame_rate', 'rotation_deg', 'start_offset_s', 'tracks_reader',
 )  # fmt: skip
 
 
@@ -98,7 +99,7 @@ async def known_videos(
 
 
 VIDEO_CHUNK = 500
-"""Videos per statement: 20 columns each stay far below the 65,535-parameter limit."""
+"""Videos per statement: 21 columns each stay far below the 65,535-parameter limit."""
 
 
 async def upsert_videos(

@@ -208,6 +208,7 @@ def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTrack
             frame_rate=30.0,
             rotation_deg=0,
             container=container,  # type: ignore[arg-type]
+            start_offset_s=None,
             video=VideoStreamFacts(fourcc, codec_string, 8, 'sdr'),
             audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
         ),

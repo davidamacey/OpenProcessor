@@ -712,6 +712,7 @@ def _tracks_document(**overrides: Any) -> dict[str, Any]:
             'height': 1080,
             'frame_rate': 29.97,
             'rotation_deg': 0,
+            'start_offset_s': 0.5,
             'container': 'mp4',
             'video': {
                 'fourcc': 'hvc1',
@@ -753,6 +754,7 @@ async def test_tracks_sends_one_key_and_builds_the_typed_answer() -> None:
     assert isinstance(got, FileTracks)
     assert got.streams.video == VideoStreamFacts('hvc1', 'hvc1.2.4.L30.90', 10, 'hlg')
     assert got.streams.audio == AudioStreamFacts('mp4a', 'mp4a.40.2')
+    assert got.streams.start_offset_s == 0.5
     fix = got.segments[0][0]
     assert fix.t_utc == datetime(2023, 10, 10, 12, 0, tzinfo=UTC)
     assert (fix.t_media_s, fix.lat, fix.speed_mps, fix.heading_deg) == (8.0, 48.0, 1.5, None)

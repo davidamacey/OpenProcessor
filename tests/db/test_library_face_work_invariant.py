@@ -223,7 +223,7 @@ def test_a_registered_video_leaves_its_detector_and_analysis_rows_pending_and_no
         duration_s=12.5, codec='avc1', width=1920, height=1080, capture=None, has_track=False,
         start_utc=datetime(2023, 10, 10, tzinfo=UTC), end_utc=None, container='mov',
         codec_string='avc1.640028', audio_codec=None, bit_depth=8, transfer=None,
-        frame_rate=30.0, rotation_deg=0, tracks_reader='t',
+        frame_rate=30.0, rotation_deg=0, start_offset_s=None, tracks_reader='t',
     )  # fmt: skip
 
     async def _register() -> list[Any]:
@@ -289,7 +289,7 @@ def test_an_unanalysed_video_is_still_refused_by_a_person_rule_and_is_no_missing
         duration_s=5.0, codec='avc1', width=1280, height=720, capture=None, has_track=False,
         start_utc=datetime(2023, 10, 10, tzinfo=UTC), end_utc=None, container='mov',
         codec_string='avc1.640028', audio_codec=None, bit_depth=8, transfer=None,
-        frame_rate=30.0, rotation_deg=0, tracks_reader='t',
+        frame_rate=30.0, rotation_deg=0, start_offset_s=None, tracks_reader='t',
     )  # fmt: skip
 
     async def _register() -> None:

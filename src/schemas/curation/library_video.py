@@ -125,6 +125,7 @@ class VideoDetail(LibraryResponse):
         taken_local='2026-06-14T10:12:00',
         start_utc='2026-06-14T08:12:00Z',
         duration_s=245.3,
+        start_offset_s=0.0,
         width=2160,
         height=3840,
         rotation_deg=90,
@@ -155,6 +156,12 @@ class VideoDetail(LibraryResponse):
         description='Media time 0 in UTC; null when the capture time has no known offset.'
     )
     duration_s: float | None
+    start_offset_s: float | None = Field(
+        description='Seconds from the start of the original file timeline to the presentation start, which every '
+        'time of this API counts from. A player whose element reports a duration that includes it adds it to a time '
+        'before seeking and takes it off a time it reads (`timelineShift.ts`); null when the boxes of the file were '
+        'not read.'
+    )
     width: int | None = Field(description='Display size: the coded size with the rotation applied.')
     height: int | None
     rotation_deg: Literal[0, 90, 180, 270] = Field(description='0 when unknown.')

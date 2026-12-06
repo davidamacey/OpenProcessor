@@ -177,6 +177,7 @@ def video_row(key: str, size: int, read: VideoRead, policy: str) -> NewVideo:
         has_track=read.tracks.has_track,
         start_utc=start,
         end_utc=None if start is None or duration is None else start + timedelta(seconds=duration),
+        start_offset_s=read.tracks.streams.start_offset_s,
         tracks_reader=TRACKS_READER_VERSION,
     )
 

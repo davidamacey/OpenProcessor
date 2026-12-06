@@ -163,6 +163,7 @@ class LibraryVideo(VideoFactColumns, Base):
             + ', '.join(map(str, VIDEO_ROTATIONS))
             + ')',
         ),
+        check('start_offset_s', 'start_offset_s IS NULL OR start_offset_s >= 0'),
     )
 
     video_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -178,6 +179,9 @@ class LibraryVideo(VideoFactColumns, Base):
     # The tracks reader (``TRACKS_READER_VERSION``) that stored the embedded track; the scan reads a
     # file again when it is not the current one. NULL: stored before the versions (0019l).
     tracks_reader: Mapped[str | None]
+    # Seconds from the start of the container's movie timeline to the presentation start (FFmpeg's ``start_time``,
+    # the base of every stored video time). NULL: not read (another container, or stored before ``tracks@9``).
+    start_offset_s: Mapped[float | None] = mapped_column(REAL)
     # Chapter 14 (0037): a video is a ``photos`` row (``media_kind = 'video'``) and these are its stream and
     # analysis facts. The scan registers the photo first.
     photo_key: Mapped[int] = mapped_column(

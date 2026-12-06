@@ -29,12 +29,16 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_follows_the_identity_text_count_and_is_the_head() -> None:
+def test_the_revision_follows_the_identity_text_count_and_the_video_start_offset_follows_it() -> (
+    None
+):
     module = importlib.import_module(MODULE)
     assert module.revision == '0060_triton_model_residency'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0059_identity_text_count'
-    assert code_head() == module.revision
+    following = importlib.import_module('src.db.migrations.versions.0061_video_start_offset')
+    assert following.down_revision == module.revision
+    assert code_head() == following.revision
 
 
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:

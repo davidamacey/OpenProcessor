@@ -25,6 +25,7 @@ import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
 import _video_plan as video14
+import _video_start_offset_plan as video_start_offset
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -403,6 +404,8 @@ ADDED_COLUMNS_0048 = phone2.ADDED_COLUMNS
 ADDED_COLUMNS_0051 = graph.ADDED_COLUMNS
 # revision 0056: a prepared copy's attempt count and the digest of the facts it started at
 ADDED_COLUMNS_0056 = playable_attempts.ADDED_COLUMNS
+# revision 0061: where a video's presentation starts on its container's timeline
+ADDED_COLUMNS_0061 = video_start_offset.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -419,6 +422,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0048.get(table, ()),  # 0048
         *ADDED_COLUMNS_0051.get(table, ()),  # 0051
         *ADDED_COLUMNS_0056.get(table, ()),  # 0056
+        *ADDED_COLUMNS_0061.get(table, ()),  # 0061
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

@@ -123,6 +123,7 @@ _STREAMS_KEYS = {
     'height',
     'frame_rate',
     'rotation_deg',
+    'start_offset_s',
     'container',
     'video',
     'audio',
@@ -175,6 +176,7 @@ def _streams_of(streams: Mapping[str, Any]) -> StreamFacts:
         frame_rate=streams['frame_rate'],
         rotation_deg=streams['rotation_deg'],
         container=streams['container'],
+        start_offset_s=streams['start_offset_s'],
         video=None if video is None else VideoStreamFacts(**video),
         audio=None if audio is None else AudioStreamFacts(**audio),
     )
