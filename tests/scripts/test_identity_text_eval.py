@@ -89,6 +89,11 @@ class FakeApi(ev.HttpApi):
         self.accept_answer = accept_answer or {'updated': 0, 'conflicts': [], 'invalid': []}
         self.accepts: list[dict[str, Any]] = []
         self.extra_boxes = False  # a region-stage box beside the import's box, same rectangle
+        # The product's region stage: running while the import lands, it replaces the import's proposed
+        # boxes with the profile detector's own (a newer generation of machine boxes); paused, it waits.
+        self.stage_paused = False
+        self.superseded = False
+        self.stage_log: list[str] = []
 
     def get(self, path: str, **params: Any) -> Any:
         self.calls.append(('GET', path))
@@ -162,12 +167,20 @@ class FakeApi(ev.HttpApi):
             )
             self.posted['activate'] = body
             return {}
+        if path in ('/region_stage/pause', '/region_stage/resume'):
+            assert self.active is not None, 'the stage routes 409 until a region profile is active'
+            self.stage_paused = path.endswith('/pause')
+            self.stage_log.append(path.rsplit('/', 1)[-1])
+            return {'paused': self.stage_paused}
         if path == '/datasets/imports':
             self.posted['import'] = body
             self.imported = True
+            self.superseded = not self.stage_paused
+            self.stage_log.append('import')
             return {'job_id': 'j-import', 'reused': False}
         if path == '/regions/batch_box_state':
             self.accepts.append(body)
+            self.stage_log.append('accept')
             return self.accept_answer
         if path == '/region_text/reread':
             self.rereads.append(body)
@@ -203,7 +216,16 @@ class FakeApi(ev.HttpApi):
                     if self.extra_boxes
                     else []
                 ),
-                {'box_id': 'b1', 'bbox_norm': box, 'detector': ev.IMPORT_DETECTOR, 'text': text},
+                (
+                    {'box_id': 'b2', 'bbox_norm': box, 'detector': 'detector_x', 'text': text}
+                    if self.superseded
+                    else {
+                        'box_id': 'b1',
+                        'bbox_norm': box,
+                        'detector': ev.IMPORT_DETECTOR,
+                        'text': text,
+                    }
+                ),
             ],
         }
 
@@ -533,6 +555,29 @@ def test_the_import_is_a_suggestion_and_the_matched_boxes_are_accepted_before_th
     assert posts.index(('POST', '/regions/batch_box_state')) < posts.index(
         ('POST', '/region_text/reread')
     )
+
+
+def test_the_region_stage_is_paused_from_the_import_until_the_hand_boxes_are_accepted(
+    tmp_path: Path, data: Path
+) -> None:
+    """A profile with a detector (the shipped plate profile) runs the region stage on the imported vehicles,
+    and a newer generation of machine boxes hides the import's proposed ones (ch18 gate B4: 6 of 48 matched).
+    Paused across the import and the accept, the hand boxes are accepted first; the stage then resumes and a
+    closed box set keeps them."""
+    api = FakeApi(ev.load_truth(data), wrong={})
+    args = _args(tmp_path, data, _profile(tmp_path / 'p.json', offers_line_reader=True))
+    report = ev.run(args, api)
+    assert api.stage_log == ['pause', 'import', 'accept', 'resume']
+    assert not api.superseded
+    assert report['readers'][ev.TODAYS]['exact'][ev.ALL]['k'] == 4
+
+
+def test_the_region_stage_is_resumed_when_the_match_is_refused(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data)[:-1], wrong={})
+    with pytest.raises(ev.MatchRefusedError):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert api.stage_log == ['pause', 'import', 'resume']
+    assert api.stage_paused is False
 
 
 def test_the_accept_goes_once_for_the_first_reader_in_chunks_of_the_served_limit(
