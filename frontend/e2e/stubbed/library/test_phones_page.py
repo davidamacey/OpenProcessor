@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
-from phones_stub import CONNECT, STATE_WORDS, serve_phones
+from phones_stub import CONNECT, LOCAL_CA, PIN, STATE_WORDS, serve_phones
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -111,6 +111,34 @@ def test_a_refused_forget_shows_the_served_sentence_and_keeps_the_row(stub, page
     page.get_by_role('dialog').get_by_role('button', name='Forget phone').click()
     expect(page.get_by_test_id('forget-failure')).to_contain_text('cannot be forgotten')
     expect(page.get_by_test_id('phone-row')).to_have_count(before)
+
+
+@VIEWPORTS
+def test_connect_with_a_local_authority_shows_the_optional_steps_below_the_code(
+    stub, page, app_url, viewport
+):
+    serve_phones(
+        stub,
+        connect_answer={
+            **CONNECT,
+            'server_url': 'https://192.0.2.20:5185',
+            'local_ca': LOCAL_CA,
+            'pin': PIN,
+        },
+    )
+    _open(page, app_url, viewport)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    steps = page.get_by_test_id('local-ca')
+    expect(steps).to_contain_text(LOCAL_CA['title'])
+    steps.get_by_text(LOCAL_CA['title']).click()
+    expect(page.get_by_test_id('local-ca-qr')).to_be_visible()
+    expect(page.get_by_test_id('local-ca-link')).to_have_attribute('href', LOCAL_CA['ca_url'])
+    expect(page.get_by_test_id('local-ca-ios').locator('li')).to_have_count(2)
+    box = page.get_by_role('dialog').bounding_box()
+    assert box is not None and box['x'] >= 0 and box['x'] + box['width'] <= viewport['width']
+    _axe(page)
+    stub.assert_fail_closed()
 
 
 @VIEWPORTS
