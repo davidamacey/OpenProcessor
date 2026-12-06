@@ -129,6 +129,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_sharingRecipient.ts',
   'lib/api_libraryPhones.ts',
   'lib/components/sharing/link/linkUpload.ts',
+  'lib/api_about.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
