@@ -43,7 +43,7 @@ def committed(model: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     ('model', 'max_batch'),
-    [('yolov11_small_trt_end2end', 64), ('yolo26_small_trt', 32), ('identity_text_detector', 32)],
+    [('yolov11_small_trt_end2end', 64), ('yolo26_small_trt', 32), ('identity_text_detector', 8)],
 )
 def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> None:
     """Both head kinds are served as the same fused tensor, so one renderer writes both."""

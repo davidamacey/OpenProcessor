@@ -27,13 +27,15 @@ from pathlib import Path
 from onnx_assets import AssetError, AssetUnavailableError, fetch
 
 from src.services.training.onnx_head import nms_free_head_problem
+from src.services.training.yolo_triton_config import DEFAULT_MAX_BATCH
 
 
 MODEL_NAME = 'identity_text_detector'
 ONNX_FILE = f'{MODEL_NAME}.onnx'
 # The published file (``scripts/release/publish_onnx_assets.py`` copies ``best.onnx`` of the run).
 ONNX_SHA256 = 'd0f7eec23f21ce3e1c057358c169e2ac9deaaddccc9b1c28d8da02f24b872073'
-MAX_BATCH = 32
+# The trainer exports the released ONNX for this batch; the engine profile and Triton follow it.
+MAX_BATCH = DEFAULT_MAX_BATCH
 #: The exit code of "no asset set to install from": the installer reports the group unavailable and goes on
 #: (``scripts/lib/model_setup.sh`` reads the marker below in the step log).
 EXIT_UNAVAILABLE = 3

@@ -99,3 +99,11 @@ def test_main_with_no_asset_source_is_unavailable_not_failed(
     err = capsys.readouterr().err
     assert 'ONNX assets unavailable' in err
     assert 'OP_ONNX_ASSET_SOURCE' in err
+
+
+def test_the_shipped_batch_is_the_trainers_onnx_export_batch() -> None:
+    from src.services.training.yolo_triton_config import DEFAULT_MAX_BATCH
+
+    assert exp.MAX_BATCH == DEFAULT_MAX_BATCH
+    config = (ROOT / 'models' / 'identity_text_detector' / 'config.pbtxt').read_text()
+    assert f'max_batch_size: {DEFAULT_MAX_BATCH}\n' in config
