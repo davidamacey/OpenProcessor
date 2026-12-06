@@ -287,7 +287,7 @@ def test_a_stage_adds_up_only_the_states_it_counts() -> None:
         ('geocoder', 'skipped'): 9,
     }
     by_stage = {s.stage: s.n_missing for s in service._stages(rows)}
-    assert by_stage == {'people': 3, 'places': 5, 'meanings': 0}
+    assert by_stage == {'people': 3, 'places': 5, 'meanings': 0, 'plates': 0}
 
 
 def test_the_statements_the_plan_tests_explain_are_the_ones_the_repository_sends() -> None:
