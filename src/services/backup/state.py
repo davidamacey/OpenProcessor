@@ -29,11 +29,13 @@ LATE_FACTOR = 2
 
 @dataclass(frozen=True)
 class TargetFacts:
-    """What a target did lately: its newest backup run, newest restore point and newest verified run."""
+    """What a target did lately: its newest backup run, newest restore point, the run whose restore test passed
+    most recently (``last_verified``, by the test's time) and the newest-made backup that passed one (``last_good``)."""
 
     last_run: RunRow | None = None
     last_success: RunRow | None = None
     last_verified: RunRow | None = None
+    last_good: RunRow | None = None
 
 
 def _of_newest_run(row: TargetRow, facts: TargetFacts) -> BackupTargetState | None:

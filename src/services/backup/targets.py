@@ -156,6 +156,7 @@ def target_wire(
     """A target row and what it did, as the wire."""
     state = target_state(row, facts, now)
     success = facts.last_success
+    good = facts.last_good
     verified = facts.last_verified
     last = facts.last_run
     last_error = last.error_code if last is not None and last.status == 'failed' else None
@@ -212,7 +213,7 @@ def target_wire(
         not_included=[s for s in left_out if s not in warnings],
         last_run=None if last is None else run_wire(last),
         last_success_at=None if success is None else _iso(success.finished_at),
-        last_verified_at=None if verified is None else _iso(verified.finished_at),
+        last_verified_at=None if good is None else _iso(good.finished_at),
         next_due_at=_iso(schedule.next_due_at(row, success, now)),
         bytes_total=total if isinstance(total, int) else None,
         bucket_versioning=None if bucket_facts is None else bucket_facts.versioning,
@@ -329,6 +330,7 @@ async def overview(
         last = await runs_repo.last_runs(session)
         success = await runs_repo.last_successes(session)
         verified = await runs_repo.last_verified(session)
+        good = await runs_repo.last_good(session)
         newest = await runs_repo.newest_restore_step(session)
         now_counts = (
             await runs_repo.table_estimates(session)
@@ -340,7 +342,10 @@ async def overview(
             target_wire(
                 r,
                 TargetFacts(
-                    last.get(r.target_key), success.get(r.target_key), verified.get(r.target_key)
+                    last.get(r.target_key),
+                    success.get(r.target_key),
+                    verified.get(r.target_key),
+                    good.get(r.target_key),
                 ),
                 bucket=bucket,
                 now=at,
@@ -386,6 +391,7 @@ async def patch_target(
             (await runs_repo.last_runs(session)).get(row.target_key),
             (await runs_repo.last_successes(session)).get(row.target_key),
             (await runs_repo.last_verified(session)).get(row.target_key),
+            (await runs_repo.last_good(session)).get(row.target_key),
         )
     return target_wire(row, facts, bucket=bucket, now=at, bucket_facts=versioning)
 

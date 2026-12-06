@@ -257,6 +257,7 @@ def _facts(**over: object) -> targets.TargetFacts:
         last_run=over.get('last_run'),  # type: ignore[arg-type]
         last_success=over.get('last_success'),  # type: ignore[arg-type]
         last_verified=over.get('last_verified'),  # type: ignore[arg-type]
+        last_good=over.get('last_good', over.get('last_verified')),  # type: ignore[arg-type]
     )
 
 
@@ -469,6 +470,27 @@ def test_a_verified_run_is_served_as_the_last_good_backup() -> None:
     assert served.last_run is not None
     assert served.last_run.verify is not None
     assert served.last_run.verify.passed is True
+
+
+def test_the_last_good_backup_is_the_newest_made_not_the_last_tested() -> None:
+    made_later = _run(
+        run_key=12, finished_at=NOW - dt.timedelta(days=1), verified_at=NOW - dt.timedelta(days=1)
+    )
+    made_earlier = _run(
+        run_key=11, finished_at=NOW - dt.timedelta(days=5), verified_at=NOW - dt.timedelta(hours=1)
+    )
+    served = targets.target_wire(
+        _target(),
+        _facts(
+            last_run=made_later,
+            last_success=made_later,
+            last_verified=made_earlier,
+            last_good=made_later,
+        ),
+        bucket=False,
+        now=NOW,
+    )
+    assert served.last_verified_at == '2026-11-29T12:00:00Z'
 
 
 # --- the kept database ----------------------------------------------------------------------------
