@@ -474,7 +474,7 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
 }
 
 #[tokio::test]
-async fn a_force_quit_returns_the_uploads_the_session_lost_to_the_queue_over_the_stub() {
+async fn a_force_quit_and_a_narrowed_scope_are_answered_by_the_core_over_the_stub() {
     let dir = TempDir::new().unwrap();
     let core = open(StubScenario::Full, &dir);
     let backup = core.backup();
@@ -530,6 +530,15 @@ async fn a_force_quit_returns_the_uploads_the_session_lost_to_the_queue_over_the
     }];
     assert_eq!(backup.reset_stale_uploads(live).unwrap(), 1);
     assert_eq!(due(&backup), ["L1", "L3"]);
+
+    // The person narrows the scope to L2 and L3: L1 waits outside it and is dropped; L2 is being sent.
+    assert_eq!(
+        backup
+            .drop_outside_scope(vec!["L2".into(), "L3".into()])
+            .unwrap(),
+        1
+    );
+    assert_eq!(due(&backup), ["L3"]);
 }
 
 #[tokio::test]

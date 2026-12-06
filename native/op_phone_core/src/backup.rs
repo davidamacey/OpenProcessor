@@ -13,9 +13,9 @@ use crate::client::tus::{OnProgress, UploadJob, UploadOutcome, upload_fields};
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::content_key::{FileHashes, hash_file};
 use crate::planner::{
-    apply_check, apply_verify, check_batch, list_assets, needs_hashing, plan_uploads,
-    record_changed_under, record_failure, record_hashes, record_started, record_uploaded,
-    reset_stale_in_flight, verify_batch,
+    apply_check, apply_verify, check_batch, drop_outside_scope, list_assets, needs_hashing,
+    plan_uploads, record_changed_under, record_failure, record_hashes, record_started,
+    record_uploaded, reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
     self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
@@ -314,6 +314,17 @@ impl Backup {
     /// [`BackupError::Store`].
     pub fn reset_stale_uploads(&self, live: &[AssetKey]) -> Result<u64, BackupError> {
         Ok(reset_stale_in_flight(&mut self.store(), live)?)
+    }
+
+    /// The person narrowed what is backed up: `in_scope_refs` is every asset of the new scope. What
+    /// waits for upload outside it is dropped with its queued upload (a file being sent finishes;
+    /// what the server holds stays). Returns how many resources.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn drop_outside_scope(&self, in_scope_refs: &[String]) -> Result<u64, BackupError> {
+        Ok(drop_outside_scope(&mut self.store(), in_scope_refs)?)
     }
 
     /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.

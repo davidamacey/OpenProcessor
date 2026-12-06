@@ -121,6 +121,13 @@ impl Backup {
         Ok(self.inner.reset_stale_uploads(&live)?)
     }
 
+    /// The person narrowed what is backed up: `in_scope_refs` is every asset of the new scope. What
+    /// waits for upload outside it is dropped with its queued upload; a file a session is sending
+    /// finishes, and what the server holds stays. Returns how many resources were dropped.
+    pub fn drop_outside_scope(&self, in_scope_refs: Vec<String>) -> Result<u64, PhoneError> {
+        Ok(self.inner.drop_outside_scope(&in_scope_refs)?)
+    }
+
     /// The creation request of the shell's own upload session for one resource in the queue: `POST`
     /// to the served upload address, with the upload's fields as headers and the bearer. The
     /// session adds its own protocol headers. `Failed` for a resource that is not in the queue.

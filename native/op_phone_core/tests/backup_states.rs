@@ -11,12 +11,13 @@ use std::rc::Rc;
 
 use op_phone_core::planner;
 use op_phone_core::planner::{
-    apply_check, apply_verify, list_assets, plan_uploads, record_hashes, record_uploaded,
+    apply_check, apply_verify, drop_outside_scope, list_assets, plan_uploads, record_hashes,
+    record_started, record_uploaded,
 };
 use op_phone_core::store::assets::{
     self, AssetKey, AssetState, DELETED_ON_PHONE_AFTER_SQL, DELETED_ON_PHONE_FIRST_SQL,
-    FORGET_DELETED_SQL, FORGET_MISSING_SQL, LocalAsset, MARK_DELETED_SQL, MARK_MISSING_SQL,
-    ResourceKind,
+    DROP_OUTSIDE_SCOPE_SQL, FORGET_DELETED_SQL, FORGET_MISSING_SQL, LocalAsset, MARK_DELETED_SQL,
+    MARK_MISSING_SQL, ResourceKind,
 };
 use op_phone_core::store::counts::backup_counts;
 use op_phone_core::store::failures::{self, FailureStage};
@@ -419,6 +420,85 @@ fn every_statement_of_the_deletions_names_its_index() {
         assert!(found.contains("local_assets_deleted"), "{name}:\n{found}");
         assert!(!found.contains("TEMP B-TREE"), "{name}:\n{found}");
     }
+}
+
+#[test]
+fn narrowing_the_scope_drops_what_waits_for_upload_outside_it() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(
+        &mut store,
+        &[
+            ("in", AssetState::Absent),
+            ("out_new", AssetState::New),
+            ("out_hashed", AssetState::Hashed),
+            ("out_absent", AssetState::Absent),
+            ("out_sending", AssetState::Absent),
+            ("out_present", AssetState::Present),
+            ("out_uploaded", AssetState::Uploaded),
+            ("out_verified", AssetState::Verified),
+            ("out_erased", AssetState::ServerDeleted),
+        ],
+    );
+    record_started(&mut store, &key("out_sending", ResourceKind::Photo)).unwrap();
+
+    let dropped = drop_outside_scope(&mut store, &refs(&["in"])).unwrap();
+    assert_eq!(
+        dropped, 3,
+        "the new, hashed and queued ones outside the scope"
+    );
+    for gone in ["out_new", "out_hashed", "out_absent"] {
+        assert!(row(&store, gone).is_none(), "{gone} is dropped");
+    }
+    assert!(
+        uploads::get(store.conn(), &key("out_absent", ResourceKind::Photo))
+            .unwrap()
+            .is_none(),
+        "its queued upload went with it"
+    );
+    // A file a session is sending finishes; what the server holds, and the person's erase, stay.
+    for kept in [
+        "in",
+        "out_sending",
+        "out_present",
+        "out_uploaded",
+        "out_verified",
+        "out_erased",
+    ] {
+        assert!(row(&store, kept).is_some(), "{kept} stays");
+    }
+    let due: Vec<String> = plan_uploads(&store, 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.key.local_ref)
+        .collect();
+    assert_eq!(due, vec!["in".to_owned()]);
+
+    // Widening the scope lists a dropped asset again like a new one.
+    list_assets(&mut store, &[listed("out_new", ResourceKind::Photo, 1)]).unwrap();
+    assert_eq!(row(&store, "out_new").unwrap().state, AssetState::New);
+}
+
+#[test]
+fn dropping_outside_the_scope_is_one_pass_over_the_waiting_assets() {
+    let mut store = Store::open_in_memory().unwrap();
+    let many: Vec<(String, AssetState)> = (0..3000)
+        .map(|i| {
+            let state = if i % 3 == 0 {
+                AssetState::Verified
+            } else {
+                AssetState::Hashed
+            };
+            (format!("r{i:05}"), state)
+        })
+        .collect();
+    let seeds: Vec<(&str, AssetState)> = many.iter().map(|(r, s)| (r.as_str(), *s)).collect();
+    seed(&mut store, &seeds);
+    store.conn().execute_batch("ANALYZE").unwrap();
+    let list = Rc::new(vec![Value::from("r00001".to_owned())]);
+    let found = plan(store.conn(), DROP_OUTSIDE_SCOPE_SQL, &[&list]);
+    assert!(found.contains("local_assets_by_state"), "{found}");
+    assert!(found.contains("LIST SUBQUERY"), "{found}");
+    assert!(!found.contains("CORRELATED"), "{found}");
 }
 
 fn exported(store: &Store, now: i64) -> Vec<String> {

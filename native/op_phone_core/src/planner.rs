@@ -157,6 +157,16 @@ pub fn reset_stale_in_flight(store: &mut Store, live: &[AssetKey]) -> Result<u64
     store.write(|tx| uploads::reset_stale_in_flight(tx, &live))
 }
 
+/// The person narrowed the scope: drop what waits for upload outside it (see
+/// [`assets::drop_outside_scope`]). `in_scope_refs` is every asset reference of the new scope.
+///
+/// # Errors
+///
+/// A store error.
+pub fn drop_outside_scope(store: &mut Store, in_scope_refs: &[String]) -> Result<u64, StoreError> {
+    store.write(|tx| assets::drop_outside_scope(tx, in_scope_refs))
+}
+
 /// The server accepted the file. `server_image_id` is the `OP-Image-Id` of its answer; when the
 /// server filed it under another id (a collision), that id is what verify is asked about.
 ///
