@@ -25,6 +25,7 @@ from scripts.bench import (
     _phone_rows_hdr as hdr_rows,
     _phone_rows_hints as hints_rows,
     _phone_rows_shared as shared_rows,
+    _phone_rows_upload as upload_rows,
     _phone_upload as up,
     phone_eval,
 )
@@ -339,10 +340,8 @@ def test_the_hdr_row_reads_the_upload_address_the_config_model_names(tmp_path: P
     server = HdrServer({})
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
     kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
-    assert hdr_rows.served_upload_url(kit) == 'http://t/uploads/'
-    assert (
-        hdr_rows.served_upload_url(replace(kit, options={'upload_url': 'http://x/'})) == 'http://x/'
-    )
+    assert upload_rows.upload_base(kit) == 'http://t/uploads/'
+    assert upload_rows.upload_base(replace(kit, options={'upload_url': 'http://x/'})) == 'http://x/'
 
 
 def test_the_cli_lists_the_hdr_row_with_its_bars() -> None:

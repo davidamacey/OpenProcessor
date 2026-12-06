@@ -20,7 +20,12 @@ import httpx
 from scripts.bench import _phone_hdr_set as hdr_set
 from scripts.bench._phone_api import request_body
 from scripts.bench._phone_kit import Kit, SetupError, new_phone, not_measured, score
-from scripts.bench._phone_rows_upload import TOLERATED_RESULTS, file_facts, request_headers
+from scripts.bench._phone_rows_upload import (
+    TOLERATED_RESULTS,
+    file_facts,
+    request_headers,
+    upload_base,
+)
 from scripts.bench._phone_upload import tus_upload
 
 
@@ -110,17 +115,6 @@ def score_hdr(bars: Mapping[str, Bar], counts: HdrCounts) -> list[dict[str, Any]
     ]
 
 
-def served_upload_url(kit: Kit) -> str:
-    """``--upload-url``, else ``upload_base_url`` of ``GET {L}/phone/config`` (the name ``PhoneConfig`` has)."""
-    given = kit.option('upload_url')
-    if given:
-        return str(given)
-    url = kit.http.get('/phone/config').get('upload_base_url')
-    if not url:
-        raise SetupError('no --upload-url and GET /phone/config serves no upload_base_url')
-    return str(url)
-
-
 def sdr_photos(kit: Kit, count: int = SDR_PHOTOS) -> list[Path]:
     """``count`` public SDR photos of chapter 16's pool (COCO val), the same ones for the same seed."""
     from scripts.bench.library_eval_completeness import Inputs
@@ -196,7 +190,7 @@ def row_hdr(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     folder = Path(kit.option('hdr_dir') or kit.work.under('hdr_set'))
     try:
         hdr_set.require_verified(folder, hdr_set.SAMPLES)
-        base = served_upload_url(kit)
+        base = upload_base(kit)
         sdr = sdr_photos(kit)
     except (hdr_set.SampleError, SetupError) as exc:
         return [not_measured(bars, 'hdr_misses', str(exc))]

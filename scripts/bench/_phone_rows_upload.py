@@ -98,21 +98,22 @@ def asked(
 
 
 def upload_base(kit: Kit) -> str:
-    """The upload service's creation URL: ``--upload-url``, else the one ``GET {L}/phone/config`` serves."""
+    """The upload service's creation URL: ``--upload-url``, else ``upload_base_url`` of ``GET {L}/phone/config`` (the
+    name ``PhoneConfig`` has)."""
     given = kit.option('upload_url')
     if given:
         return str(given)
-    config = kit.http.get('/phone/config')
-    if not config.get('upload_url'):
-        raise SetupError('no --upload-url and GET /phone/config serves no upload_url')
-    return str(config['upload_url'])
+    url = kit.http.get('/phone/config').get('upload_base_url')
+    if not url:
+        raise SetupError('no --upload-url and GET /phone/config serves no upload_base_url')
+    return str(url)
 
 
 def served_limit(kit: Kit) -> int | None:
     given = kit.option('limit_bytes')
     if given:
         return int(given)
-    limit = kit.http.get('/phone/config').get('limits', {}).get('upload_max_bytes')
+    limit = kit.http.get('/phone/config').get('upload_max_bytes')
     return int(limit) if limit else None
 
 

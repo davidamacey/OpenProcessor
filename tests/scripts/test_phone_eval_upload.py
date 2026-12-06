@@ -399,13 +399,28 @@ def test_a_server_that_takes_a_request_with_no_credential_fails_the_bar(
     assert got['upload_over_limit_accepted'] == 'fail'
 
 
+def test_the_upload_row_reads_the_address_and_the_limit_the_config_model_names(
+    tmp_path: Path,
+) -> None:
+    served = {'upload_base_url': 'http://t/phone/v1/uploads/', 'upload_max_bytes': 52_428_800}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith('/phone/config')
+        return httpx.Response(200, json=served)
+
+    http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(handler))
+    kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
+    assert rows.upload_base(kit) == 'http://t/phone/v1/uploads/'
+    assert rows.served_limit(kit) == 52_428_800
+
+
 def test_the_upload_row_waits_for_its_inputs(tmp_path: Path) -> None:
     server = FakeBackup()
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
     kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
     out = rows.row_upload(kit, relaxed('upload'))
     assert out[0]['verdict'] == 'not_measured'
-    assert 'upload_url' in out[0]['reason']
+    assert 'upload_base_url' in out[0]['reason']
 
 
 def test_the_wrong_digest_row_fails_when_the_upload_is_accepted_or_the_photo_is_kept(
