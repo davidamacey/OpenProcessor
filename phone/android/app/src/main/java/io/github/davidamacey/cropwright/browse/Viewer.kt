@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +50,8 @@ private const val SCRIM_ALPHA = 0.55f
 /**
  * Swipe between photos. Each page shows its preview (its ThumbHash or thumbnail first); the stored original is
  * shown when the person asks, or at once for an HDR photo on an unmetered network, and then the window goes to
- * HDR colour mode. A photo the store withdraws closes the viewer.
+ * HDR colour mode. A pinch or a double tap zooms the picture; a zoomed picture takes the drag, an unzoomed one
+ * leaves it to the pager. A photo the store withdraws closes the viewer.
  */
 @Composable
 fun Viewer(
@@ -98,7 +100,8 @@ private fun ViewerPage(
   loader: PictureLoader,
 ) {
   val original = (state.original as? OriginalState.Ready)?.takeIf { state.photo?.imageId == photo.imageId }
-  Box(Modifier.fillMaxSize()) {
+  val zoom = remember(photo.imageId) { ZoomState() }
+  Box(Modifier.fillMaxSize().zoomable(zoom).testTag("viewer.page")) {
     PictureLayers(
       imageId = photo.imageId,
       thumbhash = photo.thumbhash,
