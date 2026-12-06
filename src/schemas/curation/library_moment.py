@@ -8,7 +8,8 @@ live here, apart from ``library_video_analysis``, because the lists that carry t
 among them) are imported by the models that file imports. The base classes come from
 ``library_organise``.
 
-``GET {L}/videos/{image_id}/frame?t_s=`` serves the still a moment shows.
+The still a moment shows is a window on a storyboard sheet (``FrameTile``): the sheet is served by
+``GET {L}/videos/{image_id}/storyboard/{n}.jpg``, the client places it behind a window the size of a tile.
 """
 
 from __future__ import annotations
@@ -40,6 +41,29 @@ def starts_before_it_ends(start_s: float, end_s: float) -> None:
         raise ValueError('a span ends after it starts')
 
 
+class FrameTile(LibraryResponse):
+    """The storyboard tile that shows a second of a video: the sheet it is on, its rectangle on the sheet and
+    the sheet's size, all in pixels."""
+
+    model_config = example(
+        sheet_url=f'{_LIB}/videos/{IMAGE_ID}/storyboard/0.jpg',
+        x=1280,
+        y=0,
+        w=160,
+        h=90,
+        sheet_w=1600,
+        sheet_h=900,
+    )
+
+    sheet_url: str
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    w: int = Field(gt=0)
+    h: int = Field(gt=0)
+    sheet_w: int = Field(gt=0)
+    sheet_h: int = Field(gt=0)
+
+
 class VideoMoment(LibraryResponse):
     """One span of a video a search matched, and the second to open the player at."""
 
@@ -50,7 +74,7 @@ class VideoMoment(LibraryResponse):
         end_s=42.0,
         why='picture',
         why_words='What is in the picture matches.',
-        frame_url=f'{_LIB}/videos/{IMAGE_ID}/frame?t_s=41.0',
+        frame=sample(FrameTile),
     )
 
     t_s: float = Field(ge=0, description='The best second of the span: where the player opens.')
@@ -59,10 +83,10 @@ class VideoMoment(LibraryResponse):
     end_s: float
     why: MomentWhy
     why_words: str = Field(description='The served sentence for `why`.')
-    frame_url: str = Field(
-        description='The still of the frame at `t_s` (`GET {L}/videos/{image_id}/frame?t_s=`): the '
-        'scrubbing tile that covers the second, or the poster when the video has no scrubbing '
-        'previews yet. A tile shows it in place of the poster.'
+    frame: FrameTile | None = Field(
+        default=None,
+        description='The storyboard tile of the frame at `t_s`: a tile shows it in place of the poster. '
+        'Null when the video has no scrubbing previews yet (the poster stands).',
     )
 
     @model_validator(mode='after')

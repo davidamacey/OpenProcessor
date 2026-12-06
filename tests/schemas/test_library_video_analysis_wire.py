@@ -46,7 +46,7 @@ EXPECTED_ANALYSIS = {
     'VideoClipRequest',
     'VideoClipState',
 }
-EXPECTED_MOMENT = {'VideoMoment', 'MomentTile', 'MomentPhotos'}
+EXPECTED_MOMENT = {'FrameTile', 'VideoMoment', 'MomentTile', 'MomentPhotos'}
 EXPECTED_STORAGE = {'StorageBar', 'StorageRoot', 'StorageUse'}
 REQUESTS = {'VideoTrimEdit', 'VideoClipRequest'}
 

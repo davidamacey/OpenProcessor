@@ -26633,6 +26633,68 @@
         "title": "ForgetResponse",
         "type": "object"
       },
+      "FrameTile": {
+        "additionalProperties": false,
+        "description": "The storyboard tile that shows a second of a video: the sheet it is on, its rectangle on the sheet and\nthe sheet's size, all in pixels.",
+        "examples": [
+          {
+            "h": 90,
+            "sheet_h": 900,
+            "sheet_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard/0.jpg",
+            "sheet_w": 1600,
+            "w": 160,
+            "x": 1280,
+            "y": 0
+          }
+        ],
+        "properties": {
+          "h": {
+            "exclusiveMinimum": 0.0,
+            "title": "H",
+            "type": "integer"
+          },
+          "sheet_h": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sheet H",
+            "type": "integer"
+          },
+          "sheet_url": {
+            "title": "Sheet Url",
+            "type": "string"
+          },
+          "sheet_w": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sheet W",
+            "type": "integer"
+          },
+          "w": {
+            "exclusiveMinimum": 0.0,
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheet_url",
+          "x",
+          "y",
+          "w",
+          "h",
+          "sheet_w",
+          "sheet_h"
+        ],
+        "title": "FrameTile",
+        "type": "object"
+      },
       "GeoBox": {
         "properties": {
           "east": {
@@ -44861,7 +44923,15 @@
             "media_kind": "video",
             "moment": {
               "end_s": 42.0,
-              "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
+              "frame": {
+                "h": 90,
+                "sheet_h": 900,
+                "sheet_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard/0.jpg",
+                "sheet_w": 1600,
+                "w": 160,
+                "x": 1280,
+                "y": 0
+              },
               "start_s": 40.0,
               "t_s": 41.0,
               "time_words": "0:41",
@@ -71504,7 +71574,15 @@
             "media_kind": "video",
             "moment": {
               "end_s": 42.0,
-              "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
+              "frame": {
+                "h": 90,
+                "sheet_h": 900,
+                "sheet_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard/0.jpg",
+                "sheet_w": 1600,
+                "w": 160,
+                "x": 1280,
+                "y": 0
+              },
               "start_s": 40.0,
               "t_s": 41.0,
               "time_words": "0:41",
@@ -84986,7 +85064,15 @@
         "examples": [
           {
             "end_s": 42.0,
-            "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
+            "frame": {
+              "h": 90,
+              "sheet_h": 900,
+              "sheet_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard/0.jpg",
+              "sheet_w": 1600,
+              "w": 160,
+              "x": 1280,
+              "y": 0
+            },
             "start_s": 40.0,
             "t_s": 41.0,
             "time_words": "0:41",
@@ -84999,10 +85085,16 @@
             "title": "End S",
             "type": "number"
           },
-          "frame_url": {
-            "description": "The still of the frame at `t_s` (`GET {L}/videos/{image_id}/frame?t_s=`): the scrubbing tile that covers the second, or the poster when the video has no scrubbing previews yet. A tile shows it in place of the poster.",
-            "title": "Frame Url",
-            "type": "string"
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameTile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The storyboard tile of the frame at `t_s`: a tile shows it in place of the poster. Null when the video has no scrubbing previews yet (the poster stands)."
           },
           "start_s": {
             "minimum": 0.0,
@@ -85045,7 +85137,7 @@
           "end_s",
           "why",
           "why_words",
-          "frame_url"
+          "frame"
         ],
         "title": "VideoMoment",
         "type": "object"
@@ -85059,7 +85151,15 @@
             "moments": [
               {
                 "end_s": 42.0,
-                "frame_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/frame?t_s=41.0",
+                "frame": {
+                  "h": 90,
+                  "sheet_h": 900,
+                  "sheet_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/storyboard/0.jpg",
+                  "sheet_w": 1600,
+                  "w": 160,
+                  "x": 1280,
+                  "y": 0
+                },
                 "start_s": 40.0,
                 "t_s": 41.0,
                 "time_words": "0:41",
@@ -137747,68 +137847,6 @@
           }
         },
         "summary": "Get Video File Route",
-        "tags": [
-          "Curation",
-          "Library tracks"
-        ]
-      }
-    },
-    "/curation/projects/{project}/library/videos/{image_id}/frame": {
-      "get": {
-        "description": "The still of one second of a video as a JPEG: the scrubbing tile that covers it (what a search hit\nshows for the moment it matched). A video with no scrubbing previews yet answers a 307 to its poster, so\na client never has to choose. 404 for a video this library does not hold (a locked or trashed one included).",
-        "operationId": "get_video_frame_route_curation_projects__project__library_videos__image_id__frame_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "image_id",
-            "required": true,
-            "schema": {
-              "title": "Image Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The second of the frame.",
-            "in": "query",
-            "name": "t_s",
-            "required": true,
-            "schema": {
-              "description": "The second of the frame.",
-              "maximum": 1000000,
-              "minimum": 0,
-              "title": "T S",
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "307": {
-            "description": "The poster, for a video with no scrubbing previews yet."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Video Frame Route",
         "tags": [
           "Curation",
           "Library tracks"

@@ -214,7 +214,7 @@ def test_the_moment_is_laid_on_the_video_tiles_of_a_page_only() -> None:
     shown = list_moments.attach(tiles, {7: Span('object', 4.0, 3.0, 3.0 + SAMPLE_EVERY_S, 0.9)})
     assert [t.image_id for t in shown] == ['a' * 32, 'b' * 32]
     assert shown[0].moment is not None
-    assert shown[0].moment.frame_url.endswith(f'/videos/{"a" * 32}/frame?t_s=4.0')
+    assert shown[0].moment.frame is None, 'a video with no storyboard shows its poster'
     assert shown[1].moment is None
 
 

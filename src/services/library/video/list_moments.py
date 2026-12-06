@@ -103,7 +103,7 @@ async def spans_for(
     video_keys: Sequence[int],
 ) -> dict[int, Span]:
     """The moment of each video of ``video_keys`` for what the list ``f`` asks for: the class first, then the
-    person for a video the class did not place. The session is inside ``project_tx``."""
+    person for a video the class did not place, each with its storyboard tile. The session is inside ``project_tx``."""
     if not video_keys:
         return {}
     rule = _rule_of(scope, f)
@@ -114,18 +114,22 @@ async def spans_for(
     rest = [key for key in video_keys if key not in found]
     if persons and rest:
         found = {**found, **await person_spans(session, project_id, rest, persons)}
-    return found
+    return await moments.framed_by_key(session, project_id, found)
 
 
 async def highlights(
     session: AsyncSession, project_id: uuid.UUID, video_keys: Sequence[int]
 ) -> dict[int, Span]:
-    """The highlight of each video of ``video_keys`` that has one: where a memory opens it. One read."""
+    """The highlight of each video of ``video_keys`` that has one: where a memory opens it. Two reads (the highlights, the storyboards)."""
     found = await video_highlight_reads.spans_of(session, project_id, video_keys)
-    return {
-        key: Span('highlight', h.start_s, *shown_span(h.start_s, h.end_s), h.score)
-        for key, h in found.items()
-    }
+    return await moments.framed_by_key(
+        session,
+        project_id,
+        {
+            key: Span('highlight', h.start_s, *shown_span(h.start_s, h.end_s), h.score)
+            for key, h in found.items()
+        },
+    )
 
 
 def video_keys_of(tiles: Sequence[tuple[int, PhotoTile]]) -> list[int]:

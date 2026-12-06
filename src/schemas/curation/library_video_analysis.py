@@ -9,7 +9,6 @@ classes and example helpers come from ``library_organise`` (one copy); a job rou
 Routes (``{L}`` is ``/curation/projects/{project}/library``):
 
 ``GET  {L}/videos/{image_id}/moments?q=``     ``VideoMoments``
-``GET  {L}/videos/{image_id}/frame?t_s=``      a JPEG (the still a moment shows)
 ``GET  {L}/videos/{image_id}/people``         ``VideoPeople``
 ``GET  {L}/videos/{image_id}/face_tracks``    ``VideoFaceTracks``
 ``PUT  {L}/videos/{image_id}/trim``           body ``VideoTrimEdit``, answers ``VideoDetail``

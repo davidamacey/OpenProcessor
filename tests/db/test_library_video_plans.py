@@ -106,6 +106,11 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
                     reads.facts_by_photo_keys(session, w.project, [photo_key]),
                 ),
                 (
+                    'storyboards of the videos of a page of moments',
+                    {'uq_library_videos_photo'},
+                    reads.storyboards_by_photo_keys(session, w.project, [photo_key]),
+                ),
+                (
                     'embedded tracks',
                     {'ix_media_tracks_video'},
                     reads.embedded_tracks(session, w.project, w.embedded_video_key),

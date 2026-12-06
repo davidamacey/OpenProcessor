@@ -19,7 +19,15 @@ const moments = (over: Partial<VideoMoments> = {}): VideoMoments => ({
       end_s: 42,
       why: 'picture',
       why_words: 'What is in the picture matches.',
-      frame_url: '/curation/projects/p/library/videos/i1/frame?t_s=41',
+      frame: {
+        sheet_url: '/curation/projects/p/library/videos/i1/storyboard/0.jpg',
+        x: 160,
+        y: 0,
+        w: 160,
+        h: 90,
+        sheet_w: 1600,
+        sheet_h: 900,
+      },
     },
     {
       t_s: 95,
@@ -28,7 +36,15 @@ const moments = (over: Partial<VideoMoments> = {}): VideoMoments => ({
       end_s: 97,
       why: 'caption',
       why_words: 'Words in the captions match.',
-      frame_url: '/curation/projects/p/library/videos/i1/frame?t_s=95',
+      frame: {
+        sheet_url: '/curation/projects/p/library/videos/i1/storyboard/0.jpg',
+        x: 320,
+        y: 0,
+        w: 160,
+        h: 90,
+        sheet_w: 1600,
+        sheet_h: 900,
+      },
     },
   ],
   ...over,
@@ -57,12 +73,10 @@ describe('VideoMomentsPanel', () => {
     await vi.waitFor(() =>
       expect(el.querySelectorAll('[data-testid="video-moment"]').length).toBe(2),
     );
-    const stills = [
-      ...el.querySelectorAll<HTMLImageElement>('[data-testid="video-moment-still"]'),
-    ];
-    expect(stills.map((i) => i.getAttribute('src'))).toEqual([
-      expect.stringContaining('/videos/i1/frame?t_s=41'),
-      expect.stringContaining('/videos/i1/frame?t_s=95'),
+    const stills = [...el.querySelectorAll('[data-testid="frame-tile"] > span')];
+    expect(stills.map((i) => i.getAttribute('style'))).toEqual([
+      expect.stringContaining('/videos/i1/storyboard/0.jpg'),
+      expect.stringContaining('/videos/i1/storyboard/0.jpg'),
     ]);
   });
 

@@ -170,9 +170,9 @@ def test_a_video_hit_shows_the_frame_and_time_it_matched_and_opens_the_player_th
     page.goto(f'{app_url}{LIBRARY_URL}/search?q=kids')
     tile = page.get_by_test_id('photo-tile').first
     expect(tile.get_by_test_id('tile-moment')).to_contain_text('0:04', timeout=ACTION_TIMEOUT_MS)
-    # The tile draws the still of the matched frame, not the poster.
-    expect(tile.locator('img')).to_have_attribute('src', re.compile(rf'/frame\?t_s={HIT_T_S}'))
-    assert asked['frame']
+    # The tile draws the storyboard tile of the matched frame over the poster.
+    expect(tile.get_by_test_id('frame-tile')).to_be_visible()
+    assert asked['sheet']
     tile.click()
     expect(page).to_have_url(re.compile(rf'[?&]t={HIT_T_S}(&|$)'), timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('video-player')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

@@ -475,20 +475,22 @@ async def video_moments(
         video = await library_video_reads.video_by_image_id(session, project_id, image_id)
         if video is None or not await visible_photo_keys(session, project_id, [video['photo_key']]):
             return None
+        key = int(video['photo_key'])
         found = await moments.moments_in_video(
             session,
             project_id,
-            int(video['photo_key']),
+            key,
             typed,
             vector=None if prepared.vector is None else prepared.vector.literal,
             space=prepared.video_space,
             floor=above_floor,
             object_names=await object_reads.family_names_of(session, project_id, typed),
         )
+        grid = (await moments.storyboards(session, project_id, [key])).get(key)
     return VideoMoments(
         image_id=to_wire(image_id),
         q=_echo(typed, prepared.note),
-        moments=[moments.wire(span, to_wire(image_id)) for span in found],
+        moments=[moments.wire(moments.framed(span, grid), to_wire(image_id)) for span in found],
         note='' if found else MOMENTS_NONE_WORDS,
     )
 
@@ -534,13 +536,10 @@ async def _search(
         ranked, echo = found
         page = ranked.keys[start : start + q.limit]
         tiles = await keyed_tiles_for(session, scope, page)
-        ranked = replace(
-            ranked,
-            moments=ranked.moments
-            | await _object_moments(
-                session, scope, project_id, f, prepared.words, page, ranked.moments
-            ),
+        placed = ranked.moments | await _object_moments(
+            session, scope, project_id, f, prepared.words, page, ranked.moments
         )
+        ranked = replace(ranked, moments=await moments.framed_by_key(session, project_id, placed))
     named = (
         await collections_found(session, project_id, prepared.words)
         if start == 0 and prepared.words is not None and len(prepared.words) >= COLLECTION_MIN_CHARS
@@ -586,7 +585,8 @@ async def _listed(
             session, scope, spec, cursor=q.cursor, limit=q.limit, carry=total.as_wire()
         )
         tiles = await keyed_tiles_for(session, scope, page.photo_keys)
-        objects_at = await _object_moments(session, scope, project_id, f, None, page.photo_keys, {})
+        placed = await _object_moments(session, scope, project_id, f, None, page.photo_keys, {})
+        objects_at = await moments.framed_by_key(session, project_id, placed)
     photos = [
         SearchTile(
             **tile.model_dump(),

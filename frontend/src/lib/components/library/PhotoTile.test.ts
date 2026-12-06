@@ -153,7 +153,15 @@ describe('PhotoTile of a video', () => {
         end_s: 42,
         why: 'picture',
         why_words: 'What is in the picture matches.',
-        frame_url: '/curation/projects/p/library/videos/v1/frame?t_s=41',
+        frame: {
+          sheet_url: '/curation/projects/p/library/videos/v1/storyboard/0.jpg',
+          x: 160,
+          y: 90,
+          w: 160,
+          h: 90,
+          sheet_w: 1600,
+          sheet_h: 900,
+        },
       },
     };
     const el = mountTile(hit);
@@ -164,8 +172,8 @@ describe('PhotoTile of a video', () => {
     expect(mountTile(video()).querySelector('[data-testid="tile-moment"]')).toBeNull();
   });
 
-  it('shows the still of the matched frame in place of the poster, and the poster for a plain video', () => {
-    const frame = '/curation/projects/p/library/videos/v1/frame?t_s=41';
+  it('shows the storyboard tile of the matched frame over the poster, and the poster alone for a plain video', () => {
+    const sheet = '/curation/projects/p/library/videos/v1/storyboard/0.jpg';
     const hit = {
       ...video(),
       moment: {
@@ -175,14 +183,22 @@ describe('PhotoTile of a video', () => {
         end_s: 42,
         why: 'text' as const,
         why_words: 'Words shown match.',
-        frame_url: frame,
+        frame: {
+          sheet_url: sheet,
+          x: 160,
+          y: 90,
+          w: 160,
+          h: 90,
+          sheet_w: 1600,
+          sheet_h: 900,
+        },
       },
     };
-    const shown = mountTile(hit).querySelector('img')!;
-    expect(shown.getAttribute('src')).toContain(frame);
-    expect(shown.getAttribute('srcset')).toBeNull();
-    const plain = mountTile(video()).querySelector('img')!;
-    expect(plain.getAttribute('src')).toContain('/t/v1');
+    const el = mountTile(hit);
+    expect(el.querySelector('img')!.getAttribute('src')).toContain('/t/v1');
+    const tile = el.querySelector<HTMLElement>('[data-testid="frame-tile"] > span')!;
+    expect(tile.getAttribute('style')).toContain(sheet);
+    expect(mountTile(video()).querySelector('[data-testid="frame-tile"]')).toBeNull();
   });
 });
 

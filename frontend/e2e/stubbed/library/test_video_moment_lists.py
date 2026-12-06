@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import Page, expect
-from stub_data import LIBRARY_PREFIX, LIBRARY_URL, photo_id, photos_page
+from stub_data import LIBRARY_URL, photo_id, photos_page
 from viewer_stub import serve_viewer
 
 
@@ -18,7 +18,7 @@ DESKTOP = {'width': 1440, 'height': 900}
 SECOND = 42.0
 
 
-def _moment(image_id: str) -> dict[str, Any]:
+def _moment() -> dict[str, Any]:
     return {
         't_s': SECOND,
         'time_words': '0:42',
@@ -26,7 +26,7 @@ def _moment(image_id: str) -> dict[str, Any]:
         'end_s': 44.0,
         'why': 'object',
         'why_words': 'An object in the picture matches.',
-        'frame_url': f'{LIBRARY_PREFIX}/videos/{image_id}/frame?t_s={SECOND}',
+        'frame': None,
     }
 
 
@@ -50,7 +50,7 @@ def _serve_videos(stub: Any) -> Any:
                     'preview_url': None,
                     'motion_url': None,
                     'panorama': None,
-                    'moment': _moment(p['image_id']) if i == 0 else None,
+                    'moment': _moment() if i == 0 else None,
                 }
             )
         return {**page, 'photos': shown}
