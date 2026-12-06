@@ -24587,6 +24587,11 @@
             "title": "Img Max Side",
             "type": "integer"
           },
+          "include_identity_text": {
+            "default": false,
+            "title": "Include Identity Text",
+            "type": "boolean"
+          },
           "max_positive_images": {
             "anyOf": [
               {

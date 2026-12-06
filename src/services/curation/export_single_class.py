@@ -96,6 +96,7 @@ from src.services.curation.export_writers import (
     render_label,
     single_class_id_map,
     write_class_registry,
+    write_identity_text,
     write_label_stats_from_disk,
 )
 from src.services.near_duplicates.collapse import collapse_near_duplicates as collapse_rows
@@ -145,6 +146,7 @@ class SingleClassExportService:
         image_mode: ImageMode = 'whole_frame',
         img_max_side: int = 1280,
         copy_images: bool = True,
+        include_identity_text: bool = False,
     ) -> SingleClassExportResult:
         """Materialize the dataset and return its integrity envelope.
 
@@ -179,8 +181,18 @@ class SingleClassExportService:
                 letterbox offset would silently shift every box.
             copy_images: Write image pixels. ``False`` writes labels and
                 artifacts only (fast dry run).
+            include_identity_text: Write ``identity_text.jsonl`` next to the labels, one line
+                per exported region box with its class name and its reading of text on the object
+                (``box_id``, ``text``, ``tier``, ``reader``, ``agreement``). Off by default: with
+                it off no reading reaches any exported file. Only for ``box_source='region'``.
+
+        Raises:
+            IdentityTextOffError: ``include_identity_text`` while the project's effective mode
+                of text on objects is ``off``.
         """
-        self._validate(image_mode)
+        self._validate(image_mode, include_identity_text=include_identity_text)
+        if include_identity_text:
+            await self.source.require_identity_text_admitted()
         started = datetime.now(UTC)
 
         export_id = await self.source.new_export_id()
@@ -188,7 +200,10 @@ class SingleClassExportService:
         names = self._resolve_class_names(registry_doc)
         self.collector.class_names = frozenset(names)
         rows = await self.collector.collect(
-            image_mode=image_mode, empty_bg_ratio=empty_bg_ratio, seed=seed
+            image_mode=image_mode,
+            empty_bg_ratio=empty_bg_ratio,
+            seed=seed,
+            include_identity_text=include_identity_text,
         )
         if not rows:
             raise NothingToExportError(
@@ -252,6 +267,8 @@ class SingleClassExportService:
             data_yaml_path = resolved_dir / DATA_YAML_FILENAME
             data_yaml_path.write_text(render_data_yaml(resolved_dir, names))
             write_class_registry(resolved_dir, names, profile=self.profile, registry=registry_doc)
+            if include_identity_text:
+                write_identity_text(resolved_dir, rows, splits, names)
             write_label_stats_from_disk(resolved_dir, names)
 
             dataset_sha = await asyncio.to_thread(label_content_sha, resolved_dir, names)
@@ -298,6 +315,8 @@ class SingleClassExportService:
                 'stratum_count': len(stratum_distribution),
                 'image_count': counts.train + counts.val + counts.test,
                 'image_copy': image_copy_stats,
+                # that the readings were asked for, never a reading
+                'include_identity_text': include_identity_text,
                 **split_stats.to_manifest(self.profile.split_mode),
                 **self._source_frozen_manifest(rows, splits),
                 'dataset_export_id': str(export_id),
@@ -353,12 +372,15 @@ class SingleClassExportService:
 
     # ------------------------------------------------------------- validation
 
-    def _validate(self, image_mode: str) -> None:
+    def _validate(self, image_mode: str, *, include_identity_text: bool) -> None:
         if image_mode not in ('whole_frame', 'item_crop'):
             msg = f'image_mode must be whole_frame|item_crop, got {image_mode!r}'
             raise ValueError(msg)
         if self.profile.box_source not in ('item', 'region'):
             msg = f'box_source must be item|region, got {self.profile.box_source!r}'
+            raise ValueError(msg)
+        if include_identity_text and self.profile.box_source != 'region':
+            msg = "include_identity_text is only valid with box_source='region' (an item's own box has no reading)"
             raise ValueError(msg)
         if self.profile.box_source == 'item':
             if not self.profile.class_ids:

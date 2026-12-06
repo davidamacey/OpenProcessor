@@ -489,6 +489,7 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
     assert captured['seed'] == 99
     assert captured['max_positive_images'] == 250
     assert captured['img_max_side'] == 640
+    assert captured['include_identity_text'] is False
     assert response['dataset_sha'] == 'abc123'
     assert response['frozen_test_sha'] == 'def456'
     assert response['positives_zero_warning'] is False
@@ -630,3 +631,37 @@ async def test_export_preview_handler_passes_the_export_options_and_serves_the_c
 
 
 pytestmark = pytest.mark.usefixtures('export_store')
+
+
+@pytest.mark.asyncio
+async def test_single_class_handler_passes_the_identity_text_option_and_maps_its_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``include_identity_text`` reaches the service; the mode's refusal is the typed 400
+    ``identity_text_off`` (the one the text search answers), not a 500."""
+    from fastapi import HTTPException
+
+    from src.routers.curation._export_models import ExportSingleClassRequest
+    from src.routers.curation.export_single_class import (
+        export_single_class as export_single_class_handler,
+    )
+    from src.services.curation.export_single_class import SingleClassExportService
+    from src.services.curation.identity_text_mode import IdentityTextOffError
+
+    captured: dict[str, Any] = {}
+
+    async def _refuse(self: SingleClassExportService, **kwargs: Any) -> None:
+        captured.update(kwargs)
+        raise IdentityTextOffError('exported')
+
+    monkeypatch.setattr(SingleClassExportService, 'export', _refuse)
+
+    payload = ExportSingleClassRequest(box_source='region', include_identity_text=True)
+    with pytest.raises(HTTPException) as excinfo:
+        await export_single_class_handler(payload, MagicMock())
+
+    assert captured['include_identity_text'] is True
+    assert excinfo.value.status_code == 400
+    detail: dict[str, str] = excinfo.value.detail  # type: ignore[assignment]
+    assert detail['error'] == 'identity_text_off'
+    assert 'exported' in detail['message']

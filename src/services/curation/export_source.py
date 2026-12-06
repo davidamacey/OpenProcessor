@@ -14,6 +14,7 @@ from src.db.repos.dataset_exports import insert_export, new_export_id
 from src.db.repos.export_reads import export_cohort, write_export_manifest, write_region_manifest
 from src.db.session import project_tx
 from src.services.curation.export_choice import ExportChoice, resolve_export_choice
+from src.services.curation.identity_text_mode import project_mode, require_text_admitted
 
 
 if TYPE_CHECKING:
@@ -35,6 +36,15 @@ class ExportSource(Protocol):
 
     async def new_export_id(self) -> uuid.UUID:
         """The id the export carries in its ``manifest.json`` (taken before it writes a file)."""
+        ...
+
+    async def require_identity_text_admitted(self) -> None:
+        """Refuse an export that carries the readings of text on objects while the project's
+        effective mode is ``off`` (the one gate of the mode, see ``identity_text_mode``).
+
+        Raises:
+            IdentityTextOffError: the mode is ``off``.
+        """
         ...
 
     async def write_manifest(
@@ -61,9 +71,11 @@ class ExportSource(Protocol):
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
+        with_identity_text: bool,
     ) -> int:
         """Write the region cohort and its sample of empty frames to ``path`` (see
-        :func:`write_region_manifest`); with ``negatives`` the reviewed-negative frames too."""
+        :func:`write_region_manifest`); with ``negatives`` the reviewed-negative frames too, with
+        ``with_identity_text`` the reading of each box."""
         ...
 
     async def record_export(
@@ -96,6 +108,12 @@ class DbExportSource:
     async def new_export_id(self) -> uuid.UUID:
         async with project_tx(self._session, self._project):
             return await new_export_id(self._session)
+
+    async def require_identity_text_admitted(self) -> None:
+        async with project_tx(self._session, self._project):
+            mode = await project_mode(self._session, self._project)
+        # every region box of an export is a reading of text on an object: the same rule as a share
+        require_text_admitted(mode, marked=True, action='exported')
 
     async def write_manifest(
         self,
@@ -134,6 +152,7 @@ class DbExportSource:
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
+        with_identity_text: bool,
     ) -> int:
         async with project_tx(self._session, self._project):
             return await write_region_manifest(
@@ -147,6 +166,7 @@ class DbExportSource:
                 empty_bg_ratio=empty_bg_ratio,
                 sample_seed=sample_seed,
                 negatives_project=self._project if negatives else None,
+                with_identity_text=with_identity_text,
             )
 
     async def record_export(

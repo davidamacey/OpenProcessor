@@ -80,6 +80,7 @@ async def _write(
     ratio: float = 0.1,
     class_ids: tuple[int, ...] = (),
     negatives: bool = False,
+    with_identity_text: bool = False,
 ) -> int:
     async with async_session_factory()() as session, project_tx(session, project):
         return await repo.write_region_manifest(
@@ -93,6 +94,7 @@ async def _write(
             empty_bg_ratio=ratio,
             sample_seed=seed,
             negatives_project=project if negatives else None,
+            with_identity_text=with_identity_text,
         )
 
 
@@ -221,3 +223,41 @@ async def test_the_region_manifest_carries_the_negative_frames_and_leaves_no_tra
         )
         == 0
     )
+
+
+@pytest.mark.asyncio
+async def test_a_box_carries_its_reading_only_when_the_export_asks_for_it(
+    world: Any, tmp_path: Path
+) -> None:
+    """The reading is the box's stored text, tier, reader and the readers' agreement, from the same
+    records read the boxes come from; off, the manifest holds no reading and not the text."""
+    pg, project = world
+    marker = 'ZZ99QQ8LEAK'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE box_state SET text = %s, text_tier = %s, text_reader = %s, text_choice = %s '
+            "WHERE project_id = %s AND state = 'accepted'",
+            (marker, 'confident', 'identity_text_reader', 'readers_agree', project),
+        )
+    try:
+        await _write(project, tmp_path / 'off.jsonl', ratio=0.0)
+        await _write(project, tmp_path / 'on.jsonl', ratio=0.0, with_identity_text=True)
+        assert marker not in (tmp_path / 'off.jsonl').read_text(encoding='utf-8')
+        detected = _by_status(tmp_path / 'on.jsonl')['detected']
+        assert detected
+        for row in detected:
+            assert [b['reading'] for b in row['boxes']] == [
+                {
+                    'text': marker,
+                    'tier': 'confident',
+                    'reader': 'identity_text_reader',
+                    'agreement': 'agree',
+                }
+            ]
+    finally:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                'UPDATE box_state SET text = NULL, text_tier = NULL, text_reader = NULL, '
+                'text_choice = NULL WHERE project_id = %s',
+                (project,),
+            )
