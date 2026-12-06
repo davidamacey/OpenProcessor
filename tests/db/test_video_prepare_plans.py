@@ -21,6 +21,7 @@ import test_library_index_plans as library_plans
 from _app_plan import app_explain
 
 from src.db.repos import video_prepare_reads as reads
+from src.domain.video_analysis import STORYBOARD_VERSION
 
 
 pytestmark = pytest.mark.db
@@ -60,7 +61,7 @@ def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
         rows = app_explain(
             conn,
             'EXPLAIN ' + sql_of(statement),
-            {'project': project, 'n': 50, **extra},
+            {'project': project, 'n': 50, 'version': STORYBOARD_VERSION, **extra},
             project=project,
         ).fetchall()
     return '\n'.join(r[0] for r in rows)
@@ -128,10 +129,12 @@ def test_the_live_clips_of_today_are_read_by_the_featured_log_the_clip_key_and_t
         assert f'Seq Scan on {table}' not in plan, plan
 
 
-def test_the_analysed_videos_with_no_storyboard_are_read_by_their_unique_photo_key(planner) -> None:
-    """The nightly check's list: the project's videos by ``uq_library_videos_photo`` after the last page, each photo
+def test_the_analysed_videos_with_no_storyboard_are_read_by_their_unique_photo_key(
+    planner,
+) -> None:
+    """The nightly check's list (no storyboard or one of another version, a filter on the row read): the project's videos by ``uq_library_videos_photo`` after the last page, each photo
     and state by its primary key, at most ``n`` rows, never a scan of the videos or a sort."""
-    plan = _seeded_plan(planner, reads.NO_STORYBOARD_SQL, {'after': 0})
+    plan = _seeded_plan(planner, reads.OUTDATED_STORYBOARD_SQL, {'after': 0})
     assert 'uq_library_videos_photo' in plan, plan
     assert 'pk_photos' in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan

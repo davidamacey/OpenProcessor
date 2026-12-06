@@ -26,6 +26,7 @@ from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
+from src.domain.video_analysis import STORYBOARD_VERSION
 from src.domain.video_codec import facts_of_row
 from src.services.library.video import ffmpeg, storyboard_job as job
 from src.services.library.video.storyboard_files import layout, recorded
@@ -400,6 +401,41 @@ async def test_a_storyboard_recorded_for_another_grid_is_made_again_and_its_extr
     assert recorded(stored) == (layout(facts_of_row(video_row(duration_s=30.0))), old_keys[:1])
     assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg']
     assert (world.folder() / '0.jpg').read_bytes() == b'jpeg'
+
+
+@pytest.mark.asyncio
+async def test_the_stored_value_carries_the_method_version(world: World) -> None:
+    await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    ((_key, stored),) = world.written
+    assert stored is not None
+    assert stored['version'] == STORYBOARD_VERSION
+
+
+@pytest.mark.asyncio
+async def test_a_storyboard_made_by_an_older_method_is_made_again_over_its_sheets(
+    world: World,
+) -> None:
+    """The same grid, but no version (or an older one): not "already made". The old value is forgotten first, the new
+    sheets replace the old ones key for key, and no old sheet is left beside them."""
+    grid = layout(facts_of_row(video_row(duration_s=245.0)))
+    assert grid is not None
+    keys = [video_keys.storyboard_file(PROJECT_KEY, IMAGE_ID, n) for n in range(2)]
+    for key in keys:
+        path = world.store.reserve_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'old')
+    old = {**job.stored_value(grid, keys), 'version': '2'}
+    world.video = video_row(path='source/photos/clip.mov', duration_s=245.0, storyboard=old)
+
+    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+
+    assert got['sheets'] == 2
+    (_k, forgotten), (_key, stored) = world.written
+    assert forgotten is None
+    assert stored is not None
+    assert stored['version'] == STORYBOARD_VERSION
+    assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg', '1.jpg']
+    assert {(world.folder() / n).read_bytes() for n in ('0.jpg', '1.jpg')} == {b'jpeg'}
 
 
 @pytest.mark.asyncio

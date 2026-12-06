@@ -15,8 +15,9 @@ key, so a reader sees a whole sheet or none.
 The grid (tile size, interval, count) is :func:`storyboard_files.layout`; the value recorded is that grid and the
 keys the job wrote, and the track a client reads is built from the value (``storyboard_files.recorded``), so a job
 that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard of the
-grid its facts give now is left alone; one recorded for another grid (the scan stored other facts since) is
-forgotten, written again, and its extra sheets removed. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
+grid its facts give now, made under the current ``STORYBOARD_VERSION``, is left alone; one recorded for another grid
+(the scan stored other facts since) or by an older method is forgotten, written again over its sheets, and its extra
+sheets removed. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
 for it: compose `MEDIA_GPU_ID`, and its start-up self-test says whether NVDEC works) with the transcode's CUDA chain: rotation, ``tonemap_cuda`` for HDR and ``scale_cuda`` to the tile,
 and the frames are copied back once, at tile size, for the ``tile`` filter and ffmpeg's ``mjpeg`` encoder (ffmpeg has no
 JPEG encoder on the card). A stream the card cannot decode (ProRes, 4:2:2) or a worker with no proven NVDEC takes the
@@ -39,12 +40,16 @@ from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads
 from src.db.repos.library_videos import set_storyboard
 from src.domain import video_keys
-from src.domain.video_analysis import STORYBOARD_SHEET_COLUMNS, STORYBOARD_SHEET_ROWS
+from src.domain.video_analysis import (
+    STORYBOARD_SHEET_COLUMNS,
+    STORYBOARD_SHEET_ROWS,
+    STORYBOARD_VERSION,
+)
 from src.domain.video_codec import facts_of_row
 from src.services.jobs.bound import bound_job_project
 from src.services.library.job_scratch import STORE_ERRORS
 from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
-from src.services.library.video.storyboard_files import Layout, layout, recorded
+from src.services.library.video.storyboard_files import Layout, is_current, layout, recorded
 
 
 if TYPE_CHECKING:
@@ -132,8 +137,9 @@ def storyboard_argv(
 
 
 def stored_value(grid: Layout, keys: list[str]) -> dict[str, Any]:
-    """The ``library_videos.storyboard`` value: the grid and the sheet keys written, in sheet order."""
+    """The ``library_videos.storyboard`` value: the method's version, the grid and the sheet keys written, in sheet order."""
     return {
+        'version': STORYBOARD_VERSION,
         'interval_s': grid.interval_s,
         'tile_w': grid.tile_w,
         'tile_h': grid.tile_h,
@@ -219,7 +225,7 @@ async def execute(
         facts = facts_of_row(video)
         grid = layout(facts)
         made = recorded(video['storyboard'])
-        if made is not None and made[0] == grid:
+        if made is not None and made[0] == grid and is_current(video['storyboard']):
             return {'skipped': 'the storyboard is already made'}
         if grid is None:
             raise job_common.failure('unsupported_input')

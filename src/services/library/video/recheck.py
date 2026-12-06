@@ -12,9 +12,11 @@
   dispatcher analyses them again. A night opens at most :data:`OUTDATED_PER_NIGHT` of them, so the videos a
   person can search stay searchable while the rest are redone; a video opened has no ``analysed_at`` and is never
   found again by the method that made it.
-* Analysed videos with no storyboard get one started: the analysis starts the storyboard once, and a run that failed
-  (or failed under an older method of the job, ``STORYBOARD_VERSION``) left the video with none until it was analysed
-  again; prepare-ahead retries only the videos about to be shown. The attempt is the one the retry rule allows
+* Analysed videos with no storyboard, or one made under an older method of the job (``STORYBOARD_VERSION``, recorded in
+  the stored value), get one started: the analysis starts the storyboard once, and a run that failed left the video
+  with none until it was analysed again; prepare-ahead retries only the videos about to be shown. The job writes the
+  new sheets over the old, so a method change rebuilds a library without a manual step, over as many nights as the
+  limit below needs. The attempt is the one the retry rule allows
   (``domain/prepare_retry``): a first one, one whose wait is over, none for a live attempt or a failure final under
   the method in use. A night starts at most :data:`STORYBOARDS_PER_NIGHT` and walks the rest by key to its limit.
 * The motion photos of the library are read again: ``library_motion_photos`` walks the analysis ledger, so a photo
@@ -33,7 +35,7 @@ from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger
 from src.db.repos.video_dispatch_reads import outdated_videos, refusable_done
-from src.db.repos.video_prepare_reads import without_storyboard
+from src.db.repos.video_prepare_reads import outdated_storyboard
 from src.domain import prepare_retry as retry
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.services.library.metadata import motion_photos
@@ -109,20 +111,20 @@ async def requeue_outdated(
     return total
 
 
-async def start_missing_storyboards(
+async def start_outdated_storyboards(
     ctx: JobContext,
     project: uuid.UUID,
     *,
     should_stop: Callable[[], bool],
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """Start the storyboard of up to :data:`STORYBOARDS_PER_NIGHT` analysed videos that have none, each by the attempt
+    """Start the storyboard of up to :data:`STORYBOARDS_PER_NIGHT` analysed videos that have none or an outdated one, each by the attempt
     the retry rule allows; the number started. ``should_stop``: the run's time limit or a cancel."""
     after = 0
     started = 0
     while started < STORYBOARDS_PER_NIGHT and not should_stop():
         async with ctx.session() as session:
-            found = await without_storyboard(session, project, after, STORYBOARD_PAGE)
+            found = await outdated_storyboard(session, project, after, STORYBOARD_PAGE)
             attempts = await prepare_ahead.storyboard_attempts_of(session, project, found)
         if not found:
             break
