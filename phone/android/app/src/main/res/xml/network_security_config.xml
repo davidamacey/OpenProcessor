@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app trusts the system's certificate authorities, nothing else, in a release build. A debuggable build (the
+     one a person builds for their own phone, see docs/phone_device_testing.md) also trusts the authorities added on
+     the phone, so the local authority an install makes for its own address (secrets/tls-ca/ca.pem) works without a
+     public certificate. The platform ignores debug-overrides when android:debuggable is false.
+     https://developer.android.com/privacy-and-security/security-config -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
