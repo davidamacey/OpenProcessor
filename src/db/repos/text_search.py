@@ -47,6 +47,13 @@ _PUT_LINE_TEXT = text('SELECT txt.put_line_text(:keys, :words)').bindparams(
     bindparam('words', type_=ARRAY(Text())),
 )
 
+_BOX_TEXT_COUNT = text('SELECT txt.box_text_count(:keys, :cap)').bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger()))
+)
+
+COUNT_CAP: Final = 100_000
+"""The most rows :func:`count_box_text` counts (the function's own bound)."""
+
 
 FUZZY_CANDIDATES_MAX: Final = 10001
 """The list cap plus one: this many candidates mark the total unknown (15b section 8, step 4)."""
@@ -164,6 +171,26 @@ async def put_box_text(session: AsyncSession, changed: Collection[int]) -> None:
         await session.execute(_PUT_BOX_TEXT, {'changed': keys[start : start + PUT_CHUNK]})
 
 
+async def count_box_text(
+    session: AsyncSession, item_keys: Sequence[int] | None, cap: int = COUNT_CAP
+) -> int:
+    """How many of the bound project's fragment-copy rows (``txt.item_box_text``) belong to ``item_keys``
+    (every row of the project when ``None``), at most ``cap`` per call: a read through
+    ``txt.box_text_count``, the one function of the copy that counts; one call per :data:`PUT_CHUNK` keys."""
+    if item_keys is None:
+        return int(
+            (await session.execute(_BOX_TEXT_COUNT, {'keys': None, 'cap': cap})).scalar_one()
+        )
+    keys = sorted(set(item_keys))
+    found = 0
+    for start in range(0, len(keys), PUT_CHUNK):
+        part = keys[start : start + PUT_CHUNK]
+        found += int(
+            (await session.execute(_BOX_TEXT_COUNT, {'keys': part, 'cap': cap})).scalar_one()
+        )
+    return found
+
+
 async def put_line_text(session: AsyncSession, words: Mapping[int, str | None]) -> None:
     """Set each item's word copy to ``words[k]`` (its search tokens joined by a space; ``None``
     removes the item's copy row)."""
@@ -230,8 +257,10 @@ async def replace_item_lines(
 
 
 __all__ = [
+    'COUNT_CAP',
     'LINE_INSERT_CHUNK',
     'PUT_CHUNK',
+    'count_box_text',
     'insert_text_lines',
     'put_box_text',
     'put_line_text',

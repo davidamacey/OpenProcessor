@@ -47,7 +47,9 @@ def test_the_revision_follows_the_vector_key_cover_and_is_the_head() -> None:
     assert module.revision == '0058_identity_text_library'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0057_vector_key_cover'
-    assert code_head() == module.revision
+    following = importlib.import_module('src.db.migrations.versions.0059_identity_text_count')
+    assert following.down_revision == module.revision
+    assert code_head() == following.revision
 
 
 def test_the_models_hold_exactly_the_lists_the_revision_makes() -> None:

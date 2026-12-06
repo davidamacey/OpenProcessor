@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.repos.identity_text_claims import IN_SCOPE, TEXT_CLAIM
 from src.db.repos.search_copy import photos_holding_object_text
-from src.db.repos.text_search import put_line_text
+from src.db.repos.text_search import count_box_text, put_line_text
 
 
 if TYPE_CHECKING:
@@ -168,11 +168,11 @@ _ROW_SINKS: Final = (
     'crop_lines',
     'lines',
 )
-SINKS: Final = (*_ROW_SINKS, 'photo_search')
-"""The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the photos whose word-search
-document still holds a reading (:func:`~src.db.repos.search_copy.photos_holding_object_text`). The
-fragment copy ``txt.item_box_text`` has no count: the application role reaches it through functions
-only, none of which counts, and it is checked by search."""
+SINKS: Final = (*_ROW_SINKS, 'txt', 'photo_search')
+"""The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the scoped items that still have a row in the
+fragment copy ``txt.item_box_text`` (S4, :func:`~src.db.repos.text_search.count_box_text`, the one function of the
+copy that counts), then the photos whose word-search document still holds a reading
+(:func:`~src.db.repos.search_copy.photos_holding_object_text`)."""
 
 
 async def photo_page(
@@ -225,8 +225,9 @@ async def chunk_counts(
     session: AsyncSession, project: uuid.UUID, photos: Sequence[int], items: Sequence[int]
 ) -> dict[str, int]:
     """What the scoped ``items`` hold per sink (:data:`SINKS`), the claims of the ``photos`` that
-    hold a reading and are in scope (those of an item that no longer exists too), and the ``photos``
-    whose word-search document holds the text of a scoped item's box."""
+    hold a reading and are in scope (those of an item that no longer exists too), the ``items`` that
+    still have a fragment-copy row and the ``photos`` whose word-search document holds the text of a
+    scoped item's box."""
     row = (
         await session.execute(
             CHUNK_COUNTS,
@@ -239,5 +240,6 @@ async def chunk_counts(
         )
     ).one()
     found = {name: int(getattr(row, name)) for name in _ROW_SINKS}
+    found['txt'] = await count_box_text(session, items) if items else 0
     found['photo_search'] = await photos_holding_object_text(session, project, photos, items)
     return found

@@ -2,8 +2,8 @@
 -- revision 3.1, and the two-edit search of the plate reading plan, section 2.6). The one code copy of this SQL:
 -- migration 0011 runs the three parts below in order, and the restore of 02c section 6 runs `tables`, then
 -- `functions`, then the refill, then `indexes`. A changed function is an edit of this file plus a migration
--- that runs the file again (0058 did, for put_box_text and the two deletion-key functions); a migration holds
--- function text of its own only to put an older body back on a downgrade. Every statement is idempotent and
+-- that runs the file again (0058 did, for put_box_text and the two deletion-key functions; 0059 added
+-- box_text_count); a migration holds function text of its own only to put an older body back on a downgrade. Every statement is idempotent and
 -- needs only objects 0011 has made.
 --
 -- Format: a line `-- part: <name>` starts a part; a line `-- next statement` separates the statements of a
@@ -256,9 +256,28 @@ BEGIN
   RETURN v_n;
 END $f$;
 -- next statement
+CREATE OR REPLACE FUNCTION txt.box_text_count(q_item_keys bigint[], q_cap integer) RETURNS integer
+  LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE
+  SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $f$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  IF q_cap IS NULL OR q_cap NOT BETWEEN 1 AND 100000
+     OR (q_item_keys IS NOT NULL AND cardinality(q_item_keys) > 10000) THEN
+    RAISE EXCEPTION 'text_count_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  -- The rows of the bound project's copy for the given items (every row of the project when the keys are null),
+  -- at most q_cap: the purge's count of the plate text this copy holds, read only.
+  RETURN (SELECT count(*)::integer FROM
+            (SELECT 1 FROM txt.item_box_text AS t
+              WHERE t.project_id = v_project AND (q_item_keys IS NULL OR t.item_key = ANY(q_item_keys))
+              LIMIT q_cap) AS c);
+END $f$;
+-- next statement
 REVOKE ALL ON FUNCTION txt.fragment_items(text, integer), txt.word_items(text[], integer),
   txt.fuzzy_items(text, real, integer), txt.box_text_has(bigint, text), txt.line_text_has(bigint, text[]),
   txt.put_box_text(bigint[], text[]), txt.put_line_text(bigint[], text[]),
-  txt.deletion_keys(text, integer), txt.near_folds(text, integer, integer) FROM PUBLIC;
+  txt.deletion_keys(text, integer), txt.near_folds(text, integer, integer),
+  txt.box_text_count(bigint[], integer) FROM PUBLIC;
 -- next statement
 RESET ROLE;
