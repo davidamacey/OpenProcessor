@@ -42,6 +42,36 @@ final class BackupUITests: CropwrightUITestCase {
     XCTAssertTrue(backedUp.waitForExistence(timeout: 30), "the screen stays after Back up now")
   }
 
+  func testPauseShowsPausedStopsBackUpNowAndSurvivesARelaunch() {
+    var app = openBackup(Self.full)
+    let pause = element(app, "backup.pause")
+    XCTAssertTrue(pause.waitForExistence(timeout: 30))
+    reveal(pause, in: app)
+    pause.tap()
+    XCTAssertTrue(element(app, "backup.resume").waitForExistence(timeout: 10))
+    XCTAssertTrue(element(app, "backup.paused").exists, "the status says Paused")
+    XCTAssertFalse(element(app, "backup.now").isEnabled, "Back up now does not start while paused")
+    app.terminate()
+
+    app = openBackup(Self.full, reset: false)
+    XCTAssertTrue(element(app, "backup.paused").waitForExistence(timeout: 30), "paused after a restart")
+    let resume = element(app, "backup.resume")
+    reveal(resume, in: app)
+    resume.tap()
+    XCTAssertTrue(element(app, "backup.pause").waitForExistence(timeout: 10))
+    XCTAssertFalse(element(app, "backup.paused").exists)
+  }
+
+  func testWaitingOpensTheFilesLeftToBackUp() {
+    let app = openBackup(Self.full)
+    let waiting = element(app, "backup.count.waiting")
+    XCTAssertTrue(waiting.waitForExistence(timeout: 30))
+    XCTAssertTrue(element(app, "backup.left").exists, "what is left and how big")
+    waiting.tap()
+    XCTAssertTrue(
+      element(app, "backup.left.row").waitForExistence(timeout: 10) || element(app, "backup.left.empty").exists)
+  }
+
   func testLimitedAccessSaysSo() {
     let app = openBackup(Self.full + ["-stub-photos", "limited"])
     XCTAssertTrue(element(app, "backup.limited").waitForExistence(timeout: 30))

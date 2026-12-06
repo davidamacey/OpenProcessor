@@ -66,6 +66,7 @@ private struct SettingsForm: View {
           .accessibilityIdentifier("settings.cellular")
         Toggle("Download originals from iCloud", isOn: $icloudOriginals)
           .accessibilityIdentifier("settings.icloud")
+        if let controller = BackupCenter.shared.controller { PauseBackupToggle(controller: controller) }
       } header: {
         Text("Backup")
       } footer: {
@@ -118,5 +119,27 @@ private struct SettingsForm: View {
         Text("About")
       }
     }
+  }
+}
+
+/// Pause backup, from Settings: the same switch as the Backup tab's button.
+private struct PauseBackupToggle: View {
+  let controller: BackupController
+
+  var body: some View {
+    Toggle(
+      "Pause backup",
+      isOn: Binding(
+        get: { controller.isPaused },
+        set: { paused in
+          if paused {
+            Task { await controller.pause() }
+          } else {
+            controller.resume()
+            BackUpNow.start(controller)
+          }
+        })
+    )
+    .accessibilityIdentifier("settings.pause")
   }
 }

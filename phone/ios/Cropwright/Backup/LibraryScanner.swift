@@ -53,6 +53,9 @@ protocol LibraryReader: Sendable {
   func requestAccess() async -> LibraryAccess
   /// Every asset of the scope.
   func assets(in scope: BackupScope) -> [LibraryAsset]
+  /// How many assets the scope holds (an asset in several chosen albums counts once per album), read
+  /// without making the assets, so it is cheap on a large library.
+  func count(in scope: BackupScope) -> Int
   /// The assets of the scope among these identifiers; identifiers of gone assets are left out.
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset]
   /// The identifiers of every asset of the whole library the app can see, hidden ones included (a hidden
@@ -89,6 +92,11 @@ struct LibraryScanner: Sendable {
   /// The whole scope.
   @concurrent func scan(_ scope: BackupScope) async -> Listing {
     Listing(assets: reader.assets(in: scope))
+  }
+
+  /// How many assets the scope holds, for the question before a large backup.
+  @concurrent func count(in scope: BackupScope) async -> Int {
+    reader.count(in: scope)
   }
 
   /// The assets of the scope among `identifiers` (the change history's inserted and updated ones).
@@ -190,6 +198,20 @@ struct PhotoKitLibrary: LibraryReader {
 
   func assets(in scope: BackupScope) -> [LibraryAsset] {
     collect(scope, options: nil)
+  }
+
+  func count(in scope: BackupScope) -> Int {
+    switch scope {
+    case .everything:
+      return PHAsset.fetchAssets(with: nil).count
+    case .albums(let albums):
+      var total = 0
+      let collections = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(albums), options: nil)
+      collections.enumerateObjects { collection, _, _ in
+        total += PHAsset.fetchAssets(in: collection, options: nil).count
+      }
+      return total
+    }
   }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
@@ -306,6 +328,8 @@ struct StubLibrary: LibraryReader {
     let members = Set(chosen.flatMap { Self.albumMembers[$0] ?? [] })
     return present.filter { members.contains($0.identifier) }
   }
+
+  func count(in scope: BackupScope) -> Int { assets(in: scope).count }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
     assets(in: scope).filter { identifiers.contains($0.identifier) }
