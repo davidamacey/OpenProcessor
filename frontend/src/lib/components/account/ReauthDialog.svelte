@@ -83,7 +83,7 @@
 </script>
 
 {#if stepUp.open}
-  <Modal label="Confirm it is you" onclose={() => stepUp.cancel()}>
+  <Modal label="Confirm it is you" layer="top" onclose={() => stepUp.cancel()}>
     <h2 class="mb-1 text-title font-semibold text-fg-1">Confirm it is you</h2>
     <p class="mb-3 text-body text-fg-2">This needs a fresh check before it goes ahead.</p>
     {#if loadError}

@@ -22,6 +22,9 @@ private fun Connect(connect: ConnectState, address: String = "photos.example.org
             onCheck = {},
             onSignIn = {},
             onCancelSignIn = {},
+            onJoin = {},
+            onSignInInstead = {},
+            onCancelPairing = {},
         )
     }
 }
@@ -75,3 +78,13 @@ fun ScannerDenied() {
         Surface { ScannerUnavailable(R.string.scan_denied, R.string.scan_denied_help, Modifier.fillMaxSize()) }
     }
 }
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ConnectConfirmPairing() = Connect(ConnectState.Confirm(library = "Family photos", account = "Anna"))
+
+@PreviewTest
+@ScreenMatrix
+@Composable
+fun ConnectAwaitingApproval() = Connect(ConnectState.AwaitingApproval(library = "Family photos"))

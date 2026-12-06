@@ -26,6 +26,24 @@ class ServerAddressTest {
   }
 
   @Test
+  fun qrCodeMayCarryAPairingCodeFromASignedInComputer() {
+    val code = "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG"
+    val payload =
+      ConnectPayload.parse("""{"server_url": "https://photos.example.org", "library": "family", "pairing": "$code"}""")
+    assertEquals(code, payload?.pairing)
+    assertNull(ConnectPayload.parse("""{"server_url": "https://photos.example.org"}""")?.pairing)
+  }
+
+  @Test
+  fun aMalformedPairingIsTheBrowserPathNotAnError() {
+    listOf("short", "has spaces in it, so it is no code", "x".repeat(129)).forEach {
+      val payload = ConnectPayload.parse("""{"server_url": "https://photos.example.org", "pairing": "$it"}""")
+      assertEquals("https://photos.example.org", payload?.server)
+      assertNull("'$it'", payload?.pairing)
+    }
+  }
+
+  @Test
   fun qrCodeMayLeaveTheLibraryOutAndMayCarryFieldsFromTheFuture() {
     val payload = ConnectPayload.parse("""{"server_url": "photos.example.org", "x": {"y": 1}}""")
     assertEquals(ConnectPayload("https://photos.example.org", null), payload)

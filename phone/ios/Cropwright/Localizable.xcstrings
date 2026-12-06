@@ -2787,6 +2787,83 @@
           }
         }
       }
+    },
+    "Join %@ as %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join %@ as %@?"
+          }
+        }
+      }
+    },
+    "Your computer will show this iPhone's name and ask you to approve it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your computer will show this iPhone's name and ask you to approve it."
+          }
+        }
+      }
+    },
+    "Join": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
+        }
+      }
+    },
+    "Sign in instead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in instead"
+          }
+        }
+      }
+    },
+    "Waiting for approval on your computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for approval on your computer"
+          }
+        }
+      }
+    },
+    "Approve this iPhone for %@ on the screen that showed the code.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve this iPhone for %@ on the screen that showed the code."
+          }
+        }
+      }
+    },
+    "The code ran out before this iPhone was approved. Show a new code on your computer and scan it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code ran out before this iPhone was approved. Show a new code on your computer and scan it."
+          }
+        }
+      }
     }
   }
 }

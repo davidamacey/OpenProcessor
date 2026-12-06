@@ -17,6 +17,7 @@ import io.github.davidamacey.cropwright.support.ServerAddress
 import io.github.davidamacey.cropwright.support.UiText
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +45,17 @@ sealed interface ConnectState {
   ) : ConnectState
 
   data object SigningIn : ConnectState
+
+  /** The scanned code names an account and a library; the person says whether to join. */
+  data class Confirm(
+    val library: String,
+    val account: String,
+  ) : ConnectState
+
+  /** This phone asked to join and the computer has not answered yet. */
+  data class AwaitingApproval(
+    val library: String,
+  ) : ConnectState
 }
 
 sealed interface LibrariesState {
@@ -112,6 +124,10 @@ class AppModel(
   private var serverPin: String? = null
   private var scannedServer: String? = null
   private var lastOffered: ConnectState.Offered? = null
+
+  /** The scanned pairing code, kept from the preview until the pairing ends one way or another. */
+  private var pairingCode: String? = null
+  private var pairingJob: Job? = null
   private val json = Json { ignoreUnknownKeys = true }
 
   fun start() {
@@ -213,8 +229,73 @@ class AppModel(
     serverPin = payload.pin
     scannedServer = payload.server
     mutableState.update { it.copy(address = payload.server) }
-    checkServer()
+    val pairing = payload.pairing
+    if (pairing == null) checkServer() else scope.launch { previewPairingNow(pairing, payload.server) }
   }
+
+  // region approve on the signed-in computer
+
+  private suspend fun previewPairingNow(
+    code: String,
+    server: String,
+  ) {
+    mutableState.update { it.copy(connect = ConnectState.Checking) }
+    try {
+      env.pause()
+      val preview = env.directory(server, null, serverPin).pairingPreview(code, env.newCancel())
+      pairingCode = code
+      libraryHint = preview.project
+      mutableState.update {
+        it.copy(server = server, connect = ConnectState.Confirm(preview.library, preview.account))
+      }
+    } catch (error: PhoneException) {
+      pairingCode = null
+      mutableState.update { it.copy(connect = failed(error)) }
+    }
+  }
+
+  /** "Join": claim the code under this phone's name and wait for the computer's answer. */
+  fun joinPairing() {
+    pairingJob = scope.launch { joinPairingNow() }
+  }
+
+  private suspend fun joinPairingNow() {
+    val now = mutableState.value
+    val confirm = now.connect as? ConnectState.Confirm ?: return
+    val code = pairingCode ?: return
+    mutableState.update { it.copy(connect = ConnectState.AwaitingApproval(confirm.library)) }
+    val failure =
+      try {
+        val directory = env.directory(now.server, null, serverPin)
+        adoptKey(PairingPoller(env).collectKey(directory, code), now.server, serverPin)
+        null
+      } catch (error: PhoneException) {
+        failed(error)
+      } catch (_: PairingTimedOut) {
+        failed(UiText.Res(R.string.error_pairing_expired))
+      }
+    pairingCode = null
+    if (failure != null) mutableState.update { it.copy(connect = failure) }
+  }
+
+  /** The person chose not to join (or to stop waiting): back to the empty start. */
+  fun cancelPairing() {
+    pairingJob?.cancel()
+    pairingJob = null
+    pairingCode = null
+    libraryHint = null
+    serverPin = null
+    scannedServer = null
+    mutableState.update { it.copy(address = "", server = "", connect = ConnectState.Empty) }
+  }
+
+  /** "Sign in instead": the browser path, for a person who has no computer to approve on. */
+  fun signInInstead() {
+    pairingCode = null
+    signIn()
+  }
+
+  // endregion
 
   fun signIn() {
     scope.launch { signInNow() }
@@ -265,25 +346,29 @@ class AppModel(
       serverPin = pending.pin
       val connector = openCore(library = null, secret = null, server = pending.server)
       val secret = connector.exchangeCode(result.code, pending.verifier, env.newCancel())
-      env.secrets.write(SecretAccount.DEVICE_KEY, secret)
-      env.secrets.remove(SecretAccount.PENDING_SIGN_IN)
-      env.stored.put(Stored.SERVER, pending.server)
-      pending.pin?.let { env.stored.put(Stored.SERVER_PIN, it) } ?: env.stored.remove(Stored.SERVER_PIN)
-      withContext(env.io) { env.paths.data(null).deleteRecursively() }
       libraryHint = pending.library
-      mutableState.update {
-        it.copy(
-          server = pending.server,
-          address = pending.server,
-          phase = Phase.ChooseLibrary,
-          libraries = LibrariesState.Loading,
-        )
-      }
-      loadLibrariesNow()
+      adoptKey(secret, pending.server, pending.pin)
     } catch (error: PhoneException) {
       env.secrets.remove(SecretAccount.PENDING_SIGN_IN)
       mutableState.update { it.copy(connect = failed(error)) }
     }
+  }
+
+  /** The device key is in hand, by either way in: keep it with the server, then choose a library. */
+  private suspend fun adoptKey(
+    secret: String,
+    server: String,
+    pin: String?,
+  ) {
+    env.secrets.write(SecretAccount.DEVICE_KEY, secret)
+    env.secrets.remove(SecretAccount.PENDING_SIGN_IN)
+    env.stored.put(Stored.SERVER, server)
+    pin?.let { env.stored.put(Stored.SERVER_PIN, it) } ?: env.stored.remove(Stored.SERVER_PIN)
+    withContext(env.io) { env.paths.data(null).deleteRecursively() }
+    mutableState.update {
+      it.copy(server = server, address = server, phase = Phase.ChooseLibrary, libraries = LibrariesState.Loading)
+    }
+    loadLibrariesNow()
   }
 
   private suspend fun readPending(): PendingSignIn? =

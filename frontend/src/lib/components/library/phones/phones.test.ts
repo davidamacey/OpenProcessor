@@ -9,11 +9,17 @@ const getPhoneDevices = vi.fn();
 const forgetPhoneDevice = vi.fn();
 const getPhoneConnect = vi.fn();
 const connectDevice = vi.fn();
+const startPhonePairing = vi.fn();
+const getPhonePairing = vi.fn();
+const decidePhonePairing = vi.fn();
 vi.mock('$lib/api_libraryPhones', () => ({
   getPhoneDevices: (...a: unknown[]) => getPhoneDevices(...a),
   forgetPhoneDevice: (...a: unknown[]) => forgetPhoneDevice(...a),
   getPhoneConnect: (...a: unknown[]) => getPhoneConnect(...a),
   connectDevice: (...a: unknown[]) => connectDevice(...a),
+  startPhonePairing: (...a: unknown[]) => startPhonePairing(...a),
+  getPhonePairing: (...a: unknown[]) => getPhonePairing(...a),
+  decidePhonePairing: (...a: unknown[]) => decidePhonePairing(...a),
 }));
 vi.mock('$lib/library/qrMatrix', () => ({
   qrDrawing: (text: string) => ({ size: 21, path: `M0 0h1v1h-1z-${text.length}` }),
@@ -216,7 +222,32 @@ describe('ForgetPhoneDialog', () => {
   });
 });
 
+const PAIRING_CODE = 'Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG';
+const pairingView = (over: Record<string, unknown> = {}) => ({
+  pairing_id: 'p-1',
+  state: 'open',
+  device_name: null,
+  platform: null,
+  expires_at: '2099-12-06T15:05:00Z',
+  poll_after_s: 1,
+  ...over,
+});
+const claimed = pairingView({
+  state: 'waiting',
+  device_name: "Anna's iPhone",
+  platform: 'ios',
+});
+const byId = (id: string) => document.querySelector(`[data-testid="${id}"]`);
+
 describe('ConnectPhoneDialog', () => {
+  beforeEach(() => {
+    startPhonePairing.mockReset();
+    getPhonePairing.mockReset();
+    decidePhonePairing.mockReset();
+    startPhonePairing.mockResolvedValue({ ...pairingView(), code: PAIRING_CODE });
+    getPhonePairing.mockResolvedValue(pairingView());
+  });
+
   it('draws the code of the served payload and shows the same text', async () => {
     const payload = { server_url: 'https://photos.example.org', library: 'holiday' };
     getPhoneConnect.mockResolvedValue({ ...payload, local_ca: null, pin: null });
@@ -237,7 +268,10 @@ describe('ConnectPhoneDialog', () => {
     const success = vi.spyOn(toastStore, 'success');
     click(document.querySelector('[data-testid="connect-copy"]'));
     await settle();
-    expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
+    expect(startPhonePairing).toHaveBeenCalledWith('holiday');
+    expect(writeText).toHaveBeenCalledWith(
+      JSON.stringify({ ...payload, pairing: PAIRING_CODE }),
+    );
     expect(success).toHaveBeenCalled();
   });
 
@@ -276,7 +310,9 @@ describe('ConnectPhoneDialog', () => {
     expect(document.querySelector('[data-testid="connect-qr"]')).not.toBeNull();
     click(document.querySelector('[data-testid="connect-copy"]'));
     await settle();
-    expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
+    expect(writeText).toHaveBeenCalledWith(
+      JSON.stringify({ ...payload, pairing: PAIRING_CODE }),
+    );
   });
 
   it('shows the served failure instead of a code', async () => {
@@ -285,6 +321,96 @@ describe('ConnectPhoneDialog', () => {
     await settle();
     expect(document.querySelector('[data-testid="connect-qr"]')).toBeNull();
     expect(document.body.textContent).toContain('No public address is set');
+    expect(startPhonePairing).not.toHaveBeenCalled();
+  });
+
+  describe('approving the phone here', () => {
+    const open = async () => {
+      vi.useFakeTimers();
+      getPhoneConnect.mockResolvedValue({
+        server_url: 'https://photos.example.org',
+        library: 'holiday',
+        local_ca: null,
+        pin: null,
+      });
+      mountUi(ConnectPhoneDialog, { words, onclose: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+    };
+    const next = async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+      flushSync();
+    };
+
+    it('names the phone that scanned the code and approves it', async () => {
+      getPhonePairing.mockResolvedValueOnce(claimed);
+      decidePhonePairing.mockResolvedValue({ ...claimed, state: 'approved' });
+      await open();
+      expect(byId('connect-qr')).not.toBeNull();
+      expect(byId('pairing-waiting')).toBeNull();
+      await next();
+      expect(byId('connect-qr')).toBeNull();
+      expect(byId('connect-copy')).toBeNull();
+      expect(byId('pairing-device')?.textContent).toBe("Anna's iPhone");
+      expect(byId('pairing-waiting')?.textContent).toContain('iPhone');
+      expect(document.activeElement).toBe(byId('pairing-waiting'));
+      click(byId('pairing-approve'));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(decidePhonePairing).toHaveBeenCalledWith('p-1', 'approve');
+      expect(byId('pairing-approved')?.textContent).toContain("Anna's iPhone");
+      getPhonePairing.mockResolvedValueOnce({ ...claimed, state: 'connected' });
+      await next();
+      expect(byId('pairing-connected')?.textContent).toContain("Anna's iPhone");
+      vi.useRealTimers();
+    });
+
+    it('denies the phone and offers a new code', async () => {
+      getPhonePairing.mockResolvedValueOnce(claimed);
+      decidePhonePairing.mockResolvedValue({ ...claimed, state: 'denied' });
+      await open();
+      await next();
+      click(byId('pairing-deny'));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(decidePhonePairing).toHaveBeenCalledWith('p-1', 'deny');
+      expect(byId('pairing-ended')?.textContent).toContain(
+        "You turned Anna's iPhone away",
+      );
+      startPhonePairing.mockResolvedValue({
+        ...pairingView({ pairing_id: 'p-2' }),
+        code: 'N'.repeat(32),
+      });
+      click(byId('pairing-new-code'));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(startPhonePairing).toHaveBeenCalledTimes(2);
+      expect(byId('connect-qr')).not.toBeNull();
+      vi.useRealTimers();
+    });
+
+    it('says the code ran out and offers a new one', async () => {
+      getPhonePairing.mockResolvedValueOnce(pairingView({ state: 'expired' }));
+      await open();
+      await next();
+      expect(byId('pairing-ended')?.textContent).toContain('The code ran out');
+      expect(byId('connect-qr')).toBeNull();
+      vi.useRealTimers();
+    });
+
+    it('keeps the plain code and offers to confirm here when the pairing could not be made', async () => {
+      startPhonePairing.mockRejectedValue(new Error('That library is not yours'));
+      await open();
+      expect(byId('connect-qr')).not.toBeNull();
+      expect(byId('pairing-error')?.textContent).toContain('That library is not yours');
+      expect(byId('pairing-retry')).not.toBeNull();
+      startPhonePairing.mockResolvedValue({ ...pairingView(), code: PAIRING_CODE });
+      click(byId('pairing-retry'));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(byId('pairing-unavailable')).toBeNull();
+      vi.useRealTimers();
+    });
   });
 });
 

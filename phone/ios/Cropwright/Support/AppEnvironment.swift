@@ -27,6 +27,11 @@ struct AppPaths {
   }
 }
 
+struct PairingPoll: Equatable {
+  var interval: TimeInterval = 5
+  var window: TimeInterval = 330
+}
+
 /// Everything the model needs from outside, so a test or stub mode swaps one part.
 struct AppEnvironment {
   var stub: StubLaunch?
@@ -39,6 +44,9 @@ struct AppEnvironment {
   var deviceName: String
   var osVersion: String
   var appVersion: String
+  /// How the app polls for approval (RFC 8628 section 3.5): the seconds between asks, and the seconds after which it
+  /// gives up. The server's code lives five minutes; a test shortens both.
+  var pairingPoll = PairingPoll()
 
   static let keychainService = "io.github.davidamacey.cropwright"
 

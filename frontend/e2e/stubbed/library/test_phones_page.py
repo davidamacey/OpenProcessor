@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
-from phones_stub import CONNECT, LOCAL_CA, PIN, STATE_WORDS, serve_phones
+from phones_stub import CONNECT, LOCAL_CA, PAIRING_CODE, PAIRING_ID, PIN, STATE_WORDS, serve_phones
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -156,3 +156,90 @@ def test_connect_shows_the_qr_code_and_the_text_to_copy(stub, page, app_url, vie
     assert box is not None and box['x'] >= 0 and box['x'] + box['width'] <= viewport['width']
     _axe(page)
     stub.assert_fail_closed()
+
+
+def _claimed(data):
+    data.pairing = {
+        **data.pairing,
+        'state': 'waiting',
+        'device_name': "Anna's iPhone",
+        'platform': 'ios',
+    }
+
+
+def test_the_code_carries_the_pairing_and_the_text_to_copy_has_it_too(stub, page, app_url):
+    data = serve_phones(stub)
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    _open(page, app_url)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    assert data.writes == [('pairing_start', {'project': CONNECT['library']})]
+    page.get_by_test_id('connect-copy').click()
+    copied = json.loads(page.evaluate('navigator.clipboard.readText()'))
+    assert copied['pairing'] == PAIRING_CODE
+    stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_a_phone_that_scanned_the_code_is_named_and_approved_with_the_keyboard(
+    stub, page, app_url, viewport
+):
+    data = serve_phones(stub)
+    _open(page, app_url, viewport)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    _claimed(data)
+    waiting = page.get_by_test_id('pairing-waiting')
+    expect(waiting).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('pairing-device')).to_have_text("Anna's iPhone")
+    expect(page.get_by_test_id('connect-qr')).to_have_count(0)
+    box = page.get_by_role('dialog').bounding_box()
+    assert box is not None and box['x'] >= 0 and box['x'] + box['width'] <= viewport['width']
+    _axe(page)
+    page.keyboard.press('Tab')
+    expect(page.get_by_test_id('pairing-approve')).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(page.get_by_test_id('pairing-approved')).to_be_visible()
+    assert ('approve', PAIRING_ID) in data.writes
+    stub.assert_fail_closed()
+
+
+def test_denying_the_phone_says_so_and_a_new_code_starts_again(stub, page, app_url):
+    data = serve_phones(stub)
+    _open(page, app_url)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    _claimed(data)
+    page.get_by_test_id('pairing-deny').click(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('pairing-ended')).to_contain_text("You turned Anna's iPhone away")
+    assert ('deny', PAIRING_ID) in data.writes
+    data.pairing = {**data.pairing, 'state': 'open', 'device_name': None, 'platform': None}
+    page.get_by_test_id('pairing-new-code').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    assert [w[0] for w in data.writes].count('pairing_start') == 2
+
+
+def test_an_expired_code_offers_a_new_one(stub, page, app_url):
+    data = serve_phones(stub)
+    _open(page, app_url)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    data.pairing = {**data.pairing, 'state': 'expired'}
+    expect(page.get_by_test_id('pairing-ended')).to_contain_text(
+        'The code ran out', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('pairing-new-code')).to_be_visible()
+
+
+def test_a_refused_pairing_keeps_the_plain_code_and_offers_to_confirm_here(stub, page, app_url):
+    serve_phones(stub)
+    stub.on(
+        'POST',
+        r'/account/devices/pairings$',
+        (404, {'detail': {'error': 'project_not_found', 'message': 'That library is not yours'}}),
+    )
+    _open(page, app_url)
+    page.get_by_test_id('phones-connect').click()
+    expect(page.get_by_test_id('connect-qr')).to_be_visible()
+    expect(page.get_by_test_id('pairing-error')).to_have_text('That library is not yours')
+    expect(page.get_by_test_id('pairing-retry')).to_be_visible()

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.Core
+import io.github.davidamacey.cropwright.core.DevicePlatform
 import io.github.davidamacey.cropwright.core.Directory
 import io.github.davidamacey.cropwright.core.DirectoryInterface
 import io.github.davidamacey.cropwright.core.StubScenario
@@ -95,6 +96,25 @@ private class StubDirectory(
     deviceId: String,
     cancel: CancelToken,
   ) = at(StubLaunch.Stage.Register).forgetDevice(library, deviceId, cancel)
+
+  override suspend fun pairingPreview(
+    code: String,
+    cancel: CancelToken,
+  ) = at(StubLaunch.Stage.Status).pairingPreview(code, cancel)
+
+  override suspend fun pairingClaim(
+    code: String,
+    deviceName: String,
+    platform: DevicePlatform,
+    challenge: String,
+    cancel: CancelToken,
+  ) = at(StubLaunch.Stage.Status).pairingClaim(code, deviceName, platform, challenge, cancel)
+
+  override suspend fun pairingToken(
+    code: String,
+    codeVerifier: String,
+    cancel: CancelToken,
+  ) = at(StubLaunch.Stage.Status).pairingToken(code, codeVerifier, cancel)
 
   override fun setCredential(secret: String?) = Unit
 }

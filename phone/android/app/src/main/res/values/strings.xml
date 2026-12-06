@@ -84,6 +84,7 @@
     <string name="error_enter_address">Enter your server\'s address, for example https://photos.example.org.</string>
     <string name="error_not_server_code">This code is not a Cropwright server\'s code.</string>
     <string name="error_signin_mismatch">The sign-in answer did not match this request. Try again.</string>
+    <string name="error_pairing_expired">The code ran out before this phone was approved. Show a new code on your computer and scan it.</string>
     <string name="error_no_sign_in">This server does not offer sign-in yet.</string>
     <string name="error_server_failed">The server failed (%1$d). Try again.</string>
     <string name="cancelled">Cancelled.</string>
@@ -100,6 +101,12 @@
     <string name="connect_ready">This server is ready for you.</string>
     <string name="connect_sign_in">Sign in</string>
     <string name="connect_signing_in">Waiting for you to sign in</string>
+    <string name="connect_confirm_title">Join %1$s as %2$s?</string>
+    <string name="connect_confirm_body">Your computer will show this phone\'s name and ask you to approve it.</string>
+    <string name="connect_join">Join</string>
+    <string name="connect_sign_in_instead">Sign in instead</string>
+    <string name="connect_awaiting">Waiting for approval on your computer</string>
+    <string name="connect_awaiting_body">Approve this phone for %1$s on the screen that showed the code.</string>
     <string name="try_again">Try again</string>
     <string name="cancel">Cancel</string>
 
