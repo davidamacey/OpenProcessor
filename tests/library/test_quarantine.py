@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import psycopg
 import pytest
+from fixtures import counters
 
 from src.clients.photo_path import MovedFile, PhotoPathClient, QuarantineMove
 from src.clients.photo_path_errors import PhotoPathError
@@ -386,6 +387,7 @@ class World:
             'test',
             json.dumps({'quarantine': on}),
         )
+        counters.settings_written(self.pg, self.project)
 
     def source(self) -> uuid.UUID:
         return _sql(
