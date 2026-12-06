@@ -108,10 +108,16 @@ _DETECTOR = (
     'vehicle. AGPL-3.0. Read the MODEL_CARD.md beside it.'
 )
 
+
+def _named_by_file(onnx: str, license_id: str, origin: str, notice: str) -> Asset:
+    """An asset named by its ONNX file, which is the model's name in the export step."""
+    return Asset(Path(onnx).stem, onnx, license_id, origin, notice)
+
+
 ASSETS: tuple[Asset, ...] = (
-    Asset('pe_image_encoder', 'pytorch_models/pe_image_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
-    Asset('pe_crop_encoder', 'pytorch_models/pe_crop_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
-    Asset('pe_text_encoder', 'pytorch_models/pe_text_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
+    _named_by_file('pytorch_models/pe_image_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
+    _named_by_file('pytorch_models/pe_crop_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
+    _named_by_file('pytorch_models/pe_text_encoder.onnx', 'Apache-2.0', 'PE-Core', _PE),
     Asset(
         'yolov11_small_end2end',
         'models/yolov11_small_end2end/1/model.onnx',
@@ -141,15 +147,13 @@ ASSETS: tuple[Asset, ...] = (
         'PP-OCRv6',
         _OCR,
     ),
-    Asset(
-        'scrfd_10g_bnkps',
+    _named_by_file(
         'pytorch_models/scrfd_10g_bnkps.onnx',
         'InsightFace-weights',
         'InsightFace SCRFD',
         _FACES,
     ),
-    Asset(
-        'arcface_w600k_r50',
+    _named_by_file(
         'pytorch_models/arcface_w600k_r50.onnx',
         'InsightFace-weights',
         'InsightFace ArcFace',
