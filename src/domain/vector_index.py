@@ -12,6 +12,12 @@ pgsty/vchord 1.5.0). Three numbers follow from the table's size:
 * **a rebuild** when the lists the index was built with are neither the target for the current rows nor
   for 1.2 times them (Immich's ``VECTORCHORD_LIST_SLACK_FACTOR``): new rows join the nearest existing list
   and "the centroids never move", so a space that grew past its band is rebuilt.
+* **a first build** for a table with no valid index once it holds more than :data:`INDEX_MIN_ROWS` rows. A
+  search reads the rows its filter keeps exactly up to that many (``src/services/vector_index/paths.py``), so an
+  index on a table at or below it is never read and only adds work to every insert; a table that passes the
+  line is built by the next tick. (Immich indexes every table, empty ones too, with one list below 128,000
+  rows; its search has no exact path, so its small tables need the index.) An empty table is left alone: an
+  estimate of 0 is also what a table never analysed reports.
 * **probes** as a share of the lists, Immich's ``ceil(lists / 8)`` (12.5 %) by default
   (``OP_VECTOR_PROBES_PERCENT``, :mod:`src.services.vector_index.paths`). Our 957k-vector round measured
   0.996 recall@10 at 64 of 1,024 lists for image queries and 0.978 at 256 for text queries
@@ -33,6 +39,8 @@ import math
 
 SMALL_TABLE_ROWS = 128_000
 POWER_OF_TWO_ROWS = 2_048_000
+#: A search that keeps this many rows or fewer reads them exactly, never through the index.
+INDEX_MIN_ROWS = 20_000
 LIST_SLACK = 1.2
 MAX_LISTS = 1 << 24  # vchordrq's own limit on one list count
 
@@ -63,6 +71,22 @@ def target_lists(rows: int) -> int:
 def needs_new_lists(built_lists: int, rows: int) -> bool:
     """Whether an index built with ``built_lists`` lists should be rebuilt for ``rows`` rows."""
     return built_lists not in (target_lists(rows), target_lists(int(rows * LIST_SLACK)))
+
+
+def needs_index_work(built_lists: int, rows: int, *, exists: bool, valid: bool) -> bool:
+    """Whether a space's index should be (re)built for ``rows`` rows.
+
+    ``built_lists`` is the lists the space's index was built with (its spec). A valid index is judged by its
+    lists (:func:`needs_new_lists`). An index that exists but is not valid is an unfinished build: it is
+    rebuilt (``CREATE INDEX CONCURRENTLY`` leaves one behind when it fails, and it still costs the inserts
+    its upkeep, https://www.postgresql.org/docs/18/sql-createindex.html) unless the table is empty. A table
+    with no index gets its first one past :data:`INDEX_MIN_ROWS`.
+    """
+    if valid:
+        return needs_new_lists(built_lists, rows)
+    if exists:
+        return rows > 0
+    return rows > INDEX_MIN_ROWS
 
 
 def sampling_factor(lists: int, dim: int) -> int:

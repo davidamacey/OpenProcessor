@@ -30,7 +30,7 @@ from src.db.repos.vector_search import ScanSettings
 from src.domain import vector_index
 
 
-EXACT_MAX_ROWS = 20_000
+EXACT_MAX_ROWS = vector_index.INDEX_MIN_ROWS
 PLAIN_MIN_ROWS = 200_000
 PROBES_PERCENT_ENV = 'OP_VECTOR_PROBES_PERCENT'
 #: vchordrq.epsilon's default, written down so a search and the bench name it.

@@ -78,3 +78,27 @@ def test_a_narrow_filter_reads_enough_lists_to_cover_its_depth() -> None:
     assert vi.prefilter_probes(1024, 12.5, depth=2_000, kept=20_000) == 410
     # never more than every list
     assert vi.prefilter_probes(1024, 12.5, depth=2_000, kept=1_000) == 1024
+
+
+@pytest.mark.parametrize(
+    ('rows', 'built', 'exists', 'valid', 'work'),
+    [
+        # no index at all: built once the table is past what an exact read serves
+        (vi.INDEX_MIN_ROWS + 1, 1, False, False, True),
+        (76_013, 1, False, False, True),
+        (vi.INDEX_MIN_ROWS, 1, False, False, False),
+        (0, 1, False, False, False),  # an empty (or never analysed) table is not built
+        # a valid index in its band: nothing, whatever the rows
+        (76_013, 1, True, True, False),
+        (5, 1, True, True, False),
+        # a valid index the table left: new lists
+        (200_000, 1, True, True, True),
+        # an unfinished build: rebuilt whatever the size, unless the table is empty
+        (500, 1, True, False, True),
+        (0, 1, True, False, False),
+    ],
+)
+def test_a_space_needs_its_index_built_when_it_has_none_or_a_broken_one_or_the_wrong_lists(
+    rows: int, built: int, exists: bool, valid: bool, work: bool
+) -> None:
+    assert vi.needs_index_work(built, rows, exists=exists, valid=valid) is work

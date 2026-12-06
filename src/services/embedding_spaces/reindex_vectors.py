@@ -7,7 +7,7 @@ each against the revision the page read: a subject that moved since is skipped a
 pass. A subject the encoder could not embed gets a ``vector_gaps`` row. After the fill the space's
 vchordrq index is built concurrently, its lists sized for the rows the table holds, swapped in and checked
 valid before the space can become ``ready`` (:mod:`src.services.vector_index.build`); the spec it was built
-with is recorded on the space. A ``relist`` run does only that, for a ready space that outgrew its lists.
+with is recorded on the space. A ``relist`` run does only that, for a ready space with no valid index or one that outgrew its lists.
 """
 
 from __future__ import annotations
