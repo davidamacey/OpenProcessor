@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Android app's checks:
 #
-#   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device]
+#   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device] [--apk-only]
 #
 # Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests. --device adds the
 # instrumented tests (Compose UI tests on the Gradle managed device `pixel6api36`, stub mode): those need an
@@ -11,16 +11,19 @@
 #   --lint-only   ktlint and Android Lint, no tests
 #   --unit-only   no instrumented tests (the default; named for symmetry with the iOS script)
 #   --device      the instrumented tests too
+#   --apk-only    no checks: build the debug APK for a phone (build_apk.sh), so the build host's one sanctioned
+#                 command can make it; the file comes back in the results folder as cropwright-debug.apk
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-LINT_ONLY=0 DEVICE=0
+LINT_ONLY=0 DEVICE=0 APK_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --lint-only) LINT_ONLY=1 ;;
     --unit-only) DEVICE=0 ;;
     --device) DEVICE=1 ;;
+    --apk-only) APK_ONLY=1 ;;
     -h | --help)
       sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
@@ -29,6 +32,9 @@ for arg in "$@"; do
   esac
 done
 : >"$OP_RESULTS_DIR/summary.txt"
+if [[ $APK_ONLY == 1 ]]; then
+  exec "$ANDROID_DIR/scripts/build_apk.sh"
+fi
 ensure_core
 
 say "lint"
