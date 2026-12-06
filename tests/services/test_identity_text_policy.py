@@ -8,17 +8,20 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos.identity_text_policies import PolicyRevisionConflictError, PolicyRow
 from src.schemas.curation.library_identity_text import IdentityTextPolicyUpdate
 from src.services.curation import identity_text_policy as service
 
 
 PROJECT = uuid.UUID(int=1)
+JOB = uuid.UUID(int=99)
 
 
 @asynccontextmanager
@@ -28,7 +31,7 @@ async def _tx(_session: object, _project: uuid.UUID) -> Any:
 
 @pytest.fixture(autouse=True)
 def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'row': None, 'rows': {}, 'puts': []}
+    state: dict[str, Any] = {'row': None, 'rows': {}, 'puts': [], 'library': True, 'starts': []}
 
     async def read(_session: object, project: uuid.UUID) -> PolicyRow | None:
         return state['rows'].get(project, state['row'])
@@ -41,7 +44,18 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             kwargs['mode'], kwargs['raw_retention_days'], kwargs['expected_revision'] + 1
         )
 
+    async def is_library(_session: object, _project: uuid.UUID) -> bool:
+        return state['library']
+
+    async def start(_session: object, kind: str, project: uuid.UUID, **kwargs: Any) -> Any:
+        state['starts'].append((kind, project, kwargs))
+        if state.get('busy'):
+            raise RequestRejectedError(409, {'error': 'job_busy', 'message': 'a text job runs'})
+        return SimpleNamespace(job=SimpleNamespace(id=JOB))
+
     monkeypatch.setattr(service, 'project_tx', _tx)
+    monkeypatch.setattr(service, 'project_is_library', is_library)
+    monkeypatch.setattr(service, 'start_job', start)
     monkeypatch.setattr(service, 'read_policy', read)
     monkeypatch.setattr(service, 'put_policy', put)
     return state
@@ -129,6 +143,75 @@ async def test_a_stale_revision_is_a_409_naming_the_current_one(
         await service.change_policy(None, PROJECT, update('raw', revision=2))  # type: ignore[arg-type]
     assert (raised.value.status, raised.value.code) == (409, 'revision_conflict')
     assert '7' in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('before', [None, PolicyRow('raw', None, 3)])
+async def test_a_library_turned_off_queues_its_purge_and_names_the_job(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any], before: PolicyRow | None
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = before
+    policy = await service.change_policy(
+        None,  # type: ignore[arg-type]
+        PROJECT,
+        update('off', revision=0 if before is None else before.revision),
+    )
+    (start,) = stand_ins['starts']
+    assert start[:2] == ('identity_text_purge', PROJECT)
+    assert start[2] == {'requested_by': 'api'}
+    assert policy.purge_job_id == str(JOB)
+    assert policy.effective_mode == 'off'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('ceiling', 'before', 'mode', 'library'),
+    [
+        ('raw', PolicyRow('raw', None, 1), 'raw', True),  # stays raw
+        ('raw', PolicyRow('off', None, 1), 'off', True),  # was already off
+        ('off', PolicyRow('raw', None, 1), 'off', True),  # the ceiling made it off already
+        ('raw', PolicyRow('raw', None, 1), 'off', False),  # a workspace is purged by the command
+        ('raw', PolicyRow('off', None, 1), 'raw', True),  # loosening starts nothing
+    ],
+)
+async def test_nothing_is_queued_unless_a_library_turns_to_off(
+    monkeypatch: pytest.MonkeyPatch,
+    stand_ins: dict[str, Any],
+    ceiling: str,
+    before: PolicyRow,
+    mode: str,
+    library: bool,
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', ceiling)
+    stand_ins['row'], stand_ins['library'] = before, library
+    policy = await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
+    assert stand_ins['starts'] == []
+    assert policy.purge_job_id is None
+
+
+@pytest.mark.asyncio
+async def test_a_busy_text_job_leaves_the_write_in_place_and_no_job_named(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins['busy'] = True
+    policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
+    assert policy.mode == 'off'
+    assert policy.purge_job_id is None
+    assert len(stand_ins['puts']) == 1
+    assert len(stand_ins['starts']) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_write_queues_nothing(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    stand_ins['conflict'] = 7
+    with pytest.raises(service.PolicyRefusedError):
+        await service.change_policy(None, PROJECT, update('off', revision=2))  # type: ignore[arg-type]
+    assert stand_ins['starts'] == []
 
 
 SOURCE, TARGET = uuid.UUID(int=10), uuid.UUID(int=11)

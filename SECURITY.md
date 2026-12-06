@@ -286,12 +286,19 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   there). The trainer, evaluator and export images log through their own setup and never read a
   reading. An export made with a filter on text records that a text filter was used, never its value.
   VLM requests carry crop pixels, as before.
-- **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
-  `off`, a box a worker finds is stored with no text and a typed reading is refused; in a workspace
-  whose profile marks identity text, a photo's text lines on a box are also removed when the box is
-  written. A library never hides or removes its copy text; the purge is the way to remove readings.
-- **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
-  every place that holds a reading; `--yes` removes them for the objects the active region profile
+- **Turning a library to `off` purges it.** `off` means not stored and not findable. When a library's
+  effective mode turns to `off` (a `PUT` of its policy, or the deployment ceiling and a restart) the
+  stored readings are removed by the purge job below: the policy request queues it and names it in
+  `purge_job_id`; a ceiling change has no request, so a ten-minute check starts it for each library that
+  is `off` while its readings or text-search copy still hold one (at most four per tick). Until the job
+  ends, a reading may still be found; a share never serves one while the library is `off`. While the mode
+  is `off`, a box a worker finds is stored with no text and a typed reading is refused. A workspace is not
+  purged on its own (its scope needs an active region profile that marks identity text): there the mode
+  only stops new readings, a photo's text lines on a box are also removed when the box is written, and
+  the command below removes the stored ones. A library never hides its copy text.
+- **Remove it by hand.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
+  every place that holds a reading (the readings, the box state, the claims, the crop and photo lines,
+  the fragment copy `txt` and the search documents `photo_search`); `--yes` removes them for the objects the active region profile
   marks as identity text (its `parent_classes`; every item when it names none, an item counting by its
   current class or proposal or by any class a claim ever gave it): the readings and their search copy,
   the text of the claims of those photos that hold a typed reading or a drawn box's text (withdrawn
@@ -306,7 +313,7 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   unless that project's own mode is `off` and, in a workspace, an active region profile marks identity
   text (a library is always marked); a purge of
   one project needs no change to the others or to the deployment ceiling. No re-read or vote runs while
-  it does. It is a command line action only; the API has no purge route.
+  it does. The API has no purge route: the command line, the policy change of a library and the check start it.
 - **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
   or Loki logs written by older versions, exports, training sets and experiment artifacts made before
   the export manifest dropped its text field (they hold the text per box), the readings a combine

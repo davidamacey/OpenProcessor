@@ -1,7 +1,8 @@
 """Job kinds of text on an object (research plate text plan 09h section 5.3, vote named as in
 INTERFACE.md section 4 of chapter 5).
 
-The three kinds (the purge of readings, ``identity_text_purge``, is started by the command line only)
+The three kinds (the purge of readings, ``identity_text_purge``, is started by the command line, by the
+policy route when a library turns to ``off`` and by the periodic check of a library that is ``off``)
 share the exclusive group ``region_text_write`` over the whole project, so no two
 writers of readings run at once and the vote sweep's start while a re-read is live answers
 ``job_busy`` and waits for its next tick. They run on the library queue. The re-read reads the text of

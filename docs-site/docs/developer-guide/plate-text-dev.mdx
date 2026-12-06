@@ -46,11 +46,19 @@ behavior in
   box text can change, and the purge rebuilds it after removing the readings. The purge's sink
   `photo_search` counts the photos whose stored document differs from the one their record makes
   without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
-  `txt.item_box_text` has no count yet (the application role reaches it through functions only).
+  `txt.item_box_text` is counted by the definer function `txt.box_text_count` (migration 0059; the
+  application role reaches the copy through functions only), sink `txt`.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
-- Purge is a command-line job only: `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]`
-  runs `identity_text_purge`; it refuses unless the project's own mode is `off` and, in a workspace,
+- Off means purged. `PUT .../identity_text/policy` queues `identity_text_purge` for a library whose effective
+  mode turns to `off` and answers `purge_job_id` (the route takes an `Idempotency-Key`; the job is not run
+  inline, and the field is null on `job_busy`). The beat tick `op.periodic.identity_text_purge`
+  (`src/services/periodic/identity_text_purge.py`, every ten minutes, at most four starts per tick) covers a
+  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (two index-led
+  probes: `box_texts` and the `txt` copy, not the full count, which rebuilds every search document) and
+  starts the job when either holds a row. The command
+  `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]` runs the same job by hand, and is
+  the way to purge a workspace; it refuses unless the project's own mode is `off` and, in a workspace,
   its active region profile marks identity text (`identity_text_not_marked`). A library is always
   marked, so its purge covers every item.
 - Nothing in this repository looks up a plate against a vehicle or a person.

@@ -1,8 +1,10 @@
 """The purge of text on an object: job kind ``identity_text_purge`` (sinks S1 to S5 of chapter 5).
 
 It removes every reading of the identity-text objects of a project whose effective mode is ``off``, so
-what ``raw`` left behind (a mode change from ``raw`` to ``off`` keeps stored data until this runs) is
-gone for good. The scope follows the marking rule
+what ``raw`` left behind (a mode change stores nothing new but removes nothing itself) is gone for good. A library
+that turns ``off`` gets this job from the policy route or from the periodic check
+(:mod:`src.services.periodic.identity_text_purge`); the command line starts it too, and is the way to purge a
+workspace. The scope follows the marking rule
 (:func:`~src.services.curation.identity_text_mode.region_text_marked`): in a library every item, since
 each of its readings is identity text by construction; in a workspace the items the active region
 profile marks as identity text (``DetectionProfile.identity_text``; its ``parent_classes``, empty
@@ -22,7 +24,7 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
   brings them back;
 * the crop OCR lines go with their word copy;
 * the items that held a reading are refolded through ``apply``: ``box_state`` loses its text columns (S2)
-  and ``txt.put_box_text`` drops the search copy (S4);
+  and ``txt.put_box_text`` drops the search copy (S4, counted by ``txt.box_text_count``);
 * the whole-photo lines on a box go and the photos' search documents are rebuilt (S5), also when a
   document still holds a reading with no item left to refold (a stale one): the count of
   ``photo_search`` is the photos whose document is not the one their record makes without the text on

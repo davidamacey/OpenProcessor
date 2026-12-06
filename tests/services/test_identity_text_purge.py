@@ -175,6 +175,26 @@ async def test_the_claims_and_their_counts_are_read_by_photo_with_the_scoped_ite
     assert done['items_refolded'] == 0
 
 
+def test_the_fragment_copy_is_a_counted_sink_of_the_purge() -> None:
+    assert 'txt' in purge.rows.SINKS
+    assert {'before_txt', 'after_txt'} <= set(purge.NAMES)
+
+
+@pytest.mark.asyncio
+async def test_a_fragment_copy_row_left_after_the_chunk_shows_in_the_after_count(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = iter([{**ZERO, 'txt': 2}, {**ZERO, 'txt': 1}])
+
+    async def counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return next(both)
+
+    monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
+    monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
+    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    assert (done['before_txt'], done['after_txt']) == (2, 1)
+
+
 def test_the_word_search_copy_is_a_counted_sink_of_the_purge() -> None:
     assert 'photo_search' in purge.rows.SINKS
     assert {'before_photo_search', 'after_photo_search'} <= set(purge.NAMES)

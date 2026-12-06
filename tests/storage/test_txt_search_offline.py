@@ -69,7 +69,7 @@ def test_no_statement_binds_a_name_because_a_colon_in_a_body_is_not_a_parameter(
 
 def test_the_file_creates_the_functions_of_the_role_list_and_no_other() -> None:
     assert sorted(_functions()) == sorted(f.split('(')[0] for f in roles.TEXT_FUNCTIONS)
-    assert len(roles.TEXT_FUNCTIONS) == 9
+    assert len(roles.TEXT_FUNCTIONS) == 10
 
 
 @pytest.mark.parametrize('name', DEFINERS)

@@ -7,7 +7,7 @@ a box of the given items are deleted, and the photos that lost a line are return
 copy's refresh. The rest serves the purge, one chunk of photos at a time: the page of photos, the items
 of the purge's scope, the items that hold a reading, the delete of their ``box_texts`` rows and crop
 lines, and the count of every sink. Every statement names the project and runs in the caller's session;
-none commits.
+none commits. ``readings_left`` is the cheap project-wide question of the periodic check.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.repos.identity_text_claims import IN_SCOPE, TEXT_CLAIM
 from src.db.repos.search_copy import photos_holding_object_text
-from src.db.repos.text_search import put_line_text
+from src.db.repos.text_search import count_box_text, put_line_text
 
 
 if TYPE_CHECKING:
@@ -168,11 +168,34 @@ _ROW_SINKS: Final = (
     'crop_lines',
     'lines',
 )
-SINKS: Final = (*_ROW_SINKS, 'photo_search')
-"""The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the photos whose word-search
-document still holds a reading (:func:`~src.db.repos.search_copy.photos_holding_object_text`). The
-fragment copy ``txt.item_box_text`` has no count: the application role reaches it through functions
-only, none of which counts, and it is checked by search."""
+SINKS: Final = (*_ROW_SINKS, 'txt', 'photo_search')
+"""The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the scoped items that still have a row in the
+fragment copy ``txt.item_box_text`` (S4, :func:`~src.db.repos.text_search.count_box_text`, the one function of the
+copy that counts), then the photos whose word-search document still holds a reading
+(:func:`~src.db.repos.search_copy.photos_holding_object_text`)."""
+
+
+# Whether the project holds a reading in the two stores every reading of a library passes through, each a LIMIT 1
+# probe by an index that starts with the project: ix_box_texts_project_id here, the text-search copy through
+# ``txt.box_text_count``. A project that holds none reads an empty index range, however big its neighbours are. Not
+# the purge's own count: that one rebuilds the search document of every photo to compare it, which the periodic
+# check cannot do for a library of millions.
+READINGS_LEFT: Final = text(
+    'SELECT count(*) AS box_texts FROM (SELECT 1 FROM box_texts WHERE project_id = :project LIMIT 1) b'  # nosec B608
+)
+
+
+async def readings_left(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
+    """Whether the project still holds a reading, per store (0 or 1 each): ``box_texts`` and the fragment
+    copy ``txt``. Read only, cheap at any size; the periodic purge check asks it of a library that is ``off``.
+    The readings of a library are in ``box_texts`` and the copy is built from the folded text of its boxes, so a
+    reading that is gone from both has no other trace than a stale search document, which only the purge job
+    counts."""
+    row = (await session.execute(READINGS_LEFT, {'project': project})).one()
+    return {
+        'box_texts': int(row.box_texts),
+        'txt': await count_box_text(session, None, 1),
+    }
 
 
 async def photo_page(
@@ -225,8 +248,9 @@ async def chunk_counts(
     session: AsyncSession, project: uuid.UUID, photos: Sequence[int], items: Sequence[int]
 ) -> dict[str, int]:
     """What the scoped ``items`` hold per sink (:data:`SINKS`), the claims of the ``photos`` that
-    hold a reading and are in scope (those of an item that no longer exists too), and the ``photos``
-    whose word-search document holds the text of a scoped item's box."""
+    hold a reading and are in scope (those of an item that no longer exists too), the ``items`` that
+    still have a fragment-copy row and the ``photos`` whose word-search document holds the text of a
+    scoped item's box."""
     row = (
         await session.execute(
             CHUNK_COUNTS,
@@ -239,5 +263,6 @@ async def chunk_counts(
         )
     ).one()
     found = {name: int(getattr(row, name)) for name in _ROW_SINKS}
+    found['txt'] = await count_box_text(session, items) if items else 0
     found['photo_search'] = await photos_holding_object_text(session, project, photos, items)
     return found

@@ -281,6 +281,7 @@ TEXT_FUNCTIONS = (
     'put_line_text(bigint[], text[])',
     'deletion_keys(text, integer)',
     'near_folds(text, integer, integer)',
+    'box_text_count(bigint[], integer)',
 )
 
 

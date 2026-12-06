@@ -28495,6 +28495,7 @@
               "off",
               "raw"
             ],
+            "purge_job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
             "revision": 1
           }
         ],
@@ -28538,6 +28539,18 @@
             "title": "Modes Offered",
             "type": "array"
           },
+          "purge_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only by the `PUT` that turns a library to `off`: the `identity_text_purge` job it started, which removes the readings stored before (`GET .../jobs/{job_id}` reports its counts). Null otherwise, also when the job could not start at once (another text job was running): the periodic check starts it.",
+            "title": "Purge Job Id"
+          },
           "raw_retention_days": {
             "anyOf": [
               {
@@ -28562,7 +28575,8 @@
           "effective_mode",
           "modes_offered",
           "raw_retention_days",
-          "revision"
+          "revision",
+          "purge_job_id"
         ],
         "title": "IdentityTextPolicy",
         "type": "object"
@@ -106726,7 +106740,7 @@
         ]
       },
       "put": {
-        "description": "Set the mode. The first call (`expected_revision` 0) creates the policy; later ones carry the\nrevision they read (409 `revision_conflict` when it is stale). 422\n`identity_text_mode_above_ceiling` when the mode is above the deployment ceiling. Going from\n`raw` to `off` keeps stored readings until a purge.",
+        "description": "Set the mode. The first call (`expected_revision` 0) creates the policy; later ones carry the\nrevision they read (409 `revision_conflict` when it is stale). 422\n`identity_text_mode_above_ceiling` when the mode is above the deployment ceiling. A library that\ngoes to `off` (the effective mode was not `off` before) queues the purge of its stored readings\nand answers the job in `purge_job_id` (null while another text job runs: the periodic check\nstarts it); a workspace keeps stored readings until a purge. Takes an `Idempotency-Key`.",
         "operationId": "put_identity_text_policy_curation_projects__project__identity_text_policy_put",
         "parameters": [
           {
@@ -106736,6 +106750,26 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
             }
           }
         ],

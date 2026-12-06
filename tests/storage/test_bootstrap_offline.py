@@ -221,7 +221,7 @@ def test_the_application_gets_the_text_functions_and_nothing_on_the_copies(setti
     end = conn.statements.index('RESET ROLE')
     granted = conn.statements[start + 1 : end]
     assert granted[0] == 'GRANT USAGE ON SCHEMA "txt" TO "op_app"'
-    assert len(granted) == 1 + len(roles.TEXT_FUNCTIONS) == 10
+    assert len(granted) == 1 + len(roles.TEXT_FUNCTIONS) == 11
     for function, statement in zip(roles.TEXT_FUNCTIONS, granted[1:], strict=True):
         assert statement == f'GRANT EXECUTE ON FUNCTION "txt".{function} TO "op_app"'
     assert not any('ON TABLE' in s and 'txt' in s for s in conn.statements)

@@ -34,6 +34,7 @@ from src.db.migrations.schema_0051 import (
 )
 from src.db.migrations.schema_0053 import apply as autovacuum_tuning
 from src.db.migrations.schema_0058 import apply as identity_text_library
+from src.db.migrations.schema_0059 import apply as identity_text_count
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0058_identity_text_library'
+HEAD = '0059_identity_text_count'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -109,6 +110,7 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        identity_text_count.downgrade_all()  # 0059 follows 0058: its own downgrade
         identity_text_library.downgrade_all()  # 0058 follows 0057: its own downgrade
         # 0056 follows 0055: its own downgrade (0054, 0055 and 0057 are idempotent: their upgrades run again over
         # what they made and change nothing)
