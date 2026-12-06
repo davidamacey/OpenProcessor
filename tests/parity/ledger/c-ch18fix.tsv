@@ -1,0 +1,1 @@
+tests/periodic/test_serving_inventory_tick.py::test_no_active_profile_does_nothing	python: tests/periodic/test_serving_inventory_tick.py::test_no_active_profile_reports_the_default_server_and_drops_profile_rows

@@ -110,9 +110,17 @@ def test_the_cards_the_metrics_name_get_a_fresh_seen_at(pg, profile) -> None:
     assert fresh['GPU-zzzz'] is False
 
 
-def test_no_active_profile_does_nothing(pg, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_active_profile_reports_the_default_server_and_drops_profile_rows(
+    pg, profile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tick(client([{'name': 'yolo', 'version': '1', 'state': 'READY'}]))
+
     async def none() -> None:
         return None
 
     monkeypatch.setattr(serving_inventory, 'active_serving_profile', none)
-    assert tick(client([])) == {'servers': 0, 'unreachable': 0}
+    assert tick(client([{'name': 'yolo', 'version': '1', 'state': 'READY'}])) == {
+        'servers': 1,
+        'unreachable': 0,
+    }
+    assert reports(pg) == [('default', 'yolo', 1, 'ready', None)]
