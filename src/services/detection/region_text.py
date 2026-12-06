@@ -278,6 +278,14 @@ def ocr_reader(profile: DetectionProfile) -> Reader:
     return Reader(profile.ocr_rec_model, profile.ocr_rec_version)
 
 
+def pair_readers(profile: DetectionProfile) -> tuple[Reader, Reader]:
+    """The two readers of a ``pair`` profile: ``(line reader, PP-OCR recogniser)``."""
+    return (
+        Reader(profile.text_line_reader_model, profile.text_line_reader_version),
+        Reader(profile.ocr_rec_model, profile.ocr_rec_version),
+    )
+
+
 __all__ = [
     'TEXT_BOX_ATTRS',
     'DominantTextConfig',
@@ -286,6 +294,7 @@ __all__ = [
     'active_confusables',
     'ocr_needed',
     'ocr_reader',
+    'pair_readers',
     'read_dominant_text',
     'reading_order',
 ]

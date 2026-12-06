@@ -1804,6 +1804,7 @@ export interface IdentityTextWords {
   modes: Record<string, IdentityTextWord>;
   matches: Record<string, IdentityTextWord>;
   tiers: Record<string, IdentityTextWord>;
+  agreements: Record<string, IdentityTextWord>;
   off_sentence: string;
   no_photos_sentence: string;
 }

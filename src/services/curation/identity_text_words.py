@@ -6,6 +6,12 @@ from __future__ import annotations
 
 from typing import Final
 
+from src.domain.text_consensus import (
+    AGREEMENT_AGREE,
+    AGREEMENT_DISAGREE,
+    AGREEMENT_SINGLE,
+    AGREEMENT_SINGLE_LINE_READER,
+)
 from src.schemas.curation.library_identity_text import IdentityTextWord, IdentityTextWords
 
 
@@ -37,6 +43,26 @@ TIER_WORDS: Final = {
     ),
     'none': IdentityTextWord(label='None', help='No text could be read.'),
 }
+AGREEMENT_WORDS: Final = {
+    AGREEMENT_AGREE: IdentityTextWord(
+        label='Both readers agree', help='Two readers read the same text from the same cut.'
+    ),
+    AGREEMENT_DISAGREE: IdentityTextWord(
+        label='The readers disagree: check it',
+        help='The two readers read different text from the same cut, and both are shown.',
+    ),
+    AGREEMENT_SINGLE: IdentityTextWord(
+        label='Read by PP-OCR alone',
+        help=(
+            'The line reader gave no usable text or is not installed. '
+            'Install it with ./openprocessor models install --only identity_text.'
+        ),
+    ),
+    AGREEMENT_SINGLE_LINE_READER: IdentityTextWord(
+        label='Read by the line reader alone',
+        help='PP-OCR gave no usable text from the cut.',
+    ),
+}
 OFF_SENTENCE: Final = 'Text on objects is not stored'
 NO_PHOTOS_SENTENCE: Final = 'No photo has this text.'
 
@@ -46,6 +72,7 @@ def identity_text_words() -> IdentityTextWords:
         modes=dict(MODE_WORDS),
         matches=dict(MATCH_WORDS),
         tiers=dict(TIER_WORDS),
+        agreements=dict(AGREEMENT_WORDS),
         off_sentence=OFF_SENTENCE,
         no_photos_sentence=NO_PHOTOS_SENTENCE,
     )

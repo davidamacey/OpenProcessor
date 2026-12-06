@@ -6,19 +6,33 @@ reader), so it is not part of :mod:`src.services.detection.region_text`.
 
 from __future__ import annotations
 
+import dataclasses
+import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from src.domain.region_boxes import expand_box
 from src.domain.region_text import text_tier
-from src.domain.text_consensus import resolve_region_text
-from src.services.detection.region_text import DominantTextConfig, ocr_reader, read_dominant_text
+from src.domain.text_consensus import resolve_reader_pair, resolve_region_text
+from src.services.detection.cascade_detect.ocr_recognizer import (
+    OcrUnavailableError,
+    PaddleOcrTextRecognizer,
+)
+from src.services.detection.region_text import (
+    DominantTextConfig,
+    DominantTextReading,
+    ocr_reader,
+    pair_readers,
+    read_dominant_text,
+)
+from src.services.models.model_readiness import installed_models
 
 
 if TYPE_CHECKING:
     from src.config import DetectionProfile
     from src.services.curation.item_cuts import Box, ItemCuts
-    from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
-    from src.services.detection.region_text import DominantTextReading
     from src.services.detection.region_text_rules import RegionTextRules
 
 
@@ -28,12 +42,29 @@ def text_region_box(profile: DetectionProfile, region_in_crop: Box) -> Box:
     return expand_box(region_in_crop, 1.0 + 2.0 * margin) if margin else region_in_crop
 
 
+@dataclass(frozen=True)
+class PairReading:
+    """The two readings of one cut under ``text_recognizer = pair``: the line reader's and PP-OCR's.
+
+    ``line`` is ``None`` when the line reader was not asked (it is not installed) as well as when
+    it found no text; a reading with no text is a ``DominantTextReading`` whose ``text`` is ``None``.
+    """
+
+    line: DominantTextReading | None
+    ocr: DominantTextReading | None
+
+
+#: What :func:`read_region_text` returns: one dominant reading, the two of a pair, or ``None`` when
+#: the cut could not be made.
+RegionReading = DominantTextReading | PairReading
+
+
 async def read_region_text(
     ocr: PaddleOcrTextRecognizer,
     cuts: ItemCuts,
     region_in_crop: Box,
     profile: DetectionProfile,
-) -> DominantTextReading | None:
+) -> RegionReading | None:
     """OCR the region (a cut of the object's photo) and pick its dominant text.
 
     ``None`` only when the cut could not be made. A reading with no text is a real "nothing
@@ -41,19 +72,75 @@ async def read_region_text(
     :class:`~src.services.detection.cascade_detect.ocr_recognizer.OcrUnavailableError`, so a caller
     cannot mistake an outage for "no reading". A caller with several regions loads them with one
     ``cuts.load`` first, so each read here finds its file.
+
+    A ``pair`` profile reads the same cut twice, with the line reader and with PP-OCR, and returns
+    a :class:`PairReading`. While the line reader is not installed (the profile status says
+    ``reader_missing``) it is not called and PP-OCR reads alone.
     """
     box = text_region_box(profile, region_in_crop)
     await cuts.load([box])
     region_jpeg = cuts.jpeg(box)
     if region_jpeg is None:
         return None
-    lines = await ocr.read_region_lines(region_jpeg, min_height=profile.text_crop_min_height)
-    return read_dominant_text(lines, DominantTextConfig.from_profile(profile))
+    config = DominantTextConfig.from_profile(profile)
+    height = profile.text_crop_min_height
+    if profile.text_recognizer != 'pair':
+        return read_dominant_text(
+            await ocr.read_region_lines(region_jpeg, min_height=height), config
+        )
+    general = await _recognizer_of(ocr, 'ocr').read_region_lines(region_jpeg, min_height=height)
+    line = None
+    if await _line_reader_installed(profile):
+        lines = await _recognizer_of(ocr, 'line_reader').read_region_lines(
+            region_jpeg, min_height=height
+        )
+        line = read_dominant_text(lines, config)
+    return PairReading(line, read_dominant_text(general, config))
+
+
+_INSTALLED_TTL_S = 30.0
+
+
+@dataclass
+class _InstalledModels:
+    """The models Triton had at ``at`` (a monotonic time): a read-only cache of one fact."""
+
+    at: float = float('-inf')
+    names: frozenset[str] = frozenset()
+
+
+_installed = _InstalledModels()
+
+
+async def _line_reader_installed(profile: DetectionProfile) -> bool:
+    """Whether Triton has the profile's line reader. The repository index is read at most once in
+    :data:`_INSTALLED_TTL_S` seconds in a process (it changes only when someone installs a model),
+    not once per box. An unreachable Triton is an outage, never "not installed".
+    """
+    now = time.monotonic()
+    if now - _installed.at > _INSTALLED_TTL_S:
+        from src.services.models.triton_control import TritonControlService
+
+        try:
+            index = await TritonControlService().get_repository_index()
+        except (httpx.HTTPError, OSError, TimeoutError, RuntimeError) as exc:
+            raise OcrUnavailableError(f'Triton repository index: {exc}') from exc
+        _installed.at, _installed.names = now, installed_models(index)
+    return profile.text_line_reader_model in _installed.names
+
+
+def _recognizer_of(ocr: PaddleOcrTextRecognizer, recognizer: str) -> PaddleOcrTextRecognizer:
+    """``ocr`` set to read with ``recognizer`` (``ocr`` or ``line_reader``) whatever its profile says."""
+    return PaddleOcrTextRecognizer(
+        dataclasses.replace(ocr.profile, text_recognizer=recognizer),
+        rec_score_floor=ocr.rec_score_floor,
+        det_score_floor=ocr.det_score_floor,
+    )
 
 
 def resolve_text_fields(
     profile: DetectionProfile,
-    reading: DominantTextReading | None,
+    reading: RegionReading | None,
     *,
     rules: RegionTextRules,
     vlm_text: str | None = None,
@@ -66,7 +153,21 @@ def resolve_text_fields(
 
     ``vlm_model`` is the resolved model of the VLM that produced ``vlm_text`` (``None`` when no VLM
     ran). The region worker and the text re-read job both take their fields from here.
+
+    A ``pair`` profile's fields are :func:`resolve_reader_pair`'s: the tier comes from the two
+    readers' agreement, and ``text_confident_char_min`` and the VLM's reading play no part.
     """
+    if isinstance(reading, PairReading):
+        line_reader, ocr_reader_of = pair_readers(profile)
+        return resolve_reader_pair(
+            line=reading.line,
+            line_reader=line_reader,
+            ocr=reading.ocr,
+            ocr_reader=ocr_reader_of,
+            normalizer=DominantTextConfig.from_profile(profile).normalizer,
+            confusables=profile.text_confusables,
+            rules=rules,
+        )
     fields = resolve_region_text(
         profile.text_reader,
         vlm_text=vlm_text,

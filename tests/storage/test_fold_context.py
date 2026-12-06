@@ -225,3 +225,112 @@ async def test_an_unreadable_prompt_pack_refuses(monkeypatch: pytest.MonkeyPatch
     _use(monkeypatch, {'detection_profile': PROFILE_BODY, 'prompt_pack': {'name': 'broken'}})
     with pytest.raises(UnreadablePromptPackError, match='cannot be read'):
         await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------- two readers on one cut
+
+
+def _pair_profile() -> DetectionProfile:
+    return DetectionProfile(
+        name='t',
+        text_reader='ocr',
+        text_recognizer='pair',
+        text_line_reader_model='line_model',
+        text_line_reader_version='2',
+        text_uppercase=True,
+        text_charset='[A-Z0-9]',
+        text_len_min=3,
+        text_confusables={'O': '0'},
+        text_confident_char_min=0.0,
+    )
+
+
+def _row(reader: str, text: str | None, *, tier: str = 'partial') -> BoxReading:
+    name, version = ('line_model', '2') if reader == 'line_reader' else ('rec_model', '7')
+    return BoxReading(
+        reader, name, version, text, text, text, None, 0.9, 0.8, None, None, tier=tier
+    )
+
+
+def _pair_consensus(*rows: BoxReading) -> Any:
+    profile = _pair_profile()
+    return build_text_consensus(profile, region_text_rules(profile))(list(rows))
+
+
+def test_two_agreeing_rows_fold_to_one_confident_text_of_the_line_reader() -> None:
+    got = _pair_consensus(_row('line_reader', 'AB123'), _row('ocr', 'ab-123'))
+
+    assert got is not None
+    assert (got.text, got.source, got.choice, got.disagreement) == (
+        'AB123',
+        'line_reader',
+        'readers_agree',
+        False,
+    )
+    assert got.tier == 'confident'
+    assert (got.reader, got.reader_version) == ('line_model', '2')
+
+
+def test_two_differing_rows_fold_to_the_line_readers_text_flagged_partial() -> None:
+    got = _pair_consensus(_row('line_reader', 'AB123', tier='confident'), _row('ocr', 'AB128'))
+
+    assert got is not None
+    assert (got.text, got.choice, got.disagreement, got.tier) == (
+        'AB123',
+        'readers_disagree',
+        True,
+        'partial',
+    )
+
+
+def test_one_row_alone_is_partial_whichever_reader_it_is() -> None:
+    only_ocr = _pair_consensus(_row('ocr', 'AB123', tier='confident'))
+    only_line = _pair_consensus(_row('line_reader', 'AB123', tier='confident'))
+
+    assert only_ocr is not None
+    assert (only_ocr.source, only_ocr.choice, only_ocr.tier) == ('ocr', 'ocr_only', 'partial')
+    assert only_line is not None
+    assert (only_line.source, only_line.choice, only_line.tier) == (
+        'line_reader',
+        'line_reader_only',
+        'partial',
+    )
+
+
+def test_a_row_that_is_not_text_leaves_the_other_alone_and_no_row_is_no_text() -> None:
+    got = _pair_consensus(_row('line_reader', 'AB'), _row('ocr', 'AB123'))
+    assert got is not None
+    assert (got.text, got.choice) == ('AB123', 'ocr_only')
+    assert _pair_consensus() is None
+
+
+def test_a_vote_row_keeps_its_own_tier_above_the_pair() -> None:
+    got = _pair_consensus(
+        _row('line_reader', 'AB123'),
+        _row('ocr', 'AB123'),
+        BoxReading(
+            'vote',
+            'vote_m',
+            '1',
+            'AB124',
+            'AB124',
+            'AB124',
+            None,
+            0.9,
+            0.8,
+            None,
+            None,
+            tier='partial',
+        ),
+    )
+    assert got is not None
+    assert (got.text, got.source, got.choice, got.tier) == ('AB124', 'vote', 'vote', 'partial')
+
+
+def test_the_single_reader_profiles_ignore_a_line_reader_row() -> None:
+    profile = _profile('ocr')
+    got = build_text_consensus(profile, region_text_rules(profile))(
+        [_row('line_reader', 'AB123'), _row('ocr', 'AB999')]
+    )
+    assert got is not None
+    assert (got.text, got.source) == ('AB999', 'ocr')

@@ -8,6 +8,7 @@ from typing import Any, get_args
 import pytest
 
 from curation.crops_route_fakes import crops_client
+from src.domain import text_consensus as tc
 from src.domain.region_text import TEXT_TIERS, TextMatch
 from src.schemas.curation.library_identity_text import IdentityTextMode, IdentityTextWords
 from src.services.curation.identity_text_words import identity_text_words
@@ -22,17 +23,33 @@ def test_the_answer_holds_every_id_of_the_wires_literals() -> None:
     assert set(words.modes) == set(get_args(IdentityTextMode))
     assert set(words.matches) == set(get_args(TextMatch))
     assert set(words.tiers) == set(TEXT_TIERS)
+    assert set(words.agreements) == {
+        tc.AGREEMENT_AGREE,
+        tc.AGREEMENT_DISAGREE,
+        tc.AGREEMENT_SINGLE,
+        tc.AGREEMENT_SINGLE_LINE_READER,
+    }
 
 
 def test_every_id_has_a_sentence_case_label_without_a_full_stop_and_a_help_line() -> None:
     words = identity_text_words()
 
-    for group in (words.modes, words.matches, words.tiers):
+    for group in (words.modes, words.matches, words.tiers, words.agreements):
         for word in group.values():
             assert word.label
             assert word.label[0].isupper()
             assert not word.label.endswith('.')
             assert word.help.endswith('.')
+
+
+def test_the_agreement_of_two_readers_is_said_in_the_owners_words() -> None:
+    agreements = identity_text_words().agreements
+
+    assert agreements['agree'].label == 'Both readers agree'
+    assert agreements['disagree'].label == 'The readers disagree: check it'
+    assert agreements['single'].label == 'Read by PP-OCR alone'
+    assert agreements['single_line_reader'].label == 'Read by the line reader alone'
+    assert './openprocessor models install --only identity_text' in agreements['single'].help
 
 
 def test_the_two_sentences_of_an_empty_screen_are_served() -> None:
