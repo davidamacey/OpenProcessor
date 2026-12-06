@@ -72,6 +72,12 @@ _put(
     '_RUN_WITHOUT_LEDGER',
 )
 _put(
+    _repo('library_identity_text_estimate'),
+    'photo_only',
+    'the turn-on estimate counts the still photos the library plate pass would read: it reads photos only',
+    'PHOTOS_WITH_VEHICLES_SQL',
+)
+_put(
     _repo('path_repair'),
     'photo_only',
     'the same-path repair lists still photos at one key: a video is refreshed by the metadata scan, never here',
