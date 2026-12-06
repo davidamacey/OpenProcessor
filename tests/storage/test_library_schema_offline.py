@@ -206,6 +206,9 @@ LATER_VALUES = {
         'video_transcript',
         # 0051: the graph build's analyser
         'graph',
+        # 0058: the library's plate reading (the boxes of vehicles, the reading of them)
+        'identity_text_boxes',
+        'identity_text_read',
     ),
     # 0037: a library's video-frame space
     ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),

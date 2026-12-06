@@ -12,7 +12,7 @@ the application role (not the table owner, ``NOBYPASSRLS``) and the vector role 
 login, no attribute, 15b section 8) with the owner's membership ``WITH SET`` so a migration can
 ``SET ROLE`` to it, and sets the per-role session limits.
 ``prepare_database`` runs as the superuser in the target database: the owner takes ``public``, the
-extensions ``pg_trgm``, ``btree_gin``, ``vector``, ``pg_stat_statements`` and ``unaccent`` are installed, and the schemas ``vec`` (owned by
+extensions ``pg_trgm``, ``btree_gin``, ``fuzzystrmatch``, ``vector``, ``pg_stat_statements`` and ``unaccent`` are installed, and the schemas ``vec`` (owned by
 the owner role) and ``txt`` (owned by the text-search role) are created. ``apply_grants`` runs as the
 owner after the schema is at head and re-applies the application role's rights, so a table a new
 revision adds is covered without a default-privilege rule, and gives the vector role its schema and
@@ -70,9 +70,9 @@ class BootstrapError(RuntimeError):
     """A step only the superuser can take cannot be taken: the database is not usable."""
 
 
-# All installed by ``prepare_database``. ``pg_trgm``, ``btree_gin``, ``pg_stat_statements`` and
-# ``unaccent`` ship with PostgreSQL (contrib; ``pg_trgm``, ``btree_gin`` and ``unaccent`` are "trusted";
-# ``pg_stat_statements`` collects only when the compose file preloads it). ``vchord`` (VectorChord, the
+# All installed by ``prepare_database``. ``pg_trgm``, ``btree_gin``, ``fuzzystrmatch``, ``pg_stat_statements``
+# and ``unaccent`` ship with PostgreSQL (contrib; ``pg_trgm``, ``btree_gin``, ``fuzzystrmatch`` and
+# ``unaccent`` are "trusted"; ``pg_stat_statements`` collects only when the compose file preloads it). ``vchord`` (VectorChord, the
 # ``vchordrq`` index of every vector table) and pgvector's ``vector`` type it requires ship in the
 # product's image (docker/postgres); ``CASCADE`` creates ``vector`` with it ("CASCADE also creates
 # pgvector's vector extension", https://vchord.pgsty.com/docs/vchord/getting-started/installation/).
@@ -87,6 +87,11 @@ STATS_SCHEMA = 'stats'
 _REQUIRED_EXTENSIONS = (
     ('pg_trgm', 'the text-search indexes', 'public'),
     ('btree_gin', 'the project-led text-search indexes', 'public'),
+    (
+        'fuzzystrmatch',
+        'the two-edit text search (levenshtein_less_equal of txt.near_folds)',
+        'public',
+    ),
     ('vchord', 'the per-space vector tables and their indexes', 'public'),
     ('pg_stat_statements', 'the per-statement statistics of the server', STATS_SCHEMA),
     ('unaccent', 'the accent-blind word search', 'public'),
@@ -262,9 +267,10 @@ def apply_grants(conn: Connection, settings: DatabaseSettings) -> None:
     _grant_text_search(conn, app)
 
 
-# The seven definer functions of ``txt``, which ``src/db/sql/txt_search.sql`` creates and a test
-# compares with this list. The application is granted these and nothing on the two tables: it reads and
-# writes the copies through the functions only (15b section 8).
+# The functions of ``txt``, which ``src/db/sql/txt_search.sql`` creates and a test compares with this list:
+# seven definer functions that read or write the copies, ``near_folds`` (the two-edit search) and the pure
+# helper ``deletion_keys`` they and the writer share. The application is granted these and nothing on the two
+# tables: it reads and writes the copies through the functions only (15b section 8).
 TEXT_FUNCTIONS = (
     'fragment_items(text, integer)',
     'word_items(text[], integer)',
@@ -273,6 +279,8 @@ TEXT_FUNCTIONS = (
     'line_text_has(bigint, text[])',
     'put_box_text(bigint[], text[])',
     'put_line_text(bigint[], text[])',
+    'deletion_keys(text, integer)',
+    'near_folds(text, integer, integer)',
 )
 
 

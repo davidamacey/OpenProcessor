@@ -201,11 +201,17 @@ class ShareChoices(LibraryResponse):
 class AlbumShareSettings(LibraryWire):
     """``PUT {L}/albums/{album_id}/share``: what every person of the album share is allowed."""
 
-    model_config = example(details='coarse', allow_download=True, comments_enabled=True)
+    model_config = example(
+        details='coarse', allow_download=True, comments_enabled=True, include_plate_text=False
+    )
 
     details: ShareDetails
     allow_download: bool
     comments_enabled: bool
+    include_plate_text: bool = Field(
+        default=False,
+        description='Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.',
+    )
 
 
 class Grant(LibraryResponse):
@@ -292,7 +298,12 @@ class AlbumShare(LibraryResponse):
         album_id=ALBUM_ID,
         shared=True,
         share_id=SHARE_ID,
-        settings={'details': 'coarse', 'allow_download': True, 'comments_enabled': True},
+        settings={
+            'details': 'coarse',
+            'allow_download': True,
+            'comments_enabled': True,
+            'include_plate_text': False,
+        },
         grants=[sample(Grant)],
         not_shared=sample(NotShared),
     )
@@ -324,6 +335,7 @@ class LinkCreate(LibraryWire):
         allow_upload=False,
         upload_max_files=None,
         upload_max_bytes=None,
+        include_plate_text=False,
     )
 
     target: LinkTarget
@@ -344,6 +356,10 @@ class LinkCreate(LibraryWire):
     expires_in_days: int = Field(default=30, ge=1, le=MAX_EXPIRY_DAYS)
     details: ShareDetails
     allow_download: bool = True
+    include_plate_text: bool = Field(
+        default=False,
+        description='Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.',
+    )
     allow_upload: bool = Field(default=False, description='Only for an `album` link.')
     upload_max_files: int | None = Field(
         default=None, ge=1, le=LINK_UPLOAD_FILES_MAX, description='Null takes the served default.'
@@ -379,6 +395,7 @@ class LinkEdit(LibraryWire):
     )
     details: ShareDetails | None = None
     allow_download: bool | None = None
+    include_plate_text: bool | None = None
     allow_upload: bool | None = None
     upload_max_files: int | None = Field(default=None, ge=1, le=LINK_UPLOAD_FILES_MAX)
     upload_max_bytes: int | None = Field(default=None, ge=1, le=LINK_UPLOAD_BYTES_MAX)
@@ -409,6 +426,7 @@ class ShareLink(LibraryResponse):
         details='coarse',
         allow_download=True,
         allow_upload=True,
+        include_plate_text=False,
         upload_max_files=200,
         upload_max_bytes=2 * 1024**3,
         uploaded_files=12,
@@ -429,6 +447,7 @@ class ShareLink(LibraryResponse):
     expires_at: str
     details: ShareDetails
     allow_download: bool
+    include_plate_text: bool
     allow_upload: bool
     upload_max_files: int | None = Field(description='Null when uploads are off.')
     upload_max_bytes: int | None = Field(description='Null when uploads are off.')
@@ -551,11 +570,17 @@ class LinkUploads(LibraryResponse):
 class PartnerCreate(LibraryWire):
     """``POST {L}/partners``: a read-only view of this library for one person."""
 
-    model_config = example(user_id=USER_ID, details='coarse', allow_download=True)
+    model_config = example(
+        user_id=USER_ID, details='coarse', allow_download=True, include_plate_text=False
+    )
 
     user_id: str
     details: ShareDetails
     allow_download: bool = True
+    include_plate_text: bool = Field(
+        default=False,
+        description='Show the plate text of the shared photos. Off by default: a share leaves plate text out unless its owner turns this on.',
+    )
 
 
 class PartnerEdit(LibraryWire):
@@ -565,6 +590,7 @@ class PartnerEdit(LibraryWire):
 
     details: ShareDetails | None = None
     allow_download: bool | None = None
+    include_plate_text: bool | None = None
 
     @model_validator(mode='after')
     def _something_changes(self) -> Self:
@@ -582,6 +608,7 @@ class PartnerShare(LibraryResponse):
         display_name='Alex',
         details='coarse',
         allow_download=True,
+        include_plate_text=False,
         created_at=ADDED_AT,
     )
 
@@ -590,6 +617,7 @@ class PartnerShare(LibraryResponse):
     display_name: str
     details: ShareDetails
     allow_download: bool
+    include_plate_text: bool
     created_at: str
 
 

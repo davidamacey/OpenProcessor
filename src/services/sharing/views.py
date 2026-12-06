@@ -9,7 +9,8 @@ photos, from the statement of S7. Every read runs in a read-only transaction. Ev
 under the share's own prefix (``base``, the route lane's ``<prefix>/shared/albums/<share_id>``,
 ``<prefix>/shared/partners/<partner_id>`` or ``<prefix>/s/<link_id>``): the owner's URLs never leave. A share
 answer has no text line, face box, favourite, pick, note or media kind, and a photo's date, place and camera
-facts are the details choice's, joined with the library's location policy (``src.domain.share_details``).
+facts are the details choice's, joined with the library's location policy (``src.domain.share_details``). A photo's
+plate text is served, in the detail only, when the share's owner turned plate text on for that share.
 """
 
 from __future__ import annotations
@@ -416,6 +417,9 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         place = await _place_words(session, key, level)
         people = await _linked_people(session, scope, key)
         liked = await _liked(session, scope, key)
+        readings = (
+            await share_reads.identity_texts(session, key) if scope.include_plate_text else []
+        )
     cameras = serves_camera(scope.details)
     return SharedPhotoDetail(
         **tile.model_dump(),
@@ -430,6 +434,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
             else None
         ),
         people=people,
+        identity_text=readings,
         can_download=scope.allow_download,
         can_comment=_can_comment(scope),
         liked_by_me=liked,

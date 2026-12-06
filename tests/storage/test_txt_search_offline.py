@@ -23,6 +23,9 @@ from src.db.migrations.schema_0011 import txt_search
 REVISION = 'src.db.migrations.versions.0011_storage_indexes'
 READERS = ('fragment_items', 'word_items', 'fuzzy_items', 'box_text_has', 'line_text_has')
 WRITERS = ('put_box_text', 'put_line_text')
+PURE = ('deletion_keys',)
+"""The one function that touches no table: it is not a definer function and binds no project."""
+DEFINERS = tuple(f.split('(')[0] for f in roles.TEXT_FUNCTIONS if not f.startswith(PURE))
 
 
 def _render(name: str) -> str:
@@ -64,12 +67,12 @@ def test_no_statement_binds_a_name_because_a_colon_in_a_body_is_not_a_parameter(
         assert not sa.text(statement).compile().params, statement[:80]
 
 
-def test_the_file_creates_the_seven_functions_of_the_role_list_and_no_other() -> None:
+def test_the_file_creates_the_functions_of_the_role_list_and_no_other() -> None:
     assert sorted(_functions()) == sorted(f.split('(')[0] for f in roles.TEXT_FUNCTIONS)
-    assert len(roles.TEXT_FUNCTIONS) == 7
+    assert len(roles.TEXT_FUNCTIONS) == 9
 
 
-@pytest.mark.parametrize('name', sorted(_functions()))
+@pytest.mark.parametrize('name', DEFINERS)
 def test_each_function_is_a_safe_security_definer(name: str) -> None:
     body = _functions()[name]
     assert 'SECURITY DEFINER' in body
@@ -80,7 +83,7 @@ def test_each_function_is_a_safe_security_definer(name: str) -> None:
     assert 'v_project uuid := public.op_bound_project_strict()' in body
 
 
-@pytest.mark.parametrize('name', sorted(_functions()))
+@pytest.mark.parametrize('name', DEFINERS)
 def test_every_statement_on_a_copy_carries_the_project_clause(name: str) -> None:
     # the one barrier inside a definer function (15b section 8, "How isolation holds"): a body that lost
     # a clause would read or write every project's rows
@@ -105,6 +108,36 @@ def test_a_writer_takes_only_items_of_the_bound_project_by_two_clauses(name: str
     assert 'RETURNS integer' in body
     assert 'public.items AS i ON i.item_key = u.k AND i.project_id = v_project' in body
     assert 'cardinality(q_item_keys) > 10000' in body
+
+
+def test_the_deletion_key_function_is_pure_and_the_two_edit_search_is_a_bound_definer() -> None:
+    keys = _functions()['deletion_keys']
+    assert 'IMMUTABLE' in keys
+    assert 'PARALLEL SAFE' in keys
+    assert 'SECURITY DEFINER' not in keys
+    assert 'txt.item_' not in keys, 'a pure function reads no table'
+    near = _functions()['near_folds']
+    assert 'RETURNS SETOF text' in near
+    # the GIN probe, then the exact distance on each token of a matching row (the keys only over-select)
+    assert 't.project_id = v_project AND t.del_keys && v_keys' in near
+    assert 'public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits' in near
+    assert 'q_max NOT BETWEEN 1 AND 10001' in near, 'the cap is the list cap plus one'
+    assert 'q_max_edits NOT BETWEEN 1 AND 2' in near
+
+
+def test_the_writer_keeps_the_keys_and_the_key_column_is_null_until_filled() -> None:
+    put = _functions()['put_box_text']
+    assert 'INSERT INTO txt.item_box_text AS t (item_key, project_id, folds, del_keys)' in put
+    assert 'txt.deletion_keys(u.f, 2)' in put
+    assert 'SET folds = EXCLUDED.folds, del_keys = EXCLUDED.del_keys' in put
+    table = next(s for s in txt_search.statements('tables') if 'txt.item_box_text (' in s)
+    assert re.search(r'del_keys text\[\]\s*\)', table), 'null means not yet filled (0058 backfill)'
+
+
+def test_the_key_index_leads_with_the_project_like_the_trigram_index() -> None:
+    index = next(s for s in txt_search.statements('indexes') if 'ix_item_box_text_del_keys' in s)
+    assert 'USING gin (project_id, del_keys)' in index
+    assert 'fastupdate = on, gin_pending_list_limit = 512' in index
 
 
 def test_the_functions_are_revoked_from_public_and_never_granted_here() -> None:

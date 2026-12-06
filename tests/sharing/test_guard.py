@@ -631,6 +631,32 @@ async def test_an_open_link_session_is_served_as_a_visitor_with_the_links_settin
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_a_link_and_an_album_share_carry_their_plate_text_switch_into_the_scope(
+    served: None, super_conn: Any
+) -> None:
+    lib = library(super_conn, 'guard-plate-switch')
+    link_id, _token, found = await _visit(super_conn, lib)
+    off = await _outcome(_link(link_id, found))
+    assert off.include_plate_text is False
+    super_conn.execute(
+        'UPDATE share_links SET include_plate_text = true WHERE link_key = %s',
+        (found.link.link_key,),
+    )
+    refreshed = await link_sessions.read(_token)
+    on = await _outcome(_link(link_id, refreshed))
+    assert on.include_plate_text is True
+    friend = person(super_conn)
+    grant(super_conn, lib, user=friend)
+    share_id = _share_id(super_conn, lib)
+    assert (await _outcome(_album(share_id, friend))).include_plate_text is False
+    super_conn.execute(
+        'UPDATE album_shares SET include_plate_text = true WHERE share_key = %s', (lib.share,)
+    )
+    assert (await _outcome(_album(share_id, friend))).include_plate_text is True
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_every_cause_of_not_yours_is_the_same_404_body_for_a_link(
     served: None, super_conn: Any
 ) -> None:

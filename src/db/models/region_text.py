@@ -19,7 +19,7 @@ from src.db.models.storage_common import fk_index_on
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
-RUN_TRIGGERS = ('region_pass', 'reread', 'vote')
+RUN_TRIGGERS = ('region_pass', 'reread', 'vote', 'library_pass')
 
 
 def _project_fk() -> ForeignKey:

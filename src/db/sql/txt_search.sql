@@ -1,13 +1,15 @@
--- The text-search copies of schema txt and their seven definer functions (15a section 2.6, 15b section 8,
--- revision 3.1). The one code copy of this SQL: migration 0011 runs the three parts below in order, and the
--- restore of 02c section 6 runs `tables`, then `functions`, then the refill, then `indexes`. A changed
--- function is an edit of this file plus a migration that runs the file again; no migration holds function
--- text of its own. Every statement is idempotent and needs only objects 0011 has made.
+-- The text-search copies of schema txt and their definer functions (15a section 2.6, 15b section 8,
+-- revision 3.1, and the two-edit search of the plate reading plan, section 2.6). The one code copy of this SQL:
+-- migration 0011 runs the three parts below in order, and the restore of 02c section 6 runs `tables`, then
+-- `functions`, then the refill, then `indexes`. A changed function is an edit of this file plus a migration
+-- that runs the file again (0058 did, for put_box_text and the two deletion-key functions); a migration holds
+-- function text of its own only to put an older body back on a downgrade. Every statement is idempotent and
+-- needs only objects 0011 has made.
 --
 -- Format: a line `-- part: <name>` starts a part; a line `-- next statement` separates the statements of a
 -- part (a function body holds semicolons, so the loader cannot split on them). Each part begins with
 -- SET ROLE op_text_owner and ends with RESET ROLE, so everything it creates is owned by that role. The role,
--- the schema txt and the extensions pg_trgm and btree_gin come from the bootstrap (src/db/roles.py); the
+-- the schema txt and the extensions pg_trgm, btree_gin and fuzzystrmatch come from the bootstrap (src/db/roles.py); the
 -- grants to the application role are roles.apply_grants's, because its name is configurable.
 --
 -- Bodies follow "Writing SECURITY DEFINER Functions Safely" (PostgreSQL 18, CREATE FUNCTION): search_path
@@ -20,7 +22,8 @@ SET ROLE op_text_owner;
 CREATE TABLE IF NOT EXISTS txt.item_box_text (
   item_key bigint PRIMARY KEY REFERENCES public.items(item_key) ON DELETE CASCADE,
   project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
-  folds text NOT NULL
+  folds text NOT NULL,
+  del_keys text[]
 );
 -- next statement
 CREATE TABLE IF NOT EXISTS txt.item_line_text (
@@ -57,6 +60,9 @@ CREATE INDEX IF NOT EXISTS ix_item_box_text_trgm ON txt.item_box_text
 -- next statement
 CREATE INDEX IF NOT EXISTS ix_item_line_text_trgm ON txt.item_line_text
   USING gin (project_id, words public.gin_trgm_ops) WITH (fastupdate = on, gin_pending_list_limit = 512);
+-- next statement
+CREATE INDEX IF NOT EXISTS ix_item_box_text_del_keys ON txt.item_box_text
+  USING gin (project_id, del_keys) WITH (fastupdate = on, gin_pending_list_limit = 512);
 -- next statement
 RESET ROLE;
 
@@ -127,6 +133,53 @@ BEGIN
                LIMIT q_max_items;
 END $f$;
 -- next statement
+CREATE OR REPLACE FUNCTION txt.deletion_keys(q_text text, q_max_edits integer) RETURNS text[]
+  LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $f$
+#variable_conflict error
+BEGIN
+  IF q_max_edits NOT BETWEEN 0 AND 2 THEN
+    RAISE EXCEPTION 'text_deletion_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  -- SymSpell's deletion neighbourhood: every string of one to twelve characters left when up to q_max_edits
+  -- characters are removed from a space-separated token (the token itself too). Two strings within that many
+  -- edits share a key, so an overlap of the arrays finds every candidate and levenshtein_less_equal rules out
+  -- the rest. A longer token is not keyed, and the empty string is never a key.
+  RETURN (SELECT coalesce(array_agg(DISTINCT v.k ORDER BY v.k), '{}'::text[])
+            FROM unnest(string_to_array(q_text, ' ')) AS w(tok)
+            CROSS JOIN LATERAL (
+              SELECT w.tok AS k
+              UNION ALL
+              SELECT substr(w.tok, 1, g.i - 1) || substr(w.tok, g.i + 1)
+                FROM generate_series(1, length(w.tok)) AS g(i) WHERE q_max_edits >= 1
+              UNION ALL
+              SELECT substr(w.tok, 1, g.i - 1) || substr(w.tok, g.i + 1, h.j - g.i - 1) || substr(w.tok, h.j + 1)
+                FROM generate_series(1, length(w.tok)) AS g(i)
+                CROSS JOIN generate_series(1, length(w.tok)) AS h(j) WHERE q_max_edits >= 2 AND h.j > g.i
+            ) AS v
+           WHERE length(w.tok) BETWEEN 1 AND 12 AND v.k <> '');
+END $f$;
+-- next statement
+CREATE OR REPLACE FUNCTION txt.near_folds(q_key text, q_max_edits integer, q_max integer) RETURNS SETOF text
+  LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE
+  SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan
+  SET gin_fuzzy_search_limit = 0 AS $f$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict(); v_keys text[];
+BEGIN
+  IF q_key IS NULL OR length(q_key) NOT BETWEEN 3 AND 12 OR strpos(q_key, ' ') > 0
+     OR q_max_edits IS NULL OR q_max_edits NOT BETWEEN 1 AND 2
+     OR q_max IS NULL OR q_max NOT BETWEEN 1 AND 10001 THEN
+    RAISE EXCEPTION 'text_near_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  v_keys := txt.deletion_keys(q_key, q_max_edits);
+  RETURN QUERY SELECT d.tok FROM
+                 (SELECT DISTINCT u.tok FROM txt.item_box_text AS t
+                    CROSS JOIN LATERAL unnest(string_to_array(t.folds, ' ')) AS u(tok)
+                   WHERE t.project_id = v_project AND t.del_keys && v_keys AND length(u.tok) <= 12
+                     AND public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits) AS d
+               LIMIT q_max;
+END $f$;
+-- next statement
 CREATE OR REPLACE FUNCTION txt.box_text_has(q_item_key bigint, q_frag text) RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE SET search_path = pg_catalog, pg_temp AS $f$
 #variable_conflict error
@@ -170,11 +223,11 @@ BEGIN
     (SELECT u.k FROM unnest(q_item_keys, q_folds) AS u(k, f)
        JOIN public.items AS i ON i.item_key = u.k AND i.project_id = v_project WHERE u.f IS NULL) AS d
   WHERE t.item_key = d.k AND t.project_id = v_project;
-  INSERT INTO txt.item_box_text AS t (item_key, project_id, folds)
-    SELECT u.k, v_project, u.f FROM unnest(q_item_keys, q_folds) AS u(k, f)
+  INSERT INTO txt.item_box_text AS t (item_key, project_id, folds, del_keys)
+    SELECT u.k, v_project, u.f, txt.deletion_keys(u.f, 2) FROM unnest(q_item_keys, q_folds) AS u(k, f)
       JOIN public.items AS i ON i.item_key = u.k AND i.project_id = v_project
      WHERE u.f IS NOT NULL ORDER BY u.k
-  ON CONFLICT (item_key) DO UPDATE SET folds = EXCLUDED.folds
+  ON CONFLICT (item_key) DO UPDATE SET folds = EXCLUDED.folds, del_keys = EXCLUDED.del_keys
     WHERE t.project_id = v_project AND t.folds IS DISTINCT FROM EXCLUDED.folds;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
@@ -205,6 +258,7 @@ END $f$;
 -- next statement
 REVOKE ALL ON FUNCTION txt.fragment_items(text, integer), txt.word_items(text[], integer),
   txt.fuzzy_items(text, real, integer), txt.box_text_has(bigint, text), txt.line_text_has(bigint, text[]),
-  txt.put_box_text(bigint[], text[]), txt.put_line_text(bigint[], text[]) FROM PUBLIC;
+  txt.put_box_text(bigint[], text[]), txt.put_line_text(bigint[], text[]),
+  txt.deletion_keys(text, integer), txt.near_folds(text, integer, integer) FROM PUBLIC;
 -- next statement
 RESET ROLE;

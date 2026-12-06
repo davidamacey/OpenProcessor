@@ -57,6 +57,7 @@ describe('ShareDialog', () => {
         details: 'coarse',
         allow_download: true,
         comments_enabled: false,
+        include_plate_text: false,
       }),
     );
   });

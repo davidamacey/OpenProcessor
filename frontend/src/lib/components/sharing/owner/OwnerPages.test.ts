@@ -133,6 +133,7 @@ describe('PartnersPage', () => {
         user_id: 'u5',
         details: 'coarse',
         allow_download: true,
+        include_plate_text: false,
       }),
     );
   });

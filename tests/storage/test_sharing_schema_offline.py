@@ -76,6 +76,11 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     ),
     'notification_prefs': ('user_key', 'kind', 'email', 'unsubscribe_hash'),
 }  # fmt: skip
+# 0058: a share carries no plate text unless its owner turns this on
+LATER_COLUMNS: dict[str, tuple[str, ...]] = dict.fromkeys(
+    ('album_shares', 'share_links', 'partner_shares'), ('include_plate_text',)
+)
+
 CREATION_ORDER = tuple(COLUMNS)
 PRIMARY_KEYS = {
     'user_groups': 'group_key', 'user_group_members': 'group_key, user_key',
@@ -148,7 +153,8 @@ def test_the_fifteen_tables_are_created_in_order_with_the_planned_columns_and_ke
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        planned = [*columns, *LATER_COLUMNS.get(table, ())]
+        assert [c.name for c in Base.metadata.tables[table].columns] == planned, table
 
 
 @pytest.mark.parametrize(

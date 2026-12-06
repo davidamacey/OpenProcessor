@@ -57,6 +57,7 @@ ROW = PartnerShare(
     display_name='Alex',
     details='coarse',
     allow_download=True,
+    include_plate_text=False,
     created_at='2026-12-03T09:30:00Z',
 )
 
@@ -685,6 +686,37 @@ async def test_the_choices_can_be_changed_and_the_partner_reads_the_new_ones(
         assert (scope.details, scope.allow_download, scope.role) == ('strip', False, PARTNER)
     listed = await _as(owner_key, world, partners.list_partners(world['project'], owner_key))
     assert [(p.partner_id, p.details) for p in listed.partners] == [(made.partner_id, 'strip')]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_partner_share_has_no_plate_text_until_its_owner_turns_the_switch_on(
+    world: dict[str, Any], served_real: None, super_conn: Any
+) -> None:
+    owner_key = _own(world, super_conn)
+    friend, friend_id = named(super_conn, 'Alex')
+    made = await _as(owner_key, world, _make(owner_key, world, str(friend_id), 'keep', True))
+    assert made.include_plate_text is False
+    async with guard.partner_binding(made.partner_id, user_key=friend, method='GET') as scope:
+        assert scope.include_plate_text is False
+    on = await _as(
+        owner_key,
+        world,
+        partners.edit_partner(
+            world['project'], owner_key, made.partner_id, PartnerEdit(include_plate_text=True)
+        ),
+    )
+    assert (on.include_plate_text, on.details, on.allow_download) == (True, 'keep', True)
+    async with guard.partner_binding(made.partner_id, user_key=friend, method='GET') as scope:
+        assert scope.include_plate_text is True
+    other = await _as(
+        owner_key,
+        world,
+        partners.edit_partner(
+            world['project'], owner_key, made.partner_id, PartnerEdit(allow_download=False)
+        ),
+    )
+    assert other.include_plate_text is True, 'an edit that does not send the switch leaves it'
 
 
 @pytest.mark.db

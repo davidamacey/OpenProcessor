@@ -318,6 +318,23 @@ async def liked_by_me(session: AsyncSession, share: int, photo: int) -> bool:
     )
 
 
+# --- the identity text of a photo (a share whose owner turned plate text on) --------------------------------
+# The text of the photo's boxes that were not rejected: ``items`` by its photo key, ``box_state`` by the unique
+# (item, box). The library's region text is its identity text (a library marks every region's text as such).
+IDENTITY_TEXTS_MAX: Final = 64
+_IDENTITY_TEXTS = text(
+    'SELECT bs.text FROM items it JOIN box_state bs ON bs.item_key = it.item_key '
+    "WHERE it.photo_key = :photo AND bs.text IS NOT NULL AND bs.state <> 'rejected' "
+    'ORDER BY bs.item_key, bs.ordinal LIMIT :cap'
+)
+
+
+async def identity_texts(session: AsyncSession, photo: int) -> list[str]:
+    """The photo's stored identity text, in reading order, at most :data:`IDENTITY_TEXTS_MAX` readings."""
+    rows = await session.execute(_IDENTITY_TEXTS, {'photo': photo, 'cap': IDENTITY_TEXTS_MAX})
+    return [str(r.text) for r in rows]
+
+
 # --- the name a photo came with ----------------------------------------------------------------------------
 _FILE_NAME = text('SELECT source_identifier, storage_key FROM photos WHERE photo_key = :key')
 

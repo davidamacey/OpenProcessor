@@ -223,6 +223,7 @@ class SharedPhotoDetail(SharedPhoto):
         exposure='1/250 s, f/8, ISO 100',
         file_name='IMG_0042.JPG',
         people=[sample(SharedPerson)],
+        identity_text=['ABC123'],
         can_download=True,
         can_comment=True,
         liked_by_me=False,
@@ -245,6 +246,13 @@ class SharedPhotoDetail(SharedPhoto):
     people: list[SharedPerson] = Field(
         default_factory=list,
         description='Only for a signed-in recipient: their own names of linked people.',
+    )
+    identity_text: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The photo's plate text (the readings of its text boxes), only when the share's owner turned "
+            'plate text on for this share.'
+        ),
     )
     can_download: bool
     can_comment: bool

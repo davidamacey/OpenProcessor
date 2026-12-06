@@ -180,6 +180,8 @@ LATER_VALUES = {
         'video_objects',
         'video_transcript',
         'graph',  # 0051: the graph build's analyser
+        'identity_text_boxes',  # 0058: the library's plate reading
+        'identity_text_read',
     ),
 }
 
@@ -187,6 +189,9 @@ LATER_VALUES = {
 # kinds, so 0051's three kinds are in its render (a fresh database ends at the same list through 0051)
 LATER_RENDERED = {
     ('entities', 'ck_entities_kind'): ('frequent_place', 'social_group', 'holiday'),
+    # 0058: the same for the plate line reader and the library pass (0020 reads the models' lists of both)
+    ('box_texts', 'ck_box_texts_reader'): ('line_reader',),
+    ('region_text_runs', 'ck_region_text_runs_trigger'): ('library_pass',),
 }
 
 

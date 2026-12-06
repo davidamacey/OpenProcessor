@@ -104,6 +104,7 @@ def _view(row: repo.LibraryPartner, picks: dict[int, directory.Pick]) -> Partner
         display_name=pick.display_name if pick else '',
         details=row.details,
         allow_download=row.allow_download,
+        include_plate_text=row.include_plate_text,
         created_at=iso_utc(row.created_at),
     )
 
@@ -144,6 +145,7 @@ async def create_partner(
             partner_user_key=partner,
             details=body.details,
             allow_download=body.allow_download,
+            include_plate_text=body.include_plate_text,
         )
         if made is None:
             raise _refused('partner_exists')
@@ -184,9 +186,20 @@ async def edit_partner(
             raise _refused('partner_not_found')
         details = found.details if body.details is None else body.details
         allow = found.allow_download if body.allow_download is None else body.allow_download
-        await repo.update_partner(session, found.partner_key, details=details, allow_download=allow)
+        plates = (
+            found.include_plate_text if body.include_plate_text is None else body.include_plate_text
+        )
+        await repo.update_partner(
+            session,
+            found.partner_key,
+            details=details,
+            allow_download=allow,
+            include_plate_text=plates,
+        )
     picks = await directory.picks_of({found.partner_user_key})
-    return _view(found._replace(details=details, allow_download=allow), picks)
+    return _view(
+        found._replace(details=details, allow_download=allow, include_plate_text=plates), picks
+    )
 
 
 async def revoke_partner(

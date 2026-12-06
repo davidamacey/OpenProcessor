@@ -74,7 +74,12 @@ export function albumShare(over: Partial<AlbumShare> = {}): AlbumShare {
     album_id: 'a1',
     shared: true,
     share_id: 's1',
-    settings: { details: 'coarse', allow_download: true, comments_enabled: true },
+    settings: {
+      details: 'coarse',
+      allow_download: true,
+      comments_enabled: true,
+      include_plate_text: false,
+    },
     grants: [],
     not_shared: {
       reasons: [],
@@ -99,6 +104,7 @@ export function shareLink(over: Partial<ShareLink> = {}): ShareLink {
     expires_at: '2026-12-31T09:30:00Z',
     details: 'coarse',
     allow_download: true,
+    include_plate_text: false,
     allow_upload: false,
     upload_max_files: null,
     upload_max_bytes: null,
@@ -128,6 +134,7 @@ export function partner(over: Partial<PartnerShare> = {}): PartnerShare {
     display_name: 'Alex',
     details: 'coarse',
     allow_download: true,
+    include_plate_text: false,
     created_at: '2026-12-01T09:30:00Z',
     ...over,
   };
