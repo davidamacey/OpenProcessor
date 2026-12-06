@@ -11,6 +11,9 @@
 [[ -n "${_CLI_CORE_SH_LOADED:-}" ]] && return 0
 _CLI_CORE_SH_LOADED=1
 
+# shellcheck source=cli_footprint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cli_footprint.sh"
+
 # =============================================================================
 # Model Management
 # =============================================================================
@@ -576,6 +579,12 @@ Model Commands:
 Configuration:
   profile [name]      Show/switch GPU profile
                       Options: minimal, small, standard, full
+  footprint [show]    Show the install's footprint (tiny, small or standard), its layout and the
+                      values in force
+  footprint set auto|tiny|small|standard
+                      Change the footprint: re-runs this install's installer, which checks the host
+                      against the footprint's floors (exit 4 below them, unless --force), rewrites
+                      its values in .env and restarts the services
 
 Testing:
   test [type]         Run tests
@@ -650,7 +659,7 @@ Maintenance:
 
 Deploy:
   sample coco [--full]  Fetch the public COCO sample (inside the API image)
-  config show           Print .env with every secret redacted
+  config show           Print the footprint, where files are kept and .env with every secret redacted
   gpu plan              Show the GPU placement from .env
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
   quarantine on|off|status
@@ -730,6 +739,7 @@ cmd_config() {
             [[ -f "$env_file" ]] || {
                 log_error "no .env at ${env_file}"; return 1
             }
+            _config_footprint_line
             _config_storage_line
             _config_upload_line
             # Redact every token/key/secret/password/credential/auth value, with or

@@ -66,6 +66,10 @@ host_sizing_defaults() {
         log_error "could not read the CPU count (nproc)"; return 1
     }
     env_set_default API_WORKERS "$workers"
+    # A home footprint takes its PostgreSQL memory from the footprint table (footprint.sh), not from the host.
+    case "${OP_FOOTPRINT:-standard}" in
+        tiny | small) return 0 ;;
+    esac
     pg="$(postgres_memory_for_host)" || {
         log_error "could not read the host memory (MemTotal)"; return 1
     }

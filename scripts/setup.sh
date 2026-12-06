@@ -69,6 +69,7 @@ SKIP_DOWNLOAD=false
 SKIP_START=false
 SELECTED_GPU=""
 FORCE_PROFILE=""
+FOOTPRINT_CHOICE=""
 # G-04: never clobber an existing .env on a shared host without an
 # explicit --force -- a re-run (or a second operator on the same
 # checkout) must not silently overwrite someone else's port/GPU choices.
@@ -95,6 +96,14 @@ parse_args() {
                 ;;
             --gpu=*)
                 SELECTED_GPU="${1#*=}"
+                shift
+                ;;
+            --footprint=*)
+                FOOTPRINT_CHOICE="${1#*=}"
+                footprint_valid "$FOOTPRINT_CHOICE" || {
+                    log_error "--footprint must be tiny, small or standard"; exit 2
+                }
+                OP_FOOTPRINT="$FOOTPRINT_CHOICE" # api_workers_for_host reads it
                 shift
                 ;;
             --skip-export)
@@ -143,6 +152,9 @@ Options:
   --yes, -y           Skip confirmation prompts (auto-accept defaults)
   --profile=NAME      Force GPU profile (minimal, small, standard, full)
   --gpu=ID            Use specific GPU ID (default: 0)
+  --footprint=NAME    tiny, small or standard: write that footprint's values (workers, memory, Triton
+                      preload) into a new .env; exits 4 when this host is below its floors.
+                      The installer (setup-openprocessor.sh) also takes auto and picks it from the host
   --skip-export       Skip TensorRT export (use existing models)
   --skip-download     Skip model download (use existing)
   --skip-start        Don't start services after setup
@@ -316,6 +328,14 @@ export_models_step() {
 
 generate_configs_step() {
     print_section "Generating Configuration"
+
+    if [[ -n "$FOOTPRINT_CHOICE" ]]; then
+        local why
+        why="$(footprint_fits "$FOOTPRINT_CHOICE" "$(host_memory_mb || echo 0)" "$(((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0})))")" || {
+            log_error "$why"
+            exit 4
+        }
+    fi
 
     # Generate Triton model configs
     export GPU_PROFILE="$SELECTED_PROFILE" # the host-side export reads it for the TensorRT build target

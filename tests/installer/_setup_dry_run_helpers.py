@@ -22,15 +22,14 @@ def dry(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
             PROJECT,
             '--version',
             RELEASE,
-            '--tiers',
-            tiers,
+            *(['--tiers', tiers] if tiers is not None else []),
             *extra,
         ],
         **env,
     )
 
 
-def configure(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
+def configure(shimmed: Shimmed, *extra: str, tiers: str | None = 'core', **env: str):
     """A real (non-dry) run that writes the install but starts nothing; the
     docker shim accepts the pulls/probe and records them."""
     shimmed.flag('allow_mutations')
@@ -44,8 +43,7 @@ def configure(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
             PROJECT,
             '--version',
             RELEASE,
-            '--tiers',
-            tiers,
+            *(['--tiers', tiers] if tiers is not None else []),
             *extra,
         ],
         **env,

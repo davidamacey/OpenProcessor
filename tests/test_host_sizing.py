@@ -175,3 +175,29 @@ def test_the_installer_sizes_postgres_from_the_host_keeping_user_values() -> Non
     assert 'OP_PG_MEM_LIMIT=4096m' in lines
     assert 'OP_PG_SHARED_BUFFERS=1024MB' in lines
     assert 'OP_PG_WORK_MEM=16MB' in lines
+
+
+def test_config_sh_writes_the_footprint_values_into_a_new_env(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    result = _generate(
+        proj,
+        'GPU_VRAM_MB=4096 GPU_VRAM_USED_MB=600; generate_env_file micro 0',
+        OP_NPROC='12',
+        OP_FOOTPRINT='tiny',
+        FOOTPRINT_CHOICE='tiny',
+    )
+    assert result.returncode == 0, result.stderr
+    env = (proj / '.env').read_text()
+    assert re.search(r'^OP_FOOTPRINT=tiny$', env, re.MULTILINE)
+    assert re.search(r'^API_WORKERS=1$', env, re.MULTILINE)
+    assert re.search(r'^OP_PG_SHARED_BUFFERS=256MB$', env, re.MULTILINE)
+    assert re.search(
+        r'^OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder$', env, re.MULTILINE
+    )
+
+
+def test_config_sh_without_a_footprint_writes_none(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    result = _generate(proj, 'generate_env_file standard 0', OP_NPROC='12')
+    assert result.returncode == 0, result.stderr
+    assert not re.search(r'^OP_FOOTPRINT=', (proj / '.env').read_text(), re.MULTILINE)

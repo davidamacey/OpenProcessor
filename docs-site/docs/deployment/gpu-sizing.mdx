@@ -15,6 +15,23 @@ title: Deployment and GPU sizing
 | Storage | SSD for the database, search and queue data (`OP_DATA_DIR`) | NVMe SSD for image storage and the data |
 | Software | Docker with the NVIDIA Container Toolkit | |
 
+## Footprint
+
+The installer also chooses a **footprint**, the host-wide size of the install: `tiny`, `small` or `standard`
+(`--footprint auto|tiny|small|standard`, default `auto`). It reads the RAM Docker gets and the free VRAM of the
+Triton card and picks the largest footprint the host holds; it exits with code 4 and names the short resource when
+even `tiny` does not fit.
+
+| Footprint | RAM for Docker | Free VRAM | GPU profile | Layout |
+|---|---|---|---|---|
+| `tiny` | 7 GiB | 3.2 GiB | `micro` | two merged workers, models loaded on demand, staged ingest |
+| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GB free), `small` (12 GB or more) | two merged workers, models loaded on demand |
+| `standard` | 28 GiB | 8 GiB | by the free VRAM, below | one container per queue |
+
+A bigger card does not raise the profile of `tiny` or `small`: the RAM is the limit. `./openprocessor footprint`
+shows the choice and `./openprocessor footprint set` changes it. The numbers are proposals until the measurement
+wave. Details: [Footprint](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#footprint-tiny-small-or-standard).
+
 ## GPU profiles
 
 A profile (`micro`, `minimal`, `small`, `standard` or `full`) is a set of **Triton model settings**. It

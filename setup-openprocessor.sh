@@ -41,6 +41,9 @@
 #                                    from NVIDIA's image; unattended runs leave the tier off without it
 #   OP_GPU_PLAN / --gpu-plan         triton=1,segmenter=0,vlm=2,trainer=0,video=0 (triton=0+2: PE encoder on both)
 #   GPU_PROFILE / --profile          minimal|small|standard|full
+#   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
+#                                    (default auto on a fresh install: the largest the RAM and the free VRAM
+#                                    of the Triton card hold; a re-run keeps the installed one)
 #   OP_VLM_URL / --vlm-remote, OP_VLM_MODEL / --vlm-model,
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
@@ -960,8 +963,11 @@ __op_define() {
         fi
     }
 
+    # micro is the tiny footprint's profile: its planned peak is the footprint's free-VRAM floor
+    # (footprint.sh MIN_FREE_VRAM_MIB of tiny, 3277 MiB) in whole GB; tests/installer/test_footprint_plan.py keeps them equal.
     _triton_need_gb() {
         case "$1" in
+            micro) echo 3 ;;
             minimal) echo 8 ;;
             small) echo 10 ;;
             full) echo 17 ;;
@@ -1090,6 +1096,10 @@ __op_define() {
     # recommend_plan GPUS TIERS [force=0|1] [vlm_id=ID] [gpu_plan=k=v,...]
     #                [profile=NAME] [remote=0|1] [crop_size=224|336]
     #                [encoder=pe|mobileclip|both] [active=pe|mobileclip]
+    #                [footprint=tiny|small|standard]
+    # footprint=: a home footprint (tiny, small) replaces the 8 GB card floor with its own free-VRAM floor
+    # (scripts/lib/footprint.sh, MIN_FREE_VRAM_MIB) and caps the GPU profile at the one its table allows
+    # (footprint_gpu_profile); standard and no footprint leave every rule as it is. Needs footprint.sh sourced.
     # GPUS: "index total_mib used_mib" lines. TIERS: requested closure
     # (space-separated) or "" to recommend. Pure: reads only the VLM catalog.
     # Prints key=value lines; every key at most once, "warn=" may repeat.
@@ -1097,9 +1107,10 @@ __op_define() {
     recommend_plan() {
         local gpus="$1" req_tiers="$2"
         shift 2
-        local force=0 vlm_id="" gpu_plan="" profile_ovr="" remote=0 crop_size="" enc_sets="" enc_active="" kv
+        local force=0 vlm_id="" gpu_plan="" profile_ovr="" remote=0 crop_size="" enc_sets="" enc_active="" kv foot=""
         for kv in "$@"; do
             case "$kv" in
+                footprint=*) foot="${kv#footprint=}" ;;
                 encoder=*) enc_sets="${kv#encoder=}" ;;
                 active=*) enc_active="${kv#active=}" ;;
                 force=*) force="${kv#force=}" ;;
@@ -1115,7 +1126,20 @@ __op_define() {
                 _plan_refuse 0 "PE_CROP_SIZE must be 224 or 336, got '${crop_size}'"; return 1
             }
 
-        local -a ids=() tot=() free=() warns=()
+        local home=0 floor_mib=8192 floor_gb=8
+        case "$foot" in
+            tiny | small)
+                home=1
+                floor_mib="$(footprint_value "$foot" MIN_FREE_VRAM_MIB)"
+                floor_gb=$(((floor_mib + 1023) / 1024))
+                ;;
+            "" | standard) ;;
+            *)
+                _plan_refuse 0 "unknown footprint '${foot}'"; return 1
+                ;;
+        esac
+
+        local -a ids=() tot=() free=() free_mib=() warns=()
         local -A pos=()
         local i t u n=0
         while read -r i t u; do
@@ -1123,6 +1147,7 @@ __op_define() {
             ids+=("$i")
             tot+=($(((t + 512) / 1024)))
             free+=($(((t - u) / 1024)))
+            free_mib+=($((t - u)))
             pos["$i"]=$n
             if ((t > 0 && u * 100 / t > 10)); then
                 warns+=("GPU ${i}: $((u * 100 / t))% of its VRAM is already in use by other processes")
@@ -1134,7 +1159,7 @@ __op_define() {
         local -a pe_extra=()
         local -a usable=()
         for ((i = 0; i < n; i++)); do
-            if ((free[i] >= 8)); then usable+=("$i"); fi
+            if ((free_mib[i] >= floor_mib)); then usable+=("$i"); fi
         done
 
         if ((n == 0)); then
@@ -1147,10 +1172,14 @@ __op_define() {
                 local best=0
                 for ((i = 1; i < n; i++)); do ((free[i] > free[best])) && best=$i; done
                 usable=("$best")
-                warns+=("no GPU has 8 GB free; --force installs core with GPU_PROFILE=minimal anyway")
+                warns+=("no GPU has ${floor_gb} GB free; --force installs core with GPU_PROFILE=minimal anyway")
             else
                 echo "gpu_count=${n}"
-                echo "refuse=no GPU has at least 8 GB of free VRAM (the core tier's floor); use --force to try anyway"
+                if ((home)); then
+                    echo "refuse=no GPU has the $(_footprint_gib "$floor_mib") GiB of free VRAM the ${foot} footprint needs; use --force to try anyway"
+                else
+                    echo "refuse=no GPU has at least 8 GB of free VRAM (the core tier's floor); use --force to try anyway"
+                fi
                 for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                 return 1
             fi
@@ -1272,6 +1301,23 @@ __op_define() {
             done
             single=0
             if ((tri == vlm && vlm == seg)); then single=1; fi
+        fi
+        if ((home)); then
+            # The footprint caps the profile: a bigger card does not raise it (plan section 4).
+            local fp_gb=$((free_mib[tri] / 1024)) fp_profile
+            ((fp_gb < 8 && free_mib[tri] >= floor_mib)) && [[ "$foot" == small ]] && fp_gb=8
+            if fp_profile="$(footprint_gpu_profile "$foot" "$fp_gb")"; then
+                profile="$fp_profile"
+            elif [[ "$force" == 1 ]]; then
+                profile=minimal
+                warns+=("the ${foot} footprint has no profile for a card with ${fp_gb} GB free; --force uses GPU_PROFILE=minimal")
+            else
+                echo "gpu_count=${n}"
+                echo "TRITON_GPU_ID=${ids[tri]}"
+                echo "refuse=the ${foot} footprint has no GPU profile for a card with ${fp_gb} GB free (use --force to try anyway)"
+                for kv in "${warns[@]}"; do echo "warn=${kv}"; done
+                return 1
+            fi
         fi
         [[ -n "$profile_ovr" ]] && profile="$profile_ovr"
 
@@ -1520,6 +1566,10 @@ __op_define() {
         echo "OP_TRAIN_DEFAULT_GPUS=${ids[trn]}"
         echo "OP_GPU_ALLOWED_IDS=${allowed_ids}"
         echo "GPU_PROFILE=${profile}"
+        if [[ -n "$foot" ]]; then
+            echo "FOOTPRINT=${foot}"
+            echo "footprint_free_gb=$((free_mib[tri] / 1024))"
+        fi
         local fe_region fe_pool fe_budget fe_lanes fe_workers
         read -r fe_region fe_pool fe_budget fe_lanes fe_workers <<< "$(_frame_engine_sizes_for_profile "$profile")"
         echo "OP_FRAME_ENGINE_REGION_MIB=${fe_region}"
@@ -1982,6 +2032,124 @@ __op_define() {
     }
 
     # --- The library's image encoder: the request, the sets built, the licence consent ---
+
+    # --- Footprint: tiny | small | standard (plan section 7; the table is scripts/lib/footprint.sh) ---
+
+    # footprint_host_free_mib GPUS -> free MiB of the card Triton will use: the first card of
+    # --gpu-plan triton=, else the card with the most free memory.
+    footprint_host_free_mib() {
+        local gpus="$1" want="" id total used free best=0 named=""
+        if [[ "${OP_GPU_PLAN:-}" =~ (^|,)triton=([0-9]+) ]]; then want="${BASH_REMATCH[2]}"; fi
+        while read -r id total used; do
+            [[ -n "${id:-}" ]] || continue
+            free=$((total - used))
+            ((free > best)) && best=$free
+            [[ "$id" == "$want" ]] && named=$free
+        done <<< "$gpus"
+        echo "${named:-$best}"
+    }
+
+    # footprint_wsl_hint FOOTPRINT: under WSL2 the RAM Docker sees is the VM's limit, not the laptop's;
+    # print the .wslconfig lines that give the VM what the footprint needs.
+    footprint_wsl_hint() {
+        grep -qi microsoft "${OP_PROC_VERSION:-/proc/version}" 2> /dev/null || return 0
+        log_warn "this is a WSL2 VM, and Docker gets the VM memory, not the laptop memory. In %USERPROFILE%\\.wslconfig under [wsl2] set memory=$((($(footprint_value "$1" MIN_RAM_MIB) + 1023) / 1024))GB, then run 'wsl --shutdown' and install again"
+    }
+
+    # footprint_refuse WHY FOOTPRINT: the refusal of a host below a footprint's floors: exit 4, like a GPU plan.
+    footprint_refuse() {
+        log_error "$1"
+        footprint_wsl_hint "$2"
+        die "install refused (pass --force to install anyway)" "$EXIT_GPU"
+    }
+
+    # resolve_footprint GPUS EXISTING: FOOTPRINT, FOOTPRINT_CHANGED and FOOTPRINT_FREE_MIB. The order is the
+    # flag (or OP_FOOTPRINT), else the installed one, else standard for an install made before footprints
+    # existed, else `auto` on a fresh install. An explicit choice below the footprint's floors is refused
+    # unless --force; standard's card floor is the plan's own 8 GB rule, so only its RAM is checked here.
+    resolve_footprint() {
+        local gpus="$1" existing="$2" installed requested ram why vram
+        installed="$(read_env_var "$ENV_FILE" OP_FOOTPRINT || true)"
+        if [[ -n "$installed" ]] && ! footprint_valid "$installed"; then
+            die "OP_FOOTPRINT=${installed} in ${ENV_FILE} is not tiny, small or standard" "$EXIT_USAGE"
+        fi
+        requested="$FOOTPRINT_FLAG"
+        [[ "$requested" != auto ]] || requested=""
+        ram="$(host_memory_mb)" || die "could not read the host memory to choose a footprint"
+        FOOTPRINT_FREE_MIB="$(footprint_host_free_mib "$gpus")"
+        FOOTPRINT_CHANGED=0
+        if [[ -n "$requested" ]]; then
+            FOOTPRINT="$requested"
+            # An install made before footprints existed is a standard one.
+            if ((existing)) && [[ "${installed:-standard}" != "$requested" ]]; then FOOTPRINT_CHANGED=1; fi
+            if [[ "$OP_FORCE" != 1 ]]; then
+                vram="$FOOTPRINT_FREE_MIB"
+                [[ "$FOOTPRINT" != standard ]] || vram="$(footprint_value standard MIN_FREE_VRAM_MIB)"
+                why="$(footprint_fits "$FOOTPRINT" "$ram" "$vram")" || footprint_refuse "$why" "$FOOTPRINT"
+            fi
+        elif [[ -n "$installed" ]]; then
+            FOOTPRINT="$installed"
+            log_info "keeping the installed footprint: ${FOOTPRINT} (pass --footprint to change it)"
+        elif ((existing)); then
+            FOOTPRINT=standard
+        else
+            if ! FOOTPRINT="$(footprint_auto "$ram" "$FOOTPRINT_FREE_MIB")"; then
+                why="$(footprint_fits tiny "$ram" "$FOOTPRINT_FREE_MIB" || true)"
+                if [[ "$OP_FORCE" != 1 ]]; then
+                    footprint_refuse "no footprint fits this host: ${why:-the host memory could not be read}" tiny
+                fi
+                FOOTPRINT=tiny
+            fi
+            log_info "footprint auto: ${FOOTPRINT} ($(_footprint_gib "$ram") GiB RAM for Docker, $(_footprint_gib "$FOOTPRINT_FREE_MIB") GiB free VRAM on the Triton card; --footprint changes it)"
+        fi
+        case "$FOOTPRINT" in
+            tiny | small)
+                if [[ -n "${OP_GPU_ARBITER_CONTAINERS:-}$(read_env_var "$ENV_FILE" OP_GPU_ARBITER_CONTAINERS || true)" ]]; then
+                    die "OP_GPU_ARBITER_CONTAINERS is set and the ${FOOTPRINT} footprint uses the home GPU sequencer: the API would refuse to start. Remove OP_GPU_ARBITER_CONTAINERS and docker-compose.gpu-arbiter.yml, or choose --footprint standard" "$EXIT_GPU"
+                fi
+                ;;
+        esac
+        # The footprint's own worker cap sizes API_WORKERS (host_sizing.sh reads OP_FOOTPRINT).
+        OP_FOOTPRINT="$FOOTPRINT"
+    }
+
+    # write_footprint_env: OP_FOOTPRINT, and the footprint's values with env_set_default, so a value the user
+    # edited stays and one the installer wrote for the footprint before is replaced. Back on standard, only
+    # what a home footprint set is reset (to the compose defaults of the `standard` column); the PostgreSQL
+    # memory and API_WORKERS are sized from the host by host_sizing_defaults, which runs next.
+    write_footprint_env() {
+        local line key cell
+        env_set OP_FOOTPRINT "$FOOTPRINT"
+        if [[ "$FOOTPRINT" == standard ]]; then
+            for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_TRITON_PRELOAD; do
+                [[ -n "$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)" ]] || continue
+                cell="$(footprint_value standard "$key" 2> /dev/null || true)"
+                env_set_default "$key" "$cell"
+            done
+            return 0
+        fi
+        while IFS= read -r line; do
+            key="${line%%=*}"
+            [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
+        done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))")
+    }
+
+    # footprint_plan_line PLAN: the "  FOOT ..." line of the printed plan; nothing when the plan has no footprint.
+    footprint_plan_line() {
+        local plan="$1" name workers
+        name="$(plan_get "$plan" FOOTPRINT)"
+        [[ -n "$name" ]] || return 0
+        workers="$(footprint_api_workers "$name" || echo '?')"
+        case "$name" in
+            standard) printf '  FOOT standard: one container per queue, API up to %s workers\n' "$workers" ;;
+            *)
+                printf '  FOOT %s: home layout (worker %s + fast %s), API %s workers, Triton preload %s models, idle unload %s s\n' \
+                    "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
+                    "$workers" "$(footprint_preload "$name" "$(plan_get "$plan" footprint_free_gb)" | tr ',' '\n' | grep -c .)" \
+                    "$(footprint_value "$name" OP_TRITON_IDLE_UNLOAD_S)"
+                ;;
+        esac
+    }
 
     # encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the
     # same one, else both (an encoder's models stay exported and loaded once built).
@@ -2637,6 +2805,7 @@ WORDS
             echo "  \"install_dir\": $(_json_str "$OP_REAL_DIR"),"
             echo "  \"installed_at\": $(_json_str "${INSTALLED_AT:-}"),"
             echo "  \"updated_at\": $(_json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"),"
+            echo "  \"footprint\": $(_json_str "${FOOTPRINT:-}"),"
             echo "  \"tiers\": $(_json_str "${SELECTED_TIERS:-}"),"
             echo "  \"encoders\": $(_json_str "${ENCODER_SETS_INSTALLED:-$(state_get encoders || true)}"),"
             echo "  \"with_monitoring\": $(_json_str "${OP_WITH_MONITORING:-0}"),"
@@ -3108,6 +3277,12 @@ Usage: setup-openprocessor.sh [options]
   --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0,video=0
                           (triton=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|full (Triton instance profile)
+  --footprint auto|tiny|small|standard
+                          how much of the host the install uses: tiny is a laptop (7 GiB RAM for Docker,
+                          3.2 GiB free VRAM), small a homelab (14 GiB, 7 GiB), standard a workstation
+                          (28 GiB, 8 GiB). auto, the default on a fresh install, picks the largest the host
+                          holds; a re-run keeps the installed one. Below its floors the install exits 4
+                          unless --force. Written as OP_FOOTPRINT
   --encoder pe|mobileclip|both
                           the library's image encoder (OP_CORE_ENCODER): pe is PE-Core L/14-336 (Apache-2.0,
                           the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research license,
@@ -3193,6 +3368,7 @@ EOF
         OP_GPU_PLAN="${OP_GPU_PLAN:-}"
         OP_ACCEPT_DEEPSTREAM_LICENCE="${OP_ACCEPT_DEEPSTREAM_LICENCE:-0}"
         GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
+        FOOTPRINT_FLAG="${OP_FOOTPRINT:-}"
         ENCODER_FLAG=""
         SERVE_FLAG=""
         STORAGE_FLAG=""
@@ -3277,6 +3453,10 @@ EOF
                 --profile)
                     need_arg "$@"
                     GPU_PROFILE_FLAG="$2"; shift 2
+                    ;;
+                --footprint)
+                    need_arg "$@"
+                    FOOTPRINT_FLAG="$2"; shift 2
                     ;;
                 --encoder)
                     need_arg "$@"
@@ -3469,6 +3649,9 @@ EOF
         if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|full)$ ]]; then
             die "--profile must be minimal, small, standard or full" "$EXIT_USAGE"
         fi
+        if [[ -n "$FOOTPRINT_FLAG" && ! "$FOOTPRINT_FLAG" =~ ^(auto|tiny|small|standard)$ ]]; then
+            die "--footprint must be auto, tiny, small or standard" "$EXIT_USAGE"
+        fi
         if [[ -n "$ENCODER_FLAG" && ! "$ENCODER_FLAG" =~ ^(pe|mobileclip|both)$ ]]; then
             die "--encoder must be pe, mobileclip or both" "$EXIT_USAGE"
         fi
@@ -3630,6 +3813,7 @@ EOF
         done
         if [[ -z "$refused" ]]; then
             gpu_plan_memory_lines "$plan"
+            footprint_plan_line "$plan"
             gpu_enc_line "$plan"
             gpu_plan_off_line "$plan"
         fi
@@ -3699,24 +3883,27 @@ EOF
     # from the plan's own values (its tiers, SEGMENTER_GPU_ID, VLM_CATALOG_ID, ENCODER_SETS); a refused
     # plan has no tiers and prints nothing. OCR is installed on every profile, so it is never named here.
     gpu_plan_off_line() {
-        local plan="$1" tiers off=()
+        local plan="$1" tiers off=() why="tier off"
         tiers="$(plan_get "$plan" tiers)"
         [[ -n "$tiers" ]] || return 0
+        case "$(plan_get "$plan" FOOTPRINT)" in
+            tiny | small) why="not in the $(plan_get "$plan" FOOTPRINT) footprint's tiers" ;;
+        esac
         # shellcheck disable=SC2034  # read by _has_tier
         local SELECTED_TIERS="${tiers//,/ }"
         _plan_installs_pe "$plan" || off+=("pe (library encoder $(plan_get "$plan" ENCODER), curation off)")
-        _has_tier curation || off+=("curation (tier off)")
+        _has_tier curation || off+=("curation (${why})")
         if ! _has_tier segmenter; then
-            off+=("segmenter (tier off)")
+            off+=("segmenter (${why})")
         elif [[ -z "$(plan_get "$plan" SEGMENTER_GPU_ID)" ]]; then
             off+=("segmenter (no room)")
         fi
         if ! _has_tier vlm; then
-            off+=("vlm (tier off)")
+            off+=("vlm (${why})")
         elif [[ -z "$(plan_get "$plan" VLM_CATALOG_ID)" ]]; then
             off+=("local VLM (no room)")
         fi
-        _has_tier trainer || off+=("trainer (tier off)")
+        _has_tier trainer || off+=("trainer (${why})")
         local joined="" item
         for item in "${off[@]}"; do joined+="${joined:+, }${item}"; done
         printf '  OFF  %s\n' "${joined:-nothing}"
@@ -4058,6 +4245,10 @@ EOF
             log_error "Triton needs an NVIDIA GPU and the NVIDIA container runtime; install on a host that has both."
             exit "$EXIT_GPU"
         fi
+        resolve_footprint "$gpus" "$existing"
+        if [[ -z "$OP_TIERS" ]] && ((! existing)); then
+            OP_TIERS="$(footprint_value "$FOOTPRINT" OP_DEFAULT_TIERS)"
+        fi
         if [[ -n "$OP_TIERS" ]]; then
             tiers_validate "$OP_TIERS" || exit "$EXIT_USAGE"
             tiers_arg="$(tiers_close_dependencies "$OP_TIERS")"
@@ -4068,7 +4259,7 @@ EOF
         local remote=0
         [[ -n "$OP_VLM_URL" ]] && remote=1
         resolve_encoder_request
-        local -a plan_args=("force=${OP_FORCE}" "vlm_id=${OP_VLM_CATALOG_ID}" "gpu_plan=${OP_GPU_PLAN}" "profile=${GPU_PROFILE_FLAG}" "remote=${remote}" "crop_size=$(crop_size_setting)" "encoder=${ENC_REQUEST}" "active=${ENC_ACTIVE}")
+        local -a plan_args=("force=${OP_FORCE}" "vlm_id=${OP_VLM_CATALOG_ID}" "gpu_plan=${OP_GPU_PLAN}" "profile=${GPU_PROFILE_FLAG}" "remote=${remote}" "crop_size=$(crop_size_setting)" "encoder=${ENC_REQUEST}" "active=${ENC_ACTIVE}" "footprint=${FOOTPRINT}")
         if ! plan="$(recommend_plan "$gpus" "$tiers_arg" "${plan_args[@]}")"; then
             print_gpu_plan "$plan"
             die "GPU plan refused: $(plan_get "$plan" refuse)" "$EXIT_GPU"
@@ -4113,7 +4304,7 @@ EOF
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS SEGMENTER_INSTANCES; do
             val="$(plan_get "$plan" "$key")"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)
-            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" ]] \
+            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! ("$FOOTPRINT_CHANGED" == 1 && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
                 || [[ "$key" == SEGMENTER_* && "$OP_GPU_PLAN" != *segmenter=* && " $(tiers_close_dependencies "$(plan_get "$plan" tiers)") " != *" segmenter "* ]]; }; then
                 continue
             fi
@@ -4215,6 +4406,7 @@ EOF
             env_set OP_VIDEO_ANALYSE on
             env_set_default OP_VIDEO_ENGINE_URLS video-engine-0:50051
         fi
+        write_footprint_env
         host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
         if [[ -n "$OP_SOURCE_ROOT_HOST" ]]; then
             [[ -d "$OP_SOURCE_ROOT_HOST" ]] || log_warn "--source-root ${OP_SOURCE_ROOT_HOST} is not a directory yet; the API reads photos from it once it exists"
