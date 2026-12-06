@@ -84,6 +84,8 @@ resolve_project() {
         fi
         if [[ "$from_dir" != "$PROJECT_DIR" ]]; then
             log_error ".install/state.json belongs to ${from_dir:-another dir}, not ${PROJECT_DIR}"
+            [[ -n "$from_dir" && ! -e "$from_dir/.install/state.json" ]] \
+                && log_error "that directory no longer holds an install: if this one was moved, adopt it: ./setup-openprocessor.sh --dir ${PROJECT_DIR} --adopt-moved-install"
             exit 3
         fi
     fi

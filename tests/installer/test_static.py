@@ -195,6 +195,7 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/source_roots.sh"',
         'source "${OP_DIR}/scripts/lib/setup_access.sh"',
         'source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"',
+        'source "${OP_DIR}/scripts/lib/transcribe.sh"',
         # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR
         'source "${dir}/scripts/lib/compose_files.sh"',
     }
