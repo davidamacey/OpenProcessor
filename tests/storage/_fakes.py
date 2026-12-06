@@ -3,6 +3,7 @@ the repositories read the SQL they send, not a database's answer."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.dialects import postgresql
@@ -33,6 +34,13 @@ class FakeSession:
     def __init__(self, *answers: FakeResult) -> None:
         self.calls: list[tuple[Any, Any]] = []
         self._answers = list(answers)
+        self.sync_session = SimpleNamespace(info={})
+        self._engine = SimpleNamespace(
+            url=SimpleNamespace(render_as_string=lambda hide_password=True: 'fake-database')
+        )
+
+    def get_bind(self) -> Any:
+        return SimpleNamespace(engine=self._engine)
 
     async def execute(self, statement: Any, params: Any = None) -> FakeResult:
         self.calls.append((statement, params))
