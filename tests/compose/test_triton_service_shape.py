@@ -102,6 +102,12 @@ def test_the_generated_overlay_renders_with_the_base_file(tmp_path: Path) -> Non
     assert second['cpuset'] == '12-23,36-47'
     assert 'ports' not in second
     assert second['command'] == services['triton-server']['command']
+    # extends carries the preload list and the start script's flags to every per-card server
+    assert second['command'][0] == '/opt/openprocessor/start.sh'
+    assert (
+        second['environment']['OP_TRITON_PRELOAD']
+        == services['triton-server']['environment']['OP_TRITON_PRELOAD']
+    )
     assert second['deploy']['resources']['reservations']['devices'][0]['device_ids'] == ['2']
 
 

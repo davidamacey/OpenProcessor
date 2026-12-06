@@ -250,6 +250,21 @@ def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
     assert [m['name'] for m in models['not_ready']] == ['a']
 
 
+def test_ready_lists_the_models_that_only_have_to_be_loadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With on-demand loading the body names the models the stack loads on first use, so a waiter
+    does not count them as models that are still loading."""
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,pe_image_encoder,pe_crop_encoder')
+    _patch_probes(monkeypatch, triton=(True, 'is_server_live OK'))
+    models = client.get('/ready').json()['services']['models']
+    assert models['loadable'] == ['b']
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'false')
+    assert client.get('/ready').json()['services']['models']['loadable'] == []
+
+
 def test_live_and_root_stay_200_when_a_model_is_not_ready(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

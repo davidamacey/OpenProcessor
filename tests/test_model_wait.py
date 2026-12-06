@@ -293,3 +293,72 @@ async def test_the_503_stays_plain_when_the_models_are_ready(
     response = await engine_unavailable_response(_Request(), EngineUnavailableError('x'))  # type: ignore[arg-type]
     assert b'models' not in response.body
     assert b'temporarily unavailable' in response.body
+
+
+# ---- on-demand models: an unloaded one is loaded, never waited for ----
+
+
+class Loader:
+    """Stands in for the model load: records the names it was asked for."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.loaded: list[tuple[str, ...]] = []
+        self.error = error
+
+    async def __call__(self, names: Any) -> None:
+        self.loaded.append(tuple(names))
+        if self.error is not None:
+            raise self.error
+
+
+UNLOADED = ModelsState(7, (), unloaded=('pe_crop_encoder',))
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_on_demand_model_is_loaded_not_waited_for() -> None:
+    work, reporter, clock, loader = Work(failures=1), Reporter(), Clock(), Loader()
+    states = States(UNLOADED)
+    assert await run(work, states, reporter, clock, load=loader) == 'done'
+    assert loader.loaded == [('pe_crop_encoder',)]
+    assert (work.calls, clock.slept, reporter.calls) == (2, [], [])
+
+
+@pytest.mark.asyncio
+async def test_a_load_that_fails_fails_the_job_it_is_not_swallowed() -> None:
+    loader = Loader(error=UpstreamError('triton', 'triton_unavailable'))
+    with pytest.raises(UpstreamError):
+        await run(Work(failures=1), States(UNLOADED), Reporter(), Clock(), load=loader)
+
+
+@pytest.mark.asyncio
+async def test_a_fault_that_stays_after_the_load_is_raised_not_looped() -> None:
+    work, loader = Work(failures=5), Loader()
+    with pytest.raises(EngineUnavailableError):
+        await run(work, States(UNLOADED, READY), Reporter(), Clock(), load=loader)
+    assert (work.calls, len(loader.loaded)) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_models_still_loading_are_waited_for_before_anything_is_loaded() -> None:
+    both = ModelsState(7, (_loading(),), unloaded=('pe_crop_encoder',))
+    work, clock, loader = Work(failures=1), Clock(), Loader()
+    await run(work, States(both), Reporter(), clock, load=loader)
+    assert (loader.loaded, clock.slept) == ([], [2.0])
+
+
+@pytest.mark.asyncio
+async def test_the_state_lists_the_on_demand_models_that_are_not_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a')
+    monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a', 'b', 'c'])
+    index = [
+        {'name': 'a', 'state': 'READY', 'reason': ''},
+        {'name': 'b', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
+        {'name': 'c', 'state': 'UNAVAILABLE', 'reason': 'failed to load: bad plan'},
+    ]
+    monkeypatch.setattr(model_wait, 'TritonControlService', lambda: _Index(index))
+    state = await read_models_state()
+    assert state.unloaded == ('b',)
+    assert [m['name'] for m in state.waiting] == ['c']

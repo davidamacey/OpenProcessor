@@ -81,7 +81,7 @@ async def test_the_readiness_and_load_calls_carry_a_client_timeout() -> None:
 
 @pytest.mark.asyncio
 async def test_loading_on_demand_bounds_both_of_its_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     channel = _Channel()
     channel.ready = False
     await model_residency.ensure_loaded(channel, 'm')

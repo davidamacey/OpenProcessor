@@ -39,6 +39,7 @@ from src.services.models.model_readiness import (
     encoder_input_problem,
     models_not_ready,
     ocr_input_problem,
+    on_demand_model_names,
     required_model_names,
 )
 from src.services.models.triton_control import TritonControlService
@@ -149,6 +150,7 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     as not ready (fail closed).
     """
     required = required_model_names()
+    on_demand = on_demand_model_names(required)
     try:
         index = await asyncio.wait_for(
             TritonControlService().get_repository_index(),
@@ -160,10 +162,13 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     except UpstreamError as exc:
         reason = f'repository index unreachable: {exc.reason}'
         return False, reason, [{'name': n, 'state': 'UNKNOWN', 'reason': reason} for n in required]
-    bad = models_not_ready(index, required)
+    bad = models_not_ready(index, required, on_demand)
     if bad:
         names = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)
         return False, f'required models not READY: {names}', bad
+    # An on-demand model may be unloaded, and an unloaded model has no configuration to read;
+    # it is checked when it is loaded and used.
+    required = [n for n in required if n not in on_demand]
     settings = get_settings().models
     if settings.PE_CROP_MODEL in required:
         # The engine's built size is what the API letterboxes crops to: a mismatch would send
@@ -188,7 +193,10 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     if ocr is not None:
         name, problem = ocr
         return False, problem, [{'name': name, 'state': 'MISCONFIGURED', 'reason': problem}]
-    return True, f'{len(required)} required models READY', []
+    detail = f'{len(required)} required models READY'
+    if on_demand:
+        detail += f', loadable on demand: {", ".join(on_demand)}'
+    return True, detail, []
 
 
 async def _ocr_input_problem(required: list[str]) -> tuple[str, str] | None:
@@ -280,12 +288,14 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     if triton_ok:
         # Without a reachable Triton the models cannot be judged; the triton
         # entry already fails the probe.
+        required = required_model_names()
         models_ok, models_detail, not_ready = await _probe_required_models()
         services['models'] = {
             'ok': models_ok,
             'detail': models_detail,
             'not_ready': not_ready,
-            'required': len(required_model_names()),
+            'required': len(required),
+            'loadable': on_demand_model_names(required),
         }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()

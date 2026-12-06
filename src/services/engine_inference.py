@@ -281,7 +281,7 @@ def engine_plan(
 
 
 def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
-    """The Triton models a plan calls, for the on-demand load (``OP_LOAD_PROFILE=ingest``)."""
+    """The Triton models a plan calls, for the on-demand load (``OP_TRITON_ON_DEMAND``)."""
     names: list[str] = []
     if plan.detector is not None:
         names.append(plan.detector.model)

@@ -39,6 +39,16 @@ _api_ready_pending() {
         | sed -E 's/^"name":"([^"]*)","state":"([^"]*)","reason":"([^"]*)"$/\1|\2|\3/'
 }
 
+# _api_ready_loadable BODY -- how many models `services.models.loadable` names: the on-demand models
+# (OP_TRITON_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
+# out of "n of m". 0 for a body that has no such list.
+_api_ready_loadable() {
+    local list
+    list="$({ grep -o '"loadable":\[[^]]*\]' <<<"${1//$'\n'/ }" || true; } | head -n1)"
+    list="${list#*:}"
+    { grep -o '"[^"]*"' <<<"$list" || true; } | wc -l
+}
+
 # _api_ready_failed STATE REASON -- 0 when the model will not load by waiting: not in the
 # repository, a size that does not match, or a load that failed (an UNAVAILABLE with a reason that
 # is not Triton's plain "unloaded").
@@ -75,6 +85,7 @@ _api_ready_assess() {
         return 0
     fi
     required="$({ grep -o '"required":[0-9]*' <<<"$body" || true; } | head -n1 | cut -d: -f2)"
+    [[ -n "$required" ]] && required=$((required - $(_api_ready_loadable "$body")))
     while IFS='|' read -r name state reason; do
         n=$((n + 1))
         _api_ready_failed "$state" "$reason" || all_failed=0

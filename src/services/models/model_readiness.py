@@ -7,13 +7,26 @@ names the model, instead of looking healthy because the Triton process is live.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from src.clients import model_residency
 from src.config import get_settings
 from src.config.env import env_str
 from src.config.faces import face_model_names, faces_enabled
 from src.config.installed_tiers import installed_tiers
 from src.services.core_encoder import core_encoder
+
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
+#: What Triton's repository index says (``reason``) of a model that is in the repository and not
+#: loaded. The model repository extension documents ``state`` and ``reason`` as free text
+#: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
+#: the server writes ``unloaded``, matched here in lower case without its ending.
+UNLOADED_REASON = 'unload'
+#: States of a model that is on its way to READY or back to unloaded: not a fault.
+_TRANSIENT_STATES = frozenset({'LOADING', 'UNLOADING'})
 
 
 def required_model_names() -> list[str]:
@@ -128,12 +141,38 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
     )
 
 
-def models_not_ready(
-    repository_index: list[dict[str, Any]], required: list[str]
-) -> list[dict[str, str]]:
-    """The required models with no READY version, as ``{name, state, reason}``.
+def on_demand_model_names(required: list[str]) -> list[str]:
+    """The required models that only have to be loadable: under ``OP_TRITON_ON_DEMAND=true`` the
+    ones ``OP_TRITON_PRELOAD`` leaves out. Triton loads the preload list at start, every other model
+    loads on its first call and may be unloaded again, so it need not be READY for the stack to be
+    ready. Without the switch, or when the preload list is not set (Triton then loads the stock
+    list, which holds every default required model), every required model must be READY."""
+    preload = model_residency.preloaded_models()
+    if not model_residency.on_demand() or preload is None:
+        return []
+    return [n for n in required if n not in preload]
 
-    A model Triton does not list at all is ``MISSING``.
+
+def _is_loadable(entry: dict[str, str]) -> bool:
+    state = entry['state']
+    return (
+        state == 'READY'
+        or state in _TRANSIENT_STATES
+        or (state == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower())
+    )
+
+
+def models_not_ready(
+    repository_index: list[dict[str, Any]],
+    required: list[str],
+    on_demand: Collection[str] = (),
+) -> list[dict[str, str]]:
+    """The required models that fail the rule, as ``{name, state, reason}``.
+
+    A model needs a READY version. One of ``on_demand`` only has to be loadable: in the index with
+    state READY, LOADING or UNLOADING, or ``UNAVAILABLE`` for the reason Triton gives an unloaded
+    model. A model Triton does not list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a
+    load error stays not ready, so an engine that was never built keeps failing closed.
     """
     ready: set[str] = set()
     seen: dict[str, dict[str, str]] = {}
@@ -148,8 +187,17 @@ def models_not_ready(
             'state': str(entry.get('state') or 'UNKNOWN'),
             'reason': str(entry.get('reason') or ''),
         }
+    loadable = {n for n in on_demand if n in seen and _is_loadable(seen[n])}
     return [
         seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the Triton repository'})
         for name in required
-        if name not in ready
+        if name not in ready and name not in loadable
     ]
+
+
+def models_unloaded(repository_index: list[dict[str, Any]], names: list[str]) -> list[str]:
+    """Those of ``names`` that the index lists and shows with no READY version: the on-demand
+    models a call has to load first."""
+    listed = {str(e.get('name', '')) for e in repository_index}
+    ready = {str(e.get('name', '')) for e in repository_index if e.get('state') == 'READY'}
+    return [n for n in names if n in listed and n not in ready]

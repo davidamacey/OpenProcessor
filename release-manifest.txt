@@ -2,7 +2,6 @@ release-manifest.txt
 setup-openprocessor.sh	exec
 docker-compose.yml
 docker-compose.gpu-arbiter.yml	optional
-docker-compose.ingest-focus.yml	optional
 env.template
 images.lock
 openprocessor	exec
@@ -44,7 +43,6 @@ scripts/tls/make_self_signed.sh
 examples/vlm/catalog.tsv
 export/build_pe_trt.sh	exec
 monitoring/**	optional
-docker-compose.faces-off.yml	optional
 docker-compose.data-dir.yml	optional
 docker-compose.quarantine.yml	optional
 scripts/lib/data_dir.sh

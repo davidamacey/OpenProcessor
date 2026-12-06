@@ -26,13 +26,16 @@ __all__ = ['inst']
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'api_ready.sh'
 
 
-def _body(entries: list[tuple[str, str, str]], required: int = 7) -> str:
+def _body(
+    entries: list[tuple[str, str, str]], required: int = 7, loadable: tuple[str, ...] = ()
+) -> str:
     """The body of a 503 `/ready`, in the shape `src/routers/health.py` writes it."""
     rows = ','.join(f'{{"name":"{n}","state":"{s}","reason":"{r}"}}' for n, s, r in entries)
+    names = ','.join(f'"{n}"' for n in loadable)
     return (
         '{"status":"not_ready","version":"x","api_version":"v1","services":{'
         '"database":{"ok":true,"detail":"ok"},"triton":{"ok":true,"detail":"ok","url":"t:8001"},'
-        f'"models":{{"ok":false,"detail":"d","not_ready":[{rows}],"required":{required}}}}}}}'
+        f'"models":{{"ok":false,"detail":"d","not_ready":[{rows}],"required":{required},"loadable":[{names}]}}}}}}'
     )
 
 
@@ -76,6 +79,14 @@ def test_models_still_loading_are_waited_for_with_progress(tmp_path: Path) -> No
     assert 'models READY 6 of 7' in done.stdout
     assert 'a (LOADING)' in done.stdout
     assert 'fetches=3' in done.stdout
+
+
+def test_models_that_load_on_demand_are_not_counted_among_those_to_wait_for(tmp_path: Path) -> None:
+    """Loadable models are never READY while idle; counting them would show 3 of 7 for ever."""
+    body = _body([('a', 'LOADING', '')], required=7, loadable=('x', 'y', 'z'))
+    done = _wait(tmp_path, [('503', body), ('200', '{"status":"ready"}')])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'models READY 3 of 4' in done.stdout
 
 
 def test_an_api_that_does_not_answer_yet_is_waited_for(tmp_path: Path) -> None:

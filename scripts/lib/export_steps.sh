@@ -216,9 +216,8 @@ export_paddleocr() {
 }
 
 # G-07: PE-Core-L14-336 image encoder. Required (not curation-only) --
-# docker-compose.yml's default --load-model list includes
-# pe_image_encoder, and Triton's explicit model-control-mode exits at
-# startup if any listed model fails to load. So this must run in the
+# docker-compose.yml's default OP_TRITON_PRELOAD list includes
+# pe_image_encoder, and the models it names load at start. So this must run in the
 # same automated flow as every other model above, not be left to a
 # separate `make export-pe` a core-install user would never know to run.
 export_pe() {
@@ -251,7 +250,7 @@ export_pe() {
         return 1
     fi
 
-    # The crop encoder (the same weights at a 224 input) is in the same default --load-model list.
+    # The crop encoder (the same weights at a 224 input) is in the same default OP_TRITON_PRELOAD list.
     log_step "Exporting PE-Core crop encoder (pe_crop_encoder)..."
     log_info "  Estimated time: ~${EXPORT_TIMES[pe_crop_encoder]} minutes"
     mkdir -p "$MODELS_DIR/pe_crop_encoder/1"

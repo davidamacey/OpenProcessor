@@ -172,8 +172,8 @@ CPU was flat when nothing fell back. A third instance added nothing (log SP0.7.8
    failed allocation, a timed-out wait and an oversized photo are now counted routes (`cpu_gpu_memory`,
    `cpu_over_budget`). On a full card the budget does not remove the fallbacks; it names them. The
    reservation covers decoded frames, not nvJPEG buffers (log SPF.1).
-2. An opt-in ingest load profile (#393). `OP_LOAD_PROFILE=ingest` preloads only the detector and the PE
-   encoders; the face, MobileCLIP and OCR models load on their first call, so every endpoint still answers.
+2. An opt-in ingest load profile (#393). `OP_TRITON_PRELOAD` of the detector and the PE encoders, with `OP_TRITON_ON_DEMAND=true`,
+   preloads only those; the face, MobileCLIP and OCR models load on their first call, so every endpoint still answers.
    The endpoint check called 38 core routes with three public COCO images on both load lists. Status codes
    matched, with one exception caused by the full card: `/ocr/predict` failed on the default list with two
    instances and answered on the profile. On the profile, the first call cost 2.3 s for `/embed/text` and

@@ -26,8 +26,6 @@ if TYPE_CHECKING:
 inst = test_cli_project.inst
 
 OVERLAYS = (
-    'ingest-focus',
-    'faces-off',
     'data-dir',
     'triton-cards',
     'source-roots',
@@ -38,13 +36,8 @@ OVERLAYS = (
 CASES = {
     'none': ([], (), []),
     'data-dir': (['OP_DATA_DIR=/srv/opdata'], ('data-dir',), ['data-dir']),
-    'faces-off': (['OP_FACES_ENABLED=false'], ('faces-off',), ['faces-off']),
-    # ingest-focus already omits the face models and both replace `command`: never both
-    'ingest-and-faces-off': (
-        ['OP_LOAD_PROFILE=ingest', 'OP_FACES_ENABLED=false'],
-        ('ingest-focus', 'faces-off'),
-        ['ingest-focus'],
-    ),
+    # faces off changes OP_TRITON_PRELOAD (compose_triton_preload), never the file list
+    'faces-off': (['OP_FACES_ENABLED=false'], (), []),
     'local': ([], ('local',), ['local']),
     'source-roots': ([], ('source-roots',), ['source-roots']),
     # the overlay is added only when the install switches it on, even if the file is shipped
@@ -54,8 +47,8 @@ CASES = {
     'quarantine-on-without-file': (['OP_QUARANTINE_OVERLAY=true'], (), []),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],
-        ('faces-off', 'data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'),
-        ['faces-off', 'data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'],
+        ('data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'),
+        ['data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'],
     ),
 }
 

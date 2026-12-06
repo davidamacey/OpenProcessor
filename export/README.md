@@ -151,10 +151,9 @@ make pe-export-crop     # 2b. the crop encoder: the same weights at 224 -> pytor
 make pe-build-crop-trt  # 2c. -> models/pe_crop_encoder/1/model.plan
 make pe-export-text-triton  # 3. text tower -> pytorch_models/pe_text_encoder.onnx
                              #    + builds, gates and installs models/pe_text_encoder/1/model.plan + config.pbtxt
-# 4. load both models in Triton (explicit model control): add
-#    --load-model=pe_image_encoder and --load-model=pe_text_encoder to
-#    the triton-server command (both are in docker-compose.yml's default
-#    load list already), then
+# 4. load both models in Triton (explicit model control): both are in the
+#    default OP_TRITON_PRELOAD list of docker-compose.yml already (a shorter
+#    OP_TRITON_PRELOAD in .env must name them), then
 make restart-triton
 make pe-text-status     # expect "backend": "triton"
 ```
@@ -287,7 +286,7 @@ These are engine-side figures; the gRPC hop and tokenization come on top in a re
 ```bash
 docker compose run --rm model-export python /app/export/export_pe_text_encoder.py \
     --install-triton --models-dir /app/models      # = make pe-export-text-triton
-# pe_text_encoder is already in the default --load-model list of docker-compose.yml
+# pe_text_encoder is already in the default OP_TRITON_PRELOAD list of docker-compose.yml
 ```
 
 `models/pe_text_encoder/config.pbtxt` (committed) is the rendered default

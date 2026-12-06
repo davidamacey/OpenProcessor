@@ -32,11 +32,7 @@ from src.clients.triton_pool_core import GRPC_CHANNEL_OPTIONS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TRITON_COMPOSE_FILES = (
-    'docker-compose.yml',
-    'docker-compose.faces-off.yml',
-    'docker-compose.ingest-focus.yml',
-)
+TRITON_COMPOSE_FILES = ('docker-compose.yml',)
 PERMIT_FLAG = '--grpc-keepalive-permit-without-calls='
 INTERVAL_FLAG = '--grpc-http2-min-recv-ping-interval-without-data='
 
