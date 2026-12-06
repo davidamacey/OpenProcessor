@@ -1,0 +1,256 @@
+"""Stub data for plate text: a photo's plate readings (read, corrected, "not a plate"), the
+library's plate switch through the text policy, the served words, the plate filter of the photo
+lists, the Vehicles page and one vehicle's photos. Shaped like the wire models' examples
+(`contracts/ts/libraryWire.ts`: `IdentityTextReading`, `PhotoIdentityTextReadings`,
+`IdentityTextPolicy`, `IdentityTextWords`).
+
+`serve_plates(stub)` serves the viewer (`viewer_stub.serve_viewer`) and this module's routes on top
+of it, and returns the `Plates` a test reads and changes. The vehicles routes are the contract
+the plate plan asks for (a cursor page like the things page); re-point them when lane c-p18l2a
+publishes the real models.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from fixtures.wire import identity_text_words, library_model
+from stub_data import LIBRARY_PREFIX, tile
+from viewer_stub import Viewer, serve_viewer
+
+
+OFF_SENTENCE = 'Plate reading is off for this library.'
+UNAVAILABLE = 'The plate detector is not installed on this server.'
+WORD_AGREE = 'Both readers agree'
+WORD_DISAGREE = 'The readers disagree: check it'
+WORD_SINGLE = 'Read by PP-OCR alone'
+
+
+def reading(
+    box_id: str = 'b1',
+    text: str = 'AB-123-CD',
+    *,
+    agreement: str = 'agree',
+    texts: dict[str, str] | None = None,
+    source: str = 'machine',
+    tier: str | None = 'confident',
+    box: list[float] | None = None,
+    vehicle: str = 'veh-1',
+) -> dict[str, Any]:
+    return library_model(
+        'IdentityTextReading',
+        vehicle_item=vehicle,
+        box_id=box_id,
+        bbox_norm=box or [0.42, 0.55, 0.61, 0.63],
+        text=text,
+        tier=None if source == 'person' else tier,
+        agreement=agreement,
+        texts=texts,
+        reader=None if source == 'person' else 'line_reader',
+        source=source,
+    )
+
+
+def vehicle(vehicle_id: str, text: str, count: int, last_seen: str | None = '2024-06-03') -> dict:
+    return {
+        'vehicle_id': vehicle_id,
+        'text': text,
+        'count': count,
+        'count_capped': False,
+        'last_seen': last_seen,
+        'cover_url': f'{LIBRARY_PREFIX}/library/photos/cover-{vehicle_id}/thumbnail',
+    }
+
+
+def default_vehicles() -> list[dict[str, Any]]:
+    return [
+        vehicle('veh-1', 'AB-123-CD', 12, '2024-06-03'),
+        vehicle('veh-2', 'XY-999-ZZ', 40, '2023-01-15'),
+        vehicle('veh-3', 'KLM 4567', 3, '2025-02-20'),
+    ]
+
+
+@dataclass
+class Plates:
+    # Set by `serve_plates`; the viewer the plates are served on.
+    viewer: Viewer = field(init=False)
+    # The readings of each photo, by image id.
+    readings: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # The library's plate mode and whether the detector is installed.
+    mode: str = 'raw'
+    available: bool = True
+    reason: str | None = None
+    revision: int = 1
+    vehicles: list[dict[str, Any]] = field(default_factory=default_vehicles)
+    page_size: int | None = None
+    # What the tests assert on.
+    corrections: list[tuple[str, str, str]] = field(default_factory=list)
+    rejections: list[tuple[str, str]] = field(default_factory=list)
+    policy_writes: list[dict[str, Any]] = field(default_factory=list)
+    vehicle_queries: list[dict[str, list[str]]] = field(default_factory=list)
+
+    def refresh(self, image_id: str) -> None:
+        """The photo's one line of the info panel, from its readings."""
+        rows = self.readings.get(image_id)
+        if self.mode == 'off':
+            line = {'state': 'off', 'count': 0, 'to_check': 0}
+        elif rows is None:
+            line = {'state': 'pending', 'count': 0, 'to_check': 0}
+        else:
+            line = {
+                'state': 'done' if rows else 'none_found',
+                'count': len(rows),
+                'to_check': sum(r['agreement'] == 'disagree' for r in rows),
+            }
+        self.viewer.identity_text[image_id] = line
+
+    def policy(self) -> dict[str, Any]:
+        return library_model(
+            'IdentityTextPolicy',
+            mode=self.mode,
+            ceiling='raw',
+            effective_mode=self.mode,
+            raw_retention_days=None,
+            revision=self.revision,
+            purge_job_id=None,
+        )
+
+
+def _query(request: Any) -> dict[str, list[str]]:
+    return parse_qs(urlparse(request.url).query)
+
+
+def _refusal(status: int, error: str, message: str) -> tuple[int, dict[str, Any]]:
+    return (status, {'detail': {'error': error, 'message': message}})
+
+
+def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
+    v = serve_viewer(stub)
+    p = p or Plates()
+    p.viewer = v
+
+    def answer(image_id: str) -> Any:
+        return library_model(
+            'PhotoIdentityTextReadings', image_id=image_id, readings=p.readings.get(image_id, [])
+        )
+
+    def read(_r: Any, m: Any) -> Any:
+        if p.mode == 'off':
+            return _refusal(400, 'identity_text_off', OFF_SENTENCE)
+        return answer(m.group(1))
+
+    def find(image_id: str, box_id: str) -> dict[str, Any] | None:
+        return next((r for r in p.readings.get(image_id, []) if r['box_id'] == box_id), None)
+
+    def correct(request: Any, m: Any) -> Any:
+        image_id, box_id = m.group(1), m.group(2)
+        row = find(image_id, box_id)
+        if row is None:
+            return _refusal(404, 'reading_not_found', 'That plate was removed.')
+        text = request.post_data_json['text']
+        if '#' in text:
+            return _refusal(422, 'text_charset', 'Use letters, digits, spaces and hyphens only.')
+        p.corrections.append((image_id, box_id, text))
+        row.update(
+            text=text, source='person', tier=None, agreement='single', texts=None, reader=None
+        )
+        p.refresh(image_id)
+        return answer(image_id)
+
+    def reject(_r: Any, m: Any) -> Any:
+        image_id, box_id = m.group(1), m.group(2)
+        p.readings[image_id] = [r for r in p.readings.get(image_id, []) if r['box_id'] != box_id]
+        p.rejections.append((image_id, box_id))
+        p.refresh(image_id)
+        return answer(image_id)
+
+    stub.on('GET', r'/library/photos/([^/]+)/identity_text$', read)
+    stub.on('PUT', r'/library/photos/([^/]+)/identity_text/([^/?]+)', correct)
+    stub.on('DELETE', r'/library/photos/([^/]+)/identity_text/([^/?]+)', reject)
+
+    def policy_read(_r: Any, _m: Any) -> Any:
+        return p.policy()
+
+    def policy_write(request: Any, _m: Any) -> Any:
+        body = request.post_data_json
+        if body['expected_revision'] != p.revision:
+            return _refusal(409, 'revision_conflict', 'The setting changed; reload and try again.')
+        if body['mode'] == 'raw' and not p.available:
+            return _refusal(409, 'identity_text_unavailable', UNAVAILABLE)
+        p.policy_writes.append(body)
+        p.mode = body['mode']
+        p.revision += 1
+        return p.policy()
+
+    stub.on('GET', r'/identity_text/policy$', policy_read)
+    stub.on('PUT', r'/identity_text/policy$', policy_write)
+    stub.on(
+        'GET',
+        r'/identity_text/words$',
+        lambda *_: identity_text_words(
+            agreements={
+                'agree': {'label': WORD_AGREE, 'help': 'Two readers read the same text.'},
+                'disagree': {'label': WORD_DISAGREE, 'help': 'The readers read different text.'},
+                'single': {
+                    'label': WORD_SINGLE,
+                    'help': 'Install the plate reader with ./openprocessor models install.',
+                },
+            }
+        ),
+    )
+
+    def settings(_r: Any, _m: Any) -> Any:
+        return library_model(
+            'LibrarySettings',
+            identity_text_mode=p.mode,
+            identity_text_available=p.available,
+            identity_text_unavailable_reason=p.reason,
+            identity_text_reader='pair',
+            revision=7,
+        )
+
+    stub.on('GET', r'/library/settings$', settings)
+
+    def listing(request: Any, _m: Any) -> Any:
+        q = _query(request)
+        p.vehicle_queries.append(q)
+        if p.mode == 'off':
+            return _refusal(400, 'identity_text_off', OFF_SENTENCE)
+        rows = list(p.vehicles)
+        needle = ''.join(c for c in q.get('q', [''])[0].upper() if c.isalnum())
+        if needle:
+            rows = [r for r in rows if needle in ''.join(c for c in r['text'] if c.isalnum())]
+        if q.get('sort', ['count'])[0] == 'last_seen':
+            rows.sort(key=lambda r: r['last_seen'] or '', reverse=True)
+        else:
+            rows.sort(key=lambda r: r['count'], reverse=True)
+        start = int(q.get('cursor', ['0'])[0])
+        size = p.page_size or int(q.get('limit', ['100'])[0])
+        chunk = rows[start : start + size]
+        end = start + len(chunk)
+        return {'items': chunk, 'next_cursor': str(end) if end < len(rows) else None}
+
+    def one(_r: Any, m: Any) -> Any:
+        return next(r for r in p.vehicles if r['vehicle_id'] == m.group(1))
+
+    def photos(request: Any, m: Any) -> Any:
+        row = one(request, m)
+        q = _query(request)
+        start = int(q.get('cursor', ['0'])[0])
+        limit = int(q.get('limit', ['100'])[0])
+        end = min(row['count'], start + limit)
+        return {
+            'next_cursor': str(end) if end < row['count'] else None,
+            'total': row['count'],
+            'total_capped': False,
+            'total_unknown': False,
+            'bucket': '',
+            'photos': [tile('2024-06', i, 'June 2024') for i in range(start, end)],
+        }
+
+    stub.on('GET', r'/library/vehicles$', listing)
+    stub.on('GET', r'/library/vehicles/([^/]+)/photos$', photos)
+    stub.on('GET', r'/library/vehicles/([^/]+)$', one)
+    return p
