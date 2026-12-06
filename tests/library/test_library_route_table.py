@@ -52,8 +52,12 @@ def _argument(name: str, annotation: Any, session: Any) -> Any:
         return base.model_validate(examples[0]) if isinstance(examples, list) else base()
     if name == 'colour':
         return 'red'
+    if name == 'image_id':
+        return (
+            uuid.uuid4().hex
+        )  # a photo's wire id is 32 hex digits; the other entities' ids are dashed
     if name.endswith('_id'):
-        return uuid.uuid4().hex
+        return str(uuid.uuid4())
     msg = f'no test value for the parameter {name!r}'
     raise AssertionError(msg)
 

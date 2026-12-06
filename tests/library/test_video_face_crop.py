@@ -91,7 +91,7 @@ async def test_the_thumbnail_of_a_video_face_asks_the_engine_for_a_cut_of_the_st
     monkeypatch.setattr(faces, 'crop_store_key', crop_store_key)
     monkeypatch.setattr(library_people, 'send_derived', send)
     answer: Any = await library_people.get_face_thumbnail(
-        str(uuid.UUID(int=9)), FaceThumbnailQuery(size=160)
+        uuid.UUID(int=9).hex, FaceThumbnailQuery(size=160)
     )
     assert answer == 'crop-key'
     [photo] = asked

@@ -55,9 +55,8 @@ async def test_each_pair_is_a_row_in_the_order_given_with_its_own_row_keys(
     rows = await region_box_page.rows_for_pairs(
         object(),  # type: ignore[arg-type]
         PROJECT,
-        # a pair may name its crop in either UUID form; the row serves the wire form
         [
-            (str(uuid.UUID(int=2)), 'b2', {'d': 0.1}),
+            (_crop(2), 'b2', {'d': 0.1}),
             (_crop(1), 'b1', {'d': 0.2}),
             (_crop(2), 'b9', {'d': 0.3}),
         ],
@@ -96,7 +95,8 @@ async def test_an_id_that_is_not_a_crop_id_yields_no_row_and_no_read(
     rows = await region_box_page.rows_for_pairs(
         object(),  # type: ignore[arg-type]
         PROJECT,
-        [('not-a-uuid', 'b1', {})],
+        # the wire form is 32 hex digits; the dashed form of the same uuid is not a crop id
+        [('not-a-uuid', 'b1', {}), (str(uuid.UUID(int=1)), 'b1', {})],
     )
 
     assert rows == []
