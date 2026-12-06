@@ -9,6 +9,7 @@ scripts/lib/colors.sh
 scripts/lib/ports.sh
 scripts/lib/bind_dirs.sh
 scripts/lib/secrets_control_plane.sh
+scripts/lib/transcribe.sh
 scripts/lib/gpu.sh
 scripts/lib/config.sh
 scripts/lib/env_generator.sh
@@ -20,6 +21,7 @@ scripts/lib/cli_backup.sh
 scripts/lib/cli_dev.sh
 scripts/lib/cli_gpu.sh
 scripts/lib/cli_network.sh
+scripts/lib/cli_transcribe.sh
 scripts/lib/cli_quarantine.sh
 scripts/lib/download.sh
 scripts/lib/export.sh

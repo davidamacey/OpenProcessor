@@ -216,6 +216,10 @@ load_cli_gpu_lib() {
     source "${SCRIPT_DIR}/lib/cli_gpu.sh"
 }
 
+load_cli_transcribe_lib() {
+    source "${SCRIPT_DIR}/lib/cli_transcribe.sh"
+}
+
 load_cli_network_lib() {
     source "${SCRIPT_DIR}/lib/cli_network.sh"
 }
@@ -481,6 +485,10 @@ main() {
         network)
             load_cli_network_lib
             cmd_network "$@"
+            ;;
+        transcribe)
+            load_cli_transcribe_lib
+            cmd_transcribe "$@"
             ;;
         identity-text)
             load_cli_core_lib
