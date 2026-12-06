@@ -175,6 +175,28 @@ async def test_the_claims_and_their_counts_are_read_by_photo_with_the_scoped_ite
     assert done['items_refolded'] == 0
 
 
+def test_the_word_search_copy_is_a_counted_sink_of_the_purge() -> None:
+    assert 'photo_search' in purge.rows.SINKS
+    assert {'before_photo_search', 'after_photo_search'} <= set(purge.NAMES)
+
+
+@pytest.mark.asyncio
+async def test_a_search_document_that_still_holds_a_reading_is_rebuilt_with_no_item_to_refold(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = iter([{**ZERO, 'photo_search': 1}, ZERO])
+
+    async def counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return next(both)
+
+    monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
+    monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
+    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    assert 'refresh_search' in calls
+    assert 'apply' not in calls
+    assert (done['before_photo_search'], done['after_photo_search']) == (1, 0)
+
+
 def _returning(value: Any) -> Any:
     async def call(*_a: Any, **_k: Any) -> Any:
         return value

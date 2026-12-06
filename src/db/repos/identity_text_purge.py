@@ -1,5 +1,6 @@
 """The statements that take text on an object out of the stored rows (sinks S1, S2, S4 and S5 of
-chapter 5; the claims of S3 are in :mod:`src.db.repos.identity_text_claims`).
+chapter 5; the claims of S3 are in :mod:`src.db.repos.identity_text_claims`, the count of the word-search
+document in :mod:`src.db.repos.search_copy`).
 
 ``drop_overlapping_lines`` is the scrub of S5: the whole-photo OCR lines that sit at least half inside
 a box of the given items are deleted, and the photos that lost a line are returned for the search
@@ -17,6 +18,7 @@ from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.repos.identity_text_claims import IN_SCOPE, TEXT_CLAIM
+from src.db.repos.search_copy import photos_holding_object_text
 from src.db.repos.text_search import put_line_text
 
 
@@ -158,7 +160,7 @@ CHUNK_COUNTS: Final = text(
     f'AND {LINE_ON_BOX}) AS lines'
 ).bindparams(bindparam('items', type_=_KEYS), bindparam('photos', type_=_KEYS))
 
-SINKS: Final = (
+_ROW_SINKS: Final = (
     'box_texts',
     'box_state',
     'claims_text_set',
@@ -166,8 +168,11 @@ SINKS: Final = (
     'crop_lines',
     'lines',
 )
-"""The counted sinks, in the order of ``CHUNK_COUNTS``; the search copy has no count (the application
-role reads it through functions only) and is checked by search."""
+SINKS: Final = (*_ROW_SINKS, 'photo_search')
+"""The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the photos whose word-search
+document still holds a reading (:func:`~src.db.repos.search_copy.photos_holding_object_text`). The
+fragment copy ``txt.item_box_text`` has no count: the application role reaches it through functions
+only, none of which counts, and it is checked by search."""
 
 
 async def photo_page(
@@ -219,8 +224,9 @@ async def delete_crop_lines(session: AsyncSession, project: uuid.UUID, items: Se
 async def chunk_counts(
     session: AsyncSession, project: uuid.UUID, photos: Sequence[int], items: Sequence[int]
 ) -> dict[str, int]:
-    """What the scoped ``items`` hold per sink (:data:`SINKS`), and the claims of the ``photos`` that
-    hold a reading and are in scope (those of an item that no longer exists too)."""
+    """What the scoped ``items`` hold per sink (:data:`SINKS`), the claims of the ``photos`` that
+    hold a reading and are in scope (those of an item that no longer exists too), and the ``photos``
+    whose word-search document holds the text of a scoped item's box."""
     row = (
         await session.execute(
             CHUNK_COUNTS,
@@ -232,4 +238,6 @@ async def chunk_counts(
             },
         )
     ).one()
-    return {name: int(getattr(row, name)) for name in SINKS}
+    found = {name: int(getattr(row, name)) for name in _ROW_SINKS}
+    found['photo_search'] = await photos_holding_object_text(session, project, photos, items)
+    return found

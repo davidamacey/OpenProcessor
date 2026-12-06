@@ -22,6 +22,7 @@ from src.db.search_config import SEARCH_CONFIG
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Iterable
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,10 +34,9 @@ CHUNK = 1000
 # box_state text of the photo's items (ix_items_photo_key, then uq_box_state_item_box), a rejected box
 # excluded, the reading and its fold both so a plate matches as read and as folded. A photo with no
 # photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
-_REFRESH_SQL = """
-    INSERT INTO photo_search (photo_key, project_id, doc)
+_DOC_SQL = """
     SELECT p.photo_key, p.project_id,
-           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body))
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body)) AS doc
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -55,16 +55,34 @@ _REFRESH_SQL = """
         SELECT string_agg(concat_ws(' ', bs.text, bs.text_fold), ' ' ORDER BY bs.item_key, bs.ordinal) AS body
         FROM items it
         JOIN box_state bs ON bs.item_key = it.item_key
-        WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'
+        WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'{boxes}
     ) bx ON true
     {scope}
-    ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc
-    WHERE photo_search.doc IS DISTINCT FROM EXCLUDED.doc
     """
+_REFRESH_SQL = (
+    'INSERT INTO photo_search (photo_key, project_id, doc)'  # nosec B608  constant fragments
+    + _DOC_SQL
+    + 'ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc '  # nosec B608  constant fragments
+    'WHERE photo_search.doc IS DISTINCT FROM EXCLUDED.doc'
+)
+_KEYS_SCOPE = 'WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
 _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
-    _REFRESH_SQL.format(
-        config=SEARCH_CONFIG, scope='WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
+    _REFRESH_SQL.format(config=SEARCH_CONFIG, scope=_KEYS_SCOPE, boxes='')
+)
+
+# The photos of the keys whose stored document is not the one their record makes without the text read
+# on the boxes of ``items``: a document that still holds such a reading (or is stale, which the purge's
+# rebuild also mends). The keys bound the read: pk_photo_search, then the refresh's own indexes. With
+# no item named it is the document without any text on objects. The purge's count of this sink.
+HOLDING_OBJECT_TEXT = text(
+    'SELECT count(*) AS n FROM photo_search s JOIN ('  # nosec B608  constant fragments; keys bound
+    + _DOC_SQL.format(
+        config=SEARCH_CONFIG,
+        scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
+        boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
     )
+    + ') d ON d.photo_key = s.photo_key '
+    'WHERE s.project_id = :project AND s.doc IS DISTINCT FROM d.doc'
 )
 
 
@@ -73,7 +91,7 @@ def rebuild_sql(config: str) -> str:
     ``config``, in one pass; a row that would not change is not written. For a revision that changes
     the configuration, run by the owner role, which bypasses row security. ``WHERE true`` keeps the parser
     from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
-    return _REFRESH_SQL.format(config=config, scope='WHERE true')  # nosec B608  the caller's constant name
+    return _REFRESH_SQL.format(config=config, scope='WHERE true', boxes='')  # nosec B608  the caller's constant name
 
 
 async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:
@@ -83,3 +101,19 @@ async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:
     """
     for chunk in batched(sorted(set(photo_keys)), CHUNK):
         await session.execute(_REFRESH, {'keys': list(chunk)})
+
+
+async def photos_holding_object_text(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Iterable[int], item_keys: Iterable[int]
+) -> int:
+    """How many of the photos have a stored document that is not the one their record makes without
+    the text read on the boxes of ``item_keys`` (:data:`HOLDING_OBJECT_TEXT`); read only, one
+    statement per ``CHUNK`` photos."""
+    items = sorted(set(item_keys))
+    found = 0
+    for chunk in batched(sorted(set(photo_keys)), CHUNK):
+        row = await session.execute(
+            HOLDING_OBJECT_TEXT, {'keys': list(chunk), 'items': items, 'project': project}
+        )
+        found += int(row.scalar_one())
+    return found

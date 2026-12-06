@@ -610,8 +610,9 @@ reading), then `--yes`. The purge is the job `identity_text_purge` of the librar
 objects the active region profile marks as identity text (its `parent_classes`, every item when empty;
 in a library every item, since a library's region text is always identity text) it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
 claim keeps its id, so the box keeps its place, state and lock and the undo history reads as before),
-the crop text lines and the photo lines on a box, refolds the boxes, and counts every place before and
-after. It refuses unless that project's own mode is `off` and, in a workspace, an active region
+the crop text lines and the photo lines on a box, refolds the boxes, rebuilds the photos' word-search
+documents (in a library they hold the text read on a photo's boxes; the count `photo_search` is the
+photos whose document still does), and counts every place before and after. It refuses unless that project's own mode is `off` and, in a workspace, an active region
 profile marks identity text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
 pauses the project's region stage while it runs and resumes it after, and it excludes a re-read and a
 vote; there is no route for it. An object is in the purge's scope by its current class or proposal or

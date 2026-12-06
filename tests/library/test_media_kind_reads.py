@@ -754,8 +754,8 @@ _put(
 _put(
     _repo('search_copy'),
     'both',
-    'the search document of every photo row: title, caption, keywords and text',
-    '_REFRESH_SQL',
+    'the search document of every photo row (its writer and the purge count): title, caption, keywords and text',
+    '_DOC_SQL',
 )
 _put(
     _repo('sum_compact'),

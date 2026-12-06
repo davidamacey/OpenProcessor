@@ -374,6 +374,33 @@ This is the first code lane. Everything else writes through it, so it is not rew
 - The purge's S5 step (whole-photo lines lying on a box are deleted and the search document rebuilt) is
   also what removes **existing stored plate text from copy text** when plate reading is off (2.5).
 
+**Note, 6 Dec 2026 (lane L18-G0).** The owner decisions of 6 December (L-6, L-7, L-12 and "Owner answers,
+6 Dec 2026") override this section where they differ, as built:
+
+- A library with no `identity_text_policies` row reads as `raw` and **stores** readings while the ceiling
+  `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`) allows it (`effective_mode` in `src/config/identity_text.py`).
+  The unit test above ("a library with no policy row stores no `box_texts` row and strips a `box_text_set`
+  claim") is now the case of a row `off` or the ceiling `off`; with no row the reading is stored.
+- `region_text_marked` is the one marking rule of the gate (`texts_admitted`), the purge scope and
+  `lines_hidden`. `lines_hidden` is false in every library: the hide read of `photo_text._visible_rows`
+  and the scrub of `identity_text_scrub` no longer apply to a library (its copy text is ordinary text);
+  they still apply to a workspace whose profile marks identity text while its mode is `off`.
+- The purge's scope in a library is every item of each chunk (no profile, no
+  `IdentityTextNotMarkedError`), not only the items carrying the pass's analyser name; a library's
+  region boxes come only from the plate pass, so the two scopes hold the same readings.
+- The purge counts `photo_search` (the photos whose stored document differs from the one their record
+  makes without the text on the scoped boxes, `search_copy.HOLDING_OBJECT_TEXT`) and rebuilds those
+  documents. The `txt` copy (`txt.item_box_text`) has **no count**: the application role reaches it
+  through definer functions only and none counts; the canary and the purge DB tests check it by search.
+  A count needs a new definer function, which is schema work for a migration lane.
+- A share whose "include plate text" switch is on serves no reading while the library's effective mode
+  is `off` (readings stored before the change stay until a purge).
+- **Open, for the owner.** While a library is `off` with readings stored in `raw` and not yet purged
+  (a row turned `off`, or the ceiling flipped and the API restarted), the word-search document still
+  holds them, so the library's word search finds a plate. That breaks 2.7 item 5 and G-15. A fix
+  needs either a query-side check in `op_photos_matching` (a definer function, so a migration) or a
+  rebuild of every document when the mode turns `off`. The owner chooses.
+
 ### 2.5 Copy text when plate reading is off (the owner's decision, with a recommended answer)
 
 Today a library stores, shows and searches plate characters through whole-photo copy text (1.3), so the

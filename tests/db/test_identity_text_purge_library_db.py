@@ -5,7 +5,7 @@ A library is marked as identity text by its kind, with no region profile at all.
 world of ``_identity_text_world``); the mode goes to ``off``, the purge's scope is every item of the
 library, and one chunk leaves sinks S1 to S5 at zero: ``box_texts``, the text columns of
 ``box_state``, the claims' text, the fragment copy, the whole-photo line on a box and
-``photo_search``. Synthetic marks.
+``photo_search``, whose count the purge also reports (``before_photo_search``). Synthetic marks.
 """
 
 from __future__ import annotations
@@ -99,3 +99,6 @@ def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any)
     assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
     assert done['before_box_texts'] == 1
     assert done['before_lines'] == 1
+    # apply rebuilt the planted photo's word-search document with its box text (a library), so the
+    # purge counts it before and rebuilds it without the reading.
+    assert (done['before_photo_search'], done['after_photo_search']) == (1, 0)

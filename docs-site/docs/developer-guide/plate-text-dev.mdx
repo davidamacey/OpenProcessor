@@ -43,7 +43,10 @@ behavior in
   (`lines_hidden` in `identity_text_mode.py`); a library never hides or scrubs its copy text.
 - In a library the folded text of a photo's boxes is part of the word-search document
   (`photo_search.doc`, `src/db/repos/search_copy.py`): `apply` rebuilds the document of a photo whose
-  box text can change, and the purge rebuilds it after removing the readings.
+  box text can change, and the purge rebuilds it after removing the readings. The purge's sink
+  `photo_search` counts the photos whose stored document differs from the one their record makes
+  without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
+  `txt.item_box_text` has no count yet (the application role reaches it through functions only).
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
 - Purge is a command-line job only: `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]`

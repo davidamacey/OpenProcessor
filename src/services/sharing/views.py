@@ -10,7 +10,8 @@ under the share's own prefix (``base``, the route lane's ``<prefix>/shared/album
 ``<prefix>/shared/partners/<partner_id>`` or ``<prefix>/s/<link_id>``): the owner's URLs never leave. A share
 answer has no text line, face box, favourite, pick, note or media kind, and a photo's date, place and camera
 facts are the details choice's, joined with the library's location policy (``src.domain.share_details``). A photo's
-plate text is served, in the detail only, when the share's owner turned plate text on for that share.
+plate text is served, in the detail only, when the share's owner turned plate text on for that share and the
+library's mode of text on objects is not ``off``.
 """
 
 from __future__ import annotations
@@ -66,6 +67,7 @@ from src.schemas.curation.sharing_reads import (
     SharedPhotoDetail,
     SharedPhotos,
 )
+from src.services.curation.identity_text_mode import project_mode, text_admitted
 from src.services.curation.image_facts import shared_picture_url, stored_file_name
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import albums, query
@@ -397,6 +399,18 @@ async def _names_of(scope: ShareScope, person_keys: list[int]) -> list[str]:
     return sorted(set(names.values()))
 
 
+async def shared_plate_text(session: AsyncSession, scope: ShareScope, key: int) -> list[str]:
+    """The photo's readings a share serves: none unless the share's owner turned plate text on and the
+    library's effective mode is not ``off`` (its row or the deployment ceiling: readings stored before
+    stay until a purge, and ``off`` shows them nowhere). A share's project is a library, whose region
+    text is always identity text."""
+    if not scope.include_plate_text:
+        return []
+    if not text_admitted(await project_mode(session, scope.project_id), marked=True):
+        return []
+    return await share_reads.identity_texts(session, key)
+
+
 async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> SharedPhotoDetail:
     """One photo with exactly the fields the share's details choice allows and the library's location policy
     permits, who added it (an album share), the recipient's own names of the linked people, and what the person
@@ -417,9 +431,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         place = await _place_words(session, key, level)
         people = await _linked_people(session, scope, key)
         liked = await _liked(session, scope, key)
-        readings = (
-            await share_reads.identity_texts(session, key) if scope.include_plate_text else []
-        )
+        readings = await shared_plate_text(session, scope, key)
     cameras = serves_camera(scope.details)
     return SharedPhotoDetail(
         **tile.model_dump(),
