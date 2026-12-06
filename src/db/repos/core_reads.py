@@ -125,12 +125,18 @@ def _ocr_total_sql(exact: bool, view: Sequence[str]) -> str:
 
 def _ocr_lines_sql(exact: bool) -> str:
     query = _EXACT if exact else _FUZZY
+    # MATERIALIZED keeps the planner from inlining the vector into the match and the rank: one
+    # ``to_tsvector`` per line, on the few lines of the page's photos only.
     return (
-        'SELECT DISTINCT ON (tl.photo_key) tl.photo_key, tl.text, tl.box_norm '  # nosec B608  constants
-        f'FROM text_lines tl CROSS JOIN (SELECT {query} AS query) q '
-        'WHERE tl.project_id = :project AND tl.photo_key = ANY(:keys) AND tl.item_key IS NULL '
-        f"AND to_tsvector('{SEARCH_CONFIG}', tl.text) @@ q.query "
-        f"ORDER BY tl.photo_key, ts_rank(to_tsvector('{SEARCH_CONFIG}', tl.text), q.query) DESC, tl.seq"
+        'WITH lines AS MATERIALIZED ('  # nosec B608  constants
+        'SELECT tl.photo_key, tl.text, tl.box_norm, tl.seq, '
+        f"to_tsvector('{SEARCH_CONFIG}', tl.text) AS vec "
+        'FROM text_lines tl '
+        'WHERE tl.project_id = :project AND tl.photo_key = ANY(:keys) AND tl.item_key IS NULL) '
+        'SELECT DISTINCT ON (l.photo_key) l.photo_key, l.text, l.box_norm '
+        f'FROM lines l CROSS JOIN (SELECT {query} AS query) q '
+        'WHERE l.vec @@ q.query '
+        'ORDER BY l.photo_key, ts_rank(l.vec, q.query) DESC, l.seq'
     )
 
 

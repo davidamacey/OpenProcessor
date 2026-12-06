@@ -42,7 +42,7 @@ def test_the_core_ocr_search_reads_copy_and_lines_with_the_configuration() -> No
         _no_plain_simple(core_reads._ocr_total_sql(exact, ()))
         sql = core_reads._ocr_lines_sql(exact)
         _no_plain_simple(sql)
-        assert sql.count(f"to_tsvector('{SEARCH_CONFIG}'") == 2
+        assert sql.count(f"to_tsvector('{SEARCH_CONFIG}'") == 1
 
 
 def test_the_writer_and_the_rebuild_are_one_statement_with_a_named_configuration() -> None:
