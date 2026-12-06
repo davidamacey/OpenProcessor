@@ -134,12 +134,12 @@
           {@const agreement = words.agreement(r.agreement)}
           <li class="flex flex-col gap-1" data-testid="plate-reading">
             <div class="flex flex-wrap items-center gap-2">
-              <span
-                class="font-mono text-body font-semibold tracking-wide text-fg-1"
+              <code
+                class="text-body font-semibold tracking-wide text-fg-1"
                 data-testid="plate-text"
               >
                 {r.text}
-              </span>
+              </code>
               {#if r.tier}
                 <Chip tone={tone(r.tier)} title={words.tier(r.tier).help}>
                   {words.tier(r.tier).label}
@@ -175,7 +175,7 @@
                   <li class="flex items-center justify-between gap-2">
                     <span class="min-w-0 text-body text-fg-1">
                       <span class="text-meta text-fg-3">{humanizeId(o.reader)}</span>
-                      <span class="font-mono tracking-wide">{o.text}</span>
+                      <code class="tracking-wide">{o.text}</code>
                     </span>
                     <Button
                       size="sm"
@@ -266,7 +266,7 @@
     oncancel={() => (removing = null)}
   >
     <p class="text-body text-fg-1">
-      <span class="font-mono">{removing.text}</span>
+      <code>{removing.text}</code>
       {words.control('not_a_plate').help}
     </p>
   </ConfirmDialog>

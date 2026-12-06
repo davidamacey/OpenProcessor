@@ -29,9 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -39,11 +41,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.davidamacey.cropwright.R
+import io.github.davidamacey.cropwright.backup.BackupServices
 import io.github.davidamacey.cropwright.support.DeviceSettings
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import io.github.davidamacey.cropwright.ui.connect.ButtonIcon
 import io.github.davidamacey.cropwright.ui.root.AppModel
+import kotlinx.coroutines.launch
 
 /** What the person sets for this phone, the way out, and what this app is. */
 @Composable
@@ -54,6 +58,9 @@ fun SettingsScreen(
   val values by model.settings.collectAsStateWithLifecycle(initialValue = DeviceSettingsValues())
   val state by model.state.collectAsStateWithLifecycle()
   var confirming by rememberSaveable { mutableStateOf(false) }
+  var changing by rememberSaveable { mutableStateOf(false) }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
 
   SettingsContent(
     values = values,
@@ -67,7 +74,9 @@ fun SettingsScreen(
     cacheIssue = state.cacheIssue,
     onChange = model::changeSettings,
     onSignOut = { confirming = true },
+    onChangeLibrary = { changing = true },
     modifier = modifier,
+    onPause = { paused -> scope.launch { BackupServices.setPaused(context, paused) } },
   )
   if (confirming) {
     AlertDialog(
@@ -85,6 +94,35 @@ fun SettingsScreen(
       },
       dismissButton = {
         TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+  if (changing) {
+    AlertDialog(
+      onDismissRequest = { changing = false },
+      title = { Text(stringResource(R.string.change_library_ask)) },
+      text = { Text(stringResource(R.string.change_library_message)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            changing = false
+            model.changeLibrary()
+          },
+          modifier = Modifier.testTag("settings.changelibrary.confirm"),
+        ) { Text(stringResource(R.string.change_library)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { changing = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+  state.changeLibraryIssue?.let { issue ->
+    AlertDialog(
+      onDismissRequest = model::dismissChangeLibraryIssue,
+      title = { Text(stringResource(R.string.change_library_failed_title)) },
+      text = { Text(issue.resolve()) },
+      confirmButton = {
+        TextButton(onClick = model::dismissChangeLibraryIssue) { Text(stringResource(R.string.ok)) }
       },
     )
   }
@@ -124,6 +162,8 @@ fun SettingsContent(
   onChange: ((DeviceSettingsValues) -> DeviceSettingsValues) -> Unit,
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
+  onPause: (Boolean) -> Unit = {},
+  onChangeLibrary: () -> Unit = {},
 ) {
   Scaffold(
     modifier = modifier,
@@ -139,6 +179,7 @@ fun SettingsContent(
         SwitchRow(R.string.settings_cellular, values.cellular, "settings.cellular", enabled = !values.wifiOnly) { on ->
           onChange { it.copy(cellular = on) }
         }
+        SwitchRow(R.string.settings_pause, values.backupPaused, "settings.pause", onChange = onPause)
       }
       Section(R.string.settings_section_storage, R.string.settings_storage_footer) {
         ChoiceRow(
@@ -173,6 +214,13 @@ fun SettingsContent(
         SwitchRow(R.string.settings_delete_down, values.deleteSyncDown, "settings.deletedown") { on ->
           onChange { it.copy(deleteSyncDown = on) }
         }
+      }
+      OutlinedButton(
+        onClick = onChangeLibrary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("settings.changelibrary"),
+      ) {
+        ButtonIcon(R.drawable.ic_photo_library)
+        Text(stringResource(R.string.change_library))
       }
       OutlinedButton(
         onClick = onSignOut,

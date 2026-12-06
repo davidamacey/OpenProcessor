@@ -93,9 +93,21 @@ private struct BackupStatusList: View {
     List {
       StatusCard(controller: controller, space: center.space)
       Section {
-        count("Backed up", status.backedUp, symbol: "checkmark.icloud", id: "backup.count.backedUp")
-        count("Waiting", status.waiting, symbol: "clock", id: "backup.count.waiting")
-        count("Failed", status.failed, symbol: "exclamationmark.triangle", id: "backup.count.failed")
+        if let left = controller.left {
+          Text(verbatim: BackupWords.left(count: left.count, bytes: left.bytes, unsized: left.unsizedCount))
+            .accessibilityIdentifier("backup.left")
+        }
+        countRow("Backed up", status.backedUp, symbol: "checkmark.icloud", id: "backup.count.backedUp")
+        NavigationLink {
+          LeftToBackUpList(controller: controller)
+        } label: {
+          countRow("Waiting", status.waiting, symbol: "clock", id: "backup.count.waiting")
+        }
+        NavigationLink {
+          FailedList(controller: controller)
+        } label: {
+          countRow("Failed", status.failed, symbol: "exclamationmark.triangle", id: "backup.count.failed")
+        }
         if controller.phase == .running {
           HStack {
             ProgressView()
@@ -121,23 +133,9 @@ private struct BackupStatusList: View {
         }
       }
       if let space = center.space, let sync = center.sync { SpaceLinks(space: space, sync: sync) }
-      if !controller.failures.isEmpty {
-        Section("Not backed up yet") {
-          ForEach(Array(controller.failures.enumerated()), id: \.offset) { _, failure in
-            Label {
-              Text(verbatim: FailureWords.sentence(of: failure))
-            } icon: {
-              Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-            }
-          }
-          if controller.moreFailures != nil {
-            Button("Show more") { controller.loadMoreFailures() }
-              .accessibilityIdentifier("backup.failures.more")
-          }
-        }
-      }
       Section {
         BackUpNowButton(controller: controller)
+        PauseBackupButton(controller: controller)
       } footer: {
         Text("iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.")
       }
@@ -151,7 +149,7 @@ private struct BackupStatusList: View {
     }
   }
 
-  private func count(_ title: LocalizedStringKey, _ value: UInt64, symbol: String, id: String) -> some View {
+  private func countRow(_ title: LocalizedStringKey, _ value: UInt64, symbol: String, id: String) -> some View {
     LabeledContent {
       Text(value, format: .number)
     } label: {
@@ -179,18 +177,62 @@ enum FailureWords {
   }
 }
 
-/// Starts a pass now; on iOS 26 and later it goes on with the system's progress when the app is left.
+/// Starts a pass now; on iOS 26 and later it goes on with the system's progress when the app is left. A
+/// backup that would send a lot asks first, with the count, so a stray tap does not upload a library.
 private struct BackUpNowButton: View {
   let controller: BackupController
+  @State private var asking = false
+  @State private var pending = 0
 
   var body: some View {
     Button {
-      BackUpNow.start(controller)
+      Task { await tapped() }
     } label: {
       Label("Back up now", systemImage: "arrow.clockwise.icloud")
     }
     .buttonStyle(.borderedProminent)
-    .disabled(controller.phase == .running)
+    .disabled(controller.phase == .running || controller.isPaused)
     .accessibilityIdentifier("backup.now")
+    .confirmationDialog("Back up \(pending) photos and videos?", isPresented: $asking, titleVisibility: .visible) {
+      Button("Back up \(pending)") { BackUpNow.start(controller) }
+        .accessibilityIdentifier("backup.now.confirm")
+      Button("Cancel", role: .cancel) {}
+        .accessibilityIdentifier("backup.now.cancel")
+    } message: {
+      Text("They are sent to your server over the network you allowed. You can pause the backup at any time.")
+    }
+  }
+
+  private func tapped() async {
+    pending = await controller.pendingEstimate()
+    if BackupController.needsConfirmation(pending: pending) {
+      asking = true
+    } else {
+      BackUpNow.start(controller)
+    }
+  }
+}
+
+/// Pauses the backup, or resumes it from the queue where it stopped.
+private struct PauseBackupButton: View {
+  let controller: BackupController
+
+  var body: some View {
+    if controller.isPaused {
+      Button {
+        controller.resume()
+        BackUpNow.start(controller)
+      } label: {
+        Label("Resume backup", systemImage: "play.circle")
+      }
+      .accessibilityIdentifier("backup.resume")
+    } else {
+      Button {
+        Task { await controller.pause() }
+      } label: {
+        Label("Pause backup", systemImage: "pause.circle")
+      }
+      .accessibilityIdentifier("backup.pause")
+    }
   }
 }

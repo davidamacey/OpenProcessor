@@ -5,9 +5,11 @@ struct SettingsView: View {
   @Environment(AppModel.self) private var model
   // periphery:ignore - read through its projected value (`$confirmingSignOut`), which the index does not count
   @State private var confirmingSignOut = false
+  // periphery:ignore - read through its projected value (`$confirmingChange`), which the index does not count
+  @State private var confirmingChange = false
 
   var body: some View {
-    SettingsForm(model: model, confirmingSignOut: $confirmingSignOut)
+    SettingsForm(model: model, confirmingSignOut: $confirmingSignOut, confirmingChange: $confirmingChange)
       .navigationTitle("Settings")
       .confirmationDialog(
         "Sign out of this library?", isPresented: $confirmingSignOut, titleVisibility: .visible
@@ -16,6 +18,28 @@ struct SettingsView: View {
         Button("Cancel", role: .cancel) {}
       } message: {
         Text("This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay.")
+      }
+      .confirmationDialog(
+        "Change library?", isPresented: $confirmingChange, titleVisibility: .visible
+      ) {
+        Button("Change library", role: .destructive) { Task { await model.changeLibrary() } }
+          .accessibilityIdentifier("settings.changelibrary.confirm")
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(
+          """
+          The new library gets its own backup. Photos already backed up stay in this library, \
+          and the waiting list for this library on this iPhone is cleared.
+          """)
+      }
+      .alert(
+        "Could not change library",
+        isPresented: Binding(
+          get: { model.changeLibraryIssue != nil }, set: { if !$0 { model.changeLibraryIssue = nil } })
+      ) {
+        Button("OK", role: .cancel) { model.changeLibraryIssue = nil }
+      } message: {
+        Text(verbatim: model.changeLibraryIssue ?? "")
       }
       .alert(
         "Could not sign out",
@@ -33,6 +57,7 @@ struct SettingsView: View {
 private struct SettingsForm: View {
   let model: AppModel
   @Binding var confirmingSignOut: Bool
+  @Binding var confirmingChange: Bool
   @AppStorage private var wifiOnly: Bool
   @AppStorage private var cellular: Bool
   @AppStorage private var icloudOriginals: Bool
@@ -41,9 +66,10 @@ private struct SettingsForm: View {
   @AppStorage private var deleteSyncUp: Bool
   @AppStorage private var deleteSyncDown: Bool
 
-  init(model: AppModel, confirmingSignOut: Binding<Bool>) {
+  init(model: AppModel, confirmingSignOut: Binding<Bool>, confirmingChange: Binding<Bool>) {
     self.model = model
     _confirmingSignOut = confirmingSignOut
+    _confirmingChange = confirmingChange
     let defaults = model.environment.defaults
     typealias Key = DeviceSettings.Key
     typealias Initial = DeviceSettings.Default
@@ -66,6 +92,7 @@ private struct SettingsForm: View {
           .accessibilityIdentifier("settings.cellular")
         Toggle("Download originals from iCloud", isOn: $icloudOriginals)
           .accessibilityIdentifier("settings.icloud")
+        if let controller = BackupCenter.shared.controller { PauseBackupToggle(controller: controller) }
       } header: {
         Text("Backup")
       } footer: {
@@ -105,6 +132,13 @@ private struct SettingsForm: View {
       TitleDraftSection(defaults: model.environment.defaults)
 
       Section {
+        Button("Change library") { confirmingChange = true }
+          .accessibilityIdentifier("settings.changelibrary")
+      } footer: {
+        Text("Back up this iPhone into another of your libraries. Your sign-in stays.")
+      }
+
+      Section {
         Button("Sign out", role: .destructive) { confirmingSignOut = true }
           .accessibilityIdentifier("settings.signout")
       }
@@ -118,5 +152,27 @@ private struct SettingsForm: View {
         Text("About")
       }
     }
+  }
+}
+
+/// Pause backup, from Settings: the same switch as the Backup tab's button.
+private struct PauseBackupToggle: View {
+  let controller: BackupController
+
+  var body: some View {
+    Toggle(
+      "Pause backup",
+      isOn: Binding(
+        get: { controller.isPaused },
+        set: { paused in
+          if paused {
+            Task { await controller.pause() }
+          } else {
+            controller.resume()
+            BackUpNow.start(controller)
+          }
+        })
+    )
+    .accessibilityIdentifier("settings.pause")
   }
 }

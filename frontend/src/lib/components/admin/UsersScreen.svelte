@@ -10,7 +10,6 @@
   import { PagedList } from '$components/account/pagedList.svelte';
   import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import PageShell from '$components/ui/PageShell.svelte';
   import {
     createAdminUser,
     deleteAdminUser,
@@ -29,7 +28,6 @@
   import UserDeleteDialog from './UserDeleteDialog.svelte';
   import UserEditDrawer from './UserEditDrawer.svelte';
   import UserTable from './UserTable.svelte';
-  import { backTo } from '$lib/projectPaths';
 
   const list = new PagedList<AdminUserView, AdminUserPage>(
     listAdminUsers,
@@ -108,11 +106,10 @@
   }
 </script>
 
-<PageShell>
+<div>
   <PageHeader
     title="Users"
     description="Everyone who can sign in to this server, their space and what they may do."
-    back={backTo('/')}
   >
     {#snippet actions()}
       <Button
@@ -142,7 +139,7 @@
       onrestore={(u) => (deleting = u)}
     />
   </PagedFrame>
-</PageShell>
+</div>
 
 {#if creating}
   <UserCreateDialog

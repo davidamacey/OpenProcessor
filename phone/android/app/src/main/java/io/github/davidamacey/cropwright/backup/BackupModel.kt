@@ -7,6 +7,7 @@ import io.github.davidamacey.cropwright.core.FailureStage
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ResourceKind
 import io.github.davidamacey.cropwright.status.StatusCardState
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,27 @@ data class FailureRow(
   val attempts: Int,
 )
 
+/** What is left to back up, from the core's local queue: how many, how many bytes are known, how many have no size. */
+data class LeftToBackUp(
+  val count: Long,
+  val bytes: Long,
+  val unsized: Long,
+)
+
+/** One file left to back up; `item` is its photo in the media store, for the thumbnail, when it is still there. */
+data class LeftRow(
+  val ref: String,
+  val kind: ResourceKind,
+  val createdMs: Long,
+  val size: Long?,
+  val item: MediaItem?,
+)
+
+data class LeftPage(
+  val rows: List<LeftRow>,
+  val next: String?,
+)
+
 data class BackupUiState(
   val access: BackupAccess = BackupAccess(MediaAccess.Denied, originals = false),
   val backedUp: Long = 0,
@@ -34,6 +56,13 @@ data class BackupUiState(
   /** The first page of the core's failures; `failed` can be larger. */
   val failures: List<FailureRow> = emptyList(),
   val running: Boolean = false,
+  val left: LeftToBackUp? = null,
+  /** Pause backup is on. */
+  val paused: Boolean = false,
+  /** Why nothing is sent (paused, no network, ...), from the phone's own state. */
+  val reason: BackupReason? = null,
+  /** Set when "Back up now" would send a lot: the count to ask about. */
+  val confirm: BackupConfirm? = null,
   val lastRunAt: String? = null,
   val scope: FolderScope = FolderScope(),
   /** What the server says of this phone, the last error of a run and the space freed so far. */
@@ -54,6 +83,11 @@ class BackupModel(
   private val access: () -> BackupAccess,
   running: Flow<Boolean>,
   private val start: suspend () -> Boolean,
+  /** The media store items the references name, for the thumbnails of the list of what is left. */
+  private val resolve: suspend (Set<String>) -> Map<String, MediaItem>,
+  private val pause: PauseControl,
+  networkChanges: Flow<NetworkFacts?>,
+  private val settings: suspend () -> DeviceSettingsValues,
   private val scope: CoroutineScope,
   private val io: CoroutineDispatcher,
   /** What the server and the space log say; the run log adds the last error. */
@@ -61,12 +95,20 @@ class BackupModel(
 ) {
   private val mutable = MutableStateFlow(BackupUiState())
   val state: StateFlow<BackupUiState> = mutable
+  private var network: NetworkFacts? = null
+  private var switches = DeviceSettingsValues()
 
   init {
     scope.launch {
+      networkChanges.collect { facts ->
+        this@BackupModel.network = facts
+        mutable.update { it.withReason() }
+      }
+    }
+    scope.launch {
       var was = false
       running.distinctUntilChanged().collect { now ->
-        mutable.update { it.copy(running = now) }
+        mutable.update { it.copy(running = now).withReason() }
         // A run that just ended changed the counts.
         if (was && !now) refreshNow()
         was = now
@@ -84,37 +126,110 @@ class BackupModel(
     val chosen = folders.current()
     val log = withContext(io) { runLog.read() }
     val extra = extras()
+    switches = settings()
+    val paused = pause.isPaused()
     try {
       val (counts, failures) =
         withContext(io) {
           val counts = core.status()
           counts to core.failures(null, FAILURES_SHOWN.toUInt()).items.map { row(it) }
         }
+      val left = withContext(io) { core.waitingTotals() }
       mutable.update {
-        it.copy(
-          access = current,
-          backedUp = counts.backedUp.toLong(),
-          waiting = counts.waiting.toLong(),
-          failed = counts.failed.toLong(),
-          failures = failures,
-          lastRunAt = log.lastRunAt,
-          scope = chosen,
-          status = extra.copy(lastError = log.lastError),
-          issue = null,
-        )
+        val next =
+          it.copy(
+            access = current,
+            backedUp = counts.backedUp.toLong(),
+            waiting = counts.waiting.toLong(),
+            failed = counts.failed.toLong(),
+            left = LeftToBackUp(left.count.toLong(), left.bytes.toLong(), left.unsizedCount.toLong()),
+            failures = failures,
+            lastRunAt = log.lastRunAt,
+            scope = chosen,
+            status = extra.copy(lastError = log.lastError),
+            paused = paused,
+            issue = null,
+          )
+        next.withReason()
       }
     } catch (error: PhoneException) {
       mutable.update {
-        it.copy(access = current, scope = chosen, lastRunAt = log.lastRunAt, issue = failureWords(error))
+        val next =
+          it.copy(
+            access = current,
+            scope = chosen,
+            lastRunAt = log.lastRunAt,
+            paused = paused,
+            issue = failureWords(error),
+          )
+        next.withReason()
       }
     }
   }
 
+  private fun BackupUiState.withReason(): BackupUiState {
+    val reason = BackupReason.of(paused, running, waiting, switches, network)
+    return copy(reason = reason)
+  }
+
+  /** Starts a run, after asking when it would send a lot (a stray tap must not upload a whole library). */
   fun backUpNow() {
     scope.launch {
-      val taken = start()
-      mutable.update { it.copy(issue = if (taken) null else UiText.Res(R.string.backup_not_started)) }
+      if (pause.isPaused()) return@launch
+      val measure = library.measure(io, folders.current())
+      val counts = withContext(io) { core.status() }
+      val pending = BackupEstimate.pending(measure.count, counts.backedUp, counts.waiting, counts.failed)
+      if (BackupEstimate.needsConfirmation(pending)) {
+        mutable.update { it.copy(confirm = BackupConfirm(pending.toInt(), measure.bytes)) }
+      } else {
+        startRun()
+      }
     }
+  }
+
+  /** The person said yes to the question of [backUpNow]. */
+  fun confirmBackUpNow() {
+    mutable.update { it.copy(confirm = null) }
+    scope.launch { startRun() }
+  }
+
+  fun dismissBackUpNow() {
+    mutable.update { it.copy(confirm = null) }
+  }
+
+  private suspend fun startRun() {
+    val taken = start()
+    mutable.update { it.copy(issue = if (taken) null else UiText.Res(R.string.backup_not_started)) }
+  }
+
+  /**
+   * Pause backup: the work stops, and what the core held as in flight goes back to its queue (due at once, no failure)
+   * so Resume continues from where it was.
+   */
+  fun pause() {
+    scope.launch {
+      pause.pause()
+      withContext(io) { core.resetStaleUploads(emptyList()) }
+      refreshNow()
+    }
+  }
+
+  fun resume() {
+    scope.launch {
+      pause.resume()
+      startRun()
+      refreshNow()
+    }
+  }
+
+  /** A page of the files left to back up, from the local queue (no server), with their photos for the thumbnails. */
+  suspend fun leftPage(after: String?): LeftPage {
+    val page = withContext(io) { core.waiting(after, LEFT_PAGE.toUInt()) }
+    val items = resolve(page.items.map { it.localRef }.toSet())
+    return LeftPage(
+      page.items.map { LeftRow(it.localRef, it.kind, it.createdMs, it.size?.toLong(), items[it.localRef]) },
+      page.next,
+    )
   }
 
   /** The folders to offer: every folder of every volume that holds a photo or a video, with how many. */
@@ -132,6 +247,7 @@ class BackupModel(
 
   companion object {
     private const val FAILURES_SHOWN = 50
+    private const val LEFT_PAGE = 50
 
     /** The core's served sentence when it has one, else the app's words for the code. */
     fun sentence(failure: BackupFailure): UiText =

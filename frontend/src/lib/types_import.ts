@@ -427,13 +427,17 @@ export interface DatasetErrorDetail {
 /** An image's `open_vocab_status` (the reprocess filter's enum). */
 export type OpenVocabStatus = 'pending' | 'done' | 'skipped_gate' | 'failed';
 
-export type ReprocessScope = 'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed';
+export type ReprocessScope =
+  'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed' | 'faces' | 'ocr';
+/** The analyses a staged ingest can leave pending (`ReprocessFilter.analysis_pending`). */
+export type AnalysisScope = 'faces' | 'ocr';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
  *  (`ItemFilter`, `types_itemFilter.ts`). */
 export interface ReprocessFilter extends ItemFilter {
   all_images?: boolean;
+  analysis_pending?: AnalysisScope[];
   detector?: string[];
   include_detected?: boolean;
   missing_provenance?: boolean;

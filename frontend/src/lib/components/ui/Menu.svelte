@@ -4,7 +4,8 @@
    * links (`href`, an app path built with `projectHref`) or actions (`onselect`); arrow keys
    * move between them, Home and End jump, Escape closes, and so does moving focus to another
    * control (the APG menu button pattern: https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/).
-   * `current` marks the active link. An item's `hint` is one line under its label that says what
+   * `current` marks the active link. Consecutive items with the same `group` form one named group
+   * (`role="group"`), and a separator sits between groups (the APG menu with groups example). An item's `hint` is one line under its label that says what
    * it does; the item's name stays the label and the hint is its description.
    */
   import { resolve } from '$app/paths';
@@ -18,6 +19,8 @@
     href?: string;
     onselect?: () => void;
     icon?: IconName;
+    /** The name of the group the item belongs to; groups are drawn in the order they appear. */
+    group?: string;
     /** One line under the label saying what the item does, for two items that read alike. */
     hint?: string;
     tone?: 'danger';
@@ -68,6 +71,17 @@
           'aria-describedby': `${uid}-${item.id}-hint`,
         }
       : {};
+
+  // Runs of consecutive items with one `group`; an item with none is a run of its own.
+  const runs = $derived(
+    items.reduce<{ group?: string; items: MenuItem[] }[]>((out, item) => {
+      const last = out[out.length - 1];
+      if (last && item.group !== undefined && last.group === item.group) {
+        last.items.push(item);
+      } else out.push({ group: item.group, items: [item] });
+      return out;
+    }, []),
+  );
 
   function choose(item: MenuItem): void {
     open = false;
@@ -153,32 +167,37 @@
     onfocusout={onListFocusout}
     use:focusFirst
   >
-    {#each items as item (item.id)}
-      {#if item.href}
-        <a
-          role="menuitem"
-          class="{ITEM} {toneClass(item)} {current === item.id ? 'font-medium' : ''}"
-          href={resolve(item.href as '/')}
-          aria-current={current === item.id ? 'page' : undefined}
-          data-testid={item.testid}
-          {...describe(item)}
-          onclick={() => choose(item)}
-        >
-          {@render body(item)}
-        </a>
-      {:else}
-        <button
-          type="button"
-          role="menuitem"
-          class="{ITEM} {toneClass(item)} disabled:opacity-50"
-          disabled={item.disabled}
-          data-testid={item.testid}
-          {...describe(item)}
-          onclick={() => choose(item)}
-        >
-          {@render body(item)}
-        </button>
-      {/if}
+    {#each runs as run, r (r)}
+      {#if r > 0}<div class="my-1 border-t border-line" role="separator"></div>{/if}
+      <div role={run.group ? 'group' : 'none'} aria-label={run.group}>
+        {#each run.items as item (item.id)}
+          {#if item.href}
+            <a
+              role="menuitem"
+              class="{ITEM} {toneClass(item)} {current === item.id ? 'font-medium' : ''}"
+              href={resolve(item.href as '/')}
+              aria-current={current === item.id ? 'page' : undefined}
+              data-testid={item.testid}
+              {...describe(item)}
+              onclick={() => choose(item)}
+            >
+              {@render body(item)}
+            </a>
+          {:else}
+            <button
+              type="button"
+              role="menuitem"
+              class="{ITEM} {toneClass(item)} disabled:opacity-50"
+              disabled={item.disabled}
+              data-testid={item.testid}
+              {...describe(item)}
+              onclick={() => choose(item)}
+            >
+              {@render body(item)}
+            </button>
+          {/if}
+        {/each}
+      </div>
     {/each}
   </div>
 </Popover>

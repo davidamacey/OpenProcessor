@@ -41,20 +41,12 @@ describe('account page', () => {
     api.getAuthStatus.mockResolvedValue({ methods: [] });
   });
 
-  it('has a title, a way back and the tabs', async () => {
+  it('has a title; the sections and the way out belong to the settings layout', async () => {
     api.getAccount.mockResolvedValue(account());
     const el = open();
     expect(el.querySelector('h1')!.textContent).toBe('Account');
-    expect(q(el, 'page-back')).not.toBeNull();
-    const labels = [...el.querySelectorAll('nav a')].map((a) => a.textContent!.trim());
-    expect(labels).toEqual([
-      'Profile',
-      'Sign-in',
-      'Sessions',
-      'API keys',
-      'Locked folder',
-      'Activity',
-    ]);
+    expect(q(el, 'page-back')).toBeNull();
+    expect(el.querySelector('nav')).toBeNull();
   });
 
   it('loading, then the profile tab by default', async () => {

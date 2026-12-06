@@ -77,6 +77,7 @@ data class AppState(
   val librarySlug: String? = null,
   val deviceId: String = "",
   val signOutIssue: UiText? = null,
+  val changeLibraryIssue: UiText? = null,
   val cacheIssue: UiText? = null,
 )
 
@@ -437,6 +438,54 @@ class AppModel(
     libraryHint = null
     lastOffered = null
     mutableState.value = AppState(phase = Phase.Connect)
+  }
+
+  /**
+   * Settings, Change library: one library at a time, because the core is bound to one. The sign-in and this
+   * phone's pairing stay; the old library forgets this phone, its queue and files here are cleared (what it already
+   * holds stays there), and the person picks another. A server that cannot be reached changes nothing and says why.
+   */
+  fun changeLibrary() {
+    scope.launch { changeLibraryNow() }
+  }
+
+  private suspend fun changeLibraryNow() {
+    val now = mutableState.value
+    val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
+    val slug = now.librarySlug
+    if (now.server.isEmpty() || slug == null || secret == null) return
+    try {
+      env.directory(now.server, secret, serverPin).forgetDevice(slug, deviceId(), env.newCancel())
+    } catch (error: PhoneException.Refused) {
+      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
+        mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+        return
+      }
+    } catch (error: PhoneException) {
+      mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+      return
+    }
+    core = null
+    withContext(env.io) {
+      env.paths.data(slug).deleteRecursively()
+      env.paths.cache(slug).deleteRecursively()
+    }
+    env.stored.remove(Stored.LIBRARY)
+    env.stored.remove(Stored.LIBRARY_NAME)
+    mutableState.update {
+      it.copy(
+        phase = Phase.ChooseLibrary,
+        librarySlug = null,
+        libraryName = null,
+        libraries = LibrariesState.Loading,
+        changeLibraryIssue = null,
+      )
+    }
+    loadLibrariesNow()
+  }
+
+  fun dismissChangeLibraryIssue() {
+    mutableState.update { it.copy(changeLibraryIssue = null) }
   }
 
   fun dismissSignOutIssue() {

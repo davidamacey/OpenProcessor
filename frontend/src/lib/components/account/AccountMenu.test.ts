@@ -98,6 +98,47 @@ describe('AccountMenu', () => {
     expect(document.querySelector('[data-testid="account-menu-audit"]')).toBeNull();
   });
 
+  it('lists the same items in a fixed order, grouped, each with an icon', () => {
+    const order = (el: Element) =>
+      [...el.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.trim());
+    state.page.data = { session };
+    const el = mountUi(AccountMenu, { onabout: vi.fn() });
+    el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(order(menu)).toEqual([
+      'Sam Owner (Owner)',
+      'Account',
+      'Settings',
+      'Shared with me',
+      'Users',
+      'Audit log',
+      'About',
+      'Sign out',
+    ]);
+    expect(
+      [...menu.querySelectorAll('[role="group"]')].map((g) =>
+        g.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Account and settings', 'Administration', 'About', 'Session']);
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
+    for (const item of menu.querySelectorAll('[role="menuitem"]:not([disabled])'))
+      expect(item.querySelector('svg'), item.textContent ?? '').not.toBeNull();
+    document.body.innerHTML = '';
+    state.page.data = { session: member };
+    const other = mountUi(AccountMenu, { onabout: vi.fn() });
+    other.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    expect(order(document.querySelector('[role="menu"]')!)).toEqual([
+      'Ben (Member)',
+      'Account',
+      'Settings',
+      'Shared with me',
+      'About',
+      'Sign out',
+    ]);
+  });
+
   it('opens About from its own entry', () => {
     state.page.data = { session: member };
     const onabout = vi.fn();

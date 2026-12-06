@@ -15,6 +15,7 @@ use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
     DeviceInfo, DeviceStatus, FailurePage, FileHashes, HeldPage, ListSummary, LocalResource,
     ResourceKind, UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary,
+    WaitingPage, WaitingTotals,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -379,6 +380,18 @@ impl Backup {
     /// `next` of the page before and `limit` is held between 1 and 500.
     pub fn failures(&self, after: Option<String>, limit: u32) -> Result<FailurePage, PhoneError> {
         Ok(self.inner.failures(after.as_deref(), limit)?.into())
+    }
+
+    /// How many resources are left to back up and how many bytes of them are known, from the local
+    /// queue alone (the same offline).
+    pub fn waiting_totals(&self) -> Result<WaitingTotals, PhoneError> {
+        Ok(self.inner.waiting_totals()?.into())
+    }
+
+    /// The resources left to back up, by asset reference; `after` is the `next` of the page before
+    /// and `limit` is held between 1 and 500.
+    pub fn waiting(&self, after: Option<String>, limit: u32) -> Result<WaitingPage, PhoneError> {
+        Ok(self.inner.waiting(after.as_deref(), limit)?.into())
     }
 
     /// The local counts of this device's backup (`failed` counts the uploads that failed and the

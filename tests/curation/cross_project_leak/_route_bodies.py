@@ -70,6 +70,8 @@ def route_params(slug: str) -> dict[str, str]:
         'queue': 'library',
         'stage': 'places',
         'finding_id': f'{slug}-no-such-finding',
+        # a vehicle's id is its plate text folded to letters and digits (VehicleIdP): well formed, no plate reads it
+        'vehicle_id': ''.join(c for c in f'{slug}NOPLATE'.upper() if c.isalnum()),
         # a holiday country is a code of the shipped list (regions of its own), not a row of any project
         'country': 'US',
         # one of the eleven colours `GET {L}/colours` serves (any other value is a 422 before the project is read)

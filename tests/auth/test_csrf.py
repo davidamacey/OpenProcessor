@@ -93,6 +93,15 @@ def test_a_public_sign_in_post_is_a_post_to_a_public_auth_route() -> None:
     assert not is_public_auth_post('session', 'POST', '/curation/auth/logout')
 
 
+def test_the_phone_apps_code_exchange_is_not_judged_by_the_browser_rule() -> None:
+    """The native app trades its one-time code and PKCE verifier from outside any browser, so it sends no
+    Origin and no Sec-Fetch-Site (RFC 8252 section 8.1); the exchange sets no cookie, so a cross-site form
+    gains nothing from it. With no cookie the rule leaves it alone; a cookie-carrying call is still judged."""
+    assert not is_public_auth_post('public', 'POST', '/curation/auth/device/token')
+    assert _ok(cookie=False, public_post=False)
+    assert not _ok(cookie=True, public_post=False)
+
+
 def test_the_case_file_equals_the_rule() -> None:
     """The file is generated; this checks its meaning against hand-written facts, not only its bytes."""
     root = Path(__file__).resolve().parents[2]

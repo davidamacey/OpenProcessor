@@ -158,6 +158,26 @@ const ALLOWED: { file: string; rule: 'glyph' | 'colour' | 'mono' | 'h1'; why: st
       why: 'a code editor: this file edits crop ids',
     },
     {
+      file: 'lib/components/library/plates/PlateFilter.svelte',
+      rule: 'mono',
+      why: 'a code editor: this file edits plate text, where O and 0 must read apart',
+    },
+    {
+      file: 'lib/components/library/plates/PlateTextInPhoto.svelte',
+      rule: 'mono',
+      why: 'a code editor: this file edits plate text, where O and 0 must read apart',
+    },
+    {
+      file: 'lib/components/library/vehicles/VehiclesScreen.svelte',
+      rule: 'mono',
+      why: 'a code editor: this file edits plate text, where O and 0 must read apart',
+    },
+    {
+      file: 'lib/components/library/viewer/DrawPlateDialog.svelte',
+      rule: 'mono',
+      why: 'a code editor: this file edits plate text, where O and 0 must read apart',
+    },
+    {
       file: 'lib/components/openVocab/OpenVocabTestPanel.svelte',
       rule: 'mono',
       why: 'a code editor: this file edits a crop id',

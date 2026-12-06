@@ -23,16 +23,19 @@ def _key_index_sql() -> str:
 
 def _changed_functions() -> list[str]:
     """The statements of the file's ``functions`` part that 0058 changes: the role switches, the two new
-    functions, the writer and the revoke. The other bodies are not made again: ``fuzzy_items`` sets a ``pg_trgm``
+    functions, the writer and their revokes (one statement a function, so a function a later revision adds is not
+    named before it exists). The other bodies are not made again: ``fuzzy_items`` sets a ``pg_trgm``
     parameter, which only a session that has loaded the extension may do without the superuser's right."""
     named = tuple(f'FUNCTION txt.{name}(' for name in changes.CHANGED_FUNCTIONS)
     return [
         s
         for s in txt_search.statements('functions')
-        if s.startswith(
-            ('SET ROLE', 'RESET ROLE', 'ALTER DEFAULT PRIVILEGES', 'REVOKE ALL ON FUNCTION')
+        if s.startswith(('SET ROLE', 'RESET ROLE', 'ALTER DEFAULT PRIVILEGES'))
+        or any(
+            f'{verb} {n}' in s.split('\n', 1)[0]
+            for n in named
+            for verb in ('CREATE OR REPLACE', 'REVOKE ALL ON')
         )
-        or any(f'CREATE OR REPLACE {n}' in s.split('\n', 1)[0] for n in named)
     ]
 
 

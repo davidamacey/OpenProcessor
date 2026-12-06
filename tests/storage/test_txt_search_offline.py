@@ -140,12 +140,21 @@ def test_the_key_index_leads_with_the_project_like_the_trigram_index() -> None:
     assert 'fastupdate = on, gin_pending_list_limit = 512' in index
 
 
+def _revoked(statements: list[str]) -> list[str]:
+    """The ``name(types)`` each ``REVOKE`` statement of the list names, in order."""
+    out: list[str] = []
+    for s in statements:
+        if m := re.fullmatch(r'REVOKE ALL ON FUNCTION txt\.(.+) FROM PUBLIC', s):
+            out.append(m.group(1))
+        else:
+            assert not s.startswith('REVOKE'), f'one function a statement: {s}'
+    return out
+
+
 def test_the_functions_are_revoked_from_public_and_never_granted_here() -> None:
     statements = txt_search.statements('functions')
-    revoke = next(s for s in statements if s.startswith('REVOKE ALL ON FUNCTION'))
-    for function in roles.TEXT_FUNCTIONS:
-        assert f'txt.{function}' in revoke
-    assert revoke.endswith('FROM PUBLIC')
+    # one statement a function, so a revision that adds a function runs its revoke and no other
+    assert _revoked(statements) == list(roles.TEXT_FUNCTIONS)
     # the application role's name is configurable: roles.apply_grants gives its rights
     assert not any(
         s.startswith('GRANT') for part in txt_search.PARTS for s in txt_search.statements(part)

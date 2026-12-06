@@ -27,6 +27,7 @@ pytestmark = pytest.mark.db
 
 BIG = ('photos', 'items', 'region_boxes', 'box_state', 'box_texts', 'text_lines', 'claims')
 SAMPLE = 1000
+RUNS_OF_OTHERS = 3000
 
 
 def _seed_text(conn: Any, project: uuid.UUID, reader: int) -> None:
@@ -117,6 +118,15 @@ def world(pg: Any):
         boxes(conn, other, det)
         _seed_scope(conn, other, det, classed=False)
         _seed_text(conn, other, reader)
+        # a deployment keeps the finished runs of every project: the neighbour's, so a project's own two are few
+        # among many and its index range is what a read of them takes
+        conn.execute(
+            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, started_at, '
+            "finished_at, created_by) SELECT %s, 'region_pass', 'ocr', g::text, "
+            "now() - make_interval(days => g %% 365), now() - make_interval(days => g %% 365), 'test' "
+            'FROM generate_series(3, %s) g',
+            (other, RUNS_OF_OTHERS),
+        )
         analyse(
             conn,
             'photos',
@@ -179,10 +189,15 @@ def test_the_scrub_reads_the_photo_index_of_the_lines_and_the_box_key(world: Any
 
 
 def test_the_question_of_the_periodic_check_reads_the_project_index_of_the_readings(
-    world: Any,
+    world: Any, pg: Any
 ) -> None:
-    conn, project, _items, _photos, _ids = world
-    plan = _plan(conn, repo.READINGS_LEFT, {'project': project})
+    """The check asks of a library that is off, which holds no reading: its index range is empty however many
+    its neighbour holds. (A project holding half of the table finds a row in the first page of a sequential scan,
+    which is the cheaper plan there and not the question.)"""
+    conn, _project, _items, _photos, _ids = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as admin:
+        empty = make_project(admin, f'itpurge-off-{uuid.uuid4().hex[:8]}')
+    plan = _plan(conn, repo.READINGS_LEFT, {'project': empty})
     assert 'Limit' in plan, plan
     assert 'ix_box_texts_project_id' in plan, plan
     _no_seq_scan_of_big_tables(plan)

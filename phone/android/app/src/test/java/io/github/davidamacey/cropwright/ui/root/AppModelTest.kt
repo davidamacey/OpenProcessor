@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -386,6 +387,45 @@ class AppModelTest {
       assertEquals(Phase.Connect, model.state.value.phase)
       assertNull(rig.secrets.held["device-key"])
       assertNull(model.state.value.signOutIssue)
+    }
+
+  @Test
+  fun changingTheLibraryKeepsTheKeyForgetsThisPhoneInTheOldLibraryAndClearsItsQueue() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val old = File(folder, "app/data/family").also { it.mkdirs() }
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      val forgotten = rig.directory.forgotten.single()
+      assertEquals("family", forgotten.first)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertNull(model.state.value.librarySlug)
+      assertNull(rig.plain.held["library_slug"])
+      assertFalse(old.exists())
+      assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun changingTheLibraryWithTheServerOutOfReachChangesNothingAndSaysWhy() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      rig.directory.forget = Result.failure(PhoneException.Offline("No route to host."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals("family", model.state.value.librarySlug)
+      assertEquals(UiText.Served("No route to host."), model.state.value.changeLibraryIssue)
     }
 
   @Test

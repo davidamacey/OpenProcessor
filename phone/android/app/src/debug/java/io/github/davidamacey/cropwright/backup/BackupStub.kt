@@ -34,6 +34,18 @@ fun stubBackup(word: String): BackupUiState? {
       base.copy(running = true, waiting = 96)
     }
 
+    "paused" -> {
+      base.copy(paused = true, reason = BackupReason.Paused)
+    }
+
+    "offline" -> {
+      base.copy(reason = BackupReason.NoNetwork)
+    }
+
+    "confirm" -> {
+      base.copy(confirm = BackupConfirm(count = 1240, bytes = 18_400_000_000))
+    }
+
     "access" -> {
       BackupUiState(access = BackupAccess(MediaAccess.Denied, originals = false))
     }

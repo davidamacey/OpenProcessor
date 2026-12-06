@@ -25,6 +25,7 @@ use op_phone_core::store::browse::Page;
 use op_phone_core::store::failures::{Failure as CoreFailure, FailureStage as CoreStage};
 use op_phone_core::store::space::HeldAsset as CoreHeld;
 use op_phone_core::store::uploads::DueUpload;
+use op_phone_core::store::waiting::{WaitingItem as CoreWaiting, WaitingTotals as CoreTotals};
 use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{
     DevicePairingPreview, PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting,
@@ -579,6 +580,69 @@ pub struct FailurePage {
 
 impl From<Page<CoreFailure>> for FailurePage {
     fn from(page: Page<CoreFailure>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
+        }
+    }
+}
+
+/// What is left to back up, from the local queue (no server needed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct WaitingTotals {
+    /// Resources left.
+    pub count: u64,
+    /// The sum of the sizes that are known.
+    pub bytes: u64,
+    /// Resources whose size is not known yet; the total is then "at least".
+    pub unsized_count: u64,
+}
+
+impl From<CoreTotals> for WaitingTotals {
+    fn from(totals: CoreTotals) -> Self {
+        Self {
+            count: totals.count,
+            bytes: totals.bytes,
+            unsized_count: totals.unsized_count,
+        }
+    }
+}
+
+/// One resource left to back up.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WaitingItem {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// Which resource of the asset.
+    pub kind: ResourceKind,
+    /// Creation time, milliseconds since the epoch.
+    pub created_ms: i64,
+    /// Size in bytes, when known.
+    pub size: Option<u64>,
+}
+
+impl From<CoreWaiting> for WaitingItem {
+    fn from(item: CoreWaiting) -> Self {
+        Self {
+            local_ref: item.local_ref,
+            kind: item.kind.into(),
+            created_ms: item.created_ms,
+            size: item.size,
+        }
+    }
+}
+
+/// A page of what is left to back up; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WaitingPage {
+    /// The resources, by asset reference.
+    pub items: Vec<WaitingItem>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreWaiting>> for WaitingPage {
+    fn from(page: Page<CoreWaiting>) -> Self {
         Self {
             items: page.items.into_iter().map(Into::into).collect(),
             next: page.next,

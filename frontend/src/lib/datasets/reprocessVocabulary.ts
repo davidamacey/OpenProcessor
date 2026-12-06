@@ -18,6 +18,8 @@ export const REPROCESS_SCOPES: readonly ReprocessScope[] = [
   'region',
   'vlm',
   'embed',
+  'faces',
+  'ocr',
 ];
 
 export const REGION_MODES: readonly ReprocessRegionMode[] = ['redetect', 'reverify'];

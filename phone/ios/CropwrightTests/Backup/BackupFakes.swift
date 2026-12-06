@@ -59,6 +59,8 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
 
   func allIdentifiers() -> [String] { state.withLock { $0.assets.map(\.identifier) } }
 
+  func count(in scope: BackupScope) -> Int { members(of: scope).count }
+
   func albums() -> [LibraryAlbum] {
     state.withLock { state in
       state.albums.keys.sorted().map { LibraryAlbum(id: $0, title: $0, count: state.albums[$0]?.count ?? 0) }
@@ -184,6 +186,9 @@ final class FakeUploader: Uploader {
   }
 
   func inFlight() async -> Set<ResourceKey> { Set(sent.withLock { $0.map(\.key) }) }
+
+  /// Pause: the session's tasks end, and nobody tells the core.
+  func cancelInFlight() async { forceQuit() }
 
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
     try ledger.started(key)

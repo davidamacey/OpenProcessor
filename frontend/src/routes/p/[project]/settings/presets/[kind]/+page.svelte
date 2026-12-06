@@ -68,7 +68,7 @@
     </p>
     <BackButton {...backTo('/settings')} />
   {:else}
-    <PageHeader title={kind.title} back={backTo('/settings')} />
+    <PageHeader title={kind.title} />
     <p class="text-body text-fg-2">{kind.blurb} {activationReach(kind)}</p>
 
     <PresetActiveSummary active={list.active} />

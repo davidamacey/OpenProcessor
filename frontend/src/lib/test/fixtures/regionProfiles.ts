@@ -464,6 +464,8 @@ export function reprocessVocabularyFixture(): ReprocessVocabulary {
       e('region', 'Region stage'),
       e('vlm', 'Vision model'),
       e('embed', 'Compute vectors'),
+      e('faces', 'Faces'),
+      e('ocr', 'Text'),
     ],
     filter_fields: [e('all_images', 'Every image')],
     job_statuses: [e('queued', 'Waiting')],

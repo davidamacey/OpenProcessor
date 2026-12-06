@@ -9,6 +9,7 @@
   import { untrack } from 'svelte';
   import ProjectUnavailable from '$components/ProjectUnavailable.svelte';
   import TopNav from '$components/shell/TopNav.svelte';
+  import { APP_BADGE, APP_NAME } from '$lib/brand';
   import type { ProjectResolution } from '$stores/projects.svelte';
   import { slotRegistryWarnings } from '$lib/annotations/registeredSlots';
   import { isPickerHiddenClass } from '$lib/classVisibility';
@@ -44,13 +45,6 @@
    *  `projectsStore.select()`'s project-change hooks). */
   const active = $derived(data.resolution?.kind === 'ok' ? projectsStore.current : null);
   const slug = $derived(active?.slug ?? null);
-
-  // Wordmark/badge are env-configurable so a rebrand (or a white-label
-  // deployment) doesn't require another hardcoded string — same
-  // PUBLIC_* convention as PUBLIC_TRITON_API_URL in src/lib/api.ts.
-  const appName =
-    (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
-  const appBadge = (import.meta.env?.PUBLIC_APP_BADGE as string | undefined) || 'CW';
 
   // Acquire singleton-store subscriptions for the lifetime of the layout.
   // Skipped entirely on a blocking projectsError: every one of these
@@ -190,7 +184,7 @@
   <div
     class="flex h-[calc(100vh-var(--maintenance-bar-height,0px))] flex-col bg-surface-0 text-fg-1"
   >
-    <TopNav apiBase={data.apiBase} {appName} {appBadge} />
+    <TopNav apiBase={data.apiBase} appName={APP_NAME} appBadge={APP_BADGE} />
 
     <!-- Content. Keyed on the region profile's seedVersion: the
        slot registry is a plain module binding, so when a slow boot left

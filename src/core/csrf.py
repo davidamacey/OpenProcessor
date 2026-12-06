@@ -34,6 +34,11 @@ PUBLIC_LINK_POSTS: Final = frozenset({'/curation/s/open', '/curation/s/{link_id}
 """The two public routes of a link's visitor: a cross-site form that opens a link or gives a password for the
 victim is the same attack as a login form (the unsubscribe post is left out on purpose: RFC 8058 has a mail
 client post it)."""
+NATIVE_CODE_EXCHANGES: Final = frozenset({'/curation/auth/device/token'})
+"""The phone app's code-for-key exchange (RFC 8252 section 8.1, PKCE per RFC 7636): a native client sends no
+Origin and no Sec-Fetch-Site, the verifier proves the caller started the sign-in, and the key comes back in the
+body to that caller, never as a cookie, so a cross-site form gains nothing. Called with this app's cookie it is
+still judged (``has_cookie``)."""
 
 
 def csrf_applies(method: str, *, has_cookie: bool, public_auth_post: bool) -> bool:
@@ -73,6 +78,7 @@ def is_public_auth_post(klass: str, method: str, path_template: str) -> bool:
     return (
         klass == 'public'
         and method.upper() not in SAFE_METHODS
+        and path_template not in NATIVE_CODE_EXCHANGES
         and (
             path_template.startswith(PUBLIC_AUTH_POST_PREFIX) or path_template in PUBLIC_LINK_POSTS
         )
