@@ -1,0 +1,115 @@
+{{- $fn := include "op.fullname" . }}
+{{- $sa := default $fn .Values.serviceAccount.name }}
+{{- $ap := .Values.apiPy }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-api-py
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "api-py") | nindent 4 }}
+  ports:
+    - {name: http, port: 4613, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-api-py
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  {{- if not $ap.autoscaling.enabled }}
+  replicas: {{ $ap.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "api-py") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api-py
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $ap.terminationGracePeriodSeconds }}
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: api-py
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command:
+            - uvicorn
+            - src.main:app
+            - --host=0.0.0.0
+            - --port=4613
+            - --no-proxy-headers
+            - --limit-max-requests=10000
+            - --limit-max-requests-jitter=1000
+            - --loop=uvloop
+            - --http=httptools
+            - --backlog=4096
+            - --limit-concurrency=512
+            - --timeout-keep-alive=75
+            - --timeout-graceful-shutdown=30
+            - --log-level=info
+          env:
+            - {name: WEB_CONCURRENCY, value: {{ $ap.workers | quote }}}
+            {{- include "op.commonEnv" . | nindent 12 }}
+          ports:
+            - {name: http, containerPort: 4613}
+          # /live: the process is up. /ready: the models the app needs are loaded or loadable.
+          startupProbe:
+            httpGet: {path: /live, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /live, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {{- toYaml $ap.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $ap.resources.limits | nindent 14 }}
+              {{- if $ap.gpu }}
+              {{ $.Values.gpu.resource }}: {{ $ap.gpu }}
+              {{- end }}
+          volumeMounts:
+            {{- include "op.commonMounts" . | nindent 12 }}
+      volumes:
+        {{- include "op.commonVolumes" . | nindent 8 }}
+{{- if $ap.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fn }}-api-py
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fn }}-api-py
+  minReplicas: {{ $ap.autoscaling.minReplicas }}
+  maxReplicas: {{ $ap.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $ap.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

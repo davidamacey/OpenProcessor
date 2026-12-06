@@ -16,7 +16,7 @@ repos:
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
         # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
         # engine checks them itself with yaml-cpp (native/video_engine/src/pipeline/config_check.cpp).
-        exclude: ^native/video_engine/(configs|tests/fixtures/configs)/.*\.yml$
+        exclude: ^(native/video_engine/(configs|tests/fixtures/configs)/.*\.yml|deploy/helm/[^/]+/templates/.*)$
       - id: check-json
       - id: check-toml
       - id: check-added-large-files
@@ -76,6 +76,8 @@ repos:
     hooks:
       - id: yamllint
         args: [--strict, -c, .yamllint.yaml]
+        # Helm templates are Go templates, not YAML until rendered; the helm-chart hook checks the render.
+        exclude: ^deploy/helm/[^/]+/templates/
 
   # TOML layout with taplo (https://taplo.tamasfe.dev/), the options in .taplo.toml; check-toml above only proves
   # the file parses. Its schema-based `taplo lint` is left out: it fetches a schema catalog over the network.
@@ -409,6 +411,17 @@ repos:
         stages: [pre-push]
         files: ^native/
         exclude: ^native/video_engine/
+
+      # The scale-out chart (deploy/helm): helm lint --strict, helm template and kubeconform on the
+      # rendered objects (Kubernetes schemas and the KEDA CRDs). A missing tool fails the hook. The schemas
+      # come from the network the first time and are cached in .claude/tmp/kubeconform-cache.
+      - id: helm-chart
+        name: Helm chart lints, renders and passes kubeconform
+        entry: scripts/deploy/validate_helm_chart.sh
+        language: system
+        pass_filenames: false
+        files: ^(deploy/helm/|scripts/deploy/validate_helm_chart\.sh$)
+        stages: [pre-commit, pre-push]
 
       - id: check-naming-leaks
         name: Ban private-company and domain-vendor naming leaks (naming sweep)

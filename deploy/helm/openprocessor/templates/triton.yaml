@@ -1,0 +1,162 @@
+{{- $fn := include "op.fullname" . }}
+{{- $sa := default $fn .Values.serviceAccount.name }}
+{{- $t := .Values.triton }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-triton
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "triton") | nindent 4 }}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+    - {name: grpc, port: 8001, targetPort: grpc}
+    - {name: metrics, port: 8002, targetPort: metrics}
+---
+# One pod per GPU: Triton and the frame engine share the card through CUDA IPC. Recreate, so a
+# rollout never holds two pods on one GPU.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-triton
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $t.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "triton") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: triton
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      {{- with .Values.gpu.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gpu.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: {{ .Values.securityContext.fsGroup }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: triton
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.triton) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /opt/openprocessor/start.sh
+            - --model-store=/models
+            - --backend-config=default-max-batch-size=128
+            - --strict-model-config=false
+            {{- if $t.preload }}
+            - OP_TRITON_PRELOAD={{ $t.preload }}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8000}
+            - {name: grpc, containerPort: 8001}
+            - {name: metrics, containerPort: 8002}
+          startupProbe:
+            httpGet: {path: /v2/health/live, port: http}
+            periodSeconds: 10
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: {path: /v2/health/live, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            httpGet: {path: /v2/health/ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              {{- toYaml $t.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $t.resources.limits | nindent 14 }}
+              {{ .Values.gpu.resource }}: {{ $t.gpuCount }}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+        - name: frame-engine
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.frameEngine) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          env:
+            - {name: CUDA_DEVICE_ORDER, value: PCI_BUS_ID}
+            # Same pod: Triton answers on localhost.
+            - {name: OP_FRAME_ENGINE_TRITON_URL, value: "127.0.0.1:8001"}
+            - {name: OP_FRAME_ENGINE_TRANSPORT, value: cuda}
+            - {name: OP_FRAME_ENGINE_LANDING_ROOT, value: /data/store/landing}
+            - {name: OP_FRAME_ENGINE_SOURCE_ROOT, value: /data/keys}
+            - {name: OP_STORAGE_URL, value: {{ .Values.storage.url | quote }}}
+            - {name: OP_STORAGE_S3_ENDPOINT, value: {{ .Values.storage.s3.endpoint | quote }}}
+            - {name: OP_STORAGE_S3_ALLOW_HTTP, value: {{ .Values.storage.s3.allowHttp | quote }}}
+            - {name: OP_STORAGE_S3_REGION, value: {{ .Values.storage.s3.region | quote }}}
+            - {name: OP_STORAGE_S3_ACCESS_KEY_ID_FILE, value: /run/secrets/op_s3/access_key_id}
+            - {name: OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE, value: /run/secrets/op_s3/secret_access_key}
+          startupProbe:
+            exec:
+              command: [op-frame-engine, health]
+            periodSeconds: 10
+            failureThreshold: 36
+          livenessProbe:
+            exec:
+              command: [op-frame-engine, health]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [op-frame-engine, health]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              {{- toYaml $t.frameEngine.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $t.frameEngine.resources.limits | nindent 14 }}
+              {{ .Values.gpu.resource }}: {{ $t.gpuCount }}
+          volumeMounts:
+            - {name: store, mountPath: /data/store}
+            - {name: secrets-s3, mountPath: /run/secrets/op_s3, readOnly: true}
+            - {name: source, mountPath: /data/keys/source_root, readOnly: true}
+            - {name: state, mountPath: /data/keys/project_state, subPath: projects, readOnly: true}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "models") }}
+        - name: store
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "store") }}
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "state") }}
+        {{- include "op.sourceVolume" . | nindent 8 }}
+        - name: secrets-s3
+          secret:
+            secretName: {{ default (printf "%s-s3" $fn) .Values.storage.s3.existingSecret }}
+            optional: true
+            defaultMode: 0440
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi

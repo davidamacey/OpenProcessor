@@ -1,0 +1,109 @@
+{{- $fn := include "op.fullname" . }}
+{{- $sa := default $fn .Values.serviceAccount.name }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-front
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "front") | nindent 4 }}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+    # The internal listener is for the pods of this release only; the ingress never routes to it.
+    - {name: internal, port: 8001, targetPort: internal}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-front
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.front.replicas }}
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "front") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: front
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: front
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.front) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [api]
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          env:
+            - {name: OP_PY_API_URL, value: "http://{{ $fn }}-api-py:4613"}
+            - {name: OP_API_LISTEN, value: "0.0.0.0:8000"}
+            - {name: OP_API_INTERNAL_LISTEN, value: "0.0.0.0:8001"}
+            - {name: OP_LANDING_ROOT, value: /data/store/landing}
+            - {name: OP_PHONE_UPLOAD_ROOT, value: /data/store/phone-uploads}
+            - {name: OP_STORAGE_URL, value: {{ .Values.storage.url | quote }}}
+            - {name: OP_STORAGE_S3_ENDPOINT, value: {{ .Values.storage.s3.endpoint | quote }}}
+            - {name: OP_STORAGE_S3_ALLOW_HTTP, value: {{ .Values.storage.s3.allowHttp | quote }}}
+            - {name: OP_STORAGE_S3_REGION, value: {{ .Values.storage.s3.region | quote }}}
+            - {name: OP_STORAGE_S3_ACCESS_KEY_ID_FILE, value: /run/secrets/op_s3/access_key_id}
+            - {name: OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE, value: /run/secrets/op_s3/secret_access_key}
+            - {name: OP_STORAGE_CACHE_ROOT, value: /data/store-cache}
+            - {name: OP_SOURCE_ROOT, value: /data/keys}
+          ports:
+            - {name: http, containerPort: 8000}
+            - {name: internal, containerPort: 8001}
+          startupProbe:
+            exec:
+              command: [op-server, health, --path, /, --timeout-s, "9"]
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 24
+          livenessProbe:
+            exec:
+              command: [op-server, health, --path, /, --timeout-s, "9"]
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: [op-server, health, --path, /, --timeout-s, "9"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.front.resources | nindent 12 }}
+          volumeMounts:
+            - {name: store, mountPath: /data/store}
+            - {name: store-cache, mountPath: /data/store-cache}
+            - {name: secrets-s3, mountPath: /run/secrets/op_s3, readOnly: true}
+            - {name: source, mountPath: /data/keys/source_root, readOnly: true}
+            - {name: state, mountPath: /data/keys/project_state, subPath: projects, readOnly: true}
+            - {name: state, mountPath: /run/op-maintenance, subPath: maintenance, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: store
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "store") }}
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "state") }}
+        {{- include "op.sourceVolume" . | nindent 8 }}
+        - name: secrets-s3
+          secret:
+            secretName: {{ default (printf "%s-s3" $fn) .Values.storage.s3.existingSecret }}
+            optional: true
+            defaultMode: 0440
+        - name: store-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

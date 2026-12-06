@@ -1,0 +1,30 @@
+{{- if .Values.networkPolicy.enabled }}
+# Everything in the release may talk to everything in the release; from outside only Cropwright
+# is reachable (from the ingress controller's namespace). The API, Triton, Postgres and Valkey ports
+# are never published (SECURITY.md).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "op.fullname" . }}
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Chart.Name }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
+      ports:
+        - {port: 8080, protocol: TCP}
+{{- end }}

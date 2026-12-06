@@ -1,0 +1,89 @@
+{{- /*
+  Migrations run as a Helm hook Job (https://helm.sh/docs/topics/charts_hooks/). After install, not
+  before: the in-chart Postgres and the volume claims are ordinary resources that exist only once the
+  release is loaded. An upgrade migrates first, before any new pod starts. The API pods of a first
+  install answer /ready only when the schema is in place.
+*/}}
+{{- $fn := include "op.fullname" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fn }}-db-migrate
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,pre-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: db-migrate
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ default $fn .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # In place of volumes-init: the folders the app expects on the shared volumes.
+        - name: volumes-init
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /var/lib/openprocessor/maintenance /data/store/landing /data/store/phone-uploads
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/openprocessor}
+            - {name: store, mountPath: /data/store}
+      containers:
+        - name: db-migrate
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command: [python, -m, scripts.db.migrate, upgrade]
+          env:
+            {{- include "op.commonEnv" . | nindent 12 }}
+            - {name: OP_DB_OWNER_USER, value: op_owner}
+            - {name: OP_DB_OWNER_PASSWORD_FILE, value: /run/secrets/op_pg/owner_password}
+            - {name: OP_DB_SUPER_PASSWORD_FILE, value: /run/secrets/op_pg/super_password}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - {name: secrets-pg, mountPath: /run/secrets/op_pg, readOnly: true}
+            - {name: state, mountPath: /var/lib/openprocessor}
+            - {name: models, mountPath: /app/models, readOnly: true}
+            - {name: app-data, mountPath: /app/data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: secrets-pg
+          secret:
+            secretName: {{ include "op.secretName" . }}
+            defaultMode: 0440
+            items:
+              - {key: super_password, path: super_password}
+              - {key: owner_password, path: owner_password}
+              - {key: app_password, path: app_password}
+              - {key: vector_password, path: vector_password}
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "state") }}
+        - name: store
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "store") }}
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "models") }}
+        - name: app-data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
