@@ -18,7 +18,9 @@ DEFAULT_FOOTPRINT: Final = 'standard'
 
 # key -> (tiny, small, standard)
 TABLE: Final[dict[str, tuple[str, str, str]]] = {
-    'API_WORKERS_CAP': ('1', '2', '8'),
+    # standard stays at today's installer value (32) until lane 10's 8-versus-32 UI latency check
+    # decides the cap (plan section 5.3); the compose default and env.template still say 8.
+    'API_WORKERS_CAP': ('1', '2', '32'),
     'OP_HOME_BULK_CONCURRENCY': ('1', '3', ''),
     'OP_HOME_FAST_CONCURRENCY': ('3', '3', ''),
     'OP_HOME_MAX_MEMORY_PER_CHILD_KB': ('1200000', '1000000', ''),

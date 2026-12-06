@@ -1,3 +1,4 @@
-# Lane c-dep12: the API worker cap is the standard footprint's (8), so the two tests are renamed for what they prove now.
-tests/installer/test_setup_env_and_flags.py::test_api_workers_is_min_of_nproc_and_32	gone: renamed to test_api_workers_is_min_of_nproc_and_the_standard_cap in the same file (the cap is 8, from scripts/lib/footprint.sh) (lane c-dep12)
-tests/test_host_sizing.py::test_api_workers_are_the_cpu_count_capped_at_32	gone: renamed to test_api_workers_are_the_cpu_count_capped_at_the_standard_cap in the same file (the cap is 8, from scripts/lib/footprint.sh) (lane c-dep12)
+# Lane c-dep12: two tests of the previous commit on this branch (never merged) are replaced when the standard cap returns to 32.
+tests/installer/test_setup_env_and_flags.py::test_api_workers_is_min_of_nproc_and_the_standard_cap	gone: the test of the earlier commit on this branch, restored under its original name test_api_workers_is_min_of_nproc_and_32 (the standard cap stays 32) (lane c-dep12)
+tests/test_footprint_tables.py::test_api_workers_agrees_in_the_table_the_compose_default_and_env_template	gone: replaced by test_api_workers_standard_cap_is_todays_installer_value and test_compose_default_and_env_template_agree_on_api_workers in the same file (lane c-dep12)
+tests/test_host_sizing.py::test_api_workers_are_the_cpu_count_capped_at_the_standard_cap	gone: the test of the earlier commit on this branch, restored under its original name test_api_workers_are_the_cpu_count_capped_at_32 (lane c-dep12)

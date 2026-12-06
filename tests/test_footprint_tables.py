@@ -114,13 +114,20 @@ def test_api_workers_is_min_of_nproc_and_the_cap_in_bash_and_python(
     assert result.stdout.strip() == str(min(nproc, cap))
 
 
-def test_api_workers_agrees_in_the_table_the_compose_default_and_env_template() -> None:
-    standard = fp.value('standard', 'API_WORKERS_CAP')
-    assert f'WEB_CONCURRENCY=${{API_WORKERS:-{standard}}}' in COMPOSE
-    template = (REPO_ROOT / 'env.template').read_text()
-    assert re.search(rf'^API_WORKERS={standard}$', template, re.MULTILINE)
+def test_api_workers_standard_cap_is_todays_installer_value() -> None:
+    # Held at 32 until lane 10's 8-versus-32 UI latency check (plan section 5.3); then the table, the
+    # compose default and env.template move together to the measured cap.
+    assert fp.value('standard', 'API_WORKERS_CAP') == '32'
     host = _bash(f'source "{SIZING_SH}"; api_workers_for_host', OP_NPROC='96')
-    assert host.stdout.strip() == standard
+    assert host.stdout.strip() == '32'
+
+
+def test_compose_default_and_env_template_agree_on_api_workers() -> None:
+    default = re.search(r'WEB_CONCURRENCY=\$\{API_WORKERS:-(\d+)\}', COMPOSE)
+    template = re.search(r'^API_WORKERS=(\d+)$', (REPO_ROOT / 'env.template').read_text(), re.M)
+    assert default
+    assert template
+    assert default.group(1) == template.group(1)
 
 
 @pytest.mark.parametrize(

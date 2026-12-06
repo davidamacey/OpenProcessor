@@ -12,7 +12,7 @@ Valkey.
 ## API workers and replicas
 
 - `API_WORKERS` in `.env` is the uvicorn worker count of one API container (the
-  installer writes `min(nproc, 8)`; compose passes it as `WEB_CONCURRENCY`).
+  installer writes `min(nproc, 32)`; compose passes it as `WEB_CONCURRENCY`).
 - For several replicas set `API_WORKERS=1` and raise `OP_API_REPLICAS`, then
   put a proxy in front of the replicas.
 - The database, thread and Triton-channel pools are split from deployment

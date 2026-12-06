@@ -31,7 +31,9 @@ FOOTPRINTS=(tiny small standard)
 # _footprint_row KEY -> "tiny|small|standard" cells of KEY; non-zero for an unknown key.
 _footprint_row() {
     case "$1" in
-        API_WORKERS_CAP) echo '1|2|8' ;;
+        # standard stays at today's installer value (32) until lane 10's 8-versus-32 UI latency check
+        # decides the cap (plan section 5.3); the compose default and env.template still say 8.
+        API_WORKERS_CAP) echo '1|2|32' ;;
         OP_HOME_BULK_CONCURRENCY) echo '1|3|' ;;
         OP_HOME_FAST_CONCURRENCY) echo '3|3|' ;;
         OP_HOME_MAX_MEMORY_PER_CHILD_KB) echo '1200000|1000000|' ;;

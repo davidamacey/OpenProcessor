@@ -529,7 +529,7 @@ must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker
 
 `API_WORKERS` in `.env` is the one knob. Compose passes it to the `api-py` service (the Python API behind the Rust front on the API port) as `WEB_CONCURRENCY`, which uvicorn
 reads for its worker count ([uvicorn settings](https://www.uvicorn.org/settings/)); the image itself runs one worker
-when `WEB_CONCURRENCY` is unset. The installer writes `min(nproc, 8)` (a smaller `OP_FOOTPRINT` lowers the cap) once, keeps a value you set, and adds it on
+when `WEB_CONCURRENCY` is unset. The installer writes `min(nproc, 32)` once, keeps a value you set, and adds it on
 `upgrade` when missing; without it compose falls back to 8.
 
 Each process takes an equal share of three deployment totals, so more workers do not mean more connections:
