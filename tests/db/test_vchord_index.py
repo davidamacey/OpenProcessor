@@ -7,6 +7,9 @@
   :mod:`src.db.repos.vector_search` with the probes set for the transaction are an ``Index Scan using rq_*``
   ordered by the distance; the prefiltered one carries the filter as a subplan on that scan (the shape
   vchordrq's prefilter evaluates inside the scan), and the knn statement of the near-duplicate reads uses it.
+* A space filled past the size an exact search serves with no index is found by the embedding-backfill tick
+  (``index_work``, one catalogue read as ``op_app``) and the run it starts (``RecordReindexIndex.finish``, the body of
+  the ``relist`` job) leaves a valid index sized for its rows, after which the tick finds nothing to do.
 * Recall@10 of the index at the product's probes against the exact answer is at least 0.95, plain and with a
   narrow prefiltered filter. The vectors are a seeded mixture of 64 Gaussian clusters on the unit sphere: this
   guards the mechanics (lists, probes, rerank, prefilter); the recall claim on real vectors is the 1M bench
@@ -27,11 +30,13 @@ import pytest
 from _app_plan import as_app, check_no_jit
 from _vector_world import new_project, service_env
 
-from src.db.repos import vector_search
+from src.db.repos import reindex_reads, vector_search
 from src.db.session import async_session_factory, project_tx
 from src.db.vector_names import index_name
 from src.domain import vector_index
 from src.domain.embedding_spaces import Target, VectorIndexSpec
+from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
+from src.services.periodic.embedding_backfill import index_work
 from src.services.vector_index import paths
 from src.services.vector_index.build import build_index
 
@@ -86,6 +91,32 @@ def test_a_build_swaps_the_index_in_under_the_live_name_and_a_rebuild_replaces_i
     second = _indexes(pg, table)
     assert list(second) == [index_name(table)]
     assert 'lists = [8]' in second[index_name(table)]
+
+
+def test_the_tick_finds_a_filled_space_with_no_index_and_its_relist_run_builds_one(
+    pg: PgDatabase, late_world: World
+) -> None:
+    space = late_world.item_space
+    table = space.vector_table
+
+    async def work() -> tuple[reindex_reads.TableIndexState, list[str]]:
+        async with async_session_factory()() as session, project_tx(session, late_world.project):
+            states = await reindex_reads.index_states(session, [table])
+            found = await index_work(session, late_world.project, [space])
+        return states[table], [f.vector_table for f in found]
+
+    before, found = asyncio.run(work())
+    assert before.rows > vector_index.INDEX_MIN_ROWS
+    assert not before.has_index
+    assert found == [table]
+
+    asyncio.run(RecordReindexIndex().finish(space))
+
+    after, found = asyncio.run(work())
+    assert after.has_index
+    assert after.valid
+    assert found == []
+    assert list(_indexes(pg, table)) == [index_name(table)]
 
 
 @pytest.fixture(scope='module')

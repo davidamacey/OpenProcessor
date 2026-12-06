@@ -9,10 +9,15 @@ subject with a ``vector_gaps`` row is left out (:func:`has_hole_to_fill`), and w
 same ``embedding_reindex`` backfill job the ``POST .../build`` route starts
 (:func:`~src.services.embedding_spaces.start.build_again`).
 
-The same tick keeps every ready space's vchordrq index sized for its rows: the lists of an IVF index are fixed
-at build ("the centroids never move", https://vchord.pgsty.com/docs/vchord/usage/indexing/), so a space whose row
-estimate left its band (:func:`src.domain.vector_index.needs_new_lists`, Immich's rule and slack) gets a ``relist``
-run of the same job, which rebuilds only the index beside the live one and swaps it in.
+The same tick keeps every ready space's vchordrq index present, valid and sized for its rows
+(:func:`src.domain.vector_index.needs_index_work`). The lists of an IVF index are fixed at build ("the centroids
+never move", https://vchord.pgsty.com/docs/vchord/usage/indexing/), so a space whose row estimate left its band
+(Immich's rule and slack) gets a ``relist`` run of the same job, which rebuilds only the index beside the live one
+and swaps it in; a space with no valid index (ingest fills a primary space and never builds one; a build that was
+killed leaves an invalid one) gets the same run once its table is past the size an exact search serves. The tables'
+row estimates and index states come from one catalogue read per project. At most :data:`MAX_INDEX_RUNS_PER_TICK`
+runs start per project and tick, the biggest tables first, so the hundreds of spaces an upgrade finds unindexed
+are built over several ticks instead of flooding the job queue with concurrent builds.
 
 The job is the singleton of its space (the exclusive scope ``<target>:<space_key>``): a start while one is live answers
 ``job_busy`` and waits for the next tick, and the idempotency key carries the time slot, so a message delivered twice
@@ -31,7 +36,7 @@ from src.db.repos import reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Status, Target
-from src.domain.vector_index import needs_new_lists
+from src.domain.vector_index import needs_index_work
 from src.services.embedding_spaces import start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
@@ -56,6 +61,11 @@ SLOT_S = 60
 """The idempotency slot: a message delivered twice within it starts one job."""
 BATCH_SIZE = 64
 """The batch of a backfill job, as the route's default."""
+MAX_INDEX_RUNS_PER_TICK = 8
+"""The index runs a project starts in one tick. Each is a ``CREATE INDEX CONCURRENTLY`` with ``build_threads`` (8)
+workers and its own ``maintenance_work_mem``, and the tick runs every ten minutes: eight builds at a time is
+what the job workers and the database host take without slowing ingest and search, and the biggest tables, the
+ones a slow search hurts, go first."""
 
 
 def lagging_candidates(spaces: list[SpaceRow]) -> list[SpaceRow]:
@@ -89,16 +99,24 @@ async def has_hole_to_fill(session: AsyncSession, project_id: uuid.UUID, space: 
     return bool(found)
 
 
-async def outgrown_lists(
+async def index_work(
     session: AsyncSession, project_id: uuid.UUID, spaces: list[SpaceRow]
 ) -> list[SpaceRow]:
-    """The ready spaces whose index lists no longer fit their row estimate (one catalogue read)."""
+    """The ready spaces whose index is missing, invalid or sized for other rows, the biggest table first (one
+    catalogue read for the project's spaces, never a query per space)."""
     ready = [s for s in spaces if s.status is Status.READY]
     if not ready:
         return []
     async with project_tx(session, project_id):
-        rows = await reads.estimated_rows(session, [s.vector_table for s in ready])
-    return [s for s in ready if needs_new_lists(s.vector_index.lists, rows.get(s.vector_table, 0))]
+        states = await reads.index_states(session, [s.vector_table for s in ready])
+    wanted: list[tuple[int, SpaceRow]] = []
+    for space in ready:
+        state = states[space.vector_table]
+        if needs_index_work(
+            space.vector_index.lists, state.rows, exists=state.has_index, valid=state.valid
+        ):
+            wanted.append((state.rows, space))
+    return [s for _, s in sorted(wanted, key=lambda pair: -pair[0])]
 
 
 async def _start(
@@ -132,7 +150,9 @@ async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
         async with project_tx(session, project_id):
             live = await list_spaces(session, project_id, live_only=True)
         relisted: set[uuid.UUID] = set()
-        for space in await outgrown_lists(session, project_id, live):
+        for space in await index_work(session, project_id, live):
+            if len(relisted) == MAX_INDEX_RUNS_PER_TICK:
+                break
             key = f'vector_relist:{space.id}:{slot}'
             if await _start(session, project_id, space, ReindexMode.RELIST, key):
                 relisted.add(space.id)

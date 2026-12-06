@@ -26,7 +26,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from src.config.region_state import RegionStatus
-from src.db.vector_names import checked_table
+from src.db.vector_ddl import SCHEMA
+from src.db.vector_names import checked_table, index_name
 from src.domain.embedding_spaces import Target
 from src.domain.item_geometry import crop_revision
 from src.domain.storage_keys import make_key
@@ -219,18 +220,36 @@ async def count_stored(session: AsyncSession, table: str) -> int:
     return int(found.scalar_one())
 
 
-ESTIMATED_ROWS_SQL = (
-    'SELECT t.name, GREATEST(COALESCE(c.reltuples, 0), 0)::bigint AS rows '
-    'FROM unnest(CAST(:tables AS text[])) AS t(name) LEFT JOIN pg_class c ON c.oid = to_regclass(t.name)'
+INDEX_STATES_SQL = (
+    'SELECT t.name, GREATEST(COALESCE(c.reltuples, 0), 0)::bigint AS rows, '
+    'i.indexrelid IS NOT NULL AS has_index, COALESCE(i.indisvalid AND i.indisready, false) AS valid '
+    'FROM unnest(CAST(:tables AS text[]), CAST(:indexes AS text[])) AS t(name, index_name) '
+    'LEFT JOIN pg_class c ON c.oid = to_regclass(t.name) '
+    'LEFT JOIN pg_index i ON i.indexrelid = to_regclass(t.index_name) AND i.indrelid = c.oid'
 )
 
 
-async def estimated_rows(session: AsyncSession, tables: Sequence[str]) -> dict[str, int]:
-    """The planner's row estimate of each table (``pg_class.reltuples``, kept by VACUUM, ANALYZE and
-    CREATE INDEX), in one catalogue read; 0 for a table never analysed or missing."""
+@dataclass(frozen=True)
+class TableIndexState:
+    """What the catalogue says of one vector table: the planner's row estimate and its ``vchordrq`` index."""
+
+    rows: int
+    has_index: bool
+    valid: bool
+
+
+async def index_states(session: AsyncSession, tables: Sequence[str]) -> dict[str, TableIndexState]:
+    """The row estimate (``pg_class.reltuples``, kept by VACUUM, ANALYZE and CREATE INDEX; 0 for a table never
+    analysed or missing) and the index state of each table (``pg_index.indisvalid``/``indisready`` of the
+    index named by :func:`src.db.vector_names.index_name`), in one catalogue read."""
     names = [checked_table(t) for t in tables]
-    found = await session.execute(text(ESTIMATED_ROWS_SQL), {'tables': names})
-    return {str(r.name): int(r.rows) for r in found}
+    found = await session.execute(
+        text(INDEX_STATES_SQL),
+        {'tables': names, 'indexes': [f'{SCHEMA}.{index_name(t)}' for t in names]},
+    )
+    return {
+        str(r.name): TableIndexState(int(r.rows), bool(r.has_index), bool(r.valid)) for r in found
+    }
 
 
 async def sample_keys(session: AsyncSession, table: str, size: int, *, percent: float) -> list[int]:

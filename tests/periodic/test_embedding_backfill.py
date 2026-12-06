@@ -1,6 +1,7 @@
 """``op.periodic.embedding_backfill``: a backfill is started for each ready space that is not primary and has a hole,
-and for no other; a relist for each ready space whose row estimate left its index lists (offline: the reads and the
-start are recorders).
+and for no other; a relist for each ready space whose row estimate left its index lists, whose index is missing
+past the size an exact read serves, or whose index is invalid, the biggest tables first and at most
+``MAX_INDEX_RUNS_PER_TICK`` of them (offline: the reads and the start are recorders).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos.reindex_reads import page_sql
+from src.db.repos.reindex_reads import TableIndexState, page_sql
 from src.domain.embedding_spaces import Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.periodic import embedding_backfill as tick
@@ -49,6 +50,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'started': [],
         'busy': set(),
         'rows': {},
+        'broken': {},
         'estimated': [],
     }
 
@@ -77,12 +79,20 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(tick, 'list_spaces', listing)
     monkeypatch.setattr(tick, 'has_hole_to_fill', has_hole)
 
-    async def estimated(_s: Any, tables: list[str]) -> dict[str, int]:
+    async def index_states(_s: Any, tables: list[str]) -> dict[str, TableIndexState]:
         state['estimated'].append(list(tables))
-        return {t: state['rows'].get(t, 0) for t in tables}
+        # a table is indexed and valid unless the test says 'missing' or 'invalid'
+        return {
+            t: TableIndexState(
+                state['rows'].get(t, 0),
+                has_index=state['broken'].get(t) != 'missing',
+                valid=t not in state['broken'],
+            )
+            for t in tables
+        }
 
     monkeypatch.setattr(tick.start, 'build_again', build_again)
-    monkeypatch.setattr(tick.reads, 'estimated_rows', estimated)
+    monkeypatch.setattr(tick.reads, 'index_states', index_states)
     return state
 
 
@@ -115,6 +125,76 @@ async def test_a_ready_space_that_outgrew_its_lists_gets_a_relist_primary_includ
     )
     # one catalogue read for every ready space, the not-ready one left out
     assert world['estimated'] == [['vectors.v1_primary', 'vectors.v1_fits', 'vectors.v1_faces']]
+
+
+def _tables(count: int) -> list[Any]:
+    return [space(f's{n:03d}', lists=1) for n in range(count)]
+
+
+@pytest.mark.asyncio
+async def test_a_ready_space_with_no_index_past_the_exact_size_gets_a_relist(
+    world: dict[str, Any],
+) -> None:
+    world['spaces'] = [
+        space('big', lists=1),  # the live case: 76,013 rows, no index
+        space('small', lists=1),  # an exact read serves it; an index would never be read
+        space('empty', lists=1),
+        space('indexed', lists=1),
+        space('broken', lists=1),
+        space('not-ready', status=Status.BUILDING, lists=1),
+    ]
+    world['rows'] = {
+        'vectors.v1_big': 76_013,
+        'vectors.v1_small': 4_000,
+        'vectors.v1_indexed': 76_013,
+        'vectors.v1_broken': 600,
+        'vectors.v1_not-ready': 76_013,
+    }
+    world['broken'] = {
+        'vectors.v1_big': 'missing',
+        'vectors.v1_small': 'missing',
+        'vectors.v1_empty': 'missing',
+        'vectors.v1_broken': 'invalid',
+        'vectors.v1_not-ready': 'missing',
+    }
+
+    started = await tick.backfill_project(PROJECT, slot=5)
+
+    assert started == ['big (relist)', 'broken (relist)']
+    assert world['started'][0][1]['idempotency_key'] == (
+        f'vector_relist:{uuid.uuid5(PROJECT, "big")}:5'
+    )
+    assert len(world['estimated']) == 1, 'one catalogue read for the project, not one per space'
+
+
+@pytest.mark.asyncio
+async def test_the_index_runs_of_a_tick_are_bounded_and_the_biggest_tables_start_first(
+    world: dict[str, Any],
+) -> None:
+    count = tick.MAX_INDEX_RUNS_PER_TICK + 5
+    world['spaces'] = _tables(count)
+    world['rows'] = {f'vectors.v1_s{n:03d}': 30_000 + n for n in range(count)}
+    world['broken'] = dict.fromkeys(world['rows'], 'missing')
+
+    started = await tick.backfill_project(PROJECT, slot=1)
+
+    biggest = [f's{n:03d} (relist)' for n in range(count - 1, 4, -1)]
+    assert started == biggest
+    assert len(started) == tick.MAX_INDEX_RUNS_PER_TICK
+
+
+@pytest.mark.asyncio
+async def test_a_busy_space_does_not_use_up_the_bound(world: dict[str, Any]) -> None:
+    count = tick.MAX_INDEX_RUNS_PER_TICK + 2
+    world['spaces'] = _tables(count)
+    world['rows'] = {f'vectors.v1_s{n:03d}': 30_000 + n for n in range(count)}
+    world['broken'] = dict.fromkeys(world['rows'], 'missing')
+    world['busy'] = {f's{count - 1:03d}'}
+
+    started = await tick.backfill_project(PROJECT, slot=1)
+
+    assert f's{count - 1:03d} (relist)' not in started
+    assert len(started) == tick.MAX_INDEX_RUNS_PER_TICK
 
 
 @pytest.mark.asyncio

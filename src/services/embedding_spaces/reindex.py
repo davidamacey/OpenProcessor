@@ -322,7 +322,7 @@ async def _clear(ctx: JobContext, params: EmbeddingReindexParams, index: Reindex
 
 
 async def _relist(ctx: JobContext, params: EmbeddingReindexParams, index: ReindexIndex) -> Any:
-    """Rebuild the index of a ready space for its current rows (the swap keeps an index in place)."""
+    """Build or rebuild the index of a ready space for its current rows (the swap keeps an index in place)."""
     row = await _space(ctx, params)
     if row.status is not Status.READY:
         raise EmbeddingSpaceError(
