@@ -89,6 +89,8 @@ const PLATE_FEATURE_FILES: readonly string[] = [
   'lib/components/sharing/owner/ShareDialog.svelte',
   'lib/components/sharing/owner/ShareDialog.test.ts',
   'lib/components/ui/iconRegistry.ts',
+  'lib/contract/endpointCatalog.test.ts',
+  'lib/designRules.scan.test.ts',
   'lib/identityText/wordsFixture.ts',
   'lib/identityText/wordsStore.svelte.ts',
   'lib/library/facets.test.ts',
