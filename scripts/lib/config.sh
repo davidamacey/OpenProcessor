@@ -280,6 +280,15 @@ generate_env_file() {
         log_error "could not read the CPU count to size API_WORKERS"; return 1
     }
 
+    # A footprint chosen with setup.sh --footprint is written with its table values (footprint.sh); the
+    # workers above already follow it through OP_FOOTPRINT.
+    local foot_lines=""
+    if [[ -n "${FOOTPRINT_CHOICE:-}" ]]; then
+        foot_lines="$(footprint_env_lines "$FOOTPRINT_CHOICE" "$(((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}) / 1024))")" || {
+            log_error "unknown footprint '${FOOTPRINT_CHOICE}' (tiny, small or standard)"; return 1
+        }
+    fi
+
     log_step "Generating .env file..."
 
     # --force re-applies the profile and GPU; every other value already in the file is kept.
@@ -292,6 +301,10 @@ generate_env_file() {
         && env_set_key "$env_file" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_WORKERS "$PROFILE_FRAME_ENGINE_WORKERS" \
         && env_set_key "$env_file" API_WORKERS "$workers" || return 1
+    local foot_line
+    while IFS= read -r foot_line; do
+        [[ -z "$foot_line" ]] || env_set_key "$env_file" "${foot_line%%=*}" "${foot_line#*=}" || return 1
+    done <<< "$foot_lines"
 
     log_success ".env file created: $env_file"
     return 0

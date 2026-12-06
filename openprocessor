@@ -513,6 +513,10 @@ main() {
             load_cli_core_lib
             cmd_config "$@"
             ;;
+        footprint)
+            load_cli_core_lib
+            cmd_footprint "$@"
+            ;;
         gpu)
             load_cli_gpu_lib
             cmd_gpu "$@"
