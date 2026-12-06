@@ -1,7 +1,7 @@
 """Text on objects in a library against PostgreSQL (pending the wave run).
 
-A library is marked as identity text by its kind, with no region profile at all. With no policy row
-(mode ``off``) a worker's reading is never stored. In ``raw`` it holds a marker in every sink (the
+A library is marked as identity text by its kind, with no region profile at all. With the policy row
+``off`` a worker's reading is never stored; with no row (``raw``, the default) it is. It holds a marker in every sink (the
 world of ``_identity_text_world``); the mode goes to ``off``, the purge's scope is every item of the
 library, and one chunk leaves sinks S1 to S5 at zero: ``box_texts``, the text columns of
 ``box_state``, the claims' text, the fragment copy, the whole-photo line on a box and
@@ -16,7 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _identity_text_world import MACHINE, SINKS, holders, marks, planted, seed_item
+from _identity_text_world import MACHINE, SINKS, holders, marks, planted, seed_item, set_mode
 
 from src.config.project_context import current_project
 from src.db.repos.erasure import set_guard
@@ -64,11 +64,21 @@ async def store_a_reading(project: uuid.UUID, item_key: int, det: int, reader: i
         )
 
 
-def test_a_library_with_no_policy_row_stores_no_reading(pg_env: Any, library: uuid.UUID) -> None:
+def test_a_library_with_policy_row_off_stores_no_reading(pg_env: Any, library: uuid.UUID) -> None:
     project, item_key, det, reader, _photo = seed_item(pg_env, library)
+    asyncio.run(set_mode(project, 'off'))
     asyncio.run(store_a_reading(project, item_key, det, reader))
     held = asyncio.run(holders(project))
     assert (held['box_texts'], held['box_state'], held['search_copy']) == (0, 0, 0)
+
+
+def test_a_library_with_no_policy_row_stores_the_reading_by_default(
+    pg_env: Any, library: uuid.UUID
+) -> None:
+    project, item_key, det, reader, _photo = seed_item(pg_env, library)
+    asyncio.run(store_a_reading(project, item_key, det, reader))
+    held = asyncio.run(holders(project))
+    assert (held['box_texts'], held['box_state']) == (1, 1)
 
 
 def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any) -> None:

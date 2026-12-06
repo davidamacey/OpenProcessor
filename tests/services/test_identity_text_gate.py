@@ -138,9 +138,20 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_no_policy_row_stores_no_reading_of_a_worker(
+async def test_a_library_with_no_policy_row_stores_the_readings_of_a_worker_and_a_typed_one(
     library: dict[str, Any],
 ) -> None:
+    results, claims = await admit([TEXT_ROWS], [typed(), drawn(CANARY)])
+    assert [r.table for r in results] == ['box_texts']
+    assert [c.kind for c in claims] == [ClaimKind.BOX_TEXT_SET, ClaimKind.BOX_CREATED]
+    assert claims[1].payload.text == CANARY
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_policy_row_off_stores_no_reading_of_a_worker(
+    library: dict[str, Any],
+) -> None:
+    library['row'] = 'off'
     results, claims = await admit([OTHER_ROWS, TEXT_ROWS], [drawn(CANARY)])
     assert [r.table for r in results] == ['region_boxes']
     (claim,) = claims
@@ -149,9 +160,10 @@ async def test_a_library_with_no_policy_row_stores_no_reading_of_a_worker(
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_no_policy_row_refuses_a_typed_reading(
+async def test_a_library_with_policy_row_off_refuses_a_typed_reading(
     library: dict[str, Any],
 ) -> None:
+    library['row'] = 'off'
     with pytest.raises(IdentityTextOffError) as refused:
         await admit([], [typed()])
     assert refused.value.code == 'identity_text_off'
@@ -175,3 +187,15 @@ async def test_a_library_under_an_off_ceiling_stores_nothing_whatever_its_row(
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
     results, _claims = await admit([TEXT_ROWS], [])
     assert results == []
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_row_under_an_off_ceiling_stores_nothing(
+    library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    results, claims = await admit([OTHER_ROWS, TEXT_ROWS], [drawn(CANARY)])
+    assert [r.table for r in results] == ['region_boxes']
+    assert claims[0].payload.text is None
+    with pytest.raises(IdentityTextOffError):
+        await admit([], [typed()])

@@ -127,17 +127,22 @@ async def test_while_text_on_objects_is_off_the_read_hides_lines_on_a_marked_box
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_no_policy_row_hides_lines_on_a_box_with_no_profile_marking_it(
+async def test_a_library_hides_lines_on_a_box_only_under_row_off_or_an_off_ceiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _Reads([])
     monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
     library = uuid.uuid4()
     with bound_library(monkeypatch, library) as state:
+        state['row'] = 'off'
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
         state['row'] = 'raw'
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
-    assert fake.asked == [(11, True), (12, False)]
+        state['row'] = None  # no row: on by default
+        await photo_text.photo_text_lines(None, library, IMAGE_ID, 13)  # type: ignore[arg-type]
+        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        await photo_text.photo_text_lines(None, library, IMAGE_ID, 14)  # type: ignore[arg-type]
+    assert fake.asked == [(11, True), (12, False), (13, False), (14, True)]
     assert state['profile_reads'] == 0
 
 

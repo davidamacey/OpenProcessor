@@ -1,4 +1,4 @@
-"""The privacy policy of text on an object: one row per project (no row reads as ``off``).
+"""The privacy policy of text on an object: one row per project (no row reads as ``raw``).
 
 Every function takes a session already inside ``project_tx`` and never commits. This module reads
 and writes the row (:func:`put_policy`). Both statements use the primary key ``project_id``.

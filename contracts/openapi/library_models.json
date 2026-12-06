@@ -15747,7 +15747,7 @@
             "type": "string"
           },
           "mode": {
-            "description": "What the project asked for; `off` while the project has no policy row.",
+            "description": "What the project asked for; `raw` while the project has no policy row (read by default).",
             "enum": [
               "off",
               "raw"

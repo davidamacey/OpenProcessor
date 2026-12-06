@@ -26,8 +26,7 @@ TAG = 'Text on objects'
 @router.get('/identity_text/policy', response_model=IdentityTextPolicy, tags=[TAG])
 async def get_identity_text_policy(session: DbSessionDep) -> IdentityTextPolicy:
     """The project's mode for text on an object, the deployment ceiling and the lower of the two.
-    A project with no policy yet reads as `off`, revision 0. A library is refused (409
-    `project_is_library`): the readings belong to workspace projects."""
+    A project with no policy yet reads as `raw`, revision 0: text on an object is read by default."""
     return await identity_text_policy.get_policy(session, current_project_id())
 
 

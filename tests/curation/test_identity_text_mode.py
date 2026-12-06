@@ -1,5 +1,5 @@
 """The hook every stored reading of text on an object passes: the lower of the project's row and the
-ceiling, no row reads as off, and nothing is admitted while the mode is off for identity text."""
+ceiling, no row reads as raw, and nothing is admitted while the mode is off for identity text."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _policy(monkeypatch: pytest.MonkeyPatch, mode: str | None) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(('row', 'expected'), [(None, 'off'), ('off', 'off'), ('raw', 'raw')])
+@pytest.mark.parametrize(('row', 'expected'), [(None, 'raw'), ('off', 'off'), ('raw', 'raw')])
 async def test_the_project_mode_is_read_from_its_policy_row(
     monkeypatch: pytest.MonkeyPatch, row: str | None, expected: str
 ) -> None:
@@ -43,8 +43,11 @@ async def test_the_project_mode_is_read_from_its_policy_row(
 
 
 @pytest.mark.asyncio
-async def test_the_ceiling_lowers_a_raw_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    _policy(monkeypatch, 'raw')
+@pytest.mark.parametrize('row', [None, 'raw'])
+async def test_the_ceiling_off_forces_off_with_a_raw_row_or_none(
+    monkeypatch: pytest.MonkeyPatch, row: str | None
+) -> None:
+    _policy(monkeypatch, row)
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
     assert await hook.project_mode(object(), PROJECT) == 'off'  # type: ignore[arg-type]
 

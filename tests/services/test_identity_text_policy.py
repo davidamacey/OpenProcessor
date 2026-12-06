@@ -52,11 +52,20 @@ def update(mode: str, revision: int = 0) -> IdentityTextPolicyUpdate:
 
 
 @pytest.mark.asyncio
-async def test_a_project_with_no_row_reads_as_off(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
-    assert (policy.mode, policy.effective_mode, policy.revision) == ('off', 'off', 0)
+    assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
     assert policy.modes_offered == ['off', 'raw']
+
+
+@pytest.mark.asyncio
+async def test_a_project_with_no_row_under_an_off_ceiling_is_effectively_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'off', 0)
 
 
 @pytest.mark.asyncio

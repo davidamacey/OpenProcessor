@@ -1,8 +1,8 @@
 """The one hook every stored reading of text on an object passes.
 
 The mode a project gets is the lower of its policy row and the deployment ceiling
-(``src.config.identity_text``); a project with no row reads as ``off``. Under ``off`` nothing is
-stored, shown or searched. The mode applies to the regions :func:`region_text_marked` marks as
+(``src.config.identity_text``); a project with no row reads as ``raw`` (read by default). Under
+``off`` nothing is stored, shown or searched. The mode applies to the regions :func:`region_text_marked` marks as
 identity text: every region of a project of kind ``library`` (each reading there is one by
 construction), and in a workspace the regions of an active profile that marks them
 (``DetectionProfile.identity_text``); a workspace profile that does not is unaffected. The policy

@@ -92,7 +92,7 @@ async def test_a_project_with_no_policy_row_has_none(world: Any, pg_env: Any) ->
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(('row', 'expected'), [(None, 'off'), ('off', 'off'), ('raw', 'raw')])
+@pytest.mark.parametrize(('row', 'expected'), [(None, 'raw'), ('off', 'off'), ('raw', 'raw')])
 async def test_a_loaded_record_carries_the_effective_mode(
     world: Any, pg_env: Any, row: str | None, expected: str
 ) -> None:
@@ -142,11 +142,13 @@ async def test_the_route_service_pages_by_cursor_and_holds_no_group_while_off(
 ) -> None:
     project, _keys = world
     monkeypatch.setattr(identity_text_groups, 'project_api_base', lambda: '/curation/projects/p')
+    _policy(pg_env, project, 'off')
     async with async_session_factory()() as session:
         off = await identity_text_groups.list_groups(session, project, None, 2)
     assert (off.effective_mode, off.groups, off.total) == ('off', [], 0)
 
-    _policy(pg_env, project, 'raw')
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM identity_text_policies WHERE project_id = %s', (project,))
     async with async_session_factory()() as session:
         page = await identity_text_groups.list_groups(session, project, None, 2)
         assert [g.text for g in page.groups] == ['AB-12', 'MN8BV5CX2ZL4']
