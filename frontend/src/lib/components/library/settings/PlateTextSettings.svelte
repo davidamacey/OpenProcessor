@@ -49,7 +49,7 @@
   const reason = $derived(words.unavailable(sw.reason ?? 'unavailable'));
   const help = $derived(
     sw.unavailable && !sw.on
-      ? [reason.label, reason.help].filter((w) => w !== '').join('. ') + '.'
+      ? [`${reason.label}.`, reason.help].filter((w) => w !== '').join(' ')
       : words.control('switch').help,
   );
 

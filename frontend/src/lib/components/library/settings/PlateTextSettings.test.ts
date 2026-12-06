@@ -76,7 +76,19 @@ describe('PlateTextSettings', () => {
       identity_text_unavailable_reason: 'model_not_built',
     });
     expect(box(el).disabled).toBe(true);
-    expect(el.textContent).toContain(WORDS_FIXTURE.unavailable.model_not_built!.label);
+    const word = WORDS_FIXTURE.unavailable.model_not_built!;
+    expect(el.textContent).toContain(`${word.label}. ${word.help}`);
+    expect(el.textContent).not.toContain('..');
+  });
+
+  it('ends a reason with no help line with one full stop', () => {
+    const { el } = open({
+      identity_text_mode: 'off',
+      identity_text_available: false,
+      identity_text_unavailable_reason: 'ceiling_off',
+    });
+    expect(el.textContent).toContain(`${WORDS_FIXTURE.unavailable.ceiling_off!.label}.`);
+    expect(el.textContent).not.toContain('..');
   });
 
   it('shows the server sentence when turning it on is refused, and keeps the switch off', async () => {
