@@ -177,10 +177,12 @@ ensure_tls_dir() {
     chmod 700 "$root/secrets" && chmod 755 "$tls"
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp} under ROOT (and the
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe} under ROOT (and the
 # empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
 # mail account's `password` file (OP_SMTP_PASSWORD_FILE); the directory exists so Docker never creates it root-owned.
+# secrets/transcribe is empty until the owner adds the OpenTranscribe service token as `token`
+# (OP_TRANSCRIBE_TOKEN_FILE); the directory exists for the same reason.
 ensure_control_plane_secrets() {
     local root="${1:-.}" image="${2:-}" sdir pw
     sdir="$root/secrets"
@@ -195,9 +197,9 @@ ensure_control_plane_secrets() {
     fi
     (
         umask 077
-        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp"
+        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
     ) || return 1
-    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp"
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1

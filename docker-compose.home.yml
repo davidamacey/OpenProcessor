@@ -138,6 +138,7 @@ services:
       OP_IDENTITY_TEXT_MAX_MODE: ${OP_IDENTITY_TEXT_MAX_MODE:-}
       OP_LIBRARY_SECRETS_DIR: ${OP_LIBRARY_SECRETS_DIR:-}
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
       OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
       OP_TRANSCRIBE_PASSWORD: ${OP_TRANSCRIBE_PASSWORD:-}
       # The probe job maps host GPU ids to local indices: must equal the trainer's value.
@@ -154,6 +155,7 @@ services:
       # backup's dump scratch.
       - /tmp
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
@@ -253,6 +255,7 @@ services:
       OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
       # The transcript job sends the sound to the person's OpenTranscribe; the sweep keeps its token.
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
       OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
       # periodic: the mail the account flows send.
       OP_SMTP_HOST: ${OP_SMTP_HOST:-}
@@ -264,6 +267,7 @@ services:
       REMAP_SIGTERM: SIGQUIT
       PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro

@@ -2678,12 +2678,19 @@ local models nothing leaves the network).
 
 To connect it:
 
-1. In OpenTranscribe, make a user for OpenProcessor. OpenTranscribe has no service tokens yet, so this is a normal user; use one
-   without two-step sign-in. Five wrong passwords lock a user for 15 minutes, so OpenProcessor tries a refused sign-in again only
-   once an hour, or when the address or the user changes.
-2. Set `OP_TRANSCRIBE_URL` (the server's address, such as `http://opentranscribe.example:5174`), `OP_TRANSCRIBE_USERNAME` and
-   `OP_TRANSCRIBE_PASSWORD` in `.env` and restart. The password is read from `.env` by the library worker only (the workers that open your video files never see it) and kept nowhere else. An address that is not on
-   this server or your own network is refused. With the address empty, OpenProcessor is simply not connected.
+1. In OpenTranscribe, give OpenProcessor a way in. With OpenTranscribe 0.8.0 or later, issue a service token with the scopes
+   `media:submit` and `media:read` and save it as `secrets/transcribe/token` (the installer makes the folder). With an older
+   OpenTranscribe, which has no service tokens, make a normal user for OpenProcessor without two-step sign-in; five wrong
+   passwords lock a user for 15 minutes, so OpenProcessor tries a refused sign-in again only once an hour, or when the address
+   or the user changes.
+2. Set `OP_TRANSCRIBE_URL` in `.env` to the server's own address, such as `http://opentranscribe.example:5174` (no `/api`;
+   OpenProcessor adds it), and restart. With a token also set `OP_TRANSCRIBE_TOKEN_FILE=/run/secrets/op_transcribe/token`: the
+   token is read from that file, never from an environment value, and never logged. With a user instead, set
+   `OP_TRANSCRIBE_USERNAME` and `OP_TRANSCRIBE_PASSWORD` (read from `.env` by the library worker only and kept nowhere else).
+   If a token file and a user are both set, the token is used. A named token file that is missing, unreadable or empty stops the
+   start. An address with neither a token nor a user stays not connected and says which setting is missing. An address that is
+   not on this server or your own network is refused; a Docker host address (`host.docker.internal`, `172.17.0.1`) counts as this
+   server, so an OpenTranscribe on the same machine works. With the address empty, OpenProcessor is simply not connected.
 3. In the library's settings, turn on "Send speech to OpenTranscribe" (the library setting `video_transcript`, off by default).
 
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos

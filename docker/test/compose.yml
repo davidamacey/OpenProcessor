@@ -127,7 +127,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
@@ -330,6 +330,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
     environment:
@@ -489,6 +490,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
     environment:
       <<: *process-env
@@ -587,6 +589,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
     environment:
       <<: *process-env
@@ -619,6 +622,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
     environment:
       <<: *process-env
@@ -710,7 +714,17 @@ services:
   # the api image, which carries ffmpeg, so a remux is made. The GPU reservation stays the production compose's.
   media-remux-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
+    # The api mounts plus the OpenTranscribe token folder (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
     environment: *process-env
     command: celery -A src.tasks.app worker -Q media_remux -c 1 --max-tasks-per-child=20 --hostname media_remux@%h -E
     depends_on: *worker-deps
