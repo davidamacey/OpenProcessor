@@ -679,6 +679,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - **The ONNX Runtime serving fallback of the PE encoders is gone.** `export/build_pe_ort_fallback.sh`, `make pe-build-ort`, the `--platform` option of `export_pe_image_encoder.py` and `export_pe_text_encoder.py`, the text encoder's `--kind` option and its ONNX copy install no longer exist, and `export_pe` of `scripts/lib/export_steps.sh` no longer falls back to them when the TensorRT build fails: it stops with the build log. Every model ships as a TensorRT plan, so Triton needs no ONNX Runtime backend. A repository that still holds a `model.onnx` beside a PE plan keeps working; nothing reads it.
 
 ### Fixed
+
 - **The purge of text on objects reaches every claim of a photo and follows a relabel.** The claims that hold a reading are selected by photo: a withdrawn drawn box, the claims of an item a re-detect dropped and those of an item relabelled out of the marked classes are emptied and counted too (the class filter now excludes only an item that exists and was never in the marked classes), the scope is read again in every chunk, and the pause of the region stage is checkpointed before the first chunk so a resumed run lifts the pause it made. A purged typed box keeps the person's decision until a person types again (documented in `docs/CURATION.md`).
 - **The detection and VLM workers log through the redacting setup; no error text carries a reading.** Both worker entry points call `configure_logging`, a guard test reads the compose files so a new script is held to it, the mask of a database error's `DETAIL:` and `CONTEXT:` runs to the next field (a reading with a line break), validation errors of claim payloads, box edits and the item filter print no input, and an export's `manifest.json` records that a text filter was used and never its value.
 - **A reading from the normal region pass reaches the vote.** The minute tick that starts `region_text_vote` no longer waits for a flag the re-read job set: it compares the highest key of the stored readings (and the latest reader run) with the marks `seen` and `voted` in the project's `region_text_vote_marker` state row, and votes when newer readings have stayed the same for 30 seconds and no item waits for the region stage. A re-read no longer writes the flag. A reading rewritten in place by a re-read moves no key, so it is voted once the region stage has drained.
@@ -739,7 +740,6 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - **`/query/duplicates` reads the library's current image-level near-duplicate run.** `group_id` is the group's uuid, the list pages by a keyset walk (`page * size` at most 10,000, else `400`), a run made in the other encoder's space is not served, and the periodic tick now starts the built-in library's image-level run itself (the first run, then again after new photos once the run is ten minutes old).
 - **`/faces/search` and `/faces/identify` search the library's face space**, with the person each stored face is assigned to; a face in a photo in the trash or hidden is never a match.
 - **`POST /search/ocr` ranks by PostgreSQL's text-search rank.** `score` and `min_score` are `ts_rank` values (below 1, no longer BM25; the `min_score` default is 0.0 instead of 0.5), and a page past 10,000 photos is a 400. `size_bytes` of `GET /query/stats` is measured from the database catalogue (the vector tables of `core`; `visual_search_ocr` is `core`'s share of the text-line table); the five `visual_search_*` names stay as names. A deletion by `DELETE /query/image/{image_id}` runs in the request (one bounded chunk) and answers `409 job_busy` while another erase of `core` runs, or `504` when it did not finish in its time (a worker finishes it). Photos stored by an earlier version are not carried over: wipe and send them again (no data migration).
-
 
 ### Removed
 
@@ -1233,6 +1233,7 @@ Read these before upgrading from 0.5.0.
 - **Compose changes**: the `evaluator` profile above; Triton gets `CUDA_DEVICE_ORDER=PCI_BUS_ID` (so `TRITON_GPU_ID=0,2` means the lowest listed id first), `CUPY_CACHE_DIR` and glibc malloc tuning for the API; Triton runs with `--log-verbose=0`; the API's memory reservation uses the `deploy.resources.reservations` form; an optional git-ignored `docker-compose.local.yml` is loaded after the stock files; the `gateway-wrap` message names `OP_CROPWRIGHT_BIND_ADDRESS`. Image defaults now point at `0.6.0`.
 
 ### Added
+
 - Stage timers `file_read` and `gpu_decode` in `op_pipeline_stage_seconds` and the bulk run's `stage_s`, so time spent reading source files and in the GPU decode call no longer lands in `opensearch_write`.
 - `OP_OPENSEARCH_DATA` (compose): the OpenSearch data directory as a Docker volume name (default) or a host path; docs-site Operations > Storage and sizing recommends local NVMe with measured numbers and the steps to move.
 
@@ -1765,6 +1766,7 @@ Read these before upgrading from 0.5.0.
   naming-leak scan and `tests/test_no_legacy_region_scalars.py` cover the same ground.
 
 ### Fixed
+
 - Bulk ingest of large photos was held back by its own admission gate and by file reads on the event loop (see `docs/design/ingest_write_path_investigation.md`). The per-process gate now charges a photo the GPU decode takes its encoded size, not the decoded pixels it never holds in the API (a 16-photo request of 20 MP counted 915 of 1,024 MiB, so a second request on the same worker waited, 41 percent of request time in the 100k 20 MP run). `/ingest/batch` and `/ingest/image` read their files in parallel on a per-process pool (`OP_INGEST_READ_THREADS`, default 8) instead of one after another on the loop thread.
 
 - Ingest no longer fails a JPEG that Pillow reads but libjpeg-turbo's header read refuses (`tjDecompressHeader3(): Could not determine subsampling level`, 2 of 100,000 Open Images files, `decode_failed`): that error alone sends the image to the Pillow decode; a damaged file still fails.
@@ -1944,7 +1946,7 @@ The monorepo release. The backend and the Cropwright frontend (`frontend/`, form
 repository) are now built, tested, pinned and released together from this repository, with one
 documentation site. It also delivers label confirmation (#119), the one-port gateway (#93), the
 detector hint for VLM labeling (#61 item 2), a refreshed dependency set and the file splits of
-#168.
+\#168.
 
 **BREAKING CHANGES.** (1) The compose service `yolo-api` is renamed `api` (#62): every
 `docker compose exec|logs|restart yolo-api`, `./openprocessor logs|restart yolo-api`, custom
@@ -2276,6 +2278,7 @@ A digest-pinned installer manages install, upgrade, rollback and uninstall. The
 optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 
 ### Breaking changes and migration from 0.3.0
+
 - No data migration. The curation wire is new (`/curation/projects/{project}/...`,
   260 operations in `contracts/openapi/curation.json` against 109 routes in 0.3.0):
   existing 0.3.0 `op_*` indexes are not migrated, so re-create projects and re-ingest.
@@ -2297,6 +2300,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   something is already active.
 
 ### Known issues
+
 - Accepted Trivy CRITICAL classes, each allowlisted per CVE with a reason in
   `scripts/release/trivy-allowlist.txt` and re-checked every release: libxml2
   `CVE-2026-6653` (Debian trixie, no fixed version); `linux-libc-dev` kernel headers
@@ -2318,6 +2322,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   its `docs` compose profile is enabled (the installer does not enable it).
 
 ### Security
+
 - Grafana keeps the default `admin` password for LAN-only installs. Change it before exposing the stack beyond a trusted LAN (`GF_SECURITY_ADMIN_PASSWORD` is overridable from `.env`).
 - Remote VLM endpoints need an explicit acknowledgement because crops leave the host; endpoint secrets live in `./secrets/vlm`, mounted read-only. `SECURITY.md` records the SSRF residual risk (#101 tracks pinning the connection to the validated IP).
 - Only the human-facing UIs are published on `OP_UI_BIND_ADDRESS`; OpenSearch, Triton, the VLM and the segmenter stay on `OP_BIND_ADDRESS`.
@@ -2325,14 +2330,17 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - Dependency fixes in the triton image (`anyio>=4.14.2`, starlette).
 
 ### Deprecated
+
 - None.
 
 ### Verified
+
 - Installer acceptance on 4 Oct 2026: clean install, lifecycle, upgrade/rollback and teardown, plus the installed-stack end-to-end run (ingest, cluster, VLM, export, train, promote, inference, delete).
 - Full gate on the release commit: 6,943 tests passed (12 skipped), `pre-commit run --all-files` and `generate_contracts.py --check` clean.
 - Measured on the public COCO set (2,000-image subset, one run): 13.39 images/s, 0 failed, 1.37 crops per image (`docs/PERFORMANCE.md`).
 
 ### Added
+
 - Every compose service rotates its logs (`json-file`, 10 MB x 5) and has a `mem_reservation` (OpenSearch reserves its heap size).
 - Installer warns when `vm.max_map_count` is below 262144, with the fix.
 - Optional `docker-compose.docs.yml` overlay serving the documentation site locally (port 4613); new "Memory, disk and storage" page.
@@ -2483,6 +2491,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     `gating.tier3_hit_rate.window`); `ReprocessScopeResult.detail` is typed `int | float | bool | str`.
 
 ### Documentation
+
 - Full v0.4.0 documentation pass, accurate to the code: `README.md`, `CLAUDE.md`,
   `INSTALLATION.md`, `docs/CURATION.md`, `docs/ARCHITECTURE.md`,
   `docs/opensearch_schema_design.md`, `docs/design/curation_api_contract.md` (every
@@ -2502,6 +2511,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   anchor that does not resolve.
 
 ### Changed
+
 - OpenSearch heap default is now half of host RAM, 2 GB minimum, 30 GB cap (was RAM/8, 1 to 8 GB); the shard budget follows the heap. A heap set in `.env` is kept.
 - Unverified VLM catalog entries are labelled "Unverified (experimental)" in the catalog and installer output; the verified default is unchanged and they are never auto-selected.
 - Release decisions recorded as DECIDED in `docs/releases/RELEASE_CHECKLIST.md`: `latest` ships with 0.4.0, control-plane-only stays optional, docs on GitHub Pages plus a local container (#63).
@@ -2545,6 +2555,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   sibling `enum` (static) or `choices_from` (dynamic source).
 
 ### Fixed
+
 - Installer sets `OP_SEGMENTER_URL` for the API when the segmenter tier is installed, so `/models/status` shows `sam3` as running (#113).
 - Installer: the API image now ships `config_templates/`, so the `preflight_profile` step works without a source checkout (#105).
 - Installer: the `/curation/health` functional probe no longer requires a `registry` key (#106).
@@ -3221,6 +3232,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   the Items 3-6 entries below.)
 
 ### Added
+
 - **W5: test a draft on stored crops.** `POST /prompt_packs/test` and `POST
   /region_profiles/test` run a draft or saved pack / profile / VLM endpoint
   against crops already in the project and return what the worker would
@@ -3498,6 +3510,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     busy-inventory hook) reports a project's live import.
 
 ### Changed
+
 - **W9 (wire changes; see the Cropwright delta list).** `region_verifier`,
   `text_engine_version` and the class `detector`/`labeler` provenance now
   record the resolved model of the endpoint that ran (the probe's model
@@ -3520,6 +3533,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `nc == max + 1` is accepted.
 
 ### Removed
+
 - **W5: the render-only behaviour of `POST /prompt_packs/test` and `POST
   /region_profiles/test`.** The old handlers rendered the draft's prompts, or
   its effective legs and validation report, and never touched a crop; the
@@ -3576,7 +3590,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `PUT /crops/batch_regions` / the per-box routes. `ItemRegionRequest` /
   `ItemBatchRegionRequest` are removed from the OpenAPI contract.
   The one-off same-box-confirm repair tool (`region_provenance_restore.py`
-  + `scripts/curation/restore_region_provenance.py`) is deleted with the
+  - `scripts/curation/restore_region_provenance.py`) is deleted with the
   route whose bug it repaired: it only restored detector provenance on
   legacy scalar docs, and a same-box confirm on the box routes now keeps
   provenance (tested below); a fresh build has no such data to repair.
@@ -3869,6 +3883,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   test.
 
 ### Changed
+
 - **W8 (breaking): `region_text` removed from `PATCH
   /crops/{id}/region_meta`.** D decision (owner, 2026-09-26): it was
   always a per-box value riding on an item-level route.
@@ -3888,6 +3903,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   the legacy scalars this pass).
 
 ### Fixed
+
 - **W3+W4 prompt-pack/region-profile CRUD fix pass, round 7 (independent
   Opus review, 2026-09-28): 1 blocker + 1 major (new, both introduced by
   round 6's `pipeline.py` 3-way split) + 1 minor test-quality gap + 1
@@ -5151,6 +5167,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   wording and that every `--help` flag is documented.
 
 ### Changed
+
 - **OpenSearch heap is sized from host RAM in one place.** New
   `scripts/lib/opensearch_heap.sh` (`opensearch_heap_for_host`: RAM/8,
   clamped to 1-8 GB; `opensearch_shard_budget`) is used by both
@@ -5162,6 +5179,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `OP_SHARDS_PER_HEAP_GB`, new advanced knob, default 20).
 
 ### Fixed
+
 - **P3F finish pass 4 (2026-09-27).** Closes the pass-3 confirmation
   re-review's two remaining small items (F1, F2) plus a nit (n-f):
   - **F1 (the important one -- a genuine data-loss bug under the real
@@ -5333,6 +5351,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     snapshot, not an instance that fell behind.
 
 ### Added
+
 - **W2 finish pass (config store worker wiring, glue G1).**
   `scripts/curation/worker/runtime.py` gains a real `build_runtime`
   (extracted, testable Triton/segmenter/OCR/VLM construction),
@@ -5478,6 +5497,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   re-promote) and `class_remap_source`.
 
 ### Fixed
+
 - Bake-off queue docs (`docs/CURATION.md`, `env.template`, `bakeoff.py`,
   `bakeoff_runner._pending_job_files`) described
   `$OP_STATE_DIR/bakeoff_jobs` / `OP_BAKEOFF_JOBS_DIR` as the router's
@@ -5543,6 +5563,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   sweep no longer exempts 14 routes from its isolation checks.
 
 ### Changed
+
 - **Merged the three projects-lifecycle branches (checkpoint 1: merges +
   adapt only).** `cutover/projects-foundation` (P1, default-is-an-
   ordinary-project + no unscoped alias) and `cutover/projects-workers`
@@ -5581,6 +5602,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   inside the background task.
 
 ### Removed
+
 - `opensearch_heap` from the GPU profiles (`config_templates/profiles/*.json`)
   and `PROFILE_HEAP` from `scripts/lib/gpu.sh`: the heap is a host-RAM
   fact, not a GPU fact.
@@ -5592,6 +5614,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   from the model's own labels, never another model's).
 
 ### Changed
+
 - **Project lifecycle finish pass (P3 binding inputs).**
   - `DELETE /curation/projects/{project}` documents typed responses:
     200 `DeleteDryRunResponse` (dry run) and 202
@@ -5627,6 +5650,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     path is 404 `project_not_found`, not a 422 validation error.
 
 ### Fixed
+
 - **Installer review round-3 follow-ups (s1-s5).**
   - The install summary no longer claims "every port is bound to
     127.0.0.1" when Cropwright is on the LAN; it names Cropwright as the
@@ -5672,6 +5696,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `sam3` in stored candidate provenance.
 
 ### Added
+
 - **Projects foundation (P1).**
   `src/config/projects.py` (`ProjectRecord`/`ProjectResources`,
   `resources_for_new`/`new_project_record`, slug validation),
@@ -5727,6 +5752,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   archived project under its own binding.
 
 ### Changed
+
 - **BREAKING: `default` is an ordinary project.** It is created at first
   boot with the standard naming: indexes `op_prj_default__<role>`, class
   registry/exports/bake-off eval sets under
@@ -5770,10 +5796,12 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   bound project's indexes; `OP_ITEMS_INDEX_OVERRIDE` is gone.
 
 ### Removed
+
 - `src/services/curation/autolabel/cli.py` (nothing launched it) and the
   unstarted auto-label `state.json` watcher.
 
 ### Added
+
 - **Text-free region mode.** A region profile with `text_reader: "none"`
   stores region boxes and no region text: the region OCR reader never
   runs, a VLM reading is dropped, and `PATCH /crops/{id}/region_meta`
@@ -6016,6 +6044,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   experiment tracking of those runs.
 
 ### Changed
+
 - **`docker-compose.yml` is now pull-only and deploy-safe** (one-line
   installer plan, Wave 0). It no longer has any `build:` block or any
   bind mount of `./src`, `./scripts`, `./export`, `./tests`,
@@ -6081,6 +6110,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   restricted allowlist that excludes GPU 0 no longer rejects the default spec.
 
 ### Fixed
+
 - **Three Grafana/Prometheus monitoring panels/alerts queried metrics
   this Triton version never exports, so they were always empty and could
   never fire.** `monitoring/dashboards/triton-unified-dashboard.json`'s
@@ -6253,6 +6283,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   members, instead of leaving it outside every cluster until a recluster.
 
 ### Changed (BREAKING)
+
 - **Compose/install portability (fresh-start gaps batch B).** `docker-compose.yml`
   no longer hardcodes `name: openprocessor` or any `container_name:` — both are
   now interpolated from `COMPOSE_PROJECT_NAME` (default `openprocessor`, so an
@@ -6421,6 +6452,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   measurement.
 
 ### Removed
+
 - `DETECTION_YOLOV5_FORK`; the bake-off CoreML leg and `OP_COREML_HOST`
   (`quantize.coreml` returns 400).
 - **Regions never overwrite human data on a re-verify or a no-VLM accept** (#57). A
@@ -6453,6 +6485,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.3.0] - 2026-09-21
 
 ### Added
+
 - **Curation subsystem (EXPERIMENTAL)**: a generic active-learning
   curation and labeling stack — class registry, item
   browse/label/move/exclude, clustering (AHC refinement +
@@ -6506,6 +6539,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - `docs/CURATION.md` — the previously-missing curation user guide.
 
 ### Fixed
+
 - **Export/training artifact chain**: `class_registry.json` is now
   actually written by dataset export (it was declared but never
   produced), with a dense `export_id_map` so `include_classes`
@@ -6543,6 +6577,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   that axis's override.
 
 ### Removed
+
 - `docs/security/` and `docker/hardened/deepstream/` — an internal
   DeepStream CVE-hardening investigation unrelated to this product
   (the Triton half of that work is kept — see
@@ -6550,6 +6585,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `docker/hardened/triton/`).
 
 ### Changed
+
 - **License: re-badged MIT → AGPL-3.0-or-later.** This project vendors
   an AGPL-3.0 Ultralytics fork (`src/ultralytics_patches/`); the whole
   repository is now correctly badged to match that copyleft obligation
@@ -6563,6 +6599,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.2.1] - 2026-07-04
 
 ### Fixed
+
 - Fresh-install path (`scripts/setup.sh`) on Triton 26.06: trtexec moved
   to `/usr/bin` and its `--fp16` flag was removed in TensorRT 11 — the
   PaddleOCR engine step now works out of the box.
@@ -6578,6 +6615,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.2.0] - 2026-07-04
 
 ### Added
+
 - **YOLO26 support served alongside YOLO11** in the same Triton + API
   instance: native NMS-free export (`export/export_yolo26.py`), a
   detection-adapter registry that resolves each model's output contract
@@ -6600,6 +6638,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - `docs/MIGRATION_TRITON_26.md` upgrade guide.
 
 ### Changed
+
 - **BREAKING: Triton upgraded to 26.06 (CUDA 13.3, TensorRT 11.1)** —
   every existing TensorRT engine must be re-exported; see the migration
   guide. A build-time assertion keeps the server TRT and the
@@ -6624,6 +6663,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   processes); structlog `foreign_pre_chain` formatter bug fixed.
 
 ### Fixed
+
 - `cluster_distance` sort no longer 400s on documents missing the field
   or on freshly created indices.
 - Container HEALTHCHECK targets `/live` so a degraded downstream

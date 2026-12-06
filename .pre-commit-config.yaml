@@ -91,6 +91,14 @@ repos:
     hooks:
       - id: actionlint
 
+  # Markdown structure with the rules of .markdownlint-cli2.yaml (headings, lists, fences, tables; no line-length
+  # rule, the prose is one paragraph per line). https://github.com/DavidAnson/markdownlint-cli2
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+        language_version: system
+
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
     rev: v2.15.1

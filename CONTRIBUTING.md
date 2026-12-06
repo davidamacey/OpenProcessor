@@ -319,7 +319,7 @@ Never add a line to hide a new finding; fix it.
 | ruff on `frontend/**/*.py` | the Playwright e2e suite and the docs-screenshot scripts are linted and formatted by the same ruff hooks as `src/`, with a short `per-file-ignores` block for test idioms (`pyproject.toml`) |
 | `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; it runs `svelte-kit sync` first because the config extends the generated tsconfig) |
 | ruff `TID251` | `src/` reads the environment only through `src/config/env.py` (`env_str`, `env_int`, `env_float`, `env_bool`, `env_path`); a malformed value raises naming the variable |
-| `noqa-needs-reason` | every `# noqa: CODE` ends with `  # <why>` |
+| `noqa-needs-reason` | every `# noqa: CODE` ends with `# <why>` |
 
 The config that makes these work, each guard's baseline and proof recipe, and the pitfalls hit while
 landing them are in [docs/design/engineering_standards.md](docs/design/engineering_standards.md).
@@ -358,6 +358,7 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `build`,
 `chore`, `security`, `perf`, `ci`. The `commit-msg` hook checks the format.
 
 Examples from this repo's history:
+
 - `feat(curation): add generic YOLO label import`
 - `fix(config): unify feature-flag and crop-cache env vars across router and service layers`
 - `docs(curation): add the curation user guide`

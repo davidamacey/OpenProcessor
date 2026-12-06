@@ -80,7 +80,8 @@ only affects **future** ingests. When the backend sampled, it says
 **Save policy** asks for confirmation, then writes the policy. If someone else saved
 first you are offered **Reload** (drops your edits) or **Keep my edits**
 (rebases them on the latest policy). A list of unknown class names is shown
-as a warning; the policy is saved anyway. 
+as a warning; the policy is saved anyway.
+
 ## Create classes from the detector (`/classes`)
 
 When a detector is reported, **Classes** has a collapsed panel that creates

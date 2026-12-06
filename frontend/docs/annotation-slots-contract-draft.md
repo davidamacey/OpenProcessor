@@ -473,7 +473,7 @@ wrong, and they are the highest-value content in this document.
 **functions** — e.g.
 `(cropId: string) => \`/crops/${encodeURIComponent(cropId)}/plate\``in`licensePlate.ts:272`. A function cannot cross the wire. Over JSON they
 must become template strings with a **closed placeholder set**
-(`{cropId}`, `{size}`today), mirroring`cohorts.ts`'s `CohortTemplate`comment at`:22-25`: _"no arbitrary expressions, no field access."_
+(`{cropId}`,`{size}`today), mirroring`cohorts.ts`'s`CohortTemplate`comment at`:22-25`: _"no arbitrary expressions, no field access."_
 
 Say plainly why this matters: a server-supplied profile that could ship
 executable path logic — even something as innocuous-looking as a

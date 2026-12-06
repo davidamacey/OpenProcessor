@@ -24,7 +24,7 @@ Complete guide for deploying and using PP-OCRv6 text detection and recognition o
 
 The text path is the frame engine's `ocr` branch, which calls two Triton models:
 
-```
+```text
                               +-------------------+
                               |  frame engine     |
                               |  `ocr` branch     |
@@ -169,6 +169,7 @@ curl -s localhost:4600/v2/models | jq '.models[] | select(.name | startswith("pa
 ```
 
 Expected output:
+
 ```json
 {"name": "paddleocr_det_trt_uint8", "state": "READY"}
 {"name": "paddleocr_rec_trt_uint8", "state": "READY"}
@@ -213,6 +214,7 @@ curl -X POST http://localhost:4603/ocr/predict \
 ```
 
 Response:
+
 ```json
 {
   "status": "success",
@@ -286,6 +288,7 @@ for text, score in zip(result['texts'], result['rec_scores']):
 ### Memory Optimization
 
 1. **Reduce max shapes** if you know image sizes:
+
    ```bash
    --maxShapes=x:4x3x640x640  # Instead of 960x960 (the client scales up to 960 px)
    ```
@@ -293,6 +296,7 @@ for text, score in zip(result['texts'], result['rec_scores']):
 2. **Precision** follows the ONNX dtypes (TensorRT 11 builds are strongly typed; there is no `--fp16` switch)
 
 3. **Enable CUDA graphs** for repeated inference:
+
    ```protobuf
    optimization {
      cuda {
@@ -379,6 +383,7 @@ the analysis and set `ocr_error` when OCR failed (`faces_error` likewise when th
 **Cause**: Insufficient TensorRT workspace memory.
 
 **Solution**: Use correct syntax for workspace allocation:
+
 ```bash
 # TensorRT 10 and 11 syntax:
 --memPoolSize=workspace:4G
@@ -392,6 +397,7 @@ the analysis and set `ocr_error` when OCR failed (`faces_error` likewise when th
 **Cause**: TensorRT engine was built with different GPU or TensorRT version.
 
 **Solution**: Rebuild the engine on the target GPU:
+
 ```bash
 rm models/paddleocr_det_trt_uint8/1/model.plan
 rm models/paddleocr_rec_trt_uint8/1/model.plan
@@ -403,16 +409,22 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 **Cause**: Model not loaded or config error.
 
 **Solution**:
+
 1. Check model files exist:
+
    ```bash
    ls -la models/paddleocr_det_trt_uint8/1/model.plan
    ls -la models/paddleocr_rec_trt_uint8/1/model.plan
    ```
+
 2. Check Triton logs:
+
    ```bash
    docker compose logs triton-server | grep -i error
    ```
+
 3. Reload models:
+
    ```bash
    curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt_uint8/load
    ```
@@ -422,10 +434,13 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 **Cause**: Detection threshold too high or preprocessing mismatch.
 
 **Solution**:
+
 1. Lower detection threshold:
+
    ```bash
    curl -X POST ... -F "min_det_score=0.3"
    ```
+
 2. Check preprocessing:
    - Input should be BGR, not RGB
    - Normalization: the detector uses the ImageNet mean/std, `(x / 255 - mean) / std`
@@ -436,10 +451,13 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 **Cause**: Multiple models competing for GPU memory.
 
 **Solution**:
+
 1. Unload unused models:
+
    ```bash
    curl -X POST localhost:4600/v2/repository/models/yolov11_small_trt/unload
    ```
+
 2. Reduce instance count in config.pbtxt
 
 ---
@@ -448,7 +466,7 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 
 ### Model Files
 
-```
+```text
 models/
 ├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
 ├── paddleocr_rec_trt_uint8/      # the engine's recogniser
@@ -459,7 +477,7 @@ models/
 
 ### Source Files
 
-```
+```text
 export/
 ├── download_paddleocr.py         # Download ONNX models
 ├── export_paddleocr_det.py       # Export detection to TRT

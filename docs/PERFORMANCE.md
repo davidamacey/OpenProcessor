@@ -88,6 +88,7 @@ Estimates from the first API-layer tuning pass (January 2026); they were not re-
 ### 1. High-Performance JSON Serialization (orjson)
 
 **Implementation**:
+
 - Routes with a response model return that model; FastAPI serializes it through Pydantic
   straight to JSON bytes (no `default_response_class`, which FastAPI now deprecates for orjson).
 - The curation routes that return a hand-built wire dict (`response_model=None`) use
@@ -143,7 +144,8 @@ Tuned worker processes and connection handling in `docker-compose.yml`:
 | `--http` | httptools | Faster HTTP parsing |
 
 **Worker Tuning Formula**:
-```
+
+```text
 Workers = (2 × CPU cores) + 1
 
 Examples:
@@ -159,12 +161,13 @@ Examples:
 ### How gRPC Connections Work
 
 Unlike HTTP/1.1 (one request per connection), gRPC uses HTTP/2 with:
+
 - **Multiple concurrent streams** on one connection
 - **Bidirectional streaming** (full duplex)
 - **Header compression** (HPACK)
 - **Flow control** per stream
 
-```
+```text
 HTTP/1.1 (Old):
 Connection 1 → Request 1 (blocking)
 Connection 2 → Request 2 (blocking)
@@ -177,7 +180,8 @@ Connection 1 → Stream 1, 2, 3, ..., 1000 (concurrent!)
 ### Single Connection Is Optimal
 
 **Current Architecture:**
-```
+
+```text
 32 FastAPI Workers
     │
     └─▶ 1 Shared gRPC Client (HTTP/2 channel)
@@ -190,11 +194,13 @@ Connection 1 → Stream 1, 2, 3, ..., 1000 (concurrent!)
 **Capacity Analysis:**
 
 **Single gRPC Connection Limits:**
+
 - Theoretical: ~2^31 concurrent streams (HTTP/2 spec)
 - Practical: 10,000-100,000 concurrent requests
 - Network bandwidth: 1-10 Gbps (local Docker network)
 
 **System Limits (Actual Bottlenecks):**
+
 - FastAPI: 32 workers × 512 concurrent = 16,384 max
 - GPU: ~400-600 inferences/sec
 - Triton: Queue depth 128 (config)
@@ -263,6 +269,7 @@ watch -n 1 'docker compose exec api-py netstat -an | grep 8001 | grep ESTABLISHE
 ```
 
 **Red Flags** (Connection Saturation):
+
 - P99 latency >1000ms
 - gRPC "stream limit reached" errors
 - Connection refused errors
@@ -271,16 +278,19 @@ watch -n 1 'docker compose exec api-py netstat -an | grep 8001 | grep ESTABLISHE
 ### Production Scaling Roadmap
 
 **Phase 1: Current (1 GPU, <1000 RPS)**
-```
+
+```text
 ✅ Single Triton server
 ✅ Single shared gRPC connection
 ✅ Dynamic batching enabled
 ```
+
 **Capacity**: ~500-1000 RPS
 **Bottleneck**: GPU processing power
 
 **Phase 2: Multi-GPU Single Node (1-4 GPUs, <5000 RPS)**
-```
+
+```text
 Option A: Multiple Triton instances (1 per GPU)
   - Load balancer → 4 Triton servers
   - 4 shared connections (1 per server)
@@ -290,17 +300,20 @@ Option B: Single Triton with multiple models
   - 1 shared connection
   - Triton routes to available GPU
 ```
+
 **Capacity**: ~2000-5000 RPS
 **Bottleneck**: GPU memory, PCIe bandwidth
 
 **Phase 3: Multi-Node (4+ GPUs, 5000+ RPS)**
-```
+
+```text
 Kubernetes with:
   - 4+ Triton pods (1 GPU each)
   - Service load balancer
   - Connection pool per FastAPI instance
   - Autoscaling based on queue depth
 ```
+
 **Capacity**: 10,000+ RPS
 **Bottleneck**: Network, orchestration overhead
 
@@ -1146,7 +1159,6 @@ Reading the numbers:
 - Rebuild of the FP16 plan: `export/trt_utils.py` bake inside the API image, then `trtexec` in the Triton
   image with the 1/8/32 x 3 x 336 x 336 profile and an 8 GB workspace; the bake log reports `fp16`.
 
-
 ### 0.6.0 Wave 0: full-pipeline throughput (one RTX A6000, FP16 PE engine)
 
 The Wave 1 section above ends with the GPU 74 percent busy and the host named as the next
@@ -1381,6 +1393,7 @@ The same endpoints on 100 photos of set B (16.1 MP mean, 8.5 MB):
   On 16 MP photos OCR is 1.2 images/s: 765 ms in `ocr_pipeline`, 2.1 s of API CPU and 1.1 s of
   Triton CPU per image, because the whole decoded frame travels to Triton as FP32 (the case the
   faces and OCR plan WP-2.5, #220, addresses).
+
 - **`/analyze`** (detector, faces, MobileCLIP, optional OCR): 55 images/s without OCR and 20 with
   it at 16 clients on COCO (52 with four OCR instances); 23 and 1.2 on photos.
 - `/embed/image` at 1 client varies between 14 and 112 images/s across repetitions (the first
@@ -1418,7 +1431,7 @@ Over 30 s: 5.94 cores in the 34 processes present throughout (10 % system), 5.94
 | `python3.13` | 2326 | 0.02 | 30 | 0.4 |
 | `uvicorn (main thread)` | 1 | 0.01 | 22 | 0.1 |
 
-2. **Single-thread cost of the primitives** (`scripts/bench/ingest_micro_profile.py`, inside the API
+1. **Single-thread cost of the primitives** (`scripts/bench/ingest_micro_profile.py`, inside the API
    container, median of 20 images, milliseconds):
 
 | Operation (ms) | set A frame | set B photo |
@@ -2369,7 +2382,6 @@ is fixed overhead, not per-vector cost. All rows real.
 | lance_ivfpq | 1.000 / 17.0 ms / 124 QPS / 10.0 KiB | 0.992 / 16.4 ms / 304 QPS / 8.8 KiB | 0.977 (0.967-0.990) / 33.9 (31.9-34.5) ms / 228 (210-246) QPS / 8.5 (8.5-8.5) KiB |
 | ref_flat | 1.000 / 0.1 ms / 6516 QPS / 4.0 KiB | 1.000 / 0.7 ms / 4670 QPS / 4.0 KiB | 1.000 / 12.9 ms / 271 QPS / 4.0 KiB |
 
-
 Single-client load at 10,000 vectors (vectors per second, one run): OpenSearch merged 634,
 OpenSearch Lucene 595, Milvus 4,154, Qdrant 712, pgvector 2,832, LanceDB 57,978 (append only). Eight
 clients: 2,124, 2,226, 5,080, 513, 6,448 and 168,286.
@@ -3037,7 +3049,6 @@ corrupted files that Pillow rejects (the plan routes those to the CPU).
 
 Not measured: the Triton-resident GPU decode the plan recommends, two cards and the 12 GB card with GPU
 decode, kernels that meet the plan's budget, the region stage and VLM on GPU-encoded crop JPEGs.
-
 
 ### Stage 2 tuning: detector engine and the concurrency sweep (#226, #259)
 
@@ -3794,7 +3805,6 @@ The driver writes `<label>.jsonl` and a `<label>.md` table; `curl .../curation/p
 the run record with `stage_s`. It reads the stack only (HTTP, `nvidia-smi`, `docker stats`); it needs `docker`
 on the host for the resource samples.
 
-
 ## Search latency at 100k and 1M items
 
 `GET /curation/projects/{project}/search/text` (page size 20) measured stage by stage through its `Server-Timing` header
@@ -3931,7 +3941,6 @@ python scripts/bench/ingest_profile.py run setB setB.txt --api-url http://127.0.
 python scripts/bench/ingest_profile.py table "set B=<dir>/setB"
 ```
 
-
 ### GPU memory and the ingest load profile (0.7.0)
 
 With every default model loaded, `gpu_image_prep` shares a 48 GB card with 36.5 GB of other models, and two instances do not fit (the `full` profile therefore ships one instance): photos then
@@ -3948,7 +3957,6 @@ session age. Two ways out, both measured on one RTX A6000 with a private set of 
 The profile preloads only the detector and the PE encoders and frees 27.7 GB; the other models load on their first call. Per-model memory and
 the endpoint check: [Ingest load profile and GPU memory](../docs-site/docs/operations/ingest-load-profile.mdx); raw rows:
 `docs/benchmarks/v070/spf/`. Host load was 13 to 35 during these rows. The public set A/B rows above were not re-run for this change.
-
 
 ## API worker count (0.7.0, pending)
 
@@ -3967,7 +3975,7 @@ validates the knob; it is not the release baseline.
 | 4 | 1 | | | | | | |
 | 1 | 2 | | | | | | |
 
-Pool wait is the histogram `op_db_pool_wait_seconds` (p50 and p99 from its buckets); 503s are `database_busy` log lines. Only a disputed point is repeated. Confirmed default: _pending_.
+Pool wait is the histogram `op_db_pool_wait_seconds` (p50 and p99 from its buckets); 503s are `database_busy` log lines. Only a disputed point is repeated. Confirmed default: *pending*.
 
 ## Benchmarking
 
@@ -4016,31 +4024,37 @@ Current: **32 workers** (fixed in `docker-compose.yml`; the installer does not c
 **How to tune**:
 
 1. Check CPU cores:
+
 ```bash
 docker exec api-py nproc
 ```
 
-2. Calculate optimal workers:
-```
+1. Calculate optimal workers:
+
+```text
 Workers = (2 × CPU cores) + 1
 ```
 
-3. Update `docker-compose.yml`:
+1. Update `docker-compose.yml`:
+
 ```yaml
 - --workers=17  # For 8-core system
 ```
 
-4. Restart:
+1. Restart:
+
 ```bash
 docker compose restart api-py
 ```
 
 **Signs you need fewer workers**:
+
 - High memory usage (workers × model size)
 - GPU contention (multiple workers fighting for GPU)
 - CPU thrashing (too many context switches)
 
 **Signs you need more workers**:
+
 - Low CPU utilization (<50% during load)
 - Request queueing (429 errors)
 - High P99 latency (workers maxed out)
@@ -4060,11 +4074,13 @@ Current: **100ms** (logs requests slower than this)
 
 Set it in `.env` (the setting is `slow_request_threshold_ms` in `src/config/settings.py`;
 environment names are case-insensitive):
+
 ```bash
 slow_request_threshold_ms=50  # More aggressive logging
 ```
 
 **Useful for**:
+
 - Development: Set to 50ms for detailed analysis
 - Production: Set to 200ms to reduce log noise
 
@@ -4081,6 +4097,7 @@ slow_request_threshold_ms=50  # More aggressive logging
    - Solution: Focus on model optimization (TensorRT)
 
 2. **Not using optimized libraries**
+
    ```bash
    # Verify orjson is installed
    docker exec api-py python -c "import orjson; print('orjson OK')"
@@ -4091,12 +4108,14 @@ slow_request_threshold_ms=50  # More aggressive logging
 **Cause**: Worker recycling not happening
 
 **Solution**: Verify in `docker-compose.yml`:
+
 ```yaml
 - --limit-max-requests=10000
 - --limit-max-requests-jitter=1000
 ```
 
 **Monitor**:
+
 ```bash
 # Check memory usage
 docker stats api
@@ -4109,13 +4128,15 @@ docker stats api
 **Debug Steps**:
 
 1. Check logs for slow request warnings:
+
 ```bash
 docker compose logs -f api | grep "Slow request"
 ```
 
-2. Profile during slow requests: see [Profiling](#profiling).
+1. Profile during slow requests: see [Profiling](#profiling).
 
-3. Check if GPU is the bottleneck:
+2. Check if GPU is the bottleneck:
+
 ```bash
 # GPU utilization should be near 100%
 nvidia-smi dmon -s u
@@ -4130,16 +4151,18 @@ nvidia-smi dmon -s u
 **Solutions**:
 
 1. Increase concurrency limit in `docker-compose.yml`:
+
 ```yaml
 - --limit-concurrency=1024  # Increased from 512
 ```
 
-2. Increase backlog:
+1. Increase backlog:
+
 ```yaml
 - --backlog=8192  # Increased from 4096
 ```
 
-3. Add more workers (if CPU/memory available)
+1. Add more workers (if CPU/memory available)
 
 ---
 
@@ -4236,6 +4259,7 @@ so, is a card of a later chapter. Run it under the host lock and label results "
 ### Quick Checklist
 
 ✅ **Optimizations Applied**:
+
 - orjson for JSON (2-3x faster)
 - Request size limits (prevents DoS)
 - Performance monitoring (tracks latency)
@@ -4243,6 +4267,7 @@ so, is a card of a later chapter. Run it under the host lock and label results "
 - Enhanced health check (observability)
 
 ✅ **Testing**:
+
 - Run baseline benchmark
 - Rebuild containers
 - Run optimized benchmark
@@ -4251,10 +4276,10 @@ so, is a card of a later chapter. Run it under the host lock and label results "
 - Load test with the tools in benchmarks/README.md
 
 ✅ **Tuning**:
+
 - Adjust worker count for your CPU
 - Set appropriate file size limits
 - Configure slow request threshold
 - Monitor memory usage
 
 Remember: **GPU inference is still the bottleneck** (60-70% of total time). These optimizations maximize API efficiency!
-

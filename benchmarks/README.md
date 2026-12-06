@@ -4,7 +4,7 @@ This directory contains benchmarking tools and results for OpenProcessor. This p
 
 ## Directory Structure
 
-```
+```text
 benchmarks/
 ├── README.md                   # This file
 ├── go.mod                      # Module for the two Go ingest benchmarks

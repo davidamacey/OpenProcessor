@@ -507,7 +507,7 @@ combine, export, train, promote) pairs classes by name.
 A project's class registry lives in PostgreSQL (`class_registries` and `project_classes`). Writers
 of one project serialize on its registry row, so concurrent class writes never lose a class or give
 two classes one id, and ids are never reused. A class name compares by its normalized key (`Car`,
-`car` and `car ` are one class); a deprecated name can be reused by a new active class, and
+`car` and `car` are one class); a deprecated name can be reused by a new active class, and
 restoring a deprecated class while an active one holds its name answers `409`. There is no class
 cap. `class_registry.json` is only an export snapshot and a training pin. Manage classes in
 [Projects](../docs-site/docs/guides/projects.mdx) and the
@@ -2464,7 +2464,7 @@ An uploaded original is stored under a name made of its content hash, so no othe
 `storage_tree_template`, under `readable/<project slug>/` beside the store's `projects/` folder. The layout is a relative path
 of literal text and the tokens `{yyyy}`, `{MM}`, `{dd}`, `{filename}`, `{camera}` and `{album}`; its last part holds `{filename}`,
 and it has no `..` and no leading `/`. A photo with no capture date goes to `undated/`. Two photos that would share a path get
-` (2)`, ` (3)` by photo key. The tree is off by default, is never made for photos read from a watched folder, and never renames or
+`(2)`, `(3)` by photo key. The tree is off by default, is never made for photos read from a watched folder, and never renames or
 moves an original.
 
 `GET /curation/projects/{project}/library/storage_tree` serves the setting, the layout, the links made, the photos still waiting,

@@ -36,7 +36,7 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 
 ## Overview
 
-```
+```text
  Client / Cropwright
         |
         v  :4603
@@ -287,7 +287,6 @@ import, a combine and the open-vocabulary pass can add classes at once without
 losing one or giving two classes one id. `ensure_class` is idempotent by name for
 the automated writers. The file is only an export snapshot and the training pin.
 
-
 **Class identity is the name.** The class registry assigns indexes, but every boundary maps by
 name: dataset import and export, combine, training, promotion and sharing a
 trained model with another project. An index is only a position inside one
@@ -308,7 +307,7 @@ project; see [The storage record](../docs-site/docs/developer-guide/storage-reco
 A **region** is a sub-annotation of an item: a wheel on a car crop, text on a
 sign. Regions are always a list.
 
-```
+```text
 ingest -> primary detector -> items (crops)
        -> region stage (items in the profile's parent_classes)
             detector leg  +  segmenter leg   -> candidates

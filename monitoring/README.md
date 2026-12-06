@@ -48,6 +48,7 @@ Model performance, GPU resources and system metrics in one place.
 **Dashboard Layout:**
 
 **Row 1: Service Overview (5 gauges)**
+
 - Total Throughput (req/s)
 - Average Latency (ms)
 - Queue Time (µs)
@@ -55,33 +56,39 @@ Model performance, GPU resources and system metrics in one place.
 - GPU Usage (%)
 
 **Row 2: System Overview (4 gauges)**
+
 - System CPU Usage (%)
 - System Memory Usage (%)
 - System Load Average (1m)
 - CPU Cores Count
 
 **Row 3-6: Model Performance Analysis**
+
 - Model Throughput Comparison (timeseries)
 - Model Latency Comparison - Avg, P95, P99 (timeseries)
 - Model Performance Leaderboard (bar gauge)
 - Average Batch Size by Model
 
 **Row 7-8: Queue & Errors**
+
 - Queue Time Comparison (timeseries)
 - Pending Requests by Model
 - Failed Requests by Model
 
 **Row 9-12: GPU Resources**
+
 - GPU Utilization % (timeseries)
 - GPU Memory Usage - Used vs Total (timeseries)
 - GPU Power Usage (watts)
 - GPU Temperature (celsius)
 
 **Row 13-14: System Resources**
+
 - CPU Utilization by Mode - Stacked % chart (user, system, iowait, idle)
 - System Memory Breakdown - Used, cached, buffers, available
 
 **Perfect for:**
+
 - Single-pane-of-glass monitoring (like btop + nvidia-smi + inference metrics)
 - Production operations
 - Real-time troubleshooting
@@ -204,6 +211,7 @@ away from `unconfigured-`.
 ### Log Correlation
 
 Combine logs with metrics in the same dashboard:
+
 1. Add a Log panel using Loki datasource
 2. Add metric panels using Prometheus
 3. Sync time ranges to correlate events
@@ -373,6 +381,7 @@ docker compose restart grafana
 ### Custom Dashboards
 
 Create custom panels in Grafana:
+
 1. **Time series**: Line/area charts for trends
 2. **Stat**: Single value with thresholds
 3. **Gauge**: Current value with min/max
@@ -415,7 +424,7 @@ For production deployments, consider:
 
 ## File Structure
 
-```
+```text
 monitoring/
 ├── README.md                              # This file
 ├── prometheus.yml                         # Prometheus scrape config

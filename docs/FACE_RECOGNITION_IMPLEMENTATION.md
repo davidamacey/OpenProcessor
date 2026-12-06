@@ -4,7 +4,7 @@ Production face pipeline using **SCRFD-10G** for detection with 5-point landmark
 
 ## Pipeline Overview
 
-```
+```text
 FastAPI Client (fast_face_client.py)
 ├── Step 1: Preprocess image (letterbox 640x640, normalize)
 ├── Step 2: SCRFD-10G face detection via Triton gRPC
@@ -32,6 +32,7 @@ FastAPI Client (fast_face_client.py)
 | WiderFace | 95.2% Easy / 93.9% Medium / 83.1% Hard |
 
 **Landmark Order (5 points):**
+
 1. Left eye center
 2. Right eye center
 3. Nose tip
@@ -49,6 +50,7 @@ FastAPI Client (fast_face_client.py)
 | LFW Accuracy | 99.8% |
 
 **ArcFace Reference Landmarks (112x112 aligned face):**
+
 ```python
 ARCFACE_REF_LANDMARKS = [
     [38.2946, 51.6963],   # Left eye
@@ -94,38 +96,48 @@ analyze skip faces. `./openprocessor faces purge` deletes stored face data.
 ## API Endpoints
 
 ### Face Detection
-```
+
+```text
 POST /faces/detect
 POST /v1/faces/detect
 ```
+
 Detect faces using SCRFD-10G. Returns face boxes, 5-point landmarks, and confidence scores.
 
 ### Face Recognition
-```
+
+```text
 POST /faces/recognize
 POST /v1/faces/recognize
 ```
+
 Detect faces + extract ArcFace 512-dim embeddings.
 
 ### Face Verification (1:1)
-```
+
+```text
 POST /faces/verify
 POST /v1/faces/verify
 ```
+
 Compare two face images and return match/no-match with similarity score.
 
 ### Face Search
-```
+
+```text
 POST /faces/search
 POST /v1/faces/search
 ```
+
 Find matching identities for a face among the stored faces.
 
 ### Face Identification (1:N)
-```
+
+```text
 POST /faces/identify
 POST /v1/faces/identify
 ```
+
 Identify all people in image against the face database.
 
 ---

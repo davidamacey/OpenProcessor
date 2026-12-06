@@ -38,7 +38,7 @@ released together with its frontend, **Cropwright**, as a matched pair.
 
 The full pipeline, end to end:
 
-```
+```text
 ingest → primary detection → region stage (SAM3 + VLM, one-or-many
 boxes per item) → embedding + clustering → human/AI review and labeling
 → import existing labeled datasets → export → train (YOLO26) → bake-off

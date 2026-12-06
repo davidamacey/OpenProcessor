@@ -461,6 +461,7 @@ Every setting is in `.env` (template: [`env.template`](env.template), with a
 ## Attribution
 
 This project uses:
+
 - [NVIDIA Triton Inference Server](https://github.com/triton-inference-server/server)
 - [Ultralytics YOLO](https://github.com/ultralytics/ultralytics)
 - [levipereira/ultralytics](https://github.com/levipereira/ultralytics) fork for End2End TensorRT export
