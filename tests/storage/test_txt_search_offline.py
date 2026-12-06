@@ -118,8 +118,11 @@ def test_the_deletion_key_function_is_pure_and_the_two_edit_search_is_a_bound_de
     assert 'txt.item_' not in keys, 'a pure function reads no table'
     near = _functions()['near_folds']
     assert 'RETURNS SETOF text' in near
-    # the GIN probe, then the exact distance on each token of a matching row (the keys only over-select)
-    assert 't.project_id = v_project AND t.del_keys && v_keys' in near
+    # the GIN probe by one key at a time (an overlap of ~70 keys is priced as a scan of the table), then the
+    # exact distance on each token of a matching row (the keys only over-select)
+    assert 'unnest(v_keys) AS k(del_key)' in near
+    assert 't.project_id = v_project AND t.del_keys @> ARRAY[k.del_key]' in near
+    assert 'del_keys && v_keys' not in near
     assert 'public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits' in near
     assert 'q_max NOT BETWEEN 1 AND 10001' in near, 'the cap is the list cap plus one'
     assert 'q_max_edits NOT BETWEEN 1 AND 2' in near

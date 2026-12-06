@@ -16251,7 +16251,7 @@
         ],
         "properties": {
           "effective_mode": {
-            "description": "The mode the page was read under; `off` answers no group.",
+            "description": "The mode the page was read under. `off` answers no group for a library, or for a workspace whose regions are identity text; a workspace whose regions are ordinary text serves its groups under any mode.",
             "enum": [
               "off",
               "raw"

@@ -59,6 +59,7 @@ from curation.cross_project_leak._foreign_witness import (
     projects_of,
 )
 from curation.cross_project_leak._library_actors import ACTOR_HEADER, PERSON, acting_as_actors
+from curation.cross_project_leak._library_vehicle_rows import turn_plate_text_off
 from curation.cross_project_leak._library_world import (
     LIBRARY_SLUG,
     LibraryWorld,
@@ -74,6 +75,7 @@ from curation.cross_project_leak._route_tables import (
     LIBRARY_NO_WRITE,
     LIBRARY_PATHS,
     LIBRARY_PERSON_ROUTES,
+    LIBRARY_PLATES_OFF_LAST,
     LIBRARY_PREFIX,
     LIBRARY_QUEUES_FIRST,
     LIBRARY_REFUSED,
@@ -627,6 +629,7 @@ def test_every_library_route_stays_inside_the_library(
             | set(LIBRARY_NO_WRITE)
             | set(LIBRARY_ACTORS)
             | set(LIBRARY_PERSON_ROUTES)
+            | set(LIBRARY_PLATES_OFF_LAST)
             | set(LIBRARY_PATHS)
             | set(LIBRARY_REFUSED)
             | CALENDAR_ALBUM_ROUTES
@@ -642,10 +645,14 @@ def test_every_library_route_stays_inside_the_library(
     # Reads first, then the writes that queue a job another write would hold the group of; deletes last, so
     # every route that acts on a row (a stack's pick, its keep-top) runs before the delete that breaks it.
     first = {(m, SCOPED + t) for m, t in LIBRARY_QUEUES_FIRST}
+    last = {(m, SCOPED + t) for m, t in LIBRARY_PLATES_OFF_LAST}
     for method, template in sorted(
-        routes, key=lambda r: (r[0] != 'GET', r not in first, r[0] == 'DELETE', r[1])
+        routes,
+        key=lambda r: (r[0] != 'GET', r not in first, r in last, r[0] == 'DELETE', r[1]),
     ):
         key = (method, template[len(SCOPED) :])
+        if key in LIBRARY_PLATES_OFF_LAST:
+            turn_plate_text_off(library_world.project)
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
         before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)
         asker_before = foreign.rows_of_asker() if method != 'GET' else {}

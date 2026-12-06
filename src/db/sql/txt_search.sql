@@ -172,10 +172,16 @@ BEGIN
     RAISE EXCEPTION 'text_near_invalid' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   v_keys := txt.deletion_keys(q_key, q_max_edits);
+  -- One GIN probe a key (`del_keys @> ARRAY[key]`), never one overlap of all the keys at once: the planner prices an array
+  -- overlap as the union of the keys' independent frequencies (array_selfuncs.c, mcelem_array_overlap_selec),
+  -- which for ~70 keys that rows share is a large share of the table, and it then reads the table in order
+  -- instead of the index. A probe by one key is priced by that key and always uses the index.
   RETURN QUERY SELECT d.tok FROM
-                 (SELECT DISTINCT u.tok FROM txt.item_box_text AS t
-                    CROSS JOIN LATERAL unnest(string_to_array(t.folds, ' ')) AS u(tok)
-                   WHERE t.project_id = v_project AND t.del_keys && v_keys AND length(u.tok) <= 12
+                 (SELECT DISTINCT u.tok FROM unnest(v_keys) AS k(del_key)
+                    CROSS JOIN LATERAL (SELECT t.folds FROM txt.item_box_text AS t
+                                         WHERE t.project_id = v_project AND t.del_keys @> ARRAY[k.del_key]) AS m
+                    CROSS JOIN LATERAL unnest(string_to_array(m.folds, ' ')) AS u(tok)
+                   WHERE length(u.tok) <= 12
                      AND public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits) AS d
                LIMIT q_max;
 END $f$;

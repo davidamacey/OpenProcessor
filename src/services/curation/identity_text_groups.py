@@ -2,8 +2,9 @@
 
 A group holds the readings of tier ``partial`` or ``confident`` (``GROUP_TIERS``); the tier of
 each box stays on the box (``RegionBox.text_tier``) of the opened group. A group opens through the
-crops list with ``same_text_as``, the box the group's representative names. While the library's
-effective mode is ``off`` the answer holds no group.
+crops list with ``same_text_as``, the box the group's representative names. While the effective mode is
+``off`` the answer holds no group of a library or of a workspace whose regions are identity text
+(``region_text_marked``); a workspace whose regions are ordinary text serves its groups under any mode.
 """
 
 from __future__ import annotations
@@ -82,7 +83,8 @@ def _group(row: GroupRow, rep: RepresentativeRow, prefix: str, key: str) -> Iden
 async def list_groups(
     session: AsyncSession, project: uuid.UUID, cursor: str | None, limit: int
 ) -> IdentityTextGroups:
-    """One page of groups after ``cursor``; no group while the effective mode is ``off``.
+    """One page of groups after ``cursor``; no group while the effective mode is ``off`` for text that is
+    identity text (a library's always, a workspace's when its profile marks it).
 
     Raises:
         CursorError: the cursor is garbage or belongs to another list (400).

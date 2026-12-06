@@ -13,7 +13,6 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.models.phone import PhoneConnectCode
-from src.db.schema_check import code_head
 from src.domain import access
 
 
@@ -38,7 +37,8 @@ def test_the_revision_follows_the_chain_floor_and_is_the_head() -> None:
     assert module.revision == '0064_phone_pairing'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0063_phone_chain_floor'
-    assert code_head() == '0064_phone_pairing'
+    following = importlib.import_module('src.db.migrations.versions.0065_near_folds_key_probe')
+    assert following.down_revision == module.revision
 
 
 def test_the_upgrade_adds_the_pairing_columns_and_frees_the_device_columns() -> None:

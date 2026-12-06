@@ -137,11 +137,26 @@ async def test_the_keyset_resumes_after_the_last_folded_text(world: Any) -> None
 
 
 @pytest.mark.asyncio
+async def test_off_leaves_a_workspace_of_ordinary_text_its_groups(
+    world: Any, pg_env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, _keys = world
+    monkeypatch.setattr(identity_text_groups, 'project_api_base', lambda: '/curation/projects/p')
+    _policy(pg_env, project, 'off')
+    async with async_session_factory()() as session:
+        ordinary = await identity_text_groups.list_groups(session, project, None, 2)
+    assert (ordinary.effective_mode, ordinary.total) == ('off', 3)
+    assert [g.text for g in ordinary.groups] == ['AB-12', 'MN8BV5CX2ZL4']
+
+
+@pytest.mark.asyncio
 async def test_the_route_service_pages_by_cursor_and_holds_no_group_while_off(
     world: Any, pg_env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, _keys = world
     monkeypatch.setattr(identity_text_groups, 'project_api_base', lambda: '/curation/projects/p')
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
     _policy(pg_env, project, 'off')
     async with async_session_factory()() as session:
         off = await identity_text_groups.list_groups(session, project, None, 2)

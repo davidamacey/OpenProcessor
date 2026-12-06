@@ -36,7 +36,7 @@ def test_the_revision_follows_the_identity_text_library_and_the_head_is_later() 
     assert module.down_revision == '0058_identity_text_library'
     following = importlib.import_module('src.db.migrations.versions.0060_triton_model_residency')
     assert following.down_revision == module.revision
-    assert code_head() == '0064_phone_pairing'
+    assert code_head() == '0065_near_folds_key_probe'
 
 
 def test_the_upgrade_makes_the_function_as_the_owner_of_the_copies_and_revokes_public() -> None:

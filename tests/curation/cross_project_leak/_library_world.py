@@ -6,7 +6,8 @@ their ``photo_state`` rows (written by the one writer, through ``insert_photos``
 zip, look-up, finding and locked photo of ``_library_running_rows.py``,
 one smart album, one operation, one memory and one event (``_library_memory_rows.py``), a stack
 (``_library_stack_rows.py``), one music track and one render of the memory (``_library_world_create.py``),
-one print document with its output file (``_library_print_rows.py``),
+one print document with its output file (``_library_print_rows.py``), a car with a read plate on the second
+photo (``_library_vehicle_rows.py``),
 so every ``{L}`` path parameter names a real row of it. Route lanes
 add only their rows to the sweep tables, never a second world.
 """
@@ -35,6 +36,7 @@ from curation.cross_project_leak._library_today_rows import (
     seed_processed_photo,
     seed_surfaced_today,
 )
+from curation.cross_project_leak._library_vehicle_rows import seed_vehicle_world
 from curation.cross_project_leak._library_world_create import seed_create_rows
 from curation.cross_project_leak._pg_rows import seed_flat_rows
 from curation.cross_project_leak._route_bodies import route_params
@@ -81,6 +83,8 @@ class LibraryWorld:
     link_id: str = ''
     new_partner_user_id: str = ''
     owner_user_key: int = 0
+    vehicle_id: str = ''
+    vehicle_item: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role), and the
@@ -127,6 +131,8 @@ class LibraryWorld:
             'partner_id': self.partner_id,
             'link_id': self.link_id,
             'new_partner_user_id': self.new_partner_user_id,
+            'vehicle_id': self.vehicle_id,
+            'vehicle_item': self.vehicle_item,
         }
 
 
@@ -235,6 +241,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         running = seed_running_world(conn, project, LIBRARY_SLUG, keys, image_ids)
         group_id, stack_revision, settings_revision = seed_library_stack(conn, project, keys)
         shared = seed_share_rows(conn, project)
+    vehicle = seed_vehicle_world(conninfo, project, keys[1])
     return {
         'image_ids': tuple(image_ids),
         'album_id': str(album_id),
@@ -250,6 +257,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         **running,
         **created,
         **shared,
+        **vehicle,
     }
 
 
