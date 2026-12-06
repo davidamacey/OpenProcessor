@@ -38,12 +38,16 @@ from src.db.repos import (
     library_search_reads,
     person_faces,
 )
-from src.db.repos.video_face_tracks import PEOPLE_VISIBLE, UNHELD_FACES
+from src.db.repos.video_face_tracks import UNHELD_FACES
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
 
 pytestmark = pytest.mark.db
+
+# The predicate the people reads used before ``VISIBLE_FACES`` (a still's face, or a video face with a face_state
+# row, as an EXISTS under an OR): the reference the left-join form must name the same faces as.
+_EXISTS_VISIBLE = 'f.video_frame_key IS NULL OR EXISTS (SELECT 1 FROM face_state pv WHERE pv.face_key = f.face_key)'
 
 
 def _psycopg(statement: Any) -> str:
@@ -185,6 +189,27 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         ('face_state', 'faces', 'photos'),
         _psycopg(face_cut_reads._FACES_TO_CUT),
         {'after': 0},
+    ),
+    (
+        'every face the people service sees',
+        'ix_faces_project_key|pk_face_state',
+        ('face_state', 'faces'),
+        _psycopg(person_faces._FACES),
+        {},
+    ),
+    (
+        'faces the people service sees, counted to the cap',
+        'ix_faces_project_key|pk_face_state',
+        ('face_state', 'faces'),
+        _psycopg(person_faces._COUNT_FACES),
+        {},
+    ),
+    (
+        'visible faces of some photos',
+        'ix_faces_photo_key',
+        ('face_state', 'faces'),
+        _psycopg(person_faces._FACES_OF_PHOTOS),
+        {},
     ),
     (
         'faces no person holds since the mark',
@@ -339,7 +364,7 @@ def test_the_unheld_faces_are_the_visible_faces_no_person_holds(planner) -> None
         )
         held_before = 'f.face_key = ANY(%(keys)s) AND f.project_id = %(p)s'
         old = conn.execute(
-            f'SELECT f.face_key FROM faces f WHERE {held_before} AND ({PEOPLE_VISIBLE}) AND NOT EXISTS ('
+            f'SELECT f.face_key FROM faces f WHERE {held_before} AND ({_EXISTS_VISIBLE}) AND NOT EXISTS ('
             'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(%(states)s)) '
             'ORDER BY 1',
             {'keys': keys, 'p': params['p'], 'states': states},
@@ -353,3 +378,59 @@ def test_the_unheld_faces_are_the_visible_faces_no_person_holds(planner) -> None
     # stills: no row, unassigned, suggested; video faces (index 5 to 9): unassigned and suggested only
     assert [r[0] for r in new] == [keys[i] for i in (0, 1, 2, 6, 7)]
     assert new == old
+
+
+def test_the_visible_faces_are_the_faces_the_exists_form_named_in_every_project(planner) -> None:
+    """``person_faces._FACES``, ``_COUNT_FACES`` and ``_FACES_OF_PHOTOS`` name the faces the EXISTS-under-OR
+    predicate named: in the planner project and two others, still and video faces, each with no ``face_state``
+    row, or a row that is unassigned, suggested, assigned (a named person) or confirmed (an unnamed one).
+    Only the project's own stills and the exemplars (video faces with a row) are seen, nothing of a neighbour."""
+    conn, params = planner
+    states = ['', 'unassigned', 'suggested', 'assigned', 'confirmed']
+    mine, others = params['p'], [uuid.uuid4(), uuid.uuid4()]
+    with conn.transaction(force_rollback=True):
+        conn.execute('SET LOCAL session_replication_role = replica')
+        analyser = conn.execute('SELECT min(analyser_id) FROM analysers').fetchone()[0]
+        photo = params['photos'][0]
+        for project in (mine, *others):
+            keys = [
+                r[0]
+                for r in conn.execute(
+                    'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+                    'det_score, side_px, video_frame_key) SELECT %(p)s, %(photo)s, gen_random_uuid(), '
+                    '%(a)s, ARRAY[0.1, 0.1, 0.3, 0.3]::real[], array_fill(0.5::real, ARRAY[10]), 0.9, 80, '
+                    'CASE WHEN g >= 5 THEN 900000000 + g END FROM generate_series(0, 9) g ORDER BY g '
+                    'RETURNING face_key',
+                    {'p': project, 'photo': photo, 'a': analyser},
+                ).fetchall()
+            ]
+            conn.execute(
+                'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+                "SELECT k, %(p)s, CASE WHEN s = 'unassigned' THEN NULL ELSE %(k)s END, s "
+                'FROM unnest(%(keys)s::bigint[], %(kinds)s::text[]) AS t(k, s)',
+                {
+                    'p': project,
+                    'k': params['k'],
+                    'keys': [k for i, k in enumerate(keys) if i % 5],
+                    'kinds': [states[i % 5] for i in range(10) if i % 5],
+                },
+            )
+        old = conn.execute(
+            f'SELECT f.face_key FROM faces f WHERE f.project_id = %(p)s AND ({_EXISTS_VISIBLE}) ORDER BY 1',
+            {'p': mine},
+        ).fetchall()
+        new = conn.execute(_psycopg(person_faces._FACES), {'p': mine}).fetchall()
+        counted = conn.execute(
+            _psycopg(person_faces._COUNT_FACES), {'p': mine, 'cap': 10**9}
+        ).fetchone()
+        capped = conn.execute(_psycopg(person_faces._COUNT_FACES), {'p': mine, 'cap': 7}).fetchone()
+        of_photo = conn.execute(
+            _psycopg(person_faces._FACES_OF_PHOTOS), {'p': mine, 'photos': [photo]}
+        ).fetchall()
+        neighbours = conn.execute(_psycopg(person_faces._FACES), {'p': others[0]}).fetchall()
+    assert sorted(r[0] for r in new) == [r[0] for r in old]
+    assert counted == (len(old),)
+    assert capped == (7,)
+    assert sorted(r[0] for r in of_photo) == sorted(r[0] for r in new if r[2] == photo)
+    # per project: five stills and the four video faces that hold a row: 5 + 4 more than the seeded library
+    assert len(neighbours) == 5 + 4

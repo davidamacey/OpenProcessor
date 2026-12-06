@@ -5,7 +5,7 @@ and names its index. A video's faces are read through ``ix_faces_photo_key`` (th
 its primary key); ``faces.track_no`` is renumbered by the faces' primary key; the tracks of a video are
 replaced through the primary key (``photo_key``, ``track_no``).
 
-Only a track's **exemplar** is people-visible (``INTERFACE.md`` section 8): :data:`PEOPLE_VISIBLE` is the one
+Only a track's **exemplar** is people-visible (``INTERFACE.md`` section 8): a :data:`VISIBLE_FACES` read is the one
 predicate every read of "the faces the people service sees" uses.
 """
 
@@ -25,19 +25,21 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-PEOPLE_VISIBLE: Final = 'f.video_frame_key IS NULL OR EXISTS (SELECT 1 FROM face_state pv WHERE pv.face_key = f.face_key)'
-"""SQL over a ``faces`` row aliased ``f``: a still's face, or a video face that has a ``face_state`` row, which
-only the exemplar of a track gets (the primary key of ``face_state``)."""
-
-UNHELD_FACES: Final = (
-    'faces f LEFT JOIN face_state fs ON fs.face_key = f.face_key '
-    'WHERE f.project_id = :p AND NOT COALESCE(fs.person_state = ANY(:states), false) '
-    'AND (f.video_frame_key IS NULL OR fs.face_key IS NOT NULL)'
+VISIBLE_FACES: Final = (
+    'faces f LEFT JOIN face_state fs ON fs.face_key = f.face_key AND fs.project_id = :p '
+    'WHERE f.project_id = :p AND (f.video_frame_key IS NULL OR fs.face_key IS NOT NULL)'
 )
-"""``FROM ... WHERE`` of "the faces the people service sees that no person holds" (``:states`` the owning states):
-the same set as :data:`PEOPLE_VISIBLE` with ``NOT EXISTS`` of an owning ``face_state`` row, but both tests read the
-one ``face_state`` row by its primary key. Under an ``OR`` PostgreSQL turns :data:`PEOPLE_VISIBLE`'s ``EXISTS`` into
-a hashed subplan, which reads every row of ``face_state`` once, whatever the ``LIMIT`` of the count."""
+"""``FROM ... WHERE`` of "the faces the people service sees" in project ``:p``: a still's face, or a video face
+that has a ``face_state`` row, which only the exemplar of a track gets (the primary key of ``face_state``). The
+test reads the one ``face_state`` row by a left join, not by an ``EXISTS`` under the ``OR``: PostgreSQL turns that
+``EXISTS`` into a hashed subplan, which reads every row of ``face_state`` of every project once, whatever the
+``LIMIT`` of a count. The join names the project too (a face and its ``face_state`` row always share one), so the
+planner can take the project's rows by ``ix_face_state_project_id`` or by the primary key, never another project's.
+Add further ``AND`` terms after it."""
+
+UNHELD_FACES: Final = f'{VISIBLE_FACES} AND NOT COALESCE(fs.person_state = ANY(:states), false)'
+"""``FROM ... WHERE`` of "the faces the people service sees that no person holds" (``:states`` the owning
+states): :data:`VISIBLE_FACES` less the faces whose ``face_state`` row has an owning state."""
 
 # The faces of a video with their frame's time and segment; ``held`` is a face_state row (an earlier run chose
 # the face as exemplar), ``confirmed`` a person's yes (ix_faces_photo_key, vf and fs by primary key).
@@ -112,8 +114,8 @@ async def exemplars_of(session: AsyncSession, face_keys: Sequence[int]) -> dict[
 
 
 __all__ = [
-    'PEOPLE_VISIBLE',
     'UNHELD_FACES',
+    'VISIBLE_FACES',
     'exemplars_of',
     'replace_tracks',
     'video_faces',
