@@ -2153,6 +2153,10 @@ export interface LibrarySettings {
   health_check_minutes: number;
   health_check_share: number;
   video_transcript: boolean;
+  identity_text_mode: string;
+  identity_text_available: boolean;
+  identity_text_unavailable_reason: string | null;
+  identity_text_reader: string;
   revision: number;
 }
 

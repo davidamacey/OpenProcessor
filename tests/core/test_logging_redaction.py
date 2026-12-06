@@ -38,6 +38,10 @@ def test_the_keys_cover_the_fields_of_a_stored_reading() -> None:
     assert {'text', 'text_raw', 'text_frame', 'text_fold'} <= REDACTED_KEYS
 
 
+def test_the_keys_cover_the_plate_filter_field_of_the_library() -> None:
+    assert 'identity_text' in REDACTED_KEYS
+
+
 def test_a_reading_is_masked_inside_nested_dictionaries_and_lists() -> None:
     out = run(
         {

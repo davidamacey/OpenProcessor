@@ -11291,6 +11291,7 @@
               "workspaces",
               "faces",
               "copy_text",
+              "identity_text",
               "semantic_search",
               "phone_upload",
               "model_upload"
@@ -28373,7 +28374,8 @@
           "error": {
             "enum": [
               "revision_conflict",
-              "identity_text_mode_above_ceiling"
+              "identity_text_mode_above_ceiling",
+              "identity_text_unavailable"
             ],
             "title": "Error",
             "type": "string"
@@ -37458,6 +37460,9 @@
               "name": "Portugal"
             },
             "home_inferred_since": "2020-02-01",
+            "identity_text_available": true,
+            "identity_text_mode": "raw",
+            "identity_text_reader": "pair",
             "language": "en",
             "language_options": [
               "en"
@@ -37602,6 +37607,48 @@
                 "type": "null"
               }
             ]
+          },
+          "identity_text_available": {
+            "description": "Whether plates can be read here: the plate detector is installed and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `identity_text_unavailable`).",
+            "title": "Identity Text Available",
+            "type": "boolean"
+          },
+          "identity_text_mode": {
+            "description": "The plate reading mode in force: `raw` reads and stores the text of plates, `off` reads none (the lower of the library's own choice and the deployment ceiling). It is changed with `PUT {P}/identity_text/policy`, never here; read only.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Identity Text Mode",
+            "type": "string"
+          },
+          "identity_text_reader": {
+            "description": "`pair`: two readers check each other. `ocr_only`: the plate reader is not installed, so PP-OCR reads alone and the screen says so.",
+            "enum": [
+              "pair",
+              "ocr_only"
+            ],
+            "title": "Identity Text Reader",
+            "type": "string"
+          },
+          "identity_text_unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model_not_built",
+                  "footprint_off",
+                  "gpu_too_small",
+                  "tier_off",
+                  "ceiling_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `identity_text_available` is false; null when it is true.",
+            "title": "Identity Text Unavailable Reason"
           },
           "language": {
             "description": "A code of `language_options`.",
@@ -37760,6 +37807,10 @@
           "health_check_minutes",
           "health_check_share",
           "video_transcript",
+          "identity_text_mode",
+          "identity_text_available",
+          "identity_text_unavailable_reason",
+          "identity_text_reader",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -107122,7 +107173,7 @@
         ]
       },
       "put": {
-        "description": "Set the mode. The first call (`expected_revision` 0) creates the policy; later ones carry the\nrevision they read (409 `revision_conflict` when it is stale). 422\n`identity_text_mode_above_ceiling` when the mode is above the deployment ceiling. A library that\ngoes to `off` (the effective mode was not `off` before) queues the purge of its stored readings\nand answers the job in `purge_job_id` (null while another text job runs: the periodic check\nstarts it); a workspace keeps stored readings until a purge. Takes an `Idempotency-Key`.",
+        "description": "Set the mode. The first call (`expected_revision` 0) creates the policy; later ones carry the\nrevision they read (409 `revision_conflict` when it is stale). 422\n`identity_text_mode_above_ceiling` when the mode is above the deployment ceiling; 409\n`identity_text_unavailable` when a library asks for `raw` and the plate detector is not installed. A library that\ngoes to `off` (the effective mode was not `off` before) queues the purge of its stored readings\nand answers the job in `purge_job_id` (null while another text job runs: the periodic check\nstarts it); a workspace keeps stored readings until a purge. Takes an `Idempotency-Key`.",
         "operationId": "put_identity_text_policy_curation_projects__project__identity_text_policy_put",
         "parameters": [
           {

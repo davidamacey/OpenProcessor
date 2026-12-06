@@ -1,7 +1,7 @@
 """Curation router sub-module: the policy of text on an object (``{P}`` is ``/curation/projects/{project}``).
 
 ``GET {P}/identity_text/policy`` answers the mode, the deployment ceiling and the effective mode;
-``PUT {P}/identity_text/policy`` changes the mode. A library that turns to `off` has its stored
+``PUT {P}/identity_text/policy`` changes the mode; both are open to a library (Settings, Privacy). A library that turns to `off` has its stored
 readings removed by the purge job the request queues (`purge_job_id`); a workspace keeps what is
 stored until ``./openprocessor identity-text purge``.
 """
@@ -43,7 +43,8 @@ async def put_identity_text_policy(
 ) -> IdentityTextPolicy:
     """Set the mode. The first call (`expected_revision` 0) creates the policy; later ones carry the
     revision they read (409 `revision_conflict` when it is stale). 422
-    `identity_text_mode_above_ceiling` when the mode is above the deployment ceiling. A library that
+    `identity_text_mode_above_ceiling` when the mode is above the deployment ceiling; 409
+    `identity_text_unavailable` when a library asks for `raw` and the plate detector is not installed. A library that
     goes to `off` (the effective mode was not `off` before) queues the purge of its stored readings
     and answers the job in `purge_job_id` (null while another text job runs: the periodic check
     starts it); a workspace keeps stored readings until a purge. Takes an `Idempotency-Key`."""

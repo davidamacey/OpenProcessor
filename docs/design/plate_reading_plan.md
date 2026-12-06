@@ -503,6 +503,25 @@ Wire changes (one serializer; `make contracts`; commit `contracts/` in the same 
 - Logs: add every new key that can hold a reading to `REDACTED_KEYS` in `src/core/logging.py`, and add
   the filter's query field to the `StripQueryString` keys.
 
+**Note, 6 Dec 2026 (lane L18-L2a).** As built, where it differs from the table and the bullets above:
+
+- No route is owner-only: the code has no per-library role gate beyond project membership, so the routes are
+  `member` routes under the existing prefix (a key needs `library.read` or `library.write`); another library's
+  caller and a share link get the one `project_not_found`. A box id is unique only inside its vehicle, so
+  `PUT` and `DELETE .../identity_text/{box_id}` take the `vehicle_item` the reading names as a query parameter.
+  Every write answers the photo's readings again.
+- `PhotoDetail.identity_text` has `state` (`off`, `pending`, `done`, `none_found`), `count` and `to_check`; it has
+  no `available` (the setting carries the deployment's answer once, not per photo). `LibrarySettings.identity_text_mode`
+  is the mode in force (the lower of the row and the ceiling).
+- The plate filter is a filter field (`identity_text`, `identity_text_match`); no rule field names a plate, so a
+  smart album cannot hold one. A refusal is a coded 400 raised as `RequestRejectedError` (`identity_text_off`,
+  `text_too_short`, `fuzzy_not_supported`, `text_invalid`, `identity_text_too_many`) so the library routes that
+  turn a `ValueError` into a plain 400 do not hide the code.
+- The typed plate is one more ranked list of the search fusion; its plates are the whole typed text and each word
+  of it, folded under the library's active region profile, exactly as the stored readings are folded.
+- `/identity_text/policy` is the one `/identity_text` route open to a library; the capability document gains the
+  feature `identity_text` (detector and PP-OCR built; the plate reader only chooses `pair` or `ocr_only`).
+
 ### 2.7 Privacy closure (lane L18-L2b; each item is a test that fails first)
 
 1. Shares. Add `identity_text` and the new wire field names to the `forbidden` set of

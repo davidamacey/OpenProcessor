@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from src.config import get_settings
+from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.schemas.curation.system_capabilities import CapabilityFeature, CapabilityGpu
 from src.services.core_encoder import core_encoder
 from src.services.system_capabilities import (
@@ -15,6 +16,7 @@ from src.services.system_capabilities import (
     built_models,
     export_off_words,
     features,
+    identity_text_status_of,
 )
 
 
@@ -27,6 +29,8 @@ def _all_models() -> frozenset[str]:
             models.ARCFACE_MODEL,
             models.OCR_DET_MODEL,
             models.OCR_REC_MODEL,
+            TEXT_DETECTOR_MODEL,
+            TEXT_READER_MODEL,
             core.frame.model,
             core.text_model,
         }
@@ -68,6 +72,7 @@ def test_a_full_deployment_has_every_feature_on_in_the_fixed_order() -> None:
         'workspaces',
         'faces',
         'copy_text',
+        'identity_text',
         'semantic_search',
         'phone_upload',
         'model_upload',
@@ -168,3 +173,30 @@ def test_a_model_an_idle_unload_left_counts_as_built_only_on_demand() -> None:
 
 def test_every_feature_has_a_label_to_show() -> None:
     assert all(r.label and r.label != r.name for r in features(_facts()))
+
+
+def test_plates_are_read_by_the_pair_when_every_model_is_built() -> None:
+    row = _row(_facts(), 'identity_text')
+    assert row.available
+    assert identity_text_status_of(_all_models()).reader == 'pair'
+
+
+def test_plate_reading_is_off_without_the_detector_and_the_words_name_the_install_group() -> None:
+    row = _row(_facts(built_models=_all_models() - {TEXT_DETECTOR_MODEL}), 'identity_text')
+    assert (row.available, row.reason) == (False, 'model_not_built')
+    assert f'--only {TEXT_DETECTOR_MODEL}' in row.words
+
+
+def test_plate_reading_is_off_without_pp_ocr() -> None:
+    models = get_settings().models
+    row = _row(_facts(built_models=_all_models() - {models.OCR_REC_MODEL}), 'identity_text')
+    assert (row.available, row.reason) == (False, 'model_not_built')
+    assert models.OCR_REC_MODEL in row.words
+
+
+def test_without_the_plate_reader_pp_ocr_reads_alone_and_the_words_say_so() -> None:
+    built = _all_models() - {TEXT_READER_MODEL}
+    status = identity_text_status_of(built)
+    assert (status.available, status.reader) == (True, 'ocr_only')
+    assert 'PP-OCR alone' in status.words
+    assert _row(_facts(built_models=built), 'identity_text').available

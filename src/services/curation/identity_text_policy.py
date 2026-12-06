@@ -31,6 +31,7 @@ from src.schemas.curation.library_identity_text import (
 )
 from src.services.curation.identity_text_mode import project_is_library
 from src.services.jobs.service import start_job
+from src.services.system_capabilities import identity_text_status
 
 
 if TYPE_CHECKING:
@@ -112,7 +113,9 @@ async def change_policy(
     answer names it in ``purge_job_id``. The job is not run inline.
 
     Raises:
-        PolicyRefusedError: the mode is above the ceiling (422), or the revision is stale (409).
+        PolicyRefusedError: the mode is above the ceiling (422), the revision is stale (409), or a
+            library asks for ``raw`` while the plate detector is not installed (409
+            ``identity_text_unavailable``: a workspace brings its own detector).
     """
     ceiling = identity_text_ceiling()
     if MODES.index(body.mode) > MODES.index(ceiling):
@@ -121,6 +124,12 @@ async def change_policy(
             'identity_text_mode_above_ceiling',
             f'The deployment ceiling is {ceiling}; the mode cannot be {body.mode}.',
         )
+    if body.mode == 'raw':
+        async with project_tx(session, project_id):
+            asks_library = await project_is_library(session, project_id)
+        status = await identity_text_status() if asks_library else None
+        if status is not None and not status.available:
+            raise PolicyRefusedError(409, 'identity_text_unavailable', status.words)
     try:
         async with project_tx(session, project_id):
             before = await read_policy(session, project_id)

@@ -229,6 +229,12 @@ class EventsRebuildRequest(LibraryWire):
 # --- library settings -----------------------------------------------------------------
 
 
+IdentityTextMode = Literal['off', 'raw']
+IdentityTextUnavailableReason = Literal[
+    'model_not_built', 'footprint_off', 'gpu_too_small', 'tier_off', 'ceiling_off'
+]
+
+
 class LibrarySettings(LibraryResponse):
     """``GET {L}/settings``."""
 
@@ -263,6 +269,10 @@ class LibrarySettings(LibraryResponse):
         health_check_minutes=60,
         health_check_share=0.05,
         video_transcript=False,
+        identity_text_mode='raw',
+        identity_text_available=True,
+        identity_text_unavailable_reason=None,
+        identity_text_reader='pair',
         revision=3,
     )
 
@@ -357,6 +367,23 @@ class LibrarySettings(LibraryResponse):
     video_transcript: bool = Field(
         default=False,
         description="Send the speech of this library's videos to OpenTranscribe for a transcript.",
+    )
+    identity_text_mode: IdentityTextMode = Field(
+        description='The plate reading mode in force: `raw` reads and stores the text of plates, `off` '
+        "reads none (the lower of the library's own choice and the deployment ceiling). It is changed "
+        'with `PUT {P}/identity_text/policy`, never here; read only.'
+    )
+    identity_text_available: bool = Field(
+        description='Whether plates can be read here: the plate detector is installed and the '
+        'deployment ceiling allows it; read only. While false the setting cannot be turned on '
+        '(409 `identity_text_unavailable`).'
+    )
+    identity_text_unavailable_reason: IdentityTextUnavailableReason | None = Field(
+        description='Why `identity_text_available` is false; null when it is true.'
+    )
+    identity_text_reader: Literal['pair', 'ocr_only'] = Field(
+        description='`pair`: two readers check each other. `ocr_only`: the plate reader is not '
+        'installed, so PP-OCR reads alone and the screen says so.'
     )
     revision: int
 

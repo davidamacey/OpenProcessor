@@ -55,6 +55,7 @@ class IdentityTextPolicy(LibraryResponse):
             'modes_offered': ['off', 'raw'],
             'raw_retention_days': 90,
             'revision': 3,
+            'purge_job_id': None,
         },
         {
             'mode': 'raw',
@@ -126,7 +127,9 @@ class IdentityTextErrorDetail(LibraryResponse):
         message='The deployment ceiling is off; the mode cannot be raw.',
     )
 
-    error: Literal['revision_conflict', 'identity_text_mode_above_ceiling']
+    error: Literal[
+        'revision_conflict', 'identity_text_mode_above_ceiling', 'identity_text_unavailable'
+    ]
     message: str
 
 
