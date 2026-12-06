@@ -341,9 +341,9 @@ The steps above set up core inference only. To also get curation
 
   1. Export the semantic-search encoder (required, not optional):
        make export-pe
-     Then add pe_image_encoder to triton-server's --load-model list in
-     docker-compose.yml (already listed by default in this repo) and
-     restart Triton: make restart-triton
+     pe_image_encoder is in the default OP_TRITON_PRELOAD list (docker-compose.yml;
+     set OP_TRITON_PRELOAD in .env only to load fewer models); restart Triton so it
+     loads: make restart-triton
 
   2. Seed a class registry (there is no default one):
        Add classes via POST {API}/curation/projects/default/classes, or via the

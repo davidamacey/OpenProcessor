@@ -115,3 +115,13 @@ def test_the_old_keep_count_is_refused_with_the_per_target_retention(
     monkeypatch.setenv('OP_DB_BACKUP_KEEP', '7')
     with pytest.raises(RuntimeError, match=r'OP_DB_BACKUP_KEEP.*per backup target'):
         reject_retired_env()
+
+
+def test_the_ingest_load_profile_is_refused_naming_both_new_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    with pytest.raises(
+        RuntimeError, match=r'OP_LOAD_PROFILE.*OP_TRITON_PRELOAD.*OP_TRITON_ON_DEMAND'
+    ):
+        reject_retired_env()

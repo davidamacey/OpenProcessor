@@ -224,13 +224,13 @@ def test_http_client_only_curation_services_stay_lightweight() -> None:
         )
 
 
-def test_pe_image_encoder_in_default_triton_load_list() -> None:
+def test_pe_image_encoder_in_default_triton_preload_list() -> None:
     """G-07: docs/CURATION.md calls pe_image_encoder required, not
-    optional -- it must be in the default --load-model list, not left for
+    optional -- it must be in the default OP_TRITON_PRELOAD list, not left for
     every deployment to add by hand."""
-    command = _services()['triton-server'].get('command') or []
-    assert '--load-model=pe_image_encoder' in [str(c) for c in command]
-    assert '--load-model=pe_crop_encoder' in [str(c) for c in command]
+    from compose._helpers import default_triton_preload
+
+    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default_triton_preload())
 
 
 def test_triton_serves_partial_model_sets() -> None:

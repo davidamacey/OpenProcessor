@@ -98,6 +98,10 @@
       "was": "removed: the profile feature_output field was removed"
     },
     {
+      "name": "OP_LOAD_PROFILE",
+      "was": "removed: OP_TRITON_PRELOAD lists the models Triton loads at start and OP_TRITON_ON_DEMAND=true loads every other model on first use"
+    },
+    {
       "name": "OP_MAX_REFINE_MEMBERS",
       "was": "removed: the per-cluster AHC refine is gone; the assist loop splits a node itself"
     },

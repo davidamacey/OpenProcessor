@@ -17,6 +17,11 @@ attempts and have to move the row back to ``queued`` first, while the wait here 
 for ``retry_backoff`` (exponential, capped); ``src.tasks.runtime.gpu_claim`` waits for the GPU
 arbiter the same way.
 
+A model the server was not told to preload (``OP_TRITON_ON_DEMAND=true`` and ``OP_TRITON_PRELOAD``,
+``src.clients.model_residency``) is not waited for either: it is loaded and the work runs again at once.
+Readiness counts it as loadable (``src.services.models.model_readiness``), so an idle unload never
+looks like a model that is still loading.
+
 What is *not* waited for: an engine error while every required model is READY (a real fault: it
 propagates with its own text), and a model that will not load by waiting (not in the repository,
 a size mismatch, a load that failed with a reason): :class:`ModelsNotLoadableError` names it at
@@ -32,16 +37,23 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.clients import model_residency
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
-from src.services.models.model_readiness import models_not_ready, required_model_names
+from src.services.models.model_readiness import (
+    UNLOADED_REASON,
+    models_not_ready,
+    models_unloaded,
+    on_demand_model_names,
+    required_model_names,
+)
 from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
 logger = get_logger(__name__)
 
@@ -50,7 +62,6 @@ WAIT_STAGE = 'waiting_for_models'
 WAIT_BUDGET_S = 3600.0
 BACKOFF_START_S = 2.0
 BACKOFF_CAP_S = 15.0
-_UNLOADED = 'unload'
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,8 @@ class ModelsState:
     required: int
     waiting: tuple[Mapping[str, str], ...] = ()
     unreadable: str = ''
+    #: On-demand models that are not READY and are not loading or broken: a call loads them.
+    unloaded: tuple[str, ...] = ()
 
     @property
     def ready(self) -> int:
@@ -136,20 +149,34 @@ def will_not_load(state: str, reason: str) -> bool:
     if state in ('MISSING', 'MISCONFIGURED'):
         return True
     if state == 'UNAVAILABLE':
-        return bool(reason) and _UNLOADED not in reason.lower()
+        return bool(reason) and UNLOADED_REASON not in reason.lower()
     return False
 
 
 async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
     """One repository-index read, bounded; an unreachable server is "waiting", never "ready"."""
     required = required_model_names()
+    on_demand = on_demand_model_names(required)
     try:
         index = await asyncio.wait_for(
             TritonControlService().get_repository_index(), timeout=timeout_s
         )
     except (UpstreamError, TimeoutError) as exc:
         return ModelsState(len(required), unreadable=type(exc).__name__)
-    return ModelsState(len(required), tuple(models_not_ready(index, required)))
+    waiting = tuple(models_not_ready(index, required, on_demand))
+    held = {m['name'] for m in waiting}
+    unloaded = tuple(n for n in models_unloaded(index, on_demand) if n not in held)
+    return ModelsState(len(required), waiting, unloaded=unloaded)
+
+
+async def load_unloaded_models(names: Sequence[str]) -> None:
+    """Load each on-demand model with the same client the engine calls use. A load that fails
+    raises: the work meets a fault, it is not hidden."""
+    from src.app.resources import get_async_triton_pool
+
+    pool = get_async_triton_pool()
+    for name in names:
+        await model_residency.ensure_loaded(pool, name)
 
 
 async def retry_while_models_load[T](
@@ -159,6 +186,7 @@ async def retry_while_models_load[T](
     done: int = 0,
     total: int | None = None,
     read_state: Callable[[], Awaitable[ModelsState]] | None = None,
+    load: Callable[[Sequence[str]], Awaitable[None]] = load_unloaded_models,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> T:
@@ -173,7 +201,8 @@ async def retry_while_models_load[T](
         ModelWaitCancelledError: the job was cancelled while it waited.
         ModelsNotLoadableError: a required model will not load by waiting.
         ModelsStillLoadingError: the models were still loading after ``WAIT_BUDGET_S``.
-        EngineUnavailableError: every required model is READY, so the error is not a load.
+        EngineUnavailableError: every required model is READY or loadable on demand and none is
+            left to load, so the error is not a load.
     """
     deadline = clock() + WAIT_BUDGET_S
     delay = BACKOFF_START_S
@@ -183,7 +212,10 @@ async def retry_while_models_load[T](
         except EngineUnavailableError:
             state = await (read_state or read_models_state)()
             if state.all_ready:
-                raise
+                if not state.unloaded or clock() >= deadline:
+                    raise
+                await load(state.unloaded)
+                continue
             if state.broken:
                 raise ModelsNotLoadableError(state) from None
             if clock() >= deadline:

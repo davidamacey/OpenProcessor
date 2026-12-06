@@ -1,4 +1,4 @@
-"""The opt-in ingest load profile: models the profile does not preload load on first use."""
+"""On-demand loading (``OP_TRITON_ON_DEMAND=true``): a model Triton did not preload loads on first use."""
 
 from __future__ import annotations
 
@@ -48,10 +48,10 @@ class _SyncClient:
 
 @pytest.fixture(autouse=True)
 def _profile(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_LOAD_PROFILE', raising=False)
+    monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
 
 
-def test_the_default_profile_loads_nothing_and_asks_nothing(
+def test_the_default_loads_nothing_and_asks_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _SyncClient()
@@ -59,16 +59,16 @@ def test_the_default_profile_loads_nothing_and_asks_nothing(
     assert client.loads == []
 
 
-def test_an_unknown_profile_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingset')
-    with pytest.raises(ValueError, match='OP_LOAD_PROFILE'):
+def test_a_value_that_is_not_a_boolean_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'ingset')
+    with pytest.raises(ValueError, match='OP_TRITON_ON_DEMAND'):
         residency.on_demand()
 
 
 def test_a_missing_model_is_loaded_and_then_not_asked_for_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     client = _SyncClient()
     residency.ensure_loaded_sync(client, 'scrfd_10g_bnkps')
     residency.ensure_loaded_sync(client, 'scrfd_10g_bnkps')
@@ -77,7 +77,7 @@ def test_a_missing_model_is_loaded_and_then_not_asked_for_again(
 
 def test_a_ready_model_is_not_reloaded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Triton reloads a loaded model on a second load request: never ask for it."""
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     client = _SyncClient(ready={'pe_image_encoder'})
     residency.ensure_loaded_sync(client, 'pe_image_encoder')
     assert client.loads == []
@@ -86,7 +86,7 @@ def test_a_ready_model_is_not_reloaded(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_failed_load_fails_the_call_and_is_retried_next_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     client = _SyncClient(fail='paddleocr_det_trt_uint8')
     with pytest.raises(RuntimeError, match='paddleocr_det_trt_uint8'):
         residency.ensure_loaded_sync(client, 'paddleocr_det_trt_uint8')
@@ -98,7 +98,7 @@ def test_a_failed_load_fails_the_call_and_is_retried_next_time(
 def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
 
     class Racing(_SyncClient):
         def load_model(self, name: str) -> None:
@@ -111,7 +111,7 @@ def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
 def test_a_model_unloaded_after_it_was_ready_is_loaded_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     client = _SyncClient(ready={'arcface_w600k_r50'})
     residency.ensure_loaded_sync(client, 'arcface_w600k_r50')
     assert client.loads == []
@@ -122,7 +122,7 @@ def test_a_model_unloaded_after_it_was_ready_is_loaded_again(
 
 @pytest.mark.asyncio
 async def test_the_async_path_loads_again_after_an_unload(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     client = _AioClient()
     await residency.ensure_loaded(client, 'paddleocr_det_trt_uint8')
     client.ready.clear()
@@ -134,7 +134,7 @@ async def test_the_async_path_loads_again_after_an_unload(monkeypatch: pytest.Mo
 async def test_the_pool_loads_before_it_infers(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.clients.triton_pool_core import AsyncTritonPool
 
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     pool = AsyncTritonPool(url='unused:1', pool_size=1, max_concurrent=2)
     aio = _AioClient()
     order: list[str] = []
@@ -177,7 +177,7 @@ class _InferringClient(_SyncClient):
 def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.clients.triton_client import TritonClient
 
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     tc = object.__new__(TritonClient)
     tc.client = _InferringClient()
     tc.max_retries, tc.retry_base_delay, tc.retry_max_delay = 0, 0.0, 0.0

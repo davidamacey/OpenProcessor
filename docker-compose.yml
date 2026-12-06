@@ -127,8 +127,11 @@ services:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${TRITON_METRICS_PORT:-4602}:8002"  # Metrics
     volumes:
       - ./models:/models
+    # The start script (docker/triton/start.sh, copied by Dockerfile.triton) turns OP_TRITON_PRELOAD into
+    # --load-model flags and execs tritonserver, which stays PID 1; NVIDIA's entrypoint of the base image
+    # runs first and then this command. Every flag but --load-model stays here.
     command:
-      - tritonserver
+      - /opt/openprocessor/start.sh
       - --model-store=/models
       - --backend-config=default-max-batch-size=128
       - --strict-model-config=false
@@ -144,32 +147,6 @@ services:
       # killing the server. The API reports per-model status.
       - --exit-on-error=false
       - --strict-readiness=false
-      # ===================================================================
-      # Visual Search Models
-      # ===================================================================
-      - --load-model=yolov11_small_trt_end2end
-      - --load-model=scrfd_10g_bnkps
-      - --load-model=arcface_w600k_r50
-      - --load-model=scrfd_10g_bnkps_uint8
-      - --load-model=arcface_w600k_r50_uint8
-      - --load-model=mobileclip2_s2_image_encoder
-      - --load-model=mobileclip2_s2_text_encoder
-      - --load-model=paddleocr_det_trt_uint8
-      - --load-model=paddleocr_rec_trt_uint8
-      # G-07: pe_image_encoder backs curation semantic search and the
-      # near-dup/uniqueness item scorers -- CURATION.md calls it required,
-      # not optional, so it belongs in the default load list.
-      - --load-model=pe_image_encoder
-      # The crop encoder: the same weights at a 224 input, one vector per object box
-      # (a model of its own, its own vector space; the frame engine's plan.crop_embed).
-      - --load-model=pe_crop_encoder
-      # F-07 remainder (fresh-start E2E findings 2026-09-25): serving the
-      # text tower here means every uvicorn worker shares ONE CPU instance
-      # instead of each loading its own ~1.4 GB ONNX Runtime session --
-      # src/clients/pe_encoder.py's auto backend selection prefers this
-      # over the in-process path whenever Triton reports it ready.
-      - --load-model=pe_text_encoder
-      # ===================================================================
       # The frame engine registers one CUDA shared-memory region and sends the
       # model inputs as slices of it (the engine's shared-memory transport).
       - --allow-client-shm=true
@@ -179,6 +156,14 @@ services:
       # TRITON_GPU_ID may list several cards. CUDA's default order is fastest
       # first; PCI order makes "gpus: [ 0 ]" mean the lowest listed id.
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
+      # The models loaded at start (a comma list); every other model of the repository stays unloaded
+      # until a client asks for it when OP_TRITON_ON_DEMAND=true. The default is every model the API can
+      # call. G-07: pe_image_encoder backs curation semantic search and the near-dup/uniqueness item
+      # scorers and is required, so it is listed. pe_crop_encoder is the same weights at a 224 input, one
+      # vector per object box (its own vector space; the frame engine's plan.crop_embed). pe_text_encoder
+      # served here means every uvicorn worker shares ONE CPU instance instead of loading its own ~1.4 GB
+      # ONNX Runtime session (F-07 remainder, fresh-start E2E findings 2026-09-25).
+      - OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder}
     shm_size: 8g
     ulimits:
       memlock: -1

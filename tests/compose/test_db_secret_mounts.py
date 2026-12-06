@@ -184,8 +184,6 @@ BUILT = 'docker/test/compose.built.yml'
 MERGED_COMBINATIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     'prod-base': ('docker-compose.yml', ()),
     'prod-dev': ('docker-compose.yml', ('docker-compose.dev.yml',)),
-    'prod-ingest-focus': ('docker-compose.yml', ('docker-compose.ingest-focus.yml',)),
-    'prod-faces-off': ('docker-compose.yml', ('docker-compose.faces-off.yml',)),
     'prod-gpu-clustering': (
         'docker-compose.yml',
         ('docker-compose.dev.yml', 'docker-compose.gpu-clustering.yml'),

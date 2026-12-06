@@ -140,6 +140,126 @@ def test_models_outside_the_required_list_are_ignored() -> None:
     assert mr.models_not_ready(index, ['a']) == []
 
 
+# ---- on-demand models: loadable is enough, a missing or failed one is still not ready ----
+
+UNLOADED = _entry('pe_crop_encoder', 'UNAVAILABLE', 'unloaded')
+
+
+def test_an_unloaded_on_demand_model_does_not_fail_the_required_set_a_missing_one_does() -> None:
+    index = [_entry('a', 'READY'), UNLOADED]
+    assert mr.models_not_ready(index, ['a', 'pe_crop_encoder'], on_demand=['pe_crop_encoder']) == []
+    bad = mr.models_not_ready(index, ['a', 'ghost'], on_demand=['ghost'])
+    assert [(b['name'], b['state']) for b in bad] == [('ghost', 'MISSING')]
+
+
+def test_an_on_demand_model_whose_load_failed_is_still_not_ready() -> None:
+    index = [_entry('a', 'READY'), _entry('b', 'UNAVAILABLE', 'failed to load: bad plan')]
+    bad = mr.models_not_ready(index, ['a', 'b'], on_demand=['b'])
+    assert [b['name'] for b in bad] == ['b']
+
+
+@pytest.mark.parametrize('state', ['LOADING', 'UNLOADING'])
+def test_an_on_demand_model_in_the_middle_of_a_load_or_unload_is_not_a_failure(state: str) -> None:
+    assert mr.models_not_ready([_entry('b', state)], ['b'], on_demand=['b']) == []
+
+
+def test_a_preloaded_model_must_still_be_ready_whatever_its_state() -> None:
+    bad = mr.models_not_ready([UNLOADED], ['pe_crop_encoder'], on_demand=[])
+    assert [b['name'] for b in bad] == ['pe_crop_encoder']
+
+
+def test_the_unloaded_on_demand_models_are_the_ones_the_index_does_not_show_ready() -> None:
+    index = [_entry('a', 'READY'), _entry('b', 'READY'), UNLOADED]
+    assert mr.models_unloaded(index, ['a', 'pe_crop_encoder']) == ['pe_crop_encoder']
+
+
+@pytest.fixture
+def _split_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b,c')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe', raising=False)
+
+
+@pytest.mark.usefixtures('_split_env')
+def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,pe_image_encoder')
+    required = mr.required_model_names()
+    assert mr.on_demand_model_names(required) == [
+        n for n in required if n not in ('a', 'pe_image_encoder')
+    ]
+    assert 'a' not in mr.on_demand_model_names(required)
+
+
+@pytest.mark.usefixtures('_split_env')
+@pytest.mark.parametrize(
+    ('on_demand', 'preload'),
+    [('false', 'a'), ('', 'a'), ('true', ''), ('true', None)],
+)
+def test_nothing_is_on_demand_unless_the_switch_is_on_and_the_preload_list_is_known(
+    monkeypatch: pytest.MonkeyPatch, on_demand: str, preload: str | None
+) -> None:
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', on_demand)
+    if preload is None:
+        monkeypatch.delenv('OP_TRITON_PRELOAD', raising=False)
+    else:
+        monkeypatch.setenv('OP_TRITON_PRELOAD', preload)
+    assert mr.on_demand_model_names(mr.required_model_names()) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_split_env')
+async def test_ready_stays_green_while_an_on_demand_model_is_unloaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An idle unload must not turn /ready red: only the preloaded models have to be READY."""
+    from src.routers import health
+    from src.services.models import triton_control
+
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,b,pe_image_encoder')
+    required = mr.required_model_names()
+    asked: list[str] = []
+
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [
+            _entry(n, 'UNAVAILABLE', 'unloaded') if n == 'pe_crop_encoder' else _entry(n, 'READY')
+            for n in required
+        ]
+
+    async def config(_self: object, name: str) -> dict[str, object]:
+        asked.append(name)
+        return _config(['3', '224', '224'])
+
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    ok, detail, bad = await health._probe_required_models()
+    assert (ok, bad) == (True, [])
+    assert 'pe_crop_encoder' in detail
+    assert 'pe_crop_encoder' not in asked, 'an unloaded model has no configuration to read'
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_split_env')
+async def test_ready_is_red_when_an_on_demand_model_is_not_in_the_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.routers import health
+    from src.services.models import triton_control
+
+    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,b')
+
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [_entry(n, 'READY') for n in mr.required_model_names() if n != 'c']
+
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    ok, _detail, bad = await health._probe_required_models()
+    assert ok is False
+    assert [(b['name'], b['state']) for b in bad] == [('c', 'MISSING')]
+
+
 FACE_MODELS = {
     'scrfd_10g_bnkps',
     'arcface_w600k_r50',

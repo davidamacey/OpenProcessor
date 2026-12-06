@@ -19,8 +19,8 @@ SHELL := /bin/bash
 DEV_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.dev.yml$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml) -f docker-compose.gpu-arbiter.yml --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
 CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator
-# Recursive (=): OP_FACES_ENABLED comes from the `-include .env` further down.
-COMPOSE = docker compose $(if $(wildcard src/main.py),-f docker-compose.yml -f docker-compose.dev.yml,-f docker-compose.yml)$(if $(filter 0 false no off False FALSE,$(OP_FACES_ENABLED)), -f docker-compose.faces-off.yml)$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml)$(if $(wildcard docker-compose.local.yml), -f docker-compose.local.yml)
+# Recursive (=): OP_DATA_DIR comes from the `-include .env` further down.
+COMPOSE = docker compose $(if $(wildcard src/main.py),-f docker-compose.yml -f docker-compose.dev.yml,-f docker-compose.yml)$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml)$(if $(wildcard docker-compose.local.yml), -f docker-compose.local.yml)
 V := .venv/bin
 # Prefer the project venv's interpreter when it exists; fall back to
 # system python3 for a fresh checkout that hasn't created .venv yet.
@@ -42,6 +42,14 @@ SCRIPTS_DIR := scripts
 # assignment above is a plain `=` and make's command-line vars always win
 # regardless — see `man make` VARIABLES/OVERRIDING).
 -include .env
+
+# Faces off (OP_FACES_ENABLED=false): Triton does not preload the face models. Compose reads the
+# shell's OP_TRITON_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
+# unless .env or the command line already sets one (the CLI and the installer do the same).
+ifndef OP_TRITON_PRELOAD
+OP_TRITON_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_triton_preload .' 2>/dev/null)
+endif
+export OP_TRITON_PRELOAD
 
 # Port configurations (G-01/G-03: override via .env or `make API_PORT=...`)
 API_PORT ?= 4603

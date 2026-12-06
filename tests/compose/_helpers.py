@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,16 @@ def _load_compose() -> dict[str, Any]:
 
 def _services() -> dict[str, dict[str, Any]]:
     return _load_compose()['services']
+
+
+def default_triton_preload() -> list[str]:
+    """The models docker-compose.yml's triton-server loads at start when ``OP_TRITON_PRELOAD`` is
+    unset: the default of the ``${OP_TRITON_PRELOAD:-...}`` entry of its environment."""
+    entries = [str(e) for e in _services()['triton-server']['environment']]
+    (entry,) = [e for e in entries if e.startswith('OP_TRITON_PRELOAD=')]
+    found = re.fullmatch(r'OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}', entry)
+    assert found, entry
+    return found.group(1).split(',')
 
 
 def render(env: dict[str, str], *files: str) -> dict[str, Any]:

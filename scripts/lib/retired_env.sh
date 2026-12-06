@@ -31,6 +31,7 @@ RETIRED_REMOVED_ENV=(
     "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
     "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
     "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
+    "OP_LOAD_PROFILE|OP_TRITON_PRELOAD lists the models Triton loads at start and OP_TRITON_ON_DEMAND=true loads every other model on first use"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE

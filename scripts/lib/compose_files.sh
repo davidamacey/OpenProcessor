@@ -13,36 +13,58 @@
 [[ -n "${_COMPOSE_FILES_SH_LOADED:-}" ]] && return 0
 _COMPOSE_FILES_SH_LOADED=1
 
+# shellcheck source=model_groups.sh
+source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
+
 # compose_env_value ENV_FILE KEY: the last value of KEY in the file (exact key match), else empty.
 compose_env_value() {
     [[ -f "$1" ]] || return 0
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$1"
 }
 
+# compose_triton_preload DIR: the OP_TRITON_PRELOAD value an install needs when neither its .env nor the
+# shell sets one. With faces off (OP_FACES_ENABLED=false) it is docker-compose.yml's default list
+# without the face models, so Triton never loads them; otherwise it prints nothing and the compose
+# default applies as written. The default list is read from docker-compose.yml itself, so the file
+# stays the one place that names it (a compose file that has no such default prints nothing).
+compose_triton_preload() {
+    local dir="$1" env_file="$1/.env" list face_models name
+    local -a names=() kept=()
+    [[ -z "${OP_TRITON_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_TRITON_PRELOAD)" ]] || return 0
+    case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
+        0|false|no|off) ;;
+        *) return 0 ;;
+    esac
+    list="$(sed -n -E 's/^ *- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2>/dev/null)"
+    [[ -n "$list" ]] || return 0
+    face_models=" $(model_setup_group_models faces) "
+    IFS=',' read -ra names <<< "$list"
+    for name in "${names[@]}"; do
+        [[ "$face_models" == *" ${name} "* ]] || kept+=("$name")
+    done
+    (IFS=','; echo "${kept[*]}")
+}
+
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
 # at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), then the
 # overlays that DIR/.env switches on, then the user's own docker-compose.local.yml last so it wins.
+# It also exports OP_TRITON_PRELOAD when compose_triton_preload has a value (the shell wins over .env
+# in Compose's interpolation, which is why a value no overlay carries can reach the Triton service).
 compose_file_args() {
-    local dir="$1" env_file="$1/.env" faces
+    local dir="$1" env_file="$1/.env" preload
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.dev.yml")
     fi
-    # The opt-in ingest load profile (OP_LOAD_PROFILE=ingest): Triton preloads only the models photo
-    # ingest calls.
-    if [[ -f "$dir/docker-compose.ingest-focus.yml" && "$(compose_env_value "$env_file" OP_LOAD_PROFILE)" == "ingest" ]]; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.ingest-focus.yml")
+    # A value this function exported earlier is not the user's: drop it, so a changed .env is read afresh.
+    if [[ -n "${_COMPOSE_PRELOAD_DERIVED:-}" && "${OP_TRITON_PRELOAD:-}" == "$_COMPOSE_PRELOAD_DERIVED" ]]; then
+        unset OP_TRITON_PRELOAD _COMPOSE_PRELOAD_DERIVED
     fi
-    # Faces off (OP_FACES_ENABLED=false): Triton does not preload the face models. The ingest-focus
-    # overlay already omits them and both replace `command`, so never add both.
-    faces="$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')"
-    case "$faces" in
-        0|false|no|off)
-            if [[ -f "$dir/docker-compose.faces-off.yml" && "$(compose_env_value "$env_file" OP_LOAD_PROFILE)" != "ingest" ]]; then
-                COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.faces-off.yml")
-            fi
-            ;;
-    esac
+    preload="$(compose_triton_preload "$dir")"
+    if [[ -n "$preload" ]]; then
+        export OP_TRITON_PRELOAD="$preload"
+        _COMPOSE_PRELOAD_DERIVED="$preload"
+    fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
     if [[ -f "$dir/docker-compose.data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.data-dir.yml")

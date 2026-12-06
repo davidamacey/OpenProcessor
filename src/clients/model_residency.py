@@ -1,11 +1,13 @@
-"""Load Triton models on first use under the opt-in ingest load profile.
+"""Load Triton models on first use when the server preloads only some of them.
 
-By default Triton preloads every model the API can call (``docker-compose.yml``). With
-``OP_LOAD_PROFILE=ingest`` (and the overlay ``docker-compose.ingest-focus.yml``) it preloads only
-what photo ingest calls (the detector and the PE image and text encoders, see `docker-compose.ingest-focus.yml`), which frees the GPU memory of the face,
-MobileCLIP and OCR models for ingest. Every other endpoint still answers: the client
-that is about to call a model first makes sure it is READY and asks Triton (explicit model
-control) to load it when it is not. A load that fails fails the call; nothing is skipped silently.
+``OP_TRITON_PRELOAD`` names the models Triton loads at start (``docker/triton/start.sh`` turns the
+list into ``--load-model`` flags; Triton's explicit model control mode loads only those, see
+https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md).
+With ``OP_TRITON_ON_DEMAND=true`` every other model of the repository loads when a client is about to
+call it, which frees the GPU memory of the models a footprint does not use. Every endpoint still
+answers: the client first makes sure the model is READY and asks Triton (the model control API,
+``POST /v2/repository/models/<name>/load``) to load it when it is not. A load that fails fails the
+call; nothing is skipped silently.
 
 Triton reloads a model that a load request names while it is loaded, so a READY model is never
 asked for again, and a load that errors because another API worker's load won is accepted when the
@@ -18,10 +20,9 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from src.config.env import env_str
+from src.config.env import env_bool, env_str
 
 
-PROFILES = ('full', 'ingest')
 #: tritonclient ``client_timeout`` (the longest the call may take end to end, DEADLINE_EXCEEDED
 #: after it) of a readiness read, and of a model load (a TensorRT plan loads in tens of seconds).
 READY_TIMEOUT_S = 5.0
@@ -34,11 +35,15 @@ class _SyncClient(Protocol):
 
 
 def on_demand() -> bool:
-    """True under the ingest profile. An unknown value is refused, never read as the default."""
-    value = env_str('OP_LOAD_PROFILE', 'full').lower()
-    if value not in PROFILES:
-        raise ValueError(f'OP_LOAD_PROFILE={value!r}: expected one of {", ".join(PROFILES)}')
-    return value == 'ingest'
+    """``OP_TRITON_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
+    return env_bool('OP_TRITON_ON_DEMAND', False)
+
+
+def preloaded_models() -> frozenset[str] | None:
+    """The models of ``OP_TRITON_PRELOAD``, or ``None`` when it is unset (the compose default, every
+    model of the stock list, applies and the API cannot tell which models were left out)."""
+    names = [n.strip() for n in env_str('OP_TRITON_PRELOAD').split(',') if n.strip()]
+    return frozenset(names) if names else None
 
 
 def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:

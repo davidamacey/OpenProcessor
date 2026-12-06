@@ -160,8 +160,13 @@ def test_the_user_is_uid_1000_and_the_final_user_is_not_root() -> None:
 
 
 # One Triton Dockerfile: the second, unpublished build under docker/hardened and the Python
-# security floors it and this file once shared are gone, and nothing points at them.
-_GONE = ('docker/hardened', 'docker/triton')
+# security floors it and this file once shared are gone, and nothing points at them. docker/triton
+# holds the start script only (tests/compose/test_triton_preload.py).
+_GONE = (
+    'docker/hardened',
+    'docker/triton/requirements.txt',
+    'docker/triton/requirements-security.txt',
+)
 _MENTIONERS = (
     '.dockerignore',
     '.github/dependabot.yml',

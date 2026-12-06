@@ -168,6 +168,11 @@ COPY --from=full /opt/tritonserver/lib lib/
 COPY --from=full /opt/tritonserver/include include/
 COPY --from=full /opt/tritonserver/backends/tensorrt /opt/tritonserver/backends/tensorrt
 
+# The start script turns OP_TRITON_PRELOAD into --load-model flags (docs/design/deployment_profiles_plan.md,
+# section 6.1). No ENTRYPOINT is set here: the base image's own runs NVIDIA's entrypoint.d scripts
+# first and then the compose `command`, which is this script.
+COPY --chmod=0755 docker/triton/start.sh /opt/openprocessor/start.sh
+
 # Liveness, not model readiness: /v2/health/ready answers only once every --load-model model is
 # loaded (TensorRT engines: tens of minutes on a first start), which would hold `compose up --wait`
 # and every service_healthy dependent. `./openprocessor start` waits for the models once, with

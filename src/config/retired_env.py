@@ -102,6 +102,11 @@ RETIRED_ENV: dict[str, str] = {
         ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
         f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
     ),
+    # One preload list and one on-demand switch replace the ingest profile and its two overlay files.
+    'OP_LOAD_PROFILE': (
+        f'{_REMOVED} OP_TRITON_PRELOAD lists the models Triton loads at start and '
+        'OP_TRITON_ON_DEMAND=true loads every other model on first use'
+    ),
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
